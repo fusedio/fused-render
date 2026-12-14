@@ -166,19 +166,38 @@ def test_probe_runs_the_copy_and_reads_its_exit_status(agent, monkeypatch):
         assert mod in seen[0][-1]
 
 
-def test_a_damaged_existing_copy_is_set_aside_and_rebuilt(agent, fake_python, monkeypatch):
+def test_a_failing_existing_copy_is_left_in_place_and_a_new_one_built_beside_it(
+        agent, fake_python, monkeypatch):
     interp = agent._stable_interpreter()
     dst = os.path.dirname(os.path.dirname(interp))
     open(os.path.join(dst, "marker"), "w").write("live host")
     agent._PROBED_INTERPRETERS.clear()
     results = iter([False, True])
     monkeypatch.setattr(agent, "_probe_interpreter", lambda exe: next(results))
-    assert agent._stable_interpreter() == interp
+    fresh = agent._stable_interpreter()
+    fresh_dir = os.path.dirname(os.path.dirname(fresh))
     base = os.path.dirname(dst)
-    broken = [n for n in os.listdir(base) if n.startswith(".broken-")]
-    assert len(broken) == 1
-    assert open(os.path.join(base, broken[0], "marker")).read() == "live host"
-    assert not os.path.exists(os.path.join(dst, "marker"))
+    assert fresh != interp
+    assert os.path.dirname(fresh_dir) == base
+    assert os.path.basename(fresh_dir).startswith(os.path.basename(dst) + "-")
+    assert open(os.path.join(dst, "marker")).read() == "live host"
+    assert os.access(interp, os.X_OK)
+    assert [n for n in os.listdir(base) if n.startswith(".")] == []
+
+
+def test_a_sibling_copy_that_probes_ok_is_found_without_another_build(
+        agent, fake_python, monkeypatch):
+    interp = agent._stable_interpreter()
+    dst = os.path.dirname(os.path.dirname(interp))
+    agent._PROBED_INTERPRETERS.clear()
+    results = iter([False, True])
+    monkeypatch.setattr(agent, "_probe_interpreter", lambda exe: next(results))
+    fresh = agent._stable_interpreter()
+    agent._PROBED_INTERPRETERS.clear()
+    monkeypatch.setattr(agent, "_probe_interpreter", lambda exe: exe == fresh)
+    assert agent._stable_interpreter() == fresh
+    assert sorted(n for n in os.listdir(os.path.dirname(dst))) == sorted(
+        [os.path.basename(dst), os.path.basename(os.path.dirname(os.path.dirname(fresh)))])
 
 
 def test_an_existing_copy_is_probed_once_per_process(agent, fake_python, monkeypatch):
@@ -194,12 +213,12 @@ def test_an_existing_copy_is_probed_once_per_process(agent, fake_python, monkeyp
 def test_old_scratch_dirs_are_swept_and_recent_ones_kept(agent):
     base = os.path.join(os.environ["FUSED_RENDER_HOME"], "host-runtime")
     os.makedirs(base)
-    old_tmp, old_broken, fresh, code = (os.path.join(base, n) for n in
-                                        (".tmp-a", ".broken-b", ".tmp-c", "code-d"))
-    for d in (old_tmp, old_broken, fresh, code):
+    old_tmp, fresh, code = (os.path.join(base, n) for n in
+                            (".tmp-a", ".tmp-c", "code-d"))
+    for d in (old_tmp, fresh, code):
         os.makedirs(d)
     ancient = os.path.getmtime(base) - 2 * agent._HOST_RUNTIME_SCRATCH_TTL_SECONDS
-    for d in (old_tmp, old_broken, code):
+    for d in (old_tmp, code):
         os.utime(d, (ancient, ancient))
     agent._sweep_host_runtime_scratch()
     assert sorted(os.listdir(base)) == [".tmp-c", "code-d"]

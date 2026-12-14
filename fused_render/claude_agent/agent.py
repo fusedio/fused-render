@@ -88,6 +88,7 @@ Actions:
   main(action="cancel", run_id=...)   -> {"cancelled": ...}
 """
 import datetime
+import glob
 import io
 import hashlib
 import json
@@ -7036,8 +7037,8 @@ _RUNTIME_PROBE = ("import json, os, subprocess, threading, importlib.util, "
                   "urllib.request, difflib, queue, uuid, signal, itertools, re, "
                   "ssl, hashlib, ctypes, fcntl, socket")
 
-#: Scratch (`.tmp-*`) and set-aside (`.broken-*`) directories older than this
-#: are removed by the background build.
+#: Scratch (`.tmp-*`) directories older than this are removed by the
+#: background build.
 _HOST_RUNTIME_SCRATCH_TTL_SECONDS = 3600.0
 
 _HOST_RUNTIME_RETRY_SECONDS = 60.0
@@ -7129,9 +7130,11 @@ def _stable_interpreter() -> str:
     sits under its own prefix (`<prefix>/bin/python`, `<prefix>/lib/pythonX.Y`)
     is copied; a system or distro python, whose libraries are shared with the
     rest of the machine, gives "". Keyed by Python version and the binary's
-    content hash, built in a scratch dir, probed, then renamed into place. A copy
-    already there is probed once per process; one that fails is renamed aside
-    (a live host may be running from it) and rebuilt."""
+    content hash, built in a scratch dir, probed, then renamed into place. A
+    published copy is never moved or deleted (a live host runs from it): the
+    copy under the key and its `<key>-*` siblings are probed once per process,
+    the first that passes is used, and when none does a new copy is built at a
+    fresh `<key>-<rand>` path."""
     try:
         binary = os.path.realpath(sys.executable)
         stdlib = os.path.realpath(sysconfig.get_path("stdlib"))
@@ -7147,16 +7150,19 @@ def _stable_interpreter() -> str:
         base = _state_file("host-runtime")
         dst = os.path.join(base, key)
         exe = os.path.join(dst, "bin", os.path.basename(binary))
+        name = os.path.basename(binary)
+        for cand in [dst] + sorted(glob.glob(glob.escape(dst) + "-*")):
+            cexe = os.path.join(cand, "bin", name)
+            if not (os.path.isdir(cand) and os.access(cexe, os.X_OK)):
+                continue
+            if cexe in _PROBED_INTERPRETERS:
+                return cexe
+            if _probe_interpreter(cexe):
+                _PROBED_INTERPRETERS.add(cexe)
+                return cexe
         if os.path.isdir(dst):
-            if exe in _PROBED_INTERPRETERS:
-                return exe if os.access(exe, os.X_OK) else ""
-            if os.access(exe, os.X_OK) and _probe_interpreter(exe):
-                _PROBED_INTERPRETERS.add(exe)
-                return exe
-            try:
-                os.rename(dst, os.path.join(base, ".broken-%s" % os.urandom(6).hex()))
-            except OSError:
-                return ""
+            dst = "%s-%s" % (dst, os.urandom(4).hex())
+            exe = os.path.join(dst, "bin", name)
         os.makedirs(base, exist_ok=True)
         tmp = os.path.join(base, ".tmp-%s" % os.urandom(6).hex())
         try:
@@ -7185,13 +7191,13 @@ def _stable_interpreter() -> str:
 
 
 def _sweep_host_runtime_scratch() -> None:
-    """Remove `.tmp-*` and `.broken-*` directories under `host-runtime` that are
+    """Remove `.tmp-*` directories under `host-runtime` that are
     older than `_HOST_RUNTIME_SCRATCH_TTL_SECONDS`. Best effort."""
     try:
         base = _state_file("host-runtime")
         cutoff = time.time() - _HOST_RUNTIME_SCRATCH_TTL_SECONDS
         for name in os.listdir(base):
-            if not name.startswith((".tmp-", ".broken-")):
+            if not name.startswith(".tmp-"):
                 continue
             path = os.path.join(base, name)
             try:
