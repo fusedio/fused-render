@@ -1101,6 +1101,10 @@ export function ClaudeRail({
   // tasks do (D1673; owner, 2026-12-14: "no difference between bots and
   // tasks in left side"): a listed bot, read or not, while a Bots tab is
   // open, and the bot a Bots tab shows (rail-inbox `inboxBotKeep`).
+  // A BOTS TAB OPEN LISTS EVERY BOT (D1685; owner, 2026-12-14: "when tab is
+  // open we show all tasks, so by that logic we should show all bots based
+  // on status and recency"): as an open tab lists all its tasks, whatever
+  // they say; `inboxItems` orders them by status, then recency.
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
@@ -1108,7 +1112,7 @@ export function ClaudeRail({
         ? inboxKeep(
             inboxCardBots(botRows),
             (b) => b.id,
-            inboxWantsBot,
+            (b) => botsTabs.open || inboxWantsBot(b),
             {
               was: inboxBotWas.current,
               ...inboxBotKeep(inboxBotWas.current, botsTabs, botKey !== null && (botPinned || botHeld) ? botKey : null, botPinIds),
