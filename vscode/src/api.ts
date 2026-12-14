@@ -192,7 +192,7 @@ export class FusedApi {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
-  private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<T> {
+  private async request<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<T> {
     const response = await fetch(this.baseUrl + path, {
       method,
       // The server refuses a mutating request without this header (its guard
@@ -236,6 +236,17 @@ export class FusedApi {
   /** Starts the browser sign-in; poll `status()` until `logged_in`. */
   login(env?: string): Promise<unknown> {
     return this.request("POST", "/api/canvases/login", env ? { env } : {});
+  }
+
+  /** Whether Fused Workbench is turned on in Fused Render's preferences. While
+   *  it is off the server answers "not a canvas" for every folder. */
+  async canvasesEnabled(): Promise<boolean> {
+    const prefs = await this.request<{ canvases?: { enabled?: boolean } }>("GET", "/api/prefs");
+    return prefs.canvases?.enabled === true;
+  }
+
+  setCanvasesEnabled(enabled: boolean): Promise<unknown> {
+    return this.request("PUT", "/api/prefs", { canvases_enabled: enabled });
   }
 
   logout(env?: string): Promise<unknown> {

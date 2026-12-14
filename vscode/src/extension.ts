@@ -11,7 +11,7 @@ import { CanvasSession, samePath } from "./session";
 import { SyncStatusBar } from "./syncStatus";
 import { registerAgentTools } from "./tools";
 
-type FusedState = "no-server" | "starting" | "signed-out" | "ready";
+type FusedState = "no-server" | "starting" | "disabled" | "signed-out" | "ready";
 
 /** One-shot "show the canvas panel when this folder opens", carried across
  *  the window reload that opening a folder causes. */
@@ -34,6 +34,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   let status: CanvasesStatus | undefined;
   let state: FusedState | undefined;
+  // Fused Render keeps canvases behind an opt-in preference; the view asks
+  // before turning it on rather than changing the app's settings unasked.
+  let enabled = true;
 
   const session = new CanvasSession(output, () => manager.api(), (error) => noteSignedOut(error));
   context.subscriptions.push(session);
@@ -59,6 +62,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   function computeState(): void {
     if (!manager.api()) setState(manager.state === "starting" ? "starting" : "no-server");
     else if (!status) setState("starting");
+    else if (!enabled) setState("disabled");
     else setState(status.logged_in ? "ready" : "signed-out");
   }
 
@@ -72,7 +76,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     try {
       const env = vscode.workspace.getConfiguration("fused").get<string>("environment")?.trim() || undefined;
-      const next = await api.status(env);
+      const [next, nextEnabled] = await Promise.all([api.status(env), api.canvasesEnabled()]);
+      if (nextEnabled !== enabled) {
+        enabled = nextEnabled;
+        // Folder detection answers "not a canvas" while the preference is off.
+        if (enabled) void session.detect();
+      }
       const loginChanged = next.logged_in !== status?.logged_in || next.workbench_env !== status?.workbench_env;
       status = next;
       computeState();
@@ -230,7 +239,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const deadline = Date.now() + SIGN_IN_TIMEOUT_MS;
         while (Date.now() < deadline) {
           if (token.isCancellationRequested) return false;
-          const next = await api.status(env);
+          const [next, nextEnabled] = await Promise.all([api.status(env), api.canvasesEnabled()]);
+      if (nextEnabled !== enabled) {
+        enabled = nextEnabled;
+        // Folder detection answers "not a canvas" while the preference is off.
+        if (enabled) void session.detect();
+      }
           if (next.logged_in) return true;
           if (next.login_error) throw new Error(`Sign-in failed: ${next.login_error}`);
           if (next.login_url && !offered) {
@@ -258,6 +272,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     } else if (!status?.logged_in) {
       void vscode.window.showWarningMessage("Not signed in to Fused.");
     }
+  });
+
+  command("fused.enableCanvases", async () => {
+    await (await manager.requireApi()).setCanvasesEnabled(true);
+    await refreshStatus();
+    tree.refresh();
   });
 
   command("fused.signOut", async () => {

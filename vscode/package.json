@@ -49,6 +49,11 @@
       },
       {
         "view": "fused.canvases",
+        "contents": "Fused Workbench is turned off in Fused Render. Turn it on to work with canvases here.\n[Turn on Fused Workbench](command:fused.enableCanvases)",
+        "when": "fused.state == 'disabled'"
+      },
+      {
+        "view": "fused.canvases",
         "contents": "Sign in to list your canvases.\n[Sign in to Fused](command:fused.signIn)",
         "when": "fused.state == 'signed-out'"
       }
@@ -56,6 +61,7 @@
     "commands": [
       { "command": "fused.startServer", "title": "Start Fused Render", "category": "Fused" },
       { "command": "fused.showOutput", "title": "Show output", "category": "Fused" },
+      { "command": "fused.enableCanvases", "title": "Turn on Fused Workbench", "category": "Fused" },
       { "command": "fused.signIn", "title": "Sign in", "category": "Fused" },
       { "command": "fused.signOut", "title": "Sign out", "category": "Fused" },
       { "command": "fused.refresh", "title": "Refresh canvases", "category": "Fused", "icon": "$(refresh)" },
@@ -142,7 +148,7 @@
         "displayName": "Pull Fused canvas",
         "toolReferenceName": "fusedCanvasPull",
         "canBeReferencedInPrompt": true,
-        "modelDescription": "Merge the server's version of the Fused canvas open in this workspace into the local files now. Local edits are kept; canvas.toml merges per node.",
+        "modelDescription": "Merge the server's version of the Fused canvas open in this workspace into the local files now. Local edits are kept; canvas.toml merges per node. Where the installed fused CLI cannot merge, the server's files replace the local ones and the answer names the backup copy.",
         "inputSchema": { "type": "object", "properties": {} }
       }
     ],
@@ -157,7 +163,7 @@
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/build.mjs && node --test test/",
+    "test": "node scripts/build.mjs && node --test \"test/**/*.test.mjs\"",
     "package": "node scripts/build.mjs --production && vsce package --no-dependencies"
   },
   "devDependencies": {
