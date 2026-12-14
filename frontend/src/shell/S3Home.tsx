@@ -2,7 +2,8 @@
 // REMOTE_HOME, URL `/explorer/view/s3%3A`). A folder view (D1653): each S3
 // index attached to the signed-in account is a folder row in the explorer's
 // own row markup (s3-home-lib.ts decides name, order and whether it opens),
-// with "Search all buckets" above the rows. After the rows, one fold holds the
+// searched from the crumb bar's own box, as a bucket's folder is (the
+// merged search field, SearchField.tsx). After the rows, one fold holds the
 // dashboard: which bucket (or prefix of one), who can read it, its counts,
 // how its local copy stands against the server's, and "Refresh all".
 //
@@ -24,8 +25,8 @@
 // S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
 // platform/lib/remote-sync.ts. Search is the Home search's bucket group
 // (apps/explorer/RemoteHitsGroup.tsx) on its own.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@platform/shadcn/ui/collapsible";
@@ -41,6 +42,13 @@ import { REMOTE_HOME, RemoteApiError, type RemoteBucket, type RemoteBucketsResul
 import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import { RemoteErrorBody } from "@apps/explorer/RemoteView";
+import { SearchField } from "@apps/explorer/SearchField";
+import { claimFolderChrome } from "@apps/explorer/listing/folder-chrome";
+import { inSearchSlot, searchSlot, subscribeSearchSlot } from "@apps/explorer/search-slot";
+import { isPristineQuery } from "@apps/explorer/listing/query-pristine";
+import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
+import { useTypedPathAddress } from "@apps/explorer/listing/useTypedPathAddress";
+import { useCompletion } from "@apps/explorer/listing/useCompletion";
 import { RemoteHitsGroup, remoteHighlightTerm, useRemoteHits } from "@apps/explorer/RemoteHitsGroup";
 import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
@@ -533,7 +541,7 @@ function DashboardHeader({ data, open }: { data: RemoteBucketsResult; open: bool
 
 // -- the page -----------------------------------------------------------------
 
-function S3HomeBody() {
+function S3HomeBody({ home }: { home: string }) {
   // The environment's label follows a status read (a named deployment's).
   useWorkbenchEnvs(false);
   const on = useCanvasesFlag();
@@ -543,8 +551,16 @@ function S3HomeBody() {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState<number | null>(null);
   const ranked = useRankedSearchEnabled();
-  const trimmed = query.trim();
-  const remote = useRemoteHits(query, trimmed.length >= MIN_QUERY_CHARS, ranked, on);
+  // THE BAR'S BOX (D1653): the crumb bar's merged search field, as over a
+  // bucket's own folder. Focused, it holds the page's own address (`s3://`)
+  // until something is typed; that untouched text is no search. A local path
+  // (`~/…`, `/…`) is an address, opened by Enter as in any folder; anything
+  // else searches every bucket, live, with the results in place of the rows.
+  const pathy = isPathShapedQuery(query, REMOTE_HOME, home);
+  const trimmed = isPristineQuery(query, REMOTE_HOME, home) || pathy ? "" : query.trim();
+  const typedAddress = useTypedPathAddress(pathy ? query : "", REMOTE_HOME, home);
+  const completion = useCompletion(pathy ? query : "", REMOTE_HOME, home);
+  const remote = useRemoteHits(trimmed, trimmed.length >= MIN_QUERY_CHARS, ranked, on);
   const rows = remote.shown.length;
   // Only bucket rows here, so the first is pre-selected: what a bare Enter
   // opens is the row that looks selected.
@@ -622,6 +638,11 @@ function S3HomeBody() {
   const [selected, setSelected] = useState<string | null>(null);
   const sel = selected !== null && navIds.includes(selected) ? selected : null;
   const searchRef = useRef<HTMLInputElement>(null);
+  // The bar is this page's, as a folder's is its Listing's: the path strip
+  // stands down for the field above. A layout effect, so no frame shows the
+  // unclaimed bar.
+  useLayoutEffect(() => claimFolderChrome(), []);
+  const barSlot = useSyncExternalStore(subscribeSearchSlot, searchSlot, () => null);
   const tableRef = useRef<HTMLDivElement>(null);
   const open = (r: BucketFolderRow) => navigate(r.url, { isDir: true });
   // THE DASHBOARD'S PRESSES ARE NOT THE LIST'S: Remove, Cancel and Sync unmount
@@ -644,9 +665,28 @@ function S3HomeBody() {
     const el = document.activeElement as HTMLElement | null;
     const inSearch = !!el && el === searchRef.current;
     if (!(inSearch || !el || el === document.body || el === document.documentElement)) return;
-    // A typed query owns the keys (the search box's own handler, below).
-    if (trimmed) return;
     const mod = e.metaKey || e.ctrlKey || e.altKey;
+    // A typed query: the keys walk its matches. The field's own handler
+    // (SearchField) has already taken Escape, an S3 address's Enter and a
+    // local path's; what reaches here is the rest.
+    if (trimmed) {
+      if (!inSearch || mod) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!rows) return;
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setHighlight(((current ?? 0) + step + rows) % rows);
+      } else if (e.key === "Enter") {
+        const hit = current !== null ? remote.shown[current] : undefined;
+        if (!hit || remote.held) return;
+        e.preventDefault();
+        navigate(hit.url, { isDir: hit.is_dir });
+      }
+      return;
+    }
+    // A local path typed into the box is the field's to open (SearchField),
+    // never a key for the rows.
+    if (inSearch && pathy) return;
     const at = sel === null ? -1 : navIds.indexOf(sel);
     const move = (i: number) => {
       e.preventDefault();
@@ -694,30 +734,47 @@ function S3HomeBody() {
     if (dashOpen === null && hasBuckets) setDashOpen(dashboardOpen);
   }, [dashOpen, hasBuckets, dashboardOpen]);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!trimmed) return; // the folder rows' keys (above)
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!rows) return;
-      e.preventDefault();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      setHighlight(((current ?? 0) + step + rows) % rows);
-    } else if (e.key === "Enter") {
-      const hit = current !== null ? remote.shown[current] : undefined;
-      if (!hit || remote.held) return;
-      e.preventDefault();
-      navigate(hit.url, { isDir: hit.is_dir });
-    } else if (e.key === "Escape" && query) {
-      e.preventDefault();
-      setQuery("");
-      setHighlight(null);
-    }
-  };
+  // A new query starts its matches from the top.
+  useEffect(() => setHighlight(null), [trimmed]);
+
+  const field = inSearchSlot(
+    barSlot,
+    <SearchField
+      active
+      searchInputRef={searchRef}
+      fsPath={REMOTE_HOME}
+      home={home}
+      query={query}
+      q={query.trim()}
+      setQuery={setQuery}
+      searching={trimmed.length >= MIN_QUERY_CHARS}
+      isPathQuery={pathy}
+      committed={trimmed.length >= MIN_QUERY_CHARS}
+      awaitingCommit={false}
+      commitSearch={() => {}}
+      prefetchIndex={() => {}}
+      typedAddress={typedAddress}
+      completion={completion}
+      spinner={trimmed.length >= MIN_QUERY_CHARS && !remote.settled}
+      searchCount={null}
+      searchCountFull={undefined}
+      searchCountDetail={null}
+      hasPin={false}
+      widePin={false}
+    />,
+  );
+  const wrap = (body: ReactNode) => (
+    <>
+      {field}
+      {body}
+    </>
+  );
 
   // Switch off: the route answers 403 `disabled`. The flag reads off until its
   // first read lands, so the off card waits for the list to fail too — a page
   // opened with the switch on never flashes it.
   if (error && !data) {
-    return (
+    return wrap(
       <Centered>
         {on ? (
           <Card title="Could not read your S3 buckets">
@@ -735,7 +792,7 @@ function S3HomeBody() {
     );
   }
   if (!data) {
-    return (
+    return wrap(
       <div className="preview-body">
         <div className="preview-resolving">
           <span className="mode-icon-spinner" />
@@ -745,7 +802,7 @@ function S3HomeBody() {
     );
   }
   if (!data.signed_in) {
-    return (
+    return wrap(
       <Centered>
         <Card title="Sign in to Fused to browse S3">
           <p className="m-0 pt-1 text-sm text-muted-foreground">
@@ -761,7 +818,7 @@ function S3HomeBody() {
     );
   }
   if (!data.buckets.length) {
-    return (
+    return wrap(
       <Centered>
         {data.error ? (
           <Card title="Could not read your S3 buckets">
@@ -790,44 +847,17 @@ function S3HomeBody() {
 
   const env = envLabel(data.env);
   const n = data.buckets.length;
-  return (
+  return wrap(
     // The explorer's folder frame (Listing.tsx: .listing > .listing-split >
     // .listing-main > .listing-scroll), so the rows sit where a bucket's own
     // rows do and going in and out reads as one file browser (D1653).
     <div className="listing">
       <div className="listing-split">
         <div className="listing-main">
-          {/* Search is navigation, not dashboard: it stays above the rows. */}
-          <div className="flex items-center gap-3 border-b border-border px-4 py-2">
-            <div className="files-search min-w-0 flex-[1_1_280px] sm:max-w-[360px]">
-              <span className="files-search-icon">
-                <Search size={16} />
-              </span>
-              <input
-                ref={searchRef}
-                type="search"
-                className="files-search-input"
-                placeholder="Search all buckets"
-                aria-label="Search all buckets"
-                role="combobox"
-                aria-expanded={rows > 0}
-                aria-controls={LIST_ID}
-                aria-activedescendant={current !== null ? "fh-row-" + current : undefined}
-                autoComplete="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setHighlight(null);
-                }}
-                onKeyDown={onKeyDown}
-              />
-            </div>
-          </div>
           <div className="listing-scroll" ref={tableRef}>
             {trimmed ? (
               <div className="px-4 py-4">
-                <SearchResults query={query} remote={remote} current={current} onHover={setHighlight} />
+                <SearchResults query={trimmed} remote={remote} current={current} onHover={setHighlight} />
               </div>
             ) : (
               <>
@@ -935,7 +965,7 @@ export function S3Home({ home }: { home: string }) {
       <div className="stat-main">
         <BreadcrumbBar fsPath={REMOTE_HOME} home={home} renderedTitle="S3" />
         <div id="content">
-          <S3HomeBody />
+          <S3HomeBody home={home} />
         </div>
       </div>
     </div>
