@@ -645,18 +645,14 @@ def test_clone_of_a_team_copy_without_an_id_is_not_openable(client, base):
 
 def test_clone_of_says_to_clone_an_old_layout_canvas(client, base):
     pre_env = _canvas(base / "old_one")
-    # No env segment and no marker: the env is unknown, so no clone (the
-    # page falls back to the canvas.toml's Preview).
+    # No env segment: never cloned, even with a marker naming its Fused — a
+    # fresh pull would leave its unpublished edits behind (Preview instead).
     assert _clone_of_all(client, pre_env)["open"] is None
-    # Its marker's base_url names the env.
     (pre_env / canvas_marker.MARKER_NAME).write_text(
         json.dumps({"version": 1, "name": "old_one", "sync": "live", "scope": "user",
                     "base_url": "https://unstable.fused.io/server/v1"}),
         encoding="utf-8")
-    got = _clone_of_all(client, pre_env)
-    assert got["canvas"] is None
-    assert got["open"] == {"how": "clone", "env": "unstable", "name": "old_one"}
-    assert got["web"]["name"] == "old_one"
+    assert _clone_of_all(client, pre_env)["open"] is None
     pre_scope = _canvas(base / ENV / "older")
     assert _clone_of_all(client, pre_scope)["open"] == {"how": "clone", "env": ENV, "name": "older"}
     # An environment folder is no canvas.

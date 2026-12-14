@@ -2698,26 +2698,10 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
         return {"how": "copy", "env": parts[0], "name": marker.name or parts[2], "id": marker.id}
     if len(parts) == 2 and parts[0] in envs and parts[1] not in SCOPE_DIRS and _NAME_RE.match(parts[1]):
         return {"how": "clone", "env": parts[0], "name": parts[1]}
-    if len(parts) == 1 and parts[0] not in envs and _NAME_RE.match(parts[0]):
-        # No env segment, and `_ensure_layout` never moves these: the env is
-        # only known from the Fused the marker says it was pulled from. Not
-        # guessed from the default env — that would clone a different canvas
-        # of the same name.
-        marker = canvas_marker.read(folder)
-        env = _env_of_api_url(marker.base_url) if marker is not None and marker.base_url else None
-        return {"how": "clone", "env": env, "name": parts[0]} if env else None
-    return None
-
-
-def _env_of_api_url(url: str) -> str | None:
-    """The canvas environment whose API base_url is `url` (a marker's
-    `base_url`), else None: a named deployment by its table, a hosted env by
-    `<web origin>/server/v1`."""
-    url = url.rstrip("/")
-    for env in workbench_env_choices():
-        api = _env_api_url(env) or (_ENV_WEB_URLS[env] + "/server/v1" if env in _ENV_WEB_URLS else "")
-        if api and _same_api_url(url, api.rstrip("/")):
-            return env
+    # A canvas with no env segment (`canvas/<name>`) is not offered: the
+    # layout migration never moves one, so a clone would pull a fresh copy
+    # beside it and leave its unpublished edits behind. Its Preview opens
+    # instead (D1646).
     return None
 
 

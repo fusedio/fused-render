@@ -18,7 +18,6 @@ import { getConfig, getJson } from "@platform/lib/api";
 import {
   canvasWorkspacePath,
   cloneCanvas,
-  copyBase,
   copyCanvas,
   copyName,
   listCanvasRows,
@@ -133,7 +132,7 @@ function openInWorkbench(dir: string, known: string | null | undefined): void {
 // second copy.
 const opening = new Set<string>();
 
-// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14):
+// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1646):
 //   a `user/<name>` clone or reference copy  its canvas page, which adopts a
 //                                            reference copy (PR #2882)
 //   a team/public reference copy             copied into the account as
@@ -164,7 +163,12 @@ async function openCanvasIn(dir: string): Promise<void> {
     void navigateUrl(canvasWorkspacePath(info.canvas.env, info.canvas.name), { stay: true });
     return;
   }
-  const make = info?.open;
+  if (!info) {
+    // The probe itself failed (offline, server error): say so, then Preview.
+    notify({ title: `Could not open ${name} as a canvas`, detail: "Fused could not be reached.", tone: "error" });
+    return preview();
+  }
+  const make = info.open;
   if (!make) return preview();
   if (!info.signed_in) {
     notify({ title: `Sign in to Fused to open ${name} as a canvas`, tone: "error" });
@@ -189,8 +193,10 @@ async function openCanvasIn(dir: string): Promise<void> {
 // taken after all — picks again from a fresh list, once).
 async function copyIntoAccount(env: string, id: string, name: string): Promise<string> {
   notify({ title: `Copying ${name} into your canvases…`, tone: "info" });
-  const existing = (list: { name: string }[]) =>
-    list.find((c) => c.name.toLowerCase() === `${copyBase(name)}_copy`.toLowerCase())?.name;
+  // The name a first copy gets (copyName truncates long names), so a copy
+  // made earlier is found again rather than copied a second time.
+  const first = copyName(name, new Set()).toLowerCase();
+  const existing = (list: { name: string }[]) => list.find((c) => c.name.toLowerCase() === first)?.name;
   const lower = (list: { name: string }[]) => new Set(list.map((c) => c.name.toLowerCase()));
   let own = (await listCanvasRows(env)).canvases;
   const had = existing(own);
@@ -208,6 +214,16 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
   }
   notify({ title: `Opening ${target}…`, tone: "info" });
   return target;
+}
+
+// `.../canvas/<env>/<team|public>/<name>` read from the path alone, for a
+// menu built before <fused_dir> is known (Listing and the rail never mount
+// useFusedDir).
+function referenceScopeOf(dir: string): "team" | "public" | null {
+  const parts = dir.replace(/\/+$/, "").split("/");
+  const scope = parts[parts.length - 2];
+  if (parts[parts.length - 4] !== "canvas") return null;
+  return scope === "team" || scope === "public" ? scope : null;
 }
 
 export interface CanvasMenuOptions {
@@ -235,7 +251,7 @@ export function canvasMenuRows(
   // owner (the account's own canvases are under its own handle). Everywhere
   // else the URL can be known, so the row stays; a click that still finds
   // none (never signed in) says so.
-  const scope = canvasScopeOf(dir, cachedFusedDir);
+  const scope = canvasScopeOf(dir, cachedFusedDir) ?? referenceScopeOf(dir);
   const web = scope === "team" || scope === "public" ? [] : [
     {
       label: "Open in Workbench",
