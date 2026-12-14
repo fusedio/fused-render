@@ -494,6 +494,50 @@ def test_forget_waits_for_a_running_pass(projects_dir, state_dir, monkeypatch):
     assert {h["key"] for h in tasks_search.search("walrus", keys)} == {f"sess-{i}" for i in range(1, 6)}
 
 
+def test_a_pass_an_erase_stopped_runs_again_after_it(projects_dir, state_dir, monkeypatch):
+    # Bugbot, #2924: a re-ask never starts a pass, so the stopped one must
+    # resume by itself, or the files it had not reached stay stale.
+    import threading
+    for i in range(4):
+        _write(projects_dir, f"sess-{i}", [_user(f"heron number {i}")])
+    tasks_search.sync()
+    for i in range(4):
+        with open(projects_dir / "-tmp-proj" / f"sess-{i}.jsonl", "a") as fh:
+            fh.write(_line(_user("heron appended", i=1)))
+    entered, release = threading.Event(), threading.Event()
+    real = tasks_search._index_one
+    first = []
+
+    def slow(*a, **k):
+        if not first:
+            first.append(1)
+            entered.set()
+            release.wait(5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_search, "_index_one", slow)
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 0.0)
+    tasks_search.ensure_fresh()
+    assert entered.wait(5)
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 1e9)  # no search starts one
+    forgot = threading.Thread(target=tasks_search.forget, args=("sess-x",))
+    forgot.start()
+    for _ in range(200):
+        if tasks_search._YIELD.is_set():
+            break
+        threading.Event().wait(0.01)
+    release.set()
+    forgot.join(5)
+    for _ in range(500):  # the resumed pass, on its own
+        with tasks_search._STATE:
+            idle = tasks_search._thread is None
+        if idle and not tasks_search._unfinished:
+            break
+        threading.Event().wait(0.01)
+    keys = _keys(*[projects_dir / "-tmp-proj" / f"sess-{i}.jsonl" for i in range(4)])
+    assert {h["key"] for h in tasks_search.search("appended", keys)} == {f"sess-{i}" for i in range(4)}
+
+
 def test_a_blocked_checkpoint_is_retried_not_answered_by_deleting(projects_dir, state_dir, monkeypatch):
     _write(projects_dir, "sess-a", [_user("narwhal words")])
     keep = _write(projects_dir, "sess-b", [_user("narwhal too")])

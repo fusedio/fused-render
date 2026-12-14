@@ -2821,21 +2821,25 @@ export function TaskList({
   // its own results; the list from before the search is kept aside and is
   // the baseline again when it clears, so a task made DURING the search
   // still opens its section then.
-  const heldQuery = useRef(searchKey);
+  // A LIST THAT MOUNTS (or turns grouped) MID-SEARCH starts from "" so it
+  // sees the search start too, and takes this view's last unsearched rows
+  // (`UNSEARCHED_KEYS`) as the baseline it never held (Bugbot, #2924).
+  const heldQuery = useRef("");
   const preSearchKeys = useRef<Set<string> | null>(null);
   useLayoutEffect(() => {
     if (!groupBy || !groups) {
       // A flat view keeps no baseline, so none may be restored later: a
       // search made here and cleared on a grouped view starts fresh.
       heldKeys.current = null;
-      heldQuery.current = searchKey;
+      heldQuery.current = "";
       preSearchKeys.current = null;
       return;
     }
     if (heldQuery.current !== searchKey) {
       const was = heldQuery.current;
       heldQuery.current = searchKey;
-      if (!was) preSearchKeys.current = heldKeys.current; // a search starts
+      // a search starts
+      if (!was) preSearchKeys.current = heldKeys.current ?? UNSEARCHED_KEYS.get(groupBy) ?? null;
       if (searchKey) {
         heldKeys.current = null;
       } else {
@@ -2847,6 +2851,7 @@ export function TaskList({
     // it names a task only beside its folder (CodeRabbit, #1855).
     const nameOf = (t: Task) => (t.task_id ? `${t.project}\u0000${t.task_id}` : t.key);
     const keys = new Set(rows.map(nameOf));
+    if (!searching && keys.size > 0) UNSEARCHED_KEYS.set(groupBy, keys);
     const before = heldKeys.current;
     if (!before) {
       if (keys.size > 0) heldKeys.current = keys;
@@ -7746,6 +7751,11 @@ function writeSeededView(by: TaskGroupBy) {
     // A blocked store seeds again next page load; this load remembers.
   }
 }
+
+/** Each grouped view's rows as last listed WITHOUT a search, by task name —
+ *  for this page's life, so a List mounted mid-search has the baseline a
+ *  cleared search compares against (new tasks unfold their sections). */
+const UNSEARCHED_KEYS = new Map<TaskGroupBy, Set<string>>();
 
 /** No section keys: a search's folds before the reader has touched one. */
 const EMPTY_KEYS: ReadonlySet<string> = new Set();

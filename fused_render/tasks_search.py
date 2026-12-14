@@ -147,6 +147,11 @@ _own_checked = False  # `_drop_stale_own` ran in this process
 #: cold build (the next search or re-ask starts the pass again).
 _YIELD = threading.Event()
 _forgetting = 0  # forgets waiting or running (`_STATE`); `_YIELD` is set while > 0
+#: The last pass stopped for an erase before its end (`_STATE`): it is run
+#: again the moment the last erase is done (`_resume_locked`), whatever the
+#: freshness gate says — a re-ask never starts one, and the transcripts it
+#: had not reached would stay stale until a later search (Bugbot, #2924).
+_unfinished = False
 #: What `forget` could not finish on this stamp's index (a checkpoint blocked
 #: by a reader, a file Windows would not delete while it was open), one MARKER
 #: FILE PER ENTRY: `<index>.pending-<what>-<unique>`, `what` "checkpoint" or
@@ -609,7 +614,7 @@ def sync() -> int:
     """One pass over every transcript on the machine; returns how many files
     it (re)indexed. Synchronous: the background thread runs it, and tests
     call it directly."""
-    global _built, _failed, _last_pass, _progress
+    global _built, _failed, _last_pass, _progress, _unfinished
     with _LOCK:
         started = time.monotonic()
         paths = tasks_store.transcripts()
@@ -664,10 +669,13 @@ def sync() -> int:
             con.close()
         _redo_pending()
         if stopped:
-            # Not a whole pass: `building` stays as it was, and the next ask
-            # (a re-ask too, `ensure_started`) runs it again from here.
+            # Not a whole pass: `building` stays as it was, and it runs again
+            # from here once the erase is done (`_resume_locked`).
+            with _STATE:
+                _unfinished = True
             return wrote
         with _STATE:
+            _unfinished = False
             _built = True
             _failed = False
             _last_pass = time.monotonic()
@@ -689,6 +697,17 @@ def _run() -> None:
     finally:
         with _STATE:
             _thread = None
+            _resume_locked()
+
+
+def _resume_locked() -> None:
+    """With `_STATE` held: run the pass an erase stopped, now that no erase
+    waits (`_unfinished`). Called as a pass thread ends and as an erase ends,
+    so whichever comes last starts it."""
+    global _thread
+    if _unfinished and _forgetting == 0 and _thread is None:
+        _thread = threading.Thread(target=_run, name="tasks-search", daemon=True)
+        _thread.start()
 
 
 def ensure_fresh() -> None:
@@ -787,6 +806,8 @@ def forget(session_id: str, transcript: str | None = None) -> None:
                 _forgetting -= 1
                 if _forgetting == 0:
                     _YIELD.clear()
+    with _STATE:
+        _resume_locked()
 
 
 def _write_forget(session_id: str, transcript: str | None) -> str | None:
@@ -1337,8 +1358,9 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
 def reset() -> None:
     """Forget this process's state (tests, `routers/tasks.reset_cache`). Waits
     for a running pass so it cannot write into the next test's directory."""
-    global _thread, _built, _failed, _last_pass, _progress, _pruned, _own_checked
+    global _thread, _built, _failed, _last_pass, _progress, _pruned, _own_checked, _unfinished
     with _STATE:
+        _unfinished = False  # no resumed pass may start behind the join
         thread = _thread
     if thread is not None:
         thread.join(30)
@@ -1350,3 +1372,4 @@ def reset() -> None:
         _progress = (0, 0)
         _pruned = False
         _own_checked = False
+        _unfinished = False
