@@ -260,6 +260,12 @@ describe("paletteRows", () => {
     expect(rows.map((x) => x.name)).toEqual(["c1", "f1", "f2", "a1"]);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"], [3, "Apps"]]);
   });
+  test("empty field: the recent tasks are the last section, after Apps", () => {
+    const withTasks = { ...data.recents, apps: [r("a1", "app")], tasks: [r("t1", "task"), r("t2", "task")] };
+    const { rows, sections } = paletteRows({ ...data, recents: withTasks }, "", null);
+    expect(rows.map((x) => x.name)).toEqual(["c1", "f1", "f2", "a1", "t1", "t2"]);
+    expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"], [3, "Apps"], [4, "Tasks"]]);
+  });
   test("an empty group draws no head", () => {
     const { sections } = paletteRows(data, "  ", null);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"]]);

@@ -156,9 +156,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   // PALETTE MODE is the Cmd+K look (D1653).
   const palette = !!host.palette;
   const offersCanvases = () => (host.showCanvases ? host.showCanvases() : true);
-  // The type filters this host offers: Cmd+K never searches tasks; Canvases off hides canvas and S3.
-  // The palette offers no Tasks filter (D1654: Cmd+K does not search tasks; the native launcher still does).
-  const offers = (f: FilterType) => (f === "task" ? !palette : f === "canvas" || f === "s3" ? offersCanvases() : true);
+  // The type filters this host offers: every one (Tasks too, in Cmd+K as in the native page, D1661); Canvases off hides canvas and S3.
+  const offers = (f: FilterType) => (f === "canvas" || f === "s3" ? offersCanvases() : true);
   const panel = el("div", "lv-panel" + (palette ? " lv-palette" : ""));
   const field = el("div", "lv-field");
   const q = el("input", "lv-q");

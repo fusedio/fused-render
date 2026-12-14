@@ -137,6 +137,30 @@ def _task_rows(q: str, limit: int | None = None) -> list[dict]:
         return []
 
 
+def _recent_task_rows(limit: int) -> list[dict]:
+    """The ``limit`` most recently active tasks as launcher task rows (the
+    shape `launcher.task_results` emits), newest first by the listing's
+    ``last_active`` (``started`` when a task never ran). An unreadable
+    listing is no tasks."""
+    try:
+        from fused_render.server.routers import tasks as tasks_router
+
+        rows = [r for r in tasks_router.launcher_task_rows()
+                if isinstance(r, dict) and r.get("key") and r.get("kind") != "draft"]
+
+        def at(r: dict) -> float:
+            try:
+                return float(r.get("last_active") or r.get("started") or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        rows.sort(key=at, reverse=True)
+        return launcher.task_rows_for(rows[:limit])
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.debug("recent task rows failed", exc_info=True)
+        return []
+
+
 def _sized(rows: list[dict]) -> list[dict]:
     """Every file/folder row says its ``size`` (None where the source has none)."""
     for r in rows:
@@ -185,22 +209,15 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     threadpool. A query that is a path on disk (`launcher.path_row`) is not
     searched: its one row, to open it.
 
-    ``view=palette`` never searches tasks: ``tasks`` and ``mixed`` hold none and
-    ``type=task`` answers empty.
-
     ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
     that one group only, more deeply, the others empty; with no query nothing
     is searched. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
     # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
+    # It searches tasks like the native page, and its empty state lists recent ones (D1661, which amends D1654).
     palette = view == "palette"
     type_ = type if type in launcher.FILTER_TYPES else ""
-    if palette and type_ == "task":
-        # Cmd+K does not search tasks (D1654): the type is a filter
-        # it does not offer, so it answers with nothing, never a 400.
-        return {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
-                "files_reason": "", "remote": [], "mixed": []}
     pasted = launcher.path_row(q)
     if type_:
         return _typed_reply(q, type_, pasted, palette)
@@ -213,8 +230,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
         return reply
     typed = bool(q.strip())
     remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
-    # The palette never searches tasks (only the native launcher does).
-    tasks = _remote_pool.submit(_task_rows, q) if typed and not palette else None
+    tasks = _remote_pool.submit(_task_rows, q) if typed else None
     apps = launcher.results(q, _running())
     bots = launcher.bot_results(q)
     # The palette's one mixed list takes up to 20 files; the rest ride along.
@@ -239,5 +255,5 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
                     "remote": remote_rows})
             _sized(reply["mixed"])
         else:
-            reply["recents"] = launcher.palette_recents()
+            reply["recents"] = launcher.palette_recents(tasks=_recent_task_rows(launcher.PALETTE_RECENTS))
     return reply

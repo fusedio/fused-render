@@ -52,8 +52,8 @@ export interface LauncherReply {
   files?: LauncherRow[];
   files_reason?: string;
   remote?: LauncherRow[];
-  /** `view=palette`, empty query: the three recents lists (launcher.py `palette_recents`). */
-  recents?: { canvases?: LauncherRow[]; files?: LauncherRow[]; apps?: LauncherRow[] };
+  /** `view=palette`, empty query: the four recents lists (launcher.py `palette_recents`). */
+  recents?: { canvases?: LauncherRow[]; files?: LauncherRow[]; apps?: LauncherRow[]; tasks?: LauncherRow[] };
   /** `view=palette`, typed query: one ranked list (launcher.py `mixed_rank`). */
   mixed?: LauncherRow[];
   /** `type=file`: how many hits the server fetched, and whether that hit its cap. */
@@ -221,7 +221,7 @@ export function orderRows(data: LauncherReply, text: string): {
   return { apps, files, remote, filesReason: String(data.files_reason || ""), rows };
 }
 
-/** The palette's list. Empty field, no filter: the recents — canvases, files, apps, each under its title (`sections`
+/** The palette's list. Empty field, no filter: the recents — canvases, files, apps, tasks, each under its title (`sections`
  *  maps the first row's index to it). Typed, no filter: the server's one mixed list (the grouped order if an older
  *  server sent none). A filter: that group's rows as the normal keys carry them. */
 export function paletteRows(data: LauncherReply, text: string, filter: FilterType | null): {
@@ -237,7 +237,7 @@ export function paletteRows(data: LauncherReply, text: string, filter: FilterTyp
   if (text.trim()) return { rows: Array.isArray(data.mixed) ? data.mixed : orderRows(data, text).rows, sections };
   const rows: LauncherRow[] = [];
   const rec = data.recents || {};
-  for (const [title, group] of [["Canvases", rec.canvases], ["Files", rec.files], ["Apps", rec.apps]] as const) {
+  for (const [title, group] of [["Canvases", rec.canvases], ["Files", rec.files], ["Apps", rec.apps], ["Tasks", rec.tasks]] as const) {
     const g = list(group);
     if (!g.length) continue;
     sections.set(rows.length, title);

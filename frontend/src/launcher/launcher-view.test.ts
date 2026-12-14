@@ -264,7 +264,7 @@ describe("the launcher view", () => {
     expect(chips.filter((c) => c.hidden).map((c) => c.textContent)).toEqual(["Canvases", "S3"]);
   });
 
-  test("`:` lists the filters to pick: no request, no Tasks in Cmd+K, Enter applies", async () => {
+  test("`:` lists the filters to pick: no request, Tasks in both hosts, Enter applies", async () => {
     for (const palette of [false, true]) {
       const m = mount({ palette });
       m.view.shown();
@@ -274,7 +274,7 @@ describe("the launcher view", () => {
       m.type(":");
       expect(m.net.waiting.length).toBe(before);
       const names = () => m.rows().map((r) => r.querySelector(".lv-name")!.textContent);
-      expect(names()).toEqual(palette ? ["Apps", "Canvases", "Files", "Bots", "S3"] : ["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+      expect(names()).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
       expect(m.rows()[0].querySelector(".lv-sub")!.textContent).toBe(":app");
       expect(m.panel.all("lv-sect").length).toBe(0);
       expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("");
@@ -292,15 +292,13 @@ describe("the launcher view", () => {
     }
   });
 
-  test("`:zzz` and an unoffered `:task` stay plain text and search", async () => {
+  test("`:zzz` stays plain text and searches", async () => {
     const m = mount({ palette: true });
     m.view.shown();
     m.net.waiting[0].land([A]);
     await settle();
     m.type(":zzz");
     expect(m.net.waiting.some((w) => w.url.includes("q=%3Azzz"))).toBe(true);
-    m.type(":task");
-    expect(m.net.waiting.some((w) => w.url.includes("q=%3Atask"))).toBe(true);
   });
 
   test("a reply in flight for earlier text does not overwrite the menu", async () => {
@@ -312,7 +310,7 @@ describe("the launcher view", () => {
     m.type(":");
     m.net.waiting[1].land([B]);
     await settle();
-    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Canvases", "Files", "Bots", "S3"]);
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
   });
 
   test("palette: the empty line names no type; the plain host keeps its copy", async () => {
@@ -328,29 +326,17 @@ describe("the launcher view", () => {
     }
   });
 
-  test("Cmd+K has no Tasks chip and `:task ` stays plain text; the native host keeps both", async () => {
-    const pal = mount({ palette: true });
-    expect(pal.panel.all("lv-chip").map((c) => c.textContent)).toEqual(["All", "Apps", "Canvases", "Files", "Bots", "S3"]);
-    pal.view.shown();
-    pal.net.waiting[0].reply({ recents: {} });
-    await settle();
-    pal.type(":task foo");
-    expect(pal.input.value).toBe(":task foo");
-    expect(pal.net.waiting[1].url).not.toContain("type=");
-    pal.type(":ta");
-    expect(pal.panel.all("lv-chip").some((c) => c.classList.contains("lv-pending"))).toBe(false);
-    pal.type(":t");
-    expect(pal.panel.all("lv-chip").some((c) => c.classList.contains("lv-pending"))).toBe(false);
-    expect(pal.net.waiting.some((w) => w.url.includes("type=task"))).toBe(false);
-
-    const nat = mount();
-    expect(nat.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");
-    nat.view.shown();
-    nat.net.waiting[0].land([A]);
-    await settle();
-    nat.type(":task foo");
-    expect(nat.input.value).toBe("foo");
-    expect(nat.net.waiting[1].url).toContain("type=task");
+  test("Cmd+K offers the Tasks chip and `:task ` like the native host (D1661)", async () => {
+    for (const palette of [true, false]) {
+      const m = mount({ palette });
+      expect(m.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");
+      m.view.shown();
+      m.net.waiting[0].land([A]);
+      await settle();
+      m.type(":task foo");
+      expect(m.input.value).toBe("foo");
+      expect(m.net.waiting[1].url).toContain("type=task");
+    }
   });
 
   test("canvases off: a typed `:canvas ` / `:s3 ` stays plain text, no filter", async () => {
@@ -468,6 +454,20 @@ describe("the launcher view", () => {
       expect(m.panel.querySelector(".lv-keys")!.html).toContain("filter by type");
       m.key("1", { code: "Digit1", altKey: true });
       expect(m.picks).toEqual([]);
+    });
+
+    test("recent tasks draw under a Tasks head after Apps, with the task glyph and status", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      const t = row({ kind: "task", path: "k1", id: "TASK-001", name: "Data task", status: "done", url: "/tasks?peek=k1" });
+      m.net.waiting[0].reply({ recents: { apps: [A], tasks: [t] } });
+      await settle();
+      expect(m.panel.all("lv-sect").map((h) => h.textContent)).toEqual(["Apps", "Tasks"]);
+      expect(m.rows().length).toBe(2);
+      expect(m.rows()[1].querySelector(".lv-name")!.textContent).toBe("Data task");
+      m.key("ArrowDown");
+      m.key("Enter");
+      expect(m.picks).toEqual([t]);
     });
 
     test("typed: one mixed list, the match marked in name and path, the type in the meta column", async () => {

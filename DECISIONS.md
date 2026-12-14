@@ -6065,6 +6065,7 @@ Amended by D1654.
 
 ## D1654: Cmd+K does not search tasks; the native launcher still does (2026-12-14)
 Amends D1653.
+Amended by D1661.
 - **Decision.** `GET /api/launcher?view=palette` never runs the task search: `tasks` and `mixed` hold no task row, and `view=palette&type=task` answers empty (no 400). Without `view=palette` (the native ⌥Space page) `tasks`, `type=task` and the `:task` filter are unchanged. In palette mode the view offers no Tasks chip, and `:task `, `:ta` and `:t` are plain query text: `parseFilter` takes the filters the host offers, the same gate that already hides Canvases and S3 chips when canvases are off. Bots stay in both.
 - **Why.** Owner decision on the Cmd+K palette: it does not search tasks. The native page keeps them.
 
@@ -6072,3 +6073,7 @@ Amends D1653.
 Amends D1621, D1622.
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
 - **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
+## D1661: Cmd+K searches tasks again and lists recent tasks when empty (2026-12-14)
+Amends D1654.
+- **Decision.** Reversed at the owner's request: `GET /api/launcher?view=palette` searches tasks again. `tasks` and `mixed` hold matching task rows, `view=palette&type=task` returns them, and the view offers the Tasks chip, `:task ` and the `:` menu entry. The empty state gains a Tasks section after Apps (the four most recently active tasks, by `last_active`), and every section tops up so it is not blank: apps fill from the desk, then the registry's apps; files fill with Desktop, Documents and Downloads when they exist; canvases fall back to clones as before. Topped-up rows have `opened_at` None. `palette_recents` takes the task rows from the router.
+- **Why.** The owner wants tasks reachable from Cmd+K, and a profile with no open history showed only "Nothing opened yet".

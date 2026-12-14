@@ -711,6 +711,7 @@ def test_palette_recent_folder_is_a_folder_row(home, tmp_path, monkeypatch):
     from fused_render.shell import recents
 
     monkeypatch.setattr(apps_router, "recent_apps", lambda limit: [])
+    _fake_home(tmp_path, monkeypatch)
     # The store is files-only today (D22) and drops a folder at its own existence check;
     # let it through so the row's kind is what is under test.
     monkeypatch.setattr(recents, "_local_exists", os.path.exists)
@@ -734,33 +735,106 @@ def test_palette_recents_survive_broken_stores(home, monkeypatch):
     monkeypatch.setattr(recents, "_read", boom)
     monkeypatch.setattr(launcher, "recent_rows", boom)
     monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
-    assert launcher.palette_recents() == {"canvases": [], "files": [], "apps": []}
+    monkeypatch.setattr(launcher, "desk_rows", boom)
+    monkeypatch.setattr(launcher, "registry", boom)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert launcher.palette_recents() == {"canvases": [], "files": [], "apps": [], "tasks": []}
+
+
+def _fake_home(tmp_path, monkeypatch, *names):
+    h = tmp_path / "userhome"
+    h.mkdir()
+    for n in names:
+        (h / n).mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))
+    return h
+
+
+def test_palette_recents_top_up_apps_from_desk_then_registry(home, tmp_path, monkeypatch):
+    from fused_render.server.routers import apps as apps_router
+
+    _fake_home(tmp_path, monkeypatch)
+    monkeypatch.setattr(apps_router, "recent_apps", lambda limit: [
+        {"path": str(tmp_path / "r0"), "name": "r0", "opened_at": 5.0}])
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit, with_opened_at=False: [
+        {**_row("app", "r0"), "opened_at": 5.0}])
+    monkeypatch.setattr(launcher, "desk_rows", lambda: [
+        _row("canvas", "deskcanvas"), _row("app", "d1"), _row("app", "r0")])
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
+        _row("app", "d1"), _row("canvas", "regcanvas"), _row("appfile", "g1"),
+        _row("app", "g2"), _row("app", "g3")])
+    apps = launcher.palette_recents()["apps"]
+    # History first, then the desk's apps, then the registry's; canvases and repeats are skipped.
+    assert [r["name"] for r in apps] == ["r0", "d1", "g1", "g2"]
+    assert [r["opened_at"] for r in apps] == [5.0, None, None, None]
+    assert [r["name"] for r in launcher.palette_recents(limit=2)["apps"]] == ["r0", "d1"]
+
+
+def test_palette_recents_top_up_files_with_home_folders(home, tmp_path, monkeypatch):
+    from fused_render.shell import recents
+
+    h = _fake_home(tmp_path, monkeypatch, "Downloads", "Desktop")  # no Documents
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit, with_opened_at=False: [])
+    monkeypatch.setattr(launcher, "desk_rows", lambda: [])
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [])
+    monkeypatch.setattr(recents, "_read", lambda: {"entries": []})
+    files = launcher.palette_recents()["files"]
+    assert [(r["name"], r["kind"], r["size"], r["opened_at"]) for r in files] == [
+        ("Desktop", "folder", None, None), ("Downloads", "folder", None, None)]
+    assert files[0]["path"] == launcher._file_row(str(h / "Desktop"), True)["path"]
+    # A recent file leads; a home folder that is already a recent is not repeated.
+    entry = {"url": view_url_path(str(h / "Desktop")), "openedAt": "2026-01-01T00:00:09+00:00"}
+    monkeypatch.setattr(recents, "_local_exists", os.path.exists)
+    monkeypatch.setattr(recents, "_read", lambda: {"entries": [entry]})
+    files = launcher.palette_recents()["files"]
+    assert [r["name"] for r in files] == ["Desktop", "Downloads"]
+    assert isinstance(files[0]["opened_at"], float) and files[1]["opened_at"] is None
+
+
+def test_palette_recents_tasks_pass_through_capped(home, tmp_path, monkeypatch):
+    _fake_home(tmp_path, monkeypatch)
+    rows = [_row("task", f"t{i}") for i in range(7)]
+    assert [r["name"] for r in launcher.palette_recents(tasks=rows)["tasks"]] == ["t0", "t1", "t2", "t3"]
+    assert launcher.palette_recents(limit=2, tasks=rows)["tasks"] == rows[:2]
+    assert launcher.palette_recents()["tasks"] == []
+
+
+def test_palette_empty_reply_lists_recent_tasks_newest_first(groups, monkeypatch):
+    from fused_render.server.routers import tasks as tasks_router
+
+    listing = [_task(f"k{i}", f"task {i}", tid=f"TASK-00{i}", at=float(i * 10)) for i in range(6)]
+    listing.append(_task("kd", "a draft", at=999.0, kind="draft"))
+    listing.append(_task("kz", "never ran", at=0.0))
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", lambda: listing)
+    rec = groups.get("/api/launcher?view=palette").json()["recents"]
+    assert [r["name"] for r in rec["tasks"]] == ["task 5", "task 4", "task 3", "task 2"]
+    assert all(r["kind"] == "task" and r["url"].startswith("/tasks?peek=") for r in rec["tasks"])
+    assert rec["tasks"][0]["id"] == "TASK-005" and rec["tasks"][0]["task"]["key"] == "k5"
+
+    def boom():
+        raise RuntimeError("listing gone")
+
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+    assert groups.get("/api/launcher?view=palette").json()["recents"]["tasks"] == []
 
 
 def test_palette_typed_reply_carries_the_mixed_list(groups):
     body = groups.get("/api/launcher?q=cat&view=palette").json()
     assert len(body["mixed"]) <= launcher.MAX_RESULTS
     assert {"app", "file", "bot", "s3"} <= {r["kind"] for r in body["mixed"]}
-    assert "task" not in {r["kind"] for r in body["mixed"]}
     assert all("size" in r for r in body["mixed"] if r["kind"] in ("file", "folder"))
     assert "mixed" not in groups.get("/api/launcher?q=cat").json()
 
 
-def test_palette_never_searches_tasks(groups, monkeypatch):
-    from fused_render.server.routers import tasks as tasks_router
-
-    def boom(*a, **k):
-        raise AssertionError("task search ran for a palette request")
-
-    monkeypatch.setattr(launcher, "task_results", boom)
-    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+def test_palette_searches_tasks(groups):
     body = groups.get("/api/launcher?q=cat&view=palette").json()
-    assert body["tasks"] == []
-    assert "task" not in {r["kind"] for r in body["mixed"]}
+    assert [r["kind"] for r in body["tasks"]] == ["task"]
+    assert "task" in {r["kind"] for r in body["mixed"]}
     typed = groups.get("/api/launcher?q=cat&view=palette&type=task")
     assert typed.status_code == 200
-    body = typed.json()
-    assert body["tasks"] == [] and body["mixed"] == []
+    assert [r["name"] for r in typed.json()["tasks"]] == ["cat task"]
 
 
 def test_task_type_without_palette_still_returns_the_task(groups):
