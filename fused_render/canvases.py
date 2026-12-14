@@ -1185,10 +1185,21 @@ class _ActiveLogin:
     # child's own `webbrowser.open` opens nothing (WSL, ssh, a container).
     # None for an external CLI, whose login never prints one.
     url: str | None = None
+    # Why it ended without signing in, as the driver said it
+    # (`_fused_login.ERROR_LINE_PREFIX`); None while it waits, and for an
+    # external CLI.
+    error: str | None = None
+    # Set once its stdout is read to EOF: a dead child is reported gone only
+    # after that, so its last words (`error`) are in before a page asks why.
+    drained: threading.Event = dataclasses.field(default_factory=threading.Event)
 
 
 _LOGIN_LOCK = threading.Lock()
 _active_login: _ActiveLogin | None = None
+# The last sign-in's reason for ending without one, per credentials store,
+# kept after its child is gone so the page can say it (status `login_error`);
+# dropped when the next sign-in for that store starts or is cancelled.
+_last_login_error: dict[str, str] = {}
 
 
 def _login_for(store: str) -> _ActiveLogin | None:
@@ -1203,11 +1214,14 @@ def _reap_login() -> _ActiveLogin | None:
     with _LOGIN_LOCK:
         login = _active_login
         if login is not None and login.proc.poll() is not None:
+            if login.proc.stdout is not None:
+                login.drained.wait(1.0)
             _active_login = login = None
         return login
 
 
 _LOGIN_URL_PREFIX = b"FUSED_LOGIN_URL "  # _fused_login.URL_LINE_PREFIX
+_LOGIN_ERROR_PREFIX = b"FUSED_LOGIN_ERROR "  # _fused_login.ERROR_LINE_PREFIX
 
 
 def _drain_login(login: _ActiveLogin) -> None:
@@ -1222,6 +1236,11 @@ def _drain_login(login: _ActiveLogin) -> None:
                 url = raw[len(_LOGIN_URL_PREFIX):].decode("utf-8", "replace").strip()
                 if url.startswith(("https://", "http://")):
                     login.url = url
+            elif raw.startswith(_LOGIN_ERROR_PREFIX):
+                message = raw[len(_LOGIN_ERROR_PREFIX):].decode("utf-8", "replace").strip()
+                if message:
+                    login.error = message[:500]
+                    _last_login_error[login.store] = login.error
     except (OSError, ValueError):
         pass  # a killed child closes the pipe under us
     finally:
@@ -1229,6 +1248,7 @@ def _drain_login(login: _ActiveLogin) -> None:
             stream.close()
         except OSError:
             pass
+        login.drained.set()
 
 
 def _watch_login(login: _ActiveLogin) -> None:
@@ -1392,6 +1412,10 @@ def api_canvases_status(env: str = ""):
         # The sign-in page's address while that login waits, for the page's
         # "browser did not open?" link; null until the child has printed it.
         "login_url": login.url if login is not None else None,
+        # Why this store's last sign-in ended without signing in, in the
+        # driver's words (a port held, the tenant refusing the callback, a
+        # proxy breaking the token exchange); null when it did not say.
+        "login_error": None if login is not None else _last_login_error.get(credentials_file(auth_env)),
         # The DEFAULT environment (the catalog's initial pick), and whether
         # FUSED_RENDER_WORKBENCH_ENV pins it — the catalog then disables its
         # environment picker, since `_require_env` refuses the other env.
@@ -1929,23 +1953,67 @@ def _flavor_scheme() -> str:
 _SETUP_MAX = 16 * 1024
 
 
-def setup_from_text(text: str) -> dict | None:
-    """A deployment draft from a setup link or its JSON, else None."""
+_SETUP_PAYLOAD = re.compile(r"deployment=([A-Za-z0-9_\-=]+)")
+
+
+def _setup_link_payload(raw: str) -> dict | None:
+    """The JSON a setup link carries, found anywhere in ``raw``.
+
+    Tolerant on purpose (2026-12-14): a company's mail or web gateway hands
+    the link on rewritten, wrapped in its own address
+    (``https://<gateway>/fused-render://open?deployment=…``,
+    ``…/v3/__fused-render://…__;!!…``), percent-encoded once or twice, or
+    broken across lines by a chat or mail client. The payload is base64url,
+    which holds no whitespace, so every space is dropped, the text is
+    decoded until it stops changing, and the run after ``deployment=`` is
+    read — trimmed of a wrapper's trailing ``_`` / ``=`` when the whole run
+    does not decode."""
     import base64
 
+    match = _SETUP_PAYLOAD.search(_unwrapped(raw))
+    if match is None:
+        return None
+    payload = match.group(1)
+    trimmed = payload.rstrip("_=")
+    for candidate in (payload.rstrip("="), trimmed, trimmed[:-1], trimmed[:-2]):
+        if not candidate:
+            continue
+        try:
+            padded = candidate + "=" * (-len(candidate) % 4)
+            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            continue
+        if isinstance(obj, dict):
+            return obj
+    return None
+
+
+def _unwrapped(raw: str) -> str:
+    """``raw`` without whitespace, percent-decoded until it stops changing
+    (at most three times: a gateway that encodes an encoded link)."""
+    text = "".join(raw.split())
+    for _ in range(3):
+        decoded = urllib.parse.unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def _looks_like_setup_link(text: str) -> bool:
+    """Does ``text`` hold a setup link anywhere, plain or percent-encoded?"""
+    folded = _unwrapped(text).lower()
+    return f"{_flavor_scheme()}:" in folded or "deployment=" in folded
+
+
+def setup_from_text(text: str) -> dict | None:
+    """A deployment draft from a setup link or its JSON, else None."""
     raw = (text or "").strip()
     if not raw or len(raw) > _SETUP_MAX:
         return None
     obj = None
-    marker = "deployment="
-    if raw.lower().startswith(f"{_flavor_scheme()}:") and marker in raw:
-        payload = raw.split(marker, 1)[1].split("&", 1)[0]
-        payload = urllib.parse.unquote(payload)
-        try:
-            padded = payload + "=" * (-len(payload) % 4)
-            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-        except (ValueError, UnicodeError):
-            return None
+    if _looks_like_setup_link(raw):
+        obj = _setup_link_payload(raw)
     elif raw.startswith("{"):
         try:
             obj = json.loads(raw)
@@ -2040,7 +2108,7 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
     setup = setup_from_text(text)
     if setup is not None:
         return {"deployments": [setup]}
-    if text.strip().startswith(("{", f"{_flavor_scheme()}:")):
+    if text.strip().startswith("{") or _looks_like_setup_link(text):
         return _code_error("that setup link or JSON could not be read; copy it again "
                            "from the workbench", "invalid_setup")
     try:
@@ -2767,11 +2835,33 @@ def _optional_env(env: str) -> tuple[str | None, JSONResponse | None]:
     return _require_env(env)
 
 
+def _end_login(login: _ActiveLogin) -> None:
+    """Stop a login child and wait for it to be gone, so the next status read
+    already says no sign-in is out (a cancel answered before the child died
+    left the page re-adopting it) and its callback port is free for the next
+    one. Callers hold no lock."""
+    login.proc.terminate()
+    try:
+        login.proc.wait(3)
+    except subprocess.TimeoutExpired:
+        login.proc.kill()
+        try:
+            login.proc.wait(2)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 @router.post("/api/canvases/login")
-def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)):
+def api_canvases_login(env: str = "", takeover: bool = False,
+                       x_fused: str | None = Header(default=None)):
     """Start the browser `fused login` for `env` (default: the auth env).
     A named deployment signs in against its table's `[auth]` tenant. One
-    login at a time, whatever its env."""
+    login at a time, whatever its env (every tenant calls back on the same
+    localhost ports). `takeover`: a person pressed Sign in for THIS env, so
+    another env's sign-in still waiting in the browser is one they left
+    (2026-12-14: a first run started Fused prod's, moved on to their
+    company's deployment, and its Sign in sat disabled behind the abandoned
+    one for five minutes) — it is stopped and this one starts."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -2783,6 +2873,10 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
         return _no_cli_error()
     global _active_login
     store = credentials_file(env)
+    if takeover:
+        other = _reap_login()
+        if other is not None and other.store != store:
+            _end_login(other)
     with _LOGIN_LOCK:
         login = _active_login
         if login is not None and login.proc.poll() is None and login.store != store:
@@ -2836,6 +2930,7 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
                 return _error(f"could not run the fused CLI ({cli.command[0]}): {e}")
             _cli_cache_clear()
             _forget_staff(store)
+            _last_login_error.pop(store, None)
             login = _ActiveLogin(proc=proc, started_at=time.time(), store=store, env=env)
             _active_login = login
             threading.Thread(target=_watch_login, args=(login,), daemon=True).start()
@@ -2851,7 +2946,8 @@ def api_canvases_login_cancel(x_fused: str | None = Header(default=None)):
         return guard
     login = _reap_login()
     if login is not None:
-        login.proc.terminate()
+        _end_login(login)
+        _last_login_error.pop(login.store, None)
     return {"ok": True, "canceled": login is not None}
 
 
