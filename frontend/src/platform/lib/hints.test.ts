@@ -1,8 +1,9 @@
 // The caption's rules that need no document: which part of a box a hint
 // belongs to (`grabVerdict`), where a hint opening to the right stands
-// (`besideRight`), and that Escape only listens (`onKey`).
+// (`besideRight`), how far from the pointer it stands (`pointerOffset`), and
+// that Escape only listens (`onKey`).
 import { afterEach, describe, expect, test } from "bun:test";
-import { besideRight, grabVerdict, onKey } from "./hints";
+import { besideRight, grabVerdict, onKey, pointerOffset } from "./hints";
 import { LEFT_BAR_GAP, setRailOnLeft } from "./rail-side";
 
 afterEach(() => setRailOnLeft(false));
@@ -46,6 +47,18 @@ describe("grabVerdict (D1641: the drag hint is where a press drags)", () => {
   test("outside the head (the body) is away: the walk goes on", () => {
     const box = el({ attrs });
     expect(grabVerdict(box, el())).toBe("away");
+  });
+});
+
+describe("pointerOffset (D1659: the drag hint stands nearer the hand)", () => {
+  test("a caption stands below and right of the arrow", () => {
+    expect(pointerOffset(el())).toEqual([12, 18]);
+    expect(pointerOffset(null)).toEqual([12, 18]);
+  });
+
+  test("the caption of a part that grabs stands nearer: the hand is drawn around its hotspot", () => {
+    const [dx, dy] = pointerOffset(el({ attrs: { "data-hint-grab": ".head" } }));
+    expect([dx, dy]).toEqual([8, 12]);
   });
 });
 

@@ -218,6 +218,20 @@ def _flatten_bookmarks(items: list) -> list:
     return out
 
 
+def bookmark_urls() -> set[str]:
+    """Saved targets at every depth, without probing the filesystem for missing files."""
+    items = storage.read_json(_path())
+    if not isinstance(items, list):
+        return set()
+    urls = set()
+    for leaf in _flatten_bookmarks(items):
+        url = leaf.get("url")
+        if isinstance(url, str):
+            # Match the legacy explorer routes normalized by the client on load.
+            urls.add("/explorer" + url if url.startswith(("/view/", "/embed/")) else url)
+    return urls
+
+
 def _bookmark_missing(url: str) -> bool:
     """Whether a bookmark's target is CONFIRMED gone: only when its url decodes
     to a real fs path (_decode_fs_path) AND a probe proves absence. A
