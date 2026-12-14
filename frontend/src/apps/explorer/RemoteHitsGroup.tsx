@@ -49,6 +49,13 @@ export function remoteHighlightTerm(query: string): string {
   return slash < 0 ? rest : rest.slice(slash + 1);
 }
 
+/** One answer, as remembered for a backspace. */
+interface Remembered {
+  hits: RemoteRankHit[];
+  truncated: boolean;
+  elapsedMs: number | null;
+}
+
 export interface RemoteHits {
   /** Every hit fetched for the last answered query. */
   hits: RemoteRankHit[];
@@ -61,6 +68,11 @@ export interface RemoteHits {
   /** The answer on screen is THIS query's (in this order): an empty `hits`
    *  then means no match, not "still asking". */
   settled: boolean;
+  /** The server stopped at the fetch limit: there are more than `hits`. */
+  truncated: boolean;
+  /** How long the answer on screen took, request to response (the count
+   *  pin's latency, as the folder search's); null with no answer. */
+  elapsedMs: number | null;
   showMore: () => void;
 }
 
@@ -84,11 +96,13 @@ export function useRemoteHits(
     query: string;
     ranked: boolean;
     hits: RemoteRankHit[];
+    truncated: boolean;
+    elapsedMs: number | null;
   } | null>(null);
   // Which answered query "Show more" was pressed for — the next answer
   // collapses again without an effect to reset it.
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
-  const memo = useRef(new QueryMemo<RemoteRankHit[]>());
+  const memo = useRef(new QueryMemo<Remembered>());
   const inflight = useRef<AbortController | null>(null);
 
   // A remembered answer from before the preference flipped is in the wrong
@@ -108,25 +122,31 @@ export function useRemoteHits(
     }
     const remembered = memo.current.get(query);
     if (remembered) {
-      setAnswer({ query, ranked, hits: remembered });
+      setAnswer({ query, ranked, ...remembered });
       return;
     }
     const run = () => {
       inflight.current?.abort();
       const ctl = new AbortController();
       inflight.current = ctl;
+      const issuedAt = Date.now();
       remoteRank(query, { signal: ctl.signal, limit: RANK_FETCH_LIMIT, ranked }).then(
         (res) => {
           if (ctl.signal.aborted) return;
+          const got: Remembered = {
+            hits: res.ready ? res.hits : NO_HITS,
+            truncated: res.ready && res.truncated,
+            elapsedMs: Date.now() - issuedAt,
+          };
           // `ready:false` (no store yet, still ingesting) is not remembered:
           // the next keystroke should ask again once the index lands.
-          if (res.ready) memo.current.put(query, res.hits);
-          setAnswer({ query, ranked, hits: res.ready ? res.hits : NO_HITS });
+          if (res.ready) memo.current.put(query, got);
+          setAnswer({ query, ranked, ...got });
         },
         (err: Error) => {
           if (ctl.signal.aborted || err.name === "AbortError") return;
           // Silent: a bucket outage must never put an error over local results.
-          setAnswer({ query, ranked, hits: NO_HITS });
+          setAnswer({ query, ranked, hits: NO_HITS, truncated: false, elapsedMs: null });
         },
       );
     };
@@ -144,6 +164,8 @@ export function useRemoteHits(
     shown,
     held,
     settled: live && !held,
+    truncated: live && answer.truncated,
+    elapsedMs: live ? answer.elapsedMs : null,
     showMore: () => setExpandedFor(answered),
   };
 }

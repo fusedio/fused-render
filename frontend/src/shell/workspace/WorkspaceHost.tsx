@@ -2582,7 +2582,7 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1668): every tab's URL, the
+  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
   // active one's included — while one shows the Bots page the inbox's bots
   // stay, as a tab's tasks do.
   const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));

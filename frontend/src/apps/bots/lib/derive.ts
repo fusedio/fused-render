@@ -101,3 +101,41 @@ export const lastBotMsg = (evs: BotEvent[]): string => {
     if (BOT_ROLES.includes(evs[i].role) && evs[i].text) return previewLine(evs[i].text);
   return "";
 };
+
+/** A RED BOT'S BANNER ABOVE ITS COMPOSER (D1669; owner, 2026-12-14: "bots in red >> have retry & ignore when bot is
+ *  red"), or null for none. Only `error`: a `waiting` bot is blocked on a card in its chat — the card, and the composer
+ *  under it, are its answer, and Stop ends it — so, as a task parked on a card (D1668), it gets no banner. `line` is the
+ *  error's own words (`note`, the engine's exception) when the bot kept them. `retry` is the exact text to send again,
+ *  or null (then the banner offers Ignore alone): `task` is only the task's display label (start_task's `label` — a
+ *  routine's, a setup's "Sign in to …", the first of several queued messages), so it is never sent by itself. Retry is
+ *  offered only when the failed task is plainly one message typed here: the newest user line came from this page (no
+ *  `via`), quotes nothing (a reply reaches the model with the quote above it), no task finished after it (`done`), and
+ *  its full text is the label itself. Anything else — a routine, a hand-off, an app or a text, a setup task, queued
+ *  messages, events not loaded yet — cannot be told apart from the label, so it gets no Retry. */
+export function botStuck(
+  b: Pick<Bot, "status" | "note" | "task"> | undefined,
+  events: readonly BotEvent[] = [],
+): { line: string; retry: string | null } | null {
+  if (!b || b.status !== "error") return null;
+  const note = (b.note || "").replace(/\s+/g, " ").trim();
+  return { line: note ? `Stopped with an error: ${note}` : "This bot stopped with an error.", retry: typedTask(b.task, events) };
+}
+
+/** What the banner says when Ignore was answered with the status still `error` (the bot's task thread was still
+ *  closing when the press reached the server): not landed, the banner stays. */
+export const IGNORE_NOT_LANDED = "The bot is still finishing. Try again in a moment.";
+
+/** botStuck's Retry text: the newest user line's full text when it is the failed task's own plain web send. */
+function typedTask(label: string | undefined, events: readonly BotEvent[]): string | null {
+  const want = (label || "").trim();
+  if (!want) return null;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.role === "done") return null;  // a task finished after the last thing typed: the failed one began elsewhere
+    if (e.role !== "user") continue;
+    if ((e.via && e.via.kind !== "web") || e.reply) return null;
+    const text = (e.text || "").trim();
+    return text && text === want ? text : null;
+  }
+  return null;
+}

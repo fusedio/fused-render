@@ -560,6 +560,96 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
+  // D1669: the s3:// home lists each bucket as an explorer folder row, and
+  // the keys are the listing's own (ArrowDown selects, Enter opens). The fold
+  // below the rows ("Remote data") keeps its state for this window, so going
+  // into a bucket and back up its S3 crumb finds it as it was left. The
+  // bucket list and the bucket's listing are mocked: the app never asks Fused
+  // or AWS, and which buckets an account has is its own.
+  test('a bucket opened with the keyboard leaves the S3 dashboard open on the way back', async ({ app, browser }) => {
+    const NEWEST = 1767268800; // 2026-01-01T12:00:00Z
+    const bucket = (name: string) => ({
+      id: `e2e-${name}`,
+      bucket: name,
+      prefix: '',
+      url: `s3://${name}/`,
+      is_public: false,
+      state: 'ready',
+      syncing: false,
+      rows: 1,
+      version: 3,
+      server_version: 3,
+      crawled: true,
+      bytes: 1024,
+      newest: NEWEST,
+      store_bytes: 4096,
+      synced_at: NEWEST,
+      checked_at: NEWEST,
+      error: null,
+      selected: true,
+    });
+    // Both open, so the dashboard starts folded: only the kept state opens it.
+    const BUCKETS = {
+      signed_in: true,
+      selection: 'all',
+      held: false,
+      state: 'ready',
+      error: null,
+      env: null,
+      rows: 2,
+      bytes: 2048,
+      store_bytes: 8192,
+      checked_at: NEWEST,
+      buckets: [bucket('e2e-alpha'), bucket('e2e-beta')],
+    };
+    await browser.route(/\/api\/remote(-index)?\//, async (route) => {
+      const url = new URL(route.request.url);
+      const target = url.searchParams.get('url') ?? '';
+      const name = target.replace(/^s3:\/\//, '').split('/')[0];
+      if (url.pathname === '/api/remote/buckets') {
+        await route.fulfill({ json: BUCKETS });
+      } else if (url.pathname === '/api/remote/stat') {
+        await route.fulfill({
+          json: {
+            url: target, bucket: name, key: '', name, kind: 'dir', size: null, mtime: null,
+            etag: null, cached: false, path: null, warn_bytes: 100 * 1024 * 1024, templates: [],
+          },
+        });
+      } else if (url.pathname === '/api/remote/list') {
+        await route.fulfill({
+          json: {
+            url: target,
+            entries: [{ url: `s3://${name}/readme.txt`, name: 'readme.txt', is_dir: false, size: 1024, mtime: NEWEST }],
+            cursor: null,
+          },
+        });
+      } else {
+        await route.fulfill({ status: 404, json: { error: 'not_found', detail: 'not mocked in this scenario' } });
+      }
+    });
+    const s3 = browser.frameLocator('iframe[title="S3"]');
+    const beta = browser.frameLocator('iframe[title="e2e-beta"]');
+    const dashboard = s3.getByRole('button', /^Remote data/);
+    await app.open('/explorer/view/s3%3A');
+    await s3.getByRole('cell', 'e2e-beta').waitFor();
+    await dashboard.click();
+    await s3.getByRole('button', 'Refresh all').waitFor();
+    // A press on the column header leaves no control focused: the rows' keys
+    // are the page's, not a focused button's.
+    await s3.getByRole('columnheader', 'Name').click();
+
+    // The second row shown, so a list that always opens the first fails.
+    await browser.keyboard.press('ArrowDown');
+    await browser.keyboard.press('ArrowDown');
+    await browser.keyboard.press('Enter');
+    await beta.getByRole('cell', 'readme.txt').waitFor();
+    await beta.getByRole('link', 'S3').click();
+
+    await expect(s3.getByRole('cell', 'e2e-alpha')).toBeVisible();
+    await expect(dashboard).toHaveAttribute('aria-expanded', 'true');
+    await expect(s3.getByRole('button', 'Refresh all')).toBeVisible();
+  });
+
   // D1626: the chevron (tab search) is not drawn while every tab fits; it
   // comes up beside the + once the tabs reach the 80px gap.
   test('with Tasks on the left on, the tab bar shows no chevron while its tabs fit', async ({ app, browser, prefs }) => {

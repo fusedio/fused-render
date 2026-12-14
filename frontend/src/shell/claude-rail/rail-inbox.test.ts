@@ -157,7 +157,7 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   });
 });
 
-describe("the Bots tabs keep the inbox's bots (D1668)", () => {
+describe("the Bots tabs keep the inbox's bots (D1673)", () => {
   test("botsTabsOf reads the Bots page and the bot each tab names", () => {
     expect(botsTabsOf(["/home", "/tasks"])).toEqual(NO_BOTS_TABS);
     expect(botsTabsOf(["/home", "/bots"])).toEqual({ open: true, ids: [] });

@@ -1,5 +1,6 @@
 // Small presentational pieces of the listing: skeleton rows, the clipboard
-// pill, the git status badge, and search-match highlighting.
+// pill, the git status badge, search-match highlighting, and the search scope
+// switch.
 import { highlightSegments } from "@platform/lib/fuzzy";
 import { FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { gitAheadMark, gitMarkFor } from "./git-mark";
@@ -39,6 +40,46 @@ export function ClipMark({ cut, copied }: { cut: boolean; copied: boolean }) {
     <span className={"clip-mark" + (cut ? " cut" : " copied")} title={label}>
       {label}
     </span>
+  );
+}
+
+// D1642: the search scope switch at the head of a folder search's hits
+// ("This Mac | <folder>", "All S3 | <folder>"), the segmented control
+// (.mode-tabs). The whole first, the folder second. The mousedown swallow keeps
+// the search field focused. With no `folder`, the whole option stands alone
+// (the S3 home, which is all of S3). Ends with the space before "Path in".
+export function ScopeSwitch({
+  globalLabel,
+  folder,
+  global,
+  onPick,
+}: {
+  globalLabel: string;
+  folder: string | null;
+  global: boolean;
+  onPick: (global: boolean) => void;
+}) {
+  const options: boolean[] = folder === null ? [true] : [true, false];
+  return (
+    <>
+      <span className="mode-tabs" role="radiogroup" aria-label="Search scope">
+        <span className="mode-tabs-group">
+          {options.map((g) => (
+            <button
+              key={String(g)}
+              type="button"
+              role="radio"
+              aria-checked={global === g}
+              className={"bar-ctl mode-tab" + (global === g ? " active" : "")}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(g)}
+            >
+              <span className="mode-tab-label">{g ? globalLabel : folder}</span>
+            </button>
+          ))}
+        </span>
+      </span>{" "}
+    </>
   );
 }
 

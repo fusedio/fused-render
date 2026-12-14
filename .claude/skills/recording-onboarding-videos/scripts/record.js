@@ -75,8 +75,9 @@ const CLIPS = {
     await p.mouse.move(900, 600);
     return async () => {
       await sleep(p, 900);
-      const row = f.locator('tr, [role=row]').filter({ hasText: 'fused-asset' }).first();
-      let [x, y] = await glide(p, row.getByText('Open', { exact: false }).first(), 30); await p.mouse.click(x, y); await sleep(p, 1900);
+      // The s3:// page is a folder of buckets (D1669): a click on the bucket's row opens it.
+      const row = f.locator('tr[data-bucket-row]').filter({ hasText: 'fused-asset' }).first();
+      let [x, y] = await glide(p, row.getByText('fused-asset', { exact: false }).first(), 30); await p.mouse.click(x, y); await sleep(p, 1900);
       const F = process.env.FOLDER || 'census';
       const g = await tab(p);
       [x, y] = await glide(p, g.getByText(F, { exact: true }).first(), 20); await p.mouse.click(x, y); await sleep(p, 500);
