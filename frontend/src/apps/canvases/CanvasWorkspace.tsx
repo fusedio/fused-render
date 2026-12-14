@@ -1106,21 +1106,12 @@ export default function CanvasWorkspace({
     try {
       const key = `${env}/${name}`;
       const started = await startSync(env, name).catch(async (e: unknown) => {
-        const body = (e as { body?: { code?: unknown; new_name?: unknown } }).body ?? {};
-        if (body.code === "renamed" && typeof body.new_name === "string") {
-          // Renamed since this page opened (a Claude session's queued
-          // `canvas_rename`): follow it, keeping the query (node, chat).
-          await navigateUrl(canvasWorkspacePath(env, body.new_name) + window.location.search, {
-            replace: true,
-          });
-          return null;
-        }
-        if (body.code !== "not_cloned" || cloneTriedRef.current === key) throw e;
+        const code = ((e as { body?: { code?: unknown } }).body ?? {}).code;
+        if (code !== "not_cloned" || cloneTriedRef.current === key) throw e;
         cloneTriedRef.current = key;
         await cloneCanvas(env, name);
         return startSync(env, name);
       });
-      if (started === null) return;
       setOwned(null);
       setTakeoverError(null);
       setForceQuitPid(null);
