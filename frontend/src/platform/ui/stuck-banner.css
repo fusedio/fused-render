@@ -1,0 +1,60 @@
+/* THE RED CHAT'S BANNER, directly above the composer (StuckBanner.tsx; D1668,
+   D1669). The fork notice's skin (apps/claude/styles/composer.css
+   `.fork-notice`): one muted line and quiet outlined buttons, in a bordered
+   strip. Here, in platform, because the Bots page's composer wears it too and
+   does not load the chat's sheet; the shell's own tokens, so both pages draw
+   it alike in either theme. Two classes deep, so a host page's own
+   `button` rule (`.bots-page button`) does not restyle the buttons. */
+.stuck-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  background: var(--row-bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.stuck-banner .stuck-banner-line {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.stuck-banner .stuck-banner-line.is-failed {
+  color: var(--status-failed);
+}
+.stuck-banner .stuck-banner-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+}
+.stuck-banner .stuck-banner-btn {
+  padding: 2px 8px;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  /* The fork notice's stronger edge (`--c-border-strong`), from a shell
+     token: the strip's own border is too faint for a button. */
+  border: 1px solid rgba(var(--fg-muted-rgb), 0.45);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stuck-banner .stuck-banner-btn:hover:not(:disabled) {
+  background: var(--bg);
+}
+.stuck-banner .stuck-banner-btn:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 1px;
+}
+.stuck-banner .stuck-banner-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

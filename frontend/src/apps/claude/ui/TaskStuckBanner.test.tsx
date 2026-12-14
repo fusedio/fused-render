@@ -1,0 +1,60 @@
+// A red task's banner (D1668) belongs to its task: a chat that swaps tasks under
+// one composer never shows the last task's press in flight. And Retry is offered
+// exactly when the Board's Blocked → In Progress drop is.
+import { installDomShim } from "@platform/lib/testDomShim";
+installDomShim();
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { Task, TaskMessage } from "@platform/lib/api";
+
+const { TaskStuckBanner } = await import("./TaskStuckBanner");
+
+const realFetch = globalThis.fetch;
+let release: (() => void) | null = null;
+(globalThis as { fetch: unknown }).fetch = () =>
+  new Promise<Response>((ok) => {
+    release = () => ok(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
+  });
+afterAll(() => { (globalThis as { fetch: unknown }).fetch = realFetch; });
+
+const sent = (over: Partial<TaskMessage> = {}): TaskMessage => ({
+  message_id: "MSG-001", kind: "scheduled", body: "pull the news", at: 1, ran_at: 1, state: "sent", unread: false,
+  entry_id: "e1", template_id: "", turn: "done", anchor: "u1", ...over,
+});
+const task = (key: string, over: Partial<Task> = {}): Task => ({
+  key, task_id: key, project: "/p", target: "/p", session_id: key, title: key, title_source: "ai", description: "",
+  model: "", effort: "", status: "blocked", failed: true, live: false, unread: 0, last_active: 5, message_count: 1,
+  messages: [sent()], ...over,
+} as Task);
+
+const mounted: ReactTestRenderer[] = [];
+afterEach(() => { for (const r of mounted.splice(0)) act(() => r.unmount()); release = null; });
+function mount(t: Task) {
+  let r!: ReactTestRenderer;
+  act(() => { r = create(createElement(TaskStuckBanner, { task: t })); });
+  mounted.push(r);
+  return { r, swap: (x: Task) => act(() => r.update(createElement(TaskStuckBanner, { task: x }))) };
+}
+const buttons = (r: ReactTestRenderer) => r.root.findAllByType("button");
+const words = (r: ReactTestRenderer) => buttons(r).map((b) => String(b.props.children));
+
+describe("TaskStuckBanner", () => {
+  test("Retry is offered exactly when the drop is", () => {
+    expect(words(mount(task("a")).r)).toEqual(["Retry", "Mark as archived"]);
+    // Nothing that went and nothing waiting: the drop is not offered, nor Retry.
+    expect(words(mount(task("b", { messages: [sent({ state: "cancelled" })] })).r)).toEqual(["Mark as archived"]);
+  });
+
+  test("keyed by its task: another task under the same chat never wears the last one's press", async () => {
+    const { r, swap } = mount(task("a"));
+    act(() => buttons(r)[1].props.onClick());
+    expect(words(r)).toEqual(["Retry", "Archiving…"]);
+    // Same status, same time — only the task differs.
+    swap(task("b"));
+    expect(words(r)).toEqual(["Retry", "Mark as archived"]);
+    expect(buttons(r).every((b) => !b.props.disabled)).toBe(true);
+    await act(async () => { release?.(); await new Promise((ok) => setTimeout(ok, 0)); });
+    expect(words(r)).toEqual(["Retry", "Mark as archived"]);
+  });
+});
