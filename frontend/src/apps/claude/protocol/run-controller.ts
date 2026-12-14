@@ -3416,7 +3416,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         for (let tries = 0; !runId && tries < FOLLOWUP_START_WAIT_TRIES; tries++) {
           if (!sending) {
             drop();
-            const { orStart: _o, ...rest } = opts;
+            const { orStart: _o, onOpensTurn, ...rest } = opts;
+            onOpensTurn?.();
             await sendMessage(text, { ...rest, optimisticKey: bubble.key });
             return;
           }

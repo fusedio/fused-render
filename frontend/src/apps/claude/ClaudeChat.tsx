@@ -4492,6 +4492,17 @@ function ChatBody(props: ChatBodyProps) {
             // the queue check and `beginSend` above are awaits the turn can
             // end inside.
             ...(parked || followUp ? { orStart: true } : {}),
+            // …and when it does, the door shuts again for that `start` the
+            // way it does for any fresh send, and opens on the first live
+            // status (the effect above) or at this send's end (`finally`).
+            // A door another send already holds is left to it.
+            onOpensTurn: () => {
+              if (sendHolder.current) return;
+              sendBusy.current = true;
+              setSendLocked(true);
+              sendHolder.current = sendId;
+              liveWait.current = sendId;
+            },
           };
           let ok = true;
           try {

@@ -574,7 +574,14 @@ describe("start → poll → done", () => {
       poll: () => poll({ done: true, text: "ok", segments: [text("ok")] }),
     });
     const key = controller.postOptimisticUser("parked line", "queued");
-    await controller.sendFollowUp("parked line", { optimisticKey: key, orStart: true });
+    // The page hears it before the `start` goes, so it can shut its send latch.
+    const opened: number[] = [];
+    await controller.sendFollowUp("parked line", {
+      optimisticKey: key,
+      orStart: true,
+      onOpensTurn: () => opened.push(agent.of("start").length),
+    });
+    expect(opened).toEqual([0]);
     expect(agent.of("start")).toHaveLength(1);
     expect(agent.of("start")[0]!.fields).toMatchObject({ message: "parked line" });
     expect(users(controller).map((t) => t.text)).toEqual(["parked line"]);
