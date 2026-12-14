@@ -10,6 +10,17 @@ import { ownedConflict } from "@platform/lib/canvas-owned";
 export const canvasWorkspacePath = (env: string, name: string) =>
   `/canvases/${env}/${encodeURIComponent(name)}`;
 
+/** "Show the canvas" on a workspace URL (`?show=canvas`): the page spends it
+ *  on arrival — taken off the address, the page switched to its Canvas mode.
+ *  A canvas page is one tab per page, so "Open as Canvas" may only activate
+ *  a tab left in its Listing mode; the query makes that tab navigate, and the
+ *  page reads it (owner, 2026-12-14). */
+export const CANVAS_SHOW_PARAM = "show";
+
+/** Where "Open as Canvas" goes: the workspace page, asked to show its canvas. */
+export const canvasWorkspaceOpenUrl = (env: string, name: string) =>
+  `${canvasWorkspacePath(env, name)}?${CANVAS_SHOW_PARAM}=canvas`;
+
 /** The hosted workbench's own page of a canvas, `<base>/workbench/<handle>/<name>`. */
 export const workbenchWebUrl = (base: string, handle: string, name: string) =>
   `${base.replace(/\/+$/, "")}/workbench/${encodeURIComponent(handle)}/${encodeURIComponent(name)}`;

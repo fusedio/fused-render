@@ -25,10 +25,10 @@ describe('Canvas folder', () => {
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
     await expect(page.getByRole('radio', 'Canvas')).toBeVisible();
     await page.getByRole('button', 'Folder actions').tap();
-    // The one canvas list (owner, 2026-12-14): the listing's kebab keeps
-    // Open as Canvas beside Open in Workbench.
+    // The Canvas | Listing switch is the folder's "Open as Canvas" (owner,
+    // 2026-12-14): its kebab leads with Open in Workbench.
     await expect(page.getByText('Download canvas')).toBeVisible();
-    await expect(page.getByText('Open as Canvas')).toBeVisible();
+    await expect(page.getByText('Open as Canvas')).toHaveCount(0);
     await expect(page.getByText('Open in Workbench')).toBeVisible();
   });
 

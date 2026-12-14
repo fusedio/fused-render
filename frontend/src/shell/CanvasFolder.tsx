@@ -92,7 +92,7 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
         )}
       </TopbarActions>
       {listing ? (
-        <Listing fsPath={path} barChrome localQuery={search} onOpenCanvas={() => select(false)} />
+        <Listing fsPath={path} barChrome localQuery={search} canvasModes />
       ) : (
         <FileSearchField active folder fsPath={path} onSearch={(query) => {
           setSearch(query);

@@ -644,19 +644,20 @@ def test_clone_of_a_team_copy_without_an_id_is_not_openable(client, base):
 
 
 def test_clone_of_says_to_clone_an_old_layout_canvas(client, base):
-    pre_env = _canvas(base / "old_one")
-    # No env segment: never cloned, even with a marker naming its Fused — a
-    # fresh pull would leave its unpublished edits behind (Preview instead).
-    assert _clone_of_all(client, pre_env)["open"] is None
-    (pre_env / canvas_marker.MARKER_NAME).write_text(
-        json.dumps({"version": 1, "name": "old_one", "sync": "live", "scope": "user",
-                    "base_url": "https://unstable.fused.io/server/v1"}),
-        encoding="utf-8")
-    assert _clone_of_all(client, pre_env)["open"] is None
     pre_scope = _canvas(base / ENV / "older")
     assert _clone_of_all(client, pre_scope)["open"] == {"how": "clone", "env": ENV, "name": "older"}
     # An environment folder is no canvas.
     assert _clone_of_all(client, base / ENV)["open"] is None
+
+
+def test_clone_of_a_folder_with_no_env_segment_is_no_canvas(client, base):
+    """`canvas/<name>`, from before the env folders, is a plain folder now."""
+    pre_env = _canvas(base / "old_one")
+    (pre_env / canvas_marker.MARKER_NAME).write_text(
+        json.dumps({"version": 1, "name": "old_one", "sync": "live", "scope": "user",
+                    "base_url": "https://unstable.fused.io/server/v1"}),
+        encoding="utf-8")
+    assert _clone_of_all(client, pre_env) == {"canvas": None, "open": None, "web": None, "signed_in": False}
 
 
 def test_clone_of_web_names_the_owner_of_a_user_canvas(client, base, clone):

@@ -17,7 +17,7 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasScopeOf, canvasTopSlot, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasScopeOf, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
   "@apps/explorer/lib/bar-menus"
 );
 
@@ -318,12 +318,8 @@ test("canvasScopeOf names a canvas folder's scope", () => {
   expect(canvasScopeOf("/Users/x/Fused/canvas/prod/team/alpha", undefined)).toBeNull();
 });
 
-test("canvasTopSlot: one level under canvas/, a canvas.toml decides", () => {
-  const fused = "/Users/x/Fused";
-  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", fused)).toBe(true);
-  expect(canvasTopSlot("/Users/x/Fused/canvas/prod/user", fused)).toBe(false);
-  expect(canvasTopSlot("/Users/x/Fused/canvas", fused)).toBe(false);
-  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", undefined)).toBe(false);
+test("an old canvas straight under canvas/ is a plain folder", () => {
+  expect(canvasCloneOf("/Users/x/Fused/canvas/old_canvas", "/Users/x/Fused")).toBeNull();
 });
 
 // -- appSettingsUrl ------------------------------------------------------------

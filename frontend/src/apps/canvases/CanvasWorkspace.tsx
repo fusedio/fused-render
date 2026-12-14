@@ -260,7 +260,7 @@ import {
 import { findHostAiModel, hostAiModels } from "./host-ai";
 import { SyncDrawer } from "./SyncDrawer";
 import { notify } from "@platform/lib/notifications";
-import { forgetHandle, rememberedHandle, rememberHandle, workbenchWebUrl } from "@platform/lib/canvas-open";
+import { CANVAS_SHOW_PARAM, forgetHandle, rememberedHandle, rememberHandle, workbenchWebUrl } from "@platform/lib/canvas-open";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
@@ -475,6 +475,17 @@ function takeFocusFromUrl(): CanvasFocus | null {
   return focus;
 }
 
+/** "Show the canvas" (`show=canvas`, "Open as Canvas"; canvas-open), taken
+ *  off the address as it is read, like `focus=`: true when the URL asked. */
+function takeShowFromUrl(): boolean {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(CANVAS_SHOW_PARAM)) return false;
+  const show = url.searchParams.get(CANVAS_SHOW_PARAM) === "canvas";
+  url.searchParams.delete(CANVAS_SHOW_PARAM);
+  window.history.replaceState(window.history.state, "", url);
+  return show;
+}
+
 /** THE COMMENT ASK ON THE URL (`comment=<thread id>`), taken off the address
  *  as it is read, like `focus=`: spent once, on the frame's hello (or at
  *  once, by a hop while the frame is up). */
@@ -647,6 +658,9 @@ export default function CanvasWorkspace({
   // Read ONCE (a state initializer runs at mount alone; a ref's argument
   // would run every render and drop a hop's ask off the URL — reviewer).
   const [bootFocus] = useState<CanvasFocus | null>(() => takeFocusFromUrl());
+  // An arrival's "show the canvas" is spent at mount: the page opens in its
+  // Canvas mode anyway, so only the address is cleaned.
+  useState(() => takeShowFromUrl());
   const bootFocusRef = useRef<CanvasFocus | null>(bootFocus);
   // The URL's comment ask (`takeCommentFromUrl`), the same way: spent on
   // the frame's hello, or at once by a hop while the frame is up.
@@ -2112,6 +2126,13 @@ export default function CanvasWorkspace({
       // frame told to deselect on the way out.
       const here = canvasNameFromPath(window.location.pathname);
       if (!here || here.env !== env || here.name !== name) return;
+      // "Open as Canvas" onto this page, which may sit in its Listing mode
+      // (one tab per canvas page): show the canvas, and keep the page's node
+      // — the hop names none, and it is not a hop to the bare canvas.
+      if (takeShowFromUrl()) {
+        setListing(false);
+        if (!nodeFromUrl() && nodeRef.current) mirrorNodeToUrl(nodeRef.current);
+      }
       const next = nodeFromUrl();
       const focus = takeFocusFromUrl();
       const comment = takeCommentFromUrl();

@@ -50,7 +50,9 @@ const LISTING_SENTINEL_ICON = (
 // mode's first letter; otherwise a monochrome SVG tinted via CSS mask-image +
 // currentColor (so active/inactive coloring is free).
 export function templateModeIcon(entry: TemplateEntry): React.ReactNode {
-  if (entry.mode === "_render") {
+  // canvas.toml's `canvas` view is shown as "Preview" (mode-name.ts), so it
+  // wears the other Preview's mark too (owner, 2026-12-14).
+  if (entry.mode === "_render" || entry.mode === "canvas") {
     return RENDER_SENTINEL_ICON;
   }
   if (entry.mode === "_listing") {

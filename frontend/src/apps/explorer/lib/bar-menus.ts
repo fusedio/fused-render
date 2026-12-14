@@ -59,7 +59,7 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 //   plain   any folder that is neither of the two below
 //   app     a folder with an entry page (GET /api/apps/entry, D301)
 //   canvas  a canvas folder, `<fused_dir>/canvas/<env>/<scope>/<name>` (see
-//           `canvasCloneOf`), or an old-layout one (`canvasTopSlot`)
+//           `canvasCloneOf`)
 //   file    any file
 //   appFile an app's entry page: its folder's app menu
 //   canvasFile a canvas folder's canvas.toml: its folder's canvas menu
@@ -148,9 +148,10 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 // THE CANVAS LIST IS ONE LIST (owner, 2026-12-14): the Canvas mode's kebab,
 // the listing's kebab, background and crumb bar, the folder's row, its
 // canvas.toml's kebab and row and the rail all take their rows from
-// canvas-rows' `canvasMenuRows` and this arrangement. The Canvas mode alone
-// leaves out "Open as Canvas" (it IS the canvas), so "Open in Workbench"
-// leads there.
+// canvas-rows' `canvasMenuRows` and this arrangement. Wherever the bar shows
+// the folder's Canvas | Listing switch (both its modes), the folder's own
+// menus leave out "Open as Canvas" — the switch is it — so "Open in
+// Workbench" leads there; its rows elsewhere keep it.
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
   if (kind === "canvas" || kind === "canvasFile") {
     return grouped([
@@ -209,8 +210,9 @@ export function revealRow(onClick: () => void): MenuEntry[] {
 // with scope `user` (a clone), `team` or `public` (reference copies) — every
 // canvas the Fused folder holds gets the canvas menu (owner, 2026-12-09). The
 // folder itself, not anything in it. Null for anything else, or while
-// `fusedDir` is not known yet. (A pre-D1476 canvas sits one level under
-// `canvas/`, where an environment folder sits too: `canvasTopSlot`.)
+// `fusedDir` is not known yet. A folder straight under `canvas/` — an old
+// canvas from before the environment folders — is a plain folder now (owner,
+// 2026-12-14: one less surface; nobody new has one).
 export function canvasCloneOf(
   path: string,
   fusedDir: string | undefined,
@@ -228,13 +230,6 @@ export function canvasScopeOf(path: string, fusedDir: string | undefined): "user
   if (rel === null) return null;
   const m = /^[^/]+\/(user|team|public)\/[^/]+$/.exec(rel);
   return m ? (m[1] as "user" | "team" | "public") : null;
-}
-
-// One level under `<fusedDir>/canvas/`: an old-layout canvas or an environment
-// folder — the shape cannot tell them apart, its canvas.toml does.
-export function canvasTopSlot(path: string, fusedDir: string | undefined): boolean {
-  const rel = underCanvasRoot(path, fusedDir);
-  return rel !== null && /^[^/]+$/.test(rel);
 }
 
 function underCanvasRoot(path: string, fusedDir: string | undefined): string | null {

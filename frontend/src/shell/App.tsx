@@ -475,9 +475,7 @@ function StatView({
               if (!listing) navigateUrl(workspace, { stay: true, replace: true });
             }} />
           </TopbarActions>
-          {/* Open as Canvas here does what the mode switch's Canvas does: this
-              explorer URL is not the canvas page's, so it navigates to it. */}
-          <Listing fsPath={fsPath} barChrome onOpenCanvas={() => void navigateUrl(workspace, { stay: true, replace: true })} />
+          <Listing fsPath={fsPath} barChrome canvasModes />
         </>
       );
     } else if (s.is_dir && s.templates.length === 0) {

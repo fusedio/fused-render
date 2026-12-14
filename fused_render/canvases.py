@@ -2673,11 +2673,10 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
       `<env>/team/<name>`, `<env>/public/<name>`  a reference copy: copied,
                                                   by its marker's collection id
       `<env>/<name>`                              a pre-D1476 clone: cloned
-      `<name>`                                    an older clone, before the
-                                                  env segment: cloned into the
-                                                  env its marker's base_url
-                                                  names (none known: None)
-    Never raises; no CLI run."""
+                                                  (`_clone` moves it first)
+    A folder straight under the base (`<name>`, from before the env segment)
+    is no canvas any more — a plain folder (owner, 2026-12-14). Never raises;
+    no CLI run."""
     folder = os.path.normpath(folder)
     base = canvases_base()
     rel = None
@@ -2698,10 +2697,6 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
         return {"how": "copy", "env": parts[0], "name": marker.name or parts[2], "id": marker.id}
     if len(parts) == 2 and parts[0] in envs and parts[1] not in SCOPE_DIRS and _NAME_RE.match(parts[1]):
         return {"how": "clone", "env": parts[0], "name": parts[1]}
-    # A canvas with no env segment (`canvas/<name>`) is not offered: the
-    # layout migration never moves one, so a clone would pull a fresh copy
-    # beside it and leave its unpublished edits behind. Its Preview opens
-    # instead (D1651).
     return None
 
 

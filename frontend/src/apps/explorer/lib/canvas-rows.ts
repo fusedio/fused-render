@@ -1,4 +1,4 @@
-// A CANVAS FOLDER's own rows (bar-menus' canvasCloneOf / canvasTopSlot), ONE
+// A CANVAS FOLDER's own rows (bar-menus' canvasCloneOf), ONE
 // definition for every surface that shows a canvas's menu (owner, 2026-12-14):
 // the folder's Canvas-mode kebab (shell/CanvasFolder), its listing-mode kebab,
 // background and crumb bar (Listing), its row in the parent listing, its
@@ -8,6 +8,9 @@
 //   Open as Canvas · Open in Workbench | Download canvas |
 //   Reveal in Finder · Send to bot…
 //
+// Where the bar shows the folder's Canvas | Listing switch, the folder's own
+// menus leave out "Open as Canvas": the switch is it (owner, 2026-12-14).
+//
 // "Open as Canvas" opens the canvas in THIS tab, making it a live clone first
 // when it is not one (openCanvasHere). "Open in Workbench" opens the hosted
 // workbench's own page of the canvas in a new browser tab. "Download canvas"
@@ -16,6 +19,7 @@
 import { createElement, useEffect, useState } from "react";
 import { getConfig, getJson } from "@platform/lib/api";
 import {
+  canvasWorkspaceOpenUrl,
   canvasWorkspacePath,
   cloneCanvas,
   copyCanvas,
@@ -41,10 +45,6 @@ import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
 
 /** The canvas entry file every clone carries. */
 export const CANVAS_ENTRY = "canvas.toml";
-
-/** The row-kind probe's answer for an old-layout canvas folder (it has a
- *  canvas.toml) — never a real entry path. */
-export const CANVAS_MARK = "\u0000canvas";
 
 // What the server knows of a canvas folder (GET /api/canvases/clone-of):
 // `canvas` its workspace page when it has one, `open` how to make it a live
@@ -132,7 +132,7 @@ function openInWorkbench(dir: string, known: string | null | undefined): void {
 // second copy.
 const opening = new Set<string>();
 
-// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1651):
+// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1652):
 //   a `user/<name>` clone or reference copy  its canvas page, which adopts a
 //                                            reference copy (PR #2882)
 //   a team/public reference copy             copied into the account as
@@ -159,8 +159,11 @@ async function openCanvasIn(dir: string): Promise<void> {
   const name = basename(dir);
   const preview = () => void navigateUrl(urlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas"), { stay: true });
   const info = await canvasFolderInfo(dir, true);
+  // `?show=canvas`: the canvas's tab may exist already, left in its Listing
+  // mode (one tab per canvas page); the page spends the ask and shows the
+  // canvas (canvas-open's CANVAS_SHOW_PARAM).
   if (info?.canvas) {
-    void navigateUrl(canvasWorkspacePath(info.canvas.env, info.canvas.name), { stay: true });
+    void navigateUrl(canvasWorkspaceOpenUrl(info.canvas.env, info.canvas.name), { stay: true });
     return;
   }
   if (!info) {
@@ -169,12 +172,7 @@ async function openCanvasIn(dir: string): Promise<void> {
     return preview();
   }
   const make = info.open;
-  if (!make) {
-    // An old local canvas with no environment folder (`canvas/<name>`): no
-    // live canvas can be made for it without losing its edits (D1651).
-    notify({ title: `${name} can't open as a canvas`, detail: "It is an older local copy with no Fused environment — showing its Preview.", tone: "info" });
-    return preview();
-  }
+  if (!make) return preview();
   if (!info.signed_in) {
     notify({ title: `Sign in to Fused to open ${name} as a canvas`, tone: "error" });
     return preview();
@@ -185,7 +183,7 @@ async function openCanvasIn(dir: string): Promise<void> {
     // A no-op on a canvas that is a clone already (the server's own rule).
     await cloneCanvas(make.env, target);
     await startSyncForOpen(make.env, target);
-    void navigateUrl(canvasWorkspacePath(make.env, target), { stay: true });
+    void navigateUrl(canvasWorkspaceOpenUrl(make.env, target), { stay: true });
   } catch (e) {
     notify({ title: `Could not open ${name} as a canvas`, detail: (e as Error).message, tone: "error" });
     preview();
@@ -227,13 +225,6 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
 // `.../canvas/<env>/<team|public>/<name>` read from the path alone, for a
 // menu built before <fused_dir> is known (Listing and the rail never mount
 // useFusedDir).
-// `.../canvas/<name>`: an old canvas with no environment folder — no hosted
-// page can be named for it.
-function envlessCanvas(dir: string): boolean {
-  const parts = dir.replace(/\/+$/, "").split("/");
-  return parts[parts.length - 2] === "canvas";
-}
-
 function referenceScopeOf(dir: string): "team" | "public" | null {
   const parts = dir.replace(/\/+$/, "").split("/");
   const scope = parts[parts.length - 2];
@@ -242,11 +233,8 @@ function referenceScopeOf(dir: string): "team" | "public" | null {
 }
 
 export interface CanvasMenuOptions {
-  /** On the canvas itself (its Canvas mode): no "Open as Canvas". */
+  /** No "Open as Canvas": the bar shows the Canvas | Listing switch. */
   here?: boolean;
-  /** The canvas page is the page shown (its Listing mode): "Open as Canvas"
-   *  switches it to its Canvas mode instead of navigating to the same URL. */
-  openHere?: () => void;
   /** The workbench page's URL when the caller already knows it. */
   webUrl?: string | null;
   /** Send to bot… is offered (useBotsAvailable). */
@@ -267,7 +255,7 @@ export function canvasMenuRows(
   // else the URL can be known, so the row stays; a click that still finds
   // none (never signed in) says so.
   const scope = canvasScopeOf(dir, cachedFusedDir) ?? referenceScopeOf(dir);
-  const web = scope === "team" || scope === "public" || envlessCanvas(dir) ? [] : [
+  const web = scope === "team" || scope === "public" ? [] : [
     {
       label: "Open in Workbench",
       icon: createElement(FusedMark, { size: 16 }),
@@ -284,7 +272,7 @@ export function canvasMenuRows(
               label: "Open as Canvas",
               icon: MenuIcons.open,
               title: "Open " + name + " as a canvas in this tab",
-              onClick: opts.openHere ?? (() => void openCanvasHere(dir)),
+              onClick: () => void openCanvasHere(dir),
             },
           ]),
       ...web,
