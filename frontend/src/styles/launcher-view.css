@@ -384,10 +384,16 @@
   border-bottom: 1px solid var(--lv-line);
 }
 
+.lv-palette .lv-mark {
+  order: -1;
+}
+
 .lv-palette .lv-list {
   margin: 0;
   padding: 6px;
   gap: 0;
+  max-height: min(396px, calc(100vh - 240px));
+  overflow-y: auto;
 }
 
 .lv-palette .lv-list:empty {
@@ -453,8 +459,14 @@
 .lv-palette .lv-sub {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 12px;
+  color: var(--lv-fg-faint);
   white-space: nowrap;
+}
+
+.lv-palette .lv-sub .lv-hl {
+  color: var(--lv-fg-dim);
+  font-weight: 500;
 }
 
 .lv-palette .lv-sep {
@@ -463,10 +475,10 @@
 }
 
 .lv-palette .lv-hl {
-  padding: 2px 0;
-  border-radius: 2px;
-  background: var(--lv-hl);
-  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--lv-fg);
   font-weight: 650;
 }
 
@@ -513,4 +525,13 @@
   font-size: 11px;
   color: var(--lv-fg-dim);
   margin: 0 5px 0 0;
+}
+
+.lv-palette .lv-chip {
+  border-color: transparent;
+  padding: 0 8px;
+}
+
+.lv-palette .lv-chip.lv-pending {
+  border-color: var(--lv-accent);
 }
