@@ -7,12 +7,15 @@
 // sync-state.ts.
 
 export interface EnvStatus {
+  /** Display name, for example "Production". */
+  label?: string;
   /** The hosted workbench's web origin for this environment. */
-  origin?: string;
-  /** Clone folder root for this environment (`~/Fused/canvas/<env>`). */
-  dir?: string;
-  clones?: number;
-  usable?: boolean;
+  base_url?: string;
+  /** The folder this environment's clones live in, one folder per canvas. */
+  canvases_dir?: string;
+  cloned_count?: number;
+  available?: boolean;
+  signed_in?: boolean;
   [key: string]: unknown;
 }
 

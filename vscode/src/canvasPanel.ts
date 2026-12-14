@@ -162,7 +162,7 @@ class CanvasPanel {
     const api = this.fused.api();
     if (!api) return undefined;
     try {
-      const root = (await api.status(this.ref.env)).envs[this.ref.env]?.dir;
+      const root = (await api.status(this.ref.env)).envs[this.ref.env]?.canvases_dir;
       if (typeof root === "string" && root) this.cloneDirCache = path.join(root, this.ref.name);
     } catch (error) {
       this.fused.output.warn(`Canvas panel: could not read the clone folder of ${this.ref.name}: ${String(error)}`);
