@@ -124,3 +124,11 @@ def test_promotion_requires_matching_tag_version_and_commit():
     for tag, commit in [("stable-v0.9.11", "abc"), ("stable-v0.9.10", "def"), ("stable-0.9.10", "abc")]:
         with pytest.raises(ValueError):
             tracks.validate_tag(tag, "0.9.10", commit, "abc")
+
+
+def test_merge_drops_malformed_rows_instead_of_failing():
+    from scripts.merge_releases_index import merge
+
+    manifest = {"version": "1.2.0", "url": "u", "sha256": "s", "signature": "g"}
+    rows = [{}, "junk", {"version": 3}, {"version": "1.1.0", "url": "old"}]
+    assert [r["version"] for r in merge(manifest, rows)["releases"]] == ["1.2.0", "1.1.0"]

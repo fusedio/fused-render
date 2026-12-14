@@ -33,8 +33,7 @@ def main() -> None:
         try:
             data = json.loads(Path(existing_path).read_text(encoding="utf-8"))
             if isinstance(data, dict) and isinstance(data.get("releases"), list):
-                releases = [r for r in data["releases"]
-                            if isinstance(r, dict) and isinstance(r.get("version"), str)]
+                releases = data["releases"]
         except (OSError, ValueError):
             print("existing release index unreadable; starting a new one", file=sys.stderr)
     data = merge(manifest, releases)
@@ -52,7 +51,10 @@ def merge(manifest: dict, releases: list[dict]) -> dict:
         "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
         "notes": _NOTES.format(version=manifest["version"]),
     }
-    releases = [r for r in releases if r["version"] != entry["version"]]
+    # Both callers (this CLI and scripts/release_tracks.py) pass the stored
+    # rows raw: a malformed row is dropped, never fatal to a promotion.
+    releases = [r for r in releases if isinstance(r, dict) and isinstance(r.get("version"), str)
+                and r["version"] != entry["version"]]
     releases.append(entry)
 
     def key(r):
