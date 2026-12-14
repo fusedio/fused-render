@@ -1561,7 +1561,7 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
     """Switches that are always on now (task icons, the rail's extras and the
     three rail switches folded into them, the rail section cap, the task and
     project peeks, Experts, Breakout) or gone with their feature (the left
-    sidebar preview), and tabs mode, the only mode now: their old keys left
+    sidebar preview, the rail rows' folder-after-title flag, D1649), and tabs mode, the only mode now: their old keys left
     in prefs.json are ignored, the payloads no longer name them, a PUT of one
     alone names nothing known, and one riding along with a known key is
     skipped."""
@@ -1571,14 +1571,15 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
                "rail_extras_enabled": False, "rail_section_cap_enabled": False,
                "left_rail_peek_enabled": True, "task_peek_enabled": False,
                "project_peek_enabled": False, "experts_enabled": False,
-               "breakout_enabled": False, "workspace_tabs_enabled": False}
+               "breakout_enabled": False, "workspace_tabs_enabled": False,
+               "task_row_place_end_enabled": True}
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
     got = client.get("/api/prefs")
     assert got.status_code == 200
     for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons",
                  "rail_extras", "rail_section_cap", "left_rail_peek", "task_peek",
-                 "experts", "breakout", "workspace_tabs"):
+                 "experts", "breakout", "workspace_tabs", "task_row_place_end"):
         assert name not in got.json()
     config = client.get("/api/config").json()
     assert "rail_section_cap_enabled" not in config
@@ -1623,24 +1624,6 @@ def test_task_summary_titles_solo_put_saves_and_turns_off(tmp_path, monkeypatch)
     off = client.put("/api/prefs", json={"task_summary_titles_enabled": False}, headers=FUSED)
     assert off.status_code == 200
     assert client.get("/api/prefs").json()["task_summary_titles"] == {"enabled": False}
-
-
-def test_task_row_place_end_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail rows' folder-after-title flag: opt-in, a solo PUT saves, junk
-    is refused, only a stored `true` is on."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_row_place_end"] == {"enabled": False}
-    on = client.put("/api/prefs", json={"task_row_place_end_enabled": True}, headers=FUSED)
-    assert on.status_code == 200
-    assert on.json()["task_row_place_end"]["enabled"] is True
-    assert prefs_mod.task_row_place_end_enabled() is True
-    off = client.put("/api/prefs", json={"task_row_place_end_enabled": False}, headers=FUSED)
-    assert off.json()["task_row_place_end"] == {"enabled": False}
-    bad = client.put("/api/prefs", json={"task_row_place_end_enabled": "yes"}, headers=FUSED)
-    assert bad.status_code == 400
-    assert "task_row_place_end_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"task_row_place_end_enabled": 1}), encoding="utf-8")
-    assert prefs_mod.task_row_place_end_enabled() is False
 
 
 def test_claude_strict_mcp_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):

@@ -518,9 +518,8 @@
 /* The Tasks list's title (tasks.css `.tasks-title`): regular, 600 unread. */
 .claude-rail-more-title {
   /* The row's slack, PER ROW (owner, 2026-12-11: "because of another folder
-     name being big" every title was cut at half width): a pill after it
-     (the Experimental "Folder after title in task rows") is pushed to the
-     cell's end, against the count, and keeps its own name's width. */
+     name being big" every title was cut at half width): the pill keeps its
+     own name's width and the title takes what is left. */
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;

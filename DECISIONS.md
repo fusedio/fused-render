@@ -6012,6 +6012,7 @@ Amended by D1644 (20px icons; the favourites too).
 
 ## D1643: A bot's row is a task's row: its name in the pill, no "Bot" or "Expert" tag (2026-12-13)
 Amends D1638.
+Amended by D1649 (the preference is removed).
 - **Decision.** In the left +'s list and the inbox's count list, a bot's or expert's row uses a task row's own cells and styles: its name stands in the pill a task's folder wears (`.place-tag`) and the last thing said stands where a task's title does (`.claude-rail-more-title`, bold while unread). The "Bot" and "Expert" tags are gone. "Folder after title in task rows" moves a bot's pill as it moves a task's. The face, its status dot, the count and the time are unchanged.
 - **Why.** Akshil, 2026-12-13: "have bot name same css and folder pill tag … remove this tag for now, we can add later … same CSS so we follow tasks css and look more uniform in for dropdown". The tag on the right on hover is left for later, as he said.
 
@@ -6039,3 +6040,8 @@ Amends D1631.
 Amends D1632.
 - **Decision.** The inbox keeps a read item's seat only while a card of the bar shows its chat (the rail's pressed window, a starred task's) or its window is pinned. A chat open in the right panel no longer keeps it: `task-open-read` counts a card's hold apart (`holdOpenTask(key, "card")`, `useCardHeldTasks`), and the rail's inbox reads only those. The panel's hold still marks its task read as replies land (D1631).
 - **Why.** Akshil, 2026-12-14: "when I click on the inbox item in left it was unread, while I had it open in the right sidebar. When I click outside, the window went away but the inbox item stayed there". D1632 kept a seat "until the card closes" so a ring never vanished under the card it opened; the code counted every open chat, the panel's included. The panel stays open for hours, so a task shown there never left the inbox however often it was read. Rejected: dropping the keep altogether (a pressed ring would vanish under its own card as the press read it).
+
+## D1649: The "Folder after title in task rows" preference is removed (2026-12-13)
+Amends D1643.
+- **Decision.** The Experimental preference "Folder after title in task rows" (`task_row_place_end_enabled`) is gone, with its code. A task's row, in the right rail's count list, a ring's hover row and the Tasks page, always draws its folder pill before the title, and a bot's pill before its last line. A stored key is ignored; a PUT of it names no known preference.
+- **Why.** Akshil, 2026-12-13: "remove this flag it should be off and remove code … we don't need it, bad feature — Folder after title in task rows".
