@@ -86,7 +86,8 @@ function ModeIcon({ entry }: { entry: Pick<TemplateEntry, "mode" | "icon"> }) {
   // star, the same mark the explorer's mode dropdown gives it
   // (RENDER_SENTINEL_ICON, ModeSwitcher.tsx) — one glyph for "Preview" in both
   // pickers, rather than a star there and a lettered "P" here.
-  if (entry.mode === "_render") {
+  // canvas.toml's `canvas` view is "Preview" too (mode-name.ts), so the same.
+  if (entry.mode === "_render" || entry.mode === "canvas") {
     return <AppStar className="c-mode-ic c-mode-ic-star" aria-hidden="true" />;
   }
   const url = paneModeIconUrl(entry.icon);
