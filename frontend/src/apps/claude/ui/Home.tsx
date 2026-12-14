@@ -4,6 +4,7 @@
 import { useMemo } from "react";
 import "../styles/home.css";
 import type { Task } from "@platform/lib/api";
+import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { HomeCard, type HomeCardProps } from "./HomeCard";
 import { Lists } from "./Lists";
 import { useLandingReads } from "./useLandingReads";
@@ -11,6 +12,10 @@ import { useLandingReads } from "./useLandingReads";
 export interface HomeProps extends HomeCardProps {
   /** The chats about this target, as TASKS — see `Lists`' own prop. */
   recent: Task[] | null;
+  /** The panel home's two sections (D1672; ClaudeChat `split`) and the rows
+   *  they are cut from — this target's and the second pane's. */
+  split?: HomeSplit | null;
+  splitRows?: Task[] | null;
   /** A recent row on THIS target becomes the current session in place. */
   onOpenSession(sessionId: string): void;
   /** …and a DRAFT row of either kind fills THIS card's composer with its words
@@ -30,6 +35,8 @@ export interface HomeProps extends HomeCardProps {
 
 export function Home({
   recent,
+  split = null,
+  splitRows = null,
   onOpenSession,
   onFillDraft,
   listsDisabled,
@@ -37,9 +44,12 @@ export function Home({
   heldKey,
   ...cardProps
 }: HomeProps) {
+  // The list draws the split's rows when there is one (D1672), less the held
+  // draft either way.
+  const listed = split ? splitRows : recent;
   const shown = useMemo(
-    () => (recent && heldKey ? recent.filter((t) => t.key !== heldKey) : recent),
-    [recent, heldKey],
+    () => (listed && heldKey ? listed.filter((t) => t.key !== heldKey) : listed),
+    [listed, heldKey],
   );
   // BOTH READS LIVE HERE, not threaded down from the chat: they are the landing
   // view's own facts, T makes them on every path ONTO this view (`loadArtifacts`
@@ -75,6 +85,7 @@ export function Home({
           <Lists
             file={cardProps.file}
             recent={shown}
+            split={split}
             artifacts={artifacts}
             snaps={snaps}
             onOpen={onOpenSession}

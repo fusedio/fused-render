@@ -175,14 +175,27 @@
   opacity: 0.4;
   cursor: default;
 }
-/* THE CHEVRON SHOWS ONLY ONCE THE TABS REACH THAT GAP (`.is-full`; D1626,
-   Akshil, 2026-12-12: "chevron should be on right end, show up when we hit
-   the 80px gap … in between"): with the end box (`.has-end`) it is not
-   drawn at the bar's start at all; when the tabs run out of room it comes
-   up between the last tab and the +, where the tabs it lists ran out. It
-   takes the +'s seat over the strip's flare gutter and the + stands 2px
-   after it. Coming up it takes 26px from the tabs, and going it gives them
-   back, so the two states cannot trade places (TabStrip `END_SLACK`).
+/* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1670, Akshil,
+   2026-12-14: "when chevron comes up we show claude icon only, and hide 'ask
+   ai' so it is much cleaner"): a 24px square, its mark centred, as the + and
+   the chevron are; its name stays the button's (`aria-label`). */
+.ws-strip-bar.is-full .ws-strip-ask {
+  width: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.ws-strip-bar.is-full .ws-strip-ask-label {
+  display: none;
+}
+/* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1670,
+   Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron …
+   between tab and +"; D1626 showed it at the 80px gap): with the end box
+   (`.has-end`) it is not drawn at the bar's start at all; once the bar has
+   shrunk its tabs to 120px it comes up between the last tab and the +,
+   where the tabs it lists ran out. It takes the +'s seat over the strip's
+   flare gutter and the + stands 2px after it. Coming up it takes 26px from
+   the tabs, and going it gives them back, so the two states cannot trade
+   places (workspace-lib `stripFull`, `CHEVRON_TAKE`).
    …AND STAYS WHILE ITS LIST IS OPEN (`.is-open`): closing tabs from the list
    makes room again, and the list must not lose the button it hangs from. */
 .ws-strip-bar.has-end:not(.is-full) > .ws-strip-search:not(.is-open) {

@@ -28,6 +28,8 @@ import {
   botStatusWords,
   keepMarks,
   onRail,
+  homeSplit,
+  splitHome,
   placeName,
   placeRoot,
   placeTabHref,
@@ -549,6 +551,44 @@ describe("railRows on an open file (the folder's list, the file's first; 2026-11
     const seats = railRows([onFile, onFolder], listing, { kind: "file", file: FILE, dir: FOLDER, sessionless: true });
     expect(seats.filter((s) => !s.off).map((s) => s.pulse.key).sort()).toEqual(["draft:1", "f"]);
     expect(seats.filter((s) => s.off).map((s) => s.pulse.key).sort()).toEqual(["d", "draft:2"]);
+  });
+});
+
+// D1672 (Akshil, 2026-12-14): the panel home on the active tab's target lists
+// the rail's narrowing as two sections — the file's then its folder's, the
+// node's then the canvas's; a folder or a whole canvas keeps one list.
+describe("homeSplit / splitHome (the panel home's two sections)", () => {
+  const APP = "/home/me/apps/weather";
+  const fileAt = (target: string, key: string) => task({ key, target, project: APP });
+
+  it("a file: its own chats, then its folder's (the one it was opened in, else its parent)", () => {
+    const split = homeSplit({ kind: "file", file: `${APP}/app.py`, dir: APP })!;
+    expect(split).toEqual({ narrow: { kind: "file", file: `${APP}/app.py`, dir: APP }, wide: APP, ours: "app.py", rest: "weather" });
+    expect(homeSplit({ kind: "file", file: `${APP}/index.html` })?.wide).toBe(APP);
+    const rows = [fileAt(`${APP}/app.py`, "a"), fileAt(`${APP}/index.html`, "b"), fileAt(APP, "c"), fileAt(`${APP}/app.py`, "d")];
+    const cut = splitHome(rows, split);
+    expect(cut.ours.map((t) => t.key)).toEqual(["a", "d"]);
+    expect(cut.rest.map((t) => t.key)).toEqual(["b", "c"]);
+  });
+
+  it("a canvas with a node selected: the node's chats by name (stamped or by target), then the canvas's", () => {
+    const place: RailPlace = { ...PLACE, file: "hex.py" };
+    const split = homeSplit(place)!;
+    expect(split).toEqual({ narrow: place, wide: DIR, ours: "hex", rest: "Other nodes" });
+    const stamped = task({ key: "a", canvas: { env: "unstable", name: "demo", file: "hex.json" } } as Partial<Task> & { key: string });
+    const byTarget = task({ key: "b", target: `${DIR}/hex.py` });
+    const other = task({ key: "c", target: `${DIR}/grid.py` });
+    const whole = task({ key: "d" });
+    const cut = splitHome([stamped, other, byTarget, whole], split);
+    expect(cut.ours.map((t) => t.key)).toEqual(["a", "b"]);
+    expect(cut.rest.map((t) => t.key)).toEqual(["c", "d"]);
+  });
+
+  it("one list, as before: a folder, an app page, a canvas with no node or no clone yet", () => {
+    expect(homeSplit({ kind: "folder", dir: APP })).toBeNull();
+    expect(homeSplit({ kind: "folder", dir: APP, word: "App" })).toBeNull();
+    expect(homeSplit(PLACE)).toBeNull();
+    expect(homeSplit({ ...PLACE, dir: null, file: "hex.py" })).toBeNull();
   });
 });
 

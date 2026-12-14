@@ -2139,6 +2139,34 @@ export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; 
   return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
 }
 
+/** THE TAB WIDTH THE CHEVRON COMES UP AT (D1670; Akshil, 2026-12-14: "when
+ *  tab size reaches 120px we show the chevron … between tab and +"). */
+export const TAB_FULL_AT = 120;
+/** What the chevron takes from the tabs as it comes up between the last tab
+ *  and the + (its 24px, and the + standing 2px past it; workspace.css
+ *  `.is-full`) — and gives back as it goes. */
+export const CHEVRON_TAKE = 26;
+/** How far past the line the share must stand before the chevron goes: a
+ *  width sitting on the line does not flip on a sub-pixel. */
+export const TAB_FULL_SLACK = 2;
+
+/** IS THE TAB BAR FULL (D1670; TabStrip `full`: the chevron, the icon-only
+ *  Ask AI). `shrunk`: the width of every tab the bar has shrunk below its
+ *  own name (unpinned, not Home). The bar shares its room among those
+ *  equally, so they stand at one width, the share; full once the share is
+ *  `TAB_FULL_AT` or less. A full bar LETS GO only when the share would still
+ *  be past the line with the chevron's `CHEVRON_TAKE` handed back — each
+ *  shrunk tab's part of it, a lower bound (a tab that grows back to its name
+ *  leaves more for the rest) — or once no tab is shrunk. So the chevron
+ *  coming up never makes the bar not full, nor its going full again: no
+ *  flicker on the line, on opening or closing a tab or a window resize. */
+export function stripFull(was: boolean, shrunk: readonly number[]): boolean {
+  if (shrunk.length === 0) return false;
+  const share = Math.max(...shrunk);
+  if (!was) return share <= TAB_FULL_AT + 0.5;
+  return share + CHEVRON_TAKE / shrunk.length <= TAB_FULL_AT + TAB_FULL_SLACK;
+}
+
 /** The tabs a TAB SEARCH query names (the strip's chevron, TabSearch; owner,
  *  2026-12-04), in strip order: every word of the query in the tab's label
  *  (what the strip shows), case aside. An empty query names every tab. */

@@ -59,6 +59,9 @@ import {
   splitArrival,
   gitSideAsMode,
   tabFit,
+  stripFull,
+  CHEVRON_TAKE,
+  TAB_FULL_AT,
   TAB_CLOSE_MIN,
   TAB_LABEL_MIN,
   searchTabs,
@@ -1177,6 +1180,44 @@ describe("the tab strip: what a tab shows at its width", () => {
     // A short name that fits keeps showing, however narrow its tab.
     expect(tabFit(20, false).iconOnly).toBe(false);
     expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });
+  });
+});
+
+// D1670 (Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron
+// … between tab and +"): `shrunk` is every cut tab's width, the bar's share.
+describe("the tab strip: full at 120px (the chevron, the icon-only Ask AI)", () => {
+  test("no tab shrunk: never full, whatever it was", () => {
+    expect(stripFull(false, [])).toBe(false);
+    expect(stripFull(true, [])).toBe(false);
+  });
+  test("comes up once the share is 120px or less (a sub-pixel over still counts)", () => {
+    expect(TAB_FULL_AT).toBe(120);
+    expect(stripFull(false, [121, 121])).toBe(false);
+    expect(stripFull(false, [120.4, 120.4])).toBe(true);
+    expect(stripFull(false, [80, 80, 80])).toBe(true);
+  });
+  test("the chevron's 26px do not flip it back: it holds until the share would still be past the line without it", () => {
+    expect(CHEVRON_TAKE).toBe(26);
+    // Came up at 120 over two tabs: the chevron took 13 from each.
+    expect(stripFull(true, [107, 107])).toBe(true);
+    // Room grows: 108 + 13 = 121, still within the slack.
+    expect(stripFull(true, [108, 108])).toBe(true);
+    // 110 + 13 = 123: without it the tabs would stand past 120 — it goes.
+    expect(stripFull(true, [110, 110])).toBe(false);
+    // One cut tab carries the whole 26.
+    expect(stripFull(true, [96])).toBe(true);
+    expect(stripFull(true, [97])).toBe(false);
+  });
+  test("no flicker: each state, once taken, is the one its own layout reads", () => {
+    // Without the chevron at 120 over four tabs; with it, 26 / 4 less each.
+    const off = 120;
+    const on = off - CHEVRON_TAKE / 4;
+    expect(stripFull(false, [off, off, off, off])).toBe(true);
+    expect(stripFull(true, [on, on, on, on])).toBe(true);
+    // And back: let go at a share whose no-chevron width is past the line.
+    const wide = 116;
+    expect(stripFull(true, [wide, wide, wide, wide])).toBe(false);
+    expect(stripFull(false, [wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4])).toBe(false);
   });
 });
 
