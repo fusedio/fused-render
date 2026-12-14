@@ -33,7 +33,12 @@ concurrency:
   # PR number is unique repo-wide, unlike head_ref — two fork PRs that happen
   # to share a branch name (e.g. "patch-1") must not land in the same group
   # and cancel each other's runs. Dispatched runs never cancel each other.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
+  # A literal "test", not github.workflow: when release.yml calls this, the
+  # github context is the caller's, so github.workflow is "release" and
+  # github.run_id the release run's. That made the group "release-<run_id>",
+  # the same as release.yml's own top-level group on a dispatched beta, and
+  # GitHub fails the call as a concurrency deadlock before any job starts.
+  group: test-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
