@@ -5,8 +5,7 @@
 // menu and favourites nested menu, remove all other options"), in order:
 //   - Search, heading it (below);
 //   - the "+" rows, right under it ("shifted right below search"; they were
-//     the first rows of their kinds' submenus): + New app (the sidebar's
-//     composer, in the window's modal), + Canvas (the catalog; only with the
+//     the first rows of their kinds' submenus): + App (/apps), + Canvas (the catalog; only with the
 //     canvases feature);
 //   - the kinds, each a row with its list behind it — Apps (the word
 //     "Projects" is gone), Canvases, Recent files, Favourites (newtab-lib
@@ -50,7 +49,7 @@
 // CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
 // the one it switched to — so a pick of the page already on screen does not
 // leave the keys nowhere); after one that opens something of its own (the
-// New app modal, the search), nowhere; closed by the window losing
+// search), nowhere; closed by the window losing
 // focus, nowhere — the reader put the keys where they are; by a press
 // outside it (the menu's own backdrop takes a press on the page, so the
 // page never hears it), to the tab on screen, which is what was pressed;
@@ -80,7 +79,7 @@
 // in a nested dropdown is not scrollable, visible every time, the rest is")
 // both copies of the menu read Search, Tasks, Canvases (with the feature),
 // Local apps, Files — each of the four a row with a list behind it
-// (`NestMenu`): its head row ("+ New task", "+ Canvas", "+ New app", "Home")
+// (`NestMenu`): its head row ("+ New task", "+ Canvas", "+ App", "Home")
 // stays in view, and under a hairline the list scrolls — the rail's own
 // tasks, rowed as its count item's list rows them (rail-menu-tasks,
 // RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
@@ -90,7 +89,7 @@
 // row, S3, the S3 home that Home's S3 tile leads to (Akshil, 2026-12-11: "if
 // empty show empty state below … and below home have another option s3 that
 // opens s3 thing like we have in home page"). Community is the apps' second
-// head row, under "+ New app" and over the hairline (Akshil, 2026-12-11:
+// head row, under "+ App" and over the hairline (Akshil, 2026-12-11:
 // "community should be inside apps below + new and above separator"). No
 // list has a search field: Search is the menu's first row. And the bar's +
 // is a door like its neighbours (Bots, Tasks, New task): the pointer resting
@@ -130,6 +129,7 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import {
   filterNewTabRows,
+  NEW_TAB_APPS_PAGE,
   NEW_TAB_CANVASES_PAGE,
   newTabMenu,
   newTabNestMenu,
@@ -523,7 +523,6 @@ export default function NewTabMenu({
   onOpenPage,
   onNewTask,
   newTaskIn = "Fused",
-  onNewApp,
   onSearch,
   returnFocus,
   rail = false,
@@ -539,8 +538,6 @@ export default function NewTabMenu({
   onNewTask: () => void;
   /** The folder that row names: the shown tab's, else "Fused" (D1624). */
   newTaskIn?: string;
-  /** The sidebar's New app composer, in the window's modal. */
-  onNewApp: () => void;
   /** The window's in-app search (SPEC §57), opened on `seed` when the
    *  menu's Search field was typed or pasted into (D1636). */
   onSearch: (seed?: string) => void;
@@ -1164,12 +1161,12 @@ export default function NewTabMenu({
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
                     onClick={() => {
-                      picked.current = "own";
-                      onNewApp();
+                      picked.current = "page";
+                      onOpenPage(NEW_TAB_APPS_PAGE);
                     }}
                   >
                     {plusIco}
-                    <span className="ws-newmenu-name">New app</span>
+                    <span className="ws-newmenu-name">App</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className={ITEM}
@@ -1243,9 +1240,8 @@ export default function NewTabMenu({
                 key={a.key}
                 className={ITEM + " ws-newmenu-add"}
                 onClick={() => {
-                  picked.current = a.href === null ? "own" : "page";
-                  if (a.href === null) onNewApp();
-                  else onOpenPage(a.href);
+                  picked.current = "page";
+                  onOpenPage(a.href);
                 }}
               >
                 {plusIco}

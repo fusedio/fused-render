@@ -526,7 +526,7 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
-  test('with Tasks on the left on, the tab bar\'s + menu\'s Local apps row opens a list headed by New app and Community', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the tab bar\'s + menu\'s Local apps row opens a list headed by App and Community', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(STRIP).click();
@@ -534,8 +534,12 @@ describe('Preferences', () => {
 
     await rest(browser, 'Local apps');
 
-    await expect(head(browser, 'Local apps', 'New app')).toBeVisible();
+    const appItem = head(browser, 'Local apps', 'App');
+    await expect(appItem).toHaveText(/^\+\s*App$/);
     await expect(head(browser, 'Local apps', 'Community')).toBeVisible();
+
+    await appItem.click();
+    await expect(browser.frameLocator('iframe[title="Apps"]').getByRole('textbox', 'What do you want to build?')).toBeVisible();
   });
 
   test('with Tasks on the left on, the tab bar\'s + menu\'s Files row opens a list headed by the user directory and S3 Buckets', async ({ app, browser, prefs }) => {
