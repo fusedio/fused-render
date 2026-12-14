@@ -1996,8 +1996,9 @@ def test_update_unavailable_off_windows_names_pip(everything_present, monkeypatc
 
     monkeypatch.setattr(update, "manager", lambda: None)
     monkeypatch.setattr(update, "supported", lambda: False)
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    assert "fused-render serve" in out["update_track"]
 
 
 def test_update_unavailable_with_check_only_pypi_manager(everything_present,
@@ -2014,8 +2015,10 @@ def test_update_unavailable_with_check_only_pypi_manager(everything_present,
     monkeypatch.setattr(update, "manager", lambda: pypi.manager())
     monkeypatch.setattr(update, "supported", lambda: False)
     assert update.manager() is inst
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    # The notice follows the beta track, so that switch stays live.
+    assert "update_track" not in out
 
 
 def test_update_is_available_when_supported_but_not_started(everything_present,
@@ -2037,6 +2040,7 @@ def test_windows_reasons(everything_present, monkeypatch):
                         lambda: {"enabled": True, "available": False})
     out = prefs_mod._unavailable_features()
     assert out["update"] == "Not available on Windows"
+    assert out["update_track"] == "Not available on Windows"
     assert out["native_windows"] == "Not available on Windows"
 
 

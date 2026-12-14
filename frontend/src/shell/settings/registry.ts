@@ -145,7 +145,7 @@ export interface SettingEntry {
 }
 
 /** The keys of `prefs.unavailable` (fused_render/shell/prefs.py). */
-export type DeviceFeature = "index" | "hf" | "fused" | "update" | "native_windows" | "terminal";
+export type DeviceFeature = "index" | "hf" | "fused" | "update" | "update_track" | "native_windows" | "terminal";
 
 export interface SettingsContext {
   prefs: Prefs;
@@ -222,7 +222,8 @@ const ENTRIES = [
   },
   {
     id: "beta-updates",
-    needs: "update",
+    // Also steers the pip/uv install's update notice, which cannot install.
+    needs: "update_track",
     group: "general",
     section: "Windows & updates",
     label: "Include beta releases",

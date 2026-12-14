@@ -1233,6 +1233,16 @@ def _unavailable_features() -> dict:
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only the packaged desktop app updates itself \u2014 "
                "update with pip install -U fused-render")
+    # The track also steers the CLI's check-only notice, so only a process
+    # with no update check at all lacks it.
+    def track_missing() -> bool:
+        from fused_render import update
+
+        return update.manager() is None and not update.supported()
+
+    probe("update_track", track_missing,
+          lambda: "Not available on Windows" if _platform.IS_WINDOWS
+          else "Only the desktop app and fused-render serve check for updates")
     probe("native_windows", lambda: not _native_windows_state()["available"],
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only in the desktop app")
@@ -2114,10 +2124,10 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         _store(prefs)
     if "beta_updates" in body:
         from fused_render import update
-        from fused_render.update import pypi
 
+        # The CLI's PyPI notice switches feeds too (update/pypi.py).
         manager = update.manager()
-        if manager is not None and manager is not pypi.manager():
+        if manager is not None:
             manager.refresh_track()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).

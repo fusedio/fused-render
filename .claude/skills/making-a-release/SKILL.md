@@ -5,7 +5,7 @@ description: Cut a fused-render beta (vX.Y.Z), promote a tested build to stable 
 
 # Making a Release
 
-**Beta** runs the test gate, builds the signed desktop packages and wheel, creates a GitHub prerelease and advances the three beta feeds. Use steps 1–9 for a new version.
+**Beta** runs the test gate, builds the signed desktop packages and wheel, creates a GitHub prerelease and advances the three beta feeds. The wheel stays on the prerelease: pip installs that opt into beta are told to install it from there (`update/pypi.py` reads the Linux `beta.json`), so it must be uploaded before `publish-feeds`. Use steps 1–9 for a new version.
 
 **Stable** reuses a completed beta. If the user asks to promote an existing version, go straight to [Promote to stable](#promote-to-stable). Only promotion updates the public download page, installer alias, stable feeds, rollback history, GitHub Latest, Homebrew and PyPI.
 

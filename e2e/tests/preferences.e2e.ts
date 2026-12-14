@@ -25,8 +25,8 @@ async function reopenFlags(browser: any) {
 }
 
 describe('Preferences', () => {
-  // The test server is a CLI install. Simulate only the packaged app's
-  // capability flag and use real preference writes without contacting the CDN.
+  // The test server is a CLI install (`serve`): its PyPI notice follows the
+  // track too, so the switch is live there without mocking a packaged app.
   for (const enable of [true, false]) {
     test(`beta updates stay ${enable ? 'on' : 'off'} after reopening Preferences`, async ({ app, browser }) => {
       const api = new URL('/api/prefs', app.baseUrl);
@@ -38,11 +38,6 @@ describe('Preferences', () => {
         if (!res.ok) throw new Error('Failed to set beta preference');
       };
       const original = (await (await fetch(api)).json()).update;
-      await browser.route({ method: 'GET', url: /\/api\/prefs(\?.*)?$/ }, async (route) => {
-        const body = (await (await route.fetch()).json()) as { unavailable: Record<string, string> };
-        delete body.unavailable.update;
-        await route.fulfill({ json: body });
-      });
       const page = browser.frameLocator(PREFS_MODAL_FRAME);
       const beta = (checked: boolean) => page.getByRole('switch', /^Include beta releases/, { checked });
       try {

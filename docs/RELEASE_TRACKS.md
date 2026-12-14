@@ -49,7 +49,7 @@ The second tag points to Monday’s commit. CI looks up the signed installers sa
 
 ## First rollout
 
-Build the first beta and promote it once verified. Existing users get the switch with that stable update. Only packaged macOS and Linux builds can opt in. A download can be cancelled until installation starts. An already staged update still requires a restart.
+Build the first beta and promote it once verified. Existing users get the switch with that stable update. Packaged macOS and Linux builds update in place. A pip, uv or pipx install (`fused-render serve`) can opt in too, but it cannot install updates. Its notice reads the beta feed and prints the command that installs the beta's wheel from its GitHub prerelease. PyPI only receives stable releases. A download can be cancelled until installation starts. An already staged update still requires a restart.
 
 Each platform keeps its existing stable feed and adds a signed beta feed. Stable promotion also updates rollback history, the download page, GitHub Latest, Homebrew and PyPI. CI checks the commit and file hashes against the completed beta and rejects older stable versions.
 
