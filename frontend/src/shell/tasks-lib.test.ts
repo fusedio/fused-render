@@ -3601,17 +3601,14 @@ describe("filters", () => {
     expect(taskTextMatches(tasks[1]!, "words deep")).toBe(false);
   });
 
-  it("with task_search off, one plain substring over the row and no transcript (D1608)", () => {
-    const said = new Map([["a", new Set(["words deep"])]]);
-    const off = (search: string) =>
-      filterTasks(tasks, { ...EMPTY_FILTERS, search }, said, false).map((t) => t.key);
-    // The transcript answer is not read: only what the row holds matches.
-    expect(off("words deep")).toEqual([]);
-    // Two words are one substring, never ANDed tokens.
-    expect(off("review thread")).toEqual([]);
-    // Case-folded, trimmed; the facets still apply first.
-    expect(off("  REVIEW ")).toEqual(filterTasks(tasks, { ...EMPTY_FILTERS, search: "review" }, null, false).map((t) => t.key));
-    expect(off("")).toEqual(tasks.map((t) => t.key));
+  it("a token the server did not look up is unknown, never a non-match (review, #2924)", () => {
+    const said = { get: (k: string) => (k === "b" ? new Set(["thread"]) : undefined), answered: new Set(["thread"]) };
+    const only = (search: string) => filterTasks(tasks, { ...EMPTY_FILTERS, search }, said).map((t) => t.key);
+    // "zzqqxx" was past the server's cap: b still answers on "thread".
+    expect(only("thread zzqqxx")).toEqual(["b"]);
+    // A token the server DID look up and b lacks still rules it out.
+    const looked = { ...said, answered: new Set(["thread", "zzqqxx"]) };
+    expect(filterTasks(tasks, { ...EMPTY_FILTERS, search: "thread zzqqxx" }, looked)).toEqual([]);
   });
 
   it("keeps the server's order — filtering never re-sorts", () => {
