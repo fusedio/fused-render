@@ -31,6 +31,7 @@ Tasks listing calls them per transcript.
 from __future__ import annotations
 
 import json
+import re
 import os
 import threading
 
@@ -105,13 +106,18 @@ def scratch_of(path: str) -> tuple[str, str] | None:
     return None
 
 
+_ID = re.compile(r"[0-9a-f]{8}")
+
+
 def _read_id(path: str) -> str | None:
     try:
         with open(path, encoding="utf-8") as f:
             got = json.load(f).get("id")
     except (OSError, ValueError, AttributeError):
         return None
-    return got if isinstance(got, str) and got else None
+    # A manifest sits in a folder its own session can write, and the id is joined into paths the app removes
+    # (`digest_dir`): only the shape the app itself mints is an id.
+    return got if isinstance(got, str) and _ID.fullmatch(got) else None
 
 
 def scan() -> dict[str, str]:

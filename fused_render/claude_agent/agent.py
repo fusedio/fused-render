@@ -17426,7 +17426,7 @@ def main(action: str = "start", file: str = "", message: str = "",
                       typed=typed, breakout=breakout in ("1", "resume"),
                       breakout_resume=breakout == "resume",
                       # "<id>:main" / "<id>:breakout"; an update is started by the server only.
-                      expert="" if expert.rpartition(":")[2] in _UNATTENDED_KINDS else expert)
+                      expert="" if ":" in expert and expert.rpartition(":")[2] in _UNATTENDED_KINDS else expert)
     if action == "poll":
         # `file` rides along so the poll can refuse a run that is not about
         # this page's target (see _poll) — optional, because not every caller

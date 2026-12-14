@@ -114,7 +114,9 @@ A Claude Code task whose folder is a canvas clone gets, at spawn (`agent._record
   resident's inbox for the next learning run.
 
 The first task on a canvas makes its resident (`store.ensure_resident`), so a canvas learns from its tasks
-before the user ever opens the bot there. Breakouts, forks and non-Claude backends are left alone.
+before the user ever opens the bot there. Breakouts and non-Claude backends are left alone. A fork of a task is
+a task: it gets the same, and learning starts after the lines it shares with its parent
+(`transcripts.shared_prefix`).
 
 ## 5. Learning
 
@@ -138,6 +140,11 @@ through a learned line; each run is small; and a failed run loses one canvas's n
 accepts (`_land_digest`, `_land_distill`): the memory by a three-way union merge with what was written meanwhile
 (refused when it wipes a sizeable memory), skills only with a valid name and frontmatter, shipped skills never,
 at most `plugin.SKILLS_MAX`. It commits with the run's final message as the body; that is the **Learned** feed.
+
+**Whose words.** A task the resident started opens with the brief the resident wrote, which carries lines of
+its own memory. Read as the user's, the bot would confirm itself, so the run is shown that message as
+`YOUR OWN BRIEF (not the user)` (`tasks.call` records how each brief begins; `learn._mine`). A breakout is not a
+conversation of its own and is skipped.
 
 **What waits** (`sources.py`): a record per conversation in the resident's state (`sources[session] = {path,
 line, kind, …}`) — the transcript's path and the line already learned from, never a copy. A page polling a
@@ -167,10 +174,12 @@ Writes need `X-Fused: 1`. Errors are `{"error": "<sentence>"}`.
 ```
 GET   /api/characters                         {characters: [Character]}
 GET   /api/characters/for?path=               {character|null, resident|null, canvas|null}   whose canvas is this folder
+                                              (the character's counts here are this canvas's only)
 GET   /api/characters/{cid}                   {character, residents: [Resident]}
 PATCH /api/characters/{cid}                   {model?, effort?, enabled?}
 POST  /api/characters/{cid}/residents         {path} -> {resident}      idempotent
-GET|PUT /api/characters/{cid}/memory          {text}
+GET|PUT /api/characters/{cid}/memory          {text}   PUT {text, base?}: `base` is the text the editor began
+                                              from; when the file moved on since, both sides' lines are kept
 GET   /api/characters/{cid}/skills            {skills: [Skill]}
 PUT|DELETE /api/characters/{cid}/skills/{name}
 GET   /api/characters/{cid}/lessons           {lessons}
@@ -185,7 +194,7 @@ POST  /api/characters/residents/{rid}/learn
 
 Two doors are for sessions, not pages: `/residents/{rid}/canvasbot/tools|tool` (the resident's task tools,
 behind a per-resident token; `launch.check_token`) and `/tools/note` (a task's `canvas_bot_note`, which names
-its run and is matched to the run's `character.on`).
+its run; the run's own record says which folder it works in, and that folder's canvas gets the note).
 
 ## 8. The pages
 
@@ -198,6 +207,11 @@ its run and is matched to the run's `character.on`).
 ## 9. What is safe by construction
 
 - A resident cannot change the canvas with its editing tools, and every task it starts is a card.
+- A resident's manifest and state sit in a folder its own session can write, so they are checked on every read:
+  an id is eight hex digits or it is not an id (`paths._read_id`); the canvas folder must be the clone folder of
+  the canvas the manifest names (`store._checked_dir`), since it decides what the session reads, may not edit and
+  where its tasks start; a conversation's transcript must be in one of the resident's two transcript folders
+  (`sources.conversations`). `.resident/` is denied to its editing tools.
 - A learning run changes only a scratch folder, sees no user MCP server, answers no card, reads excerpts that
   leave tool output out, and never sees two canvases.
 - Everything a session reads from another session is framed as data (`home.CHARTER`, the prompts, the task

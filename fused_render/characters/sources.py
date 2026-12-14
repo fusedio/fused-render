@@ -19,6 +19,41 @@ NOTE_MAX = 2000
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.md$")
 
 
+def _not_a_conversation(sid: str) -> bool:
+    """A breakout (a side chat off a task): its words are a detour of a conversation that is learned from
+    itself."""
+    try:
+        from fused_render import tasks_store
+
+        return bool(tasks_store.is_breakout(sid))
+    except Exception:  # noqa: BLE001 — cannot tell: it is a conversation
+        return False
+
+
+def _already_read(d: dict, p: str) -> int:
+    """Where a NEW conversation's reading starts: after the lines it shares with one already known in the same
+    folder (a fork begins as a copy of its parent), else 0."""
+    folder = os.path.dirname(p)
+    best = 0
+    for rec in list(d["sources"].values())[-20:]:
+        other = rec.get("path") or ""
+        if other != p and os.path.dirname(other) == folder:
+            best = max(best, transcripts.shared_prefix(p, other))
+    return best
+
+
+def _folders(r: store.Resident) -> list[str]:
+    """The transcript folders this resident learns from: its own chat's and its canvas's."""
+    out = []
+    for target in (r.home, str(r.canvas.get("dir") or "")):
+        if target:
+            try:
+                out.append(os.path.dirname(transcripts.path(target, "x")))
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
 def note(r: store.Resident, sid: str, target: str, kind: str) -> None:
     """Conversation `sid` (`kind`: chat or task) had a clean turn: it waits for the canvas's next learning run."""
     def fn(d):
@@ -27,7 +62,9 @@ def note(r: store.Resident, sid: str, target: str, kind: str) -> None:
             p = transcripts.path(target, sid)
             if not os.path.isfile(p):
                 return
-            rec = d["sources"][sid] = {"path": p, "line": 0, "kind": kind, "title": ""}
+            if _not_a_conversation(sid):
+                return
+            rec = d["sources"][sid] = {"path": p, "line": _already_read(d, p), "kind": kind, "title": ""}
         if not rec.get("title"):
             rec["title"] = transcripts.read(rec["path"], 10 ** 9)["title"]
         rec.update(at=time.time(), waiting=True)
@@ -54,7 +91,7 @@ def discover(r: store.Resident, force: bool = False) -> None:
     found: list[tuple[float, str, str, str]] = []
     state = store.res_state(r)
     known = state["sources"]
-    live = {str(state.get("run") or "")}
+    live = {str((state.get("run") or {}).get("session") or "")}
     for target, kind in ((r.home, "chat"), (str(r.canvas.get("dir") or ""), "task")):
         if not target or not os.path.isdir(target):
             continue
@@ -87,9 +124,10 @@ def discover(r: store.Resident, force: bool = False) -> None:
             rec = d["sources"].get(sid)
             if rec is None:
                 got = transcripts.read(p, 0)
-                if not got["users"]:  # nothing a person said: a helper's or an empty session
+                if not got["users"] or _not_a_conversation(sid):  # a helper's or an empty session; a breakout
                     continue
-                rec = d["sources"][sid] = {"path": p, "line": 0, "kind": kind, "title": got["title"]}
+                rec = d["sources"][sid] = {"path": p, "line": _already_read(d, p), "kind": kind,
+                                           "title": got["title"]}
             rec.update(at=mtime, waiting=True)
     store.change_res_state(r, fn)
 
@@ -132,8 +170,19 @@ def notes(r: store.Resident) -> list[dict]:
 def conversations(r: store.Resident) -> list[dict]:
     """The conversations waiting to be learned from: `[{sid, path, line, kind, title, at}]`, oldest first."""
     discover(r)
-    out = [{"sid": sid, **rec} for sid, rec in store.res_state(r)["sources"].items()
-           if rec.get("waiting") and os.path.isfile(rec.get("path") or "")]
+    folders = _folders(r)
+    state = store.res_state(r)
+    # A record's transcript must be one of this resident's own (state.json is in a folder its session can write)
+    # and still be there (Claude Code prunes old transcripts; a clone can be removed).
+    ok = lambda rec: os.path.dirname(rec.get("path") or "") in folders and os.path.isfile(rec["path"])  # noqa: E731
+    gone = [sid for sid, rec in state["sources"].items() if rec.get("waiting") and not ok(rec)]
+    if gone:
+        def fn(d):
+            for sid in gone:
+                if sid in d["sources"]:
+                    d["sources"][sid]["waiting"] = False
+        state = store.change_res_state(r, fn)
+    out = [{"sid": sid, **rec} for sid, rec in state["sources"].items() if rec.get("waiting")]
     return sorted(out, key=lambda x: float(x.get("at") or 0))
 
 
@@ -146,9 +195,7 @@ def waiting(r: store.Resident) -> list[dict]:
 
 
 def count(r: store.Resident) -> int:
-    discover(r)
-    d = store.res_state(r)
-    n = sum(1 for rec in d["sources"].values() if rec.get("waiting"))
+    n = len(conversations(r))
     try:
         n += sum(1 for f in os.listdir(os.path.join(r.home, "inbox")) if _NAME.match(f))
     except OSError:

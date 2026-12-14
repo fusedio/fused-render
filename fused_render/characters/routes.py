@@ -137,7 +137,10 @@ def characters_for(path: str = Query(default="")):
     if c is None or canvas is None:
         return {"character": None, "resident": None, "canvas": None}
     r = store.resident_for(c, canvas)
-    return {"character": character_row(c), "resident": resident_row(c, r) if r else None,
+    # Asked by every New-task landing in a canvas, every few seconds: this canvas's row alone, so the
+    # character's counts here are this canvas's, never a walk over all its residents.
+    row = resident_row(c, r) if r else None
+    return {"character": character_row(c, [row] if row else []), "resident": row,
             "canvas": {k: canvas[k] for k in ("env", "name", "dir")}}
 
 
@@ -263,8 +266,16 @@ def _memory_put(path: str, body: dict) -> str:
     text = body.get("text")
     if not isinstance(text, str) or len(text.encode("utf-8", "replace")) > MEMORY_MAX:
         raise ValueError("Memory is plain text, at most 64 KB.")
-    hm.write_text(path, text if text.endswith("\n") or not text else text + "\n")
-    return hm.read_text(path)
+    base = body.get("base")
+    with store._LOCK:   # one writer at a time with a learning run's landing (learn._merge)
+        current = hm.read_text(path)
+        if isinstance(base, str) and base.strip() != current.strip():
+            # The editor's draft began from `base`, and the file moved on since (a learning run landed, the chat
+            # wrote a line): keep both sides' lines instead of writing the draft over them.
+            merged = history.merge_lines(current, base, text)
+            text = merged if merged is not None else text
+        hm.write_text(path, text if text.endswith("\n") or not text else text + "\n")
+        return hm.read_text(path)
 
 
 @router.get(P + "/residents/{rid}/memory")

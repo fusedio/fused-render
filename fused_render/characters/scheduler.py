@@ -14,8 +14,10 @@ _stop: threading.Event | None = None
 
 
 def tick() -> None:
-    from fused_render.characters import learn, store
+    from fused_render.characters import learn, seed, store
 
+    if not seed.on():
+        return
     now = time.time()
     for c in store.all():
         try:

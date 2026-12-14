@@ -150,4 +150,6 @@ def spec(key: str, file: str) -> dict:
     return {**base, "mcp_servers": session_servers(r), "append": append, "policy_env": {},
             "ask": list(tasks.ASK), "workbench_skills": True,
             **({"plugin_dirs": [plug]} if plug else {}),
-            **({"read_dirs": [clone], "deny_dirs": [clone]} if there else {})}
+            **({"read_dirs": [clone]} if there else {}),
+            # Its own record (`.resident/`: which sessions were learned from, the tasks it started) is the app's.
+            "deny_dirs": ([clone] if there else []) + [os.path.join(r.home, paths.RES_APP_DIR)]}

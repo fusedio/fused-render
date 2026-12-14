@@ -92,7 +92,13 @@ def by_key(key: str) -> Character | None:
 
 
 def for_scope(scope: str) -> Character | None:
-    """The character that lives in places of kind `scope` (one per scope), when it is switched on."""
+    """The character that lives in places of kind `scope` (one per scope), when it is switched on and the
+    feature is (`seed.on`: it follows Canvases). Everything that acts for a character on its own (a task's
+    injection, noting a task's turn, the nightly cycle) asks here, so switching Canvases off stops all of it."""
+    from fused_render.characters import seed
+
+    if not seed.on():
+        return None
     return next((c for c in all() if c.scope == scope and c.enabled), None)
 
 
@@ -163,9 +169,26 @@ def _load_resident(folder: str) -> Resident | None:
     d = hm.read_json(os.path.join(folder, paths.RESIDENT_MANIFEST), None)
     if not isinstance(d, dict) or not d.get("id") or not isinstance(d.get("canvas"), dict):
         return None
-    return Resident(id=str(d["id"]), character=str(d.get("character") or ""), home=folder,
-                    canvas={k: str(d["canvas"].get(k) or "") for k in ("id", "env", "name", "dir")},
+    canvas = {k: str(d["canvas"].get(k) or "") for k in ("id", "env", "name", "dir")}
+    canvas["dir"] = _checked_dir(canvas)
+    return Resident(id=str(d["id"]), character=str(d.get("character") or ""), home=folder, canvas=canvas,
                     created=float(d.get("created") or 0))
+
+
+def _checked_dir(canvas: dict) -> str:
+    """The manifest's canvas folder, only when it IS the clone folder of the canvas the manifest names; else "".
+    The manifest is in a folder the resident's own session can write, and this path decides what that session may
+    read, what it may not edit and where its tasks start: a path that is not that canvas's clone is no path."""
+    from fused_render import canvases
+
+    try:
+        found = canvases.clone_dir_for(canvas["dir"]) if canvas.get("dir") else None
+    except Exception:  # noqa: BLE001 — cannot tell: not a clone
+        found = None
+    if found is None or (found[0], found[1]) != (canvas.get("env"), canvas.get("name")) \
+            or os.path.normpath(found[2]) != os.path.normpath(canvas["dir"]):
+        return ""
+    return canvas["dir"]
 
 
 def residents(c: Character) -> list[Resident]:
@@ -201,8 +224,12 @@ def canvas_of(path: str) -> dict | None:
 
 
 def _same_canvas(a: dict, b: dict) -> bool:
-    return bool(a.get("id")) and a.get("id") == b.get("id") or \
-        (a.get("env"), a.get("name")) == (b.get("env"), b.get("name"))
+    if a.get("id") and a.get("id") == b.get("id"):
+        return True
+    # By name only while one side has no real id yet (`<env>/<name>` stands in for a clone without a marker):
+    # two canvases with ids of their own are two canvases, even when the second took the first's old name.
+    placeholder = lambda c: not c.get("id") or c.get("id") == f"{c.get('env')}/{c.get('name')}"  # noqa: E731
+    return (a.get("env"), a.get("name")) == (b.get("env"), b.get("name")) and (placeholder(a) or placeholder(b))
 
 
 def resident_for(c: Character, canvas: dict) -> Resident | None:

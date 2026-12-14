@@ -6,8 +6,8 @@ bots' task tools (`bots/tasktools.py`):
     reach     every task on this canvas, whoever started it (the row's canvas, or a folder inside the clone), and
               any task the resident started itself
     start     always in the canvas's own folder. The user approves every one, in every permission mode (the
-              launch spec's `ask`). The new task accepts edits in the canvas folder and asks before anything
-              else (`acceptEdits`), whatever mode the resident's own chat runs in; like every task on a canvas it
+              launch spec's `ask`). The new task asks before risky steps (`default`, like a task an expert
+              starts), whatever mode the resident's own chat runs in; like every task on a canvas it
               is handed the canvas's memory and the character's skills when it starts (inject.py)
     the rest  a send / stop goes through the session's permission mode like any other tool
 
@@ -250,8 +250,10 @@ def call(r: store.Resident, name: str, args) -> dict:
             if err:
                 return _result(err, False)
             got = tasktools.start(fields, MODE)
+            # `head`: how its brief begins, so the canvas's learning run can tell this conversation's opening
+            # message is the bot's own words, not the user's (learn._digest).
             rec = {"entry_id": got["entry_id"], "key": got["key"], "title": fields["title"], "dir": clone,
-                   "at": time.time()}
+                   "at": time.time(), "head": " ".join(str(fields["prompt"]).split())[:120]}
             if rec["entry_id"]:
                 store.change_res_state(r, lambda s: s.update(tasks=(_recs(s) + [rec])[-KEEP:]))
                 watch(r, rec)

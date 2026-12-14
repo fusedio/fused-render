@@ -50,6 +50,9 @@ EVIDENCE = ("user", "here", "worked", "failed")
 #: the same lesson from a second canvas on a later night still meets the first.
 EARLIER_S = 45 * 86400
 EARLIER_MAX = 40
+#: Conversations one canvas's run reads, the oldest first; a busy canvas's backlog takes several nights.
+MAX_CONVERSATIONS = 12
+BRIEF_LABEL = "YOUR OWN BRIEF (not the user): "
 
 DIGEST_PROMPT = """Time to learn from the canvas {canvas}. In this folder:
 - memory.md: what you know about this canvas now.
@@ -164,8 +167,24 @@ def settle(c: store.Character) -> None:
     for r in store.residents(c):
         if store.res_state(r).get("run"):
             store.change_res_state(r, lambda d: d.update(run=None))
-        shutil.rmtree(paths.digest_dir(r.id), ignore_errors=True)
-    shutil.rmtree(paths.distill_dir(c.id), ignore_errors=True)
+        _clear(paths.digest_dir(r.id))
+    if store.state(c).get("run"):
+        store.change_state(c, lambda d: d.update(run=None))
+    _clear(paths.distill_dir(c.id))
+
+
+def _clear(folder: str) -> None:
+    """Remove an orphaned run's folder, ending the run first when its session is still going: nothing will land
+    it (the cycle that would is gone with the server it ran in), and a second run must not start beside it."""
+    try:
+        from fused_render.claude_agent import agent_module
+
+        agent = agent_module()
+        for run in agent._live_runs_in(folder, idle=True):
+            agent._cancel_run(run["run_id"], interrupt_first=False)
+    except Exception:  # noqa: BLE001 — the folder goes either way
+        logger.info("characters: could not end an orphaned learning run in %s", folder, exc_info=True)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def _cycle(c: store.Character, todo: list, only: str, stop_ev: threading.Event) -> None:
@@ -244,14 +263,15 @@ def _accept_memory(base: str, new: str) -> bool:
 def _merge(path: str, base: str, new: str) -> bool:
     """Write a run's rewrite `new` of the memory at `path` (which read `base` when the run began); True when the
     file changed. What someone else wrote there meanwhile is kept beside it (`history.merge_lines`)."""
-    current = hm.read_text(path)
-    if new.strip() == base.strip() or not _accept_memory(base, new):
-        return False
-    text = new if current == base else history.merge_lines(current, base, new)
-    if text is None or text == current:
-        return False
-    hm.write_text(path, text if text.endswith("\n") or not text else text + "\n")
-    return True
+    with store._LOCK:   # one writer at a time with the pane's Save (routes._memory_put)
+        current = hm.read_text(path)
+        if new.strip() == base.strip() or not _accept_memory(base, new):
+            return False
+        text = new if current == base else history.merge_lines(current, base, new)
+        if text is None or text == current:
+            return False
+        hm.write_text(path, text if text.endswith("\n") or not text else text + "\n")
+        return True
 
 
 def _canvas_file(r: store.Resident) -> str:
@@ -279,8 +299,10 @@ def _digest(c: store.Character, r: store.Resident, stop_ev: threading.Event) -> 
                     rec.update(line=read[cv["sid"]]["total"], waiting=False)
         store.change_res_state(r, settle_quiet)
         convs = [cv for cv in convs if cv not in quiet]
+    convs = convs[:MAX_CONVERSATIONS]   # the oldest first; the rest wait for the next cycle
     if not convs and not notes:
         return
+    heads = [str(t.get("head") or "") for t in store.res_state(r).get("tasks") or [] if t.get("head")]
     folder = paths.digest_dir(r.id)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(os.path.join(folder, "conversations"))
@@ -295,6 +317,12 @@ def _digest(c: store.Character, r: store.Resident, stop_ev: threading.Event) -> 
         got = read[cv["sid"]]
         lines[cv["sid"]] = got["total"]
         what = "Your own chat with the user in this canvas" if cv.get("kind") == "chat" else "A task on this canvas"
+        if cv.get("kind") != "chat" and _mine(got, heads):
+            # A task this resident started opens with the brief it wrote (which carries lines of its own memory):
+            # read as the user's words, the bot would confirm itself.
+            got = {**got, "lines": _brief_labelled(got["lines"]), "users": max(0, got["users"] - 1)}
+            what = ("A task YOU started on this canvas (its opening message is the brief you wrote yourself, not "
+                    "the user's words: it confirms nothing and is no evidence for a lesson)")
         head = (f"# {what}: \"{got['title'] or cv.get('title') or 'untitled'}\"\n"
                 f"The user spoke {got['users']} time(s) in this part; {got['errors']} tool call(s) failed."
                 + (f"\nSkills the session opened: {', '.join(got['skills'])}." if got["skills"] else ""))
@@ -315,6 +343,17 @@ def _digest(c: store.Character, r: store.Resident, stop_ev: threading.Event) -> 
     finally:
         store.change_res_state(r, lambda d: d.update(run=None))
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _mine(got: dict, heads: list[str]) -> bool:
+    first = " ".join(str(got.get("first") or "").split())
+    return bool(first) and any(h and (first.startswith(h[:80]) or h.startswith(first[:80])) for h in heads)
+
+
+def _brief_labelled(lines: list[str]) -> list[str]:
+    """`lines` with the first thing "the user" said marked as the bot's own brief."""
+    i = next((i for i, ln in enumerate(lines) if ln.startswith("USER: ")), None)
+    return lines if i is None else lines[:i] + [BRIEF_LABEL + lines[i][6:]] + lines[i + 1:]
 
 
 def lesson_lines(text: str) -> list[str]:

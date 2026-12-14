@@ -15,6 +15,8 @@ SAID_CAP = 700
 TOOL_CAP = 160
 ERROR_CAP = 300
 #: One conversation's excerpt: when it is longer, the start and the end are kept (how it began, how it ended).
+#: How much of a conversation's first message is kept to tell whose words it is (sources.py `mine`).
+FIRST_CAP = 240
 EXCERPT_CAP = 36_000
 HEAD_KEEP = 8_000
 
@@ -32,6 +34,29 @@ def line_count(p: str) -> int:
             return sum(1 for _ in fh)
     except OSError:
         return 0
+
+
+def shared_prefix(p: str, other: str) -> int:
+    """How many leading lines of the transcript at `p` are the conversation at `other` over again: a fork
+    starts as a copy of its parent (the same messages, by `uuid`), and those lines were learned from already."""
+    def ids(path):
+        out = []
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    try:
+                        row = json.loads(ln)
+                    except ValueError:
+                        row = None
+                    out.append(str(row.get("uuid") or "") if isinstance(row, dict) else "")
+        except OSError:
+            pass
+        return out
+    a, b = ids(p), ids(other)
+    n = 0
+    while n < len(a) and n < len(b) and a[n] and a[n] == b[n]:
+        n += 1
+    return n
 
 
 def grew(p: str, line: int) -> bool:
@@ -79,8 +104,8 @@ def read(p: str, start: int = 0) -> dict:
         with open(p, encoding="utf-8", errors="replace") as f:
             rows = f.readlines()
     except OSError:
-        return {"lines": [], "total": start, "title": "", "skills": [], "users": 0, "errors": 0}
-    out, skills, title, users, errors = [], [], "", 0, 0
+        return {"lines": [], "total": start, "title": "", "skills": [], "users": 0, "errors": 0, "first": ""}
+    out, skills, title, users, errors, first = [], [], "", 0, 0, ""
     for i, ln in enumerate(rows):
         try:
             row = json.loads(ln)
@@ -100,6 +125,7 @@ def read(p: str, start: int = 0) -> dict:
                     text = _strip(text).strip()
                     if text and not title:
                         title = _clip(text, 60)
+                        first = _clip(text, FIRST_CAP)
                 if not text or i < start:
                     continue
                 if row["type"] == "user":
@@ -117,7 +143,8 @@ def read(p: str, start: int = 0) -> dict:
             elif kind == "tool_result" and b.get("is_error") and i >= start:
                 errors += 1
                 out.append("  FAILED: " + _clip(_result_text(b.get("content")), ERROR_CAP))
-    return {"lines": out, "total": len(rows), "title": title, "skills": skills, "users": users, "errors": errors}
+    return {"lines": out, "total": len(rows), "title": title, "skills": skills, "users": users, "errors": errors,
+            "first": first}
 
 
 def excerpt(got: dict, head: str) -> str:
