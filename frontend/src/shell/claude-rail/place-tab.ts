@@ -13,9 +13,8 @@
 // canvas is on screen leaves its view alone).
 import type { TaskPulseTask } from "@platform/lib/api";
 import { railOnLeft } from "@platform/lib/rail-side";
-import { currentPageUrl, openInNewTab, topWorkspaceHost, type WsOpenTab } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
-import { sameUrl } from "@shell/workspace/workspace-lib";
 import { placeTabHref } from "./claude-rail-lib";
 
 /** The page path of a URL, decoded, without a trailing slash. */
@@ -28,45 +27,10 @@ function pagePath(url: string): string {
   }
 }
 
-/** The address of the right-most of `tabs` (strip order) that stands right
- *  of the tab on screen and is a COPY of it for place address `href` — on
- *  exactly `href`, or on exactly the shown tab's own address (a duplicate,
- *  D1670) — else null (D1671). Another VIEW of the page (`?_mode=git`,
- *  `?_mode=code`, another sort) is not a copy: with no duplicate a click on
- *  a place already on screen moves nothing, as before. */
-export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">[], href: string): string | null {
-  const shown = tabs.findIndex((x) => x.active);
-  if (shown < 0) return null;
-  const at = tabs[shown].url;
-  for (let i = tabs.length - 1; i > shown; i--) if (sameUrl(tabs[i].url, href) || sameUrl(tabs[i].url, at)) return tabs[i].url;
-  return null;
-}
-const rightOfShown = (href: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href);
-
-/** THE PLACE CHIP'S COPY (D1670/D1671): the address a press on the chip for
- *  place address `href` shows when the tab on screen is on that page and a
- *  copy of it (`rightOfShownTab`) stands further right — else null: the chip
- *  reads "here" on that page, and is an ordinary door on any other. ONE rule
- *  for whether the chip is a door (the workspace host) and where its press
- *  lands (PlaceTags), so a duplicate in Code mode or of a sorted folder is
- *  found by its own address, and a press never opens a third tab (Bugbot on
- *  #2949). */
-export function placeCopyRight(tabs: readonly Pick<WsOpenTab, "url" | "active">[], href: string): string | null {
-  const shown = tabs.find((x) => x.active);
-  if (!shown || pagePath(shown.url) !== pagePath(href)) return null;
-  return rightOfShownTab(tabs, href);
-}
-
-/** Where a press on the place chip for `href` goes: the copy right of the
- *  shown tab (`placeCopyRight`), else `href` itself. */
-export function placeDoorHref(href: string): string {
-  return placeCopyRight(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href) ?? href;
-}
-
 /** Show `t`'s place (`placeTabHref`) as the active tab; whether it did. No
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
- *  no place, or the place's page already on screen (whatever its query)
- *  with no copy of it further right (D1671): nothing. */
+ *  no place, or the place's page already on screen (whatever its query):
+ *  nothing. */
 export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
   if (!topWorkspaceHost()) return false;
   // The active tab's page (`currentPageUrl`): the host's own address mirrors
@@ -74,14 +38,8 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
   const here = currentPageUrl();
   if (isTasksUrl(here) && !railOnLeft()) return false;
   const tab = placeTabHref(t);
-  if (!tab) return false;
-  if (pagePath(tab) === pagePath(here)) {
-    // …unless a tab RIGHT of the one on screen is on it too (a duplicate,
-    // D1670): the right-most is the place's tab (D1671), shown by its own
-    // address.
-    const right = rightOfShown(tab);
-    if (!right || !openInNewTab(right)) return false;
-  } else if (!openInNewTab(tab)) return false;
+  if (!tab || pagePath(tab) === pagePath(here)) return false;
+  if (!openInNewTab(tab)) return false;
   // The chat that follows rides on this tab's history step: Back takes both.
   topWorkspaceHost()?.joinNextRight?.();
   return true;

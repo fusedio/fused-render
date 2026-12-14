@@ -610,7 +610,7 @@ export function FavouritePeek({ slot = FREE_X }: { slot?: Slot } = {}) {
       onNoRoom={() => setNoRoom(true)}
       onOpenChat={openChat}
       here={here}
-      pageRoot={page && !page.copyRight ? page.root : null}
+      pageRoot={page?.root ?? null}
       onPin={noop}
       held={!hovering}
       onHeld={noop}

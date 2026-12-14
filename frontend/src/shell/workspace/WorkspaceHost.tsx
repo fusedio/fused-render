@@ -79,7 +79,6 @@ import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
-import { placeCopyRight } from "@shell/claude-rail/place-tab";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { primePaneNoun, type AnnPage } from "@apps/claude";
@@ -630,11 +629,11 @@ export default function WorkspaceHost({
    *  is marking now, and a door to a closed page must not replace it.
    *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {
-    const id = findTabByPageKey(tabPages(), p.key);
+    const id = findTabByPageKey(tabPages(), p.key, st.active);
     if (id) return void activate(id, "push");
     // The same file in another view: that tab, moved to the note's view (the
     // open rules switch a tab's mode in place) — never the file a second time.
-    const same = findTabByPlace(tabPages(), p.key);
+    const same = findTabByPlace(tabPages(), p.key, st.active);
     if (same && p.url) {
       if (same !== st.active) activate(same, "push");
       return void navigateTab(same, p.url);
@@ -1164,7 +1163,7 @@ export default function WorkspaceHost({
     const shuts = st.right !== null && (path === TASKS_PATH || isBotsPath(path));
     const shut = () => void (shuts && openRightView(null, "replace"));
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const plan = planOpen(urls, url);
+    const plan = planOpen(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       // Already there (the tab on screen, at that address): no arrival.
@@ -1311,7 +1310,7 @@ export default function WorkspaceHost({
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
       const kind = tabKindOf(t.url, t.place);
-      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), canvas: tabCanvasName(t.url), home: isHomeUrl(t.url), active: id === st.active }];
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), canvas: tabCanvasName(t.url), home: isHomeUrl(t.url) }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -2623,22 +2622,6 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while a COPY of the shown tab
-  // stands right of it (a duplicate, D1670): the right-most is that place's
-  // tab (D1671), so the chip goes there rather than reading "here". One rule
-  // with the chip's own press (place-tab `placeCopyRight`): a copy is a tab
-  // on exactly the place's address or exactly the shown tab's own (a
-  // duplicate in Code mode, a sorted folder), never another view of the page
-  // (`?_mode=git`, an app's own `?d=…`) — so the chip is a door only when
-  // its press lands on that copy (Bugbot on #2949).
-  const chipHref = railPlace.kind === "file" ? urlForFsPath(railPlace.file) : railPlace.kind === "folder" ? urlForFsPath(railPlace.dir.replace(/\/+$/, "")) : null;
-  const rightTwin =
-    chipHref !== null &&
-    placeCopyRight(
-      st.order.map((id) => ({ url: st.tabs.get(id)?.url ?? HOME_URL, active: id === st.active })),
-      chipHref,
-    ) !== null;
-  const chipRoot = rightTwin ? null : railRoot;
   // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
   // active one's included — while one shows the Bots page the inbox's bots
   // stay, as a tab's tasks do.
@@ -3022,7 +3005,7 @@ export default function WorkspaceHost({
       pageBarHost={pageBar}
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
-      pageRoot={chipRoot}
+      pageRoot={railRoot}
     />
   );
 
@@ -3090,7 +3073,6 @@ export default function WorkspaceHost({
         seat={tasksLeft ? railSeat : null}
         navTop={railTopSeat ? undefined : railPlus}
         place={railPlace}
-        placeCopyRight={rightTwin}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
         onOpenChat={doors.onOpenChat}

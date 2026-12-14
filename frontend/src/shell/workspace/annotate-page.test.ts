@@ -200,6 +200,9 @@ describe("findTabByPageKey — a chip of another page's door", () => {
   test("two tabs on one page: the right-most wins (D1671)", () => {
     const key = annotatePageKey("/explorer/view/w/b.html");
     expect(findTabByPageKey(tabs, key)).toBe("c");
+    // The active one stays: the chip never switches away from where it is.
+    expect(findTabByPageKey(tabs, key, "b")).toBe("b");
+    expect(findTabByPageKey(tabs, key, "a")).toBe("c");
     expect(findTabByPageKey(tabs.slice(0, 2), key)).toBe("b");
   });
 
@@ -249,6 +252,7 @@ describe("annotatePlaceKey — a page whatever its view", () => {
     ];
     const key = annotatePageKey("/explorer/view/w/d.html?_mode=code");
     expect(findTabByPlace(tabs, key)).toBe("b");
+    expect(findTabByPlace(tabs, key, "a")).toBe("a");
     expect(findTabByPlace([tabs[0], tabs[2]], key)).toBe("a");
     expect(findTabByPlace([tabs[2]], key)).toBeNull();
   });

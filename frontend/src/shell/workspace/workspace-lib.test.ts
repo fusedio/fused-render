@@ -68,6 +68,7 @@ import {
   reconcilePins,
   planReopen,
   lastIndexWhere,
+  shownElseRightmost,
   modeOnlyHop,
   tabIconOf,
   tabKind,
@@ -1811,10 +1812,31 @@ describe("Duplicate (D1670): which tabs may be duplicated", () => {
     for (const u of ["/home", "/", "/tasks", "/tasks?view=board", "/bots", "/bots/b1", "/canvases/prod/my_canvas", "/preferences?s=x", "/claude-config", "/skills", "/templates", "/ai-models", "/ai-models/playground", "/marketplace", "/marketplace/app/x"])
       expect(canDuplicateTab(u)).toBe(false);
   });
+  test("the tab on screen on that address stays; from any other tab, the right-most (D1671)", () => {
+    const strip = ["/home", FOLDER, FILE, FOLDER, FOLDER];
+    // On screen: the left or middle copy — nothing moves.
+    expect(planOpen(strip, FOLDER, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(strip, FOLDER, 3)).toEqual({ kind: "activate", index: 3, navigate: false });
+    // On screen: another page — the right-most copy.
+    expect(planOpen(strip, FOLDER, 2)).toEqual({ kind: "activate", index: 4, navigate: false });
+    expect(planOpen(strip, FOLDER, 0)).toEqual({ kind: "activate", index: 4, navigate: false });
+    // A bare entry page: the shown tab rendering it stays, whatever its query.
+    const ENTRY = "/explorer/view/w/app/index.html";
+    expect(planOpen(["/home", ENTRY + "?d=1", FOLDER, ENTRY], ENTRY, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(["/home", ENTRY + "?d=1", FOLDER, ENTRY], ENTRY, 2)).toEqual({ kind: "activate", index: 3, navigate: false });
+    // Another view of the page on screen is not the page: the right-most copy.
+    expect(planOpen(["/home", FOLDER, FOLDER + "?_mode=git"], FOLDER, 2)).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
   test("lastIndexWhere: the highest index that holds, else -1", () => {
     expect(lastIndexWhere([1, 2, 1, 3], (x) => x === 1)).toBe(2);
     expect(lastIndexWhere([1, 2], (x) => x === 9)).toBe(-1);
     expect(lastIndexWhere([5, 5, 5], (_, i) => i !== 2)).toBe(1);
+  });
+  test("shownElseRightmost: the active index when it holds, else the right-most", () => {
+    expect(shownElseRightmost([1, 2, 1, 1], 0, (x) => x === 1)).toBe(0);
+    expect(shownElseRightmost([1, 2, 1, 1], 1, (x) => x === 1)).toBe(3);
+    expect(shownElseRightmost([1, 2, 1, 1], -1, (x) => x === 1)).toBe(3);
+    expect(shownElseRightmost([1, 2], 9, (x) => x === 1)).toBe(0);
   });
   test("a pin another window made takes the right-most of this window's duplicates (WS-58)", () => {
     const tabs = [

@@ -462,6 +462,15 @@ export function lastIndexWhere<T>(list: readonly T[], pred: (item: T, index: num
   return -1;
 }
 
+/** THE TAB ON SCREEN FIRST, THEN THE RIGHT-MOST (D1671; owner, 2026-12-14:
+ *  "if i am already on the same tab … navigation shouldn't go; if i am on a
+ *  different tab … go to the right most tab"): `active` when `pred` holds for
+ *  it, else `lastIndexWhere`. */
+export function shownElseRightmost<T>(list: readonly T[], active: number, pred: (item: T, index: number) => boolean): number {
+  if (active >= 0 && active < list.length && pred(list[active], active)) return active;
+  return lastIndexWhere(list, pred);
+}
+
 /**
  * TWO TAB ADDRESSES ARE THE SAME (D1585, the owner's "exact URL match"): the
  * path decoded segment by segment as the router reads it, `/` the same as
@@ -512,31 +521,31 @@ export function showNavigates(at: string, url: string): boolean {
  *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked. Of several tabs a rule finds (a duplicate,
- * D1670), the right-most is shown (D1671).
+ * D1670): the tab on screen (`active`) when it is one of them — nothing
+ * moves — else the right-most (D1671).
  */
-export function planOpen(urls: readonly string[], url: string): OpenPlan {
-  // OF SEVERAL TABS ON THE PAGE, THE RIGHT-MOST (D1671): a duplicate (D1670)
-  // makes two on one address, and the one nearest the + is shown — the tab on
-  // screen too gives way to it.
+export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
+  // OF SEVERAL TABS ON THE PAGE (a duplicate, D1670): the one on screen stays
+  // when it is on the page, else the one nearest the + is shown (D1671).
   if (oneTabPerPage(url)) {
-    const hit = lastIndexWhere(urls, (u) => sameTab(u, url));
+    const hit = shownElseRightmost(urls, active, (u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  // A bare entry open asks by PAGE from the start (below): the right-most
-  // tab rendering it, its bare tab or one whose page wrote a query since —
-  // an exact bare tab further left must not win over it (D1671; CodeRabbit
-  // on #2949).
+  // A bare entry open asks by PAGE from the start (below): the tab on screen
+  // or the right-most tab rendering it, its bare tab or one whose page wrote
+  // a query since — an exact bare tab further left must not win over it
+  // (D1671; CodeRabbit on #2949).
   const entry = isBareRenderedHtml(url);
-  let hit = entry ? -1 : lastIndexWhere(urls, (u) => sameUrl(u, url));
+  let hit = entry ? -1 : shownElseRightmost(urls, active, (u) => sameUrl(u, url));
   // A BARE open of a page shown rendered (a quick link to an app: its entry
   // page, D1595) shows the tab already on that page even when the page has
   // written its own state into the address since (`?d=…`, a chat pane's
   // `_side`) — else every Recent click on such an app made another tab
   // (owner, 2026-12-07, PR #2723). An open that carries a query or a hash
   // keeps the exact-address rule (a hash navigates the tab it lands on, which
-  // would drop that tab's own query). Of several tabs on the page: the
-  // right-most (D1671; it was the one on screen, else the newest).
-  if (entry) hit = lastIndexWhere(urls, (u) => sameRenderedPage(u, url));
+  // would drop that tab's own query). Of several tabs on the page: the one
+  // on screen, else the right-most (D1671).
+  if (entry) hit = shownElseRightmost(urls, active, (u) => sameRenderedPage(u, url));
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
 }
 
@@ -1276,20 +1285,22 @@ export function annotatePageOf(
 /**
  * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-55): what a chip of
  * another page's note switches to. `tabs` carry each tab's CURRENT address,
- * in strip order; of two on the same page the right-most wins (D1671; it was
- * the active one, else the first).
+ * in strip order; of two on the same page the active one (the chip never
+ * "switches" away from where it already is), else the right-most (D1671).
  */
-export function findTabByPageKey(tabs: readonly { id: string; url: string }[], key: string): string | null {
-  return tabs[lastIndexWhere(tabs, (t) => annotatePageKey(t.url) === key)]?.id ?? null;
+export function findTabByPageKey(tabs: readonly { id: string; url: string }[], key: string, active?: string): string | null {
+  const at = tabs.findIndex((t) => t.id === active);
+  return tabs[shownElseRightmost(tabs, at, (t) => annotatePageKey(t.url) === key)]?.id ?? null;
 }
 
 /** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
  *  while the note was made in its Code view), or null: the door switches that
- *  tab's view rather than opening the file a second time. The right-most of
- *  several (D1671). */
-export function findTabByPlace(tabs: readonly { id: string; url: string }[], key: string): string | null {
+ *  tab's view rather than opening the file a second time. Of several, the
+ *  active one, else the right-most (D1671). */
+export function findTabByPlace(tabs: readonly { id: string; url: string }[], key: string, active?: string): string | null {
   const place = annotatePlaceKey(key);
-  return tabs[lastIndexWhere(tabs, (t) => annotatePlaceKey(annotatePageKey(t.url)) === place)]?.id ?? null;
+  const at = tabs.findIndex((t) => t.id === active);
+  return tabs[shownElseRightmost(tabs, at, (t) => annotatePlaceKey(annotatePageKey(t.url)) === place)]?.id ?? null;
 }
 
 /** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56

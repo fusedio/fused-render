@@ -13670,12 +13670,13 @@ off side.
   it lands on may be duplicated (a copy returns to the page it was copied
   on); a page that is one tab by rule still yields to its tab.
   AS OF D1671: where the rule finds more than one tab on the page (a
-  duplicate, WS-53), the right-most — nearest the + — is shown, even when
-  another of them is on screen: every open above, a bare open of an app's
-  entry page (it was the tab on screen, else the newest), an in-page hop
-  or mode switch onto another tab's page (WS-46), a reopened tab (WS-61), a
-  pin another window made (WS-58), a note chip's page (WS-55) and a rail
-  chat's place tab.
+  duplicate, WS-53), the tab on screen stays when it is one of them —
+  nothing moves, and a place chip naming its page is not a door — else the
+  right-most, nearest the +, is shown: every open above, a bare open of an
+  app's entry page, a note chip's page (WS-55) and a rail chat's place tab.
+  An in-page hop or mode switch onto another tab's page (WS-46), a
+  reopened tab (WS-61) and a pin another window made (WS-58) take the
+  right-most.
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
   — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
   wherever the keyboard is in the window; a pinned tab only on a second ask
