@@ -292,6 +292,33 @@ describe("the launcher view", () => {
     }
   });
 
+  test("Tab in the `:` menu applies the highlighted filter like Enter; elsewhere it stays inert", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":f");
+    m.key("Tab");
+    expect(m.input.value).toBe("");
+    expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
+    m.view.shown();
+    m.type(":");
+    m.key("ArrowDown");
+    m.key("Tab");
+    expect(m.input.value).toBe("");
+    expect(m.panel.all("lv-chip")[2].getAttribute("aria-pressed")).toBe("true");
+    const m2 = mount();
+    m2.view.shown();
+    m2.net.waiting[0].land([A]);
+    await settle();
+    m2.type("abc");
+    let prevented = false;
+    m2.key("Tab", { preventDefault() { prevented = true; } });
+    expect(prevented).toBe(true);
+    expect(m2.input.value).toBe("abc");
+    expect(m2.panel.all("lv-chip").filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.textContent)).toEqual(["All"]);
+  });
+
   test("leaving the `:` menu clears its rows at once, even if the reply never lands", async () => {
     const m = mount({ palette: true });
     m.view.shown();

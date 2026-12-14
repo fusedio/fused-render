@@ -242,7 +242,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       q.placeholder = "Search apps, tasks, bots and files…";
       q.setAttribute("aria-label", "Search apps, tasks, bots and files");
     }
-    const hints = ["<span><kbd>↑↓</kbd>select</span>", `<span><kbd>↩</kbd>${state.choices ? "apply filter" : "open"}</span>`];
+    const hints = ["<span><kbd>↑↓</kbd>select</span>", state.choices ? "<span><kbd>⇥</kbd>apply filter</span>" : "<span><kbd>↩</kbd>open</span>"];
     if (f) hints.push("<span><kbd>⌫</kbd>clear filter</span>");
     else if (palette) hints.push("<span><kbd>:</kbd>filter by type</span>");
     keys.innerHTML = hints.join("");
@@ -602,7 +602,14 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       // ⌥1 arrives as e.key "¡": match the physical key, not the character.
       e.preventDefault();
       if (current()) pick(state.shown[Number(e.code.slice(5)) - 1]);
-    } else if (e.key === "Tab") e.preventDefault();
+    } else if (e.key === "Tab") {
+      // Tab completes the filter being typed (`:f` → Files), like ↩ in the filter menu; otherwise it stays inert.
+      e.preventDefault();
+      if (state.choices && !e.isComposing && !e.shiftKey) {
+        const c = state.choices[state.sel];
+        if (c) applyChoice(c);
+      }
+    }
   };
   // Anything typed while a row has the pointer still lands in the field.
   const onPointer = (ev: Event) => {
