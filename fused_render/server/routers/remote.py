@@ -21,12 +21,14 @@
 
 All of it is gated on the Canvases flag (off -> 403 `disabled`; `exists`
 alone answers "does not exist" for everything instead). Every error is
-`{"error": <plain message>, "code": <code>}`. Scope is every bucket the
-signed-in account has an index for (`remote_buckets`): any other bucket is 400
-`unsupported_bucket`, checked right after parsing, before any network call.
-Folders come from the index only (`remote_index`; 503 `index_not_ready` while
-it loads); files are a live read of the object (size/etag must be current)
-plus a download. `GET /api/remote/buckets` lists the indexes. Blocking work
+`{"error": <plain message>, "code": <code>}`. Two scopes, checked right after
+parsing, before any network call. Folders come from an index the signed-in
+account has (`remote_index`; 503 `index_not_ready` while it loads), so a
+folder anywhere else is 400 `unsupported_bucket`. Files are a live read of
+the object (size/etag must be current) plus a download, in ANY bucket while
+signed in (`remote_access.require_readable`): an address a UDF printed opens
+even where nothing is indexed, and the Fused server's signer decides whether
+the account may read it. `GET /api/remote/buckets` lists the indexes. Blocking work
 runs in the threadpool, never on the event loop. The POSTs carry the same
 `X-Fused` write guard as every other mutating route.
 """
@@ -78,9 +80,10 @@ def _guard(x_fused: str | None) -> JSONResponse | None:
 
 
 def _parse(url) -> tuple[str, str]:
-    """`parse_url`, then the bucket scope check — before anything touches S3."""
+    """`parse_url`, then the object scope check (signed in, any bucket) —
+    before anything touches S3. A folder route adds `require_supported`."""
     bucket, key = remote_access.parse_url(url)
-    return remote_access.require_supported(bucket), key
+    return remote_access.require_readable(bucket), key
 
 
 def _name(bucket: str, key: str) -> str:
@@ -197,18 +200,23 @@ def _missing(bucket: str, key: str) -> RemoteError:
 
 
 def _stat(url) -> dict:
+    from fused_render import remote_buckets
+
     bucket, key = _parse(url)
-    ix = _ix(bucket, key)
     if not key or key.endswith("/"):
+        remote_access.require_supported(bucket)
+        ix = _ix(bucket, key)
         known = _index_answer("has_dir", ix, key)
         if known is None:
             raise _not_ready(bucket, ix)
         if not known:
             raise _missing(bucket, key)
         return _dir_payload(bucket, key)
+    ix = remote_buckets.resolve(bucket, key)
     # Index first, so folder navigation needs no network and works offline.
-    d = _index_answer("has_dir", ix, key + "/")
-    f = _index_answer("has_file", ix, key)
+    # No index covering the address: it can only be a file, asked of S3.
+    d = _index_answer("has_dir", ix, key + "/") if ix else False
+    f = _index_answer("has_file", ix, key) if ix else None
     if d is True and f is False:
         return _dir_payload(bucket, key + "/")
     try:
@@ -234,6 +242,7 @@ def _list(url, cursor) -> dict:
     prefix = key if (not key or key.endswith("/")) else key + "/"
     if cursor is not None and len(cursor) > 4096:
         raise RemoteError("bad_url", "the listing cursor is not valid")
+    remote_access.require_supported(bucket)
     ix = _ix(bucket, prefix)
     page = _index_list(ix, prefix, cursor or None)
     if page is None:

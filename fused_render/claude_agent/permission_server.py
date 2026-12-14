@@ -1602,9 +1602,11 @@ _TERMINAL_HANDLERS = {
 
 # ------------------------------------------------------------- S3 files
 #
-# Two tools over fused-render's own /api/remote* routes, for the S3 files
-# fused-render can serve (every bucket indexed for the signed-in account): find paths in
-# the index, read an object whole or a byte range. Every byte goes through the
+# Two tools over fused-render's own /api/remote* routes: find paths in the
+# indexes the signed-in account has (s3_search), and read an object whole or
+# a byte range (s3_read) — in ANY bucket while signed in, so an address a UDF
+# printed reads even where nothing is indexed (the Fused server's signer
+# decides what the account may read). Every byte goes through the
 # server (`fused_render/remote_access.py` is the one module that knows how a
 # bucket is reached, and which buckets are served — another one is the
 # server's `unsupported_bucket`, relayed here), so these tools never name an
@@ -1655,13 +1657,17 @@ _S3_HINTS = {
     "index_not_ready": "Wait a few seconds and call the tool again.",
     "index_not_downloaded": "Calling again will not help: tell the user they can "
                             "download this bucket's index from the s3:// page.",
-    "unsupported_bucket": "fused-render does not serve that bucket; search with "
-                          "s3_search to see what is available.",
+    "unsupported_bucket": "That bucket has no index, so its folders cannot be "
+                          "listed or searched; s3_read still reads a file in it "
+                          "by its full s3:// address.",
     "signed_out": "The user is not signed in to Fused, so no bucket can be "
                   "listed; ask them to sign in (Preferences → Integrations).",
-    "not_found": "Check the path with s3_search (`path` lists a folder).",
+    "not_found": "Check the path: s3_search (`path` lists a folder) where the "
+                 "bucket is indexed, or the address you were given.",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",
+    "not_public": "The signed-in Fused account cannot read that object; tell "
+                  "the user, and do not try to reach it another way.",
     "bad_url": "Use an s3://<bucket>/<key> address (for `path`, a folder), "
                "e.g. one s3_search returned.",
     "no_space": "This machine is short of free disk space; tell the user, or "
@@ -2244,7 +2250,9 @@ S3_SCHEMAS = [
     {
         "name": S3_READ_TOOL,
         "description": (
-            "Read an S3 file available through fused-render (see s3_search). "
+            "Read an S3 file through fused-render: any `s3://<bucket>/<key>` the "
+            "signed-in Fused account can read, in an indexed bucket (find it "
+            "with s3_search) or not (an exact address, e.g. one a UDF returned). "
             "Without `offset`/`length` it downloads the WHOLE object into "
             "fused-render's local cache and returns its read-only local `path` "
             "(open it with your file tools); an object over 100 MiB that is not "

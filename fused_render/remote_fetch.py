@@ -97,7 +97,7 @@ from fused_render.remote_access import (
     canonical_url,
     clean_etag,
     error_for_status,
-    require_supported,
+    require_readable,
 )
 
 logger = logging.getLogger(__name__)
@@ -212,8 +212,10 @@ def _safe_name(key: str) -> str:
 
 
 def _hash_dir(bucket: str, key: str) -> str:
-    """`<cache_root>/<bucket>/<sha1(key)[:16]>`, confined to the cache root."""
-    require_supported(bucket)
+    """`<cache_root>/<bucket>/<sha1(key)[:16]>`, confined to the cache root.
+    Any bucket while signed in (`require_readable`; `parse_url` already held
+    the name to S3's rules, so it is one plain folder name)."""
+    require_readable(bucket)
     if not isinstance(key, str) or not key or key.endswith("/"):
         raise RemoteError("bad_url", "only an object (not a folder) can be downloaded")
     root = cache_root()

@@ -1,16 +1,22 @@
 """How a remote (S3) object is reached — the one seam for it.
 
-Scope is every bucket the signed-in account has an index for
-(`remote_buckets`). Folders come from that index (`remote_index`); this module
-answers for objects: `head(bucket, key)`, `read_url(bucket, key)`,
+Two scopes. Folders come from an index the signed-in account has
+(`remote_index`, `require_supported`), so only an indexed part of a bucket
+can be listed or searched. An object (a file) may be in ANY bucket while
+someone is signed in (`require_readable`): a UDF hands out addresses in
+buckets nobody indexed, and whether the account may read one is the Fused
+server's call when it signs the link, not ours. This module answers for
+objects: `head(bucket, key)`, `read_url(bucket, key)`,
 `read_range(bucket, key, start, end)` and `sign_read_url(bucket, key)` (the
 URL a template reads the object from itself). Every read goes to a link the
 Fused server signed for that one object (`remote_buckets.sign`): the plain
 URL for a public bucket, a presigned GET for a private one.
 
-**No SSRF.** `require_supported` refuses an address no index covers before
-any network call, the only host contacted is the one in the signed link, and
-redirects are never followed.
+**No SSRF.** The caller names a bucket and a key, never a host: the bucket
+must be a valid S3 bucket name (`parse_url`), the only host contacted is the
+one in the link the Fused server signed for it (an S3 host for a public
+bucket, the deployment's own host for a private one, so it cannot be pinned
+here), and redirects are never followed.
 
 No import of anything under `fused_render.server` — the router imports this.
 """
@@ -25,6 +31,15 @@ import httpx
 
 # S3 caps a single key at 1024 bytes of UTF-8.
 _KEY_MAX_BYTES = 1024
+
+# S3's bucket naming rules: 3-63 lowercase letters, digits, dots and hyphens,
+# a letter or digit at both ends, no ".." and not an IP address. The bucket
+# becomes a folder under the remote cache (`remote_fetch._hash_dir`) and the
+# host part of a public link, and since any bucket may now be read it comes
+# from untrusted text (a UDF's output): nothing outside these rules gets
+# through, so it can never be `..`, a dot folder like `.ranges`, or a host.
+_BUCKET_RE = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+_IP_RE = re.compile(r"\d+\.\d+\.\d+\.\d+")
 
 # A HEAD is tiny: 20 s of silence is a dead network, not a slow one.
 TIMEOUT = httpx.Timeout(20.0, connect=8.0)
@@ -61,8 +76,9 @@ def parse_url(s) -> tuple[str, str]:
 
     Only the canonical spelling: the frontend canonicalises pasted https links
     (`canonicalRemoteUrl`) before calling. `key` is "" for the bucket root and
-    keeps a trailing "/" for a prefix. Does not check the bucket is supported —
-    that is `require_supported`.
+    keeps a trailing "/" for a prefix. Checks the bucket is a valid S3 bucket
+    name, not that it may be read — that is `require_readable` (an object) or
+    `require_supported` (a folder).
     """
     if not isinstance(s, str) or not s.strip():
         raise RemoteError("bad_url", "no S3 address given")
@@ -76,6 +92,8 @@ def parse_url(s) -> tuple[str, str]:
     bucket, _, key = s[5:].partition("/")
     if not bucket:
         raise RemoteError("bad_url", "the S3 address has no bucket")
+    if not _BUCKET_RE.fullmatch(bucket) or ".." in bucket or _IP_RE.fullmatch(bucket):
+        raise RemoteError("bad_url", "not a valid S3 bucket name")
     if "\0" in key:
         raise RemoteError("bad_url", "an S3 key cannot contain a NUL character")
     if len(key.encode("utf-8")) > _KEY_MAX_BYTES:
@@ -91,10 +109,26 @@ def canonical_url(bucket: str, key: str) -> str:
     return f"s3://{bucket}/{key}"
 
 
+def require_readable(bucket: str) -> str:
+    """`bucket`, or `RemoteError("signed_out")` when nobody is signed in: the
+    check for an OBJECT (stat, read, download, sign), which may be in any
+    bucket. Whether the account may read it is decided when the Fused server
+    signs the link (`remote_buckets.sign`); a refusal there is `not_public`.
+    Callers run this before any network call, and before serving a cached
+    copy."""
+    from fused_render import fixes, remote_buckets
+
+    if not remote_buckets.signed_in():
+        raise RemoteError("signed_out", "Sign in to Fused to open S3 locations.",
+                          fix=fixes.FUSED_LOGIN)
+    return bucket
+
+
 def require_supported(bucket: str) -> str:
     """`bucket`, or `RemoteError("unsupported_bucket")` unless the signed-in
     account has an index in it — `signed_out` when there is no account to
-    ask. Callers run this before any network call.
+    ask. The check for a FOLDER (list, search): folders come from an index
+    only. Callers run this before any network call.
 
     Two codes, not one: "signed out" has a fix (the sign-in screen) and "no
     index here" has none, and a client can only offer the button when the
@@ -106,7 +140,8 @@ def require_supported(bucket: str) -> str:
             raise RemoteError("signed_out", "Sign in to Fused to open S3 locations.",
                               fix=fixes.FUSED_LOGIN)
         raise RemoteError("unsupported_bucket",
-                          f"The {bucket} bucket is not indexed for your account.")
+                          f"The {bucket} bucket is not indexed for your account, so its "
+                          "folders cannot be listed; a file in it opens by its full address.")
     return bucket
 
 
@@ -163,15 +198,16 @@ def sign_read_url(bucket: str, key: str) -> SignedUrl:
     """The URL a page or template reads `s3://bucket/key` from directly
     (`fused.s3.sign`, `POST /api/remote/sign`).
 
-    Signing is the authorization point: only objects under an index the
-    signed-in account can read are signed, and the caller gets a URL for that
-    one object, never a credential. A public bucket's URL is plain and never
+    Signing is the authorization point: the Fused server signs for the
+    signed-in account (an object in any bucket; one it may not read comes
+    back refused, or as a link S3 answers 403), and the caller gets a URL for
+    that one object, never a credential. A public bucket's URL is plain and never
     expires; a private one's is presigned by the Fused server (fused-py) and
     `expires_at` says when. Signed links are cached in memory until near
     their expiry, so only the first read of an object pays the round trip."""
     from fused_render import remote_buckets
 
-    require_supported(bucket)
+    require_readable(bucket)
     if not key or key.endswith("/"):
         raise RemoteError("bad_url", "a folder has no bytes to read — sign an object, not a prefix")
     try:

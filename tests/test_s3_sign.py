@@ -2,9 +2,10 @@
 
 Three layers, one contract:
 
-* `remote_access.sign_read_url` — the authorization point: only the supported
-  bucket, only an object (never a prefix), no network. A public
-  index's URL is plain with no expiry.
+* `remote_access.sign_read_url` — the authorization point: an object (never
+  a prefix) in any bucket while signed in, no network for an indexed public
+  bucket (its URL is plain with no expiry); any other bucket is signed by the
+  Fused server.
 * `POST /api/remote/sign` — the route every caller goes through: X-Fused,
   the Canvases gate, the `{error, code}` shape, and the call log naming the
   OBJECT signed, never the signed URL.
@@ -55,10 +56,40 @@ def test_sign_returns_the_public_url_with_no_expiry():
     assert signed.expires_at is None
 
 
-def test_sign_refuses_other_buckets_and_prefixes():
+def test_sign_asks_the_fused_server_for_a_bucket_with_no_index(monkeypatch):
+    """An address a UDF printed, in a bucket nobody indexed: the Fused server
+    signs it (or refuses, which is `not_public`)."""
+    from fused_render import remote_buckets
+
+    asked = []
+
+    def fused_sign(env, bucket, key):
+        asked.append((bucket, key))
+        return "https://signed.example/x?sig=1", None
+
+    monkeypatch.setattr(remote_buckets, "_fused_sign", fused_sign)
+    assert remote_access.sign_read_url("someone-else", "x.parquet").url == \
+        "https://signed.example/x?sig=1"
+    assert asked == [("someone-else", "x.parquet")]
+
+    def refuse(env, bucket, key):
+        raise remote_buckets.GatewayError("the Fused server refused the request")
+
+    monkeypatch.setattr(remote_buckets, "_fused_sign", refuse)
     with pytest.raises(RemoteError) as e:
-        remote_access.sign_read_url("someone-else", "x.parquet")
-    assert e.value.code == "unsupported_bucket"
+        remote_access.sign_read_url("someone-else", "y.parquet")
+    assert e.value.code == "not_public"
+
+
+@pytest.mark.parametrize("bucket", ["..", ".ranges", "Upper", "a", "x..y",
+                                    "10.0.0.1", "a_b", "-ab", "ab-"])
+def test_parse_refuses_what_is_not_an_s3_bucket_name(bucket):
+    with pytest.raises(RemoteError) as e:
+        remote_access.parse_url(f"s3://{bucket}/x.parquet")
+    assert e.value.code == "bad_url"
+
+
+def test_sign_refuses_prefixes():
     for key in ("", "data/"):
         with pytest.raises(RemoteError) as e:
             remote_access.sign_read_url("fused-asset", key)
@@ -113,7 +144,7 @@ def test_route_reports_an_expiry_as_iso_utc(monkeypatch):
 
 
 @pytest.mark.parametrize("body, status, code", [
-    ({"url": "s3://other-bucket/x.parquet"}, 400, "unsupported_bucket"),
+    ({"url": "s3://Not_A_Bucket/x.parquet"}, 400, "bad_url"),
     ({"url": "s3://fused-asset/data/"}, 400, "bad_url"),
     ({"url": "https://fused-asset.s3.amazonaws.com/x"}, 400, "bad_url"),
     ({}, 400, "bad_url"),
@@ -189,11 +220,17 @@ def test_python_client_signs(served):
     assert fused_s3.sign(OBJ) == {"url": PUBLIC, "expires_at": None}
 
 
-def test_python_client_raises_with_the_route_code(served):
+def test_python_client_raises_with_the_route_code(served, monkeypatch):
+    from fused_render import remote_buckets
+
+    def refuse(env, bucket, key):
+        raise remote_buckets.GatewayError("the Fused server refused the request")
+
+    monkeypatch.setattr(remote_buckets, "_fused_sign", refuse)
     with pytest.raises(fused_s3.S3Error) as e:
         fused_s3.sign("s3://other-bucket/x.parquet")
-    assert (e.value.code, e.value.status) == ("unsupported_bucket", 400)
-    assert "not indexed for your account" in str(e.value)
+    assert (e.value.code, e.value.status) == ("not_public", 403)
+    assert "could not be signed" in str(e.value)
 
     served["enabled"] = False
     with pytest.raises(fused_s3.S3Error) as e:

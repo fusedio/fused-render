@@ -54,4 +54,4 @@ When two candidates differ, say how (date, file count, size, columns) instead of
 
 ## Data outside the bucket
 
-Today the tools reach `fused-asset` only; another bucket is refused (`unsupported_bucket`). A canvas UDF may read other places (a private bucket, an HTTP URL, a database); you can read its code and say what it reads, and on Fused a UDF may reach it, but your S3 tools cannot. Say which it is.
+`s3_search` covers only the buckets indexed for the account (`fused-asset` today); a folder anywhere else is refused (`unsupported_bucket`). `s3_read` is wider: it reads one file in any bucket the signed-in Fused account can read, by its full `s3://` address, indexed or not. So when a canvas UDF reads or returns an `s3://` file outside the index, read that exact address with `s3_read`; `not_public` means the account cannot read it. A UDF may also read places that are not S3 (an HTTP URL, a database): read its code and say what it reads.

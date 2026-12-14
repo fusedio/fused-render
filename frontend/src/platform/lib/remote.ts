@@ -1,7 +1,8 @@
 // Remote (S3) locations: typed wrappers over /api/remote/* and
 // /api/remote-index/*, plus the address helpers the explorer's location
-// plumbing shares. Every bucket the signed-in account has an index for can be
-// opened (`remoteBuckets` lists them); any other is `unsupported_bucket`. An `s3://bucket/key` string is an explorer LOCATION (the
+// plumbing shares. A folder opens in every bucket the signed-in account has
+// an index for (`remoteBuckets` lists them), any other is `unsupported_bucket`;
+// a file opens in any bucket while signed in (the Fused server signs it). An `s3://bucket/key` string is an explorer LOCATION (the
 // thing the address bar, tab title and history hold), never a filesystem
 // path — no local route (/api/fs/*, listing, index, git) may receive one.
 // Opening a remote file downloads it into the server's cache; the viewer then

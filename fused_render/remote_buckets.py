@@ -212,11 +212,12 @@ class DevGateway:
             con.close()
         return "changes", version
 
-    def sign(self, entry: dict, bucket: str, key: str) -> tuple[str, float | None]:
-        if entry.get("is_public") and entry.get("region"):
+    def sign(self, entry: dict | None, bucket: str, key: str) -> tuple[str, float | None]:
+        if entry and entry.get("is_public") and entry.get("region"):
             return (f"https://{bucket}.s3.{entry['region']}.amazonaws.com/"
                     f"{quote(key, safe='/~')}"), None
-        # A private bucket seeded into the dev folder is still signed for real.
+        # A private bucket seeded into the dev folder, or a bucket with no
+        # index here at all, is still signed for real.
         return _fused_sign(_auth_env(), bucket, key)
 
 
@@ -269,7 +270,7 @@ class FusedGateway:
             return "missing", None
         raise GatewayError(f"the changes request answered HTTP {status}")
 
-    def sign(self, entry: dict, bucket: str, key: str) -> tuple[str, float | None]:
+    def sign(self, entry: dict | None, bucket: str, key: str) -> tuple[str, float | None]:
         return _fused_sign(self.env, bucket, key)
 
 
@@ -430,19 +431,22 @@ def resolve(bucket: str, key: str = "", among: list[Index] | None = None) -> Ind
 def sign(bucket: str, key: str) -> tuple[str, float | None]:
     """`(https url, expires_at or None)` that reads `s3://bucket/key` with
     plain GETs. Kept in memory until near its expiry; never written or
-    logged. Raises GatewayError."""
+    logged. Raises GatewayError.
+
+    Any bucket, indexed or not: an object's address often comes from a UDF,
+    and the Fused server (`fused.api.sign_url`) decides what the account may
+    read. The covering index's entry, when there is one, only lets a gateway
+    skip the round trip for a public bucket it already knows."""
     gw = gateway()
-    ix = resolve(bucket, key)
-    if gw is None or ix is None:
-        raise GatewayError("that bucket is not indexed for this account")
+    if gw is None:
+        raise GatewayError("nobody is signed in to Fused")
     cache_key = (gw.scope, bucket, key)
     with _guard:
         hit = _sign_cache.get(cache_key)
         if hit and (hit[1] is None or hit[1] - time.time() > SIGN_MARGIN_S):
             return hit
-    entry = next((e for e in _entries(gw) if e["id"] == ix.id), None)
-    if entry is None:
-        raise GatewayError("that bucket is not indexed for this account")
+    ix = resolve(bucket, key)
+    entry = next((e for e in _entries(gw) if e["id"] == ix.id), None) if ix else None
     signed = gw.sign(entry, bucket, key)
     with _guard:
         if len(_sign_cache) > 2000:
