@@ -670,7 +670,7 @@ export default function NewTabMenu({
   // preview, as no ring or door of the rail does; and the menu HELD quiets
   // the rail's previews in turn.
   const railOpen = useRailWindowOpen();
-  // CLICK ONLY (D1659; owner, 2026-12-14: "in one window this hover '+' and on
+  // CLICK ONLY (D1660; owner, 2026-12-14: "in one window this hover '+' and on
   // other window it is click. it should be click always now … on hover we
   // show tooltip instead"): the door never previews — with a rail window open
   // it already did not, which is the two behaviours the owner saw. A click
@@ -1014,7 +1014,7 @@ export default function NewTabMenu({
               onClick={() => {
                 if (hovers && openNow.current && !heldNow.current) setHeld(true);
               }}
-              // Its caption on a hover (D1659), gone while the menu stands.
+              // Its caption on a hover (D1660), gone while the menu stands.
               data-hint={open ? "" : "New tab"}
               data-hint-side={railOpensTo()}
               {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
