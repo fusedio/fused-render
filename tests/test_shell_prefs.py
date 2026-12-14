@@ -1537,6 +1537,21 @@ def test_chat_recap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
     assert prefs_mod.chat_recap_enabled() is True
 
 
+def test_holiday_decorations_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Default ON (D1683): only a stored `false` is off; the PUT takes booleans."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["holiday_decorations"] == {"enabled": True}
+    body = client.put("/api/prefs", json={"holiday_decorations_enabled": False},
+                      headers=FUSED).json()
+    assert body["holiday_decorations"]["enabled"] is False
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["holiday_decorations_enabled"] is False
+    bad = client.put("/api/prefs", json={"holiday_decorations_enabled": "no"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "holiday_decorations_enabled" in bad.json()["error"]
+
+
 def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
     """The slow in-canvas screenshot fallback (Settings › Canvas screenshots):
     same opt-in idiom — only a stored `true` is on, the PUT takes booleans."""

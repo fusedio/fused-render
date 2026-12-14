@@ -122,7 +122,44 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, holiday: true });
+  });
+
+  // Holiday decorations (D1683): on by default, shown Dec 1 – Jan 7 only, so
+  // the scenario pins the clock to Dec 15 and the snow is there to start. Plain
+  // locators, no agent.act: nothing here needs a recording.
+  test('turning Holiday decorations off takes the snow away and is kept after a reload', async ({ app, browser, prefs }) => {
+    await browser.addInitScript(() => {
+      const Real = Date;
+      const fixed = new Real(2026, 11, 15, 12).getTime();
+      class Pinned extends Real {
+        constructor(...args: any[]) {
+          if (args.length === 0) super(fixed);
+          else super(...(args as [any]));
+        }
+        static now() {
+          return fixed;
+        }
+      }
+      (globalThis as any).Date = Pinned;
+    });
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
+    await app.open('/preferences');
+    await page.getByRole('switch', /^Holiday decorations/, { checked: true }).waitFor();
+    await browser.locator('.holiday-snow').waitFor();
+
+    await page.getByRole('switch', /^Holiday decorations/).click();
+    await page.getByRole('switch', /^Holiday decorations/, { checked: false }).waitFor();
+    await expect(browser.locator('.holiday-snow')).toHaveCount(0);
+    // The reload lands on Home with the modal closed: still no snow, and the
+    // switch reads off when Preferences opens again.
+    await browser.reload();
+    await browser.locator('nav#sidebar').waitFor();
+    await expect(browser.locator('.holiday-snow')).toHaveCount(0);
+    await app.open('/preferences');
+
+    await expect(page.getByRole('switch', /^Holiday decorations/)).not.toBeChecked();
+    expect((await prefs.read()).holiday).toBe(false);
   });
 
   // Plain locators, no agent.act: nothing here needs a recording. The rail is
