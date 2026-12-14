@@ -84,6 +84,7 @@ import { AttachButton } from "./AttachButton";
 import { MicButton } from "./MicButton";
 import { insertAt, useDictation } from "@platform/lib/dictation";
 import { outboxHint } from "./outbox";
+import { registerDraftHold } from "@platform/lib/router";
 
 /** The send button's tooltip, while a run is live. */
 export const SEND_NOW_TITLE = "Send now (Ctrl+X) · Queue until done (Ctrl+Enter)";
@@ -590,6 +591,12 @@ export interface ComposerCardProps {
    * transcript above it on every switch. Here the card is always open.
    */
   alwaysOpen?: boolean;
+  /**
+   * The panel's empty chat (ClaudeChat's Home in the host's panel, shown):
+   * while the box holds words or files it tells the host's home-follows-tab
+   * to leave the panel on this folder (`registerDraftHold`, D1663).
+   */
+  holdsPanelDraft?: boolean;
   // `focusRequest` IS GONE (Bugbot review of caef75eb1, LOW). It was the seat
   // for "a never-sent chat's row was pressed, put the caret in the box", and
   // that road went with the draft MOVE out of the Recent list — a press now
@@ -894,6 +901,7 @@ export function ComposerCard({
   smallCard: smallCardProp = false,
   smallCardShown = false,
   alwaysOpen = false,
+  holdsPanelDraft = false,
 }: ComposerCardProps) {
   // THE LABEL IS THE DOOR, so the mode needs one: a settled chat with no model
   // to name (no label drawn) falls back to the ordinary focus-opens card.
@@ -1426,6 +1434,21 @@ export function ComposerCard({
       !hasSession
       && (!!textRef.current.trim() || trayDraftRef.current.length > 0);
   }
+
+  // THE PANEL'S DRAFT KEEPS ITS FOLDER (D1663): words or files in this box —
+  // a chip still uploading counts — keep the host's panel on this folder when
+  // the active tab changes. Read live, so the switch sees the box as it is.
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  useEffect(() => {
+    if (!holdsPanelDraft || !file) return;
+    // A saved draft's files still on their way in (`restoring`) hold too: the
+    // tray is empty only until they land (Bugbot on #2931).
+    return registerDraftHold(
+      file,
+      () => dirtyRef.current || restoring.current > 0 || (attachmentsRef.current?.().length ?? 0) > 0,
+    );
+  }, [holdsPanelDraft, file]);
 
   // ---- THE SESSION COMPOSER'S AUTOSAVE ------------------------------------
   //
