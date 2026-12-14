@@ -33,6 +33,10 @@ import {
   normalizeOpenUrl,
   pageUrlOf,
   parseHostUrl,
+  isTabsListUrl,
+  isPinnableUrl,
+  cleanPins,
+  mergePins,
   hostOnHome,
   deskOpenStamp,
   bootOpenStamp,
@@ -1342,6 +1346,51 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
     // …and round trip: what it reads back builds the same URL.
     const p = parseHostUrl(two);
     expect(buildHostUrl(p.tabs, p.active, p.right, p.pinned)).toBe(two);
+  });
+});
+
+// A host's `_tabs` re-encoded by a query round trip (`,` → `%2C`) is one item
+// that decodes to the whole list: no tab, and never a shared pin.
+describe("a mangled `_tabs` list is no tab and no pin", () => {
+  const strip = ["/home", "/explorer/view/ws/reports", "/explorer/view/ws/Fav%20folder", "/claude-config?tab=plugins"];
+  const host = buildHostUrl(strip, 3, null, 4);
+  const mangled = (() => {
+    const q = host.slice(host.indexOf("?") + 1);
+    return "/claude-config?" + new URLSearchParams(q).toString();
+  })();
+  const junk = "/home,/explorer/view/ws/reports,/explorer/view/ws/Fav%20folder,.";
+  test("the list read whole is recognised", () => {
+    expect(isTabsListUrl(junk)).toBe(true);
+    expect(isTabsListUrl("/,/explorer/view/a,.")).toBe(true);
+    expect(isTabsListUrl("/home")).toBe(false);
+    // A comma of a page's own — in a path, or in Home's own query — is not one.
+    expect(isTabsListUrl("/explorer/view/ws/a,b.txt")).toBe(false);
+    expect(isTabsListUrl("/explorer/view/home,/x")).toBe(false);
+    expect(isTabsListUrl("/tasks?q=a,b")).toBe(false);
+    expect(isTabsListUrl("/homework,x")).toBe(false);
+    expect(isTabsListUrl("/home?q=a,b")).toBe(false);
+    // Home with a query of its own heads a list as plain Home does (review
+    // on #2926): the items after it are still the list's.
+    expect(isTabsListUrl("/home?x=1,/explorer/view/a,.")).toBe(true);
+    expect(isTabsListUrl("/home?x=1,!/explorer/view/a")).toBe(true);
+    expect(isTabsListUrl("/home?x=1")).toBe(false);
+    expect(isTabsListUrl("/home,notes")).toBe(false);
+  });
+  test("parseHostUrl drops it instead of opening it as a tab", () => {
+    const parsed = parseHostUrl(mangled);
+    expect(parsed.tabs).toEqual(["/home", "/claude-config?tab=plugins"]);
+    expect(parsed.tabs.some((u) => u.includes(","))).toBe(false);
+    // The host's own spelling still reads back whole.
+    expect(parseHostUrl(host).tabs).toEqual(strip);
+  });
+  test("it is never pinnable, so a stored one leaves the list", () => {
+    expect(isPinnableUrl(junk)).toBe(false);
+    expect(isPinnableUrl("/explorer/view/ws/a,b.txt")).toBe(true);
+    expect(cleanPins(["/explorer/view/ws/reports", junk, "/claude-config?tab=plugins"])).toEqual([
+      "/explorer/view/ws/reports",
+      "/claude-config?tab=plugins",
+    ]);
+    expect(mergePins(["/explorer/view/ws/reports"], [junk])).toEqual(["/explorer/view/ws/reports"]);
   });
 });
 

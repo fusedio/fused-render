@@ -1221,6 +1221,14 @@
   font-weight: 600;
 }
 
+/* A MESSAGE POP-UP'S TITLE IS ITS WHOLE SAY (`titleMode="full"`): the reason of
+   a failed New Folder ("Couldn't create "x" — something with that name already
+   exists.") wraps over the card's lines instead of ending in an ellipsis. */
+.dl-title.dl-title-full {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* THE MODEL ROW'S TITLE IS AN ID, NOT A PROMPT — the opposite of the case
    `.dl-title` above is built for, so a model row needs a second, more
    specific rule rather than a tweak to that one. `.dl-title` carries D596's

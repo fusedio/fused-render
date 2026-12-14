@@ -85,12 +85,12 @@ test("the skin: a button, aria-pressed and the two titles, filled only when on",
   const s = starOf(off)!;
   expect(s.type).toBe("button");
   expect(s.props["aria-pressed"]).toBe(false);
-  expect(s.props.title).toBe(STAR_OFF_TITLE);
+  expect(s.props["data-hint"]).toBe(STAR_OFF_TITLE);
   expect(s.props.className).not.toContain("is-on");
   const on = await mount(<TaskStar task={task({ key: "k2", starred: true })} />);
   const t = starOf(on)!;
   expect(t.props["aria-pressed"]).toBe(true);
-  expect(t.props.title).toBe(STAR_ON_TITLE);
+  expect(t.props["data-hint"]).toBe(STAR_ON_TITLE);
   expect(t.props.className).toContain("is-on");
   // lucide's svg carries the fill.
   expect(t.findByType("svg").props.fill).toBe("currentColor");

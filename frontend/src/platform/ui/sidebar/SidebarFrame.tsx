@@ -59,8 +59,10 @@ function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null
   // rail's opens to its left. The right rail's door says its name in the task
   // rings' row panel (`data-hint-row`, ClaudeRail `doorHint`), a window dimmed
   // by none: the same panel here.
+  // An item holding its own menu up says nothing: the menu stands beside it
+  // (an empty hint is the opt-out, platform/lib/hints `hintOf`), as the + does.
   const hintProps = {
-    "data-hint": item.label,
+    "data-hint": item.menuOpen ? "" : item.label,
     "data-hint-side": "right",
     "data-hint-row": "",
     "data-hint-title": item.label,

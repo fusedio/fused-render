@@ -198,7 +198,7 @@ const ENTRIES = [
     group: "general",
     section: "Keyboard",
     label: "Open search",
-    description: "Search apps, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
+    description: "Search apps, tasks, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
     keywords: "hotkey shortcut keyboard search apps bots files command k palette",
   },
   {

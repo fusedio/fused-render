@@ -906,7 +906,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // pressed open here — pinned or held, not a passing hover — is a chat on
   // screen; what lands in it while it shows is read, and raises no notice.
   const reading = visible && (pinned || held);
-  useHoldOpenTask(reading && shown?.pulse.session_id ? shownKey : null);
+  useHoldOpenTask(reading && shown?.pulse.session_id ? shownKey : null, "card");
   // …and the chat's own NEW mark waits for the same press (Transcript, the
   // `data-chat-preview` mark below): a hover's preview moves neither, so the
   // dot on the ring and the mark inside the chat never disagree (D1631). The

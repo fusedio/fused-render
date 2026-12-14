@@ -595,12 +595,17 @@ def pinned_tasks() -> list[str]:
 def is_pinned_tab_url(value) -> bool:
     """A pinned tab's page: a same-origin path+query — one leading ``/``
     (never ``//``), no backslash or control character (frontend workspace-lib
-    `isPlainPath`), and not Home (tab 0 is always pinned and never listed)."""
+    `isPlainPath`), not Home (tab 0 is always pinned and never listed), and
+    not a host's whole ``_tabs`` list read as one item (`isTabsListUrl`:
+    ``/home,/explorer/view/…,.``, stored by an older build's legacy-url
+    rewrite; dropped here, so a stored one leaves the list on load)."""
     if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
         return False
     if len(value) > MAX_PINNED_TAB_URL or _PINNED_TAB_BAD.search(value):
         return False
     path = value.split("?", 1)[0].split("#", 1)[0]
+    if path.split(",", 1)[0] in ("/", "/home") and "," in path:
+        return False
     return path not in ("/", "/home")
 
 

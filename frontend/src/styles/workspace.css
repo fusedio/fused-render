@@ -431,15 +431,14 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  min-width: 380px;
-  max-width: 480px;
+  /* …or what the window leaves beside the bar (QA, 2026-12-13): as a submenu
+     the list went down to 280px under 1000px, to fit beside its menu; as the
+     menu itself nothing stands beside it, and at 280px its titles were cut
+     to a few letters in a 700px window with 600px free. 72px: the bar, the
+     gap and the window's inset. */
+  min-width: min(380px, calc(100vw - 72px));
+  max-width: min(480px, calc(100vw - 72px));
   max-height: min(var(--available-height), 420px);
-}
-@media (max-width: 1000px) {
-  .ws-newmenu.ws-newmenu-roottasks {
-    min-width: 200px;
-    max-width: 280px;
-  }
 }
 .ws-newmenu .ws-newmenu-tasks {
   display: grid;

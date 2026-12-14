@@ -10,6 +10,7 @@ this thread — and is empty wherever there are no windows. The settings are
 part of `/api/prefs` (shell/prefs.py: `launcher_hotkey`), not a route of
 their own.
 """
+import logging
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ from fused_render import launcher
 from fused_render.server.common import STATIC_DIR, _error, _require_fused
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/launcher")
@@ -116,28 +118,49 @@ def api_launcher_shown():
         return {"shown": False}
 
 
-#: The bucket search runs beside the app and file searches rather than after
-#: them, so a keystroke pays for the slower of the two, not their sum.
-_remote_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="launcher-remote")
+#: The bucket search and the task match run beside the app and file searches
+#: rather than after them, so a keystroke pays for the slowest, not their sum.
+_remote_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="launcher-remote")
+
+
+def _task_rows(q: str) -> list[dict]:
+    """The Tasks group (`launcher.task_results`) over the Tasks listing. A
+    listing that cannot be read is no tasks, never a failed search."""
+    try:
+        from fused_render.server.routers import tasks as tasks_router
+
+        return launcher.task_results(q, tasks_router.launcher_task_rows())
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.debug("launcher task rows failed", exc_info=True)
+        return []
 
 
 @router.get("/api/launcher")
 def api_launcher(q: str = Query(default="")):
-    """``apps`` as before; ``files`` (and the index's coverage ``reason``
-    when it had none to give) and ``remote`` (S3 bucket rows,
-    `launcher.remote_results`) for a non-empty query. Sync on purpose: the
-    index queries block, and FastAPI runs a plain ``def`` in its threadpool.
-    A query that is a path on disk (`launcher.path_row`) is not searched:
-    its one row, to open it."""
+    """``apps`` as before; for a non-empty query ``bots`` (bots and experts,
+    `launcher.bot_results`), ``tasks`` (`launcher.task_results`), ``files``
+    (and the index's coverage ``reason`` when it had none to give) and
+    ``remote`` (S3 bucket rows, `launcher.remote_results`). Sync on purpose:
+    the index queries block, and FastAPI runs a plain ``def`` in its
+    threadpool. A query that is a path on disk (`launcher.path_row`) is not
+    searched: its one row, to open it."""
     pasted = launcher.path_row(q)
     if pasted is not None:
-        return {"query": q, "apps": [], "files": [pasted], "files_reason": "", "remote": []}
-    remote =_remote_pool.submit(launcher.remote_results, q) if q.strip() else None
+        return {"query": q, "apps": [], "bots": [], "tasks": [], "files": [pasted],
+                "files_reason": "", "remote": []}
+    typed = bool(q.strip())
+    remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
+    tasks = _remote_pool.submit(_task_rows, q) if typed else None
     apps = launcher.results(q, _running())
+    bots = launcher.bot_results(q)
     files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
     try:
         remote_rows = remote.result() if remote is not None else []
     except Exception:  # noqa: BLE001 — remote_results never raises; belt and braces
         remote_rows = []
-    return {"query": q, "apps": apps, "files": files["files"],
+    try:
+        task_rows = tasks.result() if tasks is not None else []
+    except Exception:  # noqa: BLE001 — _task_rows never raises; belt and braces
+        task_rows = []
+    return {"query": q, "apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
             "files_reason": files["reason"], "remote": remote_rows}

@@ -142,6 +142,22 @@ def test_pinned_tabs_read_drops_what_a_hand_edit_broke(tmp_path, monkeypatch):
     assert prefs.pinned_tabs() == []
 
 
+def test_a_stored_tabs_list_read_as_one_pin_leaves_the_list(tmp_path, monkeypatch):
+    """A host's whole `_tabs` list stored as one pin (an older build's
+    legacy-url rewrite re-encoded its commas): dropped on read, and gone from
+    the stored list at the next op; a page's own comma is kept."""
+    client = _client(tmp_path, monkeypatch)
+    junk = "/home,/explorer/view/ws/reports,/explorer/view/ws/Fav%20folder,."
+    keep = ["/explorer/view/ws/reports", "/explorer/view/ws/a,b.txt", "/tasks?q=a,b"]
+    prefs.write_pref("pinned_tabs", [keep[0], junk, keep[1], "/,/x,.", keep[2]])
+    assert prefs.pinned_tabs() == keep
+    assert client.get("/api/prefs").json()["pinned_tabs"] == keep
+    r = client.post("/api/prefs/pinned-tabs", headers=FUSED, json={"op": "add", "url": junk})
+    assert r.status_code == 400
+    r = client.post("/api/prefs/pinned-tabs", headers=FUSED, json={"op": "merge", "urls": []})
+    assert r.status_code == 200 and _stored()["pinned_tabs"] == keep
+
+
 def test_pin_ops_are_atomic_and_never_drop_another_windows_change(tmp_path, monkeypatch):
     """`POST /api/prefs/pinned-tabs` (WS-58): each window sends a change, not
     its copy of the list, so concurrent windows never undo each other."""
