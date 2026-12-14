@@ -228,7 +228,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
     # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
-    # It searches tasks like the native page, and its empty state lists recent ones (D1661, which amends D1654).
+    # It searches tasks like the native page, and its empty state lists recent ones (D1662, which amends D1654).
     palette = view == "palette"
     type_ = type if type in launcher.FILTER_TYPES else ""
     pasted = launcher.path_row(q)
