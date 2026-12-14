@@ -237,10 +237,13 @@ def sign_read_url(bucket: str, key: str) -> SignedUrl:
     return SignedUrl(url=url, expires_at=expires_at)
 
 
-def live_page(bucket: str, prefix: str, cursor: str | None, limit: int) -> tuple[list[dict], str | None]:
+def live_page(bucket: str, prefix: str, cursor: str | None,
+              limit: int) -> tuple[list[dict], str | None, bool]:
     """One page of a folder no index covers, listed live by the Fused server
-    (`remote_buckets.list_live`): `(entries, next cursor or None)`, entries
-    `{key, name, is_dir, size, mtime}` (a folder's size and mtime unknown).
+    (`remote_buckets.list_live`): `(entries, next cursor or None, capped)`,
+    entries `{key, name, is_dir, size, mtime}` (a folder's size and mtime
+    unknown); `capped` when the folder holds more than the listing keeps
+    (`remote_buckets.LIST_MAX`), so the last page is not the whole folder.
     The cursor is an offset into the listing. A folder the server will not
     list is `unsupported_bucket` (a file in it still reads by its address);
     an empty one is `not_found` — S3 has no empty folders."""
@@ -249,7 +252,7 @@ def live_page(bucket: str, prefix: str, cursor: str | None, limit: int) -> tuple
     if cursor is not None and not (cursor.isdigit() and len(cursor) <= 9):
         raise RemoteError("bad_url", "the listing cursor is not valid")
     try:
-        entries, _truncated = remote_buckets.list_live(bucket, prefix)
+        entries, capped = remote_buckets.list_live(bucket, prefix)
     except remote_buckets.GatewayError:
         raise RemoteError("unsupported_bucket",
                           f"Fused could not list {canonical_url(bucket, prefix)} (the bucket has "
@@ -261,7 +264,7 @@ def live_page(bucket: str, prefix: str, cursor: str | None, limit: int) -> tuple
     start = int(cursor or 0)
     page = entries[start:start + limit]
     more = start + limit < len(entries)
-    return page, (str(start + limit) if more else None)
+    return page, (str(start + limit) if more else None), capped
 
 
 def iso_utc(ts: float | None) -> str | None:

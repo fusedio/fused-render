@@ -251,11 +251,16 @@ def _list_live(bucket: str, prefix: str) -> tuple[list[dict], bool]:
 
 def _live_list(bucket: str, prefix: str, cursor: str | None, limit: int) -> dict | JSONResponse:
     try:
-        page, nxt = remote_access.live_page(bucket, prefix, cursor, limit)
+        page, nxt, capped = remote_access.live_page(bucket, prefix, cursor, limit)
     except RemoteError as e:
         status = 404 if e.code == "not_found" else 400
         return _error(e.message, e.code, status, e.fix)
+    from fused_render import remote_buckets
+
+    # `capped`: the folder holds more than one live listing keeps; the pages
+    # end at that many entries, so the listing is not the whole folder.
     return {"bucket": bucket, "mode": "list", "live": True,
+            **({"capped": remote_buckets.LIST_MAX} if capped else {}),
             "hits": [_hit(canonical_url(bucket, e["key"]), e["is_dir"], e["size"], e["mtime"])
                      for e in page],
             "truncated": nxt is not None, "cursor": nxt}

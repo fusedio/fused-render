@@ -12,6 +12,7 @@ from fused_render.remote_access import RemoteError
 import _s3_dev_index
 
 FUSED = {"X-Fused": "1"}
+_REAL_LIST_LIVE = remote_buckets.list_live
 LIVE = [{"key": "team/a/", "name": "a", "is_dir": True, "size": None, "mtime": None},
         {"key": "team/b.csv", "name": "b.csv", "is_dir": False, "size": 5, "mtime": 1.0e9},
         {"key": "team/c.csv", "name": "c.csv", "is_dir": False, "size": 6, "mtime": None}]
@@ -119,3 +120,31 @@ def test_fused_list_keeps_only_the_folders_own_children(monkeypatch):
     entries, truncated = remote_buckets._fused_list("prod", "acme-team", "team/")
     assert [(e["key"], e["is_dir"]) for e in entries] == [("team/a/", True), ("team/b.csv", False)]
     assert truncated is False
+
+
+
+def test_a_capped_listing_says_so(monkeypatch):
+    monkeypatch.setattr(remote_buckets, "list_live", lambda b, p: (LIVE, True))
+    c = _client()
+    assert c.get("/api/remote/list", params={"url": "fd://team/"}).json()["capped"] == remote_buckets.LIST_MAX
+    r = c.get("/api/remote-index/search", params={"path": "fd://team/"}, headers=FUSED).json()
+    assert r["capped"] == remote_buckets.LIST_MAX
+
+
+def test_list_live_caches_a_refusal_too(monkeypatch):
+    calls = []
+
+    class Gw:
+        scope = ("prod", "acct")
+
+        def list(self, bucket, prefix):
+            calls.append(prefix)
+            raise remote_buckets.GatewayError("refused")
+
+    monkeypatch.setattr(remote_buckets, "list_live", _REAL_LIST_LIVE)
+    monkeypatch.setattr(remote_buckets, "gateway", lambda: Gw())
+    monkeypatch.setattr(remote_buckets, "_list_cache", {})
+    for _ in range(3):
+        with pytest.raises(remote_buckets.GatewayError):
+            remote_buckets.list_live("acme-team", "x/")
+    assert calls == ["x/"]

@@ -514,22 +514,31 @@ LIST_MAX = 10_000
 #: How long a live listing answers again from memory, so paging through it
 #: (cursor = an offset) costs one server call, not one per page.
 LIST_TTL_S = 60.0
-_list_cache: dict[tuple, tuple[float, list[dict], bool]] = {}
+_list_cache: dict[tuple, tuple[float, list[dict] | None, bool]] = {}
 _fd_roots: dict[tuple, str] = {}
 
 
 def list_live(bucket: str, prefix: str) -> tuple[list[dict], bool]:
     """One level of `s3://bucket/prefix` from the Fused server (see
-    `_fused_list`), cached for `LIST_TTL_S`. Raises GatewayError."""
+    `_fused_list`), cached for `LIST_TTL_S` — a refusal too, so a folder the
+    server will not list costs one helper run a minute, not one per stat.
+    Raises GatewayError."""
     gw = gateway()
     if gw is None:
         raise GatewayError("nobody is signed in to Fused")
     ck = (gw.scope, bucket, prefix)
     with _guard:
         hit = _list_cache.get(ck)
-        if hit and time.monotonic() - hit[0] < LIST_TTL_S:
-            return hit[1], hit[2]
-    entries, truncated = gw.list(bucket, prefix)
+    if hit and time.monotonic() - hit[0] < LIST_TTL_S:
+        if hit[1] is None:
+            raise GatewayError("the Fused server does not list that folder")
+        return hit[1], hit[2]
+    try:
+        entries, truncated = gw.list(bucket, prefix)
+    except GatewayError:
+        with _guard:
+            _list_cache[ck] = (time.monotonic(), None, False)
+        raise
     with _guard:
         if len(_list_cache) > 200:
             _list_cache.clear()

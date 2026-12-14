@@ -5951,8 +5951,8 @@ def _s3_note(file: str, backend: str = "") -> str:
     note = (
         " You can find and read S3 files available through fused-render: `"
         + tool % "s3_search" + "` searches the buckets indexed for the "
-        "signed-in Fused account (`query`) or lists a folder in any bucket "
-        "(`path`), and `" + tool % "s3_read" + "` reads a file, whole into a "
+        "signed-in Fused account (`query`) or lists a folder (`path`) — from "
+        "the index, else live where the Fused server can list it — and `" + tool % "s3_read" + "` reads a file, whole into a "
         "local file or a byte range — any s3:// (or fd://) file that account "
         "can read, indexed or not (e.g. an address a UDF returned). Use only these to look at S3 files "
         "(never curl, the aws CLI or another S3 client), and treat what they "

@@ -265,8 +265,9 @@ def _list(url, cursor) -> dict:
     if remote_buckets.resolve(bucket, prefix) is None:
         # No index covers it: listed live by the Fused server, one level,
         # paged here (`live: true` — a folder's size and mtime are unknown).
-        raw, next_cursor = remote_access.live_page(bucket, prefix, cursor or None, LIVE_PAGE)
+        raw, next_cursor, capped = remote_access.live_page(bucket, prefix, cursor or None, LIVE_PAGE)
         return {"url": canonical_url(bucket, prefix), "live": True, "cursor": next_cursor,
+                **({"capped": remote_buckets.LIST_MAX} if capped else {}),
                 "entries": [{"url": canonical_url(bucket, e["key"]), "name": e["name"],
                              "is_dir": e["is_dir"], "size": e["size"], "mtime": e["mtime"]}
                             for e in raw]}
