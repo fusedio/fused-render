@@ -5875,6 +5875,7 @@ Amended by D1617, D1619, D1621.
 
 ## D1617: Beside a rail on the left a "more tasks" row opens its card, and the bar's + is no door of the rail's windows (2026-12-11)
 Amends D1615, D1616.
+Amended by D1684.
 - **Decision.** With "Tasks on the left" on: a row of the count item's list opens that task's card in window A's place, held, as a ring's press does; the card's Open takes the chat to the panel. The task has no ring, so the count item is its door: the card's anchor, lit while that card stands, where Escape returns the keyboard, and its press brings the list back. The left bar's copy of the strip's + is a guest on the rail (`RAIL_GUEST_SELECTOR`): a press on it is a press outside the rail's windows, so a temp card closes and no window is raised. The held New task door wears one highlight, the bar's 28px box. With the rail on the right a row still opens the panel.
 - **Why.** Found testing D1615 and D1616 in the browser. The row was the one click on a left rail that opened the panel directly, against Akshil's "every hover and click will first open popup window". The +'s menu opened on top of a held card, because any press on the rail counted as inside the rail's view. Akshil on the held door's two boxes: "small css bug".
 
@@ -6085,7 +6086,7 @@ Amends D1621, D1622.
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1673.
+Amended by D1673, D1684.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6154,3 +6155,8 @@ Amends D1642.
 Amends D1632, D1661.
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
+
+## D1684: Under the inbox flag a row of the count item's list opens its task in one click, as a listed ring (2026-12-14)
+Amends D1617, D1661.
+- **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
+- **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".

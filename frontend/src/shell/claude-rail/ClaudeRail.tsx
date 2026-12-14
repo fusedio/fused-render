@@ -3535,11 +3535,17 @@ export function ClaudeRail({
   };
   /** A row pressed: its chat in the right panel — beside a rail on the left
    *  its card first, as a ring's press opens it there (popup first; D1615,
-   *  D1617: the row opened the panel, the one click on that rail that did). */
+   *  D1617: the row opened the panel, the one click on that rail that did).
+   *  UNDER THE INBOX FLAG a row is a list ring's one click (D1684; owner,
+   *  2026-12-14: "like the rail inbox items they should directly open single
+   *  click"): its tab and its chat, no card — bar a pinned task (its window
+   *  is raised) and a draft (its New task card), as the ring. */
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
-    if (seat) pickSeat(seat, railOnLeft());
+    if (!seat) return;
+    const pinned = pinOf(seat.pulse.key, { aWords, favKeys: favPinKeys }) !== null;
+    pickSeat(seat, railOnLeft() && !(inbox && !pinned));
   };
   /** `cardFirst`: the count item's rows beside a rail on the left — tasks
    *  this rail SEATS, so there is a card to open. The + menu's rows
