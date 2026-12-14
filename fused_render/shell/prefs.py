@@ -956,10 +956,6 @@ def git_auto_sync_enabled() -> bool:
     return read_prefs().get("git_auto_sync_enabled") is not False
 
 
-def beta_updates_enabled() -> bool:
-    return read_prefs().get("beta_updates") is True
-
-
 def auto_download_updates_enabled() -> bool:
     """Whether a found app update is downloaded without a click (default OFF).
 
@@ -1232,16 +1228,6 @@ def _unavailable_features() -> dict:
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only the packaged desktop app updates itself \u2014 "
                "update with pip install -U fused-render")
-    # The track also steers the CLI's check-only notice, so only a process
-    # with no update check at all lacks it.
-    def track_missing() -> bool:
-        from fused_render import update
-
-        return update.manager() is None and not update.supported()
-
-    probe("update_track", track_missing,
-          lambda: "Not available on Windows" if _platform.IS_WINDOWS
-          else "Only the desktop app and fused-render serve check for updates")
     probe("native_windows", lambda: not _native_windows_state()["available"],
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only in the desktop app")
@@ -1367,7 +1353,7 @@ def _prefs_response() -> dict:
         # auto fast-forwarded on app open (default ON).
         "git": {"auto_sync": git_auto_sync_enabled()},
         # Whether a found app update is downloaded unattended (default OFF).
-        "update": {"auto_download": auto_download_updates_enabled(), "beta": beta_updates_enabled()},
+        "update": {"auto_download": auto_download_updates_enabled()},
         # Which local-model backend serves each capability (D302). The STORED
         # choice, what is actually resolving, and — when those differ — why, in
         # the registry's own words. Same discipline as `engine` above and
@@ -1895,12 +1881,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["git_auto_sync_enabled"] = value
             changed = True
-        if "beta_updates" in body:
-            value = body["beta_updates"]
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'beta_updates' must be a boolean"}, status_code=400)
-            prefs["beta_updates"] = value
-            changed = True
         if "auto_download_updates" in body:
             value = body.get("auto_download_updates")
             if not isinstance(value, bool):
@@ -2111,7 +2091,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'default_backend', 'indexing_enabled', 'ranked_search_enabled', "
                           "'warm_run_enabled', "
                           "'index_low_impact_enabled', "
-                          "'git_auto_sync_enabled', 'auto_download_updates', 'beta_updates', "
+                          "'git_auto_sync_enabled', 'auto_download_updates', "
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
@@ -2120,13 +2100,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 status_code=400,
             )
         _store(prefs)
-    if "beta_updates" in body:
-        from fused_render import update
-
-        # The CLI's PyPI notice switches feeds too (update/pypi.py).
-        manager = update.manager()
-        if manager is not None:
-            manager.refresh_track()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).
         _canvases_on_for_experts()

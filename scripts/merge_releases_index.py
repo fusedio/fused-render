@@ -28,19 +28,6 @@ def _parts(version: str) -> tuple[int, ...]:
 def main() -> None:
     manifest_path, existing_path, output = sys.argv[1:4]
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    releases = []
-    if existing_path:
-        try:
-            data = json.loads(Path(existing_path).read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("releases"), list):
-                releases = data["releases"]
-        except (OSError, ValueError):
-            print("existing release index unreadable; starting a new one", file=sys.stderr)
-    data = merge(manifest, releases)
-    Path(output).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-
-def merge(manifest: dict, releases: list[dict]) -> dict:
     epoch = runpy.run_path(str(_ROOT / "fused_render" / "state_epochs.py"))["CURRENT"]
     entry = {
         "version": manifest["version"],
@@ -51,10 +38,16 @@ def merge(manifest: dict, releases: list[dict]) -> dict:
         "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
         "notes": _NOTES.format(version=manifest["version"]),
     }
-    # Both callers (this CLI and scripts/release_tracks.py) pass the stored
-    # rows raw: a malformed row is dropped, never fatal to a promotion.
-    releases = [r for r in releases if isinstance(r, dict) and isinstance(r.get("version"), str)
-                and r["version"] != entry["version"]]
+    releases = []
+    if existing_path:
+        try:
+            data = json.loads(Path(existing_path).read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("releases"), list):
+                releases = [r for r in data["releases"]
+                            if isinstance(r, dict) and isinstance(r.get("version"), str)]
+        except (OSError, ValueError):
+            print("existing release index unreadable; starting a new one", file=sys.stderr)
+    releases = [r for r in releases if r["version"] != entry["version"]]
     releases.append(entry)
 
     def key(r):
@@ -64,7 +57,9 @@ def merge(manifest: dict, releases: list[dict]) -> dict:
             return ()
 
     releases.sort(key=key, reverse=True)
-    return {"schema": 1, "releases": releases[:KEEP]}
+    Path(output).write_text(
+        json.dumps({"schema": 1, "releases": releases[:KEEP]}, indent=2) + "\n",
+        encoding="utf-8")
 
 
 if __name__ == "__main__":

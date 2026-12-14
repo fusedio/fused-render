@@ -843,12 +843,16 @@ class UpdateManager(_base.UpdateManager):
         # id-only upsert is a legal report on an existing row — it changes
         # nothing and returns the record, `cancel_requested` included.
         self._job_report()
-        self._begin_swap(dmg)
+        if self._cancel_requested():
+            common.discard(dmg)
+            raise common.UpdateCancelled("cancelled after download")
         # Downloading is over: from here on the staged copy is being written,
         # and there is no point between the ditto and the spawn probe where
         # stopping would leave anything better than finishing does — so the
         # row drops its Cancel and its numbers (no honest total exists for a
         # copy) and says what it is doing instead.
+        with self._lock:
+            self._phase = "installing"
         self._job_report(detail=PHASE_INSTALLING, message="", done=None,
                          total=None, cancellable=False)
         # …and it has to keep saying it: the swap reports no progress, but a

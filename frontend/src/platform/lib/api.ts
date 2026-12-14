@@ -1798,7 +1798,7 @@ export interface Prefs {
   git?: { auto_sync: boolean };
   // Download a found app update without a click (default OFF; shell/prefs.py's
   // `auto_download_updates`). Restart stays manual. OPTIONAL: older servers omit it.
-  update?: { auto_download: boolean; beta?: boolean };
+  update?: { auto_download: boolean };
   // The macOS launcher's shortcut (fused_render/launcher.py): the ⌥Space
   // panel hotkey. `available` is false off macOS, where the section is not
   // rendered; `bound` says whether the running app could register it (null
@@ -2530,10 +2530,6 @@ export async function setLanDeviceRemote(id: string, remote: boolean): Promise<{
 
 export function putIndexingEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { indexing_enabled: enabled });
-}
-
-export function putBetaUpdates(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { beta_updates: enabled });
 }
 
 export function putAutoDownloadUpdates(enabled: boolean): Promise<Prefs> {
