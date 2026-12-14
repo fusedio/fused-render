@@ -48,6 +48,21 @@ export function seenMarkOf(turns: readonly Turn[], settled: boolean): string {
   return `${k}:${settled ? 1 : 0}:${r}`;
 }
 
+/**
+ * The mark's `d`: is the reply to your last message finished? Not running,
+ * nothing streaming, and the restore has said whether a run is live
+ * (`adopting`, lowered by the history's `live_run` answer or the watch's first
+ * one). NOT the whole adoption watch (`adoptingRun`): its laps look on for ~3 s
+ * for a run that might start later, and a mark written in them said "left
+ * mid-reply" — so the next open drew NEW and "N new messages" over a reply
+ * already read. A favourite's window mounts its chat afresh, and so runs the
+ * watch, on every open: a look shorter than the watch left that mark. A live
+ * run the watch does find streams, and the next measure writes `d` 0 (D1647).
+ */
+export function seenSettled(s: { status: string; adopting: boolean; turns: readonly Turn[] }): boolean {
+  return s.status === "idle" && !s.adopting && !s.turns.some((t) => (t as { streaming?: boolean }).streaming);
+}
+
 function parseMark(mark: string | null | undefined): { k: number; d: boolean; r: number } | null {
   const m = /^(\d+):([01]):(\d+)$/.exec(mark ?? "");
   return m ? { k: Number(m[1]), d: m[2] === "1", r: Number(m[3]) } : null;
