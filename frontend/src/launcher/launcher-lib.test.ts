@@ -5,6 +5,16 @@ import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 import {
   canvasTile,
   emptyCopy,
+  fileGlyphKind,
+  FILTERS,
+  formatAge,
+  formatSize,
+  GLYPH_SVG,
+  highlightParts,
+  matchTokens,
+  paletteRows,
+  parseFilter,
+  typeLabel,
   listIsEmpty,
   orderRows,
   parentPath,
@@ -148,5 +158,122 @@ describe("the row modifier", () => {
     expect(rowModsHeld(ev({ ctrlKey: true }), ["cmd"], false)).toBe(true);
     expect(rowModsHeld(ev({ metaKey: true }), ["cmd"], false)).toBe(false);
     expect(rowModsHeld(ev({ metaKey: true }), ["cmd"], true)).toBe(true);
+  });
+});
+
+describe("type filters", () => {
+  test("FILTERS is the chip order", () => {
+    expect(FILTERS.map((f) => f.type)).toEqual(["app", "canvas", "file", "task", "bot", "s3"]);
+    expect(FILTERS.map((f) => f.label)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+  });
+  test("parseFilter consumes a full type or a unique prefix followed by whitespace", () => {
+    for (const [word, type] of [["app", "app"], ["a", "app"], ["canvas", "canvas"], ["c", "canvas"], ["file", "file"], ["f", "file"],
+      ["fi", "file"], ["task", "task"], ["t", "task"], ["bot", "bot"], ["b", "bot"], ["s3", "s3"], ["s", "s3"]]) {
+      expect(parseFilter(`:${word} foo`)).toEqual({ filter: type as never, rest: "foo", pending: null });
+    }
+    expect(parseFilter(":FILE *.parquet").rest).toBe("*.parquet");
+    expect(parseFilter(":file ")).toEqual({ filter: "file", rest: "", pending: null });
+  });
+  test("a word still being typed is pending, not consumed", () => {
+    expect(parseFilter(":fi")).toEqual({ filter: null, rest: ":fi", pending: "file" });
+    expect(parseFilter(":c")).toEqual({ filter: null, rest: ":c", pending: "canvas" });
+  });
+  test("an unknown word, a bare colon and plain text stay text", () => {
+    for (const t of [":zzz foo", ":", ": file", "file :f", ":fx ", "foo"]) {
+      expect(parseFilter(t)).toEqual({ filter: null, rest: t, pending: null });
+    }
+  });
+});
+
+describe("match highlighting", () => {
+  test("matchTokens splits on whitespace and *", () => {
+    expect(matchTokens("*.parquet")).toEqual([".parquet"]);
+    expect(matchTokens("  Disk  Usage*x ")).toEqual(["disk", "usage", "x"]);
+    expect(matchTokens("")).toEqual([]);
+  });
+  test("highlightParts marks every occurrence, case-blind", () => {
+    expect(highlightParts("Disk disk", ["disk"])).toEqual([
+      { text: "Disk", hit: true }, { text: " ", hit: false }, { text: "disk", hit: true },
+    ]);
+    expect(highlightParts("abc", [])).toEqual([{ text: "abc", hit: false }]);
+    expect(highlightParts("", ["a"])).toEqual([]);
+    expect(highlightParts("abc", ["z"])).toEqual([{ text: "abc", hit: false }]);
+  });
+  test("overlapping and touching ranges merge; tokens are never markup", () => {
+    expect(highlightParts("abcdef", ["abc", "cde"])).toEqual([{ text: "abcde", hit: true }, { text: "f", hit: false }]);
+    expect(highlightParts("abcdef", ["ab", "cd"])).toEqual([{ text: "abcd", hit: true }, { text: "ef", hit: false }]);
+    expect(highlightParts("a<b>&", ["<b>"])).toEqual([{ text: "a", hit: false }, { text: "<b>", hit: true }, { text: "&", hit: false }]);
+  });
+});
+
+describe("palette formatting", () => {
+  test("formatSize / formatAge", () => {
+    expect(formatSize(97 * 1024)).toBe("97 KB");
+    expect(formatSize(4.1 * 1024 * 1024)).toBe("4.1 MB");
+    expect(formatSize(1024)).toBe("1.0 KB");
+    expect(formatSize(12)).toBe("12 B");
+    expect(formatSize(null)).toBe("");
+    const now = 1_000_000_000;
+    expect(formatAge(now / 1000 - 6 * 60, now)).toBe("6m");
+    expect(formatAge(now / 1000 - 3 * 3600, now)).toBe("3h");
+    expect(formatAge(now / 1000 - 2 * 86400, now)).toBe("2d");
+    expect(formatAge(null, now)).toBe("");
+  });
+  test("typeLabel", () => {
+    const k = (kind: LauncherRow["kind"], extra: Partial<LauncherRow> = {}) => typeLabel({ kind, path: "x", ...extra });
+    expect([k("app"), k("appfile"), k("canvas"), k("task"), k("bot"), k("file"), k("folder"), k("s3")]).toEqual([
+      "App", "App", "Canvas", "Task", "Bot", "File", "Folder", "S3"]);
+    expect(k("home", { home: true })).toBe("");
+  });
+  test("fileGlyphKind by extension, and every kind has a glyph", () => {
+    expect(fileGlyphKind("x.PARQUET", false)).toBe("table");
+    expect(fileGlyphKind("a.ts", false)).toBe("code");
+    expect(fileGlyphKind("a.geojson", false)).toBe("geo");
+    expect(fileGlyphKind("a.md", false)).toBe("doc");
+    expect(fileGlyphKind("a.zzz", false)).toBe("file");
+    expect(fileGlyphKind("Makefile", false)).toBe("file");
+    expect(fileGlyphKind("a.ts", true)).toBe("folder");
+    for (const k of ["folder", "table", "code", "geo", "doc", "file"] as const) expect(GLYPH_SVG[k]).toContain("<svg");
+  });
+});
+
+describe("paletteRows", () => {
+  const r = (name: string, kind: LauncherRow["kind"] = "file"): LauncherRow => ({ kind, path: "/p/" + name, name });
+  const data = {
+    recents: { canvases: [r("c1", "canvas")], files: [r("f1"), r("f2")], apps: [] as LauncherRow[] },
+    mixed: [r("m1"), r("m2", "app")],
+    apps: [r("a1", "app")], files: [r("ff")], tasks: [r("t1", "task")],
+  };
+  test("empty field: canvases, files, apps, with a section at each group's first row", () => {
+    const { rows, sections } = paletteRows({ ...data, recents: { ...data.recents, apps: [r("a1", "app")] } }, "", null);
+    expect(rows.map((x) => x.name)).toEqual(["c1", "f1", "f2", "a1"]);
+    expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"], [3, "Apps"]]);
+  });
+  test("an empty group draws no head", () => {
+    const { sections } = paletteRows(data, "  ", null);
+    expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"]]);
+  });
+  test("typed: the mixed list, no sections; older server: the grouped order", () => {
+    const typed = paletteRows(data, "m", null);
+    expect(typed.rows.map((x) => x.name)).toEqual(["m1", "m2"]);
+    expect(typed.sections.size).toBe(0);
+    expect(paletteRows({ ...data, mixed: undefined }, "m", null).rows.map((x) => x.name)).toEqual(["a1", "t1", "ff"]);
+  });
+  test("a filter: that group's rows, no sections", () => {
+    expect(paletteRows(data, "x", "file").rows.map((x) => x.name)).toEqual(["ff"]);
+    expect(paletteRows(data, "x", "task").rows.map((x) => x.name)).toEqual(["t1"]);
+    expect(paletteRows(data, "x", "canvas").rows.map((x) => x.name)).toEqual(["a1"]);
+    expect(paletteRows(data, "", "file").sections.size).toBe(0);
+  });
+});
+
+describe("emptyCopy with a filter", () => {
+  test("no text: the hint, no tip; text: the singular", () => {
+    expect(emptyCopy("", "", { filter: "file" })).toEqual({ line: "Type to search files…", tip: "" });
+    expect(emptyCopy("zz", "", { filter: "canvas" }).line).toBe("No canvas matches “zz”");
+    expect(emptyCopy("zz", "scanning", { filter: "s3" })).toEqual({ line: "No S3 matches “zz”", tip: "" });
+  });
+  test("no filter: unchanged", () => {
+    expect(emptyCopy("", "", {}).line).toBe("Nothing opened yet");
   });
 });

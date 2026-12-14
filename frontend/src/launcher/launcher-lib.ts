@@ -28,6 +28,12 @@ export interface LauncherRow {
    *  `taskHref`) reads, so the in-app search opens a task where every other door does. `url` is the Tasks page
    *  with its chat beside it, for a host that can only open a path (the native panel). */
   task?: TaskDoorFields;
+  /** A file's size in bytes (launcher.py, the palette and `:file` replies only; null when unknown). */
+  size?: number | null;
+  /** When the row was last opened, epoch seconds (the palette's recents; null for a canvas, which has no history). */
+  opened_at?: number | null;
+  recent?: boolean;
+  pinned?: boolean;
 }
 export interface TaskDoorFields {
   key: string;
@@ -46,7 +52,145 @@ export interface LauncherReply {
   files?: LauncherRow[];
   files_reason?: string;
   remote?: LauncherRow[];
+  /** `view=palette`, empty query: the three recents lists (launcher.py `palette_recents`). */
+  recents?: { canvases?: LauncherRow[]; files?: LauncherRow[]; apps?: LauncherRow[] };
+  /** `view=palette`, typed query: one ranked list (launcher.py `mixed_rank`). */
+  mixed?: LauncherRow[];
+  /** `type=file`: how many hits the server fetched, and whether that hit its cap. */
+  files_total?: number;
+  files_more?: boolean;
 }
+
+// ---- type filters ---------------------------------------------------------------------------
+
+export type FilterType = "app" | "canvas" | "file" | "task" | "bot" | "s3";
+export const FILTERS: readonly { type: FilterType; label: string }[] = [
+  { type: "app", label: "Apps" },
+  { type: "canvas", label: "Canvases" },
+  { type: "file", label: "Files" },
+  { type: "task", label: "Tasks" },
+  { type: "bot", label: "Bots" },
+  { type: "s3", label: "S3" },
+];
+const SINGULAR: Record<FilterType, string> = { app: "app", canvas: "canvas", file: "file", task: "task", bot: "bot", s3: "S3" };
+export const filterLabel = (f: FilterType): string => FILTERS.find((x) => x.type === f)!.label;
+
+/** The one type a word names: exactly a type, or a prefix of exactly one. */
+function filterOf(word: string): FilterType | null {
+  const w = word.toLowerCase();
+  if (!w) return null;
+  const exact = FILTERS.find((f) => f.type === w);
+  if (exact) return exact.type;
+  const hits = FILTERS.filter((f) => f.type.startsWith(w));
+  return hits.length === 1 ? hits[0].type : null;
+}
+
+/** `:file foo` → the file filter and "foo". While the word is still being typed (`:fi`, no space yet) the filter is
+ *  only `pending` (the chip shows it). A `:` + an unknown word is plain text. */
+export function parseFilter(text: string): { filter: FilterType | null; rest: string; pending: FilterType | null } {
+  const m = /^:([A-Za-z0-9]+)(\s|$)([\s\S]*)$/.exec(text);
+  if (!m) return { filter: null, rest: text, pending: null };
+  const f = filterOf(m[1]);
+  if (!f) return { filter: null, rest: text, pending: null };
+  if (m[2] === "") return { filter: null, rest: text, pending: f };
+  return { filter: f, rest: m[3], pending: null };
+}
+
+/** The words a query asks for, lowercased: split on whitespace and `*` (so `*.parquet` is `.parquet`). */
+export function matchTokens(query: string): string[] {
+  return query.toLowerCase().split(/[\s*]+/).filter(Boolean);
+}
+
+/** `text` cut into runs, `hit` where a token occurs (case-blind, every occurrence, overlaps merged). Parts, never HTML. */
+export function highlightParts(text: string, tokens: readonly string[]): { text: string; hit: boolean }[] {
+  const toks = tokens.filter(Boolean);
+  if (!text || !toks.length) return text ? [{ text, hit: false }] : [];
+  const low = text.toLowerCase();
+  const ranges: [number, number][] = [];
+  for (const t of toks) {
+    const needle = t.toLowerCase();
+    for (let at = low.indexOf(needle); at !== -1; at = low.indexOf(needle, at + 1)) ranges.push([at, at + needle.length]);
+  }
+  if (!ranges.length) return [{ text, hit: false }];
+  ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: [number, number][] = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  let pos = 0;
+  for (const [a, b] of merged) {
+    if (a > pos) out.push({ text: text.slice(pos, a), hit: false });
+    out.push({ text: text.slice(a, b), hit: true });
+    pos = b;
+  }
+  if (pos < text.length) out.push({ text: text.slice(pos), hit: false });
+  return out;
+}
+
+/** `97 KB`, `4.1 MB`, `1.0 KB`: binary steps like platform/lib/format `formatSize` (one decimal under 10, none above);
+ *  "" for no size. Local: the launcher entry stays free of that module's imports. */
+export function formatSize(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = bytes;
+  let u = -1;
+  do { v /= 1024; u++; } while (v >= 1024 && u < units.length - 1);
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[u]}`;
+}
+
+/** `6m`, `3h`, `2d` since an epoch-seconds time; "" for none. */
+export function formatAge(epochSeconds: number | null | undefined, nowMs: number): string {
+  if (typeof epochSeconds !== "number" || !Number.isFinite(epochSeconds)) return "";
+  const s = Math.max(0, nowMs / 1000 - epochSeconds);
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`;
+  if (s < 86400) return `${Math.round(s / 3600)}h`;
+  return `${Math.round(s / 86400)}d`;
+}
+
+/** The word the palette's meta column says for a row in a mixed list. */
+export function typeLabel(row: LauncherRow): string {
+  if (row.home) return "";
+  switch (row.kind) {
+    case "app": case "appfile": return "App";
+    case "canvas": case "new-canvas": return "Canvas";
+    case "task": return "Task";
+    case "bot": return "Bot";
+    case "file": return "File";
+    case "folder": return "Folder";
+    case "s3": return "S3";
+    default: return "";
+  }
+}
+
+export type GlyphKind = "folder" | "table" | "code" | "geo" | "doc" | "file";
+const EXT_KIND: Record<string, GlyphKind> = {};
+for (const e of "parquet csv tsv xlsx xls arrow feather duckdb sqlite db".split(" ")) EXT_KIND[e] = "table";
+for (const e of "py ts tsx js jsx mjs json toml yaml yml sh sql html css rs go ipynb".split(" ")) EXT_KIND[e] = "code";
+for (const e of "geojson tif tiff shp gpkg pmtiles fgb kml gpx".split(" ")) EXT_KIND[e] = "geo";
+for (const e of "md txt pdf docx doc rtf".split(" ")) EXT_KIND[e] = "doc";
+
+/** Which line glyph a file row wears, by extension. */
+export function fileGlyphKind(name: string, isDir: boolean): GlyphKind {
+  if (isDir) return "folder";
+  const dot = name.lastIndexOf(".");
+  return (dot > 0 && EXT_KIND[name.slice(dot + 1).toLowerCase()]) || "file";
+}
+
+const GS = 'fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
+const g16 = (body: string) => `<svg viewBox="0 0 16 16">${body}</svg>`;
+/** The palette's file glyphs (16px, 1.3 stroke). */
+export const GLYPH_SVG: Record<GlyphKind, string> = {
+  file: g16(`<path d="M4 2h5l3 3v9H4z" ${GS}/><path d="M9 2v3h3" ${GS}/>`),
+  doc: g16(`<path d="M4 2h5l3 3v9H4z" ${GS}/><path d="M9 2v3h3" ${GS}/>`),
+  table: g16(`<rect x="2.5" y="3" width="11" height="10" rx="1.5" ${GS}/><path d="M2.5 6.5h11M2.5 9.8h11M6.5 3v10" ${GS}/>`),
+  code: g16(`<path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5" ${GS}/>`),
+  geo: g16(`<path d="M2.5 4.5 6 3l4 1.5L13.5 3v8.5L10 13l-4-1.5L2.5 13z" ${GS}/><path d="M6 3v8.5M10 4.5V13" ${GS}/>`),
+  folder: g16(`<path d="M2 4.5h4l1.5 1.5H14v6.5H2z" ${GS}/>`),
+};
 
 /** The reply as one list to select from. Empty query: apps, then files, then the bottom rows — last, so
  *  <modifier>+0 and the footer read the same. Typed query: the server already ranked the bottom rows among the
@@ -64,6 +208,31 @@ export function orderRows(data: LauncherReply, text: string): {
     ? apps.concat(all)
     : apps.filter((a) => !a.home).concat(all, apps.filter((a) => a.home));
   return { apps, files, remote, filesReason: String(data.files_reason || ""), rows };
+}
+
+/** The palette's list. Empty field, no filter: the recents — canvases, files, apps, each under its title (`sections`
+ *  maps the first row's index to it). Typed, no filter: the server's one mixed list (the grouped order if an older
+ *  server sent none). A filter: that group's rows as the normal keys carry them. */
+export function paletteRows(data: LauncherReply, text: string, filter: FilterType | null): {
+  rows: LauncherRow[]; sections: Map<number, string>;
+} {
+  const list = (v: LauncherRow[] | undefined) => (Array.isArray(v) ? v : []);
+  const sections = new Map<number, string>();
+  if (filter) {
+    const key = { app: "apps", canvas: "apps", file: "files", task: "tasks", bot: "bots", s3: "remote" }[filter] as
+      "apps" | "files" | "tasks" | "bots" | "remote";
+    return { rows: list(data[key]), sections };
+  }
+  if (text.trim()) return { rows: Array.isArray(data.mixed) ? data.mixed : orderRows(data, text).rows, sections };
+  const rows: LauncherRow[] = [];
+  const rec = data.recents || {};
+  for (const [title, group] of [["Canvases", rec.canvases], ["Files", rec.files], ["Apps", rec.apps]] as const) {
+    const g = list(group);
+    if (!g.length) continue;
+    sections.set(rows.length, title);
+    rows.push(...g);
+  }
+  return { rows, sections };
 }
 
 const SEP = /[\\/]/;
@@ -165,7 +334,15 @@ export function listIsEmpty(rows: readonly LauncherRow[], query: string): boolea
   return query.trim() ? rows.length === 0 : !rows.some((a) => !a.home);
 }
 
-export function emptyCopy(text: string, filesReason: string): { line: string; tip: string } {
+export function emptyCopy(
+  text: string,
+  filesReason: string,
+  opts: { filter?: FilterType | null } = {},
+): { line: string; tip: string } {
+  if (opts.filter) {
+    const f = opts.filter;
+    return { line: text ? `No ${SINGULAR[f]} matches “${text}”` : `Type to search ${filterLabel(f).toLowerCase()}…`, tip: "" };
+  }
   const line = text ? `No app, task, bot or file matches “${text}”` : "Nothing opened yet";
   let tip = "";
   if (!text) tip = "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home"
