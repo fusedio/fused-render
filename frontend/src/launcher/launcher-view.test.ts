@@ -207,7 +207,25 @@ describe("the launcher view", () => {
     m.type("nothing");
     m.net.waiting[1].land([]);
     await settle();
-    expect(m.panel.querySelector(".lv-empty")!.textContent).toContain("No app, bot or file matches");
+    expect(m.panel.querySelector(".lv-empty")!.textContent).toContain("No app, task, bot or file matches");
+  });
+
+  test("bots and tasks are drawn under their own heads; a task row wears its glyph", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([]);
+    await settle();
+    m.type("da");
+    const bot = row({ kind: "bot", path: "b1", id: "b1", name: "Data bot", url: "/bots/b1" });
+    const task = row({ kind: "task", path: "k1", id: "TASK-001", name: "Data task", status: "done", url: "/tasks?peek=k1" });
+    m.net.waiting[1].land([A, bot, task]);
+    await settle();
+    expect(m.panel.all("lv-sect").map((h) => h.textContent)).toEqual(["Bots", "Tasks"]);
+    expect(m.rows()[2].querySelector(".lv-glyph")).not.toBeNull();
+    m.key("Enter");
+    expect(m.picks).toEqual([A]);
+    m.key("3", { code: "Digit3", altKey: true });
+    expect(m.picks).toEqual([A, task]);
   });
 
   test("the row modifier is ⌥: words off a Mac", async () => {

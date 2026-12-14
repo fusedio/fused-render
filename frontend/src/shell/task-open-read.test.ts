@@ -3,7 +3,7 @@
 // carry unread messages that should be marked as they arrive.
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
-import { holdOpenTask, openTaskKeys, readHeldOpenTasks, unreadOpenKeys } from "@shell/task-open-read";
+import { holdOpenTask, openTaskKeys, readCardHeldTasks, readHeldOpenTasks, unreadOpenKeys } from "@shell/task-open-read";
 
 function task(over: Partial<TaskPulseTask> = {}): TaskPulseTask {
   return {
@@ -71,6 +71,37 @@ describe("holdOpenTask", () => {
     expect(readHeldOpenTasks()).toEqual(["k"]);
     b();
     expect(readHeldOpenTasks()).toEqual([]);
+  });
+});
+
+describe("who holds a chat open (D1648)", () => {
+  test("the right panel's hold reads the task, and is no card's", () => {
+    const pane = holdOpenTask("p");
+    expect(readHeldOpenTasks()).toContain("p");
+    expect(readCardHeldTasks()).not.toContain("p");
+    pane();
+    expect(readHeldOpenTasks()).not.toContain("p");
+  });
+
+  test("a card's hold is both, and ends with the card while the panel still shows the chat", () => {
+    const pane = holdOpenTask("p");
+    const card = holdOpenTask("p", "card");
+    expect(readCardHeldTasks()).toContain("p");
+    card();
+    expect(readCardHeldTasks()).not.toContain("p");
+    expect(readHeldOpenTasks()).toContain("p");
+    pane();
+    expect(readHeldOpenTasks()).not.toContain("p");
+  });
+
+  test("two cards on one key let go one at a time", () => {
+    const a = holdOpenTask("c", "card");
+    const b = holdOpenTask("c", "card");
+    a();
+    a();
+    expect(readCardHeldTasks()).toContain("c");
+    b();
+    expect(readCardHeldTasks()).not.toContain("c");
   });
 });
 

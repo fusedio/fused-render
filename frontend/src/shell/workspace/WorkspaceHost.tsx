@@ -81,7 +81,9 @@ import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
-import { taskChatTarget } from "@shell/tasks-lib";
+import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
+import { folderHref } from "@shell/schedule-lib";
+import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { railSeatCount, useRailSeat, useRailTopSeat } from "@platform/lib/rail-seat";
@@ -1213,6 +1215,26 @@ export default function WorkspaceHost({
   // tab is switched to: Home is the Home tab, and the Bots page, a bot
   // included, the Bots tab, WS-50).
   const openSearchRow = (row: LauncherRow) => {
+    // A TASK opens as the left +'s Tasks list opens it — its chat in the
+    // panel (rail-menu-tasks) — when that list holds it; else as a press in
+    // the Tasks tab does (WS-49): its chat door into the panel, which asks
+    // before it replaces a chat holding unsent words (`openInNewTab`); a task
+    // with no chat yet, its other door or its folder (the notification's
+    // rule); else the Tasks page on its chat.
+    if (row.kind === "task") {
+      const rail = railMenuTasks();
+      if (rail && rail.items().some((it) => it.key === row.path)) {
+        rail.pick(row.path);
+        return;
+      }
+      const t = row.task;
+      const door = t
+        ? { ...t, session_id: t.session_id || "", target: t.target || "", project: t.project || "", status: (t.status || "done") as Task["status"] }
+        : null;
+      const url = (door && (taskChatDoor(door) ?? taskHref(door) ?? folderHref(door))) || row.url;
+      if (url && !openInNewTab(url)) open(url, { newTab: true });
+      return;
+    }
     const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
     if (url) open(url, { newTab: true });
   };

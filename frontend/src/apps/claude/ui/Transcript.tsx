@@ -68,6 +68,7 @@ import {
   newsBefore,
   newsIndex,
   seenMarkOf,
+  seenSettled,
   setChatSeen,
 } from "./chatSeen";
 import { ChatRail } from "./ChatRail";
@@ -1159,11 +1160,10 @@ export const Transcript = memo(function Transcript({
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
   const jumpTargets = useRef<{ up: JumpTarget | null; down: JumpTarget | null }>({ up: null, down: null });
-  // SETTLED = the reply to your last message is finished: not running, nothing
-  // streaming, and not a restored chat whose live run is still being looked
-  // for (`adoptingRun` reads `idle` for a live run in that gap).
-  const settledNow =
-    state.status === "idle" && !state.adoptingRun && !state.turns.some((t) => (t as { streaming?: boolean }).streaming);
+  // SETTLED = the reply to your last message is finished (chatSeen
+  // `seenSettled`: not while the restore has yet to say whether a run is live,
+  // but not for the adoption watch's whole ~3 s either).
+  const settledNow = seenSettled(state);
   const jumpLive = useRef({ turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt });
   jumpLive.current = { turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt };
   const measureJump = useCallback(() => {

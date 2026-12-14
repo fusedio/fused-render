@@ -364,7 +364,7 @@ import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } fro
 import { botHasUnread, botsPulseAnswered, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
-import { onTaskKeptUnread, useHeldOpenTasks } from "@shell/task-open-read";
+import { onTaskKeptUnread, useCardHeldTasks } from "@shell/task-open-read";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
 import { topWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -1064,9 +1064,10 @@ export function ClaudeRail({
   // THE LIST: the place's chats, starred or blocked or not (owner,
   // 2026-11-05: a favourite's ring stands in both sections).
   // THE INBOX'S TASKS (rail-inbox `inboxKeep`): what calls for the reader, a
-  // read one whose chat is still open (a card, the panel: task-open-read's
-  // held keys), and a pinned window's.
-  const heldOpenTasks = useHeldOpenTasks();
+  // read one whose CARD is still open (task-open-read's card-held keys), and
+  // a pinned window's. Not one whose chat sits in the right panel (D1648):
+  // the panel stays open for hours, and a read item kept for it never left.
+  const heldOpenTasks = useCardHeldTasks();
   const inboxWas = useRef<ReadonlySet<string>>(new Set());
   const inboxTasks = useMemo(
     () =>
