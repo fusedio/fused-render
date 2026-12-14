@@ -99,7 +99,7 @@ export function inboxKeep<T>(
   });
 }
 
-/** THE BOTS TABS (D1664): what the workspace's open tabs say of the Bots
+/** THE BOTS TABS (D1668): what the workspace's open tabs say of the Bots
  *  page — whether one is open, and the bot each names (`/bots/<id>`). */
 export interface BotsTabs {
   open: boolean;
@@ -131,7 +131,7 @@ export function botsTabsOf(urls: readonly string[]): BotsTabs {
   return { open, ids };
 }
 
-/** THE INBOX'S BOTS STAY AS ITS TASKS DO (D1664; owner, 2026-12-14: "there
+/** THE INBOX'S BOTS STAY AS ITS TASKS DO (D1668; owner, 2026-12-14: "there
  *  is no difference between bots and tasks in left side"): a bot listed
  *  stays, read or not, while a Bots tab is open — as a task stays while its
  *  tab is — and the bot a Bots tab shows is listed whatever it says, as a
@@ -157,7 +157,7 @@ export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
  *  card (BotCardHost), and a bot read under its open card is still its bot
  *  (CodeRabbit on #2902: the host knew the foot's bots alone, so an inbox
  *  bot's press opened nothing). Also the bots the inbox's list may draw:
- *  a pinned one included, beside its foot seat (D1664). */
+ *  a pinned one included, beside its foot seat (D1668). */
 export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(rows: readonly B[]): B[] {
   return rows.filter((b) => !b.hidden && !b.expert);
 }

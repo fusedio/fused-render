@@ -5958,7 +5958,7 @@ Amends D1624, D1630.
 Amended by D1640 (a week, five rings, the count list).
 Amended by D1648 (a chat in the right panel keeps no seat).
 Amended by D1661 (the open tabs' tasks and the unread; one click opens).
-Amended by D1664 (a pinned bot that calls for the reader is listed too).
+Amended by D1668 (a pinned bot that calls for the reader is listed too).
 - **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
 
@@ -6062,6 +6062,18 @@ Amends D1643.
 - **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
 - **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
 
+## D1653: Cmd+K becomes a palette; both search hosts get type filters (2026-12-14)
+Amended by D1665.
+Amended by D1654.
+- **Decision.** `GET /api/launcher` takes `type` (file, app, canvas, task, bot, s3; anything else is ignored) and `view=palette`. A `type` reply holds only that group (`:file` adds `files_total` and `files_more`, a 200-hit fetch cut to 20 rows). `view=palette` with no text adds `recents` (canvases, files, apps; at most 4 each); with text it adds `mixed`, one list ranked by `mixed_rank` (text score, then a bonus for apps, canvases and recents; the new-canvas row first; capped at 9). The default reply is unchanged. In the view, type filters (`:file ` typed first, or a chip; Backspace on an empty field, then Esc, takes it off) work in BOTH hosts. Palette mode (the compact look, recents heads, the mixed list, match marks, no ⌥digits or hints) is the app's Cmd+K ONLY (`host.palette`); the native ⌥Space page keeps its two-line rows.
+- **Why.** Cmd+K was a launcher list with heads and ⌥digit hints; as the one place to find canvases and files it needed to be one ranked list with recents and a way to narrow by type. The native page is a separate window with its own look, so it gets only the filters.
+
+## D1654: Cmd+K does not search tasks; the native launcher still does (2026-12-14)
+Amends D1653.
+Amended by D1664.
+- **Decision.** `GET /api/launcher?view=palette` never runs the task search: `tasks` and `mixed` hold no task row, and `view=palette&type=task` answers empty (no 400). Without `view=palette` (the native ⌥Space page) `tasks`, `type=task` and the `:task` filter are unchanged. In palette mode the view offers no Tasks chip, and `:task `, `:ta` and `:t` are plain query text: `parseFilter` takes the filters the host offers, the same gate that already hides Canvases and S3 chips when canvases are off. Bots stay in both.
+- **Why.** Owner decision on the Cmd+K palette: it does not search tasks. The native page keeps them.
+
 ## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
 Amends D1621, D1622.
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
@@ -6069,7 +6081,7 @@ Amends D1621, D1622.
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1664.
+Amended by D1668.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6086,7 +6098,29 @@ Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
 - **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
 
-## D1664: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
+## D1664: Cmd+K searches tasks again and lists recent tasks when empty (2026-12-14)
+Amends D1654.
+- **Decision.** Reversed at the owner's request: `GET /api/launcher?view=palette` searches tasks again. `tasks` and `mixed` hold matching task rows, `view=palette&type=task` returns them, and the view offers the Tasks chip, `:task ` and the `:` menu entry. The empty state gains a Tasks section after Apps: the four most recently active tasks, by `last_active`, as the router's `_recent_task_rows` builds them and passes them to `palette_recents`. A section with no history is hidden (no head), and "Nothing opened yet" shows only when all four are empty. Nothing is added to fill a section: no desk, registry or home-folder rows.
+- **Why.** The owner wants tasks reachable from Cmd+K and a task list on open, but no filler rows that are not the user's own history.
+
+## D1665: Cmd+K drops the shell row and searches every page, with a Pages tab (2026-12-14)
+Amends D1653.
+Amended by D1666.
+- **Decision.** In Cmd+K only (`view=palette`), the "Fused Render" / "Open the shell" row is gone, empty query and typed, and there is no 0 shortcut; the native panel keeps it. The server's page list (`launcher.page_rows`: the top-level pages, every Preferences group, every AI Models tab, Monitor behind its flag) is searchable: typed matches join the one ranked list as "Page" rows (at most five, no fuzzy matches), and a tab strip "All" / "Pages" (Tab / Shift+Tab, or `:pages `) lists them all. Picking a settings page opens the settings modal on that group. The "Fused Bot" bottom row goes with the shell row (the Bots page row opens /bots), and Home answers to the app's name and "shell".
+- **Why.** The shell row is noise in an in-app search: the user is already in the shell and Home is a page. Settings and other pages should be reachable from the one search instead of only through menus.
+
+## D1666: Cmd+K drops the All/Pages tab strip; Pages is a type filter, top-level pages only (2026-12-14)
+Amends D1665.
+Amended by D1667.
+- **Decision.** There is no tab row under the Cmd+K field. Pages are reached by typing (they join the All list as "Page" rows) or by the `:pages ` / `:page ` filter, shown as the in-field token like every other filter; Tab no longer toggles to Pages and stays inert unless it completes a filter being typed. The page list is top-level pages only (`launcher.page_rows`): one "Preferences" row and one "AI Models" row, with "settings"/"preferences" and "ai"/"models" kept as keywords; no per-Preferences-group rows and no per-AI-Models-tab rows.
+- **Why.** The user removed the chip row from Cmd+K and wants no row of buttons under the field: one way to filter. Sub-groups of a settings page are noise in a page list.
+
+## D1667: Cmd+K typing only narrows: a type chip lists the whole type, and letters-in-order is a fallback (2026-12-14)
+Amends D1666.
+- **Decision.** With nothing typed, the Apps, Canvases and Bots filters list every row of that type (recents first, in their recent order, then the rest in registry order, at most 20, the `:file` cap) instead of only the recents; Files, Tasks and S3 stay as they were and Pages already listed all. `launcher.search` drops its letters-in-order hits (score 30/31) whenever any row matched better (prefix, word start, keyword, substring); with no better hit they stay. Pages, apps, canvases, bots and the mixed list all rank through `search`, so one rule covers them.
+- **Why.** The Apps chip showed 4 rows empty, then "dis" showed more (Audio Share, HF Model Insights: d...i...s in order), so typing widened the list. Typing must only narrow, and weak letters-in-order hits padded a list that had real matches.
+
+## D1668: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".

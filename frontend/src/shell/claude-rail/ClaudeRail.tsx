@@ -902,7 +902,7 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
-  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1664): while one
+  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1668): while one
    *  is open the inbox's bots stay, as a tab's tasks do. The caller hands a
    *  stable object while nothing changed. */
   botsTabs?: BotsTabs;
@@ -1096,9 +1096,9 @@ export function ClaudeRail({
   }, [inboxTasks]);
   // …AND ITS BOTS, among the tasks (owner, 2026-12-13: "same for bots …
   // tasks and bots together"). A bot pinned to the foot is listed here too
-  // while it calls for the reader (D1664: "if it goes it doesn't show up on
+  // while it calls for the reader (D1668: "if it goes it doesn't show up on
   // left side"); its foot seat stays where it is. And they stay as the
-  // tasks do (D1664; owner, 2026-12-14: "no difference between bots and
+  // tasks do (D1668; owner, 2026-12-14: "no difference between bots and
   // tasks in left side"): a listed bot, read or not, while a Bots tab is
   // open, and the bot a Bots tab shows (rail-inbox `inboxBotKeep`).
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
@@ -1791,7 +1791,7 @@ export function ClaudeRail({
   // This rail's own rings, for the keyboard's way back; the store has them
   // too, by id, for whichever rail drew them last.
   const botEls = useRef(new Map<string, HTMLElement>());
-  // A PINNED BOT LISTED TOO (D1664) has two seats, the list's and the foot's.
+  // A PINNED BOT LISTED TOO (D1668) has two seats, the list's and the foot's.
   // Each seat is kept here under its place, and the one last pointed at,
   // focused or pressed is the bot's ring: its card stands beside it, focus
   // goes back to it, and only it reads as open (Bugbot on #2961).
@@ -3238,7 +3238,7 @@ export function ClaudeRail({
     // a hover previews, a press pins — or, with no room for one,
     // the ring is the page's door as it was. While the card can stand it is the ring's
     // caption (an empty hint is the opt-out, as the chats').
-    // ONE CLICK OPENS ITS PAGE (D1664; owner, 2026-12-14: "bots should also
+    // ONE CLICK OPENS ITS PAGE (D1668; owner, 2026-12-14: "bots should also
     // one click open"): under the inbox flag a listed bot's ring is its
     // Bots tab's door, as a listed task's ring opens its tab — no card, its
     // hover its name. Not a bot with a pinned window (it is raised), and not
@@ -3261,7 +3261,7 @@ export function ClaudeRail({
       // …nor any face with a window open (`railQuiet`), bar the
       // one whose own card that is.
       !(railQuiet && !(botPinned && botKey === b.id));
-    // Two seats (D1664): only the one in use reads as open.
+    // Two seats (D1668): only the one in use reads as open.
     const twoSeats = place === "list" ? bots.some((x) => x.id === b.id) : inboxBots.some((x) => x.id === b.id);
     const peeked = card && botKey === b.id && (!twoSeats || (botSeatUsed.current.get(b.id) ?? "foot") === place);
     const seatKey = place + ":" + b.id;

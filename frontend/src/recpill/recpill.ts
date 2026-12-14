@@ -4,7 +4,7 @@
 // level, and talks back over window.webkit.messageHandlers.recpill ({type: ready|stop|open|gone|drag|size}).
 // Nothing here needs a newer WebKit than macOS 13 ships.
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
-import { bars, combineStates, formatElapsed, iconFor, shapeLevel, smoothLevel, visibleApps, type PillInfo, type PillState } from "./lib";
+import { bars, combineStates, formatElapsed, groupByApp, iconFor, shapeLevel, smoothLevel, visibleApps, type PillGroup, type PillInfo, type PillState } from "./lib";
 
 declare global {
   interface Window {
@@ -37,12 +37,24 @@ const BAR_MAX_PX = 24;
 
 const artKey = (i: PillInfo) => JSON.stringify(i.icon ?? null);
 
-function appEl(i: PillInfo): HTMLElement {
+// A group's element is keyed by group.key (data-id); its member ids / newest id / app live in data-* so a
+// membership change updates the existing element (hover and the badge survive) instead of recreating it.
+function syncEl(el: HTMLElement, g: PillGroup) {
+  el.title = g.info.name;
+  el.dataset.ids = JSON.stringify(g.ids);
+  el.dataset.newest = g.info.id;
+  el.dataset.app = g.info.app;
+  const badge = el.querySelector<HTMLElement>(".badge");
+  if (badge) badge.title = "Stop " + g.info.name;
+}
+const elIds = (el: HTMLElement): string[] => JSON.parse(el.dataset.ids ?? "[]");
+
+function appEl(g: PillGroup): HTMLElement {
+  const i = g.info;
   const art = iconFor(i);
   const el = document.createElement("div");
   el.className = "app" + (art.kind === "home" ? " home" : "");
-  el.title = i.name;
-  el.dataset.id = i.id;
+  el.dataset.id = g.key;
   el.dataset.key = artKey(i);
   el.style.setProperty("--home-scale", art.scale);
   const wrap = document.createElement("div");
@@ -53,7 +65,7 @@ function appEl(i: PillInfo): HTMLElement {
   img.src = art.src ?? renderHomeImg;
   // An app icon that fails to load falls back to the home card rather than a broken glyph.
   if (art.kind === "app") img.onerror = () => {
-    const fb = appEl({ ...i, icon: null });
+    const fb = appEl({ ...g, info: { ...i, icon: null } });
     fb.dataset.key = artKey(i); // keep the key so a reconcile does not retry the broken icon
     el.replaceWith(fb);
     applyPaused();
@@ -61,17 +73,19 @@ function appEl(i: PillInfo): HTMLElement {
   wrap.appendChild(img);
   const badge = document.createElement("span");
   badge.className = "badge";
-  badge.title = "Stop " + i.name;
   badge.appendChild(document.createElement("i"));
-  badge.addEventListener("click", (e) => { e.stopPropagation(); post({ type: "stop", id: i.id }); });
+  // Stops every capture in the group, one message per id (the panel handles one id per message).
+  badge.addEventListener("click", (e) => { e.stopPropagation(); for (const id of elIds(el)) post({ type: "stop", id }); });
   el.append(wrap, badge);
-  el.addEventListener("click", () => post({ type: "open", id: i.id, app: i.app }));
+  el.addEventListener("click", () => post({ type: "open", id: el.dataset.newest ?? i.id, app: el.dataset.app ?? i.app }));
+  syncEl(el, g);
   return el;
 }
 
+// A group reads paused only when every capture in it is (combineStates: a capture not polled yet counts as live).
 function applyPaused() {
   appsEl.querySelectorAll<HTMLElement>(".app").forEach((el) => {
-    el.classList.toggle("paused", !!states.get(el.dataset.id ?? "")?.paused);
+    el.classList.toggle("paused", combineStates(elIds(el), states).paused);
   });
 }
 
@@ -80,21 +94,21 @@ function reportSize() {
 }
 
 function render() {
-  const { shown, extra } = visibleApps(infos);
+  const { shown, hidden, extra } = visibleApps(groupByApp(infos));
   // Reconcile by data-id so a pillSet/gone does not recreate the element under the cursor (:hover, stop badge).
   const existing = new Map<string, HTMLElement>();
   appsEl.querySelectorAll<HTMLElement>(".app").forEach((el) => existing.set(el.dataset.id ?? "", el));
-  const wanted: HTMLElement[] = shown.map((i) => {
-    const old = existing.get(i.id);
-    if (old && old.dataset.key === artKey(i)) { old.title = i.name; return old; }
-    return appEl(i);
+  const wanted: HTMLElement[] = shown.map((g) => {
+    const old = existing.get(g.key);
+    if (old && old.dataset.key === artKey(g.info)) { syncEl(old, g); return old; }
+    return appEl(g);
   });
   appsEl.querySelectorAll(".chip").forEach((c) => c.remove());
   if (extra > 0) {
     const chip = document.createElement("div");
     chip.className = "chip";
     chip.textContent = "+" + extra;
-    chip.title = infos.slice(0, extra).map((i) => i.name).join(", ");
+    chip.title = hidden.map((g) => g.info.name).join(", ");
     wanted.push(chip);
   }
   const wantedSet = new Set(wanted);
