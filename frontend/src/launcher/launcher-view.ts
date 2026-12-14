@@ -16,8 +16,9 @@
 //     before a reply has said there is nothing.
 //   - The field is a combobox over the list (`aria-controls`, `aria-activedescendant` on the selected option).
 //
-// TYPE FILTERS (both hosts): `:file ` typed first, or a chip, narrows the search to one type (`type=` on the request);
-// Backspace on the empty field (a held key stops at the token) or a click on the token takes it off.
+// TYPE FILTERS (both hosts): `:file ` typed first, a chip (the ⌥Space window only), or Tab in the `:` menu narrows the
+// search to one type (`type=` on the request); Backspace on the empty field (a held key stops at the token) or a
+// click on the token takes it off. Cmd+K draws no chip row: the token in the field shows the filter, `:` lists them.
 // PALETTE MODE (`host.palette`, Cmd+K only): single-line rows with the match marked,
 // the recents under their heads when empty, the server's one mixed list when typed, no ⌥digits.
 import { faceSvg } from "../dock/lib";
@@ -214,7 +215,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const count = el("span", "lv-count");
   host.shortcut.classList.add("lv-shortcut");
   foot.append(keys, count, host.shortcut);
-  panel.append(field, filters, empty, list, foot);
+  panel.append(...(palette ? [field] : [field, filters]), empty, list, foot); // Cmd+K: the token in the field is the filter's display
   root.appendChild(panel);
 
   const state = {
@@ -227,7 +228,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     answered: false, // has a reply landed for this opening's list (the kept one counts)?
     rowsFor: null as string | null, // the text the rows were answered for …
     rowsFilter: null as FilterType | null, // … and the filter
-    filter: null as FilterType | null, // the type filter in force (`:file ` or a chip)
+    filter: null as FilterType | null, // the type filter in force (`:file `, the menu or a chip)
     queuedEnter: false, // a ↩ typed ahead of its reply: fired when the reply for the field's text lands
     pending: null as FilterType | null, // a filter word still being typed (`:fi`): the one choice left in the menu
     choices: null as FilterType[] | null, // the filter menu (the field is `:` + a word, no space), else null

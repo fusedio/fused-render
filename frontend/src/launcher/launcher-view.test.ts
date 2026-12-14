@@ -315,13 +315,16 @@ describe("the launcher view", () => {
       m.type(":fi");
       expect(m.net.waiting.length).toBe(before);
       expect(names()).toEqual(["Files"]);
-      expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(true);
+      if (!palette) expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(true);
       m.type(":");
       m.key("ArrowDown");
       m.key("ArrowDown");
       m.key("Enter");
       expect(m.input.value).toBe("");
-      expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
+      if (palette) {
+        expect(m.panel.all("lv-token")[0].hidden).toBe(false);
+        expect(m.panel.all("lv-token")[0].textContent).toBe("Files");
+      } else expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
       expect(m.picks.length).toBe(0);
     }
   });
@@ -415,7 +418,7 @@ describe("the launcher view", () => {
   test("Cmd+K offers the Tasks chip and `:task ` like the native host (D1661)", async () => {
     for (const palette of [true, false]) {
       const m = mount({ palette });
-      expect(m.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");
+      if (!palette) expect(m.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");
       m.view.shown();
       m.net.waiting[0].land([A]);
       await settle();
@@ -423,6 +426,14 @@ describe("the launcher view", () => {
       expect(m.input.value).toBe("foo");
       expect(m.net.waiting[1].url).toContain("type=task");
     }
+  });
+
+  test("Cmd+K draws no chip row (the token in the field shows the filter); the plain host keeps it", () => {
+    const p = mount({ palette: true });
+    expect(p.panel.all("lv-filters").length).toBe(0);
+    expect(p.panel.all("lv-chip").length).toBe(0);
+    expect(p.panel.all("lv-token").length).toBe(1);
+    expect(mount().panel.all("lv-filters").length).toBe(1);
   });
 
   test("canvases off: a typed `:canvas ` / `:s3 ` stays plain text, no filter", async () => {

@@ -388,11 +388,6 @@
   font-family: inherit;
 }
 
-.lv-palette .lv-filters {
-  padding: 0 14px 12px;
-  border-bottom: 1px solid var(--lv-line);
-}
-
 .lv-palette .lv-mark {
   order: -1;
 }
@@ -536,12 +531,8 @@
   margin: 0 5px 0 0;
 }
 
-.lv-palette .lv-chip,
 .lv-palette .lv-token {
   border-color: transparent;
   padding: 0 8px;
 }
 
-.lv-palette .lv-chip.lv-pending {
-  border-color: var(--lv-accent);
-}
