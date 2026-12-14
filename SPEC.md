@@ -3129,13 +3129,10 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
 
 - **MD-1** **One surface, not a reading mode and a writing mode.** The **note
   view** (`markdown`, the `.md` default) is a **Live Preview editor and nothing
-  else**: always editable, markup rendered in place, and no mode switcher.
-  Obsidian splits Reading view from Editing view; this deliberately does not,
-  because a mode switch here is a *template swap* rather than a sub-mode of one
-  persistent editor — the caret and the undo history would not survive it, so
-  the toggle would cost more than it does in Obsidian and buy less. A read-only
-  file is the reading view: the same decorations over a locked buffer (MD-15),
-  which unifies that path instead of branching it. The **local graph** is a
+  else**: markup rendered in place, one editor whether reading or writing. Its
+  reading view (MD-1a) is NOT a second renderer or a template swap: it is the
+  same decorations over a locked buffer, which is also what a read-only file
+  gets (MD-15), so the caret and the undo history survive a switch. The **local graph** is a
   panel inside the view (MD-19), and the **folder graph** (`graph`) is a
   directory mode over every note under the folder you are standing in. All
   three read `templates/markdown/graph.py` — one module owns parsing,
@@ -3143,29 +3140,28 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   or where it points. The folder mode calls it as `../markdown/graph.py`
   (`/api/run` resolves a relative `py` against the page's directory) rather
   than shipping a second copy.
-- **MD-1a** **There is no mode. A writable note is editable, full stop** (D620,
-  reversing D186). `writable` — read off the shell's persisted `stat.writable`
-  (MD-15) — is the ONLY editability gate; `edit`/`editWanted()`/`editing()`/
-  `applyEditMode`/`#toggle-edit` are deleted outright, not merely hidden. A
-  genuinely unwritable file (a snapshot, a read-only file) still opens locked,
-  through the SAME mechanism it always used — CM's two read-only facets
-  (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`), the
-  shared read-only badge — so removing the mode cost nothing there: the locked
-  buffer was always its own path, not a state the mode toggle shared. There is
-  no different typography, no restyled surface and no second render pipeline
-  either way (MD-1/D158). `selectedLines` still gates reveal on `writable`
-  alone, for the reason it always did — a browser text selection inside a
-  non-editable view still reaches the state's selection and would un-render
-  whatever was swiped over. **The trade this reverses:** D186 put a note behind
-  a read-only-by-default lock because the surface autosaves 2s after the last
-  keystroke with no save button, so a stray keystroke on a note opened only to
-  look at it would silently rewrite it — that risk has not gone away, it is
-  now accepted, by owner call, in exchange for one editable surface with no
-  mode chrome at all.
+- **MD-1a** **Editing and reading views, Obsidian's corner toggle** (reverses
+  D620's "no mode"). A writable note opens in the editing view; the button in
+  the document's top-right corner (a book while editing, a pencil while
+  reading, with Obsidian's "Current view: … / Click to …" tooltip; no ⌘-click
+  split) switches to the reading view and back. Reading = CM's two read-only
+  facets (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`)
+  swapped in through a `Compartment` on the RUNNING view, plus `relinkEffect`
+  to re-decorate — never a rebuild, so caret, scroll and undo survive.
+  `reading` (the `read=1` param, carried by `openNote` so a followed link opens
+  reading too) is kept apart from `writable`: every interaction gate asks
+  `canEdit()` (`writable && !reading`) — the reveal rule (`selectedLines`), the
+  table's editable cells (and its widget key, since `DomWidget` equality is the
+  key) — while saving, the conflict banner and the read-only badge ask
+  `writable`, so an edit made just before switching still flushes. A task
+  checkbox stays clickable while reading, as in Obsidian; a bare URL opens on a
+  plain click while reading (no caret to place). An unwritable file has only
+  the reading view: the toggle is hidden and the read-only badge shows. ⌘E
+  stays unbound.
 - **MD-2a** **No toolbar, and no floating corner cluster at all** (D620
   follow-up — this reverses the cluster's own earlier design). The shell's own
-  breadcrumb already names the open file, and Obsidian shows no save state, no
-  dirty indicator and no mode buttons — which left a corner cluster holding
+  breadcrumb already names the open file, and Obsidian shows no save state and
+  no dirty indicator — which left a corner cluster holding
   nothing of its own once the read/write mode (MD-1a) was removed and the
   sidebar toggle followed it into the panel it controls (MD-19a/MD-19b): a
   floating button belongs to neither the panel it opens nor the document it
@@ -3502,8 +3498,8 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   on the page (D189). Obsidian ships no default hotkey for strikethrough or
   inline code, so `⌘⇧X`/`⌘⇧E` match nothing and were chosen for being free of
   `markdownKeymap`, `basicSetup`'s default/search/close-brackets keymaps and the
-  completion keymap. `⌘E` specifically is left unbound: the read-only↔editing
-  mode (MD-1a) is the corner button only, by owner call.
+  completion keymap. `⌘E` specifically is left unbound: the reading↔editing
+  view (MD-1a) is the corner button only, by owner call.
   Two behaviours are Obsidian's rather than the naive form. A toggle with **no
   selection wraps the word under the caret** — `state.wordAt`, so there is no
   second definition of a word here — and toggles it off again from the same bare
