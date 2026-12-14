@@ -160,7 +160,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const palette = !!host.palette;
   const offersCanvases = () => (host.showCanvases ? host.showCanvases() : true);
   // The type filters this host offers: every one (Tasks too, in Cmd+K as in the native page, D1662); Canvases off hides canvas and S3.
-  const offers = (f: FilterType) => (f === "canvas" || f === "s3" ? offersCanvases() : true);
+  // Pages is Cmd+K's tab: the native panel offers no `page` filter.
+  const offers = (f: FilterType) => (f === "page" ? palette : f === "canvas" || f === "s3" ? offersCanvases() : true);
   const panel = el("div", "lv-panel" + (palette ? " lv-palette" : ""));
   const field = el("div", "lv-field");
   const q = el("input", "lv-q");
@@ -191,7 +192,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   filters.setAttribute("role", "group");
   filters.setAttribute("aria-label", "Filter by type");
   const chips = new Map<FilterType | "all", HTMLElement>();
-  for (const c of [{ type: "all" as const, label: "All" }, ...FILTERS.filter((f) => f.type !== "task" || offers("task"))]) {
+  for (const c of [{ type: "all" as const, label: "All" }, ...FILTERS.filter((f) => f.type !== "page")]) {
     const b = el("button", "lv-chip");
     b.type = "button";
     b.tabIndex = -1;
@@ -205,6 +206,27 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     chips.set(c.type, b);
     filters.appendChild(b);
   }
+  // Cmd+K's tabs under the field: All, and Pages (= the `page` filter). Another filter on (`:file `) leaves both off:
+  // its token in the field says which; a click on All takes it off.
+  const tabs = el("div", "lv-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Search in");
+  const tabEls = new Map<"all" | "page", HTMLElement>();
+  for (const t of [{ id: "all" as const, label: "All" }, { id: "page" as const, label: "Pages" }]) {
+    const b = el("button", "lv-tab");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.setAttribute("tabindex", "-1");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", "false");
+    b.textContent = t.label;
+    b.addEventListener("click", () => {
+      setFilter(t.id === "all" ? null : "page");
+      q.focus();
+    });
+    tabEls.set(t.id, b);
+    tabs.appendChild(b);
+  }
   const empty = el("div", "lv-empty");
   const list = el("ul", "lv-list");
   list.id = listId;
@@ -215,7 +237,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const count = el("span", "lv-count");
   host.shortcut.classList.add("lv-shortcut");
   foot.append(keys, count, host.shortcut);
-  panel.append(...(palette ? [field] : [field, filters]), empty, list, foot); // Cmd+K: the token in the field is the filter's display
+  panel.append(...(palette ? [field, tabs] : [field, filters]), empty, list, foot); // Cmd+K: the token in the field is the filter's display
   root.appendChild(panel);
 
   const state = {
@@ -246,7 +268,12 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       b.classList.toggle("lv-pending", type !== "all" && type === state.pending && type !== f);
       b.hidden = type !== "all" && !offers(type);
     }
-    token.hidden = !f;
+    for (const [id, b] of tabEls) {
+      const on = id === "all" ? !f : f === id;
+      b.setAttribute("aria-selected", String(on));
+      b.classList.toggle("lv-on", on);
+    }
+    token.hidden = !f || f === "page"; // the Pages tab is its own display
     token.textContent = f ? filterLabel(f) : "";
     if (f) token.setAttribute("aria-label", `${filterLabel(f)} filter, click to clear`);
     else token.removeAttribute("aria-label");
@@ -263,6 +290,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const hints = ["<span><kbd>↑↓</kbd>select</span>", state.choices ? "<span><kbd>⇥</kbd>apply filter</span>" : "<span><kbd>↩</kbd>open</span>"];
     if (f) hints.push("<span><kbd>⌫</kbd>clear filter</span>");
     else if (palette) hints.push("<span><kbd>:</kbd>filter by type</span>");
+    if (palette && !state.choices) hints.push(`<span><kbd>⇥</kbd>${f === "page" ? "all" : "pages"}</span>`);
     keys.innerHTML = hints.join("");
     const shown = state.shown.length;
     count.textContent = palette && f === "file" && state.filesTotal > shown && shown
@@ -547,6 +575,16 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       // always for S3, which has none); the native panel asks nothing.
       const empty: Got = { rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false };
       state.seq++;
+      if (f === "page") {
+        // The Pages tab lists every page for no text: a blank (not "Type to search pages…") until they land.
+        state.rows = [];
+        state.rowsFor = null;
+        state.rowsFilter = null;
+        state.answered = false;
+        render();
+        query(text, f);
+        return;
+      }
       land(empty, text, f);
       if (palette && f !== "s3") query(text, f);
       return;
@@ -632,6 +670,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       if (state.choices && !e.isComposing && !e.shiftKey) {
         const c = state.choices[state.sel];
         if (c) applyChoice(c);
+      } else if (palette && !state.choices && !e.isComposing) {
+        // Cmd+K's two tabs, either way round: All ⇄ Pages (the native page's Tab stays inert).
+        setFilter(state.filter === "page" ? null : "page");
       }
     }
   };

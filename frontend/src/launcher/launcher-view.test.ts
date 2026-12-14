@@ -308,7 +308,8 @@ describe("the launcher view", () => {
       m.type(":");
       expect(m.net.waiting.length).toBe(before);
       const names = () => m.rows().map((r) => r.querySelector(".lv-name")!.textContent);
-      expect(names()).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+      // Pages is Cmd+K's tab: the native panel's menu does not list it.
+      expect(names()).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3", ...(palette ? ["Pages"] : [])]);
       expect(m.rows()[0].querySelector(".lv-sub")!.textContent).toBe(":app");
       expect(m.panel.all("lv-sect").length).toBe(0);
       expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("");
@@ -362,7 +363,7 @@ describe("the launcher view", () => {
     m.net.waiting[0].land([A]);
     await settle();
     m.type(":");
-    expect(m.rows().length).toBe(6);
+    expect(m.rows().length).toBe(7); // five types, S3 and Pages (Cmd+K)
     m.type("alpha");
     expect(m.rows().length).toBe(0);
     expect(m.panel.all("lv-row").some((r) => r.querySelector(".lv-sub")?.textContent === ":app")).toBe(false);
@@ -375,10 +376,10 @@ describe("the launcher view", () => {
     m.net.waiting[0].land([A]);
     await settle();
     m.type(":");
-    expect(m.rows().length).toBe(6);
+    expect(m.rows().length).toBe(7); // five types, S3 and Pages (Cmd+K)
     canvases = false;
     m.view.refresh();
-    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Files", "Tasks", "Bots"]);
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Files", "Tasks", "Bots", "Pages"]);
   });
 
   test("`:zzz` stays plain text and searches", async () => {
@@ -399,7 +400,7 @@ describe("the launcher view", () => {
     m.type(":");
     m.net.waiting[1].land([B]);
     await settle();
-    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3", "Pages"]);
   });
 
   test("palette: the empty line names no type; the plain host keeps its copy", async () => {
@@ -657,5 +658,130 @@ describe("the launcher view", () => {
       expect(m.panel.querySelector(".lv-count")!.textContent).toBe("Top 1 of 57");
       expect(m.panel.querySelector(".lv-keys")!.html).toContain("clear filter");
     });
+  });
+});
+
+
+describe("Cmd+K's Pages tab", () => {
+  const PAGE = row({ kind: "page", name: "File index", path: "", url: "/preferences?tab=indexing", subtitle: "Preferences" });
+  const HOMEPAGE = row({ kind: "page", name: "Home", path: "", url: "/home", subtitle: "/home" });
+  const tabs = (m: ReturnType<typeof mount>) => m.panel.all("lv-tab");
+  const on = (m: ReturnType<typeof mount>) => tabs(m).filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
+  async function opened(over: Partial<LauncherViewHost> = { palette: true }) {
+    const m = mount(over);
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    return m;
+  }
+
+  test("a tab strip under the field: All and Pages, All on; the native panel has none", async () => {
+    const m = await opened();
+    expect(tabs(m).map((t) => t.textContent)).toEqual(["All", "Pages"]);
+    expect(on(m)).toEqual(["All"]);
+    expect(m.panel.all("lv-tabs")[0].getAttribute("role")).toBe("tablist");
+    expect(tabs(m)[0].getAttribute("role")).toBe("tab");
+    expect(mount().panel.all("lv-tab").length).toBe(0);
+  });
+
+  test("clicking Pages asks type=page with no text and lists every page; All takes it off", async () => {
+    const m = await opened();
+    tabs(m)[1].fire("click");
+    expect(on(m)).toEqual(["Pages"]);
+    const last = m.net.waiting[m.net.waiting.length - 1];
+    expect(last.url).toContain("type=page");
+    expect(last.url).toContain("view=palette");
+    last.reply({ pages: [HOMEPAGE, PAGE] });
+    await settle();
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Home", "File index"]);
+    expect(m.rows()[1].querySelector(".lv-sub")!.textContent).toBe("Preferences");
+    expect(m.input.placeholder).toBe("Search pages…");
+    expect(m.panel.all("lv-token")[0].hidden).toBe(true); // the tab shows it
+    m.key("ArrowDown");
+    m.key("Enter");
+    expect(m.picks).toEqual([PAGE]);
+    tabs(m)[0].fire("click");
+    expect(on(m)).toEqual(["All"]);
+    expect(m.net.waiting[m.net.waiting.length - 1].url).not.toContain("type=");
+  });
+
+  test("typing in the Pages tab searches pages only", async () => {
+    const m = await opened();
+    tabs(m)[1].fire("click");
+    m.net.waiting[m.net.waiting.length - 1].reply({ pages: [HOMEPAGE, PAGE] });
+    await settle();
+    m.type("file index");
+    const last = m.net.waiting[m.net.waiting.length - 1];
+    expect(last.url).toContain("q=file%20index");
+    expect(last.url).toContain("type=page");
+    last.reply({ pages: [PAGE] });
+    await settle();
+    expect(m.rows().length).toBe(1);
+    expect(m.rows()[0].querySelector(".lv-meta")!.textContent).toBe("");
+    m.type("zzz");
+    m.net.waiting[m.net.waiting.length - 1].reply({ pages: [] });
+    await settle();
+    expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("No page matches “zzz”");
+  });
+
+  test("Tab and Shift+Tab switch between the tabs; the `:` menu keeps Tab for itself", async () => {
+    const m = await opened();
+    m.key("Tab");
+    expect(on(m)).toEqual(["Pages"]);
+    m.key("Tab", { shiftKey: true });
+    expect(on(m)).toEqual(["All"]);
+    m.key("Tab", { shiftKey: true });
+    expect(on(m)).toEqual(["Pages"]);
+    m.key("Tab");
+    expect(on(m)).toEqual(["All"]);
+    m.type(":");
+    m.key("Tab"); // applies the highlighted filter (Apps), as before
+    expect(m.panel.all("lv-token")[0].textContent).toBe("Apps");
+  });
+
+  test("`:pages ` and `:page ` pick the Pages tab; `:p` is a menu entry", async () => {
+    for (const word of ["pages", "page"]) {
+      const m = await opened();
+      m.type(`:${word} fil`);
+      expect(on(m)).toEqual(["Pages"]);
+      expect(m.input.value).toBe("fil");
+      expect(m.net.waiting[m.net.waiting.length - 1].url).toContain("type=page");
+    }
+    const m = await opened();
+    m.type(":p");
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Pages"]);
+  });
+
+  test("Esc then Backspace-on-empty takes the Pages tab off (the filter's own keys)", async () => {
+    const m = await opened();
+    tabs(m)[1].fire("click");
+    m.key("Backspace");
+    expect(on(m)).toEqual(["All"]);
+  });
+
+  test("a page in the mixed list wears the Page type, a glyph, and opens like any row", async () => {
+    const m = await opened();
+    m.type("file index");
+    m.net.waiting[m.net.waiting.length - 1].reply({ mixed: [PAGE] });
+    await settle();
+    const r = m.rows()[0];
+    expect(r.querySelector(".lv-meta")!.textContent).toBe("Page");
+    expect(r.querySelector(".lv-glyph")).not.toBeNull();
+    m.key("Enter");
+    expect(m.picks).toEqual([PAGE]);
+  });
+
+  test("the native panel: `:page` is plain text, with no tabs and no page filter", async () => {
+    const m = await opened({});
+    m.type(":pages foo");
+    expect(m.input.value).toBe(":pages foo");
+    expect(m.net.waiting[m.net.waiting.length - 1].url).not.toContain("type=");
+    expect(m.panel.all("lv-chip").map((c) => c.textContent)).not.toContain("Pages");
+  });
+
+  test("Cmd+K takes no ⌥0 shell pick and draws no digit hints", async () => {
+    const m = await opened();
+    m.key("0", { code: "Digit0", altKey: true });
+    expect(m.picks.length).toBe(0);
   });
 });

@@ -6,7 +6,7 @@ import type { DockFace } from "../dock/lib";
 import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
 export interface LauncherRow {
-  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task";
+  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task" | "page";
   /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
   is_dir?: boolean;
   home?: boolean;
@@ -28,6 +28,8 @@ export interface LauncherRow {
    *  `taskHref`) reads, so the in-app search opens a task where every other door does. `url` is the Tasks page
    *  with its chat beside it, for a host that can only open a path (the native panel). */
   task?: TaskDoorFields;
+  /** A `page` row's grey line (launcher.py `page_rows`): its path, or "Preferences" for a settings group. */
+  subtitle?: string;
   /** A file's size in bytes (launcher.py, the palette and `:file` replies only; null when unknown). */
   size?: number | null;
   /** When the row was last opened, epoch seconds (the palette's recents; null for a canvas, which has no history). */
@@ -56,6 +58,8 @@ export interface LauncherReply {
   recents?: { canvases?: LauncherRow[]; files?: LauncherRow[]; apps?: LauncherRow[]; tasks?: LauncherRow[] };
   /** `view=palette`, typed query: one ranked list (launcher.py `mixed_rank`). */
   mixed?: LauncherRow[];
+  /** `type=page` (Cmd+K's Pages tab): every page, or the ones the text matches (launcher.py `page_results`). */
+  pages?: LauncherRow[];
   /** `type=file`: how many hits the server fetched, and whether that hit its cap. */
   files_total?: number;
   files_more?: boolean;
@@ -63,7 +67,8 @@ export interface LauncherReply {
 
 // ---- type filters ---------------------------------------------------------------------------
 
-export type FilterType = "app" | "canvas" | "file" | "task" | "bot" | "s3";
+/** `page` is Cmd+K's Pages tab only: the native panel does not offer it. */
+export type FilterType = "app" | "canvas" | "file" | "task" | "bot" | "s3" | "page";
 export const FILTERS: readonly { type: FilterType; label: string }[] = [
   { type: "app", label: "Apps" },
   { type: "canvas", label: "Canvases" },
@@ -71,13 +76,14 @@ export const FILTERS: readonly { type: FilterType; label: string }[] = [
   { type: "task", label: "Tasks" },
   { type: "bot", label: "Bots" },
   { type: "s3", label: "S3" },
+  { type: "page", label: "Pages" },
 ];
-const SINGULAR: Record<FilterType, string> = { app: "app", canvas: "canvas", file: "file", task: "task", bot: "bot", s3: "S3" };
+const SINGULAR: Record<FilterType, string> = { app: "app", canvas: "canvas", file: "file", task: "task", bot: "bot", s3: "S3", page: "page" };
 export const filterLabel = (f: FilterType): string => FILTERS.find((x) => x.type === f)!.label;
 
 /** The one type a word names among the filters a host offers (none: all): exactly a type, or a prefix of exactly one. */
 function filterOf(word: string, offered: readonly FilterType[] = FILTERS.map((f) => f.type)): FilterType | null {
-  const w = word.toLowerCase();
+  const w = word.toLowerCase() === "pages" ? "page" : word.toLowerCase();
   if (!w) return null;
   const types = FILTERS.map((f) => f.type).filter((t) => offered.includes(t));
   const exact = types.find((t) => t === w);
@@ -173,6 +179,7 @@ export function typeLabel(row: LauncherRow): string {
     case "file": return "File";
     case "folder": return "Folder";
     case "s3": return "S3";
+    case "page": return "Page";
     default: return "";
   }
 }
@@ -229,6 +236,7 @@ export function paletteRows(data: LauncherReply, text: string, filter: FilterTyp
 } {
   const list = (v: LauncherRow[] | undefined) => (Array.isArray(v) ? v : []);
   const sections = new Map<number, string>();
+  if (filter === "page") return { rows: list(data.pages), sections };
   if (filter && !text.trim()) {
     // A chip with nothing typed: that type's recents (the server's `recents`), no section head — the chip names it.
     const rk: "apps" | "canvases" | "files" | "tasks" | undefined =
@@ -294,6 +302,8 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : app.expert ? "Expert" : "";
   // A task: its number and where it stands.
   if (app.kind === "task") return [app.id, taskStatusWord(app.status)].filter(Boolean).join(" · ");
+  // A page: its path, or the settings it sits under.
+  if (app.kind === "page") return app.subtitle || app.url || "";
   // A file row names its folder: the name is already the title.
   if (app.kind === "file" || app.kind === "folder") return tildePath(parentPath(app.path), home);
   // A bucket row names the folder it sits in, as an address: the bucket's own row reads as the bucket.
@@ -328,7 +338,7 @@ export function taskStatusWord(status: string | undefined): string {
   }
 }
 
-export type RowSection = "" | "apps" | "bots" | "tasks" | "files" | "remote";
+export type RowSection = "" | "apps" | "bots" | "tasks" | "files" | "remote" | "pages";
 
 /** Which group a row is drawn in: "" for a bottom row, else apps (apps, canvases), bots, tasks, files, or the S3
  *  rows. Every group but the apps gets a header (`SECTION_TITLE`) above its first row. */
@@ -337,12 +347,13 @@ export function rowSection(app: LauncherRow): RowSection {
   if (app.kind === "s3") return "remote";
   if (app.kind === "bot") return "bots";
   if (app.kind === "task") return "tasks";
+  if (app.kind === "page") return "pages";
   return app.kind === "file" || app.kind === "folder" ? "files" : "apps";
 }
 
 /** A group's header, or "" for one drawn without (the apps, the bottom rows). */
 export const SECTION_TITLE: Record<RowSection, string> = {
-  "": "", apps: "", bots: "Bots", tasks: "Tasks", files: "Files", remote: "S3",
+  "": "", apps: "", bots: "Bots", tasks: "Tasks", files: "Files", remote: "S3", pages: "Pages",
 };
 
 /** Is there nothing to show? Under an empty query the bottom rows are always there, so "nothing" is nothing but
@@ -387,6 +398,9 @@ export const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentC
 // A task: a speech bubble, the chat it is.
 export const TASK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/></svg>';
+// A page: a window with its title bar.
+export const PAGE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+  + '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17"/></svg>';
 // "Create canvas <name>": a plus.
 export const NEW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M12 5v14M5 12h14"/></svg>';
@@ -396,6 +410,7 @@ export const NEW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 export function rowGlyph(app: LauncherRow): string | null {
   if (app.kind === "new-canvas") return NEW_SVG;
   if (app.kind === "task") return TASK_SVG;
+  if (app.kind === "page") return PAGE_SVG;
   const sect = rowSection(app);
   if (sect !== "files" && sect !== "remote") return null;
   return app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG : FILE_SVG;

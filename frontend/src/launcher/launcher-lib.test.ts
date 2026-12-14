@@ -7,6 +7,7 @@ import {
   emptyCopy,
   filterChoices,
   fileGlyphKind,
+  filterLabel,
   FILTERS,
   formatAge,
   formatSize,
@@ -117,6 +118,14 @@ describe("sections, glyphs and the empty list", () => {
     expect([SECTION_TITLE.apps, SECTION_TITLE.bots, SECTION_TITLE.tasks]).toEqual(["", "Bots", "Tasks"]);
     expect([taskStatusWord("needs_attention"), taskStatusWord("done"), taskStatusWord(undefined)]).toEqual(["Needs attention", "Done", ""]);
   });
+  test("a page row: its own section and head, its subtitle (the path, or Preferences), a glyph", () => {
+    const page = { kind: "page", name: "File index", path: "", url: "/preferences?tab=indexing", subtitle: "Preferences" } as LauncherRow;
+    expect(rowSection(page)).toBe("pages");
+    expect(SECTION_TITLE.pages).toBe("Pages");
+    expect(rowSubtitle(page)).toBe("Preferences");
+    expect(rowSubtitle({ ...page, subtitle: undefined })).toBe("/preferences?tab=indexing");
+    expect(rowGlyph(page)).toContain("<svg");
+  });
   test("rowGlyph: files, folders and S3 draw a glyph; apps, bots and canvases do not", () => {
     expect(rowGlyph(file)).toContain("M14 3H7");
     expect(rowGlyph({ kind: "folder", path: "/x" })).toContain("M3 7a2");
@@ -164,8 +173,19 @@ describe("the row modifier", () => {
 
 describe("type filters", () => {
   test("FILTERS is the chip order", () => {
-    expect(FILTERS.map((f) => f.type)).toEqual(["app", "canvas", "file", "task", "bot", "s3"]);
-    expect(FILTERS.map((f) => f.label)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+    expect(FILTERS.map((f) => f.type)).toEqual(["app", "canvas", "file", "task", "bot", "s3", "page"]);
+    expect(FILTERS.map((f) => f.label)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3", "Pages"]);
+  });
+  test("`:page` and `:pages` name the Pages filter (Cmd+K's tab), `:p` is its prefix", () => {
+    for (const w of ["page", "pages", "Pages", "p", "pa"]) {
+      expect(parseFilter(`:${w} foo`)).toEqual({ filter: "page", rest: "foo", pending: null });
+    }
+    expect(parseFilter(":pa")).toEqual({ filter: null, rest: ":pa", pending: "page" });
+    expect(filterChoices(":p")).toEqual(["page"]);
+    expect(filterLabel("page")).toBe("Pages");
+    // A host that does not offer it (the native panel) reads it as text.
+    const noPage = FILTERS.map((f) => f.type).filter((t) => t !== "page");
+    expect(parseFilter(":pages foo", noPage)).toEqual({ filter: null, rest: ":pages foo", pending: null });
   });
   test("parseFilter consumes a full type or a unique prefix followed by whitespace", () => {
     for (const [word, type] of [["app", "app"], ["a", "app"], ["canvas", "canvas"], ["c", "canvas"], ["file", "file"], ["f", "file"],
@@ -232,8 +252,8 @@ describe("palette formatting", () => {
   });
   test("typeLabel", () => {
     const k = (kind: LauncherRow["kind"], extra: Partial<LauncherRow> = {}) => typeLabel({ kind, path: "x", ...extra });
-    expect([k("app"), k("appfile"), k("canvas"), k("task"), k("bot"), k("file"), k("folder"), k("s3")]).toEqual([
-      "App", "App", "Canvas", "Task", "Bot", "File", "Folder", "S3"]);
+    expect([k("app"), k("appfile"), k("canvas"), k("task"), k("bot"), k("file"), k("folder"), k("s3"), k("page")]).toEqual([
+      "App", "App", "Canvas", "Task", "Bot", "File", "Folder", "S3", "Page"]);
     expect(k("home", { home: true })).toBe("");
   });
   test("fileGlyphKind by extension, and every kind has a glyph", () => {
@@ -284,6 +304,12 @@ describe("paletteRows", () => {
     expect(paletteRows(data, "x", "canvas").rows.map((x) => x.name)).toEqual(["a1"]);
     expect(paletteRows(data, "", "file").sections.size).toBe(0);
   });
+  test("the Pages filter: the reply's pages, empty field or typed", () => {
+    const withPages = { ...data, pages: [r("Home", "page"), r("File index", "page")] };
+    expect(paletteRows(withPages, "", "page").rows.map((x) => x.name)).toEqual(["Home", "File index"]);
+    expect(paletteRows(withPages, "ind", "page").rows.map((x) => x.name)).toEqual(["Home", "File index"]);
+    expect(paletteRows(data, "", "page").rows).toEqual([]);
+  });
 });
 
 describe("emptyCopy with a filter", () => {
@@ -313,7 +339,7 @@ describe("emptyCopy with a filter", () => {
 describe("filterChoices", () => {
   const noTask = ["app", "canvas", "file", "bot", "s3"] as const;
   test("a bare `:` lists every offered type, in order", () => {
-    expect(filterChoices(":")).toEqual(["app", "canvas", "file", "task", "bot", "s3"]);
+    expect(filterChoices(":")).toEqual(["app", "canvas", "file", "task", "bot", "s3", "page"]);
     expect(filterChoices(":", noTask)).toEqual(["app", "canvas", "file", "bot", "s3"]);
   });
   test("a word narrows by prefix, case-insensitively", () => {

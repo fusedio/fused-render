@@ -536,3 +536,38 @@
   padding: 0 8px;
 }
 
+/* Cmd+K's tabs under the field: All and Pages, small text tabs; the one on wears the selection wash. Tab and
+   Shift+Tab switch them (launcher-view). Preflight is off in the app, so the button is reset by hand. */
+.lv-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+
+.lv-tab {
+  box-sizing: border-box;
+  height: 24px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lv-fg-dim);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lv-tab:hover {
+  background: var(--lv-kbd-bg);
+}
+
+.lv-tab.lv-on {
+  background: var(--lv-sel-bg);
+  color: var(--lv-fg);
+  font-weight: 500;
+}
+
