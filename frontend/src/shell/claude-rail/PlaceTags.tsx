@@ -37,6 +37,7 @@ import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo } from "@platform/lib/api";
 import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
+import { placeDoorHref } from "./place-tab";
 
 export interface PlaceTagsProps {
   scope: RailScope;
@@ -134,7 +135,9 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const ws = workspaceHost();
     if (ws) {
       onTabDoor?.();
-      ws.openPage(tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
+      // The place chip on the page it names, with a copy of the shown tab
+      // further right (D1656): that copy, by its own address (place-tab).
+      ws.openPage(tag.kind === "place" ? placeDoorHref(bareHref(door.href)) : withoutSession(door.href), { newTab: true });
       return;
     }
     if (onNavigate) onNavigate(door.href, { keyboard: e.detail === 0, ...(door.isDir === undefined ? {} : { isDir: door.isDir }) });

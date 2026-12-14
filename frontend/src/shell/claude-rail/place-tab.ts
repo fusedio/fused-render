@@ -43,6 +43,26 @@ export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">
 }
 const rightOfShown = (href: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href);
 
+/** THE PLACE CHIP'S COPY (D1656/D1657): the address a press on the chip for
+ *  place address `href` shows when the tab on screen is on that page and a
+ *  copy of it (`rightOfShownTab`) stands further right — else null: the chip
+ *  reads "here" on that page, and is an ordinary door on any other. ONE rule
+ *  for whether the chip is a door (the workspace host) and where its press
+ *  lands (PlaceTags), so a duplicate in Code mode or of a sorted folder is
+ *  found by its own address, and a press never opens a third tab (Bugbot on
+ *  #2949). */
+export function placeCopyRight(tabs: readonly Pick<WsOpenTab, "url" | "active">[], href: string): string | null {
+  const shown = tabs.find((x) => x.active);
+  if (!shown || pagePath(shown.url) !== pagePath(href)) return null;
+  return rightOfShownTab(tabs, href);
+}
+
+/** Where a press on the place chip for `href` goes: the copy right of the
+ *  shown tab (`placeCopyRight`), else `href` itself. */
+export function placeDoorHref(href: string): string {
+  return placeCopyRight(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href) ?? href;
+}
+
 /** Show `t`'s place (`placeTabHref`) as the active tab; whether it did. No
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
  *  no place, or the place's page already on screen (whatever its query)

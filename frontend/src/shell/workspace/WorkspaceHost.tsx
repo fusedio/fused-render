@@ -78,6 +78,7 @@ import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { placeCopyRight } from "@shell/claude-rail/place-tab";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -2602,17 +2603,21 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while its click would show a tab
-  // RIGHT of the shown one (a duplicate, D1656): the right-most on the
-  // place's address is that place's tab (D1657), so the chip goes there
-  // rather than reading "here". Asked of the open rules themselves
-  // (`planOpen` on the chip's own address), so the chip is a door only when
-  // its click lands on that tab — never one that does nothing or opens a
-  // third tab (another view of the page, `?_mode=git`, is not a copy).
+  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while a COPY of the shown tab
+  // stands right of it (a duplicate, D1656): the right-most is that place's
+  // tab (D1657), so the chip goes there rather than reading "here". One rule
+  // with the chip's own press (place-tab `placeCopyRight`): a copy is a tab
+  // on exactly the place's address or exactly the shown tab's own (a
+  // duplicate in Code mode, a sorted folder), never another view of the page
+  // (`?_mode=git`, an app's own `?d=…`) — so the chip is a door only when
+  // its press lands on that copy (Bugbot on #2949).
   const chipHref = railPlace.kind === "file" ? urlForFsPath(railPlace.file) : railPlace.kind === "folder" ? urlForFsPath(railPlace.dir.replace(/\/+$/, "")) : null;
-  const activeAt = st.order.indexOf(st.active);
-  const chipPlan = chipHref === null ? null : planOpen(st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL), chipHref);
-  const rightTwin = chipPlan?.kind === "activate" && chipPlan.index > activeAt;
+  const rightTwin =
+    chipHref !== null &&
+    placeCopyRight(
+      st.order.map((id) => ({ url: st.tabs.get(id)?.url ?? HOME_URL, active: id === st.active })),
+      chipHref,
+    ) !== null;
   const chipRoot = rightTwin ? null : railRoot;
   const otherPlaces = useMemo(() => {
     const roots = new Set([railRoot]);
