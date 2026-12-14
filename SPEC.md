@@ -13666,6 +13666,13 @@ off side.
   too), another settings page, a link to another page — and the asking tab stays where it is. A pinned tab
   keeps only its very page (WS-7). An in-page hop onto a page another tab
   already shows shows that tab instead (WS-46).
+  AS OF D1657: where the rule finds more than one tab on the page (a
+  duplicate, WS-53), the right-most — nearest the + — is shown, even when
+  another of them is on screen: every open above, a bare open of an app's
+  entry page (it was the tab on screen, else the newest), an in-page hop
+  or mode switch onto another tab's page (WS-46), a reopened tab (WS-61), a
+  pin another window made (WS-58), a note chip's page (WS-55) and a rail
+  chat's place tab.
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
   — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
   wherever the keyboard is in the window; a pinned tab only on a second ask
@@ -14448,6 +14455,16 @@ off side.
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
   The pins are every window's (WS-58, D1593); a tab is dragged along its
   own group (WS-59).
+  AS OF D1656: the menu reads Pin / Unpin, Duplicate, Close (the keyboard's
+  menu too). Duplicate opens a new tab on the address the tab stands on now
+  (its query and mode) at the strip's right end, beside the +, and shows
+  it, one history step; the source tab, the pins and the right panel stay
+  as they were, and the copy is not pinned. Two tabs on one address are two
+  tabs: each its own frame, kept by a reload and Back / Forward, closed and
+  pinned one at a time. On a page that is one tab by rule (Home has no menu;
+  the Tasks and Bots pages, a canvas, the settings pages, AI Models, the
+  Community) the row is greyed, its tooltip "This page opens in one tab
+  only".
 - **WS-57 Continue where you left off** (D1593; owner, 2026-12-05). The
   desktop app keeps its workspace host windows in
   `last-session-windows.json` (APP_SUPPORT), each window's host path — its

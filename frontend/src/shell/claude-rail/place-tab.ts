@@ -13,7 +13,7 @@
 // canvas is on screen leaves its view alone).
 import type { TaskPulseTask } from "@platform/lib/api";
 import { railOnLeft } from "@platform/lib/rail-side";
-import { currentPageUrl, openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, openInNewTab, topWorkspaceHost, type WsOpenTab } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
 import { placeTabHref } from "./claude-rail-lib";
 
@@ -27,10 +27,19 @@ function pagePath(url: string): string {
   }
 }
 
+/** The address of the right-most of `tabs` (strip order) on page `path`
+ *  when it stands right of the tab on screen, else null (D1657). */
+export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">[], path: string): string | null {
+  const shown = tabs.findIndex((x) => x.active);
+  for (let i = tabs.length - 1; i > shown && shown >= 0; i--) if (pagePath(tabs[i].url) === path) return tabs[i].url;
+  return null;
+}
+const rightOfShown = (path: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], path);
+
 /** Show `t`'s place (`placeTabHref`) as the active tab; whether it did. No
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
- *  no place, or the place's page already on screen (whatever its query):
- *  nothing. */
+ *  no place, or the place's page already on screen (whatever its query)
+ *  with no other tab on it further right (D1657): nothing. */
 export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
   if (!topWorkspaceHost()) return false;
   // The active tab's page (`currentPageUrl`): the host's own address mirrors
@@ -38,8 +47,14 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
   const here = currentPageUrl();
   if (isTasksUrl(here) && !railOnLeft()) return false;
   const tab = placeTabHref(t);
-  if (!tab || pagePath(tab) === pagePath(here)) return false;
-  if (!openInNewTab(tab)) return false;
+  if (!tab) return false;
+  if (pagePath(tab) === pagePath(here)) {
+    // …unless a tab RIGHT of the one on screen is on it too (a duplicate,
+    // D1656): the right-most is the place's tab (D1657), shown by its own
+    // address.
+    const right = rightOfShown(pagePath(tab));
+    if (!right || !openInNewTab(right)) return false;
+  } else if (!openInNewTab(tab)) return false;
   // The chat that follows rides on this tab's history step: Back takes both.
   topWorkspaceHost()?.joinNextRight?.();
   return true;

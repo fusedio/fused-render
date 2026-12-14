@@ -148,6 +148,9 @@ import {
   parseRight,
   openMovesTab,
   planOpen,
+  canDuplicateTab,
+  samePage,
+  lastIndexWhere,
   hopStaysInTab,
   showNavigates,
   type HopHint,
@@ -626,11 +629,11 @@ export default function WorkspaceHost({
    *  is marking now, and a door to a closed page must not replace it.
    *  Switching is one history step, as a tab click is. */
   const showPage = (p: { key: string; url: string | null }) => {
-    const id = findTabByPageKey(tabPages(), p.key, st.active);
+    const id = findTabByPageKey(tabPages(), p.key);
     if (id) return void activate(id, "push");
     // The same file in another view: that tab, moved to the note's view (the
     // open rules switch a tab's mode in place) — never the file a second time.
-    const same = findTabByPlace(tabPages(), p.key, st.active);
+    const same = findTabByPlace(tabPages(), p.key);
     if (same && p.url) {
       if (same !== st.active) activate(same, "push");
       return void navigateTab(same, p.url);
@@ -1150,7 +1153,7 @@ export default function WorkspaceHost({
     const shuts = st.right !== null && (path === TASKS_PATH || isBotsPath(path));
     const shut = () => void (shuts && openRightView(null, "replace"));
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const plan = planOpen(urls, url, st.order.indexOf(st.active));
+    const plan = planOpen(urls, url);
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       // Already there (the tab on screen, at that address): no arrival.
@@ -1174,6 +1177,27 @@ export default function WorkspaceHost({
     if (riding) pend(t.id, riding, null);
     activate(t.id, "push");
     shut();
+  };
+
+  // DUPLICATE (the tab's menu; D1656, owner, 2026-12-14: "every tab should
+  // have duplicate tab in right click … NOTHING else should change"): a new
+  // tab on the address the tab stands on NOW (its frame's own location: a
+  // query, a mode), at the strip's end beside the +, shown — one history
+  // step, as an open. Its own id and frame; the source keeps its seat, pin
+  // and scroll, the panel stays. Never pinned (one pin per page, WS-58), no
+  // desk stamp (no app was opened). Not on a page that is one tab by rule
+  // (`canDuplicateTab`). Its title, icon and place come along, so the strip
+  // never draws it untitled while it loads.
+  const duplicate = (id: string) => {
+    const t = st.tabs.get(id);
+    if (!t || st.order.indexOf(id) <= 0) return;
+    const url = splitArrival(readFrameLoc(frames.get(id)) ?? t.url).keep;
+    if (!canDuplicateTab(url)) return;
+    const copy = makeTab(url, undefined, t.docTitle, t.place, false);
+    copy.icon = t.icon;
+    st.tabs.set(copy.id, copy);
+    st.order = [...st.order, copy.id];
+    activate(copy.id, "push");
   };
 
   // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
@@ -1268,7 +1292,7 @@ export default function WorkspaceHost({
       const t = st.tabs.get(id);
       if (!t || frames.get(id)?.contentWindow === from) return [];
       const kind = tabKindOf(t.url, t.place);
-      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), canvas: tabCanvasName(t.url), home: isHomeUrl(t.url) }];
+      return [{ id, label: labelOf(t), url: t.url, kind, icon: tabIconOf(kind, t.icon), canvas: tabCanvasName(t.url), home: isHomeUrl(t.url), active: id === st.active }];
     });
 
   // A NEW TAB'S "SWITCH TO TAB" (Notion's): that tab shows and the empty new
@@ -2547,6 +2571,7 @@ export default function WorkspaceHost({
       // No × on a pinned tab (owner, 2026-12-02), Home's among them; the last
       // other tab has one.
       closable: !t.pinned,
+      duplicable: i > 0 && canDuplicateTab(t.url),
       ...(notes ? { notes } : {}),
     };
   });
@@ -2596,6 +2621,12 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
+  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while a tab RIGHT of the shown one
+  // is on its page (a duplicate, D1656): the right-most is that place's tab
+  // (D1657), so the chip goes there rather than reading "here".
+  const activeAt = st.order.indexOf(st.active);
+  const rightTwin = lastIndexWhere(st.order, (id) => samePage(st.tabs.get(id)?.url ?? "", activeUrl)) > activeAt;
+  const chipRoot = rightTwin ? null : railRoot;
   const otherPlaces = useMemo(() => {
     const roots = new Set([railRoot]);
     const out: RailPlace[] = [];
@@ -2713,8 +2744,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, duplicate, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, duplicate, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -2726,6 +2757,7 @@ export default function WorkspaceHost({
     onMenuClose: (id: string) => now.current.closeByUser(id),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
+    onDuplicate: (id: string) => now.current.duplicate(id),
     onHide: () => void now.current.openRightView(null),
     onDragClose: () => now.current.openRightView(null),
     // The chat's head dragged out into a floating window (WorkspacePanel
@@ -2916,7 +2948,7 @@ export default function WorkspaceHost({
       pageBarHost={pageBar}
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
-      pageRoot={railRoot}
+      pageRoot={chipRoot}
     />
   );
 
@@ -2937,6 +2969,7 @@ export default function WorkspaceHost({
           onClose={doors.onClose}
           onMenuClose={doors.onMenuClose}
           onPin={doors.onPin}
+          onDuplicate={doors.onDuplicate}
           onReorder={doors.onReorder}
           plus={plus}
           endGap={tasksLeft}

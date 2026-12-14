@@ -64,6 +64,10 @@ import {
   searchTabs,
   tabAlreadyOn,
   planModeSwitch,
+  canDuplicateTab,
+  reconcilePins,
+  planReopen,
+  lastIndexWhere,
   modeOnlyHop,
   tabIconOf,
   tabKind,
@@ -145,11 +149,26 @@ describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () =
     // A hash open keeps the exact-address rule: navigating the drifted tab
     // to the hash would drop its own query.
     expect(planOpen(tabs, ENTRY + "#details")).toEqual({ kind: "append" });
-    // Several tabs on the page: the one on screen, else the newest.
+    // Several tabs on the page: the right-most, the one on screen too
+    // giving way (D1657).
     const two = ["/home", ENTRY + "?d=1", FOLDER, ENTRY + "?d=2"];
     expect(planOpen(two, ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
-    expect(planOpen(two, ENTRY, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
-    expect(planOpen(two, ENTRY, 2)).toEqual({ kind: "activate", index: 3, navigate: false });
+    expect(planOpen(["/home", ENTRY + "?d=1", FOLDER], ENTRY)).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+
+  test("of several tabs on one address (a duplicate, D1656), the right-most is shown (D1657)", () => {
+    const FILE_CODE = FILE + "?_mode=code";
+    const strip = ["/home", FOLDER, FILE_CODE, FOLDER, "/tasks", FOLDER];
+    expect(planOpen(strip, FOLDER)).toEqual({ kind: "activate", index: 5, navigate: false });
+    expect(planOpen(strip, FOLDER + "#top")).toEqual({ kind: "activate", index: 5, navigate: true });
+    expect(planOpen(["/home", FILE_CODE, FILE_CODE, FOLDER], FILE_CODE)).toEqual({ kind: "activate", index: 2, navigate: false });
+    // The exact-address rule stands: another query is still a new tab.
+    expect(planOpen(strip, FOLDER + "?sort=name")).toEqual({ kind: "append" });
+    // One duplicate alone is found as before.
+    expect(planOpen(["/home", FOLDER, FILE], FOLDER)).toEqual({ kind: "activate", index: 1, navigate: false });
+    // A bare entry page rendered in two tabs, whatever their query.
+    const ENTRY = "/explorer/view/w/app/index.html";
+    expect(planOpen(["/home", ENTRY, FOLDER, ENTRY], ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
   });
 
   const tabs = ["/home", FOLDER, "/tasks"];
@@ -401,6 +420,16 @@ describe("a tab moving by itself (WS-46)", () => {
   test("a frame that is no tab of the strip is not asked", () => {
     expect(tabAlreadyOn(tabs, -1, CANVAS)).toBe(-1);
   });
+  test("of several tabs on the page (duplicates, D1656), the right-most (D1657)", () => {
+    // A folder tab hopping to a subfolder two other tabs show.
+    const SUB = FOLDER + "/sub";
+    expect(tabAlreadyOn(["/home", SUB, FOLDER, SUB], 2, SUB)).toBe(3);
+    // The asking tab itself is never the answer, right-most or not.
+    expect(tabAlreadyOn(["/home", SUB, FILE, SUB], 2, SUB)).toBe(3);
+    expect(tabAlreadyOn(["/home", SUB, SUB, FILE], 3, SUB)).toBe(2);
+    // A duplicate moving on its own page is never a move.
+    expect(tabAlreadyOn(["/home", FOLDER, FOLDER], 1, FOLDER + "?sort=name")).toBe(-1);
+  });
   test("Git: a hop to the folder is not a hop to its Git tab, and vice versa", () => {
     const git = FOLDER + "?_mode=git";
     // A crumb / row / Back hop to the folder from another page, a Git tab open.
@@ -428,6 +457,9 @@ describe("a tab moving by itself (WS-46)", () => {
     const FGIT = F + "?_mode=git";
     test("Listing → Git beside a Git tab: that tab is shown, nothing navigated", () => {
       expect(planModeSwitch(["/home", git, FOLDER], 2, git, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
+    });
+    test("beside two Git tabs (a duplicate, D1656): the right-most is shown (D1657)", () => {
+      expect(planModeSwitch(["/home", git, FILE, git, FOLDER], 4, git, "_listing")).toEqual({ index: 3, mode: null, navigate: null });
     });
     test("Git → Listing beside a listing tab", () => {
       expect(planModeSwitch(["/home", FOLDER + "?sort=name", git], 2, FOLDER, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
@@ -1765,5 +1797,30 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
     expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
+});
+
+describe("Duplicate (D1656): which tabs may be duplicated", () => {
+  test("any page but the ones that are one tab by rule", () => {
+    for (const u of [FOLDER, FILE, FILE + "?_mode=code", FOLDER + "?_mode=git", "/explorer/view/w/app/index.html?d=1", "/render?path=%2Fa.html", "/canvases", "/new-tab"])
+      expect(canDuplicateTab(u)).toBe(true);
+    for (const u of ["/home", "/", "/tasks", "/tasks?view=board", "/bots", "/bots/b1", "/canvases/prod/my_canvas", "/preferences?s=x", "/claude-config", "/skills", "/templates", "/ai-models", "/ai-models/playground", "/marketplace", "/marketplace/app/x"])
+      expect(canDuplicateTab(u)).toBe(false);
+  });
+  test("lastIndexWhere: the highest index that holds, else -1", () => {
+    expect(lastIndexWhere([1, 2, 1, 3], (x) => x === 1)).toBe(2);
+    expect(lastIndexWhere([1, 2], (x) => x === 9)).toBe(-1);
+    expect(lastIndexWhere([5, 5, 5], (_, i) => i !== 2)).toBe(1);
+  });
+  test("a pin another window made takes the right-most of this window's duplicates (WS-58)", () => {
+    const tabs = [
+      { id: "a", url: FOLDER, pinned: false },
+      { id: "b", url: FILE, pinned: false },
+      { id: "c", url: FOLDER, pinned: false },
+    ];
+    expect(reconcilePins(tabs, [FOLDER])).toEqual({ pins: [{ id: "c" }], normals: ["a", "b"], orphans: [] });
+  });
+  test("a reopened tab whose page two tabs show: the right-most is shown (WS-61)", () => {
+    expect(planReopen(["/home", FOLDER, FILE, FOLDER], 1, { url: FOLDER, index: 2, pinned: false })).toEqual({ kind: "activate", index: 3 });
   });
 });

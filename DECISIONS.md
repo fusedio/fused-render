@@ -5736,6 +5736,7 @@ Superseded by D1597 (centring of a tab's label on the header line).
 ## D1585: Tabs mode: cross-page opens are a new tab or the exact-address tab; in-page hops stay (2026-12-04)
 Superseded by D1591 ("a file opened from a listing or a search is cross-page").
 Amended by D1596 (an exception to its exact-address rule).
+Amended by D1657 (of several tabs on the page, the right-most).
 - **Relation.** Supersedes WS-5's "the active tab goes there", WS-4/WS-46's page-level match for opens, and D1576's page-level match.
 - **Decision.** `planOpen` never takes over the tab on screen: a tab on the identical address (`sameUrl`: path and query exact, hash aside) is shown, else a new tab. One-tab pages whatever their query: Home, Tasks, Bots, a canvas editor (two frames would write one clone), and the settings pages, AI Models and Community (`singletonPage`). A frame's hop stays in its tab when `hopStaysInTab` says it is the same page, a section's sub-page, an explorer folder, or a replace; a file from a listing is cross-page.
 - **Why.** Owner: "anything that will be opened in left side ... should be new tab, unless it is already open"; cross-page only, exact URL, in-page navigation stays like Chrome. Preferences writes `?s=` into its address, so exact match duplicated it, hence singletons.
@@ -5788,6 +5789,7 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 
 ## D1596: A bare open of a rendered `.html` page shows the tab already on it, whatever its query (2026-12-07)
 Amends D1585 (an exception to its exact-address rule).
+Amended by D1657 (of several, the right-most, not the shown one).
 - **Decision.** In `planOpen`, an open of an `.html` explorer view with no query and no hash shows a tab already rendering that page (no `_mode` or `_render`), whatever its query; the shown tab wins, else the newest. Opens with a query or hash keep the exact rule; code/Git/chat views never match. Uninstall goes to the hub when the page on screen is under the app's folder.
 - **Why.** After D1595 quick links send a bare entry URL, but apps write state into their address (pin-remake's `?d=01-tokyo`), so every Recent click opened a new tab. A hash navigates the tab it lands on and would drop that tab's query.
 
@@ -6053,3 +6055,12 @@ Amends D1643.
 ## D1651: A session renames its canvas with a queued `canvas_rename` tool; the CLI may not rename a cloned canvas (2026-12-14)
 - **Decision.** A session in a clone gets `canvas_rename(new_name)`. It is not pre-allowed and is never offered to a breakout. The tool queues `/api/canvases/rename/queue`, which refuses up front what it can (names, no clone, a taken name, another owner). A worker runs the sidebar's `_rename_held` once no session is live there, and drops a job after 30 min. A failure is reported in sync/state, the sync log, and the session's next hook. sync/start on the old name answers `renamed`, but only toward a live clone. The `fused` wrapper refuses `canvas rename` of a cloned canvas.
 - **Why.** canvas_233: a session's raw CLI rename stranded the clone, and its publish by name trashed the files. `_rename_held` refuses mid-turn, so the rename is queued. Owner chose a render-side tool. A hosted-workbench rename is still unhandled.
+
+## D1656: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
+- **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. On Home, Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed with "This page opens in one tab only".
+- **Why.** Owner, 2026-12-14: "every tab should have duplicate tab in right click … NOTHING else should change". The one-tab pages stay one tab (D1585): a second one would never be found by an open, and two frames on one canvas would both write its clone (WS-46).
+
+## D1657: Of several tabs an open matches, the right-most is shown (2026-12-14)
+Amends D1585, D1596.
+- **Decision.** Wherever an open finds more than one tab on its page (two duplicates, D1656), the one nearest the + is shown, even when another of them is on screen: every open by the open rules (rail and sidebar rows, favourites, the + menu, search, notifications, links and place tags in a chat, a reopened tab, a pin another window made), a bare open of an app's entry page (was: the tab on screen, else the newest), an in-page hop or mode switch onto another tab's page, a note chip's page, and a rail chat's place. A tab moving within its own page is no open and is unchanged.
+- **Why.** Owner, 2026-12-14: "the right most [closer to + button] tab should be active … when i click for new task in Fused, or click on Fused in right side claude sidebar it should open right most tab in tabbar".
