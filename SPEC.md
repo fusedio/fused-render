@@ -14592,7 +14592,7 @@ off side.
   AS OF D1643: a bot's or expert's row there is a task's row — its name in
   the folder's pill, its last line where the title is — with no "Bot" or
   "Expert" tag.
-  AS OF D1646: the Experimental preference "Folder after title in task rows"
+  AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
   AS OF D1639 (with the preference on or off): every bot icon wears one

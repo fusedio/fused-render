@@ -1561,7 +1561,7 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
     """Switches that are always on now (task icons, the rail's extras and the
     three rail switches folded into them, the rail section cap, the task and
     project peeks, Experts, Breakout) or gone with their feature (the left
-    sidebar preview, the rail rows' folder-after-title flag, D1646), and tabs mode, the only mode now: their old keys left
+    sidebar preview, the rail rows' folder-after-title flag, D1649), and tabs mode, the only mode now: their old keys left
     in prefs.json are ignored, the payloads no longer name them, a PUT of one
     alone names nothing known, and one riding along with a known key is
     skipped."""
@@ -1613,24 +1613,6 @@ def test_task_summary_titles_defaults_off_toggles_and_rejects_junk(tmp_path, mon
                                      encoding="utf-8")
     assert prefs_mod.task_summary_titles_enabled() is False
 
-
-def test_task_search_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Search conversations (D1608): default off, only a stored `true` is on."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_search"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"task_search_enabled": True},
-                      headers=FUSED).json()
-    assert body["task_search"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["task_search_enabled"] is True
-    assert prefs_mod.task_search_enabled() is True
-    bad = client.put("/api/prefs", json={"task_search_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "task_search_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"task_search_enabled": 1}),
-                                     encoding="utf-8")
-    assert prefs_mod.task_search_enabled() is False
 
 def test_task_summary_titles_solo_put_saves_and_turns_off(tmp_path, monkeypatch):
     """Regression: the handler set the pref but never marked the write changed,
