@@ -1,9 +1,13 @@
 // The S3 home's folder rows and its dashboard's one-line summary (D1653),
 // pure so the naming, order and "can it open" rules are pinned by a test.
-// shell/S3Home.tsx draws them.
+// shell/S3Home.tsx draws them. Also its search's rows and count pin, in the
+// folder search's own terms (Listing.tsx).
 import { formatSize } from "@platform/lib/format";
-import type { RemoteBucket, RemoteBucketsResult } from "@platform/lib/remote";
+import type { RemoteBucket, RemoteBucketsResult, RemoteRankHit } from "@platform/lib/remote";
 import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
+import { hitsFromRank } from "@apps/explorer/listing/ranked-hits";
+import { resultCountLabel } from "@apps/explorer/listing/result-cap";
+import { formatElapsed } from "@apps/explorer/lib/home-search";
 
 /** One linked bucket as a folder row of the `s3://` page. */
 export interface BucketFolderRow {
@@ -91,4 +95,65 @@ export function dashboardSummary(data: RemoteBucketsResult): DashboardSummary {
     attention: syncs.filter((s) => s.retry).length + (lonely ? 1 : 0),
     syncing: syncs.some((s) => s.kind === "syncing"),
   };
+}
+
+// -- search ---------------------------------------------------------------------
+
+/** One bucket hit as a search row: its path from `s3://` (`bucket/key`, no
+ *  trailing "/"), the match marked in it, and where it opens. */
+export interface RemoteHitRow {
+  url: string;
+  rel: string;
+  name: string;
+  isDir: boolean;
+  positions: number[];
+}
+
+/** The hits as the folder search's rows (`parent / path / name`), marked with
+ *  the folder search's own rule (ranked-hits.ts). `term` is the text to mark
+ *  (RemoteHitsGroup's remoteHighlightTerm of the query). */
+export function remoteHitRows(hits: readonly RemoteRankHit[], term: string): RemoteHitRow[] {
+  const rels = hits.map((h) => h.url.replace(/^s3:\/\//, "").replace(/\/+$/, ""));
+  const marked = hitsFromRank(
+    hits.map((h, i) => ({ rel: rels[i], is_dir: h.is_dir, size: h.size, mtime: h.mtime })),
+    term,
+  );
+  return hits.map((h, i) => ({
+    url: h.url,
+    rel: rels[i],
+    name: rels[i].slice(rels[i].lastIndexOf("/") + 1),
+    isDir: h.is_dir,
+    positions: marked[i]?.positions ?? [],
+  }));
+}
+
+/** The search field's count pin (SearchField's searchCount* props), worded as
+ *  a folder's (Listing.tsx): "30 matches · 80 ms", "top 100 of 200+". */
+export interface SearchPin {
+  searchCount: string | null;
+  searchCountFull: string | undefined;
+  searchCountDetail: string | null;
+  widePin: boolean;
+}
+
+export function searchPin(a: {
+  /** The answer is this query's. */
+  settled: boolean;
+  /** Hits fetched, and rows drawn of them. */
+  total: number;
+  shown: number;
+  truncated: boolean;
+  elapsedMs: number | null;
+}): SearchPin {
+  if (!a.settled) return { searchCount: null, searchCountFull: undefined, searchCountDetail: null, widePin: false };
+  const compact = (n: number) => n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 });
+  const suffix = a.truncated ? "+" : "";
+  const searchCount =
+    a.shown < a.total
+      ? `top ${a.shown} of ${compact(a.total)}${suffix}`
+      : `${compact(a.total)}${suffix} match${a.total === 1 ? "" : "es"}`;
+  const full = resultCountLabel(a.total, a.truncated);
+  if (a.elapsedMs === null) return { searchCount, searchCountFull: full, searchCountDetail: null, widePin: false };
+  const elapsed = formatElapsed(a.elapsedMs);
+  return { searchCount, searchCountFull: `${full} · ${elapsed}`, searchCountDetail: elapsed, widePin: true };
 }

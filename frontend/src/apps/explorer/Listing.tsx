@@ -2038,8 +2038,9 @@ export default function Listing({
 // control Preview portals there (`.crumb-actions-last` orders it last,
 // whichever portal mounted first). Its own component so the slot's
 // subscription exists only in a workspace tab frame — outside one the listing
-// renders its `⋮` in the search row and never reads the slot.
-function InBarActionsLast({ children }: { children: ReactNode }) {
+// renders its `⋮` in the search row and never reads the slot. The S3 home
+// (shell/S3Home.tsx) puts its `⋮` here too.
+export function InBarActionsLast({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(<div className="crumb-actions-last">{children}</div>, slot) : null;
 }

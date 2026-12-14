@@ -23,24 +23,37 @@
 // Data: shell/home/data.ts `useS3Buckets` (the Home S3 tile's own hook: a
 // quick poll while anything syncs, a slow one otherwise, re-read on
 // S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
-// platform/lib/remote-sync.ts. Search is the Home search's bucket group
-// (apps/explorer/RemoteHitsGroup.tsx) on its own.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+// platform/lib/remote-sync.ts. Search asks every bucket at once (useRemoteHits,
+// apps/explorer/RemoteHitsGroup.tsx) and draws the hits as a folder search
+// draws its own (Listing.tsx). The `⋮` and the bar's right-click hold a
+// bucket's folder menu: Open in New Tab, Copy path, Refresh (every bucket).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@platform/shadcn/ui/collapsible";
 import { iconForEntry } from "@platform/ui/FileIcons";
-import { isOverlayOpen } from "@platform/lib/ui-overlay";
+import { acquireOverlay, isOverlayOpen, releaseOverlay } from "@platform/lib/ui-overlay";
 import { formatMtime, formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
-import { navigate, navigateUrl, spaLinkProps } from "@platform/lib/router";
+import { IS_WS_FRAME, navigate, navigateUrl, spaLinkProps, urlForFsPath } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
+import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
+import { MenuIcons } from "@platform/ui/MenuIcons";
 import { notify } from "@platform/lib/notifications";
 import { useCanvasesFlag } from "@platform/lib/canvases-flag";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { REMOTE_HOME, RemoteApiError, type RemoteBucket, type RemoteBucketsResult } from "@platform/lib/remote";
 import { remoteSync, type RemoteSyncKind } from "@platform/lib/remote-sync";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
+import { OverflowMenu } from "@apps/explorer/BarMenu";
+import { InBarActionsLast } from "@apps/explorer/Listing";
+import { entryMenu } from "@apps/explorer/lib/bar-menus";
+import { copyToClipboard } from "@apps/explorer/lib/fs-actions";
+import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
+import { renderHighlightPath } from "@apps/explorer/listing/bits";
+import { statusLine } from "@apps/explorer/listing/status-line";
+import { SEARCH_RESULT_CAP } from "@apps/explorer/listing/types";
 import { RemoteErrorBody } from "@apps/explorer/RemoteView";
 import { SearchField } from "@apps/explorer/SearchField";
 import { claimFolderChrome } from "@apps/explorer/listing/folder-chrome";
@@ -49,20 +62,27 @@ import { isPristineQuery } from "@apps/explorer/listing/query-pristine";
 import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
 import { useTypedPathAddress } from "@apps/explorer/listing/useTypedPathAddress";
 import { useCompletion } from "@apps/explorer/listing/useCompletion";
-import { RemoteHitsGroup, remoteHighlightTerm, useRemoteHits } from "@apps/explorer/RemoteHitsGroup";
+import { remoteHighlightTerm, useRemoteHits } from "@apps/explorer/RemoteHitsGroup";
 import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
 import { envInfo } from "@apps/canvases/api";
 import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { refreshS3Buckets, removeS3Index, useS3Buckets } from "./home/data";
 import { DEFAULT_ENV_PREFS_URL, hasEnvChoice } from "./settings/registry";
-import { bucketFolderRows, dashboardStartsOpen, dashboardSummary, type BucketFolderRow } from "./s3-home-lib";
+import {
+  bucketFolderRows,
+  dashboardStartsOpen,
+  dashboardSummary,
+  remoteHitRows,
+  searchPin,
+  type BucketFolderRow,
+  type RemoteHitRow,
+} from "./s3-home-lib";
 
 /** Where signing in to Fused happens (the Canvases page; the Home Canvases
  *  tile's "Sign in to Fused" link goes there too). */
 const SIGN_IN_URL = "/canvases";
 const DASH = "–";
-const LIST_ID = "s3-home-hits";
 
 function envLabel(env: string | null | undefined): string | null {
   if (!env) return null;
@@ -380,40 +400,70 @@ function BucketTable({
 
 // -- search -------------------------------------------------------------------
 
-/** The search box's answer: the Home search's "S3" group (useRemoteHits +
- *  RemoteHitsGroup), on its own in its own listbox. */
-function SearchResults({
+/** The search's answer as a folder search draws its own (Listing.tsx): one
+ *  "Path in s3://" column, a row per hit (`bucket / path / name`, the match
+ *  marked), and the waits and misses as the table's own status rows. A click
+ *  opens a hit. */
+function SearchTable({
   query,
-  remote,
+  settled,
+  rows,
+  cappedAway,
   current,
-  onHover,
+  onOpen,
 }: {
   query: string;
-  remote: ReturnType<typeof useRemoteHits>;
+  settled: boolean;
+  rows: RemoteHitRow[];
+  cappedAway: number;
   current: number | null;
-  onHover: (row: number) => void;
+  onOpen: (row: RemoteHitRow) => void;
 }) {
-  const trimmed = query.trim();
-  if (trimmed.length < MIN_QUERY_CHARS) {
-    return <p className="m-0 text-sm text-muted-foreground">Type at least {MIN_QUERY_CHARS} characters to search.</p>;
-  }
-  if (remote.hits.length === 0) {
-    return (
-      <p className="m-0 text-sm text-muted-foreground" role="status">
-        {remote.settled ? "No matches in your buckets." : "Searching…"}
-      </p>
+  const status = (text: ReactNode) => (
+    <tr>
+      <td className="status-message">{text}</td>
+    </tr>
+  );
+  let body: ReactNode;
+  if (query.length < MIN_QUERY_CHARS) body = status(`Type at least ${MIN_QUERY_CHARS} characters to search.`);
+  else if (rows.length) {
+    body = (
+      <>
+        {rows.map((r, i) => (
+          <tr
+            key={r.url}
+            data-hit-row={i}
+            // The pointer, not the listing's drag `grab`: nothing drags here.
+            className={"row !cursor-pointer" + (i === current ? " selected lead" : "")}
+            title={r.url}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              onOpen(r);
+            }}
+          >
+            <td className="name">
+              <span className="row-handle">
+                <span className="icon">{iconForEntry(r.name, r.isDir)}</span>
+                <span className="search-path">{renderHighlightPath(r.rel, r.positions)}</span>
+              </span>
+            </td>
+          </tr>
+        ))}
+        {cappedAway > 0 && status(`${cappedAway.toLocaleString()} more match${cappedAway === 1 ? "" : "es"} not shown`)}
+      </>
     );
-  }
+  } else body = status(settled ? "No matches" : "Searching…");
   return (
-    <ul className="fh-results" role="listbox" id={LIST_ID} aria-label="Matches in your buckets">
-      <RemoteHitsGroup
-        remote={remote}
-        query={remoteHighlightTerm(trimmed)}
-        rowOffset={0}
-        current={current}
-        onHover={onHover}
-      />
-    </ul>
+    <table className="listing-table">
+      <thead>
+        <tr>
+          <th className="col-name col-search-base" title={`Path in ${REMOTE_HOME}`}>
+            Path in <span className="col-search-base-path">{REMOTE_HOME}</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>{body}</tbody>
+    </table>
   );
 }
 
@@ -560,11 +610,24 @@ function S3HomeBody({ home }: { home: string }) {
   const trimmed = isPristineQuery(query, REMOTE_HOME, home) || pathy ? "" : query.trim();
   const typedAddress = useTypedPathAddress(pathy ? query : "", REMOTE_HOME, home);
   const completion = useCompletion(pathy ? query : "", REMOTE_HOME, home);
-  const remote = useRemoteHits(trimmed, trimmed.length >= MIN_QUERY_CHARS, ranked, on);
-  const rows = remote.shown.length;
-  // Only bucket rows here, so the first is pre-selected: what a bare Enter
-  // opens is the row that looks selected.
+  const searching = trimmed.length >= MIN_QUERY_CHARS;
+  const remote = useRemoteHits(trimmed, searching, ranked, on);
+  // The hits as a folder search's rows, the first SEARCH_RESULT_CAP drawn
+  // (the rest are counted, as a folder's are).
+  const hitRows = useMemo(() => remoteHitRows(remote.hits, remoteHighlightTerm(trimmed)), [remote.hits, trimmed]);
+  const shownHits = hitRows.slice(0, SEARCH_RESULT_CAP);
+  const rows = shownHits.length;
+  // The first hit is pre-selected, as a folder search's is: what a bare
+  // Enter opens is the row that looks selected.
   const current = rows === 0 ? null : highlight !== null && highlight < rows ? highlight : 0;
+  const pin = searchPin({
+    settled: searching && remote.settled,
+    total: hitRows.length,
+    shown: rows,
+    truncated: remote.truncated,
+    elapsedMs: remote.elapsedMs,
+  });
+  const spinner = searching && !remote.settled;
 
   // A ROW'S OWN REQUEST. Sync: the server adds the index to the selection
   // and starts its download. Remove: the server drops it from the selection
@@ -677,10 +740,10 @@ function S3HomeBody({ home }: { home: string }) {
         const step = e.key === "ArrowDown" ? 1 : -1;
         setHighlight(((current ?? 0) + step + rows) % rows);
       } else if (e.key === "Enter") {
-        const hit = current !== null ? remote.shown[current] : undefined;
+        const hit = current !== null ? shownHits[current] : undefined;
         if (!hit || remote.held) return;
         e.preventDefault();
-        navigate(hit.url, { isDir: hit.is_dir });
+        navigate(hit.url, { isDir: hit.isDir });
       }
       return;
     }
@@ -721,6 +784,10 @@ function S3HomeBody({ home }: { home: string }) {
     if (sel === null) return;
     tableRef.current?.querySelector(`tr[data-bucket-row="${CSS.escape(sel)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
+  useEffect(() => {
+    if (current === null) return;
+    tableRef.current?.querySelector(`tr[data-hit-row="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
 
   // THE DASHBOARD's fold: closed at first, as the reader last left it after
   // that, and open whenever no bucket opens (its Sync is the way in).
@@ -737,6 +804,44 @@ function S3HomeBody({ home }: { home: string }) {
   // A new query starts its matches from the top.
   useEffect(() => setHighlight(null), [trimmed]);
 
+  // THE FOLDER MENU, a bucket's own (Listing.tsx's buildFolderMenu over an S3
+  // folder): the `⋮` at the bar's end and a right-click on the bar.
+  const folderMenu = (): MenuEntry[] =>
+    entryMenu("plain", {
+      openIn: [
+        {
+          label: "New Tab",
+          icon: MenuIcons.newTab,
+          onClick: () => {
+            const url = urlForFsPath(REMOTE_HOME);
+            if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+          },
+        },
+      ],
+      copyPath: [
+        {
+          label: "Copy path",
+          icon: MenuIcons.copyPath,
+          onClick: () =>
+            void copyToClipboard(REMOTE_HOME).then((ok) => {
+              if (ok) notify({ title: "Path copied", tone: "info" });
+            }),
+        },
+      ],
+      refresh: [{ label: "Refresh", icon: MenuIcons.refresh, disabled: busy, onClick: refreshAll }],
+    });
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  const openMenuRef = useRef<(x: number, y: number) => void>(() => {});
+  openMenuRef.current = (x, y) => setMenu({ x, y, items: folderMenu() });
+  useEffect(() => publishTopbarMenu((x, y) => openMenuRef.current(x, y)), []);
+  // An open menu owns the keyboard: the rows' keys stand down (isOverlayOpen).
+  useLayoutEffect(() => {
+    if (!menu) return;
+    acquireOverlay();
+    return () => releaseOverlay();
+  }, [menu]);
+  const kebab = <OverflowMenu items={folderMenu()} title="Folder actions" />;
+
   const field = inSearchSlot(
     barSlot,
     <SearchField
@@ -747,26 +852,31 @@ function S3HomeBody({ home }: { home: string }) {
       query={query}
       q={query.trim()}
       setQuery={setQuery}
-      searching={trimmed.length >= MIN_QUERY_CHARS}
+      searching={searching}
       isPathQuery={pathy}
-      committed={trimmed.length >= MIN_QUERY_CHARS}
+      committed={searching}
       awaitingCommit={false}
       commitSearch={() => {}}
       prefetchIndex={() => {}}
       typedAddress={typedAddress}
       completion={completion}
-      spinner={trimmed.length >= MIN_QUERY_CHARS && !remote.settled}
-      searchCount={null}
-      searchCountFull={undefined}
-      searchCountDetail={null}
-      hasPin={false}
-      widePin={false}
-    />,
+      spinner={spinner}
+      searchCount={pin.searchCount}
+      searchCountFull={pin.searchCountFull}
+      searchCountDetail={pin.searchCountDetail}
+      hasPin={spinner || pin.searchCount !== null || pin.searchCountDetail !== null}
+      widePin={pin.widePin}
+    >
+      {/* In a workspace tab the `⋮` is the bar's last control, as a folder's
+          is (Listing.tsx). */}
+      {IS_WS_FRAME ? <InBarActionsLast>{kebab}</InBarActionsLast> : kebab}
+    </SearchField>,
   );
   const wrap = (body: ReactNode) => (
     <>
       {field}
       {body}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </>
   );
 
@@ -847,6 +957,17 @@ function S3HomeBody({ home }: { home: string }) {
 
   const env = envLabel(data.env);
   const n = data.buckets.length;
+  const footer = trimmed
+    ? statusLine({
+        total: 0,
+        selected: current === null ? 0 : 1,
+        selectedBytes: 0,
+        folderCount: 0,
+        truncated: false,
+        searching: true,
+        visibleHits: rows,
+      })
+    : plural(n, "bucket", "buckets");
   return wrap(
     // The explorer's folder frame (Listing.tsx: .listing > .listing-split >
     // .listing-main > .listing-scroll), so the rows sit where a bucket's own
@@ -854,11 +975,18 @@ function S3HomeBody({ home }: { home: string }) {
     <div className="listing">
       <div className="listing-split">
         <div className="listing-main">
-          <div className="listing-scroll" ref={tableRef}>
+          {/* Rows answering an earlier query are dimmed while the next
+              answer is out, as a folder's are. */}
+          <div className={"listing-scroll" + (trimmed && remote.held ? " listing-stale" : "")} ref={tableRef}>
             {trimmed ? (
-              <div className="px-4 py-4">
-                <SearchResults query={trimmed} remote={remote} current={current} onHover={setHighlight} />
-              </div>
+              <SearchTable
+                query={trimmed}
+                settled={remote.settled}
+                rows={shownHits}
+                cappedAway={hitRows.length - rows}
+                current={current}
+                onOpen={(r) => navigate(r.url, { isDir: r.isDir })}
+              />
             ) : (
               <>
                 <BucketFolders rows={folderRows} selected={sel} onOpen={open} />
@@ -941,8 +1069,13 @@ function S3HomeBody({ home }: { home: string }) {
               </>
             )}
           </div>
-          {/* The count strip a folder has under its rows (Listing.tsx). */}
-          {!trimmed && <footer className="listing-status">{plural(n, "bucket", "buckets")}</footer>}
+          {/* The count strip a folder has under its rows (Listing.tsx); while
+              searching, what is selected, as a folder search's says. */}
+          {footer !== null && (
+            <footer className="listing-status" title={footer}>
+              {footer}
+            </footer>
+          )}
         </div>
       </div>
     </div>

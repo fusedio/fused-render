@@ -188,6 +188,18 @@ export function parseRemoteLocation(loc: string): { bucket: string; key: string 
   return slash < 0 ? { bucket: rest, key: "" } : { bucket: rest.slice(0, slash), key: rest.slice(slash + 1) };
 }
 
+/** The folder one up from an S3 location (the crumb bar's Up): the prefix
+ *  above it (`s3://b/a/`), the S3 home above a bucket's root, and null at
+ *  the S3 home itself or for a non-S3 location. A file's is its folder. */
+export function remoteParent(loc: string): string | null {
+  const p = parseRemoteLocation(loc);
+  if (!p || !p.bucket) return null;
+  const segs = p.key.split("/").filter((s) => s.length > 0);
+  if (segs.length === 0) return REMOTE_HOME;
+  const up = segs.slice(0, -1);
+  return `s3://${p.bucket}/` + (up.length ? up.join("/") + "/" : "");
+}
+
 // -- Wire types --------------------------------------------------------------
 
 export interface RemoteStat {

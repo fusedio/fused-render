@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { RemoteBucket, RemoteBucketsResult } from "@platform/lib/remote";
-import { bucketFolderRows, bucketRowName, dashboardStartsOpen, dashboardSummary } from "./s3-home-lib";
+import {
+  bucketFolderRows,
+  bucketRowName,
+  dashboardStartsOpen,
+  dashboardSummary,
+  remoteHitRows,
+  searchPin,
+} from "./s3-home-lib";
 
 const base: RemoteBucket = {
   id: "ix-1",
@@ -113,5 +120,59 @@ describe("dashboardSummary", () => {
     const s = dashboardSummary(result([b({ state: "fetching", syncing: true })], { rows: 0, bytes: 0 }));
     expect(s.text).toBe("1 bucket");
     expect(s.syncing).toBe(true);
+  });
+});
+
+describe("remoteHitRows", () => {
+  test("a hit's path runs from the bucket, its match marked", () => {
+    const [file, dir, bucket] = remoteHitRows(
+      [
+        { url: "s3://open-imagery/tiles/cat.png", key: "tiles/cat.png", is_dir: false, size: 3, mtime: 1 },
+        { url: "s3://open-imagery/cats/", key: "cats/", is_dir: true, size: null, mtime: null },
+        { url: "s3://cat-bucket/", key: "", is_dir: true, size: null, mtime: null },
+      ],
+      "cat",
+    );
+    expect(file).toEqual({
+      url: "s3://open-imagery/tiles/cat.png",
+      rel: "open-imagery/tiles/cat.png",
+      name: "cat.png",
+      isDir: false,
+      positions: [19, 20, 21],
+    });
+    expect(dir.rel).toBe("open-imagery/cats");
+    expect(dir.name).toBe("cats");
+    expect(dir.url).toBe("s3://open-imagery/cats/");
+    expect(bucket.rel).toBe("cat-bucket");
+    expect(bucket.positions).toEqual([0, 1, 2]);
+  });
+
+  test("a term that is not in the path marks nothing", () => {
+    const [row] = remoteHitRows([{ url: "s3://b1/x.png", key: "x.png", is_dir: false, size: 1, mtime: 1 }], "a b");
+    expect(row.positions).toEqual([]);
+  });
+});
+
+describe("searchPin", () => {
+  test("nothing until the answer is this query's", () => {
+    expect(searchPin({ settled: false, total: 3, shown: 3, truncated: false, elapsedMs: 5 }).searchCount).toBeNull();
+  });
+
+  test("count and latency, as a folder's", () => {
+    const pin = searchPin({ settled: true, total: 30, shown: 30, truncated: false, elapsedMs: 80 });
+    expect(pin.searchCount).toBe("30 matches");
+    expect(pin.searchCountDetail).toBe("80 ms");
+    expect(pin.searchCountFull).toBe("30 matches · 80 ms");
+    expect(pin.widePin).toBe(true);
+    expect(searchPin({ settled: true, total: 1, shown: 1, truncated: false, elapsedMs: null }).searchCount).toBe(
+      "1 match",
+    );
+  });
+
+  test("past the display cap it says what is shown", () => {
+    const pin = searchPin({ settled: true, total: 200, shown: 100, truncated: true, elapsedMs: null });
+    expect(pin.searchCount).toBe("top 100 of 200+");
+    expect(pin.searchCountFull).toBe("Showing top 100 of 200+");
+    expect(pin.widePin).toBe(false);
   });
 });
