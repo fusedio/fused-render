@@ -1141,12 +1141,12 @@ export default function WorkspaceHost({
     // only repeats them. An open from anywhere (the rail's doors, the +
     // menu's rows, a link) closes it; a tab-strip switch to one already open
     // does not, and the panel opened again there stays. Unsent words in its
-    // chat still ask first (`openRightView`'s leave guard). After the tab's
-    // own push, in its entry: Back brings the last tab with its panel.
+    // chat still ask first (`openRightView`'s leave guard). The close lands
+    // in the tab's own entry, so Back brings the last tab with its panel
+    // (D1648).
     const path = new URL(url, location.href).pathname;
-    const shut = () => {
-      if (st.right !== null && (path === TASKS_PATH || isBotsPath(path))) void openRightView(null, "replace");
-    };
+    const shuts = st.right !== null && (path === TASKS_PATH || isBotsPath(path));
+    const shut = () => void (shuts && openRightView(null, "replace"));
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
     const plan = planOpen(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
@@ -1155,10 +1155,16 @@ export default function WorkspaceHost({
       const moves = id !== st.active || plan.navigate;
       activate(id, "push");
       const riding = armFor(id, url, !plan.navigate, armed);
-      if (plan.navigate) navigateTab(id, url, opts?.call, riding);
-      // Already on the page but not loaded yet: armed at its first location.
-      else if (riding) pend(id, riding, null);
-      if (moves) shut();
+      // The tab's hop pushes an entry of its own: the panel closes in the
+      // switch's entry first, or Back would land on this tab with it open
+      // (Bugbot on #2925).
+      if (plan.navigate && shuts) void openRightView(null, "replace").then(() => navigateTab(id, url, opts?.call, riding));
+      else if (plan.navigate) navigateTab(id, url, opts?.call, riding);
+      else {
+        // Already on the page but not loaded yet: armed at its first location.
+        if (riding) pend(id, riding, null);
+        if (moves) shut();
+      }
       return;
     }
     const t = addTab(url);
