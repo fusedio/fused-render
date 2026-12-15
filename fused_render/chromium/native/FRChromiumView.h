@@ -9,6 +9,14 @@
 //
 // Threading: everything is main-thread. CEF runs with an external message
 // pump that FRChromiumEngine drives from the main run loop.
+//
+// Two kinds of view. A shell view (`initWithFrame:engine:`) shows the app's
+// own pages: the global request context, the script-message shims, the
+// delegate's navigation policy. A web tab view
+// (`initWithFrame:engine:profilePath:downloadsPath:`) shows arbitrary web
+// content in a profile of its own: its own request context, no shims, no
+// script messages, no request to the app's server or the app's schemes,
+// popups handed to the delegate as URLs, downloads saved without a panel.
 
 #import <Cocoa/Cocoa.h>
 
@@ -49,10 +57,26 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                                 canShow:(BOOL)canShow
                      contentDisposition:(nullable NSString *)disposition;
 /// `window.open` / target=_blank: return a fresh FRChromiumView (not yet
-/// attached to a browser) to host the popup, or nil for no popup.
+/// attached to a browser) to host the popup, or nil for no popup. Shell
+/// views only: a web tab view never asks (see
+/// chromiumView:didRequestPopupWithURL:userGesture:), and a web tab view
+/// returned here is refused (a popup lives in its opener's request context).
 - (nullable FRChromiumView *)chromiumView:(FRChromiumView *)view
                createViewForPopupWithURL:(nullable NSURL *)url;
-/// The absolute path to save a download at, or nil to cancel it.
+/// Web tab views: the page asked for a new window (`window.open`,
+/// target=_blank, ⌘-click, the menu's Open Link). The native popup is
+/// cancelled — `window.open` returns null to the page and the new page has
+/// no `window.opener` — and `url` is handed over to open as a new tab in
+/// the same profile, or to drop. `userGesture` is NO for a script's own
+/// popup (what a popup blocker refuses). Never called for a URL the tab may
+/// not load (FRChromiumEngine's tab rules). Called on a later main-queue
+/// turn, never inside a CEF callback.
+- (void)chromiumView:(FRChromiumView *)view
+    didRequestPopupWithURL:(NSURL *)url
+               userGesture:(BOOL)userGesture;
+/// The absolute path to save a download at, or nil to cancel it. A web tab
+/// view without this method saves into its downloads folder by itself
+/// (Chrome's `name (1).ext` on a clash); with it, the answer wins.
 - (nullable NSString *)chromiumView:(FRChromiumView *)view
     destinationForDownloadWithSuggestedFilename:(NSString *)filename
                                             URL:(nullable NSURL *)url;
@@ -70,7 +94,9 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                  runOpenPanelAllowingMultiple:(BOOL)multiple
                                   directories:(BOOL)directories;
 /// kind: "camera", "microphone", "geolocation", "notifications", "clipboard",
-/// "midi", "other". YES grants.
+/// "midi", "multiple_downloads", "local_network" / "loopback_network"
+/// (Chromium's Local Network Access prompt: a page reaching a private or
+/// loopback address), "other". YES grants. Asked for web tab views too.
 - (BOOL)chromiumView:(FRChromiumView *)view
      allowPermission:(NSString *)kind
            forOrigin:(nullable NSURL *)origin;
@@ -85,6 +111,8 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                       proposedTitle:(NSString *)title;
 /// `window.webkit.messageHandlers.<name>.postMessage(body)` from the page's
 /// MAIN frame. `body` is the JSON-decoded value (NSString/NSNumber/…).
+/// Never for a web tab view: its pages have no shims, and anything that
+/// arrives from one anyway is dropped before the delegate.
 - (void)chromiumView:(FRChromiumView *)view
     didReceiveScriptMessage:(NSString *)name
                        body:(nullable id)body;
@@ -98,6 +126,23 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                   description:(NSString *)description;
 /// `requestFullscreen()` entered (YES) or left (NO).
 - (void)chromiumView:(FRChromiumView *)view fullscreenDidChange:(BOOL)fullscreen;
+/// One DevTools protocol event of this view's page (`Page.frameNavigated`,
+/// `Page.javascriptDialogOpening`, `Page.loadEventFired`, …): `method` and
+/// its params object as JSON text ("{}" when it has none). Events flow once
+/// the page's DevTools agent is attached (the first callDevToolsMethod:
+/// attaches it) and only for the domains a call enabled (`Page.enable`, …).
+/// Each event is copied and delivered on a later turn of the main queue, in
+/// the order CEF reported it and interleaved in order with the results of
+/// callDevToolsMethod:; only while the delegate implements this method.
+/// Events can be frequent: keep the handler short (queue and return).
+- (void)chromiumView:(FRChromiumView *)view
+    didReceiveDevToolsEvent:(NSString *)method
+                 paramsJSON:(NSString *)paramsJSON;
+/// The page's DevTools agent detached (a renderer swap or crash, the browser
+/// closing). Every callDevToolsMethod: still waiting was answered with
+/// (nil, "devtools agent detached") and every domain a call enabled is off:
+/// enable them again before relying on events. The next call re-attaches.
+- (void)chromiumViewDevToolsAgentDidDetach:(FRChromiumView *)view;
 @end
 
 /// The one engine per process. CEF initialises once and cannot restart.
@@ -118,6 +163,38 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 + (nullable NSString *)lastError;
 @property(nonatomic, readonly) NSString *cefVersion;
 @property(nonatomic, readonly) NSUInteger browserCount;
+/// The `root_cache_path` the engine started with (the `cachePath` given to
+/// start…, standardised). Every web tab profile folder is a direct child.
+@property(nonatomic, readonly) NSString *rootCachePath;
+
+// ---- rules for web tab views (process-wide; set before the first tab) ----
+
+/// The app server's port. A web tab may not request a loopback host
+/// (127.0.0.0/8, 0.0.0.0, localhost, *.localhost, [::1], [::], IPv4-mapped
+/// loopback) on this port: navigations are cancelled, subresource, fetch,
+/// worker and redirect requests fail. 0 (the default) blocks nothing, so set
+/// it before the first tab opens. Not covered: a public DNS name that
+/// resolves to 127.0.0.1 (DNS rebinding), and the machine's LAN addresses;
+/// the server's own Host / Origin / custom-header checks still apply.
+@property(nonatomic) NSInteger tabBlockedLoopbackPort;
+/// URL schemes a web tab may not load or request at all, compared without
+/// case. Default @[@"file"]; add the app's deep-link scheme.
+@property(nonatomic, copy) NSArray<NSString *> *tabBlockedSchemes;
+/// The params of `Emulation.setUserAgentOverride` every new web tab applies
+/// before its first navigation (JSON text). nil (the default): the engine
+/// derives them per tab — the page's own user agent without the app's
+/// marker (`userAgentProduct`), plus the `userAgentMetadata` Chromium itself
+/// reports (`navigator.userAgentData`), so the user agent and its client
+/// hints agree. Shell views keep the marker. Invalid JSON, or a call that
+/// fails, leaves the tab on the default user agent (marker included).
+@property(nonatomic, copy, nullable) NSString *tabUserAgentOverrideJSON;
+
+/// YES while the request context of the web tab profile at `profilePath`
+/// is held: some web tab view made for it is alive and its browser has not
+/// closed. Once NO the engine has let the context go; CEF releases the
+/// folder's files shortly after (about 0.3 s measured), so a caller that
+/// seals the folder still waits for the files themselves.
+- (BOOL)isProfileInUse:(NSString *)profilePath;
 /// Close every browser and shut CEF down. After this nothing works; call
 /// at quit only.
 - (void)shutdown;
@@ -126,7 +203,30 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// The view. Create it, put it in a window, then `loadRequest:` (that
 /// creates the browser). KVO-compliant `URL` and `title`.
 @interface FRChromiumView : NSView
+/// A shell view: the global request context and the engine's shims.
 - (instancetype)initWithFrame:(NSRect)frame engine:(FRChromiumEngine *)engine;
+/// A web tab view in the profile whose CEF cache folder is `profilePath`,
+/// which must be a direct child of the engine's `rootCachePath` (not
+/// "Default", the shell's own profile); nil otherwise. Views of one
+/// `profilePath` share one request context (cookies, storage), created on
+/// first use and let go when the last of them has closed its browser or
+/// been released (`-[FRChromiumEngine isProfileInUse:]`). Downloads land in
+/// `downloadsPath` (created when needed) unless the delegate picks a path.
+/// The browser is created on `about:blank`; the first URL loads once the
+/// user-agent override is in place (tabUserAgentOverrideJSON), so KVO sees
+/// `about:blank` first. Neither of these views ever creates its browser
+/// synchronously. Keep it alive in a hidden window while it is not shown;
+/// moving it between windows keeps the browser (see the reparenting note in
+/// FRChromiumView.mm).
+- (nullable instancetype)initWithFrame:(NSRect)frame
+                                engine:(FRChromiumEngine *)engine
+                           profilePath:(NSString *)profilePath
+                         downloadsPath:(NSString *)downloadsPath;
+/// YES for a view made by the web tab initializer.
+@property(nonatomic, readonly) BOOL isWebTab;
+/// The web tab's profile folder and downloads folder; nil for a shell view.
+@property(nonatomic, readonly, nullable) NSString *profilePath;
+@property(nonatomic, readonly, nullable) NSString *downloadsPath;
 @property(nonatomic, weak, nullable) id<FRChromiumViewDelegate> delegate;
 @property(nonatomic, readonly, nullable) NSURL *URL;
 @property(nonatomic, readonly, copy) NSString *title;
@@ -167,8 +267,15 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// Chromium's print flow (system panel included) for the main frame.
 - (void)printPage;
 - (void)showDevTools;
-/// Close the browser and its renderer. The view is dead afterwards.
+/// Close the browser and its renderer. The view is dead afterwards. A web
+/// tab view closes without touching the window it sits in (CEF's standard
+/// close sends performClose: to the host window; a tab tears down its own
+/// child view instead).
 - (void)closeBrowser;
+/// Give the page keyboard focus (makes Chromium's view first responder of
+/// this view's window). A shell view does this itself when it lands in a
+/// window; a web tab view never takes focus on its own when moved.
+- (void)focusWebContent;
 @end
 
 NS_ASSUME_NONNULL_END

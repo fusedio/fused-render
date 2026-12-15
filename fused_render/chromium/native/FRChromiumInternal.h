@@ -2,6 +2,7 @@
 #import "FRChromiumView.h"
 
 #include "include/cef_browser.h"
+#include "include/cef_request_context.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,10 +21,24 @@ NS_ASSUME_NONNULL_BEGIN
 /// A browser CEF made its own window for (DevTools): closed at shutdown.
 - (void)trackAuxiliaryBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)forgetAuxiliaryBrowser:(CefRefPtr<CefBrowser>)browser;
+/// The marker given to start… as `userAgentProduct` (web tabs strip it).
+- (NSString *)userAgentProduct;
+/// The request context of a web tab profile, created on first use; nullptr
+/// for a path that is not a direct child of rootCachePath (or "Default"),
+/// or after shutdown. Each acquire is matched by one release; the last
+/// release drops the context.
+- (CefRefPtr<CefRequestContext>)acquireRequestContextForProfilePath:(NSString *)profilePath;
+- (void)releaseRequestContextForProfilePath:(NSString *)profilePath;
+/// `profilePath` standardised when it is a valid web tab profile folder.
+- (nullable NSString *)validProfilePath:(NSString *)profilePath;
 @end
 
 @interface FRChromiumView ()
 - (BOOL)hasBrowser;
+/// A web tab view lets go of its profile's request context (once; also
+/// done when its browser closes or the view goes). The engine calls it on
+/// every view before CefShutdown so no context outlives CEF.
+- (void)releaseProfileContext;
 @end
 
 NS_ASSUME_NONNULL_END

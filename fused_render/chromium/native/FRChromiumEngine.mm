@@ -8,14 +8,17 @@
 #import <objc/runtime.h>
 
 #include <atomic>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "include/cef_application_mac.h"
+#include "include/cef_request_context.h"
 #include "include/cef_version.h"
 #include "include/wrapper/cef_library_loader.h"
 
 #include "FRCefApp.h"
+#include "FRTabPolicy.h"
 
 static FRChromiumEngine *g_engine = nil;
 static NSString *g_lastError = nil;
@@ -77,6 +80,12 @@ static BOOL FRPatchNSApplication(void) {
 
 // ---- the engine ------------------------------------------------------------------
 
+// One web tab profile's request context and the web tab views holding it.
+struct FRProfileContext {
+  CefRefPtr<CefRequestContext> context;
+  int users = 0;
+};
+
 // Maximum delay between pump runs while work is pending (cefclient's value).
 static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
@@ -90,6 +99,12 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   NSString *_cefVersion;
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
+  NSString *_rootCachePath;
+  NSString *_userAgentProduct;  // the marker start… put after Chrome/<major>
+  NSString *_tabUserAgentOverrideJSON;
+  // Web tab profiles: profile folder -> its request context and how many
+  // live web tab views hold it (acquire/releaseRequestContextForProfilePath:).
+  std::map<std::string, FRProfileContext> _profiles;
   // Signalled (from any thread) whenever CEF asks for a pump run: what
   // pumpUntil:timeoutMilliseconds: sleeps on between runs.
   dispatch_semaphore_t _wake;
@@ -117,6 +132,109 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
 - (NSArray<NSString *> *)scriptMessageHandlerNames {
   return [_handlerNames copy];
+}
+
+- (NSString *)rootCachePath {
+  return _rootCachePath;
+}
+
+- (NSString *)userAgentProduct {
+  return _userAgentProduct;
+}
+
+// ---- web tab rules (FRTabPolicy.cc holds them for every thread) ----
+
+- (NSInteger)tabBlockedLoopbackPort {
+  return fused::TabBlockedLoopbackPort();
+}
+
+- (void)setTabBlockedLoopbackPort:(NSInteger)port {
+  fused::SetTabBlockedLoopbackPort((int)port);
+}
+
+- (NSArray<NSString *> *)tabBlockedSchemes {
+  NSMutableArray<NSString *> *out = [NSMutableArray array];
+  for (const std::string &s : fused::TabBlockedSchemes()) {
+    [out addObject:[NSString stringWithUTF8String:s.c_str()] ?: @""];
+  }
+  return out;
+}
+
+- (void)setTabBlockedSchemes:(NSArray<NSString *> *)schemes {
+  std::vector<std::string> list;
+  for (NSString *s in schemes) {
+    if ([s isKindOfClass:[NSString class]] && s.length) list.push_back(s.UTF8String);
+  }
+  fused::SetTabBlockedSchemes(list);
+}
+
+- (nullable NSString *)tabUserAgentOverrideJSON {
+  return _tabUserAgentOverrideJSON;
+}
+
+- (void)setTabUserAgentOverrideJSON:(nullable NSString *)json {
+  _tabUserAgentOverrideJSON = [json copy];
+}
+
+// ---- web tab profiles: one request context per profile folder ----
+//
+// A profile is a CefRequestContext whose cache_path is a direct child of
+// root_cache_path (CEF ignores, or refuses, a path outside it). Every web
+// tab view of the profile shares it; the engine holds it while any such
+// view does and drops it when the last one lets go, after which CEF closes
+// the profile's files (measured on CEF 139 and 156, windowless: all
+// released within 0.3 s while other contexts kept running) and the folder
+// can be sealed. Contexts are created with the tab policy's request
+// handler, so every request a tab's pages make — workers included — passes
+// TabMustBlockURL. Browsers are never created synchronously on a fresh
+// context: CreateBrowserSync right after CreateContext crashed the browser
+// process in the spike; the asynchronous CreateBrowser waits for the
+// context itself.
+
+/// The standardised `path` when it may be a web tab profile, else nil.
+- (nullable NSString *)validProfilePath:(NSString *)path {
+  if (![path isKindOfClass:[NSString class]] || !path.length || !path.isAbsolutePath) return nil;
+  NSString *p = path.stringByStandardizingPath;
+  NSString *name = p.lastPathComponent;
+  if (!name.length || [name isEqualToString:@"/"] || [name hasPrefix:@"."]) return nil;
+  // The global context's own folder (CEF names it Default under the root).
+  if ([name caseInsensitiveCompare:@"Default"] == NSOrderedSame) return nil;
+  if (![p.stringByDeletingLastPathComponent isEqualToString:_rootCachePath]) return nil;
+  return p;
+}
+
+- (BOOL)isProfileInUse:(NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return NO;
+  return _profiles.count(p.fileSystemRepresentation) > 0;
+}
+
+- (CefRefPtr<CefRequestContext>)acquireRequestContextForProfilePath:(NSString *)profilePath {
+  if (_shutDown) return nullptr;
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return nullptr;
+  FRProfileContext &entry = _profiles[p.fileSystemRepresentation];
+  if (!entry.context) {
+    CefRequestContextSettings settings;
+    CefString(&settings.cache_path) = p.fileSystemRepresentation;
+    settings.persist_session_cookies = true;  // as the global context (start…)
+    entry.context = CefRequestContext::CreateContext(settings, fused::CreateTabRequestContextHandler());
+    if (!entry.context) {
+      _profiles.erase(p.fileSystemRepresentation);
+      return nullptr;
+    }
+  }
+  entry.users++;
+  return entry.context;
+}
+
+- (void)releaseRequestContextForProfilePath:(NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return;
+  auto it = _profiles.find(p.fileSystemRepresentation);
+  if (it == _profiles.end()) return;
+  if (--it->second.users > 0) return;
+  _profiles.erase(it);  // the last reference this side; CEF frees the rest
 }
 
 + (nullable instancetype)startWithEngineDirectory:(NSString *)engineDir
@@ -155,6 +273,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
   FRChromiumEngine *engine = [[FRChromiumEngine alloc] init];
   engine->_handlerNames = [handlerNames mutableCopy] ?: [NSMutableArray array];
+  engine->_rootCachePath = cachePath.stringByStandardizingPath;
+  engine->_userAgentProduct = [product copy] ?: @"";
   engine->_views = [NSHashTable weakObjectsHashTable];
   dispatch_semaphore_t wake = dispatch_semaphore_create(0);
   engine->_wake = wake;
@@ -376,6 +496,11 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   }
   _shutDown = YES;
   [self cancelTimer];
+  // Every request context goes before CefShutdown: the views' own
+  // references (a tab that never loaded anything still holds one), then
+  // the engine's.
+  for (FRChromiumView *view in [_views allObjects]) [view releaseProfileContext];
+  _profiles.clear();
   CefShutdown();
   g_engine = nil;
 }

@@ -25,6 +25,7 @@
 #include "include/wrapper/cef_helpers.h"
 
 #include "FRCefApp.h"
+#include "FRTabPolicy.h"
 
 // ---- helpers -----------------------------------------------------------------------
 
@@ -112,6 +113,11 @@ enum FRMenuCommand {
 - (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr;
 - (void)resetResizeAck;
 - (void)devToolsResult:(int)messageId success:(BOOL)success json:(NSString *)json;
+- (void)devToolsEvent:(NSString *)method json:(NSString *)json;
+- (void)devToolsAgentDetached;
+- (void)requestTabPopupWithURL:(NSURL *)url userGesture:(BOOL)gesture;
+- (void)scheduleBrowserViewTeardown;
+- (CefRefPtr<CefDictionaryValue>)extraInfo;
 @end
 
 // A DevTools window CEF opens for Inspect Element: its own top-level window,
@@ -147,6 +153,29 @@ class FRDevToolsObserver : public CefDevToolsMessageObserver {
                                               length:result_size
                                             encoding:NSUTF8StringEncoding] ?: @"";
     [view_ devToolsResult:message_id success:success json:json];
+  }
+
+  // Events (Page.frameNavigated, …): copied here — `params` lives only for
+  // this call — and handed to the view, which delivers them on a later
+  // main-queue turn, only while its delegate listens.
+  void OnDevToolsEvent(CefRefPtr<CefBrowser> browser,
+                       const CefString &method,
+                       const void *params,
+                       size_t params_size) override {
+    FRChromiumView *view = view_;
+    if (!view) return;
+    if (![view.delegate respondsToSelector:@selector(chromiumView:didReceiveDevToolsEvent:paramsJSON:)]) {
+      return;
+    }
+    NSString *json = nil;
+    if (params && params_size) {
+      json = [[NSString alloc] initWithBytes:params length:params_size encoding:NSUTF8StringEncoding];
+    }
+    [view devToolsEvent:FRString(method) json:json.length ? json : @"{}"];
+  }
+
+  void OnDevToolsAgentDetached(CefRefPtr<CefBrowser> browser) override {
+    [view_ devToolsAgentDetached];
   }
 
  private:
@@ -189,6 +218,13 @@ class FRClient : public CefClient,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
                                 CefRefPtr<CefProcessMessage> message) override {
+    if (web_tab_) {
+      // A web tab's renderer installs no shim, so none of these should
+      // come; one that does anyway (a compromised renderer) goes nowhere.
+      const std::string name = message->GetName().ToString();
+      return name == fused::kScriptMessage || name == fused::kPointerLockRequest ||
+             name == fused::kResizeAck;
+    }
     if (message->GetName() == fused::kPointerLockRequest) {
       // Any frame may hold the lock (a game inside an app's iframe).
       if (!frame) return true;
@@ -241,6 +277,13 @@ class FRClient : public CefClient,
                      CefBrowserSettings &settings,
                      CefRefPtr<CefDictionaryValue> &extra_info,
                      bool *no_javascript_access) override {
+    if (web_tab_) {
+      // A web tab never gets a native popup: the URL goes to the delegate
+      // to open as a tab of the same profile (or to drop), and the popup
+      // is cancelled — window.open() answers null.
+      RequestTabPopup(target_url, user_gesture);
+      return true;
+    }
     // `window.open` and target=_blank both land here. The delegate decides
     // (a page of ours gets a window; an external URL goes to the browser;
     // anything else gets nothing) and hands back a view to host the popup.
@@ -248,6 +291,9 @@ class FRClient : public CefClient,
     if (![d respondsToSelector:@selector(chromiumView:createViewForPopupWithURL:)]) return true;
     FRChromiumView *popup = [d chromiumView:view_ createViewForPopupWithURL:FRURL(target_url)];
     if (!popup) return true;  // cancelled
+    // A popup lives in its opener's request context: a web tab view (its
+    // own profile, no shims) cannot host a shell page's popup.
+    if (popup.isWebTab) return true;
     NSRect b = popup.bounds;
     windowInfo.SetAsChild((__bridge void *)popup,
                           CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
@@ -288,6 +334,27 @@ class FRClient : public CefClient,
   }
 
   bool DoClose(CefRefPtr<CefBrowser> browser) override {
+    // (A web tab whose view is already gone falls through to the shell
+    // path: there is no view left to tear down from here.)
+    if (web_tab_ && view_) {
+      // A web tab sits in a window it does not own (the hidden host window
+      // or a shell window): CEF's standard close (false here) would send
+      // performClose: to that window. True instead, and the browser goes
+      // the other way CEF allows: its own child view is torn down, which
+      // destroys it (OnBeforeClose follows).
+      if (!closing_requested_) {
+        // The page's own window.close(): the delegate closes the tab
+        // (closeBrowser), or nobody listens and it closes here.
+        id<FRChromiumViewDelegate> d = delegate();
+        if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
+          [d chromiumViewDidRequestClose:view_];
+          return true;
+        }
+        closing_requested_ = true;
+      }
+      [view_ scheduleBrowserViewTeardown];
+      return true;
+    }
     // Two doors. `closeBrowser` (ours: the window is closing or has
     // closed): false lets CEF do its standard close — performClose: on
     // the top-level window if one is still there, a no-op otherwise, and
@@ -379,6 +446,9 @@ class FRClient : public CefClient,
     // decidePolicyForNavigationAction. A ⌘-click arrives through
     // OnOpenURLFromTab instead (below); here the modifiers are the last
     // mouse-down's, so a plain click on a same-page link stays "allow".
+    // A web tab first: the app's server and schemes are out of reach
+    // (FRTabPolicy; the request handler checks every request again).
+    if (web_tab_ && fused::TabMustBlockURL(request->GetURL().ToString())) return true;
     FRNavigationAction *action = [[FRNavigationAction alloc]
         initWithURL:FRURL(request->GetURL())
           mainFrame:frame->IsMain()
@@ -395,6 +465,11 @@ class FRClient : public CefClient,
                         const CefString &target_url,
                         CefRequestHandler::WindowOpenDisposition target_disposition,
                         bool user_gesture) override {
+    if (web_tab_) {
+      // ⌘-click in a web tab: a new tab of the same profile.
+      RequestTabPopup(target_url, user_gesture);
+      return true;
+    }
     // ⌘-click / middle-click on a link: "open in a new tab", which for a
     // window app is a new window — the policy's new_window_modifier case.
     FRNavigationAction *action = [[FRNavigationAction alloc]
@@ -444,10 +519,17 @@ class FRClient : public CefClient,
                         CefRefPtr<CefBeforeDownloadCallback> callback) override {
     id<FRChromiumViewDelegate> d = delegate();
     SEL sel = @selector(chromiumView:destinationForDownloadWithSuggestedFilename:URL:);
-    if (![d respondsToSelector:sel]) return false;
-    NSString *dest = [d chromiumView:view_
-        destinationForDownloadWithSuggestedFilename:FRString(suggested_name)
-                                                URL:FRURL(download_item->GetURL())];
+    NSString *dest = nil;
+    if ([d respondsToSelector:sel]) {
+      dest = [d chromiumView:view_
+          destinationForDownloadWithSuggestedFilename:FRString(suggested_name)
+                                                  URL:FRURL(download_item->GetURL())];
+    } else if (web_tab_) {
+      // A web tab saves into its profile's downloads folder, no panel.
+      dest = TabDownloadPath(FRString(suggested_name));
+    } else {
+      return false;
+    }
     if (!dest) return false;  // cancelled
     download_paths_[download_item->GetId()] = dest.UTF8String;
     callback->Continue(dest.UTF8String, false);
@@ -619,6 +701,10 @@ class FRClient : public CefClient,
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIDI_SYSEX) kind = @"midi";
     else if (requested_permissions & CEF_PERMISSION_TYPE_CAMERA_STREAM) kind = @"camera";
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIC_STREAM) kind = @"microphone";
+    // Local Network Access (enforced from Chromium 142): a page reaching a
+    // private or loopback address asks first.
+    else if (requested_permissions & CEF_PERMISSION_TYPE_LOOPBACK_NETWORK) kind = @"loopback_network";
+    else if (requested_permissions & CEF_PERMISSION_TYPE_LOCAL_NETWORK) kind = @"local_network";
     bool ok = Allow(kind, requesting_origin);
     callback->Continue(ok ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
     return true;
@@ -649,19 +735,19 @@ class FRClient : public CefClient,
 
     if (is_link) {
       if (model->GetCount() > 0) model->AddSeparator();
-      model->AddItem(FR_MENU_OPEN_LINK, "Open Link in New Window");
+      model->AddItem(FR_MENU_OPEN_LINK, web_tab_ ? "Open Link in New Tab" : "Open Link in New Window");
       model->AddItem(FR_MENU_DOWNLOAD_LINK, "Download Linked File");
       model->AddItem(FR_MENU_COPY_LINK, "Copy Link");
     }
     if (is_image) {
       if (model->GetCount() > 0) model->AddSeparator();
-      model->AddItem(FR_MENU_OPEN_IMAGE, "Open Image in New Window");
+      model->AddItem(FR_MENU_OPEN_IMAGE, web_tab_ ? "Open Image in New Tab" : "Open Image in New Window");
       model->AddItem(FR_MENU_DOWNLOAD_IMAGE, "Download Image");
       model->AddItem(FR_MENU_COPY_IMAGE_URL, "Copy Image Address");
     }
     if (is_media) {
       if (model->GetCount() > 0) model->AddSeparator();
-      model->AddItem(FR_MENU_OPEN_MEDIA, "Open Media in New Window");
+      model->AddItem(FR_MENU_OPEN_MEDIA, web_tab_ ? "Open Media in New Tab" : "Open Media in New Window");
       model->AddItem(FR_MENU_DOWNLOAD_MEDIA, "Download Media");
     }
     if (!editable && !is_link && !is_image && !is_media && model->GetCount() == 0) {
@@ -717,6 +803,10 @@ class FRClient : public CefClient,
       case FR_MENU_OPEN_MEDIA: {
         // Same door as window.open: the delegate decides window / browser.
         const CefString &url = command_id == FR_MENU_OPEN_LINK ? link : source;
+        if (web_tab_) {
+          RequestTabPopup(url, true);
+          return true;
+        }
         id<FRChromiumViewDelegate> d = delegate();
         if ([d respondsToSelector:@selector(chromiumView:createViewForPopupWithURL:)]) {
           FRChromiumView *popup = [d chromiumView:view_ createViewForPopupWithURL:FRURL(url)];
@@ -761,6 +851,19 @@ class FRClient : public CefClient,
     return info;
   }
 
+  // A web tab's renderer: no handler names and the web-tab mark, so it
+  // installs no shim at all (FRCefApp::OnContextCreated).
+  static CefRefPtr<CefDictionaryValue> WebTabExtraInfo() {
+    CefRefPtr<CefDictionaryValue> info = CefDictionaryValue::Create();
+    info->SetList(fused::kHandlerNamesKey, CefListValue::Create());
+    info->SetBool(fused::kWebTabKey, true);
+    return info;
+  }
+
+  // Set once, right after construction and before any browser exists.
+  void set_web_tab() { web_tab_ = true; }
+  bool web_tab() const { return web_tab_; }
+
  private:
   FRNavigationPolicy Decide(FRNavigationAction *action) {
     id<FRChromiumViewDelegate> d = delegate();
@@ -801,6 +904,59 @@ class FRClient : public CefClient,
     }
   }
 
+  // A web tab's request for a new window, to the delegate on the next
+  // main-queue turn (never inside this CEF callback). A URL the tab may not
+  // load, or none at all, goes nowhere.
+  void RequestTabPopup(const CefString &target_url, bool user_gesture) {
+    NSURL *url = FRURL(target_url);
+    if (!url || fused::TabMustBlockURL(target_url.ToString())) return;
+    FRChromiumView *view = view_;
+    BOOL gesture = user_gesture;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [view requestTabPopupWithURL:url userGesture:gesture];
+    });
+  }
+
+  // Where a web tab saves a download its delegate did not place: the
+  // view's downloads folder (created when missing), under the suggested
+  // name made safe, `name (1).ext`, `name (2).ext` … when the name is
+  // taken on disk or by a download still running. nil when there is no
+  // folder or no free name.
+  NSString *_Nullable TabDownloadPath(NSString *suggested) {
+    NSString *dir = view_.downloadsPath;
+    if (!dir.length) return nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]) {
+      return nil;
+    }
+    NSString *name = [[suggested lastPathComponent]
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    name = [[name stringByReplacingOccurrencesOfString:@":" withString:@"_"]
+        stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    while ([name hasPrefix:@"."]) name = [name substringFromIndex:1];
+    if (!name.length) name = @"download";
+    NSString *stem = name.stringByDeletingPathExtension;
+    NSString *ext = name.pathExtension;
+    for (int i = 0; i < 10000; ++i) {
+      NSString *file = name;
+      if (i > 0) {
+        file = [NSString stringWithFormat:@"%@ (%d)", stem, i];
+        if (ext.length) file = [file stringByAppendingPathExtension:ext];
+      }
+      NSString *path = [dir stringByAppendingPathComponent:file];
+      if ([fm fileExistsAtPath:path]) continue;
+      bool reserved = false;
+      for (const auto &entry : download_paths_) {
+        if (entry.second == path.UTF8String) {
+          reserved = true;
+          break;
+        }
+      }
+      if (!reserved) return path;
+    }
+    return nil;
+  }
+
   static void CopyString(NSString *s) {
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
@@ -809,6 +965,9 @@ class FRClient : public CefClient,
 
   FRChromiumView *__weak view_;
   bool closing_requested_ = false;
+  // A web tab view's client (set_web_tab): tab policy, popups as URLs, no
+  // script messages, its own close.
+  bool web_tab_ = false;
   // Weak: a popup that was created and closed normally leaves a dead entry
   // behind, read only on abort (ids are unique per opener).
   std::map<int, __weak FRChromiumView *> pending_popups_;
@@ -861,6 +1020,17 @@ class FRClient : public CefClient,
   CefRefPtr<CefRegistration> _devToolsRegistration;
   int _devToolsNextId;
   NSMutableDictionary<NSNumber *, id> *_devToolsHandlers;
+  // Web tab mode (initWithFrame:engine:profilePath:downloadsPath:): the
+  // profile's request context while this view holds it, and the user-agent
+  // step between the browser's creation on about:blank and its first URL.
+  BOOL _webTab;
+  NSString *_profilePath;
+  NSString *_downloadsPath;
+  CefRefPtr<CefRequestContext> _requestContext;
+  BOOL _tabPreparing;
+  NSUInteger _tabPrepareGen;
+  NSString *_tabUserAgentOverride;  // what was applied, re-sent after a detach
+  BOOL _teardownScheduled;
 }
 
 @synthesize URL = _URL;
@@ -930,9 +1100,52 @@ class FRClient : public CefClient,
   return self;
 }
 
+- (nullable instancetype)initWithFrame:(NSRect)frame
+                                engine:(FRChromiumEngine *)engine
+                           profilePath:(NSString *)profilePath
+                         downloadsPath:(NSString *)downloadsPath {
+  NSString *profile = [engine validProfilePath:profilePath];
+  if (!profile || ![downloadsPath isKindOfClass:[NSString class]] || !downloadsPath.isAbsolutePath) {
+    return nil;
+  }
+  CefRefPtr<CefRequestContext> context = [engine acquireRequestContextForProfilePath:profile];
+  if (!context) return nil;
+  if ((self = [self initWithFrame:frame engine:engine])) {
+    _webTab = YES;
+    _profilePath = profile;
+    _downloadsPath = downloadsPath.stringByStandardizingPath;
+    _requestContext = context;
+    _client->set_web_tab();
+  } else {
+    [engine releaseRequestContextForProfilePath:profile];
+  }
+  return self;
+}
+
+- (BOOL)isWebTab {
+  return _webTab;
+}
+
+- (nullable NSString *)profilePath {
+  return _profilePath;
+}
+
+- (nullable NSString *)downloadsPath {
+  return _downloadsPath;
+}
+
+/// Let go of the profile's request context, once (browser closed, or the
+/// view going without one).
+- (void)releaseProfileContext {
+  if (!_requestContext) return;
+  _requestContext = nullptr;
+  [_engine releaseRequestContextForProfilePath:_profilePath];
+}
+
 - (void)dealloc {
   [self endPointerLock];
   [self failDevToolsCalls];
+  [self releaseProfileContext];
   if (_fullscreenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_fullscreenObserver];
   if (_occlusionObserver) [[NSNotificationCenter defaultCenter] removeObserver:_occlusionObserver];
   for (id o in _fullscreenTransitionObservers) [[NSNotificationCenter defaultCenter] removeObserver:o];
@@ -957,6 +1170,9 @@ class FRClient : public CefClient,
 
 /// Tell the page when its window's visibility changed since the last time it was told.
 - (void)syncOcclusion {
+  // A web tab's page is somebody else's document: never touched (and its
+  // view spends hidden time in an off-screen window anyway).
+  if (_webTab) return;
   BOOL occluded = [self windowOccluded];
   if (occluded == _occluded) return;
   _occluded = occluded;
@@ -1029,6 +1245,10 @@ class FRClient : public CefClient,
 
 // ---- browser lifecycle ----
 
+- (CefRefPtr<CefDictionaryValue>)extraInfo {
+  return _webTab ? FRClient::WebTabExtraInfo() : FRClient::ExtraInfo(_engine);
+}
+
 - (void)createBrowserWithURL:(NSString *)url {
   CefWindowInfo info;
   NSRect b = self.bounds;
@@ -1036,8 +1256,12 @@ class FRClient : public CefClient,
   CefBrowserSettings settings;
   settings.background_color = [self backgroundCefColor];
   // Asynchronous: OnAfterCreated hands the browser back (browserCreated:).
-  CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
-                                FRClient::ExtraInfo(_engine), nullptr);
+  // Never CreateBrowserSync: on a fresh request context it crashed the
+  // browser process (the profile spike); the asynchronous call waits for
+  // the context to initialise. A shell view passes nullptr, the global
+  // context; a web tab its profile's, never the global one.
+  CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings, [self extraInfo],
+                                _webTab ? _requestContext : nullptr);
 }
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser {
@@ -1052,6 +1276,12 @@ class FRClient : public CefClient,
     [self closeBrowser];
     return;
   }
+  if (_webTab) {
+    // Born on about:blank (loadRequest:); the first URL waits for the
+    // user-agent override (prepareWebTab).
+    [self prepareWebTab];
+    return;
+  }
   [self focusBrowserView];
   if (_pendingRequest) {
     NSURLRequest *req = _pendingRequest;
@@ -1064,7 +1294,11 @@ class FRClient : public CefClient,
   [self endPointerLock];
   _browser = nullptr;
   _closing = YES;
+  _tabPreparing = NO;
   [self failDevToolsCalls];
+  // The browser no longer uses the profile: the last view to let go drops
+  // the request context, and CEF closes the profile's files.
+  [self releaseProfileContext];
   [_engine unregisterView:self];
 }
 
@@ -1083,8 +1317,9 @@ class FRClient : public CefClient,
 
 - (void)focusBrowserView {
   // Keyboard input and the Edit menu's copy:/paste: go to Chromium's own
-  // view; this NSView is only its host.
-  if (!_browser || !self.window) return;
+  // view; this NSView is only its host. Not once closing: a web tab's
+  // child view may already be torn down (scheduleBrowserViewTeardown).
+  if (!_browser || _closing || !self.window) return;
   NSView *bv = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
   if (bv) [self.window makeFirstResponder:bv];
 }
@@ -1101,7 +1336,7 @@ class FRClient : public CefClient,
 }
 
 - (void)layoutBrowserView {
-  if (!_browser) return;
+  if (!_browser || _closing) return;
   NSView *bv = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
   if (bv) {
     bv.frame = self.bounds;
@@ -1295,12 +1530,58 @@ static BOOL FRResizeLog(void) {
   }
 }
 
+// ---- moving between windows (web tabs) ----
+//
+// A web tab's view lives in a hidden host window while no tab shows it and
+// is moved into a visible window's view hierarchy (and back) as the user
+// switches tabs. Leaving a window is never a close: the browser, its
+// renderer and its page stay, and nothing here closes or recreates them.
+// What a move does:
+//   - before: a pointer lock (bound to the old window) ends, and a tab that
+//     held keyboard focus gives it up (Chromium hears a blur; the old window
+//     gets its own first responder back) instead of leaving a responder
+//     behind in a window it no longer belongs to;
+//   - after: Chromium's child view is re-fitted to this view. A windowed
+//     browser on macOS needs no other notice: WasHidden / WasResized /
+//     NotifyScreenInfoChanged are windowless-only in CEF and
+//     NotifyMoveOrResizeStarted is Windows/Linux-only (cef_browser.h);
+//     Chromium's own NSView follows the window change (backing scale,
+//     display, occlusion) as it does when Chrome moves a tab to another
+//     window.
+// A shell view keeps its old behaviour: it takes focus in its new window
+// and tells the page about occlusion. A web tab takes focus only when
+// clicked or asked (focusWebContent). UNPROVEN: nothing in this repository
+// has moved a live CEF view between windows yet (the canvas layout picture
+// only ever uses the hidden half).
+
+- (void)viewWillMoveToWindow:(nullable NSWindow *)newWindow {
+  NSWindow *old = self.window;
+  if (old && newWindow != old) {
+    [self endPointerLock];
+    if (_webTab) {
+      NSResponder *responder = old.firstResponder;
+      if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:self]) {
+        [old makeFirstResponder:nil];
+      }
+      if (_browser && !_closing) _browser->GetHost()->SetFocus(false);
+    }
+  }
+  [super viewWillMoveToWindow:newWindow];
+}
+
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];
   [self layoutBrowserView];
-  [self focusBrowserView];
-  [self syncOcclusion];
+  if (!_webTab) {
+    [self focusBrowserView];
+    [self syncOcclusion];
+  }
   if (!self.window) [self endPointerLock];
+}
+
+- (void)focusWebContent {
+  [self focusBrowserView];
+  if (_browser && !_closing && self.window) _browser->GetHost()->SetFocus(true);
 }
 
 // ---- WKWebView-shaped API ----
@@ -1309,6 +1590,10 @@ static BOOL FRResizeLog(void) {
   NSString *url = request.URL.absoluteString ?: @"about:blank";
   _placeholderBase = nil;
   _placeholderURL = nil;
+  if (_browser && _tabPreparing) {
+    _pendingRequest = request;  // loads once the user agent is set
+    return;
+  }
   if (_browser) {
     _browser->GetMainFrame()->LoadURL(url.UTF8String);
     return;
@@ -1321,6 +1606,13 @@ static BOOL FRResizeLog(void) {
     return;
   }
   _creating = YES;
+  if (_webTab) {
+    // A web tab's first request goes out only after its user-agent
+    // override: the browser starts on about:blank and this URL waits.
+    _pendingRequest = request;
+    [self createBrowserWithURL:@"about:blank"];
+    return;
+  }
   [self createBrowserWithURL:url];
 }
 
@@ -1416,14 +1708,205 @@ static BOOL FRResizeLog(void) {
 /// The browser is going (or the view): every call still waiting gets its
 /// answer, "browser closed".
 - (void)failDevToolsCalls {
+  _devToolsRegistration = nullptr;
+  [self failPendingDevToolsCalls:@"browser closed"];
+}
+
+/// Every call still waiting gets (nil, reason), on a later main-queue turn.
+- (void)failPendingDevToolsCalls:(NSString *)reason {
   NSDictionary *waiting = _devToolsHandlers;
   _devToolsHandlers = nil;
-  _devToolsRegistration = nullptr;
   for (NSNumber *key in waiting) {
     void (^handler)(NSString *, NSString *) = waiting[key];
     dispatch_async(dispatch_get_main_queue(), ^{
-      handler(nil, @"browser closed");
+      handler(nil, reason);
     });
+  }
+}
+
+// One DevTools event (FRDevToolsObserver::OnDevToolsEvent), on a later
+// main-queue turn: the same FIFO the results take, so a caller sees events
+// and results in the order CEF reported them. Nothing is queued unless the
+// delegate listens, and the delegate is asked again at delivery.
+- (void)devToolsEvent:(NSString *)method json:(NSString *)json {
+  __weak FRChromiumView *weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    FRChromiumView *me = weakSelf;
+    if (!me) return;
+    id<FRChromiumViewDelegate> d = me.delegate;
+    if ([d respondsToSelector:@selector(chromiumView:didReceiveDevToolsEvent:paramsJSON:)]) {
+      [d chromiumView:me didReceiveDevToolsEvent:method paramsJSON:json];
+    }
+  });
+}
+
+// CEF: "any method results that were pending before the agent became
+// detached will not be delivered, and any active event subscriptions will
+// be canceled". The waiting calls are answered now rather than never, the
+// delegate hears it (to enable its domains again), and a web tab's
+// user-agent override, which lived in that session, is sent again (the
+// call attaches a new one). The observer's registration stays: it belongs
+// to the browser, not to the agent's session.
+- (void)devToolsAgentDetached {
+  [self failPendingDevToolsCalls:@"devtools agent detached"];
+  __weak FRChromiumView *weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    FRChromiumView *me = weakSelf;
+    if (!me) return;
+    id<FRChromiumViewDelegate> d = me.delegate;
+    if ([d respondsToSelector:@selector(chromiumViewDevToolsAgentDidDetach:)]) {
+      [d chromiumViewDevToolsAgentDidDetach:me];
+    }
+    if (me->_webTab && me->_tabUserAgentOverride && me->_browser && !me->_closing) {
+      [me callDevToolsMethod:@"Emulation.setUserAgentOverride"
+                  paramsJSON:me->_tabUserAgentOverride
+           completionHandler:^(NSString *result, NSString *error) {
+        if (error) NSLog(@"FRChromiumView: user agent override not re-applied: %@", error);
+      }];
+    }
+  });
+}
+
+// ---- web tab: popups, and the user agent before the first navigation ----
+
+- (void)requestTabPopupWithURL:(NSURL *)url userGesture:(BOOL)gesture {
+  if (_closing) return;
+  id<FRChromiumViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(chromiumView:didRequestPopupWithURL:userGesture:)]) {
+    [d chromiumView:self didRequestPopupWithURL:url userGesture:gesture];
+  }
+}
+
+// A web tab must not tell sites it is fused-render: the global user agent
+// carries the app's marker (start…'s userAgentProduct), which the shell
+// needs and which "embedded browser" checks may key on. CEF sets the user
+// agent per process only (CefSettings.user_agent[_product]; no browser or
+// request-context setting), so each tab overrides its own over DevTools,
+// in the session CEF keeps per browser, before its first real request:
+//   1. Runtime.evaluate on the initial about:blank reads navigator.userAgent
+//      and the high-entropy navigator.userAgentData values Chromium reports;
+//   2. Emulation.setUserAgentOverride with that user agent minus the marker
+//      and that metadata (an override without metadata turns client hints
+//      off, which no real Chrome does);
+//   3. the first URL loads (finishWebTabPreparation).
+// tabUserAgentOverrideJSON, when set, replaces steps 1-2's params. Any
+// failure skips to 3 with the default user agent; a 3 s bound keeps a stuck
+// call from holding the tab's first page forever.
+static NSString *const kUserAgentProbe =
+    @"(async () => { const d = navigator.userAgentData;"
+     " const h = d ? await d.getHighEntropyValues(['architecture', 'bitness', 'model',"
+     " 'platformVersion', 'fullVersionList', 'wow64']) : null;"
+     " return JSON.stringify({ua: navigator.userAgent, data: d ? {brands: d.brands,"
+     " mobile: d.mobile, platform: d.platform, high: h} : null}); })()";
+
+- (void)prepareWebTab {
+  _tabPreparing = YES;
+  NSUInteger gen = ++_tabPrepareGen;
+  __weak FRChromiumView *weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    FRChromiumView *me = weakSelf;
+    if (me && me->_tabPreparing && me->_tabPrepareGen == gen) {
+      NSLog(@"FRChromiumView: user agent override timed out; loading with the default");
+      [me finishWebTabPreparation];
+    }
+  });
+  NSString *configured = _engine.tabUserAgentOverrideJSON;
+  if (configured.length) {
+    [self applyTabUserAgentOverride:configured generation:gen];
+    return;
+  }
+  NSDictionary *probe = @{@"expression" : kUserAgentProbe, @"awaitPromise" : @YES,
+                          @"returnByValue" : @YES};
+  NSData *probeData = [NSJSONSerialization dataWithJSONObject:probe options:0 error:nil];
+  NSString *probeJSON = probeData ? [[NSString alloc] initWithData:probeData encoding:NSUTF8StringEncoding] : nil;
+  if (!probeJSON) {
+    [self finishWebTabPreparation];
+    return;
+  }
+  [self callDevToolsMethod:@"Runtime.evaluate"
+                paramsJSON:probeJSON
+         completionHandler:^(NSString *result, NSString *error) {
+    FRChromiumView *me = weakSelf;
+    if (!me || !me->_tabPreparing || me->_tabPrepareGen != gen) return;
+    NSString *params = error ? nil : [me userAgentOverrideFromProbe:result];
+    if (!params) {
+      NSLog(@"FRChromiumView: no user agent override for this tab (%@)", error ?: @"probe gave nothing");
+      [me finishWebTabPreparation];
+      return;
+    }
+    [me applyTabUserAgentOverride:params generation:gen];
+  }];
+}
+
+- (void)applyTabUserAgentOverride:(NSString *)params generation:(NSUInteger)gen {
+  __weak FRChromiumView *weakSelf = self;
+  [self callDevToolsMethod:@"Emulation.setUserAgentOverride"
+                paramsJSON:params
+         completionHandler:^(NSString *result, NSString *error) {
+    FRChromiumView *me = weakSelf;
+    if (!me) return;
+    if (error) {
+      NSLog(@"FRChromiumView: user agent override refused: %@", error);
+    } else {
+      me->_tabUserAgentOverride = params;
+    }
+    if (me->_tabPreparing && me->_tabPrepareGen == gen) [me finishWebTabPreparation];
+  }];
+}
+
+/// Emulation.setUserAgentOverride params from the probe's Runtime.evaluate
+/// result, or nil when it does not hold what is needed.
+- (nullable NSString *)userAgentOverrideFromProbe:(NSString *)resultJSON {
+  NSData *data = [resultJSON dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *outer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+  if (![outer isKindOfClass:[NSDictionary class]] || outer[@"exceptionDetails"]) return nil;
+  NSDictionary *remote = outer[@"result"];
+  if (![remote isKindOfClass:[NSDictionary class]] || ![remote[@"value"] isKindOfClass:[NSString class]]) {
+    return nil;
+  }
+  NSData *innerData = [(NSString *)remote[@"value"] dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *probe = innerData ? [NSJSONSerialization JSONObjectWithData:innerData options:0 error:nil] : nil;
+  if (![probe isKindOfClass:[NSDictionary class]] || ![probe[@"ua"] isKindOfClass:[NSString class]]) {
+    return nil;
+  }
+  // The marker sits after Chrome/<major> (start…): "… Chrome/156.0.0.0
+  // FusedRender/1.2.3 Safari/537.36" loses " FusedRender/1.2.3".
+  NSString *ua = probe[@"ua"];
+  NSString *product = [_engine userAgentProduct];
+  if (product.length) {
+    ua = [ua stringByReplacingOccurrencesOfString:[@" " stringByAppendingString:product] withString:@""];
+  }
+  NSMutableDictionary *params = [NSMutableDictionary dictionaryWithObject:ua forKey:@"userAgent"];
+  NSDictionary *d = probe[@"data"];
+  NSDictionary *high = [d isKindOfClass:[NSDictionary class]] ? d[@"high"] : nil;
+  if (![d isKindOfClass:[NSDictionary class]] || ![high isKindOfClass:[NSDictionary class]] ||
+      ![d[@"brands"] isKindOfClass:[NSArray class]]) {
+    return nil;  // no client hints to keep: better the marker than none
+  }
+  NSMutableDictionary *meta = [NSMutableDictionary dictionary];
+  meta[@"brands"] = d[@"brands"];
+  meta[@"mobile"] = @([d[@"mobile"] boolValue]);
+  meta[@"platform"] = [d[@"platform"] isKindOfClass:[NSString class]] ? d[@"platform"] : @"macOS";
+  for (NSString *key in @[ @"fullVersionList", @"platformVersion", @"architecture", @"model",
+                           @"bitness" ]) {
+    if (high[key]) meta[key] = high[key];
+  }
+  meta[@"wow64"] = @([high[@"wow64"] boolValue]);
+  if (!meta[@"model"]) meta[@"model"] = @"";
+  if (!meta[@"platformVersion"]) meta[@"platformVersion"] = @"";
+  if (!meta[@"architecture"]) meta[@"architecture"] = @"";
+  params[@"userAgentMetadata"] = meta;
+  NSData *outData = [NSJSONSerialization dataWithJSONObject:params options:0 error:nil];
+  return outData ? [[NSString alloc] initWithData:outData encoding:NSUTF8StringEncoding] : nil;
+}
+
+- (void)finishWebTabPreparation {
+  if (!_tabPreparing) return;
+  _tabPreparing = NO;
+  if (_pendingRequest) {
+    NSURLRequest *req = _pendingRequest;
+    _pendingRequest = nil;
+    [self loadRequest:req];
   }
 }
 
@@ -1448,6 +1931,25 @@ static BOOL FRResizeLog(void) {
   [self endPointerLock];
   _client->set_closing_requested();
   _browser->GetHost()->CloseBrowser(true);
+  // A web tab does not wait for DoClose (which may not come again after a
+  // window.close() already went through it): its child view goes now.
+  if (_webTab) [self scheduleBrowserViewTeardown];
+}
+
+// A web tab's close: Chromium's child view (CEF's host view for this
+// browser) is removed from this view on the next main-queue turn — never
+// inside the CEF call that asked — and once released CEF destroys the
+// browser (OnBeforeClose → browserClosed). The window around the tab is
+// never asked to close. Idempotent.
+- (void)scheduleBrowserViewTeardown {
+  if (_teardownScheduled || !_browser) return;
+  _teardownScheduled = YES;
+  _closing = YES;
+  NSView *bv = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
+  if (!bv) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [bv removeFromSuperview];
+  });
 }
 
 - (BOOL)acceptsFirstResponder {

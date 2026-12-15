@@ -368,3 +368,25 @@ describe("device capability gates", () => {
     expect(searchSettings(visibleSettings(c), "index").some((e) => e.id === "indexing")).toBe(true);
   });
 });
+
+describe("browser tabs rows", () => {
+  const ids = (c: SettingsContext) => visibleSettings(c).map((e) => e.id);
+  const off = { enabled: false, available: true };
+
+  // The server reports `available` only on a Mac with the native window hooks.
+  test("hidden where the engine cannot run", () => {
+    expect(ids(ctx({ mac: false }, { browser_tabs: { enabled: false, available: false } }))).not.toContain("browser-tabs");
+    expect(ids(ctx({}, { browser_tabs: { enabled: false, available: false } }))).not.toContain("browser-tabs");
+    expect(ids(ctx({}))).not.toContain("browser-tabs");
+  });
+
+  test("the switch shows where it can run; profiles only once it is on", () => {
+    expect(ids(ctx({}, { browser_tabs: off }))).toContain("browser-tabs");
+    expect(ids(ctx({}, { browser_tabs: off }))).not.toContain("browser-profiles");
+    expect(ids(ctx({}, { browser_tabs: { enabled: true, available: true } }))).toContain("browser-profiles");
+  });
+
+  test("a flag left on stays visible so it can be turned off", () => {
+    expect(ids(ctx({}, { browser_tabs: { enabled: true, available: false } }))).toContain("browser-tabs");
+  });
+});
