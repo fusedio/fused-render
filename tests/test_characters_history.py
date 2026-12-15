@@ -248,6 +248,25 @@ def test_a_task_s_turn_is_not_noted_while_the_bot_is_switched_off(world):
     assert history.turn_ended(r.home, "chat-1") is True
 
 
+def test_a_task_s_turn_is_not_noted_while_canvases_is_off(world, monkeypatch):
+    """Switched off after the bot moved in: a task's turn on its canvas is no longer its business."""
+    from fused_render.shell import prefs
+
+    c, r, clone = world
+    beta = make_clone("beta")
+    write_transcript(clone, "task-a", [user("Fix the join")])
+    write_transcript(beta, "task-b", [user("Add a legend")])
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert history.turn_ended(clone, "task-a") is False and history.turn_ended(beta, "task-b") is False
+    assert store.res_state(r)["sources"] == {} and [x.id for x in store.residents(c)] == [r.id]
+    # Its own folders stay its own: a turn there is still not the agent's to commit.
+    write_transcript(r.home, "chat-1", [user("Hello")])
+    assert history.turn_ended(r.home, "chat-1") is True and history.turn_ended(paths.root(), "x") is True
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    assert history.turn_ended(clone, "task-a") is False
+    assert list(store.res_state(r)["sources"]) == ["chat-1", "task-a"]
+
+
 def test_a_task_s_turn_without_a_transcript_notes_nothing(world):
     c, r, clone = world
     assert history.turn_ended(clone, "no-transcript") is False

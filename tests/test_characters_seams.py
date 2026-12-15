@@ -225,6 +225,7 @@ def test_the_real_spec_of_a_resident_folds_into_the_command(agent, rd):
     argv = _argv(agent, rd, file=r.home)
     perms = _settings(argv)["permissions"]
     assert agent._edit_rule(clone) in perms["deny"] and perms["ask"] == ["mcp__canvasbot__task_start"]
+    assert agent._edit_rule(os.path.join(r.home, ".resident")) in perms["deny"]  # its own record is the app's
     assert agent._read_rule(clone) in _after(argv, "--allowed-tools")
     assert _plugin_dirs(argv)[-1] == paths.plugin_dir(c.id)
     prompt = _after(argv, "--append-system-prompt")
@@ -312,7 +313,8 @@ def test_a_resident_s_start_writes_its_spec_and_is_never_also_a_canvas_task(agen
     out, run_dir = start(r.home, expert=r.key)
     assert "error" not in out, out
     spec = json.load(open(os.path.join(run_dir, "expert.json")))
-    assert (spec["kind"], spec["key"], spec["read_dirs"], spec["deny_dirs"]) == ("main", r.key, [clone], [clone])
+    assert (spec["kind"], spec["key"], spec["read_dirs"]) == ("main", r.key, [clone])
+    assert spec["deny_dirs"] == [clone, os.path.join(r.home, ".resident")]
     assert not os.path.exists(os.path.join(run_dir, "character.on"))
     assert not os.path.exists(os.path.join(run_dir, "experts.on"))
     meta = json.load(open(os.path.join(run_dir, "meta.json")))
@@ -408,9 +410,11 @@ def test_a_failing_look_up_costs_the_bot_s_part_never_the_start(agent, start, mo
 def test_main_passes_a_resident_s_chat_but_never_a_learning_run(agent, monkeypatch):
     seen = []
     monkeypatch.setattr(agent, "_start", lambda *a, **kw: seen.append(kw["expert"]) or {})
-    for key in ("res-1a2b3c4d:main", "res-1a2b3c4d:digest", "char-1a2b3c4d:distill", "1a2b3c4d:update", "1a2b3c4d:main"):
+    for key in ("res-1a2b3c4d:main", "res-1a2b3c4d:digest", "char-1a2b3c4d:distill", "1a2b3c4d:update", "1a2b3c4d:main",
+                "update", "digest", ""):
         agent.main(action="start", file="/x", message="m", expert=key)
-    assert seen == ["res-1a2b3c4d:main", "", "", "", "1a2b3c4d:main"]  # a page cannot start what only the server does
+    # A page cannot start what only the server does. A bare word is not a key: it goes on to be refused as one.
+    assert seen == ["res-1a2b3c4d:main", "", "", "", "1a2b3c4d:main", "update", "digest", ""]
 
 
 # ------------------------------------------------------------------- _poll ---

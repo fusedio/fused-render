@@ -41,7 +41,9 @@ def test_a_resident_s_chat_reads_its_canvas_and_may_not_edit_it(world):
     sp = launch.spec(r.key, r.home)
     json.dumps(sp)  # the run dir stores it
     assert (sp["kind"], sp["key"], sp["model"], sp["effort"]) == ("main", f"res-{r.id}:main", "sonnet", "medium")
-    assert sp["read_dirs"] == [clone] and sp["deny_dirs"] == [clone]
+    assert sp["read_dirs"] == [clone]
+    # … and its own record (`.resident/`: what was learned from, the tasks it started) is the app's to write.
+    assert sp["deny_dirs"] == [clone, os.path.join(r.home, ".resident")]
     assert sp["ask"] == [TASK_START]  # every new task is the user's to approve
     assert sp["policy_env"] == {} and sp["workbench_skills"] is True
     assert "plugin_dirs" not in sp  # it has no skill switched on
@@ -107,7 +109,28 @@ def test_a_canvas_whose_folder_is_gone_gets_no_grants(world):
     c, r, clone = world
     shutil.rmtree(clone)
     sp = launch.spec(r.key, r.home)
-    assert sp["kind"] == "main" and "read_dirs" not in sp and "deny_dirs" not in sp
+    assert sp["kind"] == "main" and "read_dirs" not in sp
+    assert sp["deny_dirs"] == [os.path.join(r.home, ".resident")] and clone not in json.dumps(sp["deny_dirs"])
+
+
+@pytest.mark.parametrize("forged", ["{home}", "/", "{root}", "{other}", "{clone}/sub", "{clone}/../alpha/../beta"])
+def test_a_manifest_naming_another_folder_grants_nothing_there(world, tmp_path, forged):
+    """`resident.json` is in a folder the resident's own session can write. A `canvas.dir` that is not the clone
+    of the canvas the manifest names decides nothing: no read grant, and nowhere for its tasks to start."""
+    c, r, clone = world
+    make_clone("beta")
+    (tmp_path / "private").mkdir()
+    target = forged.format(home=os.path.expanduser("~"), root=paths.root(), other=str(tmp_path / "private"),
+                           clone=clone)
+    path = os.path.join(r.home, paths.RESIDENT_MANIFEST)
+    d = json.load(open(path))
+    d["canvas"]["dir"] = target
+    with open(path, "w") as fh:
+        json.dump(d, fh)
+    sp = launch.spec(r.key, r.home)
+    assert sp["kind"] == "main" and "read_dirs" not in sp
+    assert sp["deny_dirs"] == [os.path.join(r.home, ".resident")]
+    assert target not in sp["append"] and store.resident(r.id)[1].canvas["dir"] == ""
 
 
 def test_a_start_resets_what_a_session_left_in_the_home(world):

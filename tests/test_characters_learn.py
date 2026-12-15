@@ -803,6 +803,119 @@ def test_a_cycle_reads_the_canvases_waiting_longest_and_leaves_the_rest(c, runs,
     assert sources.count(a) == 0 and sources.count(b) == 2 and [r.id for r in learn.targets(c)] == [b.id]
 
 
+def test_a_canvas_run_reads_its_oldest_conversations_and_the_rest_keep_waiting(c, runs, cycle, monkeypatch):
+    assert learn.MAX_CONVERSATIONS == 12
+    monkeypatch.setattr(learn, "MAX_CONVERSATIONS", 2)
+    r, clone = resident_in(c)
+    for i in range(5):
+        write_transcript(clone, f"task-{i}", [user(f"Job number {i}"), said("Done.")], age=1000 - i * 100)  # 0 is oldest
+    assert sources.count(r) == 5
+    _learn_like_a_session(runs)
+    cycle(c)
+    first = runs.calls[0]
+    assert sorted(f for f in first["files"] if f.startswith("conversations/")) == [
+        "conversations/01-task-task-0.md", "conversations/02-task-task-1.md"]
+    assert "Job number 2" not in "".join(first["files"].values())
+    waiting = {sid: rec["waiting"] for sid, rec in store.res_state(r)["sources"].items()}
+    assert waiting == {"task-0": False, "task-1": False, "task-2": True, "task-3": True, "task-4": True}
+    assert sources.count(r) == 3 and [x.id for x in learn.targets(c)] == [r.id]  # a backlog takes several nights
+    cycle(c)
+    again = [x for x in runs.calls if x["kind"] == "digest"][1]
+    assert sorted(f for f in again["files"] if f.startswith("conversations/")) == [
+        "conversations/01-task-task-2.md", "conversations/02-task-task-3.md"]
+    assert sources.count(r) == 1
+
+
+def test_a_quiet_conversation_does_not_take_a_place_in_the_run(c, runs, cycle, monkeypatch):
+    monkeypatch.setattr(learn, "MAX_CONVERSATIONS", 1)
+    r, clone = resident_in(c)
+    p = write_transcript(clone, "task-old", [user("Fix the join"), said("Done.")], age=900)
+    write_transcript(clone, "task-new", [user("Add a legend"), said("Done.")], age=300)
+    sources.discover(r, force=True)
+    store.change_res_state(r, lambda d: d["sources"]["task-old"].update(line=2))  # nothing said since
+    cycle(c)
+    assert [f for f in runs.calls[0]["files"] if f.startswith("conversations/")] == ["conversations/01-task-task-new.md"]
+    assert sources.count(r) == 0
+
+
+BRIEF = ("Add a traffic layer to the map node. What I know about this canvas: the roads join on osm_id, and the "
+         "user always wants parquet outputs. Use EPSG:4326 for every layer and keep the dark basemap.")
+
+
+def _started_by_the_bot(r, clone, sid="task-mine", brief=BRIEF, rows=None):
+    """A task this resident started through its tool: the record carries how its brief began."""
+    store.change_res_state(r, lambda d: d["tasks"].append(
+        {"entry_id": "e1", "key": "k1", "title": "Traffic", "dir": clone, "at": 1.0,
+         "head": " ".join(brief.split())[:120]}))
+    return write_transcript(clone, sid, rows or [user(brief), tool("Bash", command="fused run map"),
+                                                 said("Added."), user("Good. Make it red.")], age=600)
+
+
+def test_a_task_the_bot_started_opens_with_its_own_brief_not_the_user_s_words(c, runs, cycle):
+    """The brief carries lines of the bot's own memory ("the user always wants parquet"): read as something the
+    user said, the bot would confirm itself."""
+    r, clone = resident_in(c)
+    _started_by_the_bot(r, clone)
+    write_transcript(clone, "task-user", [user("Fix the join in the roads node"), said("Done.")], age=300)
+    cycle(c)
+    files = runs.calls[0]["files"]
+    mine, theirs = files["conversations/01-task-task-min.md"], files["conversations/02-task-task-use.md"]
+    head, _, body = mine.partition("\n\n")
+    assert head == ('# A task YOU started on this canvas (its opening message is the brief you wrote yourself, not '
+                    'the user\'s words: it confirms nothing and is no evidence for a lesson): "' + BRIEF[:59] + '…"\n'
+                    "The user spoke 1 time(s) in this part; 0 tool call(s) failed.")
+    lines = body.splitlines()
+    assert lines[0].startswith(learn.BRIEF_LABEL + "Add a traffic layer to the map node.")
+    assert learn.BRIEF_LABEL == "YOUR OWN BRIEF (not the user): "
+    assert [ln for ln in lines if ln.startswith("USER: ")] == ["USER: Good. Make it red."]  # what the user did say
+    # A task the user started is read as before.
+    assert theirs.startswith('# A task on this canvas: "Fix the join in the roads node"\nThe user spoke 1 time(s)')
+    assert "USER: Fix the join in the roads node" in theirs and learn.BRIEF_LABEL not in theirs
+
+
+def test_the_bot_s_own_chat_is_never_its_brief(c, runs, cycle):
+    r, clone = resident_in(c)
+    store.change_res_state(r, lambda d: d["tasks"].append({"entry_id": "e1", "key": "k1", "title": "T", "dir": clone,
+                                                          "at": 1.0, "head": "Add a traffic layer"}))
+    write_transcript(r.home, "chat-1", [user("Add a traffic layer to the map, please"), said("I started a task.")])
+    cycle(c)
+    chat = runs.calls[0]["files"]["conversations/01-chat-chat-1.md"]
+    assert chat.startswith("# Your own chat with the user in this canvas:") and learn.BRIEF_LABEL not in chat
+    assert "USER: Add a traffic layer to the map, please" in chat and "The user spoke 1 time(s)" in chat
+
+
+def test_what_the_user_says_later_in_a_task_the_bot_started_is_the_user_s(c, runs, cycle):
+    """The next cycle reads that task from where the last one stopped: its first line there is the user's own
+    follow-up, the best evidence there is, not the brief (which was read, and labelled, the night before)."""
+    r, clone = resident_in(c)
+    p = _started_by_the_bot(r, clone, rows=[user(BRIEF), said("Added.")])
+    cycle(c)
+    assert runs.calls[0]["files"]["conversations/01-task-task-min.md"].count(learn.BRIEF_LABEL) == 1
+    write_lines(p, [user("Never use red for traffic, I am colour blind."), said("Changed to blue.")], mode="a", age=100)
+    sources.discover(r, force=True)
+    cycle(c)
+    part = [x for x in runs.calls if x["kind"] == "digest"][1]["files"]["conversations/01-task-task-min.md"]
+    assert "USER: Never use red for traffic, I am colour blind." in part
+    assert learn.BRIEF_LABEL not in part and "The user spoke 1 time(s) in this part" in part
+
+
+def test_mine_matches_a_conversation_s_opening_against_the_briefs_the_bot_wrote():
+    head = " ".join(BRIEF.split())[:120]
+    assert learn._mine({"first": BRIEF[:240]}, [head]) is True
+    assert learn._mine({"first": "  Add a traffic   layer to the\nmap node. " + BRIEF[37:200]}, [head]) is True  # spacing
+    assert learn._mine({"first": BRIEF[:240]}, ["Something else entirely", head]) is True
+    assert learn._mine({"first": "Fix the join in the roads node"}, [head]) is False
+    assert learn._mine({"first": BRIEF[:240]}, []) is False and learn._mine({"first": BRIEF[:240]}, [""]) is False
+    assert learn._mine({"first": ""}, [head]) is False and learn._mine({}, [head]) is False
+
+
+def test_brief_labelled_marks_the_first_thing_said_by_the_user_only():
+    lines = ["  TOOL Read: /x", "USER: the brief", "CLAUDE: ok", "USER: thanks"]
+    assert learn._brief_labelled(lines) == ["  TOOL Read: /x", learn.BRIEF_LABEL + "the brief", "CLAUDE: ok", "USER: thanks"]
+    assert lines[1] == "USER: the brief"  # a copy: the reading itself is untouched
+    assert learn._brief_labelled(["CLAUDE: ok"]) == ["CLAUDE: ok"] and learn._brief_labelled([]) == []
+
+
 def test_a_conversation_marked_waiting_with_nothing_said_is_settled_without_a_run(c, runs, cycle):
     r, clone = resident_in(c)
     p = write_transcript(clone, "task-1", [user("Fix the join"), said("Done.")])
@@ -847,6 +960,49 @@ def test_a_cycle_the_server_lost_is_settled(c):
     assert not os.path.exists(paths.digest_dir(r.id)) and not os.path.exists(paths.distill_dir(c.id))
     assert sources.count(r) == 1 and store.state(c)["last_cycle"] == 0  # nothing landed; what waited still waits
     learn.settle(c)  # nothing recorded: nothing to do
+
+
+def test_settling_ends_an_orphaned_run_before_its_folder_goes(c, monkeypatch):
+    """The cycle that would have landed it went with the server it ran in; its session may still be going, and a
+    second run must not start beside it."""
+    r, _ = resident_in(c)
+    agent = agent_module()
+    digest, distill = paths.digest_dir(r.id), paths.distill_dir(c.id)
+    _put(digest, "memory.md", "half")
+    _put(distill, "memory.md", "half")
+    store.change_state(c, lambda d: d.update(run={"session": "learn-2", "dir": distill}, cycle={"phase": "distill"}))
+    seen = []
+
+    def live(folder, idle=False):
+        seen.append(("live", folder, idle, os.path.isdir(folder)))
+        return [{"run_id": "run-" + os.path.basename(os.path.dirname(folder))}]
+
+    monkeypatch.setattr(agent, "_live_runs_in", live)
+    monkeypatch.setattr(agent, "_cancel_run", lambda run_id, **kw: seen.append(("cancel", run_id, kw)))
+    learn.settle(c)
+    assert seen == [("live", digest, True, True), ("cancel", "run-digest", {"interrupt_first": False}),
+                    ("live", distill, True, True), ("cancel", "run-distill", {"interrupt_first": False})]
+    assert not os.path.exists(digest) and not os.path.exists(distill)
+    assert store.state(c).get("run") is None and store.state(c)["cycle"] is None
+
+
+def test_an_orphaned_run_that_cannot_be_ended_still_loses_its_folder(c, monkeypatch):
+    folder = paths.distill_dir(c.id)
+    _put(folder, "memory.md", "half")
+    monkeypatch.setattr(agent_module(), "_live_runs_in", lambda folder, idle=False: 1 / 0)
+    learn._clear(folder)
+    assert not os.path.exists(folder)
+    learn._clear(folder)  # already gone: nothing to do
+
+
+def test_settling_leaves_a_bot_that_is_not_learning_alone(c, monkeypatch):
+    r, _ = resident_in(c)
+    agent = agent_module()
+    monkeypatch.setattr(agent, "_cancel_run", lambda run_id, **kw: 1 / 0)
+    monkeypatch.setattr(agent, "_live_runs_in", lambda folder, idle=False: 1 / 0)
+    before = (store.state(c), store.res_state(r))
+    learn.settle(c)  # no cycle recorded: nothing is looked at, nothing is ended
+    assert (store.state(c), store.res_state(r)) == before
 
 
 # --------------------------------------------------------------------- _spawn ---
@@ -914,6 +1070,26 @@ def test_a_tick_settles_then_starts_each_due_character(c, monkeypatch):
     scheduler.tick()
     assert seen == [("settle", "Another Bot"), ("due", "Another Bot", True),
                     ("settle", "Canvas Bot"), ("due", "Canvas Bot", True), ("start", "Canvas Bot")]
+
+
+def test_a_tick_does_nothing_while_canvases_is_off(c, runs, monkeypatch):
+    """Switched off after the bot was installed and had things waiting: no settle, no cycle, no run."""
+    from fused_render.shell import prefs
+
+    r, _ = resident_in(c)
+    sources.add_note(r, "Note", "x")
+    store.change_state(c, lambda d: d.update(last_cycle=time.time() - 40 * H))
+    assert learn.due(c, time.time()) is True
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    seen = []
+    for name in ("settle", "due", "start"):
+        monkeypatch.setattr(learn, name, lambda *a, name=name: seen.append(name) or True)
+    scheduler.tick()
+    assert seen == [] and runs.calls == [] and learn._RUNNING == {}
+    assert sources.count(r) == 1 and store.state(c)["cycle"] is None  # what waited still waits
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    scheduler.tick()
+    assert seen == ["settle", "due", "start"]
 
 
 def test_one_character_s_failure_does_not_stop_the_others_tick(c, monkeypatch):

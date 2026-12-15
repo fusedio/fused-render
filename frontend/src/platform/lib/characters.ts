@@ -117,12 +117,18 @@ export const characterApi = {
   chat: (id: string) => request<ResidentChat>("GET", `${rid(id)}/chat`),
   clearChat: (id: string) => request<ResidentChat>("POST", `${rid(id)}/chat/clear`, {}),
   residentMemory: (id: string) => request<{ text: string }>("GET", `${rid(id)}/memory`),
-  saveResidentMemory: (id: string, text: string) => request<{ text: string }>("PUT", `${rid(id)}/memory`, { text }),
+  /** `base`: the text the editor started from. When the file moved since, the server merges and answers the merged text. */
+  saveResidentMemory: (id: string, text: string, base?: string) =>
+    request<{ text: string }>("PUT", `${rid(id)}/memory`, { text, ...(base === undefined ? {} : { base }) }),
   residentWaiting: (id: string) => request<{ items?: ResidentWaiting[] }>("GET", `${rid(id)}/waiting`).then((r) => r.items || []),
   learnResident: (id: string) => request<{ started: boolean }>("POST", `${rid(id)}/learn`, {}),
+  /** The bot leaves this canvas: its chat and that canvas's memory go to the trash, shared knowledge stays. A 409
+   *  (it is working there) throws with the server's sentence. */
+  removeResident: (id: string) => request<{ ok?: boolean }>("DELETE", rid(id)),
 
   memory: (id: string) => request<{ text: string }>("GET", `${cid(id)}/memory`),
-  saveMemory: (id: string, text: string) => request<{ text: string }>("PUT", `${cid(id)}/memory`, { text }),
+  saveMemory: (id: string, text: string, base?: string) =>
+    request<{ text: string }>("PUT", `${cid(id)}/memory`, { text, ...(base === undefined ? {} : { base }) }),
   skills: (id: string) => request<{ skills?: CharacterSkill[] }>("GET", `${cid(id)}/skills`).then((r) => r.skills || []),
   saveSkill: (id: string, name: string, body: { description?: string; body?: string; off?: boolean; new?: boolean }) =>
     request<{ skill: CharacterSkill }>("PUT", `${cid(id)}/skills/${encodeURIComponent(name)}`, body),
@@ -166,8 +172,12 @@ export function residentCounts(r: Pick<Resident, "memory_lines" | "waiting" | "t
   ].filter(Boolean);
 }
 
-/** A reply as one plain line: its markdown marks and line breaks gone (the Bots list's `previewLine`). */
-export const snippet = (text?: string | null): string => (text ?? "").replace(/[*_`#>]+/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+/** A reply as one plain line: its markdown marks and line breaks gone. An underscore goes only where it is
+ *  emphasis (at a word's edge): inside a word it is part of a name (`air_quality_daily`, `America/New_York`). */
+export const snippet = (text?: string | null): string => (text ?? "")
+  .replace(/[*`#>]+/g, "")
+  .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}_]|$)/gu, "$1")
+  .replace(/\s+/g, " ").trim().slice(0, 160);
 
 /** "Lives in 3 canvases" / "Lives in no canvas yet". */
 export function livesIn(count: number): string {

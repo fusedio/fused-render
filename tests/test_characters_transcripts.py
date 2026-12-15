@@ -42,7 +42,8 @@ LINES = ["USER: Fix the join in the roads node",
 def test_read_gives_the_excerpt_of_a_conversation(tmp_path):
     p = write_lines(str(tmp_path / "s1.jsonl"), ROWS)
     assert transcripts.read(p) == {"lines": LINES, "total": 17, "title": "Fix the join in the roads node",
-                                   "skills": ["canvasbot:joining-layers"], "users": 2, "errors": 1}
+                                   "skills": ["canvasbot:joining-layers"], "users": 2, "errors": 1,
+                                   "first": "Fix the join in the roads node"}
     assert transcripts.line_count(p) == 17
 
 
@@ -58,7 +59,7 @@ def test_read_from_a_line_on_keeps_the_conversation_s_title_and_skills(tmp_path)
 
 
 def test_read_of_a_missing_or_empty_transcript(tmp_path):
-    blank = {"lines": [], "title": "", "skills": [], "users": 0, "errors": 0}
+    blank = {"lines": [], "title": "", "skills": [], "users": 0, "errors": 0, "first": ""}
     assert transcripts.read(str(tmp_path / "nope.jsonl")) == dict(blank, total=0)
     assert transcripts.read(str(tmp_path / "nope.jsonl"), 7) == dict(blank, total=7)  # the watermark is kept
     p = write_lines(str(tmp_path / "empty.jsonl"), [])
@@ -98,6 +99,46 @@ def test_the_title_is_the_first_sixty_characters(tmp_path):
 
 
 # ------------------------------------------------------------------ excerpt ---
+def test_first_is_how_the_conversation_began_whatever_part_is_read(tmp_path):
+    opening = "Add a traffic layer. " + "Context you gave me: the user wants parquet. " * 12
+    p = write_lines(str(tmp_path / "s.jsonl"), [
+        user("<terminal-hint>{}</terminal-hint>"), said("Hello."), user(opening), said("Done."), user("Thanks")])
+    got = transcripts.read(p)
+    assert len(got["first"]) <= transcripts.FIRST_CAP == 240 and len(got["first"]) > 60 == len(got["title"])
+    assert got["first"].startswith("Add a traffic layer. Context you gave me: the user wants parquet.")
+    assert got["title"] == got["first"][:59] + "…" or got["first"].startswith(got["title"].rstrip("…."))
+    assert transcripts.read(p, 4)["first"] == got["first"]  # of the whole conversation, like the title
+    assert transcripts.read(p, 10 ** 9)["first"] == got["first"]
+
+
+def _uuids(path, ids):
+    return write_lines(path, [user(f"message {u}", uuid=u) if u is not None else user("no id") for u in ids])
+
+
+def test_shared_prefix_counts_the_lines_a_fork_copied_from_its_parent(tmp_path):
+    parent = _uuids(str(tmp_path / "parent.jsonl"), ["a", "b", "c", "d"])
+    fork = _uuids(str(tmp_path / "fork.jsonl"), ["a", "b", "c", "x", "y"])
+    assert transcripts.shared_prefix(fork, parent) == 3 == transcripts.shared_prefix(parent, fork)
+    assert transcripts.shared_prefix(parent, parent) == 4
+    other = _uuids(str(tmp_path / "other.jsonl"), ["q", "b", "c"])
+    assert transcripts.shared_prefix(other, parent) == 0  # the same rows later on are not a prefix
+    short = _uuids(str(tmp_path / "short.jsonl"), ["a", "b"])
+    assert transcripts.shared_prefix(parent, short) == 2
+    assert transcripts.shared_prefix(parent, str(tmp_path / "nope.jsonl")) == 0
+    assert transcripts.shared_prefix(str(tmp_path / "nope.jsonl"), parent) == 0
+
+
+def test_shared_prefix_stops_at_a_row_without_an_id(tmp_path):
+    """Two transcripts that both open with rows carrying no `uuid` (bookkeeping, a broken line) share nothing by
+    that alone."""
+    a = write_lines(str(tmp_path / "a.jsonl"), [{"type": "summary", "summary": "x"}, "{not json", user("hi", uuid="a")])
+    b = write_lines(str(tmp_path / "b.jsonl"), [{"type": "summary", "summary": "x"}, "{not json", user("hi", uuid="a")])
+    assert transcripts.shared_prefix(a, b) == 0
+    c = _uuids(str(tmp_path / "c.jsonl"), ["a", None, "c"])
+    d = _uuids(str(tmp_path / "d.jsonl"), ["a", None, "c"])
+    assert transcripts.shared_prefix(c, d) == 1
+
+
 def test_excerpt_puts_the_head_before_the_lines():
     got = {"lines": ["USER: hi", "CLAUDE: hello"]}
     assert transcripts.excerpt(got, "# A task on this canvas: \"hi\"\n\n") == \

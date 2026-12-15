@@ -66,6 +66,63 @@ def test_a_chat_turn_is_noted_from_the_resident_s_own_folder(world):
     assert (rec["path"], rec["kind"], rec["title"]) == (p, "chat", "What is in this canvas?")
 
 
+def _turns(ids):
+    """A conversation whose rows carry these `uuid`s, a user turn and a reply in turn."""
+    return [(user if i % 2 == 0 else said)(f"message {u}", uuid=u) for i, u in enumerate(ids)]
+
+
+def test_a_fork_is_read_from_where_it_leaves_its_parent(world):
+    """A fork starts as a copy of its parent (the same messages, by `uuid`): those lines are the parent's to be
+    learned from, once."""
+    _, r, clone = world
+    write_transcript(clone, "parent", _turns("abcd"))
+    sources.note(r, "parent", clone, "task")
+    write_transcript(clone, "fork", _turns("abcd") + [user("Try it another way", uuid="x"), said("Ok.", uuid="y")])
+    sources.note(r, "fork", clone, "task")
+    got = _sources(r)
+    assert (got["parent"]["line"], got["fork"]["line"]) == (0, 4)
+    assert got["fork"]["title"] == "message a" and got["fork"]["waiting"] is True
+    # A conversation that shares nothing starts at its beginning.
+    write_transcript(clone, "other", _turns("pq"))
+    sources.note(r, "other", clone, "task")
+    assert _sources(r)["other"]["line"] == 0
+
+
+def test_only_a_conversation_in_the_same_folder_can_be_a_fork_s_parent(world):
+    _, r, clone = world
+    write_transcript(clone, "parent", _turns("abcd"))
+    sources.note(r, "parent", clone, "task")
+    write_transcript(r.home, "chat-1", _turns("abcd") + [user("more", uuid="x")])
+    sources.note(r, "chat-1", r.home, "chat")
+    assert _sources(r)["chat-1"]["line"] == 0
+
+
+def test_a_breakout_is_never_a_conversation_to_learn_from(world, monkeypatch):
+    """A side chat off a task: a detour of a conversation that is learned from itself."""
+    from fused_render import tasks_store
+
+    _, r, clone = world
+    monkeypatch.setattr(tasks_store, "is_breakout", lambda sid: sid == "side")
+    write_transcript(clone, "side", [user("Quick question"), said("Answer.")])
+    write_transcript(clone, "task-1", [user("Fix the join"), said("Done.")])
+    sources.note(r, "side", clone, "task")
+    assert _sources(r) == {}
+    sources.discover(r, force=True)
+    assert list(_sources(r)) == ["task-1"] and sources.count(r) == 1
+
+
+def test_a_breakout_look_up_that_fails_costs_nothing(world, monkeypatch):
+    from fused_render import tasks_store
+
+    _, r, clone = world
+    monkeypatch.setattr(tasks_store, "is_breakout", lambda sid: 1 / 0)
+    write_transcript(clone, "task-1", [user("Fix the join")])
+    write_transcript(clone, "task-2", [user("Add a legend")])
+    sources.note(r, "task-1", clone, "task")
+    sources.discover(r, force=True)
+    assert sorted(_sources(r)) == ["task-1", "task-2"]  # cannot tell: it is a conversation
+
+
 # ------------------------------------------------------------------ discover ---
 def test_discover_finds_conversations_nobody_noted_in_both_folders(world):
     _, r, clone = world
@@ -154,6 +211,26 @@ def test_discover_takes_the_newest_conversations_of_a_long_history(world, monkey
     assert sorted(_sources(r)) == ["task-3", "task-4", "task-5"]
 
 
+def test_discover_reads_a_fork_from_where_it_leaves_its_parent(world):
+    _, r, clone = world
+    write_transcript(clone, "parent", _turns("abcd"), age=500)
+    write_transcript(clone, "fork", _turns("abcd") + [user("Another way", uuid="x")], age=300)
+    write_transcript(clone, "apart", _turns("pq"), age=200)
+    sources.discover(r)  # both found in one look: the older one is known by the time the fork is recorded
+    got = _sources(r)
+    assert (got["parent"]["line"], got["fork"]["line"], got["apart"]["line"]) == (0, 4, 0)
+    assert all(rec["waiting"] for rec in got.values())
+
+
+def test_discover_leaves_the_learning_run_s_own_session_alone(world):
+    _, r, clone = world
+    write_transcript(r.home, "run-sess", [user("Time to learn from the canvas alpha.")])
+    write_transcript(r.home, "chat-1", [user("Hello")])
+    store.change_res_state(r, lambda d: d.update(run={"session": "run-sess", "dir": "/x", "started": 1.0}))
+    sources.discover(r)
+    assert list(_sources(r)) == ["chat-1"]
+
+
 def test_discover_survives_a_canvas_folder_that_is_gone(world):
     import shutil
 
@@ -233,6 +310,75 @@ def test_a_conversation_whose_transcript_is_gone_is_not_read(world):
     sources.note(r, "task-1", clone, "task")
     os.remove(p)
     assert sources.conversations(r) == [] and sources.waiting(r) == []
+
+
+def test_a_record_whose_transcript_is_gone_stops_waiting(world):
+    """Claude Code prunes old transcripts and a clone can be removed: the record stays (its watermark), the count
+    does not."""
+    _, r, clone = world
+    p = write_transcript(clone, "task-1", [user("Fix the join")])
+    write_transcript(clone, "task-2", [user("Add a legend")])
+    sources.note(r, "task-1", clone, "task")
+    sources.note(r, "task-2", clone, "task")
+    sources.add_note(r, "Note", "Always join on osm_id.")
+    assert sources.count(r) == 3
+    os.remove(p)
+    assert sources.count(r) == 2 and [cv["sid"] for cv in sources.conversations(r)] == ["task-2"]
+    assert _sources(r)["task-1"]["waiting"] is False and _sources(r)["task-2"]["waiting"] is True
+    assert [x["title"] for x in sources.waiting(r) if x["kind"] != "note"] == ["Add a legend"]
+
+
+def test_a_record_pointing_outside_the_resident_s_two_folders_is_never_read(world, tmp_path):
+    """`state.json` is in a folder the resident's own session can write: a record there cannot make a learning
+    run read some other file."""
+    c, r, clone = world
+    other, beta = resident_in(c, "beta")
+    secret = write_lines(str(tmp_path / "private" / "secret.jsonl"), [user("The password is hunter2")])
+    elsewhere = write_transcript(str(tmp_path), "proj-1", [user("Another project's conversation")])
+    neighbour = write_transcript(beta, "beta-task", [user("A task on another canvas")])
+    mine = write_transcript(clone, "task-1", [user("Fix the join")])
+    chat = write_transcript(r.home, "chat-1", [user("Hello")])
+    inside = os.path.join(os.path.dirname(mine), "sub", "deep.jsonl")
+    write_lines(inside, [user("Below the folder is not in it")])
+
+    def forge(d):
+        for sid, path in (("secret", secret), ("proj-1", elsewhere), ("beta-task", neighbour), ("deep", inside),
+                          ("task-1", mine), ("chat-1", chat), ("no-path", ""), ("up", os.path.join(
+                              os.path.dirname(mine), "..", os.path.basename(os.path.dirname(elsewhere)), "proj-1.jsonl"))):
+            d["sources"][sid] = {"path": path, "line": 0, "kind": "task", "title": "x", "at": 1.0, "waiting": True}
+    store.change_res_state(r, forge)
+    assert sources._folders(r) == [os.path.dirname(chat), os.path.dirname(mine)]
+    assert sorted(cv["sid"] for cv in sources.conversations(r)) == ["chat-1", "task-1"]
+    assert sources.count(r) == 2 and len(sources.waiting(r)) == 2
+    waiting = {sid: rec["waiting"] for sid, rec in _sources(r).items()}
+    assert waiting == {"secret": False, "proj-1": False, "beta-task": False, "deep": False, "no-path": False,
+                       "up": False, "task-1": True, "chat-1": True}
+    assert [cv["sid"] for cv in sources.conversations(other)] == ["beta-task"]  # the neighbour's own, untouched
+
+
+def test_a_canvas_whose_clone_was_removed_still_learns_from_its_chat(world):
+    import shutil
+
+    _, r, clone = world
+    chat = write_transcript(r.home, "chat-1", [user("Hello")])
+    sources.note(r, "chat-1", r.home, "chat")
+    shutil.rmtree(clone)
+    assert "chat-1" in [cv["sid"] for cv in sources.conversations(r)]
+    assert os.path.dirname(chat) in sources._folders(r)
+
+
+def test_a_waiting_conversation_survives_a_moment_without_the_clone_folder(world):
+    """A transcript is in Claude Code's store, not in the clone: a clone folder that is away for a moment (moved
+    and moved back, pulled again) must not drop what was waiting to be learned from, whichever page asked for the
+    count meanwhile."""
+    _, r, clone = world
+    task = write_transcript(clone, "task-1", [user("Fix the join"), said("Done.")])
+    sources.note(r, "task-1", clone, "task")
+    assert sources._folders(r)[1] == os.path.dirname(task)
+    os.rename(clone, clone + ".away")
+    sources.count(r)  # what every page's poll asks
+    os.rename(clone + ".away", clone)
+    assert [cv["sid"] for cv in sources.conversations(r)] == ["task-1"]
 
 
 def test_title_names_a_turn_by_the_newest_thing_the_user_typed(world):

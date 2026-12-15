@@ -6,6 +6,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { characterApi, type Character, type Resident } from "@platform/lib/characters";
 import { isPageHidden } from "@platform/lib/pause-while-hidden";
+import { navigateUrl } from "@platform/lib/router";
+import { askConfirm } from "../dialogs/ask";
+import { botHref, parseBotsPath } from "../routes";
 import { putCharacter } from "./store";
 
 export interface CharacterDetail { character: Character; residents: Resident[] }
@@ -15,6 +18,8 @@ const listeners = new Set<() => void>();
 const readers = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlight = new Map<string, Promise<void>>();
+/** Characters with a session's chat open on the page (useCharacterWatch). */
+const watched = new Map<string, number>();
 
 const emit = () => { for (const l of [...listeners]) l(); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -48,7 +53,25 @@ function arm(id: string): void {
     timers.delete(id);
     if (!readers.get(id)) return;
     void (isPageHidden() ? Promise.resolve() : refreshCharacter(id)).then(() => arm(id));
-  }, busy(cache.get(id)) ? 2000 : 5000));
+  }, busy(cache.get(id)) || watched.get(id) ? 2000 : 5000));
+}
+
+/** A session's chat is open: a turn can start there at any moment and a short one would come and go between two
+ *  idle reads (the row, the header and the session never said "running"), so the read keeps the busy pace while
+ *  `on`. */
+export function useCharacterWatch(id: string, on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    watched.set(id, (watched.get(id) || 0) + 1);
+    // The idle timer already armed would wait out its 5 s: start the faster one now.
+    const t = timers.get(id);
+    if (t) { clearTimeout(t); timers.delete(id); }
+    arm(id);
+    return () => {
+      const left = (watched.get(id) || 1) - 1;
+      if (left > 0) watched.set(id, left); else watched.delete(id);
+    };
+  }, [id, on]);
 }
 
 /** The character and its residents (newest activity first), or null until the first read answers. */
@@ -85,4 +108,19 @@ export async function actOnCharacter<T>(id: string, call: () => Promise<T>, onEr
     void refreshCharacter(id, true);
     return undefined;
   }
+}
+
+/** The bot leaves one canvas, after a confirm: that session's chat and what it knows about the canvas go to the
+ *  trash folder, what it learned across canvases stays. A refusal (it is working there) says why in `onError`.
+ *  An open session of it returns to the list. `verb` is the control that asked ("Remove" on a row whose canvas is
+ *  gone, "Leave" in the This canvas tab). Resolves true when it left. */
+export async function leaveCanvas(c: Pick<Character, "id" | "name">, r: Pick<Resident, "id" | "canvas">, verb: "Remove" | "Leave", onError: (message: string) => void): Promise<boolean> {
+  const title = verb === "Remove" ? `Remove the ${r.canvas.name} session?` : `Leave ${r.canvas.name}?`;
+  const text = `${c.name}'s chat there and what it knows about that canvas move to the trash folder. What it learned across canvases stays.`;
+  if (!(await askConfirm(title, text, verb))) return false;
+  const left = await actOnCharacter(c.id, () => characterApi.removeResident(r.id), onError);
+  if (left === undefined) return false;
+  const at = parseBotsPath(location.pathname);
+  if (at.kind === "bot" && at.id === c.id && at.session === r.id) void navigateUrl(botHref(c.id, location.search), { replace: true });
+  return true;
 }

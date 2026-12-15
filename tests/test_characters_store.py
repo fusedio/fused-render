@@ -189,6 +189,102 @@ def test_a_clone_that_gains_its_marker_keeps_its_resident():
     assert got.id == r.id and got.canvas["id"] == "col-7" and len(store.residents(c)) == 1
 
 
+def test_two_canvases_with_ids_of_their_own_are_two_canvases_even_under_one_name():
+    """The first canvas was removed and another took its name: the newcomer does not inherit the first one's
+    memory. A name alone matches only while one side has no id of its own yet."""
+    c = make_character()
+    clone = make_clone("alpha", marker="col-1")
+    first = store.ensure_resident(c, store.canvas_of(clone))
+    make_clone("alpha", marker="col-2")  # a different canvas, same environment and name
+    canvas = store.canvas_of(clone)
+    assert canvas["id"] == "col-2" and store.resident_for(c, canvas) is None
+    second = store.ensure_resident(c, canvas)
+    assert second.id != first.id and second.home != first.home and len(store.residents(c)) == 2
+    assert store.resident_for(c, canvas).id == second.id
+    assert store.resident_for(c, dict(canvas, id="col-1")).id == first.id
+
+
+def test_a_name_matches_while_either_side_has_no_id_of_its_own():
+    same = store._same_canvas
+    real = {"id": "col-1", "env": "prod", "name": "alpha"}
+    assert same(real, dict(real, name="renamed", env="staging"))        # the id decides
+    assert same(real, {"id": "prod/alpha", "env": "prod", "name": "alpha"})   # the clone lost / never had a marker
+    assert same({"id": "prod/alpha", "env": "prod", "name": "alpha"}, real)
+    assert same(real, {"id": "", "env": "prod", "name": "alpha"}) and same({"env": "prod", "name": "alpha"}, real)
+    assert not same(real, {"id": "col-2", "env": "prod", "name": "alpha"})
+    assert not same(real, {"id": "prod/alpha", "env": "staging", "name": "alpha"})
+    assert not same(real, {"id": "prod/beta", "env": "prod", "name": "beta"})
+    assert not same({"id": "", "env": "prod", "name": "alpha"}, {"id": "", "env": "prod", "name": "beta"})
+    # `<env>/<name>` of ANOTHER place is an id like any other, not a placeholder for this one.
+    assert not same({"id": "staging/alpha", "env": "prod", "name": "alpha"}, real)
+
+
+def _forge(r, **canvas):
+    path = os.path.join(r.home, "resident.json")
+    d = json.load(open(path))
+    d["canvas"].update(canvas)
+    with open(path, "w") as fh:
+        json.dump(d, fh)
+    return store.resident(r.id)[1]
+
+
+def test_the_canvas_folder_of_a_manifest_is_kept_only_when_it_is_that_canvas_s_clone(tmp_path):
+    """`resident.json` is in a folder the resident's own session can write, and `canvas.dir` decides what that
+    session may read and where its tasks start."""
+    c = make_character()
+    r, clone = resident_in(c)
+    beta = make_clone("beta")
+    staging = make_clone("alpha", env="staging")
+    assert store.resident(r.id)[1].canvas["dir"] == clone == store.residents(c)[0].canvas["dir"]
+    assert _forge(r, dir=clone + os.sep).canvas["dir"] in (clone, clone + os.sep)  # the same folder, spelled twice
+    (tmp_path / "private").mkdir()
+    for forged in (str(tmp_path / "private"), os.path.expanduser("~"), "/", paths.root(), r.home,
+                   beta,                             # a clone, of another canvas
+                   staging,                          # the same name in another environment
+                   os.path.join(clone, "nodes"),     # inside the clone is not the clone
+                   os.path.dirname(clone), "relative/alpha", "", 7, None, ["x"]):
+        got = _forge(r, dir=forged)
+        assert got.canvas["dir"] == "", forged
+        assert (got.canvas["id"], got.canvas["env"], got.canvas["name"]) == ("prod/alpha", "prod", "alpha")
+    assert _forge(r, dir=clone).canvas["dir"] == clone
+    # … and a manifest cannot move the canvas under a folder either: env and name must be the folder's own.
+    assert _forge(r, dir=beta, name="beta").canvas["dir"] == beta
+    assert _forge(r, dir=beta, name="alpha").canvas["dir"] == ""
+    assert _forge(r, dir=staging, env="prod", name="alpha").canvas["dir"] == ""
+
+
+def test_a_clone_that_is_gone_is_still_the_canvas_s_folder():
+    """Whether the folder exists is asked where it matters (launch.spec, sources.discover): the record keeps its
+    place, so the pane can say the canvas is gone."""
+    c = make_character()
+    r, clone = resident_in(c)
+    shutil.rmtree(clone)
+    assert store.resident(r.id)[1].canvas["dir"] == clone
+
+
+def test_a_canvas_folder_that_cannot_be_checked_is_no_folder(monkeypatch):
+    from fused_render import canvases
+
+    c = make_character()
+    r, clone = resident_in(c)
+    monkeypatch.setattr(canvases, "clone_dir_for", lambda p: 1 / 0)
+    assert store.resident(r.id)[1].canvas["dir"] == ""
+
+
+def test_no_character_acts_on_its_own_while_canvases_is_off(monkeypatch):
+    from fused_render.shell import prefs
+
+    c = make_character()
+    assert store.for_scope("canvas") == c
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert store.for_scope("canvas") is None
+    assert store.get(c.id) == c and store.all() == [c]  # still there to read; nothing is removed
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    assert store.for_scope("canvas") == c
+    store.update(c.id, enabled=False)
+    assert store.for_scope("canvas") is None  # its own switch does the same
+
+
 def test_a_resident_s_state_has_its_defaults():
     c = make_character()
     r, _ = resident_in(c)

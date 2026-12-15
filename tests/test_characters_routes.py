@@ -87,6 +87,33 @@ def test_for_answers_whose_canvas_a_folder_is(api, c, tmp_path):
     assert api("GET", f"{P}/for?path={quote(clone)}") == nobody
 
 
+def test_for_counts_this_canvas_alone(api, c):
+    """Asked by every New-task landing in a canvas, every few seconds: never a walk over all the residents."""
+    a, a_clone = resident_in(c, "alpha")
+    b, b_clone = resident_in(c, "beta")
+    sources.add_note(a, "Note", "one")
+    sources.add_note(b, "Note", "two")
+    sources.add_note(b, "Note", "three")
+    assert api("GET", f"{P}/{c.id}")[1]["character"]["residents"] == 2
+    out = api("GET", f"{P}/for?path={quote(a_clone)}")[1]
+    assert (out["character"]["residents"], out["character"]["waiting"], out["resident"]["waiting"]) == (1, 1, 1)
+    assert set(out["character"]) == ROW_KEYS and out["character"]["id"] == c.id
+    out = api("GET", f"{P}/for?path={quote(b_clone)}")[1]
+    assert (out["character"]["residents"], out["character"]["waiting"], out["resident"]["id"]) == (1, 2, b.id)
+    gamma = make_clone("gamma")  # a canvas it has not moved into
+    out = api("GET", f"{P}/for?path={quote(gamma)}")[1]
+    assert (out["character"]["residents"], out["character"]["waiting"], out["resident"]) == (0, 0, None)
+
+
+def test_for_answers_nobody_while_canvases_is_off(api, c, monkeypatch):
+    from fused_render.shell import prefs
+
+    r, clone = resident_in(c)
+    assert api("GET", f"{P}/for?path={quote(clone)}")[1]["resident"]["id"] == r.id
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert api("GET", f"{P}/for?path={quote(clone)}") == (200, {"character": None, "resident": None, "canvas": None})
+
+
 # ---------------------------------------------------------------- residents ---
 def test_posting_a_resident_is_idempotent(api, c, tmp_path):
     clone = make_clone("alpha", marker="col-1")
@@ -217,6 +244,65 @@ def test_a_resident_s_memory_reads_and_writes(api, c):
     assert api("GET", f"{P}/{c.id}/memory") == (200, {"text": ""})
     assert api("PUT", url, {"text": 7})[0] == 400
     assert api("GET", f"{P}/residents/nope/memory")[0] == 404 and api("PUT", f"{P}/residents/nope/memory", {"text": ""})[0] == 404
+
+
+A = "- [1 · 2026-12-01] The roads join on osm_id.\n"
+B = "- [1 · 2026-12-14] Learned overnight.\n"
+C_ = "- [1 · 2026-12-14] Typed by the user.\n"
+
+
+@needs_git
+@pytest.mark.parametrize("which", ["character", "resident"])
+def test_a_save_over_a_memory_that_moved_on_keeps_both_sides_lines(api, c, which):
+    """The editor's draft began from `base`; a learning run landed (or the chat wrote a line) meanwhile."""
+    r, _ = resident_in(c)
+    home, url = (c.home, f"{P}/{c.id}/memory") if which == "character" else (r.home, f"{P}/residents/{r.id}/memory")
+    path = os.path.join(home, "memory.md")
+    hm.write_text(path, A)
+    base = api("GET", url)[1]["text"]
+    hm.write_text(path, A + B)  # … while the editor was open
+    status, out = api("PUT", url, {"text": A + C_, "base": base})
+    assert status == 200 and sorted(out["text"].splitlines()) == sorted((A + B + C_).splitlines())
+    assert open(path).read() == out["text"] and out["text"].endswith("\n")
+    assert api("GET", url)[1]["text"] == out["text"]
+
+
+def test_a_save_from_where_the_file_still_is_writes_the_draft(api, c):
+    path = os.path.join(c.home, "memory.md")
+    hm.write_text(path, A + B)
+    # The draft removes a line: with nothing changed underneath, that is what is saved.
+    assert api("PUT", f"{P}/{c.id}/memory", {"text": A, "base": A + B}) == (200, {"text": A})
+    # Whitespace at the ends is not "moved on" (the editor may trim what it was given).
+    assert api("PUT", f"{P}/{c.id}/memory", {"text": B, "base": A.rstrip("\n")}) == (200, {"text": B})
+    assert api("PUT", f"{P}/{c.id}/memory", {"text": "", "base": B}) == (200, {"text": ""})
+
+
+def test_a_save_without_a_base_writes_the_draft_as_before(api, c):
+    path = os.path.join(c.home, "memory.md")
+    hm.write_text(path, A + B)
+    assert api("PUT", f"{P}/{c.id}/memory", {"text": C_}) == (200, {"text": C_})
+    for not_text in (7, None, ["x"], {"a": 1}):  # a base that is not text is no base
+        hm.write_text(path, A + B)
+        assert api("PUT", f"{P}/{c.id}/memory", {"text": C_, "base": not_text}) == (200, {"text": C_}), not_text
+
+
+def test_a_save_that_cannot_be_merged_writes_the_draft(api, c, monkeypatch):
+    from fused_render.characters import history
+
+    path = os.path.join(c.home, "memory.md")
+    hm.write_text(path, A + B)
+    monkeypatch.setattr(history, "merge_lines", lambda current, base, new: None)  # no git on this machine
+    assert api("PUT", f"{P}/{c.id}/memory", {"text": A + C_, "base": A}) == (200, {"text": A + C_})
+
+
+@needs_git
+def test_a_draft_without_its_final_newline_does_not_double_a_line_when_merged(api, c):
+    """A textarea's text often ends without a newline. Saved over a memory that gained a line meanwhile, every
+    fact is still there once."""
+    path = os.path.join(c.home, "memory.md")
+    hm.write_text(path, A + B)  # B landed while the editor was open on A
+    status, out = api("PUT", f"{P}/{c.id}/memory", {"text": A.rstrip("\n"), "base": A})
+    assert status == 200 and out["text"] == A + B
 
 
 @needs_git

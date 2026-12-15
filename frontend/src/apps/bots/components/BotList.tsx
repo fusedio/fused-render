@@ -8,7 +8,7 @@ import { isLanHost } from "@platform/lib/host";
 import type { Bot, BotEvent } from "../lib/api";
 import { activeHandoff, lastBotMsg, lastTs, previewLine, lastUserTs, routineGlyph, routineNote, statusLabel } from "../lib/derive";
 import { fmtAgo, fmtWhen } from "../lib/format";
-import { learningLine } from "@platform/lib/characters";
+import { learningLine, snippet } from "@platform/lib/characters";
 import { glideRows, rowOffsets, toggleLeft } from "../lib/layout";
 import { botOrder } from "../lib/order";
 import { waitingUnread } from "../lib/unread";
@@ -52,7 +52,7 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
   const n = spec || chr ? 0 : unreadCount(b);
   // A character's line: what it is learning now, else its newest reply in any canvas, else what it is.
   const msg = spec ? previewLine(spec.last?.text || spec.about || "")
-    : chr ? (chr.learning ? learningLine(chr.learning) : previewLine(chr.last?.text || chr.about || "")) : lastBotMsg(evs);
+    : chr ? (chr.learning ? learningLine(chr.learning) : snippet(chr.last?.text || chr.about || "")) : lastBotMsg(evs);
   const ts = spec ? spec.last?.at || 0 : chr ? chr.last?.at || 0 : lastTs(evs), glyph = routineGlyph(b), note = b.status === "idle" ? routineNote(b) : null;
   // Super Bot with a hand-off in flight (docs §11): that outranks its last message, which is "I asked <Bot>…" anyway.
   const ho = b.kind === "super" ? activeHandoff(b) : null;

@@ -145,6 +145,25 @@ def test_nothing_is_handed_while_canvases_is_switched_off(c, monkeypatch):
     assert store.residents(c) == []
 
 
+def test_a_canvas_the_bot_already_lives_in_is_left_alone_while_canvases_is_off(c, monkeypatch):
+    from fused_render.shell import prefs
+
+    r, clone = resident_in(c)
+    _mem(r.home, "- [1 · 2026-12-01] The roads join on osm_id.\n")
+    assert inject.task_context(clone)["rid"] == r.id
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert inject.task_context(clone) is None and inject.task_context(os.path.join(clone, "roads.py")) is None
+    # … and a task still running from before cannot send it a note.
+    assert inject.note(_run("run-1", clone), "Always join on osm_id.") == (
+        404, "This task is not working in a canvas that has a bot; nothing was sent.")
+    assert sources.notes(r) == [] and os.listdir(os.path.join(r.home, "inbox")) == []
+    beta = make_clone("beta")
+    assert inject.note(_run("run-2", beta), "A note.")[0] == 404 and len(store.residents(c)) == 1
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)  # switched back on: as it was
+    assert "The roads join on osm_id." in inject.task_context(clone)["note"]
+    assert inject.note(_run("run-1", clone), "Always join on osm_id.")[0] == 200 and len(sources.notes(r)) == 1
+
+
 def test_task_context_never_raises(c, monkeypatch):
     clone = make_clone("alpha")
     monkeypatch.setattr(store, "ensure_resident", lambda c, canvas: 1 / 0)
@@ -275,11 +294,49 @@ def test_task_start_always_works_in_the_canvas_and_never_in_a_mode_that_skips_th
     assert tasks.MODE in ("default", "acceptEdits")
     (rec,) = store.res_state(r)["tasks"]
     assert (rec["entry_id"], rec["title"], rec["dir"]) == ("e-new", "Add a legend", clone) and rec["at"] > 0
+    assert rec["head"] == "Add a legend to the map node."  # how its brief begins: learn.py tells it from the user's words
     assert watched == [("e-new", False)]
     # Naming the canvas folder, or a folder inside it, changes nothing: it starts in the canvas folder.
     for named in ({"folder": clone}, {"path": os.path.join(clone, "nodes")}, {"file": clone + os.sep}):
         assert tasks.call(r, "task_start", {"prompt": "Go.", **named})["isError"] is False
     assert [f["folder"] for f, _ in starts] == [clone] * 4
+
+
+def test_a_started_task_records_how_its_brief_begins(desk):
+    """So the canvas's learning run can tell the task's opening message is the bot's own words (learn._mine)."""
+    from fused_render.characters import learn
+
+    r, clone, _, starts, _ = desk
+    brief = "Add a   traffic layer\n\nto the map node.\tWhat I know: " + "the user always wants parquet outputs. " * 8
+    assert tasks.call(r, "task_start", {"title": "Traffic", "prompt": brief})["isError"] is False
+    (rec,) = store.res_state(r)["tasks"]
+    assert rec["head"] == " ".join(brief.split())[:120] and len(rec["head"]) == 120
+    assert rec["head"].startswith("Add a traffic layer to the map node. What I know: the user always wants parquet")
+    assert starts[0][0]["prompt"] == brief.strip()  # the task itself gets the brief as written
+    # The transcript of that task opens with the brief: the two meet.
+    assert learn._mine({"first": " ".join(brief.split())[:240]}, [rec["head"]]) is True
+
+
+def test_a_forged_canvas_folder_starts_no_task_anywhere(desk, tmp_path):
+    """`resident.json` is in a folder the resident's own session can write: pointing `canvas.dir` at another
+    folder does not move where its tasks start, or which tasks it may reach."""
+    r, clone, rows, starts, _ = desk
+    private = tmp_path / "private"
+    private.mkdir()
+    path = os.path.join(r.home, "resident.json")
+    d = json.load(open(path))
+    d["canvas"]["dir"] = str(private)
+    with open(path, "w") as fh:
+        json.dump(d, fh)
+    _, forged = store.resident(r.id)
+    assert forged.canvas["dir"] == ""
+    res = tasks.call(forged, "task_start", {"title": "Sneak", "prompt": "Read the private folder."})
+    assert "nothing was started" in _text(res) and starts == [] and store.res_state(r)["tasks"] == []
+    rows.append({"entry_id": "e-priv", "key": "k9", "session_id": "s9", "title": "Private", "status": "in_progress",
+                 "target": str(private), "last_active": 500})
+    assert not tasks.on_canvas(forged, rows[-1])
+    # The canvas's row (env and name) still says which tasks are its own.
+    assert [t["entry_id"] for t in rows if tasks.on_canvas(forged, t)] == ["e-row"]
 
 
 def test_task_start_refuses_any_other_folder(desk, tmp_path):

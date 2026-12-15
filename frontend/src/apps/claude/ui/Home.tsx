@@ -72,7 +72,9 @@ export function Home({
   // THE CANVAS BOT (platform/lib/characters): inside a canvas, the bot that lives there has a card under the
   // composer, and a press swaps this landing for its chat (one thread per canvas) until Back. Nothing for any
   // other target, or where the bot is off or the server has none.
-  const bot = useCanvasBot(cardProps.file ?? null);
+  // `holdsPanelDraft` is the chat's word for "this landing is the workspace panel's": that host alone brings an
+  // open bot chat back after a reload (useCanvasBot).
+  const bot = useCanvasBot(cardProps.file ?? null, !!cardProps.holdsPanelDraft);
   if (bot.chat) {
     return (
       <BotChatView character={bot.chat.character} canvas={bot.chat.resident.canvas.name} onBack={bot.close}>

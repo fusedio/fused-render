@@ -5,13 +5,12 @@
 // canvas's name and "Open canvas" in the head. The column's chrome is ChatPane's own: header, toast, `.tw`.
 import { useEffect, type MouseEvent } from "react";
 import { ResidentChat } from "@apps/claude/characters/ResidentChat";
-import { canvasHref, learningLine, livesIn, residentCounts, residentStatusWord, type Character, type Resident } from "@platform/lib/characters";
+import { canvasHref, learningLine, livesIn, residentCounts, residentStatusWord, snippet, type Character, type Resident } from "@platform/lib/characters";
 import { navigateUrl } from "@platform/lib/router";
 import { useBotsRoute } from "../hooks/useBotsRoute";
-import { previewLine } from "../lib/derive";
 import { toggleRight } from "../lib/layout";
 import { botHref, sessionHref } from "../routes";
-import { residentClear, useCharacterDetail } from "../state/character";
+import { leaveCanvas, residentClear, useCharacterDetail, useCharacterWatch } from "../state/character";
 import { showBanner } from "../state/store";
 import { EarlierChats } from "./EarlierChats";
 import { when } from "./ExpertTabs";
@@ -31,9 +30,13 @@ function link(href: string) {
   };
 }
 
+/** A refused leave (the bot is working there) stays up until dismissed: the page's next poll would take a passing
+ *  banner down before it is read. */
+const refused = (message: string) => showBanner(message, { sticky: true });
+
 function SessionRow({ c, r }: { c: Character; r: Resident }) {
   const word = residentStatusWord(r.status), counts = residentCounts(r);
-  const said = previewLine(r.last?.text);
+  const said = snippet(r.last?.text);
   return (
     <li className="xp-row" data-session={r.id}>
       <a className="xp-head xp-ov-link" title={`Open ${c.name}'s chat in ${r.canvas.name}`} {...link(sessionHref(c.id, r.id, location.search))}>
@@ -49,6 +52,13 @@ function SessionRow({ c, r }: { c: Character; r: Resident }) {
           <span className="xp-chips">{[...(r.canvas.exists ? [] : ["canvas removed"]), ...counts].map((t) => <span key={t} className="xp-chip">{t}</span>)}</span>
         ) : null}
       </a>
+      {/* Its canvas is gone: nothing opens it any more, so the row offers the way out. */}
+      {r.canvas.exists ? null : (
+        <div className="xp-actions px-3 pb-2">
+          <button type="button" className="xp-chipbtn danger" title={`Remove this session: ${c.name}'s chat and what it knew about ${r.canvas.name} move to the trash folder`}
+            onClick={() => { void leaveCanvas(c, r, "Remove", refused); }}>Remove</button>
+        </div>
+      )}
     </li>
   );
 }
@@ -58,8 +68,8 @@ function Sessions({ c, residents }: { c: Character; residents: Resident[] | null
   if (!residents.length) {
     return (
       <div className="empty hero">
-        <div className="herotitle">No canvases yet</div>
-        <div className="herotext">{c.name} appears in a canvas the first time you open that canvas's New task panel or run a task there.</div>
+        <div className="herotitle">No sessions yet</div>
+        <div className="herotext">{c.name} gets a session in a canvas when you open its card in that canvas's New task panel, or when a task runs there.</div>
       </div>
     );
   }
@@ -83,6 +93,7 @@ export function CharacterMain({ c }: { c: Character }) {
   const d = useCharacterDetail(c.id);
   const now = d?.character || c;
   const r = rid ? d?.residents.find((x) => x.id === rid) : undefined;
+  useCharacterWatch(c.id, !!rid);
   // A session the URL names that is not there (deleted, a stale link): its list.
   useEffect(() => {
     if (rid && d && !r) void navigateUrl(botHref(c.id, location.search), { replace: true });
@@ -94,7 +105,7 @@ export function CharacterMain({ c }: { c: Character }) {
     <section className="chat">
       <header>
         {rid ? (
-          <button id="cback" className="ptog" title={`All of ${now.name}'s canvases`} aria-label={`All of ${now.name}'s canvases`}
+          <button id="cback" className="ptog" title="All sessions" aria-label="All sessions"
             onClick={() => { void navigateUrl(botHref(c.id, location.search)); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
           </button>

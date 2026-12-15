@@ -51,10 +51,12 @@ export function ResidentChat({ resident, model, effort, clearRef, above, screenN
   }, [clear, clearRef]);
 
   if (!chat) return null;
+  // `backend`: a character runs on Claude whatever the default agent in Preferences is (an expert's chat names its
+  // agent the same way); without it the first message would start on that default and the server refuses it.
   return (
     <>
       {above ? above(chat) : null}
-      <ChatMount key={`${epoch}:${model}:${effort}:${chat.session_id || ""}`} file={resident.home} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
+      <ChatMount key={`${epoch}:${model}:${effort}:${chat.session_id || ""}`} file={resident.home} backend="claude" {...(chat.session_id ? { sessionId: chat.session_id } : {})}
         extraParams={{ expert: resident.key }} permission="auto" model={model} {...(effort ? { effort } : {})} settingsFixed
         onClear={clear} chatOnly peek noAnnTools paramsSource="memory" {...(screenNote ? { screenNote } : {})} />
     </>

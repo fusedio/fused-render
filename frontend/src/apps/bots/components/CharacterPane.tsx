@@ -22,7 +22,7 @@ import { useBotsRoute } from "../hooks/useBotsRoute";
 import { faceOf } from "../lib/face";
 import { fmtWhen, fmtWhenShort } from "../lib/format";
 import { agoShort } from "../lib/memdiff";
-import { SKILLS_CHANGED, actOnCharacter, refreshCharacter, residentClear, useCharacterDetail } from "../state/character";
+import { SKILLS_CHANGED, actOnCharacter, leaveCanvas, refreshCharacter, residentClear, useCharacterDetail } from "../state/character";
 import { openDialog, showBanner } from "../state/store";
 import { FactCard, I, Ring, Section, Tip, parseFacts, skillTitle, when } from "./ExpertTabs";
 import { Face } from "./Face";
@@ -58,6 +58,9 @@ function useRead<T>(read: () => Promise<T>, deps: unknown[]): { data: T | null; 
 function Overview({ c }: { c: Character }) {
   useAgentBackends();  // the model lists are the agent catalog's: draw again once it has loaded
   const act = <T,>(call: () => Promise<T>) => actOnCharacter(c.id, call, showBanner);
+  // A Learn now the server answered "nothing started" to: said under the button until something moves.
+  const [idle, setIdle] = useState(false);
+  useEffect(() => { setIdle(false); }, [c.waiting, c.last_learned, !!c.learning]);
   const status = c.learning ? "Learning now" : c.running ? "Working" : !c.enabled ? "Off" : c.waiting ? `${c.waiting} waiting to learn` : "Up to date";
   // The model and effort every resident's chat runs on, from the catalog the task page offers (ExpertDialog.tsx).
   const models = backendOf("claude").models;
@@ -93,7 +96,8 @@ function Overview({ c }: { c: Character }) {
           {c.learning
             ? <button type="button" className="xp-ghost" onClick={() => { void act(() => characterApi.stopLearn(c.id)); }}>Stop</button>
             : <button type="button" className="xp-primary" disabled={!c.waiting} title={c.waiting ? "Run the nightly learning now" : "Nothing is waiting to be learned"}
-              onClick={() => { void act(() => characterApi.learn(c.id)); }}>Learn now</button>}
+              onClick={() => { setIdle(false); void act(() => characterApi.learn(c.id)).then((r) => { if (r && !r.started) setIdle(true); }); }}>Learn now</button>}
+          {idle && !c.learning ? <span className="xp-none muted" role="status">Nothing new to learn.</span> : null}
         </div>
       </div>
       <div className="xp-ov-sec">
@@ -158,7 +162,7 @@ function SkillsTab({ c, skills, reload }: { c: Character; skills: CharacterSkill
                   <span className={`xp-ov-kind ${tone}`} title={why}>{word}</span>
                   <span className={`xp-origin${on ? "" : " muted"}`}>{skillTitle({ ...k, text: k.body })}</span>
                 </button>
-                <span className="xp-x" title={on ? "On: used in every canvas" : "Off: not used"}>
+                <span className="mr-3 inline-flex" title={on ? "On: used in every canvas" : "Off: not used"}>
                   <Switch size="sm" aria-label={`Use ${k.name}`} checked={on} disabled={busy === k.name} onCheckedChange={(v) => toggle(k, !!v)} />
                 </span>
               </div>
@@ -182,20 +186,27 @@ function SkillsTab({ c, skills, reload }: { c: Character; skills: CharacterSkill
 
 // ------------------------------------------------------------------------------------------------ Memory
 /** A memory file read as a document, edited in place: Edit swaps it for its text, Save writes it. */
-function MemoryEditor({ text, empty, label, onSave }: { text: string; empty: string; label: string; onSave: (text: string) => Promise<unknown> }) {
-  const [draft, setDraft] = useState<string | null>(null);
+function MemoryEditor({ text: read, empty, label, onSave }: { text: string; empty: string; label: string; onSave: (text: string, base: string) => Promise<{ text: string }> }) {
+  // `base`: the text Edit started from, sent with the save, so a file that moved meanwhile (a learning run, the
+  // bot's own note) is merged by the server and not overwritten. `saved`: the server's answer (the merged text),
+  // shown until the pane's next read carries it.
+  const [edit, setEdit] = useState<{ draft: string; base: string } | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useEffect(() => { setSaved(null); }, [read]);
+  const text = saved ?? read, draft = edit ? edit.draft : null;
+  const setDraft = (v: string | null) => setEdit(v === null ? null : { draft: v, base: edit ? edit.base : text });
   const save = () => {
-    if (draft === null) return;
+    if (!edit) return;
     setSaving(true);
-    void onSave(draft).then(() => setDraft(null), (e) => showBanner(e instanceof Error ? e.message : String(e))).finally(() => setSaving(false));
+    void onSave(edit.draft, edit.base).then((r) => { setSaved(r.text); setEdit(null); }, (e) => showBanner(e instanceof Error ? e.message : String(e))).finally(() => setSaving(false));
   };
   if (draft !== null) {
     return (
       <>
         <Textarea aria-label={label} rows={12} className="max-h-[50vh]" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="xp-actions">
-          <button type="button" className="xp-primary" disabled={saving || draft === text} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+          <button type="button" className="xp-primary" disabled={saving || draft === edit?.base} onClick={save}>{saving ? "Saving…" : "Save"}</button>
           <button type="button" className="xp-ghost" disabled={saving} onClick={() => setDraft(null)}>Cancel</button>
         </div>
       </>
@@ -240,7 +251,7 @@ function MemoryTab({ c, memory, lessons, reload }: { c: Character; memory: strin
     <div className="xp-tab">
       <Section label="What holds across canvases">
         <MemoryEditor text={memory} label={`${c.name}'s memory`} empty="Nothing yet. It adds a line when the same thing holds in more than one canvas."
-          onSave={(text) => characterApi.saveMemory(c.id, text).then(reload)} />
+          onSave={(text, base) => characterApi.saveMemory(c.id, text, base).then((r) => { reload(); return r; })} />
       </Section>
       <Lessons lessons={lessons} />
       {lessons.length ? null : <Tip>Each canvas's learning run sends up what might hold elsewhere. Those lessons wait here until the next run works them into this memory.</Tip>}
@@ -305,13 +316,16 @@ function CanvasTab({ c, r }: { c: Character; r: Resident }) {
   const waiting = useRead(() => characterApi.residentWaiting(r.id), [r.id, r.waiting, r.updated, !!c.learning]);
   const act = <T,>(call: () => Promise<T>) => actOnCharacter(c.id, call, showBanner);
   const items = waiting.data || [], word = residentStatusWord(r.status);
+  // A Learn the server answered "nothing started" to: said by the buttons until something moves.
+  const [idle, setIdle] = useState(false);
+  useEffect(() => { setIdle(false); }, [r.waiting, r.updated, !!c.learning]);
   return (
     <div className="xp-tab">
       <div className="xp-runhead"><b>{r.canvas.name}</b><span>{[r.canvas.env, word, r.tasks_running ? `${plural(r.tasks_running, "task")} running` : ""].filter(Boolean).join(" · ")}</span></div>
       <Section label="What it knows about this canvas">
         {memory.data === null ? <p className="xp-none">{memory.err || "Loading…"}</p> : (
           <MemoryEditor text={memory.data.text} label={`What ${c.name} knows about ${r.canvas.name}`} empty="Nothing yet. It learns from the tasks and chats in this canvas."
-            onSave={(text) => characterApi.saveResidentMemory(r.id, text).then(() => { memory.reload(); void refreshCharacter(c.id, true); })} />
+            onSave={(text, base) => characterApi.saveResidentMemory(r.id, text, base).then((saved) => { memory.reload(); void refreshCharacter(c.id, true); return saved; })} />
         )}
       </Section>
       <Section label={items.length ? `Waiting to learn · ${items.length}` : "Waiting to learn"}>
@@ -329,9 +343,12 @@ function CanvasTab({ c, r }: { c: Character; r: Resident }) {
       <div className="xp-actions">
         <button type="button" className="xp-primary" disabled={!items.length || !!c.learning}
           title={c.learning ? "A learning run is going" : items.length ? "Read what is waiting here right away" : "Nothing is waiting in this canvas"}
-          onClick={() => { void act(() => characterApi.learnResident(r.id)).then(() => { waiting.reload(); memory.reload(); }); }}>Learn from this canvas now</button>
+          onClick={() => { setIdle(false); void act(() => characterApi.learnResident(r.id)).then((res) => { if (res && !res.started) setIdle(true); waiting.reload(); memory.reload(); }); }}>Learn from this canvas now</button>
         <button type="button" className="xp-ghost" title="A fresh chat; the earlier one stays above it, folded" onClick={() => residentClear.current?.()}>Clear chat</button>
+        <button type="button" className="xp-ghost" title={`${c.name} leaves this canvas: its chat here and what it knows about the canvas move to the trash folder`}
+          onClick={() => { void leaveCanvas(c, r, "Leave", (m) => showBanner(m, { sticky: true })); }}>Leave this canvas</button>
       </div>
+      {idle && !c.learning ? <p className="xp-none muted" role="status">Nothing new to learn.</p> : null}
     </div>
   );
 }

@@ -4,6 +4,8 @@ from _characters_conftest import *  # noqa: F401,F403
 import json
 import os
 
+import pytest
+
 from fused_render.characters import paths, store
 
 
@@ -56,7 +58,7 @@ def test_scratch_of_names_a_learning_run_s_folder():
 
 def test_scan_reads_manifests_and_skips_dot_folders():
     root = paths.root()
-    for folder, body in (("canvas-bot", {"id": "c1"}), ("other", {"id": "c2"}), (".state", {"id": "c3"}),
+    for folder, body in (("canvas-bot", {"id": "c1c1c1c1"}), ("other", {"id": "0a1b2c3d"}), (".state", {"id": "c3c3c3c3"}),
                          ("no-id", {"name": "x"}), ("not-an-object", [1]), ("empty-id", {"id": ""})):
         os.makedirs(os.path.join(root, folder))
         with open(os.path.join(root, folder, paths.MANIFEST), "w") as fh:
@@ -64,14 +66,35 @@ def test_scan_reads_manifests_and_skips_dot_folders():
     os.makedirs(os.path.join(root, "bare"))
     with open(os.path.join(root, "bad-json"), "w") as fh:
         fh.write("{")
-    assert paths.scan() == {"c1": os.path.join(root, "canvas-bot"), "c2": os.path.join(root, "other")}
+    assert paths.scan() == {"c1c1c1c1": os.path.join(root, "canvas-bot"), "0a1b2c3d": os.path.join(root, "other")}
     home = os.path.join(root, "canvas-bot")
     assert paths.scan_residents(home) == {}  # no residents folder yet
-    for folder, body in (("alpha-r1", {"id": "r1"}), (".hidden", {"id": "r2"}), ("beta-r3", {})):
+    for folder, body in (("alpha-r1", {"id": "a1a1a1a1"}), (".hidden", {"id": "b2b2b2b2"}), ("beta-r3", {})):
         os.makedirs(os.path.join(home, paths.RESIDENTS, folder))
         with open(os.path.join(home, paths.RESIDENTS, folder, paths.RESIDENT_MANIFEST), "w") as fh:
             json.dump(body, fh)
-    assert paths.scan_residents(home) == {"r1": os.path.join(home, paths.RESIDENTS, "alpha-r1")}
+    assert paths.scan_residents(home) == {"a1a1a1a1": os.path.join(home, paths.RESIDENTS, "alpha-r1")}
+
+
+@pytest.mark.parametrize("forged", ["r1", "1a2b3c4", "1a2b3c4d5", "1A2B3C4D", "1a2b3c4g", "../../etc", "1a2b3c4d/..",
+                                    " 1a2b3c4d", "1a2b3c4d\n", 12345678, ["1a2b3c4d"], None])
+def test_only_an_id_the_app_mints_is_an_id(forged):
+    """A manifest sits in a folder its own session can write, and its id is joined into paths the app removes
+    (`digest_dir`): eight lowercase hex digits, or the folder is nobody's."""
+    c = make_character()
+    assert paths.scan() == {c.id: c.home}  # the app's own ids have that shape
+    for base, manifest, scan in ((paths.root(), paths.MANIFEST, paths.scan),
+                                 (os.path.join(c.home, paths.RESIDENTS), paths.RESIDENT_MANIFEST,
+                                  lambda: paths.scan_residents(c.home))):
+        folder = os.path.join(base, "forged")
+        os.makedirs(folder)
+        with open(os.path.join(folder, manifest), "w") as fh:
+            json.dump({"id": forged, "character": c.id,
+                       "canvas": {"id": "prod/x", "env": "prod", "name": "x", "dir": "/nowhere"}}, fh)
+        paths._reset()
+        assert folder not in scan().values(), (forged, manifest)
+    assert paths.resident_of_path(os.path.join(c.home, paths.RESIDENTS, "forged")) is None
+    assert store.residents(c) == [] and store.all() == [c]
 
 
 def test_scan_without_a_root_is_empty():
@@ -96,11 +119,11 @@ def test_resident_of_path_is_not_stuck_on_a_miss_and_forgets_on_reset():
     assert paths.resident_of_path(folder) is None  # asked before it exists: the miss is not kept
     os.makedirs(folder)
     with open(os.path.join(folder, paths.RESIDENT_MANIFEST), "w") as fh:
-        json.dump({"id": "r9", "character": c.id, "canvas": {"id": "prod/later", "env": "prod", "name": "later",
-                                                           "dir": "/nowhere"}}, fh)
-    assert paths.resident_of_path(folder) == "r9"
+        json.dump({"id": "9f9f9f9f", "character": c.id, "canvas": {"id": "prod/later", "env": "prod", "name": "later",
+                                                                 "dir": "/nowhere"}}, fh)
+    assert paths.resident_of_path(folder) == "9f9f9f9f"
     os.remove(os.path.join(folder, paths.RESIDENT_MANIFEST))
-    assert paths.resident_of_path(folder) == "r9"  # cached per folder: no read per transcript
+    assert paths.resident_of_path(folder) == "9f9f9f9f"  # cached per folder: no read per transcript
     paths._reset()
     assert paths.resident_of_path(folder) is None
 
