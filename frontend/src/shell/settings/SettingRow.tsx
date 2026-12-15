@@ -239,6 +239,7 @@ export function PrefToggleRow({
   off,
   status,
   children,
+  controlLead,
   onChange,
 }: {
   id: SettingId;
@@ -249,6 +250,8 @@ export function PrefToggleRow({
   off?: boolean;
   status?: ReactNode;
   children?: ReactNode;
+  /** Drawn left of the switch, in the control cell (Workbench's "Open canvases"). */
+  controlLead?: ReactNode;
   onChange: (p: Prefs) => void;
 }) {
   const { busy, error, run } = usePrefWrite(onChange);
@@ -258,7 +261,10 @@ export function PrefToggleRow({
       off={off}
       status={status}
       control={
-        <RowSwitch id={id} checked={checked} disabled={busy || disabled} onChange={(v) => void run(() => put(v), after)} />
+        <>
+          {controlLead}
+          <RowSwitch id={id} checked={checked} disabled={busy || disabled} onChange={(v) => void run(() => put(v), after)} />
+        </>
       }
     >
       {children}
