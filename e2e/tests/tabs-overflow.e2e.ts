@@ -17,7 +17,8 @@ function shownTabPlace() {
   return {
     inRun: t.left >= r.left - 0.5 && t.right <= r.right + 0.5,
     clearOfChevron: !c || t.right <= c.left + 0.5 || t.left >= c.right - 0.5,
-    label: tab.getAttribute('title') ?? '',
+    // The tab's whole title is its caption (`data-hint`), not a `title` (D1688).
+    label: tab.getAttribute('data-hint') ?? '',
   };
 }
 
@@ -45,7 +46,9 @@ describe('Tabs overflow', () => {
 
     // A narrower window keeps it in view too.
     await tabs.getByRole('tab', 'f01').press('End');
-    await tabs.getByRole('tab', 'f40').press('Enter');
+    // At their floor the other tabs show no title, so they have no name:
+    // f40 is the last of the 41 (Home first).
+    await tabs.getByRole('tab').nth(40).press('Enter');
     await browser.setViewport({ width: 600, height: 800 });
     await expect(tabs.getByRole('tab', 'f40')).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => browser.evaluate(shownTabPlace)).toEqual({ inRun: true, clearOfChevron: true, label: 'f40' });

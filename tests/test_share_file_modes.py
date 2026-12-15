@@ -335,7 +335,7 @@ def shim(monkeypatch):
 def test_shim_publish_public_creates_a_public_collection_with_no_session(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    out = shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+    out = shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                         "name": "demo.fused", "file": str(f), "mode": "public"})
     assert out["mode"] == "public"
     assert out["session_token"] is None
@@ -346,7 +346,7 @@ def test_shim_publish_public_creates_a_public_collection_with_no_session(shim, t
 def test_shim_publish_temporary_sets_team_scope_and_mints_a_session(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    out = shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+    out = shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                         "name": "demo.fused", "file": str(f), "mode": "temporary"})
     assert out["mode"] == "temporary"
     assert out["session_token"]
@@ -358,7 +358,7 @@ def test_shim_publish_temporary_sets_team_scope_and_mints_a_session(shim, tmp_pa
 def test_shim_publish_mode_switch_reissues_the_share_token(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    req = {"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File", "name": "demo.fused",
+    req = {"share_id": "demo-abc123", "viewer": "public/Fused_App_File", "name": "demo.fused",
           "file": str(f)}
     first = shim.publish({**req, "mode": "public"})
     second = shim.publish({**req, "mode": "temporary"})
@@ -369,5 +369,5 @@ def test_shim_publish_rejects_an_unknown_mode(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
     with pytest.raises(shim.ShareError):
-        shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+        shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                      "name": "demo.fused", "file": str(f), "mode": "private"})

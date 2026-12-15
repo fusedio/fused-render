@@ -126,7 +126,7 @@ def test_publish_unshareable_extension_is_refused_before_signin_check(client, tm
     assert ".ipynb" in resp.json()["error"]
 
 
-def test_publish_calls_the_shim_with_the_resolved_viewer_token(client, tmp_path, monkeypatch):
+def test_publish_calls_the_shim_with_the_resolved_viewer(client, tmp_path, monkeypatch):
     _sign_in(tmp_path, monkeypatch)
     path = make_file(tmp_path, "demo.fused")
     captured = {}
@@ -148,7 +148,9 @@ def test_publish_calls_the_shim_with_the_resolved_viewer_token(client, tmp_path,
     body = resp.json()
     assert body["ok"] is True
     assert body["shared"]["viewer"] == "Fused_App_File"
-    assert captured["request"]["viewer_token"] == "UDF_Fused_App_File"
+    # The community handle reference, not the `UDF_` token: only a deployment
+    # with a public environment mints those.
+    assert captured["request"]["viewer"] == "public/Fused_App_File"
     assert captured["request"]["action"] == "publish"
 
     # Re-fetching status now reports the share from the local record.

@@ -86,7 +86,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { AppWindow, Bot, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, FileText, Folder, Globe, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
@@ -176,6 +176,8 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
   // the strip's size.
   git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
+  // A browser tab (SPEC §58) before its site's own icon arrives.
+  web: <Globe {...LUCIDE} />,
   page: <FileText {...LUCIDE} />,
 };
 
@@ -220,8 +222,20 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
   // Not draggable: the browser's own image drag would cancel a tab's drag
-  // (WS-59) before it lifts.
-  return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" draggable={false} onError={() => setBroken(src)} />;
+  // (WS-59) before it lifts. A browser tab's icon is its SITE's (SPEC §58):
+  // asked for without a referrer, so the site never learns this window's
+  // address; every other tab's icon is asked for as before.
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      referrerPolicy={tab.kind === "web" ? "no-referrer" : undefined}
+      className="ws-tab-icon"
+      draggable={false}
+      onError={() => setBroken(src)}
+    />
+  );
 }
 
 // The tab search's rows wear the strip's own icons.

@@ -42,7 +42,7 @@
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
-import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
+import { isDraftTask, ringFailed, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
@@ -533,6 +533,40 @@ export function standsOn(place: RailPlace, pageRoot: string | null | undefined):
   return file.slice(0, Math.max(file.lastIndexOf("/"), 0)) === trimSlash(place.dir);
 }
 
+/** HOW LOUD THE PANEL COMPOSER'S PLACE-SWITCH ROW IS (D1689, D1698): another
+ *  place than the active tab's is the warning (`place`); the same place but
+ *  another part of it — the whole canvas or another node while the chat is a
+ *  node's, another file, the folder's own chat on a file — the quiet note
+ *  (`where`), as it may well be meant; the very thing the tab would start a
+ *  task on, no row. `chatTarget` is the chat's task target (null for a new
+ *  chat), `tabTarget` the tab's new-task target (null on a page with no
+ *  place of its own). `chatNode` is the node the server resolved for the
+ *  chat's canvas (`task.canvas.file`, "" for the whole canvas): on a canvas
+ *  it wins over the target's own spelling, which may reach the node through
+ *  a link with another leaf name (D1698; CodeRabbit on #3012). */
+export function switchToneOf(
+  at: RailPlace,
+  pageRoot: string | null | undefined,
+  chatTarget: string | null | undefined,
+  tabTarget: string | null | undefined,
+  chatNode?: string | null,
+): "place" | "where" | null {
+  if (pageRoot == null) return null;
+  if (!standsOn(at, pageRoot)) return "place";
+  if (!chatTarget || !tabTarget) return null;
+  const chatPart = at.kind === "canvas" && chatNode != null ? (chatNode ? nodeName(chatNode) : "") : partOf(at, chatTarget);
+  return chatPart === partOf(at, tabTarget) ? null : "where";
+}
+
+/** Which part of the place a target is: on a canvas the NODE by name (its
+ *  `.py` and its `.html` are one node; Bugbot on #3005) — "" for the canvas
+ *  whole, whichever path names the clone — else the path itself. */
+function partOf(at: RailPlace, target: string): string {
+  const p = trimSlash(target);
+  if (at.kind !== "canvas") return p;
+  return /\.(py|json|md|html)$/.test(p) ? nodeName(p.slice(p.lastIndexOf("/") + 1)) : "";
+}
+
 export function placeName(place: RailPlace): string {
   if (place.kind === "canvas") return place.file ? nodeName(place.file) : "this canvas";
   const path = trimSlash(place.kind === "folder" ? place.dir : place.file);
@@ -953,6 +987,24 @@ export function queuedEditHref(row: Task | null, status: string): string | null 
   if (taskColumn(live) !== "queued") return null;
   const entry = upcomingEditEntry(live);
   return entry ? `${SCHEDULE_URL}?edit=${encodeURIComponent(entry)}` : null;
+}
+
+/** WHETHER A RAIL RING PAINTS RED OFF `failed` — the List row's and the
+ *  panel head's own rule (tasks-lib `ringFailed`: settled lanes only).
+ *  `failed` is history (the newest run broke) and can stay true while the
+ *  chat runs again; passed raw, a running chat wore the Blocked red on the
+ *  rail rings (favourites and inbox) and their cards while the panel head
+ *  said In progress. Asked of BOTH statuses: the pulse's (fresher, what the
+ *  ring draws) and the held listing row's, whose `failed` this is — the
+ *  listing can lag the pulse, and a chat that went on and then finished
+ *  cleanly would flash red for that beat (pulse `done`, row still the old
+ *  failure). Red waits until the two agree, as the Tasks List does. No row
+ *  held, no flag. */
+export function railRingFailed(
+  row: Pick<Task, "failed" | "status"> | null | undefined,
+  status: Task["status"],
+): boolean {
+  return !!row && ringFailed(row) && ringFailed({ status, failed: true });
 }
 
 /** What a pressed ring's row reported at the press. */
