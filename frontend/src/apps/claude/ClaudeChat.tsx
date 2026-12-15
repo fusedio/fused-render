@@ -34,7 +34,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
+import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGuard } from "@platform/lib/router";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
@@ -6680,6 +6680,23 @@ function ChatBody(props: ChatBodyProps) {
     // Read LIVE at the knock: a round that ended a moment ago asks nothing.
     return registerLeaveGuard(() => leaveQuestion.guard(leaveNow.current()));
   }, [leaveGuarded, leaveQuestion]);
+  // A FIRST SEND ON ITS WAY IS A TASK, NOT AN EMPTY CHAT (2026-12-15). The
+  // panel's home follows the active tab only while it is empty ("if there is a
+  // task then don't switch", owner 2026-12-07), and the host reads "empty" off
+  // `_right`, which names no session until `start` answers. Between the send
+  // and that answer the words have left the box (the Home's draft hold, D1663,
+  // went with it) and sit in this chat's bubble: a tab switch then re-pointed
+  // the panel at the other folder's home and this chat, naming nothing yet,
+  // was not kept — the message ran on, out of sight. So this chat holds its
+  // folder the way a draft does until its session is named. Read off the send
+  // latch (`sendLocked`), not `inChat`: a refused start, a chat queued behind
+  // a limit or a Stop before the answer releases the latch, and none of them
+  // may pin the panel to this folder for good.
+  const firstSendOut = foreign && !seatHidden && sendLocked && !state.sessionId;
+  useEffect(() => {
+    if (!firstSendOut || !file) return;
+    return registerDraftHold(file, () => true);
+  }, [firstSendOut, file]);
   // A question left up when this chat goes or is hidden (the browser's Back
   // took it): the door that asked does nothing.
   useEffect(() => {
