@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-15T13:03:32.785Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"New profile\" in \"Preferences\"",
+        "target": {
+          "role": "button",
+          "name": "New profile",
+          "within": "Preferences"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"Weekend Reading\" into textbox \"Profile name\" in \"Preferences\"",
+        "target": {
+          "role": "textbox",
+          "name": "Profile name",
+          "within": "Preferences"
+        },
+        "value": "Weekend Reading"
+      },
+      {
+        "name": "press",
+        "summary": "press \"Enter\" on textbox \"Profile name\" in \"Preferences\"",
+        "target": {
+          "role": "textbox",
+          "name": "Profile name",
+          "within": "Preferences"
+        },
+        "key": "Enter"
+      },
+      {
+        "name": "press",
+        "summary": "press \"Tab\" on textbox \"Profile name\" in \"Preferences\"",
+        "target": {
+          "role": "textbox",
+          "name": "Profile name",
+          "within": "Preferences"
+        },
+        "key": "Tab"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/browser-tabs.e2e.ts::Browser%20tabs::a%20new%20browser%20profile%20is%20listed%20under%20its%20new%20name",
+      "targetId": "chromium",
+      "instructionDigest": "62836c9b4d8190afee44dd06cd24ee42fc9892df5152c1bd1aa0f26672bf601d",
+      "paramsDigest": "a9b415b15d0d37b24d423e8d2e173d4fe924466097c6e3cd1a7dbdac5874a9d8",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped \"New profile\" in Browser profiles, which added a profile with the default name \"Personal\". I renamed it to \"Weekend Reading\" (typed, then Enter and Tab to blur). The Profile name field now reads \"Weekend Reading\". I did not reload the page to check that the rename persisted.",
+    "startPath": "/home",
+    "endPath": "/home",
+    "endAnchors": [
+      {
+        "role": "textbox",
+        "name": "Profile name",
+        "value": "Weekend Reading"
+      },
+      {
+        "text": "No tabs open"
+      },
+      {
+        "role": "button",
+        "name": "Delete"
+      },
+      {
+        "text": "Not signed in to any sites yet"
+      },
+      {
+        "text": "Encrypt at rest — locked on disk once its last tab closes; opening a tab unlocks it."
+      },
+      {
+        "text": "Any task may use this profile"
+      },
+      {
+        "text": "No experts to allow yet."
+      },
+      {
+        "role": "switch",
+        "name": "Encrypt at rest — locked on disk once its last tab closes; opening a tab unlocks it."
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "No profiles yet."
+      }
+    ],
+    "endWaitMs": 16916,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

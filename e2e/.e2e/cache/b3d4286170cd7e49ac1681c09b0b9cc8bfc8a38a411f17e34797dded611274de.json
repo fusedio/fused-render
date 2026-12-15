@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-15T13:03:47.209Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "check",
+        "summary": "check switch \"Any task may use this profile\" in \"Preferences\" (2 of 2)",
+        "target": {
+          "role": "switch",
+          "name": "Any task may use this profile",
+          "within": "Preferences",
+          "position": {
+            "index": 1,
+            "of": 2
+          }
+        },
+        "checked": true
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/browser-tabs.e2e.ts::Browser%20tabs::allowing%20any%20task%20on%20the%20second%20profile%20leaves%20the%20first%20unchanged",
+      "targetId": "chromium",
+      "instructionDigest": "01bcd694388642f145cc39487ce6a563268f02c1f7c11576ddd52a1fad8ec2a0",
+      "paramsDigest": "794be3e8102bfacf7b4bef5f986e41091fc5b5836f17a23dd1f693517a31549d",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Turned on the \"Any task may use this profile\" switch (#n9043) for the \"Beta News\" profile in Preferences > Experimental flags > Browser profiles. It now shows as checked. The Alpha Shop profile's switch (#n9032) was not touched.",
+    "startPath": "/home",
+    "endPath": "/home",
+    "endAnchors": [
+      {
+        "role": "switch",
+        "name": "Any task may use this profile",
+        "states": [
+          "checked"
+        ]
+      }
+    ],
+    "endWaitMs": 14723,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}
