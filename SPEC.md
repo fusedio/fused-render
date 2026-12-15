@@ -14075,7 +14075,7 @@ off side.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
+  only, "New tab"); once the tabs fill the bar it stands at the bar's
   right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:

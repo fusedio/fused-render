@@ -112,7 +112,6 @@ import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { armBookmark } from "@platform/lib/bookmarks";
-import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
 import {
   DropdownMenu,
@@ -1063,7 +1062,7 @@ export default function NewTabMenu({
               aria-label="New tab"
               // The app's instant caption (platform/lib/hints), not the
               // browser's slow `title` (D1687); gone while the menu stands.
-              data-hint={open ? "" : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
+              data-hint={open ? "" : "New tab"}
             >
               <Plus size={14} strokeWidth={2} aria-hidden="true" />
             </button>
