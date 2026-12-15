@@ -440,6 +440,19 @@ def test_sync_makes_places_hides_and_closes(env):
     assert "closeBrowser" in web.calls and web.observed == set() and web.delegate is None
 
 
+def test_the_shown_view_remembers_the_address_asked_of_it(env):
+    """A view starts asynchronously: until it says where it is, the window's
+    Copy URL / Open in Browser mean the address it was asked to load."""
+    _hello(env)
+    assert env.views.active_url() is None
+    env.sync({"id": "w1", "url": "https://github.com/login"})
+    assert env.views.active_url() == "https://github.com/login"
+    env.post(op="nav", id="w1", do="load", url="http://localhost:5173/")   # a typed address
+    assert env.views.active_url() == "http://localhost:5173/"
+    env.sync({"id": "w1", "rect": None})          # not the shown one: no address of the window's
+    assert env.views.active_url() is None
+
+
 def test_a_view_leaves_the_window_before_its_browser_closes(env):
     """CEF's standard close sends performClose: to the window its view is in:
     closed while still inside, a tab's view would take the whole window."""

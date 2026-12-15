@@ -102,6 +102,20 @@ def test_reload_print_and_the_address_are_the_web_pages():
     assert w.page_url() == "https://github.com/x"
 
 
+def test_a_view_that_has_not_said_where_it_is_answers_with_the_address_asked_of_it():
+    """Copy URL right after a tab opens: the web address, never the shell's
+    own `/browser?url=…` (the view reports its address a moment later)."""
+    mw = _mw()
+    web = _web()
+    web.URL = lambda: None
+    w = _window(mw, web)
+    w.browser.active_url = lambda: "https://github.com/asked"
+    assert w.page_url() == "https://github.com/asked"
+    # Nothing was asked of it (a popup native made): the window's own, as before.
+    w.browser.active_url = lambda: None
+    assert w.page_url() == "http://127.0.0.1:1777/browser?url=x"
+
+
 def test_back_and_forward_walk_the_web_page_first_then_the_window():
     mw = _mw()
     web = _web(back=True, forward=False)

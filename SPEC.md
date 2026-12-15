@@ -15062,11 +15062,18 @@ links go to the default browser (§12), and nothing of this section is drawn.
   is. Browser tabs are never matched to one another: two may show one site,
   one going where another stands never hands over to it (WS-46 does not
   apply), and a web page never takes over the tab on screen; a pinned one
-  browses freely (WS-7).
+  browses freely (WS-7). ONE browser tab can be pinned at a time: the shared
+  pin list (WS-58) holds one pin per page and, as a pinned browser tab's
+  address moves with every page it opens, all browser tabs are one page to
+  it — Pin on a second one does nothing, as on a page pinned already.
 - **BT-5 The window's own chrome follows the page on screen.** With a browser
   tab shown, Reload (⌘R), Print (⌘P), Copy URL and Open in Browser (⌘⇧L)
   mean the web page; Back / Forward (⌘[ ⌘], the title bar's chevrons) walk
-  the page's history first and the window's own after it.
+  the page's history first and the window's own after it. A view that is
+  starting has not said where it is yet: Copy URL and Open in Browser then
+  mean the address asked of it, never the shell's own. When the HOST page's
+  process dies its browser tabs' views go with it (they would cover the dead
+  page and keep Reload for themselves); the reloaded host builds them again.
 - **BT-6 The app's own UI stays on top.** The view is native, above the
   window's web contents, so every frame the host reports what it paints over
   the slot — a rail card, a menu, a tooltip, a toast, the narrow window's
@@ -15081,7 +15088,12 @@ links go to the default browser (§12), and nothing of this section is drawn.
   web page has it, the shell's own combos — ⌘T, ⌘W, ⌘L and the search key
   (§57) — are taken before the page sees them and act as pressed in the
   shell; one the shell does not use falls to the menu (⌘W with one tab left
-  closes the window, WS-6). Every other key is the page's. What such a key
+  closes the window, WS-6). Every other key is the page's — and so is a
+  search key set to anything but ⌘ or ⌃ with one printable key: an ⌥ chord
+  types a character on a Mac and a named key (Return) is the page's own, so
+  neither is ever taken from it. The keys are named once, when the window
+  loads (a search key read later than 1.5 s goes as ⌘K until the next load).
+  What such a key
   opened (the + menu, the search) closed with nothing picked, the keyboard
   goes back to the web page it was taken from. A view that goes off screen
   with the keyboard (its tab switched away, its page failed) hands it to the

@@ -148,13 +148,16 @@ class _Entry:
     __slots__ = ("id", "clip", "view", "delegate", "dim", "mask", "frame", "holes",
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
-                 "dialogs", "muted", "icon_budget", "download_press")
+                 "dialogs", "muted", "icon_budget", "download_press", "asked")
 
     def __init__(self, vid, clip, view, delegate):
         self.id = vid
         self.clip = clip
         self.view = view
         self.delegate = delegate
+        # The address last asked of the view (its creation, a typed load):
+        # what the window's Copy URL means until the view says where it is.
+        self.asked: str | None = None
         self.dim = None
         self.mask = None
         self.frame = None
@@ -619,6 +622,7 @@ class BrowserViews:
         if target is None:
             self._emit(bp.fail_event(entry.id, url, 0, "The address is not valid"))
             return
+        entry.asked = url
         entry.view.loadRequest_(NSURLRequest.requestWithURL_(target))
 
     def _place(self, entry: _Entry, spec: dict, factor: float, width: float, height: float) -> None:
@@ -1185,6 +1189,15 @@ class BrowserViews:
         for entry in self._views.values():
             if entry.deadline is None and not entry.clip.isHidden():
                 return entry.view
+        return None
+
+    def active_url(self) -> str | None:
+        """The address asked of the view on screen, or None: where it is
+        going while it has not said where it is (a view starts
+        asynchronously, and reports its address a moment later)."""
+        for entry in self._views.values():
+            if entry.deadline is None and not entry.clip.isHidden():
+                return entry.asked
         return None
 
     # ---- closing ------------------------------------------------------------------------

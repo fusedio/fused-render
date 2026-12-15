@@ -285,6 +285,28 @@ def test_renderer_crash_reloads_once(mac):
     assert window.loads == ["http://127.0.0.1:1777/x"]
 
 
+def test_a_host_that_died_takes_its_browser_views_with_it(mac):
+    """SPEC §58: left over a dead host page the views would cover it and keep
+    the window's Reload — after the second crash (no automatic reload) ⌘R
+    could never bring the host back. Both crashes drop them; the reloaded
+    host's hello builds them again."""
+    d, manager, window, *_ = _delegate(mac, host=True)
+    closed = []
+    window.browser = types.SimpleNamespace(close_all=lambda: closed.append("first"))
+    d.chromiumViewRenderProcessDidTerminate_(None)
+    assert closed == ["first"] and window.browser is None
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+    def boom():
+        closed.append("second")
+        raise RuntimeError("view already gone")
+
+    window.browser = types.SimpleNamespace(close_all=boom)   # the reloaded host's views
+    d.chromiumViewRenderProcessDidTerminate_(None)            # no reload this time…
+    assert closed == ["first", "second"] and window.browser is None   # …and still dropped
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+
 def test_kvo_goes_through_the_shared_follow_page(mac):
     d, manager, window, *_ = _delegate(mac)
     d.observeValueForKeyPath_ofObject_change_context_("URL", None, None, None)

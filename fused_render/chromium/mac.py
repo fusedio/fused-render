@@ -179,6 +179,22 @@ def _open_external_from(manager, window, url) -> None:
     _open_external(url)
 
 
+def _drop_browser_views(window) -> None:
+    """The host page of ``window`` died: its browser tabs' views go with it
+    (SPEC §58). Left over a dead page they would cover it and keep the
+    window's Reload for themselves, so a second crash — the one no automatic
+    reload follows — could not be recovered with ⌘R. The reloaded host's
+    hello builds them again (`WindowManager.browser_message`)."""
+    browser = getattr(window, "browser", None)
+    if browser is None:
+        return
+    try:
+        browser.close_all()
+    except Exception:  # noqa: BLE001 — the window is recovering: nothing here may stop it
+        logger.debug("closing browser views after a renderer crash failed", exc_info=True)
+    window.browser = None
+
+
 # ---- the delegate -----------------------------------------------------------------
 
 class _ChromiumDelegate(NSObject):
@@ -241,6 +257,8 @@ class _ChromiumDelegate(NSObject):
         # Same contract as WebKit's: one automatic reload per window, ever.
         window = self._window
         label = (window.key or "home") if window is not None else "?"
+        if window is not None:
+            _drop_browser_views(window)
         if self._crash_reloaded or window is None:
             logger.warning("chromium renderer died under window %s again; not reloading", label)
             return

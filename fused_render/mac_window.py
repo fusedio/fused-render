@@ -1166,6 +1166,14 @@ class _Window:
             u = web.URL()
             if u is not None:
                 return str(u.absoluteString())
+            # Starting: it has not said where it is yet. The address asked of
+            # it, never the shell's own `/browser?url=…`.
+            try:
+                asked = self.browser.active_url()
+            except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+                asked = None
+            if asked:
+                return asked
         return self.current_url()
 
     def load(self, url: str) -> None:
