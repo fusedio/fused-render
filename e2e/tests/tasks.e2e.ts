@@ -107,3 +107,64 @@ describe('Running a task', { tags: ['claude'] }, () => {
     },
   );
 });
+
+// A window too narrow for the search field (D1694): the toolbar folds it to a
+// magnifier, which opens the field over the toolbar, with a × that folds it
+// back. `/` opens it too.
+describe('Tasks search in a narrow window', () => {
+  const NARROW = { width: 480, height: 800 };
+
+  test('the folded search narrows the list to the matching task', async ({ app, agent, browser, tasks }) => {
+    const page = browser.frameLocator(TASKS_FRAME);
+    const beta = page.getByRole('checkbox', 'Select Beta digest');
+    const gamma = page.getByRole('checkbox', 'Select Gamma cleanup');
+    await tasks.schedule('Beta digest');
+    await tasks.schedule('Gamma cleanup');
+    await browser.setViewport(NARROW);
+    await app.open('/tasks?view=list');
+    await beta.waitFor();
+
+    await agent.act('search the tasks for {query}', { params: { query: 'Gamma' } });
+
+    await expect(page.getByRole('searchbox', 'Search tasks')).toHaveValue('Gamma');
+    await expect(gamma).toBeVisible();
+    await expect(beta).toBeHidden();
+  });
+
+  test('the slash key opens the folded search', async ({ app, browser, tasks }) => {
+    const page = browser.frameLocator(TASKS_FRAME);
+    await tasks.schedule('Beta digest');
+    await browser.setViewport(NARROW);
+    await app.open('/tasks?view=list');
+    await page.getByRole('checkbox', 'Select Beta digest').waitFor();
+    await page.getByRole('searchbox', 'Search tasks').waitFor({ state: 'hidden' });
+
+    // A plain key press, not agent.act: the shortcut is the behaviour under
+    // test. Sent to the List button, so nothing editable has the focus.
+    await page.getByRole('button', /^List/).press('/');
+
+    await expect(page.getByRole('searchbox', 'Search tasks')).toBeFocused();
+  });
+
+  test('closing the folded search clears it and brings every task back', async ({ app, browser, tasks }) => {
+    const page = browser.frameLocator(TASKS_FRAME);
+    const beta = page.getByRole('checkbox', 'Select Beta digest');
+    const gamma = page.getByRole('checkbox', 'Select Gamma cleanup');
+    const field = page.getByRole('searchbox', 'Search tasks');
+    await tasks.schedule('Beta digest');
+    await tasks.schedule('Gamma cleanup');
+    await browser.setViewport(NARROW);
+    await app.open('/tasks?view=list');
+    await beta.waitFor();
+    await page.getByRole('button', 'Search tasks').click();
+    await field.fill('Gamma');
+    await beta.waitFor({ state: 'hidden' });
+
+    await page.getByRole('button', 'Close search').click();
+
+    await expect(field).toBeHidden();
+    await expect(page.getByRole('button', 'Search tasks')).toBeFocused();
+    await expect(beta).toBeVisible();
+    await expect(gamma).toBeVisible();
+  });
+});

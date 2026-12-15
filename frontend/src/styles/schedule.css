@@ -4595,24 +4595,30 @@ input.schedule-when-field {
   display: none;
 }
 
-/* -- rung 2: THE SEARCH GOES ---------------------------------------------------
+/* -- rung 2: THE SEARCH FOLDS TO ITS MAGNIFIER ---------------------------------
    Before "+ New task" loses its words, and that ORDER is the point (Akshil,
    2026-09-14 — design.md, Polish batch 4, item 3). A search field is 140px of
-   row spent on a control the reader is not using this second, and the omnibox
-   (`/`) answers the same question from anywhere; "+ New task" is the one thing
-   on this toolbar that STARTS something, and a button that has lost its verb is
-   a button a newcomer has to press to find out about. The wide thing folds
+   row spent on a control the reader is not using this second; "+ New task" is
+   the one thing on this toolbar that STARTS something. The wide thing folds
    before the important thing.
 
-   AND IT GOES ENTIRELY (Polish batch 5). It spent a day folding to a 32px
-   magnifier that opened over the row on focus, which kept its tab stop at the
-   price of a control whose caption, whose value and whose caret all had to be
-   painted out and put back by rules — three states of one field, two of them
-   drawn to look like something the field is not. A row with no room for a
-   search field is better off saying so: `display: none` and the toolbar
-   re-measures, `/` is where the question goes, and the field comes back the
-   moment the width does. The `--fit-natural` override, the `:focus-within`
-   expansion, the transparent text and the "a filter is on" dot went with it. */
+   IT FOLDS TO A BUTTON, NOT TO NOTHING (D1694). From Polish batch 5 it left
+   the row entirely, on the argument that `/` answered the same question —
+   but `/` focused the chat, not this search, so below ~600px or with seven
+   views on the row there was no way to search tasks at all (QA tasks-1). Now
+   the field leaves the row and a magnifier, in the folded filter triggers'
+   skin, takes a 32px seat; pressed (or `/`), the field opens OVER the whole
+   toolbar — Material's "expandable search" — with a × that clears it and
+   folds it back, and Esc doing the same. It is one field in two places, not
+   a field painted to look like a button: the overlay is the very input, so
+   its words, count and caret are the inline field's own. */
+.schedule-toolbar[data-fit] {
+  /* The overlay's frame: it covers the row, the toolbar's right inset kept. */
+  position: relative;
+}
+.schedule-toolbar .schedule-tv-search-open {
+  display: none;
+}
 .schedule-toolbar:is(
     [data-fit="2"],
     [data-fit="3"],
@@ -4624,23 +4630,52 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-search:not(.schedule-tv-pop-search):not(.has-text) {
-  display: none;
+  .schedule-tv-search-open {
+  display: inline-flex;
+  justify-content: center;
+  /* Square, like the + beside it at its own folded rung. */
+  width: 32px;
+  padding-left: 0;
+  padding-right: 0;
 }
-
-/* …A FIELD HOLDING WORDS STAYS (the search is on, and the reader must see
-   it, and be able to clear it), counted by the ladder as present
-   (`useToolbarFit`'s reset key), so the controls fold around it. At the last
-   rungs, where only List, + and the overflow are left, it gives up its
-   140px floor rather than push the row past its edge. */
+/* A search that is on, under a closed overlay — only for the frame the ladder
+   re-measures in, since words keep the overlay open. */
+.schedule-toolbar .schedule-tv-search-open.is-on svg {
+  color: var(--fg);
+}
 .schedule-toolbar:is(
+    [data-fit="2"],
+    [data-fit="3"],
+    [data-fit="4"],
+    [data-fit="5"],
+    [data-fit="6"],
+    [data-fit="7"],
     [data-fit="8"],
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-search.has-text {
-  --fit-natural: 96px;
-  flex-basis: 96px;
+  .schedule-tv-search:not(.schedule-tv-pop-search):not(.is-over) {
+  display: none;
+}
+/* …AND OPEN, OVER THE ROW. Out of flow, so the ladder charges it nothing and
+   the magnifier under it keeps its seat: opening the field moves no rung. */
+.schedule-toolbar[data-fit] .schedule-tv-search.is-over {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 14px;
+  z-index: 3;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  flex: none;
+  align-items: center;
+  /* The page behind it, so the controls it covers do not show through. */
+  background: var(--bg);
+}
+.schedule-toolbar[data-fit] .schedule-tv-search.is-over .schedule-tv-search-input {
+  height: 100%;
 }
 
 /* …BUT NOT THE ONE INSIDE THE PROJECT MENU. The facet's "Find a folder…" box
@@ -4661,8 +4696,8 @@ input.schedule-when-field {
    LIST AND NEW TASK ARE NOT IN THIS LIST AT ANY LEVEL, and that is the rule
    rather than an omission: the page must always be able to get back to its
    default view and must always be able to start a task. The SEARCH is not here
-   either — it left two rungs earlier, and `/` answers the same question from
-   anywhere, which no filter trigger does. Everything else is a lens, and a lens
+   either — it folded to its magnifier two rungs earlier, and the magnifier
+   stays (D1694). Everything else is a lens, and a lens
    you cannot reach at 300px is a lens you set at 1400 and left on. */
 .schedule-toolbar:is(
     [data-fit="7"],
@@ -4675,20 +4710,8 @@ input.schedule-when-field {
   display: none;
 }
 
-/* AND THE GROUP GOES WITH THE LAST TRIGGER IN IT. The search left at rung 2 and
-   the two filter triggers at this one, so from here `.schedule-tv-filters` is
-   an empty flex box — nothing to see, and still charging the row one gap. It is
-   the same rung, not a new one: the group is gone exactly when the last thing
-   inside it is (design.md, Polish batch 5). */
-.schedule-toolbar:is(
-    [data-fit="7"],
-    [data-fit="8"],
-    [data-fit="9"],
-    [data-fit="10"]
-  )
-  .schedule-tv-filters:not(:has(> .schedule-tv-search.has-text)) {
-  display: none;
-}
+/* THE GROUP STAYS once its last trigger has gone: it holds the search's
+   magnifier (D1694), which no rung takes. (It used to go here, empty.) */
 
 .schedule-toolbar:is(
     [data-fit="8"],
