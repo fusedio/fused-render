@@ -13,6 +13,7 @@ import {
 } from "@platform/lib/api";
 import { useCurrentAppsChanged, TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { api as botsApi, type Bot } from "@apps/bots/lib/api";
+import { BOTS_ACTIVITY_KEY, BOTS_CHANGED_EVENT } from "@platform/lib/botsPulse";
 import {
   getCanvasesStatus,
   isKnownEnv,
@@ -146,8 +147,9 @@ export interface AsyncState<T> {
   refresh: () => void;
 }
 
-/** Fetch on mount, refetch every `pollMs` (0: never) and on the optional
-    window `event`, and again whenever `key` changes (what `load` reads).
+/** Fetch on mount, refetch every `pollMs` (0: never), on the optional
+    window `event` and on a `storage` write to the optional `storageKey` (the
+    same change made in another document), and again whenever `key` changes (what `load` reads).
     A failed fetch sets `error`, keeps the data already shown and keeps polling.
     `retry` clears both, then refetches.
 
@@ -158,7 +160,7 @@ export interface AsyncState<T> {
     change; every other loader ignores it. */
 function useAsyncResource<T>(
   load: (changed: boolean) => Promise<T>,
-  opts: { pollMs: number; event?: string; errorText: string; key?: string },
+  opts: { pollMs: number; event?: string; storageKey?: string; errorText: string; key?: string },
 ): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -167,23 +169,28 @@ function useAsyncResource<T>(
   loadRef.current = load;
   /** Set by a bump that announces a change, spent by the fetch it causes. */
   const changedRef = useRef(false);
-  const { pollMs, event, errorText, key } = opts;
+  const { pollMs, event, storageKey, errorText, key } = opts;
   useEffect(() => {
     const bump = () => setNonce((n) => n + 1);
     const onEvent = () => {
       changedRef.current = true;
       bump();
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === storageKey) onEvent();
+    };
     if (event) window.addEventListener(event, onEvent);
+    if (storageKey) window.addEventListener("storage", onStorage);
     // Hidden windows skip the tick and catch up once on return.
     const gated = pauseWhileHidden(bump);
     const t = pollMs > 0 ? setInterval(gated, pollMs) : undefined;
     return () => {
       if (event) window.removeEventListener(event, onEvent);
+      if (storageKey) window.removeEventListener("storage", onStorage);
       if (t !== undefined) clearInterval(t);
       gated.cancel();
     };
-  }, [pollMs, event]);
+  }, [pollMs, event, storageKey]);
   useEffect(() => {
     let alive = true;
     const changed = changedRef.current;
@@ -258,9 +265,17 @@ export function useHomeTasks(): AsyncState<HomeTasks> {
   });
 }
 
-/** Bots from the bots status endpoint, polled gently while mounted. */
+/** Bots from the bots status endpoint, polled gently while mounted — and read
+    again the moment a bot changes here or in another window (a pin, a read
+    mark, an Ignore: botsPulse `announceBotsChanged`, D1698), so the card's
+    order agrees with the Bots page and the left bar's faces. */
 export function useHomeBots(): AsyncState<Bot[]> {
-  return useAsyncResource(loadHomeBots, { pollMs: 10000, errorText: "Couldn't reach bots." });
+  return useAsyncResource(loadHomeBots, {
+    pollMs: 10000,
+    event: BOTS_CHANGED_EVENT,
+    storageKey: BOTS_ACTIVITY_KEY,
+    errorText: "Couldn't reach bots.",
+  });
 }
 
 /** One request in flight at a time, shared by every caller: the add sheet

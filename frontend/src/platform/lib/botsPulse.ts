@@ -206,7 +206,108 @@ export function forgetPinnedBots(): void {
   for (const l of rowListeners) l(rows);
 }
 
+/** PINS IN FLIGHT (D1698): a Pin or Unpin pressed in this document or in
+ *  another one of this origin, by bot id, until the server has its answer.
+ *  Every answer that lands meanwhile — a self-poll that left before the
+ *  write, the Bots page's own poll — wears the pressed value, so a face
+ *  neither waits for the write nor blinks back off the bar. `was`: the row's
+ *  pin before the press, put back if the server refuses it. */
+const heldPins = new Map<string, { pinned: boolean; token: string; was?: boolean }>();
+function withHeldPins(next: BotPulseRow[]): BotPulseRow[] {
+  if (heldPins.size === 0) return next;
+  return next.map((b) => {
+    const h = heldPins.get(b.id);
+    return h && b.pinned !== h.pinned ? { ...b, pinned: h.pinned } : b;
+  });
+}
+
+/** The pin a press (here or in another document) is still waiting on the
+ *  server for, if any: the Bots page's own poll wears it as this store does. */
+export function heldPin(id: string): boolean | undefined {
+  return heldPins.get(id)?.pinned;
+}
+
+/** THE PRESS, TOLD TO EVERY OTHER DOCUMENT AS IT HAPPENS: the tab's host
+ *  (its left bar), the other tabs and windows. `hold` when pressed, then
+ *  `done` or `undo` once the server answers; `announceBotsChanged` follows a
+ *  `done`, and each reader then reads the server. A document hears these
+ *  once something in it reads the bots (`hearBotPins`). */
+export const BOT_PINS_CHANNEL = "fused-render:bot-pins";
+/** This document heard another one's press: its Bots page, if any, merges it. */
+export const BOT_PIN_HELD_EVENT = "fused-render:bot-pin-held";
+type PinNote = { id: string; pinned: boolean; token: string; phase: "hold" | "done" | "undo" };
+let pinChannel: BroadcastChannel | null | undefined;
+function pinBus(): BroadcastChannel | null {
+  if (pinChannel !== undefined) return pinChannel;
+  try {
+    pinChannel = new BroadcastChannel(BOT_PINS_CHANNEL);
+    pinChannel.onmessage = (e: MessageEvent) => hearPinNote(e.data as PinNote);
+  } catch {
+    pinChannel = null; // no BroadcastChannel: the storage stamp after the write still reaches everyone
+  }
+  return pinChannel;
+}
+function tellPin(note: PinNote): void {
+  try {
+    pinBus()?.postMessage(note);
+  } catch {
+    /* a closed channel: the storage stamp still follows */
+  }
+}
+/** Hear other documents' pins from now on (idempotent). */
+export function hearBotPins(): void {
+  pinBus();
+}
+
+/** Hold a press: this document's rows wear it now. */
+function holdPin(id: string, pinned: boolean, token: string): void {
+  heldPins.set(id, { pinned, token, was: rows.find((b) => b.id === id)?.pinned });
+  generation += 1; // a self-poll already in the air predates the press: it loses
+  recompute(rows);
+}
+/** The server answered `token`'s press: drop the hold — keeping the pin it
+ *  showed, or putting the row back. A later press of the same bot holds its
+ *  own value, and its own answer settles it. */
+function settlePin(id: string, token: string, ok: boolean): boolean {
+  const h = heldPins.get(id);
+  if (h?.token !== token) return false;
+  heldPins.delete(id);
+  generation += 1; // a self-poll that left before the write landed may carry the old pin
+  recompute(ok ? rows : rows.map((b) => (b.id === id ? { ...b, pinned: h.was } : b)));
+  return true;
+}
+function hearPinNote(n: PinNote): void {
+  if (!n || typeof n.id !== "string" || typeof n.token !== "string") return;
+  if (n.phase === "hold") holdPin(n.id, n.pinned === true, n.token);
+  else if (!settlePin(n.id, n.token, n.phase === "done")) return;
+  window.dispatchEvent(new Event(BOT_PIN_HELD_EVENT));
+}
+
+/** PIN OR UNPIN A BOT, EVERYWHERE AT ONCE (D1698): this document's rows move
+ *  now — the bar's face, every menu's Pin/Unpin — and so do every other
+ *  document's (`BOT_PINS_CHANNEL`); then `write` asks the server. Once it
+ *  answers every reader reads the server again (`announceBotsChanged`); a
+ *  refusal puts the row back everywhere and rejects with the server's error.
+ *  Before this the Bots page's "Pin to top" reached the bar, in the tab's
+ *  host document, on its 30 s idle poll. */
+export async function pinBotRow(id: string, pinned: boolean, write: () => Promise<unknown>): Promise<void> {
+  const token = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  holdPin(id, pinned, token);
+  tellPin({ id, pinned, token, phase: "hold" });
+  try {
+    await write();
+  } catch (e) {
+    settlePin(id, token, false);
+    tellPin({ id, pinned, token, phase: "undo" });
+    throw e;
+  }
+  settlePin(id, token, true);
+  tellPin({ id, pinned, token, phase: "done" });
+  announceBotsChanged();
+}
+
 function recompute(next_rows: BotPulseRow[]) {
+  next_rows = withHeldPins(next_rows);
   rows = next_rows;
   memoWriteRows(next_rows);
   for (const l of rowListeners) l(rows);
@@ -382,6 +483,7 @@ let heard = false;
 function hearBotsChanged(): void {
   if (heard || typeof window === "undefined") return;
   heard = true;
+  hearBotPins();
   window.addEventListener(BOTS_CHANGED_EVENT, nudgeBotsPulse);
   window.addEventListener("storage", (e: StorageEvent) => {
     if (e.key === BOTS_ACTIVITY_KEY) nudgeBotsPulse();
@@ -474,6 +576,9 @@ const EMPTY_ROWS: BotPulseRow[] = [];
 /** Test seam: forget every answer and owner. */
 export function resetBotsPulseForTests() {
   noBots = false;
+  heldPins.clear();
+  pinChannel?.close();
+  pinChannel = undefined;
   pulse = EMPTY_BOTS_PULSE;
   rows = [];
   answered = false;

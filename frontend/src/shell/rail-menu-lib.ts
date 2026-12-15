@@ -7,7 +7,7 @@
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platform/lib/api";
-import { announceBotsChanged, botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
+import { announceBotsChanged, botHasUnread, botsRowsNow, pinBotRow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
 import { api, expertApi, markBotSeen } from "@apps/bots/lib/api";
 import { MI } from "@apps/bots/components/menuIcons";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
@@ -144,12 +144,10 @@ export function botRingRows(
 }
 
 /** On or off the rail's foot: the pin flag (the Bots page's "Pin to top" /
- *  "Unpin"), the ring moved at once, the server's answer read back on the
- *  next poll. */
+ *  "Unpin"), the ring moved at once and every other window told once the
+ *  server has it; a refusal puts the ring back (botsPulse `pinBotRow`, D1698). */
 function pinBot(b: BotPulseRow, pinned: boolean): void {
-  const call = b.expert ? expertApi.pin(b.id, pinned) : api.flag(b.id, { pinned });
-  void call.catch(() => {});
-  publishBots(botsRowsNow().map((x) => (x.id === b.id ? { ...x, pinned } : x)));
+  void pinBotRow(b.id, pinned, () => (b.expert ? expertApi.pin(b.id, pinned) : api.flag(b.id, { pinned }))).catch(() => {});
 }
 
 export function railRowMenu(
