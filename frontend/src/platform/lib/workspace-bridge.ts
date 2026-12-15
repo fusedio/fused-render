@@ -185,6 +185,19 @@ export interface WorkspaceHostApi {
   /** The tab let its request go (the question is moot): the host's dialog
    *  goes, unanswered. */
   closeTasksDialog?(win: Window, id: string): void;
+  /** A BROWSER TAB'S PAGE (apps/browser) says where its empty box is, in its
+   *  own frame's CSS px (`rect`, platform/lib/browser-place `PlaceRect`), or
+   *  null: it wants no native view now. The host relays it to the desktop app
+   *  (shell/workspace browser-place-host) — moved by the frame's offset, and
+   *  null while the tab is not the shown one or shell UI would be under the
+   *  view. True when this window has a native layer that will show it; false
+   *  (a plain browser, no desktop app): the page shows its "no engine here"
+   *  state. Plain data only. */
+  browserPlace?(win: Window, id: string, rect: unknown): boolean;
+  /** Can this window show a browser tab's native view at all (the desktop
+   *  app's workspace channel)? A tab frame cannot see the channel itself: it
+   *  lives on the window's top document only. */
+  browserNative?(): boolean;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -265,6 +278,8 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     panelChat: () => impl?.panelChat?.() ?? null,
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
+    browserPlace: (win, id, rect) => impl?.browserPlace?.(win, id, rect) ?? false,
+    browserNative: () => impl?.browserNative?.() ?? false,
   };
 }
 
@@ -783,6 +798,49 @@ function nativeHandler(): { postMessage(m: string): void } | null {
     return w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER] ?? null;
   } catch {
     return null;
+  }
+}
+
+/** Does this document have the desktop app's workspace channel (a native
+ *  window of the macOS app)? False in a plain browser. */
+export function hasNativeWorkspaceChannel(): boolean {
+  return nativeHandler() !== null;
+}
+
+/** Post `message` on the desktop app's workspace channel; false when there is
+ *  none (a plain browser) or it refused. */
+export function postNativeWorkspace(message: string): boolean {
+  const handler = nativeHandler();
+  if (!handler) return false;
+  try {
+    handler.postMessage(message);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** FROM A BROWSER TAB'S PAGE IN A TAB FRAME: where its empty box is (its own
+ *  frame's CSS px), or null for "no native view now" (`browserPlace`). True
+ *  when the window will show the view; false outside a workspace tab or
+ *  without the desktop app — the page then says the tab needs the app. */
+export function reportBrowserPlace(id: string, rect: { x: number; y: number; w: number; h: number } | null): boolean {
+  if (WS_ROLE !== "tab" || typeof window === "undefined") return false;
+  try {
+    return workspaceHost()?.browserPlace?.(window, id, rect ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** FROM A BROWSER TAB'S PAGE: can this window show the native view at all?
+ *  False outside a workspace tab and without the desktop app. */
+export function browserNativeHere(): boolean {
+  if (WS_ROLE !== "tab" || typeof window === "undefined") return false;
+  try {
+    return workspaceHost()?.browserNative?.() === true;
+  } catch {
+    return false;
   }
 }
 

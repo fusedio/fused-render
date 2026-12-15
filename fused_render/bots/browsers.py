@@ -208,6 +208,14 @@ def sites(bid: str) -> list[str]:
     hit = _sites_cache.get(bid)
     if hit and hit[0] == mt:
         return hit[1]
+    out = jar_sites(jar)
+    _sites_cache[bid] = (mt, out)
+    return out
+
+
+def jar_sites(jar: str) -> list[str]:
+    """The SITE_HOSTS labels a Chromium cookie DB at `jar` holds a SIGNED_IN cookie for, uncached.
+    Shared with browser-tab profiles (browser_tabs/profiles.py), whose jar sits in a CEF cache folder."""
     out: list[str] = []
     tmp = None
     try:
@@ -237,7 +245,6 @@ def sites(bid: str) -> list[str]:
                 os.remove(tmp)
             except OSError:
                 pass
-    _sites_cache[bid] = (mt, out)
     return out
 
 

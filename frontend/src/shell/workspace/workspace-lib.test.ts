@@ -1295,6 +1295,34 @@ describe("a new tab (WS-44)", () => {
   });
 });
 
+describe("a browser tab (/browser/<id>)", () => {
+  const A = "/browser/bt_0123456789ab";
+  const B = "/browser/bt_ba9876543210";
+  test("is a page of this SPA the host may sit on, drawn with its own kind", () => {
+    expect(isSpaUrl(A)).toBe(true);
+    expect(isSpaUrl("/browser/new")).toBe(true);
+    // The bare prefix is no page (only `/browser/<something>` is).
+    expect(isSpaUrl("/browser")).toBe(false);
+    expect(tabKind(A)).toBe("browser");
+    expect(tabKind("/browser/new")).toBe("browser");
+  });
+  test("its label is the web page's title, else \"Browser\" until the page says one", () => {
+    expect(tabLabel(A, "", "Fused")).toBe("Browser");
+    expect(tabLabel(A, null, "Fused")).toBe("Browser");
+    expect(tabLabel(A, "Example Domain – Fused", "Fused")).toBe("Example Domain");
+    expect(tabLabel(A, "example.com – Fused", "Fused")).toBe("example.com");
+  });
+  test("two tabs are two pages, and the host URL keeps both", () => {
+    expect(planOpen(["/home", A], B)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", A], A)).toEqual({ kind: "activate", index: 1, navigate: false });
+    const url = buildHostUrl(["/home", A, B], 2);
+    expect(parseHostUrl(url)).toEqual({ tabs: ["/home", A, B], active: 2, right: null, pinned: 1 });
+  });
+  test("the new-tab page becomes its tab in place (a replace), not a second tab", () => {
+    expect(hopStaysInTab("/browser/new", A, { replace: true })).toBe(true);
+  });
+});
+
 describe("a new tab's Switch to tab rows (WS-44)", () => {
   const tabs = [
     { label: "Home", url: "/home" },

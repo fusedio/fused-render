@@ -28,6 +28,7 @@ import {
   GitSyncControl,
   LivePreviewsControl,
   MonitorControl,
+  BrowserTabsControl,
   NotifyTerminalControl,
   ProjectQueueControl,
   ReaderControl,
@@ -71,6 +72,7 @@ import {
 } from "./advanced";
 import { CanvasScreenshotsControl, CanvasScreenshotsFallbackControl } from "./screenshots";
 import { RollbackControl } from "./rollback";
+import { BrowserProfilesControl } from "./browser-profiles";
 
 export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   appearance: AppearanceControl,
@@ -112,6 +114,8 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   monitor: MonitorControl,
   reader: ReaderControl,
   "chromium-windows": ChromiumWindowsControl,
+  "browser-tabs": BrowserTabsControl,
+  "browser-profiles": BrowserProfilesControl,
   lan: LanControl,
   "lan-remote": LanRemoteControl,
   connections: ConnectionsPointer,

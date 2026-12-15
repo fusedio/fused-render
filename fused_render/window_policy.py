@@ -385,7 +385,7 @@ SHELL_PAGES = frozenset({
 })
 SHELL_PAGE_PREFIXES = (
     "/apps/", "/canvases/", "/bots/", "/ai-models/", "/marketplace/",
-    "/explorer/view", "/explorer/embed",
+    "/explorer/view", "/explorer/embed", "/browser/",
 )
 
 

@@ -143,6 +143,17 @@ def shell_app_page(path: str, shell_path: str = Depends(get_shell_path)):
 def shell_ai_models_tab(tab: str, shell_path: str = Depends(get_shell_path)):
     return FileResponse(shell_path)
 
+# A browser tab (frontend apps/browser, backend fused_render/browser_tabs):
+# `/browser/<tab id>` is a shell page that draws the tab's chrome around an
+# empty box the desktop app covers with the real Chromium view; the web page's
+# own URL is state of the tab, never part of this path. One segment; the id is
+# validated by the client and the API (`bt_<12 hex>`), and `/browser/new` is
+# the page that makes one. A refresh or a reopened tab is a GET here.
+@router.get("/browser/{tab_id}")
+def shell_browser_tab(tab_id: str, shell_path: str = Depends(get_shell_path)):
+    return FileResponse(shell_path)
+
+
 # Pre-rename URL shapes; the client rewrites them in place at boot
 # (frontend router.ts rewriteLegacyPath), so keep serving the shell here.
 @router.get("/view/{path:path}")

@@ -4,7 +4,9 @@
 #   fused_render/chromium/native/build.sh [arm64|x86_64] [OUT_DIR]
 #
 # 1. reads `cef_version` / `cef_sha1` from ../manifest.json,
-# 2. fetches that CEF binary distribution (minimal) from cef-builds.spotifycdn.com,
+# 2. fetches that CEF binary distribution (minimal, .tar.xz: what the CDN
+#    publishes from CEF 156 on; 139 and older were .tar.bz2) from
+#    cef-builds.spotifycdn.com,
 # 3. builds FusedChromium.framework and the helper with CMake,
 # 4. assembles OUT_DIR/FusedChromium/ — the framework, the CEF framework,
 #    the five helper app bundles CEF expects, engine.json — and ad-hoc signs
@@ -46,7 +48,7 @@ case "$ARCH" in
 esac
 DIST="cef_binary_${CEF_VERSION}_${CEF_PLATFORM}_minimal"
 # `+` in the version is %2B in the CDN's URL.
-DIST_URL="https://cef-builds.spotifycdn.com/$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$DIST.tar.bz2")"
+DIST_URL="https://cef-builds.spotifycdn.com/$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$DIST.tar.xz")"
 CACHE="${FUSED_RENDER_CEF_CACHE:-$HERE/.cef-cache}"
 BUILD="$HERE/build-$ARCH"
 mkdir -p "$CACHE" "$BUILD" "$OUT_DIR"
@@ -57,7 +59,7 @@ echo "==> engine ${ENGINE_VERSION:-dev} / CEF $CEF_VERSION / $ARCH"
 # the extracted tree counts only with a marker naming the verified digest:
 # an extraction that died halfway is redone, into a temp dir renamed into
 # place.
-TARBALL="$CACHE/$DIST.tar.bz2"
+TARBALL="$CACHE/$DIST.tar.xz"
 if [[ ! -f "$TARBALL" ]]; then
   echo "==> fetching $DIST_URL"
   # To a temp name, renamed only when curl succeeds: a partial file under
@@ -69,7 +71,7 @@ fi
 ACTUAL_SHA1="$(shasum -a 1 "$TARBALL" | cut -d' ' -f1)"
 if [[ "$ACTUAL_SHA1" != "$CEF_SHA1" ]]; then
   rm -f "$TARBALL"
-  echo "FATAL: $DIST.tar.bz2 sha1 $ACTUAL_SHA1 != manifest $CEF_SHA1 (removed; rerun to refetch)" >&2
+  echo "FATAL: $DIST.tar.xz sha1 $ACTUAL_SHA1 != manifest $CEF_SHA1 (removed; rerun to refetch)" >&2
   exit 1
 fi
 MARKER="$CACHE/$DIST/.verified-sha1"
@@ -77,7 +79,7 @@ if [[ ! -f "$MARKER" || "$(cat "$MARKER")" != "$CEF_SHA1" ]]; then
   echo "==> extracting $DIST"
   rm -rf "$CACHE/$DIST" "$CACHE/.extract-$DIST"
   mkdir -p "$CACHE/.extract-$DIST"
-  tar -xjf "$TARBALL" -C "$CACHE/.extract-$DIST"
+  tar -xJf "$TARBALL" -C "$CACHE/.extract-$DIST"
   mv "$CACHE/.extract-$DIST/$DIST" "$CACHE/$DIST"
   rmdir "$CACHE/.extract-$DIST"
   printf '%s' "$CEF_SHA1" > "$MARKER"

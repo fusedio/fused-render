@@ -12,6 +12,7 @@ namespace fused {
 
 const char kHandlerNamesKey[] = "fused.scriptMessageHandlers";
 const char kScriptMessage[] = "fused.scriptMessage";
+const char kWebTabKey[] = "fused.webTab";
 const char kPointerLockRequest[] = "fused.pointerLock.request";
 const char kPointerLockState[] = "fused.pointerLock.state";
 const char kPointerLockMove[] = "fused.pointerLock.move";
@@ -350,12 +351,17 @@ void FRCefApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
     }
   }
   handler_names_[browser->GetIdentifier()] = std::move(names);
+  if (extra_info && extra_info->HasKey(kWebTabKey) && extra_info->GetBool(kWebTabKey)) {
+    web_tab_browsers_.insert(browser->GetIdentifier());
+  }
 }
 
 void FRCefApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 CefRefPtr<CefV8Context> context) {
-  // Pointer lock, in every frame of every browser (see kPointerLockShim).
+  // A web tab's page stays as the site wrote it: no shim at all (kWebTabKey).
+  if (web_tab_browsers_.count(browser->GetIdentifier())) return;
+  // Pointer lock, in every frame of every other browser (see kPointerLockShim).
   CefRefPtr<CefV8Value> install;
   CefRefPtr<CefV8Exception> error;
   if (context->Eval(kPointerLockShim, CefString(), 0, install, error) && install &&

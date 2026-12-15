@@ -35,6 +35,9 @@ the task rail on the left and its inbox were Experimental switches until
 ignored),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
+**browser_tabs_enabled** (whether native browser tabs — the ``/browser/<id>``
+tab kind, its + menu entry and the Profiles settings — are offered; opt-in,
+default off; see ``browser_tabs_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
 ``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
 experimental, opt-in, default off; see ``spotlight_apps_enabled``),
@@ -388,6 +391,16 @@ def tasks_inbox_enabled() -> bool:
     stored key is ignored. Not consulted by any server route.
     """
     return True
+
+
+def browser_tabs_enabled() -> bool:
+    """Whether native browser tabs are offered (default off — opt-in).
+
+    OFF, everything under `/api/browser-tabs` answers 404 (browser_tabs/
+    routes_*.py), so no profile or tab can be made. Any non-`true` stored
+    value reads as off, so every install has to opt in.
+    """
+    return read_prefs().get("browser_tabs_enabled") is True
 
 
 def monitor_enabled() -> bool:
@@ -1266,6 +1279,11 @@ def _prefs_response() -> dict:
         # is offered (opt-in, default off). Not an API guard; see
         # `monitor_enabled`.
         "monitor": {"enabled": monitor_enabled()},
+        # Whether native browser tabs are offered (opt-in, default off), and
+        # whether this process could show one at all (`available`: the macOS
+        # app with its Chromium engine). Off, /api/browser-tabs answers 404;
+        # see `browser_tabs_enabled` and `_browser_tabs_state`.
+        "browser_tabs": _browser_tabs_state(),
         # The Community and the contribution loop are always on (2026-10-29);
         # the keys stay in the payload for readers that still ask. Remix is
         # RAW as stored (opt-in, default off).
@@ -1408,6 +1426,22 @@ def _chromium_windows_state() -> dict:
     stale = count(target) if count is not None else 0
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _browser_tabs_state() -> dict:
+    """`enabled`: the pref. `available`: whether this process can show a
+    browser tab at all — the macOS app (native hooks installed) with a
+    Chromium engine READY for this machine (Apple Silicon only; Intel ships
+    none). Everywhere else (a CLI in a browser, Linux, Intel) the tab page
+    says the tabs need the desktop app on Apple Silicon. Cheap: never loads
+    the engine, which only the main thread may do."""
+    from fused_render import chromium
+    from fused_render import window_policy
+
+    hooks = window_policy.native_hooks
+    available = ("apply" in hooks and chromium.status()["state"] == chromium.READY
+                 and hooks.get("usable", lambda: True)())
+    return {"enabled": browser_tabs_enabled(), "available": bool(available)}
 
 
 def _native_windows_state() -> dict:
@@ -1601,6 +1635,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             if not isinstance(value, bool):
                 return JSONResponse({"error": "'monitor_enabled' must be a boolean"}, status_code=400)
             prefs["monitor_enabled"] = value
+            changed = True
+        if "browser_tabs_enabled" in body:
+            value = body.get("browser_tabs_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_tabs_enabled' must be a boolean"}, status_code=400)
+            prefs["browser_tabs_enabled"] = value
             changed = True
         for contrib_key in CONTRIB_PREF_KEYS:
             if contrib_key in body:
@@ -2055,7 +2095,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         if not changed:
             return JSONResponse(
                 {"error": "no known preference in request (expected 'engine', "
-                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'monitor_enabled', 'marketplace_enabled', "
+                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'monitor_enabled', 'browser_tabs_enabled', 'marketplace_enabled', "
                           "'contrib_enabled', 'contrib_remix_enabled', "
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "

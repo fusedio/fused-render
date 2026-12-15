@@ -19,6 +19,6 @@
   <key>CFBundleVersion</key>
   <string>${FR_ENGINE_VERSION}</string>
   <key>LSMinimumSystemVersion</key>
-  <string>12.0</string>
+  <string>13.0</string>
 </dict>
 </plist>

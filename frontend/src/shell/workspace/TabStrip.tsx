@@ -79,7 +79,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { AppWindow, Bot, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, FileText, Folder, Globe, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
@@ -168,6 +168,8 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
   // the strip's size.
   git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
+  // A native browser tab (apps/browser): the web's glyph.
+  browser: <Globe {...LUCIDE} />,
   page: <FileText {...LUCIDE} />,
 };
 

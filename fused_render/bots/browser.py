@@ -14,6 +14,12 @@ process of its own drives every tab in it, exactly as before the split.
 Bots never share cookies with the user's real Chrome. Port of OpenBot's
 `browser.py`, plus an accessibility-tree snapshot.
 
+`Browser` is two halves: `BrowserTargets` (the debugging port, windows, tabs)
+and `PageActions` (every page action over any object with `WS`'s interface),
+so browser tabs (browser_tabs/page.py) reuse the actions over CDP sent
+in-process through the engine's view. `CdpEvents` / `NavSettle` are the event
+bookkeeping both transports share.
+
     proc = BrowserProcess(data_dir=browsers/<bid>, cache_dir=cache/browsers/<bid>)
     b = Browser(bots.paths.bot_dir(id), bots.paths.bot_cache_dir(id), proc=proc)
     b.goto("https://example.com")
@@ -326,8 +332,65 @@ def _with_scheme(url):
     return url
 
 
+# ------------------------------------------------------ cdp event state ---
+class CdpEvents:
+    """The event bookkeeping every CDP transport shares: `WS` here, and the browser tabs' in-process transport
+    (browser_tabs/transport.py). The transport feeds each message it reads (or each event the engine pushes)
+    to `_note`; the page actions read `dialog` / `dialog_seen`, and `wait_loaded` reads `events`. The owner
+    sets `dialog`, `dialog_seen`, `events` and `main_frame` in its own __init__."""
+
+    def _note(self, msg):
+        method = msg.get("method")
+        if method == "Page.javascriptDialogOpening":
+            self.dialog = self.dialog_seen = msg.get("params") or {}
+        elif method == "Page.javascriptDialogClosed":
+            self.dialog = None
+        if method in _NAV_EVENTS:
+            self.events.append(msg)
+            del self.events[:-200]
+
+    def mark(self):
+        """Forget the navigation events seen so far. Call right before the action whose navigation wait_loaded
+        will watch, so nothing the previous page did (a late load, its abort) counts as the new one settling."""
+        self.events = []
+
+
+class NavSettle:
+    """`wait_loaded`'s rule for "the navigation the last action started has settled" (WS.wait_loaded's
+    docstring), one per wait: called with each event in arrival order, it remembers whether a cross-document
+    start was seen (`started`). `main` is the top frame's id ("" = unknown), `url` the expected destination
+    of a same-document move (None = any)."""
+
+    def __init__(self, main, url=None):
+        self.main = main
+        self.url = url
+        self.started = False
+
+    def __call__(self, msg):
+        main = self.main
+        m, p = msg.get("method"), msg.get("params") or {}
+        if m == "Page.loadEventFired":
+            return self.started or not main  # no frame filter possible: load is the only signal left
+        if m == "Page.windowOpen":
+            return True
+        if not main or p.get("frameId") != main:
+            return False
+        if m == "Page.frameStartedNavigating":
+            # Chrome sends this for same-document moves too (navigationType sameDocument / historySameDocument);
+            # those never stop or load, so only a cross-document one arms the stop.
+            if not (p.get("navigationType") or "").lower().endswith("samedocument"):
+                self.started = True
+        elif m == "Page.frameStartedLoading":
+            self.started = True
+        elif m == "Page.frameStoppedLoading":
+            return self.started
+        elif m == "Page.navigatedWithinDocument":
+            return not self.started and (self.url is None or p.get("url") == self.url)
+        return False
+
+
 # ------------------------------------------------------ minimal websocket ---
-class WS:
+class WS(CdpEvents):
     def __init__(self, url, timeout=30):
         rest = url.split("://", 1)[1]
         hostport, path = rest.split("/", 1)
@@ -360,16 +423,6 @@ class WS:
         # The top frame's id (= the page target's id), set by whoever connects. "" = unknown: frame events are then
         # not trusted and only the load event settles a wait.
         self.main_frame = ""
-
-    def _note(self, msg):
-        method = msg.get("method")
-        if method == "Page.javascriptDialogOpening":
-            self.dialog = self.dialog_seen = msg.get("params") or {}
-        elif method == "Page.javascriptDialogClosed":
-            self.dialog = None
-        if method in _NAV_EVENTS:
-            self.events.append(msg)
-            del self.events[:-200]
 
     def _recv_exact(self, n):
         out = b""
@@ -474,11 +527,6 @@ class WS:
             out += res
         return out
 
-    def mark(self):
-        """Forget the navigation events seen so far. Call right before the action whose navigation wait_loaded
-        will watch, so nothing the previous page did (a late load, its abort) counts as the new one settling."""
-        self.events = []
-
     def wait_loaded(self, timeout=15, grace=None, url=None):
         """Block until the navigation the last action started has settled, or `timeout` s pass (True / False).
 
@@ -493,31 +541,7 @@ class WS:
         that many seconds in if no navigation has started: a click that only ran a script is done.
         A stop with no start seen is the previous page being aborted and is ignored. Events call() drained
         while waiting for the command's reply are read first: a bfcache restore is done before the reply."""
-        main = self.main_frame
-        started = False
-
-        def settled(msg):
-            nonlocal started
-            m, p = msg.get("method"), msg.get("params") or {}
-            if m == "Page.loadEventFired":
-                return started or not main  # no frame filter possible: load is the only signal left
-            if m == "Page.windowOpen":
-                return True
-            if not main or p.get("frameId") != main:
-                return False
-            if m == "Page.frameStartedNavigating":
-                # Chrome sends this for same-document moves too (navigationType sameDocument / historySameDocument);
-                # those never stop or load, so only a cross-document one arms the stop.
-                if not (p.get("navigationType") or "").lower().endswith("samedocument"):
-                    started = True
-            elif m == "Page.frameStartedLoading":
-                started = True
-            elif m == "Page.frameStoppedLoading":
-                return started
-            elif m == "Page.navigatedWithinDocument":
-                return not started and (url is None or p.get("url") == url)
-            return False
-
+        settled = NavSettle(self.main_frame, url)
         t0 = time.time()
         try:
             if self.dialog:
@@ -525,7 +549,7 @@ class WS:
             if any(settled(msg) for msg in list(self.events)):
                 return True
             while True:
-                until = t0 + timeout if started or grace is None else min(t0 + timeout, t0 + grace)
+                until = t0 + timeout if settled.started or grace is None else min(t0 + timeout, t0 + grace)
                 left = until - time.time()
                 if left <= 0:
                     return False
@@ -1529,8 +1553,13 @@ class BrowserProcess:
             return True
 
 # ---------------------------------------------------------------- browser ---
-class Browser:
-    """One bot's view of a `BrowserProcess`: its window(s), tabs, screenshots,
+class BrowserTargets:
+    """The port-bound half of `Browser` (defined below as this plus `PageActions`):
+    everything that talks to Chrome's debugging port and browser-level `Target.*`
+    domain, i.e. the process delegation, windows, tabs and the `_connect` that
+    hands the page actions a `WS` on the driven tab.
+
+    One bot's view of a `BrowserProcess`: its window(s), tabs, screenshots,
     downloads and page actions. A view owns Chrome windows, never bare tabs: a
     tab is the view's when Chrome says it sits in one of its windows (or its
     opener chain leads there — a popup). `window.json` under the cache dir
@@ -2050,15 +2079,6 @@ class Browser:
         except Exception:
             pass
 
-    @staticmethod
-    def _dom(ws):
-        """DOM.enable + DOM.getDocument once per connection (backend node
-        lookups and DOM.querySelector need the document pushed)."""
-        if not getattr(ws, "dom_enabled", False):
-            ws.call("DOM.enable")
-            ws.call("DOM.getDocument", depth=0)
-            ws.dom_enabled = True
-
     # -- tabs --------------------------------------------------------------
     def tabs(self):
         """[{i, title, url, active}] for every tab in this bot's window(s), in open order; also the
@@ -2218,6 +2238,51 @@ class Browser:
                 ws.close()
         finally:
             self.lock.release()
+
+
+class PageActions:
+    """The transport-agnostic half of `Browser`: every page action, the snapshot and `_run`. They only need an
+    object with `WS`'s interface (call / notify / call_many / mark / wait_loaded / close, and the attributes
+    dialog, dialog_seen, dom_enabled, events, main_frame, timeout), which the subclass's `_connect` hands
+    them. The bots' subclass is `Browser` (headless Chrome over a debugging port); browser tabs have their own
+    (browser_tabs/page.py, CDP sent in-process through the engine's view).
+
+    Hooks a subclass provides: `lock` (a re-entrant lock every action holds), `_connect(timeout) -> (ws,
+    session)`, `downloads` (folder), `shot_path` / `cache_dir` (used by `_shoot`). Hooks with a default here:
+    `headed()`, `viewport`, `tabs()`, `_note_page(url, title)`, `_shoot(ws)`, `shoot_actions`."""
+
+    shoot_actions = True  # a screenshot after every `_run` action (Browser sets it per instance)
+    _ax_warned = False    # the AX snapshot failure is logged once per browser
+
+    def _connect(self, timeout=30):
+        """(ws, session) for one action: a connected transport on the driven page, Page and Runtime enabled,
+        `main_frame` set, navigation events marked. `_run` closes it."""
+        raise NotImplementedError
+
+    def headed(self):
+        """True when the page shares the user's real pasteboard (`_clipboard` then never reads it)."""
+        return False
+
+    @property
+    def viewport(self):
+        """(w, h) in CSS px: where `scroll` aims its wheel."""
+        return VIEWPORT
+
+    def tabs(self):
+        """The tab list `observe` reports."""
+        return []
+
+    def _note_page(self, url, title):
+        """The page an action ended on (after every `_run`)."""
+
+    @staticmethod
+    def _dom(ws):
+        """DOM.enable + DOM.getDocument once per connection (backend node
+        lookups and DOM.querySelector need the document pushed)."""
+        if not getattr(ws, "dom_enabled", False):
+            ws.call("DOM.enable")
+            ws.call("DOM.getDocument", depth=0)
+            ws.dom_enabled = True
 
     # -- element resolution --------------------------------------------------
     def _on_node(self, ws, backend, fn, args=(), by_value=True):
@@ -2764,6 +2829,12 @@ class Browser:
                     os.remove(tmp)
                 except OSError:
                     pass
+
+
+class Browser(BrowserTargets, PageActions):
+    """One bot's view of a `BrowserProcess` (`BrowserTargets`' docstring) with every page action
+    (`PageActions`). Its targets come first, so the port-bound hooks (`headed`, `viewport`, `tabs`,
+    `_note_page`, `_connect`) are today's."""
 
     def _status(self, probe):
         """`running` is this bot's: Chrome up AND this view has a window in it (a sleeping bot on a Chrome

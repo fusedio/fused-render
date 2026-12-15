@@ -225,6 +225,53 @@ def test_put_rejects_bad_monitor_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+def test_browser_tabs_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    # Default off: browser tabs are opt-in, and the payload says whether this
+    # process could show one at all (a test server has no native windows).
+    got = client.get("/api/prefs").json()["browser_tabs"]
+    assert got == {"enabled": False, "available": False}
+    body = client.put("/api/prefs", json={"browser_tabs_enabled": True}, headers=FUSED).json()
+    assert body["browser_tabs"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["browser_tabs_enabled"] is True
+    assert prefs_mod.browser_tabs_enabled() is True
+    assert client.get("/api/prefs").json()["browser_tabs"]["enabled"] is True
+    assert client.put("/api/prefs", json={"browser_tabs_enabled": False}, headers=FUSED).json()[
+        "browser_tabs"
+    ]["enabled"] is False
+
+
+def test_browser_tabs_enabled_reads_a_hand_edited_junk_value_as_off(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": "yes"}), encoding="utf-8")
+    assert client.get("/api/prefs").json()["browser_tabs"]["enabled"] is False
+    assert prefs_mod.browser_tabs_enabled() is False
+
+
+def test_put_rejects_bad_browser_tabs_enabled(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    assert (
+        client.put("/api/prefs", json={"browser_tabs_enabled": 1}, headers=FUSED).status_code
+        == 400
+    )
+    assert not (home / "prefs.json").exists()
+
+
+def test_browser_tabs_available_needs_the_app_and_a_ready_engine(tmp_path, monkeypatch):
+    """`available` is the macOS app (native hooks) with the engine READY: the
+    same hooks and an engine that is missing (Intel) or unsupported (not
+    macOS) is not available."""
+    from fused_render import chromium, window_policy
+
+    client, _ = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(window_policy, "native_hooks", {"apply": lambda *a: None})
+    for state, ok in ((chromium.READY, True), (chromium.MISSING, False), (chromium.UNSUPPORTED, False)):
+        monkeypatch.setattr(chromium, "status", lambda *a, _s=state, **k: {"state": _s})
+        assert client.get("/api/prefs").json()["browser_tabs"]["available"] is ok, state
+
+
 def test_tasks_left_and_inbox_are_always_on(tmp_path, monkeypatch):
     """The task rail on the left and its inbox stopped being switches on
     2026-12-14 (D1686): the payload says on, a stored key is ignored, and a

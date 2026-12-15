@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  furlTarget, heldButton, imessageStatus, isUrl, keyAction, modelChips, nextDown, rankUsage, routineLabel, showUrl, toPageXY, toStageBox, typesText, weighted, wrapIndex, type KeyLike,
+  heldButton, imessageStatus, keyAction, modelChips, nextDown, rankUsage, routineLabel, toPageXY, toStageBox, typesText, weighted, wrapIndex, type KeyLike,
 } from "./live";
 
 const rect = { left: 100, top: 50, width: 640, height: 400 };
@@ -114,22 +114,6 @@ describe("stage geometry and small predicates", () => {
   test("typesText: letters and Backspace refresh suggestions, chords and navigation do not", () => {
     expect(typesText(k("a"))).toBe(true); expect(typesText(k("Backspace"))).toBe(true);
     for (const e of [k("a", { metaKey: true }), k("ArrowDown"), k("Tab"), k("Enter"), k("F5"), k("Shift", { shiftKey: true })]) expect(typesText(e)).toBe(false);
-  });
-});
-
-describe("URL bar", () => {
-  test("isUrl: schemes, dotted hosts and localhost are addresses", () => {
-    for (const u of ["https://example.com", "chrome://settings", "example.com", "example.com/path?q=1", "localhost", "localhost:3000/x", "a.b:8080"]) expect(isUrl(u)).toBe(true);
-  });
-  test("isUrl: bare words and phrases go to Google", () => {
-    for (const u of ["weather", "best pizza near me", "how to example.com", "foo/bar"]) expect(isUrl(u)).toBe(false);
-    expect(furlTarget("best pizza")).toBe("https://www.google.com/search?q=best%20pizza");
-    expect(furlTarget("example.com")).toBe("example.com");
-  });
-  test("showUrl hides blank pages", () => {
-    expect(showUrl("about:blank")).toBe("");
-    expect(showUrl(undefined)).toBe("");
-    expect(showUrl("https://x.y")).toBe("https://x.y");
   });
 });
 

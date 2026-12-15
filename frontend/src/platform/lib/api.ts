@@ -274,7 +274,7 @@ export async function getJson<T>(
 // plumbing in its own function — `Content-Type` is only sent when there
 // actually is a JSON body.
 export async function mutateJson<T>(
-  method: "PUT" | "POST" | "DELETE",
+  method: "PUT" | "POST" | "DELETE" | "PATCH",
   url: string,
   body?: unknown,
   opts?: { signal?: AbortSignal; headers?: Record<string, string> },
@@ -1682,6 +1682,13 @@ export interface Prefs {
   // an older server answers without it, and the reader (monitor-flag.ts)
   // treats absence as off.
   monitor?: { enabled: boolean };
+  // Native browser tabs (opt-in, default off — shell/prefs.py
+  // `browser_tabs_enabled`): the `/browser/<id>` tab kind, the + menu's "New
+  // browser tab" and the Profiles settings. `available`: this process can
+  // show one (the macOS app with its Chromium engine, Apple Silicon only).
+  // OPTIONAL: an older server answers without it (browser-tabs-flag.ts reads
+  // absence as off).
+  browser_tabs?: { enabled: boolean; available: boolean };
   // The Community is always offered since 2026-10-29 (it was the opt-in
   // `marketplace_enabled` switch); the server still sends the key, always
   // true. Nothing reads it any more.
@@ -2258,6 +2265,10 @@ export function putLivePreviewsEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putMonitorEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { monitor_enabled: enabled });
+}
+
+export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_tabs_enabled: enabled });
 }
 
 /** The Remix switch (`contrib_remix_enabled`). */

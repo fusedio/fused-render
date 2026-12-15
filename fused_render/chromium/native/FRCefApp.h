@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,11 @@ namespace fused {
 // message a shim sends back: [name, json-body].
 extern const char kHandlerNamesKey[];
 extern const char kScriptMessage[];
+// extra_info key marking a web tab's browser (FRChromiumView's web-tab mode):
+// its pages get none of the engine's shims — no message handlers, no
+// pointer-lock or resize shim — so a third-party page sees an unmodified
+// Chromium and has no door to the native side.
+extern const char kWebTabKey[];
 // Pointer lock (the shim in FRCefApp.cc, the cursor capture in
 // FRChromiumView.mm). A frame asks or lets go: [bool want]. The view answers,
 // and reports every later loss: [bool locked]. While locked it sends the
@@ -68,6 +74,7 @@ class FRCefApp : public CefApp,
                         CefRefPtr<CefDictionaryValue> extra_info) override;
   void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override {
     handler_names_.erase(browser->GetIdentifier());
+    web_tab_browsers_.erase(browser->GetIdentifier());
   }
   void OnContextCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
@@ -84,6 +91,8 @@ class FRCefApp : public CefApp,
   ScheduleFn schedule_;
   // Render process: handler names per browser id (OnBrowserCreated).
   std::map<int, std::vector<std::string>> handler_names_;
+  // Render process: ids of web-tab browsers (kWebTabKey), which get no shims.
+  std::set<int> web_tab_browsers_;
   // Render process: the pointer-lock shim's `deliver` function per frame id,
   // with the context it belongs to (dropped in OnContextReleased).
   struct PointerLockShim {

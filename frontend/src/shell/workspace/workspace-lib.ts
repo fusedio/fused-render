@@ -22,6 +22,7 @@ import { canvasNameFromPath, isEnvSlug, type WorkbenchEnv } from "@apps/canvases
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
+import { BROWSER_TAB_PREFIX } from "@apps/browser/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
 
 export const HOME_URL = "/home";
@@ -128,6 +129,7 @@ const SHELL_ROUTE_PREFIXES = [
   "/marketplace/",
   "/explorer/view",
   "/explorer/embed",
+  "/browser/",
 ];
 
 /** Is `url` a page of this SPA (see SHELL_ROUTES)? */
@@ -1012,6 +1014,7 @@ export type TabKind =
   | "settings"
   | "newtab"
   | "git"
+  | "browser"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -1035,6 +1038,9 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
   [NEW_TAB_URL, "New tab", "newtab"],
+  // A browser tab (apps/browser): its page titles itself with the web page's
+  // title, else its host; this is the name until it has.
+  [BROWSER_TAB_PREFIX, "Browser", "browser"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {

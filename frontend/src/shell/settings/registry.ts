@@ -523,6 +523,31 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.spotlight_apps?.available,
   },
+  // NATIVE BROWSER TABS (fused_render/browser_tabs, apps/browser): drawn where
+  // this app can show one (the macOS app with its Chromium engine, Apple
+  // Silicon only) — and wherever it is already on, so it can always be turned
+  // off again. Its profiles are the row under it.
+  {
+    id: "browser-tabs",
+    group: "features",
+    section: "Other",
+    label: "Browser tabs",
+    description: "Open web pages as tabs beside your files, each in a profile with its own sign-ins. Needs the Fused desktop app on an Apple Silicon Mac.",
+    keywords: "browser web tab chromium cef website internet profile sign in login cookies",
+    macOnly: true,
+    available: ({ prefs }) => prefs.browser_tabs?.available === true || prefs.browser_tabs?.enabled === true,
+  },
+  {
+    id: "browser-profiles",
+    group: "features",
+    section: "Other",
+    label: "Browser profiles",
+    description: "Each profile keeps its own cookies and sign-ins. Agents get no access to a profile unless you allow them here.",
+    keywords: "browser profile profiles sign in login cookies encrypt agents experts tasks grant access permission",
+    child: true,
+    available: ({ prefs }) => prefs.browser_tabs?.available === true || prefs.browser_tabs?.enabled === true,
+    parent: { id: "browser-tabs", on: (prefs) => prefs.browser_tabs?.enabled === true },
+  },
 
   // ── Phone access ─────────────────────────────────────────────────────────
   {

@@ -45,7 +45,9 @@ import {
 import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "@platform/lib/layout-codec";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import {
+  hasNativeWorkspaceChannel,
   openClosedWindow,
+  postNativeWorkspace,
   registerWorkspaceImpl,
   tabCloseHold,
   WS_ARM_BOOKMARK_EVENT,
@@ -61,6 +63,9 @@ import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
+import { createBrowserPlaces, type BrowserPlaces } from "./browser-place-host";
+import { browserRouteOf } from "@apps/browser/routes";
+import { closeBrowserTab } from "@apps/browser/api";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
@@ -1366,6 +1371,12 @@ export default function WorkspaceHost({
     if (t && index > 0) {
       const entry = { url: t.url, index, pinned: t.pinned, window: WINDOW_ID };
       closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
+      // A BROWSER TAB the reader closed closes its live view too (apps/browser
+      // api `closeBrowserTab`); its address stays on the recently closed list,
+      // and reopening it opens the page again where it was (the page's own
+      // "closed" state). Not on a close the host makes on its own.
+      const browser = browserRouteOf(t.url.split(/[?#]/, 1)[0]);
+      if (browser?.kind === "tab") void closeBrowserTab(browser.id).catch(noop);
     }
     close(id);
     if (t?.pinned && index > 0) unshare(t.url);
@@ -2370,8 +2381,29 @@ export default function WorkspaceHost({
     };
   }, []);
 
+  // BROWSER TABS' NATIVE VIEWS (browser-place-host): a browser tab's page
+  // says where its box is; this window's top document adds the frame's place,
+  // hides the view behind shell UI and off the shown tab, and tells the
+  // desktop app. Measured again after every render (a switch, a layout).
+  const browserPlaces = useRef<BrowserPlaces | null>(null);
+  useEffect(() => {
+    browserPlaces.current?.schedule();
+  });
+
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
+    browserPlaces.current = createBrowserPlaces({
+      frameOf: (w) => {
+        for (const f of frames.values()) if (f.contentWindow === w) return f;
+        return null;
+      },
+      activeFrame: () => {
+        const id = S.current?.active;
+        return id ? (frames.get(id) ?? null) : null;
+      },
+      post: postNativeWorkspace,
+      hasNative: hasNativeWorkspaceChannel,
+    });
     registerWorkspaceImpl({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab, from: opts?.from }),
@@ -2409,6 +2441,8 @@ export default function WorkspaceHost({
       panelChat: () => panelChatOf(parseRight(S.current?.right ?? null)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
+      browserPlace: (win, id, rect) => browserPlaces.current?.report(win, id, rect) ?? false,
+      browserNative: () => hasNativeWorkspaceChannel(),
       pageUrl: () => {
         const t = st.tabs.get(st.active);
         return t ? t.url : pageUrlOf(location.pathname + location.search);
@@ -2494,6 +2528,8 @@ export default function WorkspaceHost({
     if (landed !== null) live.current.onShared(landed, "remote");
     return () => {
       offPins();
+      browserPlaces.current?.dispose();
+      browserPlaces.current = null;
       registerWorkspaceImpl(null);
       installNavSink(null);
       delete window._fusedClaudeAsk;

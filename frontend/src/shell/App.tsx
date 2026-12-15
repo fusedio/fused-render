@@ -134,6 +134,7 @@ import {
   isAiModelsPath,
 } from "@apps/ai_models/routes";
 import { isBotsPath } from "@apps/bots/routes";
+import { isBrowserPath } from "@apps/browser/routes";
 
 // The boot-time "send a fresh install to the wizard" decision is made once
 // per page load (App's render below), not on every re-render — a user who
@@ -212,6 +213,9 @@ const CanvasWorkspace = lazy(() =>
 // Bots (ported from FusedBot): browser bots, each driving its own Chrome
 // window. The page carries its own scoped stylesheet in the lazy chunk.
 const Bots = lazy(() => import("@apps/bots").then((m) => ({ default: m.Bots })));
+// A native browser tab (apps/browser, `/browser/<tab id>`): its chrome around
+// the box the desktop app covers with the real Chromium view.
+const BrowserTabPage = lazy(() => import("@apps/browser/BrowserTabPage"));
 
 type StatState =
   | { status: "loading" }
@@ -936,6 +940,11 @@ export default function App({ config }: { config: Config }) {
   // app's own predicate so the route is spelled once. test_shell_routes.py
   // derives this page's paths from that module, as it does for AI Models.
   const isBots = isBotsPath(pathname);
+  // A browser tab (apps/browser/routes.ts): a PREFIX, `/browser/<tab id>`
+  // and `/browser/new`, asked through the app's own predicate. Behind the
+  // `browser_tabs_enabled` flag, which the page itself reads (off, it says
+  // so) — the route stays a sentinel either way, like `/monitor`.
+  const isBrowser = isBrowserPath(pathname);
   // `/canvases/<env>/<name>` (see canvasNameFromPath): the old one-segment
   // `/canvases/<name>` matches nothing and falls to the "Unrecognized URL"
   // branch below, deliberately unredirected.
@@ -975,6 +984,7 @@ export default function App({ config }: { config: Config }) {
     isHome ||
     isCanvases ||
     isBots ||
+    isBrowser ||
     canvasWorkspace !== null;
   const fsPath = isSentinel ? null : fsPathFromLocation();
   // An `s3://bucket/key` LOCATION (platform/lib/remote.ts) decodes through
@@ -1039,6 +1049,9 @@ export default function App({ config }: { config: Config }) {
                               ? "Workbench Canvases"
                               : isBots
                                 ? "Bots"
+                              : isBrowser
+                                ? // The page names itself after the web page.
+                                  undefined
                               : canvasWorkspace
                                 ? `Canvas: ${canvasWorkspace.name} · ${envInfo(canvasWorkspace.env).label}`
                                 : fsPath
@@ -1190,6 +1203,17 @@ export default function App({ config }: { config: Config }) {
       <div id="content">
         <Suspense fallback={<RouteFallback />}>
           <Bots />
+        </Suspense>
+      </div>
+    );
+  } else if (isBrowser) {
+    // A browser tab — chrome-free; the page owns its chrome and the box the
+    // native view covers. Keyed on epoch: `/browser/new` replacing itself
+    // with the tab's address mounts the tab fresh.
+    main = (
+      <div id="content" key={epoch}>
+        <Suspense fallback={<RouteFallback />}>
+          <BrowserTabPage key={epoch} path={pathname} search={location.search} />
         </Suspense>
       </div>
     );

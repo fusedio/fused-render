@@ -107,7 +107,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Globe, Plus, Search, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -146,6 +146,8 @@ import { BotRowCells, MoreRowCells, botRowTitle, type MoreListItem } from "@shel
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
+import { useBrowserTabsFeature } from "@platform/lib/browser-tabs-flag";
+import { NEW_BROWSER_TAB_URL } from "@apps/browser/routes";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
 
@@ -794,6 +796,25 @@ export default function NewTabMenu({
     };
   }, [open, hovers, held, onOpenChange]);
 
+  // NEW BROWSER TAB (apps/browser), only with the `browser_tabs_enabled`
+  // flag on: a page in a new tab that picks (or makes) a profile and becomes
+  // the tab. The left bar's copy is the tasks list and has none.
+  const browserTabs = useBrowserTabsFeature() === true;
+  const browserRow = browserTabs && !(nest && rail) && (
+    <DropdownMenuItem
+      className={ITEM}
+      onClick={() => {
+        picked.current = "page";
+        onOpenPage(NEW_BROWSER_TAB_URL);
+      }}
+    >
+      <span className="ws-newtab-ico" aria-hidden="true">
+        <Globe {...LUCIDE} />
+      </span>
+      <span className="ws-newmenu-name">New browser tab</span>
+    </DropdownMenuItem>
+  );
+
   const pick = (r: NewTabRow) => {
     picked.current = "page";
     // An app or canvas is stamped on the desk by the host as its tab opens
@@ -1262,6 +1283,7 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
+            {browserRow}
           </>
         ) : (
           <>
@@ -1278,6 +1300,7 @@ export default function NewTabMenu({
                 <span className="ws-newmenu-name">{a.label}</span>
               </DropdownMenuItem>
             ))}
+            {browserRow}
             <DropdownMenuSeparator className="ws-newmenu-sep" />
             {kinds.map((k) =>
               // Nothing behind it: the row keeps its place, dimmed.

@@ -126,8 +126,9 @@ export function keyAction(e: KeyLike): KeyAction {
 }
 
 
-/** The URL bar shows nothing for a blank page. */
-export const showUrl = (u: string | null | undefined): string => (!u || u === "about:blank" ? "" : u);
+// The URL-bar rules are shared with the native browser tab's chrome (platform/lib/url-bar); re-exported for the
+// live view's readers.
+export { furlTarget, isUrl, showUrl } from "@platform/lib/url-bar";
 
 /** Where the driven page is. `browser.url` is what the worker recorded after its last action (session/tabs.json), so while
  *  you drive over the live socket it never moves; `tabs[]` comes from Chrome's live list on every detail poll. The URL bar
@@ -135,10 +136,6 @@ export const showUrl = (u: string | null | undefined): string => (!u || u === "a
 export const pageUrl = (b: { browser?: { url?: string; tabs?: Array<{ active: boolean; url: string }> } } | undefined): string | undefined =>
   b?.browser?.tabs?.find((t) => t.active)?.url || b?.browser?.url;
 
-/** #furl: only scheme-prefixed, dotted or localhost input is an address; bare words go to Google. */
-export const isUrl = (u: string): boolean =>
-  /^[a-z][a-z0-9+.-]*:\/\//i.test(u) || (!/\s/.test(u) && /^(localhost|[^\s/?#]+\.[^\s/?#]+)(:\d+)?([/?#]|$)/i.test(u));
-export const furlTarget = (u: string): string => (isUrl(u) ? u : "https://www.google.com/search?q=" + encodeURIComponent(u));
 
 // ------------------------------------------------------------------ dialogs ----
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

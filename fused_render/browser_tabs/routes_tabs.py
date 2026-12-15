@@ -1,0 +1,143 @@
+"""`/api/browser-tabs/tabs*`: the browser tabs' HTTP API (the tab page's chrome).
+
+Behind the `browser_tabs_enabled` preference: while it is off every route here
+answers 404. Reads are plain GETs; every POST/DELETE needs `X-Fused: 1` (D36:
+a custom header forces a CORS preflight, so a foreign page, a browser tab's own
+content included, cannot fire them blind). Errors are `{"error": "<sentence>"}`:
+an unknown tab or profile -> 404; no engine (`HostUnavailable`, the host's own
+sentence) or the user holding the tab -> 409; anything else refused -> 400.
+
+`GET /api/browser-tabs/tabs/{tid}?since=<rev>&wait=<s>` is a long-poll: it
+answers once the tab's rev differs from `since`, or after `wait` seconds (at
+most 25) with the unchanged tab. The wait runs on a worker thread, off the
+event loop.
+"""
+from __future__ import annotations
+
+import asyncio
+import functools
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Body, Header, Query
+
+from fused_render.browser_tabs import profiles, tabs
+from fused_render.browser_tabs.host import HostUnavailable, get_host
+from fused_render.browser_tabs.page import BadUrl
+from fused_render.server.common import _error, _require_fused
+
+log = logging.getLogger(__name__)
+
+router = APIRouter()
+
+MAX_WAIT_S = 25.0
+
+
+def _enabled() -> bool:
+    from fused_render.shell import prefs
+
+    try:
+        return prefs.browser_tabs_enabled()
+    except Exception:  # noqa: BLE001 — an unreadable prefs file reads as off, like the default
+        return False
+
+
+def engine_state() -> dict:
+    try:
+        usable, reason = get_host().usable()
+    except Exception as e:  # noqa: BLE001 — a host that throws is not usable
+        usable, reason = False, str(e)
+    return {"usable": bool(usable), "reason": "" if usable else str(reason or "")}
+
+
+def _errors(fn):
+    try:
+        return fn()
+    except tabs.TabNotFound as e:
+        return _error(str(e) or "no such browser tab", 404)
+    except profiles.UnknownProfile as e:
+        return _error(str(e) or "no such browser profile", 404)
+    except (tabs.TabDriverError, HostUnavailable) as e:
+        return _error(str(e), 409)
+    except (tabs.TabError, BadUrl, profiles.ProfileError) as e:
+        return _error(str(e), 400)
+
+
+def _handled(fn):
+    """Flag gate, header guard (a route taking `x_fused` mutates), and the registry's errors as JSON."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not _enabled():
+            return _error("not found", 404)
+        if "x_fused" in kwargs:
+            guard = _require_fused(kwargs["x_fused"])
+            if guard is not None:
+                return guard
+        return _errors(lambda: fn(*args, **kwargs))
+    return wrapper
+
+
+def _body(body) -> dict:
+    # Bodies are typed Any so FastAPI never answers 422 ahead of the flag gate (a 404 must not leak).
+    if not isinstance(body, dict):
+        raise tabs.TabError("send a JSON object")
+    return body
+
+
+@router.get("/api/browser-tabs/tabs")
+@_handled
+def tabs_list():
+    return {"tabs": tabs.list_tabs(), "engine": engine_state()}
+
+
+@router.post("/api/browser-tabs/tabs")
+@_handled
+def tabs_open(body: Any = Body(default=None), x_fused: str | None = Header(default=None)):
+    body = _body(body)
+    return tabs.open_tab(body.get("profile"), body.get("url") or "")
+
+
+@router.get("/api/browser-tabs/tabs/{tid}")
+async def tabs_get(tid: str, since: str | None = Query(default=None), wait: str | None = Query(default=None)):
+    if not _enabled():
+        return _error("not found", 404)
+    if since is not None and wait is not None:
+        try:
+            rev, wait_s = int(since), min(max(0.0, float(wait)), MAX_WAIT_S)
+        except ValueError:
+            return _error("since must be a whole number and wait a number of seconds", 400)
+        if wait_s != wait_s:  # NaN
+            wait_s = 0.0
+        res = await asyncio.to_thread(_errors, lambda: tabs.wait_changed(tid, rev, wait_s))
+        if not isinstance(res, dict) and res is not None:
+            return res  # an error response
+    t = tabs.get(tid)
+    if t is None:
+        return _error("no such browser tab", 404)
+    return t
+
+
+@router.delete("/api/browser-tabs/tabs/{tid}")
+@_handled
+def tabs_close(tid: str, x_fused: str | None = Header(default=None)):
+    tabs.close_tab(tid)
+    return {"ok": True}
+
+
+@router.post("/api/browser-tabs/tabs/{tid}/navigate")
+@_handled
+def tabs_navigate(tid: str, body: Any = Body(default=None), x_fused: str | None = Header(default=None)):
+    return tabs.navigate(tid, _body(body).get("url") or "")
+
+
+def _op_route(name: str, fn):
+    @router.post(f"/api/browser-tabs/tabs/{{tid}}/{name}", name=f"browser_tab_{name.replace('-', '_')}")
+    @_handled
+    def route(tid: str, x_fused: str | None = Header(default=None)):
+        return fn(tid)
+    return route
+
+
+for _name, _fn in (("back", tabs.back), ("forward", tabs.forward), ("reload", tabs.reload), ("stop", tabs.stop),
+                   ("take-over", tabs.take_over), ("hand-back", tabs.hand_back)):
+    _op_route(_name, _fn)

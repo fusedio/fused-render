@@ -11,6 +11,7 @@ import {
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
+  putBrowserTabsEnabled,
   putProjectQueueEnabled,
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
@@ -25,6 +26,7 @@ import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
+import { publishBrowserTabsEnabled } from "@platform/lib/browser-tabs-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
@@ -246,6 +248,20 @@ export function MonitorControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.monitor?.enabled === true}
       put={putMonitorEnabled}
       after={(next) => publishMonitorEnabled(next.monitor?.enabled === true)}
+      onChange={onChange}
+    />
+  );
+}
+
+// Native browser tabs: the + menu's "New browser tab" (in this window's host)
+// reads the flag from its module cache, so it appears or goes with the switch.
+export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="browser-tabs"
+      checked={prefs.browser_tabs?.enabled === true}
+      put={putBrowserTabsEnabled}
+      after={(next) => publishBrowserTabsEnabled(next.browser_tabs?.enabled === true)}
       onChange={onChange}
     />
   );

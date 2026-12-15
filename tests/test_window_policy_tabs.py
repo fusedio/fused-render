@@ -28,6 +28,7 @@ BRIDGE = (pathlib.Path(__file__).resolve().parents[1]
     f"{APP}/explorer/view/Users/me/x?_side=claude&session_id=s1",
     f"{APP}/render?path=%2FUsers%2Fme%2Fapp%2Findex.html",
     f"http://localhost:{PORT}/preferences",
+    f"{APP}/browser/bt_0123456789ab",            # a browser tab: its id, never the web page's URL
 ])
 def test_an_in_app_page_is_a_tab_page(url):
     assert wp.is_tab_page(url, PORT)

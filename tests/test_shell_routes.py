@@ -139,6 +139,19 @@ def test_the_canvas_workspace_survives_a_refresh(client):
         assert res.headers["content-type"].startswith("text/html")
 
 
+def test_a_browser_tab_survives_a_refresh(client):
+    """`/browser/<tab id>` is parameterised (App.tsx matches it through
+    apps/browser/routes.ts `browserRouteOf`), the same blind spot as the app
+    page: a reopened tab or a refresh is a GET of it. `/browser/new` is the
+    page that makes one; an unknown id still serves the shell, whose page then
+    says plainly that there is no such tab."""
+    for path in ("/browser/bt_0123456789ab", "/browser/new", "/browser/new?profile=bp_0123456789ab",
+                 "/browser/nope"):
+        res = client.get(path)
+        assert res.status_code == 200, (path, res.status_code)
+        assert res.headers["content-type"].startswith("text/html")
+
+
 @pytest.mark.parametrize("path", shell_routes())
 def test_every_shell_route_survives_a_refresh(client, path):
     res = client.get(path)
