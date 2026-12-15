@@ -144,3 +144,43 @@ test("a new chat's home on another file of the tab's folder: the quiet note; on 
   const same = await mountHome(`${app}/CLAUDE.md`, `folder:${app}`, `${app}/CLAUDE.md`);
   expect(row(same)).toHaveLength(0);
 });
+
+test("the quiet note's pill is a door to the chat's own folder, though it is the tab's place", async () => {
+  const app = "/u/Fused/app/say-hi";
+  const SID = "sess-folder-1";
+  const folderChat = {
+    key: SID,
+    session_id: SID,
+    task_id: "TASK-102",
+    title: "Folder chat",
+    project: app,
+    target: app,
+    status: "in_progress",
+  } as unknown as Task;
+  seedSessionTask(folderChat);
+  let r!: ReturnType<typeof create>;
+  await act(async () => {
+    r = create(
+      <ClaudeChat
+        file={app}
+        chatOnly
+        compact={false}
+        peek={false}
+        autoFocus={false}
+        params={createMemoryParamsStore()}
+        initialSessionId={SID}
+        placeInHead
+        pageRoot={`file:${app}/index.html`}
+        newTaskHere={{ word: "say-hi/index.html", target: `${app}/index.html`, open: () => {} }}
+      />,
+    );
+  });
+  mounted.push(r);
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  expect(tone(r)).toBe("where");
+  const pill = row(r)[0]!.findAll((n) => n.type === "a" && String(n.props.className).includes("place-tag"))[0];
+  expect(pill).toBeDefined();
+  expect(String(pill!.props.href)).toContain("say-hi");
+});

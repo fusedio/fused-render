@@ -7374,7 +7374,12 @@ function ChatBody(props: ChatBodyProps) {
           <PlaceTags
             scope={switchAt.scope}
             at={switchAt.at}
-            pageRoot={props.pageRoot ?? null}
+            // THE QUIET NOTE'S PILL IS A DOOR TOO (Akshil, 2026-12-15: "this
+            // click on say-hi doesn't work"): its place is the tab's own, so
+            // the tags drew the folder as plain text. A folder's or file's
+            // pill opens the chat's own part; a canvas keeps its in-place
+            // node/Canvas doors (D1698).
+            pageRoot={switchTone === "where" && switchAt.at.kind !== "canvas" ? null : (props.pageRoot ?? null)}
             sessionId={switchAt.sessionId}
             part="joined"
           />
