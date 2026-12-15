@@ -1,6 +1,7 @@
 // Server API wrappers. Non-ok responses throw with the server's error message.
 import { canonFsPath } from "./path-url";
 import { noteFsMutation, noteIndexLifecycle } from "@platform/lib/index-freshness";
+import { announceFsMoved } from "@platform/lib/fs-moved";
 import { outcomeFrom } from "@platform/lib/index-query";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
 import { currentPresencePage } from "@platform/lib/presence";
@@ -2747,8 +2748,14 @@ export function deleteEntry(
 
 // Move/rename src -> dst (also the paste-of-a-cut move). An existing dst is a
 // 409 unless overwrite=true.
+// A rename or move re-points every favourite that named the old path (the
+// server's `rewrite_bookmarks`, D1700): say so, and the bookmark store re-reads
+// at once (lib/fs-moved).
 export function renameEntry(src: string, dst: string, overwrite = false): Promise<StatResult> {
-  return noteAfter([src, dst], postJson<StatResult>("/api/fs/rename", { src, dst, overwrite }));
+  return noteAfter([src, dst], postJson<StatResult>("/api/fs/rename", { src, dst, overwrite })).then((out) => {
+    announceFsMoved();
+    return out;
+  });
 }
 
 // Move an entry INTO or OUT OF the OS bin. Same guards and same error contract

@@ -85,6 +85,41 @@ describe('Apps page', () => {
     }
   });
 
+  // One star per app (D1700): the Explorer's star on the app's folder and the
+  // gallery card's star are the same favourite, saved on the entry page. Plain
+  // locators only: the explorer URL holds the run's own workspace path.
+  test('a star made on the app folder in the Explorer is the gallery card star', async ({ app, browser, apps }) => {
+    const url = new URL('/api/bookmarks', app.baseUrl);
+    const read = async () => (await (await fetch(url)).json()).bookmarks;
+    const before = await read();
+    await apps.seed([{ tag: 'tools', name: 'Star Fruit' }]);
+    const { fused_dir: workspace } = await (await fetch(new URL('/api/config', app.baseUrl))).json();
+    const folder = `${workspace}/tools/Star Fruit`;
+    const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+    try {
+      await app.open('/explorer/view' + enc(folder));
+      const explorer = browser.frameLocator('iframe[title="Star Fruit"]');
+      await explorer.getByRole('button', 'Add to favourites').tap();
+      await expect(explorer.getByRole('button', 'Remove from favourites')).toHaveAttribute('aria-pressed', 'true');
+      const [saved] = await read();
+      expect(saved.url).toBe('/explorer/view' + enc(folder + '/index.html'));
+
+      await app.open('/apps');
+      const page = browser.frameLocator(APPS_FRAME);
+      const remove = page.getByRole('button', 'Remove from favourites — Star Fruit');
+      await expect(remove).toHaveAttribute('aria-pressed', 'true');
+      await remove.tap();
+      await expect(page.getByRole('button', 'Add to favourites — Star Fruit')).toHaveAttribute('aria-pressed', 'false');
+      expect(await read()).toEqual(before);
+    } finally {
+      await fetch(url, {
+        method: 'PUT',
+        headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify(before),
+      });
+    }
+  });
+
   // A plain click, not a goal: the app opens on its explorer URL, which holds
   // the run's own workspace path (CLAUDE.md: never end a goal on such a URL).
   test('opening an app shows its page in a new tab', async ({ app, browser, screen, apps }) => {

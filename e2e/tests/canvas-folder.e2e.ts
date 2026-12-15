@@ -132,7 +132,7 @@ describe('Canvas folder', () => {
     const page = browser.frameLocator('iframe[title*="project"]');
     const status = page.locator('.listing-search-crumbs').getByRole('button', /Show sync log/);
     await expect(status).toBeVisible();
-    const favorite = page.getByRole('button', 'Bookmark this canvas');
+    const favorite = page.getByRole('button', 'Add to favourites');
     await expect(favorite).toBeVisible();
     await page.getByRole('radio', 'Listing').tap();
     await expect(favorite).toBeVisible();

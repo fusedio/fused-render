@@ -53,7 +53,9 @@ import {
   notifyBookmarksChanged,
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
-import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
+import { BookmarkStarIcon, FAVOURITE_ADD_TITLE, FAVOURITE_REMOVE_TITLE } from "@platform/ui/BookmarkStarIcon";
+import { appStarUrl, isAppStar, plainStarPath } from "@platform/lib/app-star";
+import { useStarApp } from "@apps/explorer/lib/star-app";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation, remoteParent } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
@@ -313,6 +315,13 @@ function BarSearchSlot() {
 // breadcrumb today (App.tsx's Home route), so this is the backstop for any
 // bar that ever comes to stand there — no star rather than a dead one
 // (`addBookmark` refuses a Home url).
+//
+// ON AN APP IT IS THE APP'S ONE STAR (D1700): standing on an app's folder or
+// its entry page, with no parameters, the star is lit by any favourite of
+// that app — saved on the folder, the page or the app page — exactly as the
+// /apps gallery's card star is (platform/lib/app-star). A press saves the
+// app's canonical address (its entry page) and an unstar removes every one of
+// them, so the gallery and this bar can never disagree.
 export const BookmarkOverride = React.createContext<React.ReactNode>(null);
 
 export function BookmarkStar(props: { name: string; id?: string }) {
@@ -322,21 +331,27 @@ export function BookmarkStar(props: { name: string; id?: string }) {
 function ViewBookmarkStar({ name, id }: { name: string; id?: string }) {
   useUrlVersion();
   useBookmarksVersion();
+  // The app this plain address is the folder or entry page of (null for a
+  // saved view, a shell page, a remote location, or no app).
+  const app = useStarApp(plainStarPath(currentUrl()));
   if (isHomeBookmarkUrl(currentUrl())) return null;
   const matchesCurrent = (b: { url: string }) => {
     const { pathname, search } = splitBookmarkUrl(b.url);
     return pathname === location.pathname && sameSearch(search, location.search);
   };
-  const existing = allBookmarks().find(matchesCurrent);
-  const starred = existing !== undefined;
+  const existing = allBookmarks().filter((b) => matchesCurrent(b) || (app !== null && isAppStar(b.url, app)));
+  const starred = existing.length > 0;
+  const action = starred ? FAVOURITE_REMOVE_TITLE : FAVOURITE_ADD_TITLE;
 
   const onBookmark = async () => {
-    if (existing) {
-      await deleteBookmark(existing.id);
+    if (starred) {
       const armed = getArmedBookmark();
-      if (armed && armed.id === existing.id) disarmBookmark();
+      for (const b of existing) {
+        await deleteBookmark(b.id);
+        if (armed && armed.id === b.id) disarmBookmark();
+      }
     } else {
-      await addBookmark(name, currentUrl());
+      await addBookmark(name, app !== null ? appStarUrl(app) : currentUrl());
     }
     notifyBookmarksChanged();
   };
@@ -345,7 +360,9 @@ function ViewBookmarkStar({ name, id }: { name: string; id?: string }) {
     <button
       id={id}
       className={"bookmark-star-btn" + (starred ? " active" : "")}
-      title={starred ? "Remove bookmark" : "Bookmark this view"}
+      title={action}
+      aria-label={action}
+      aria-pressed={starred}
       onClick={onBookmark}
     >
       <BookmarkStarIcon filled={starred} />

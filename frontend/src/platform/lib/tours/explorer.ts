@@ -51,8 +51,8 @@ export const explorerTour: Tour = {
     {
       element: "#bookmark-btn",
       popover: {
-        title: "Bookmark",
-        description: "Bookmark this view for one-click return.",
+        title: "Favourites",
+        description: "Add this view to your favourites for one-click return.",
       },
     },
     {

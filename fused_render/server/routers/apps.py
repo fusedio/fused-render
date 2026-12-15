@@ -68,7 +68,6 @@ from fastapi.responses import JSONResponse
 
 from fused_render import _platform, app_hidden, app_listing, fused_api_version, schedule
 from fused_render.server.common import _error, _require_fused
-from fused_render._view_url_codec import app_page_path, explorer_view_path
 from fused_render.shell import bookmarks
 from fused_render.shell.prefs import VALID_DEFAULT_MODELS
 from fused_render.shell.seed import fused_dir
@@ -192,13 +191,17 @@ def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
     q = q.strip().lower()
     shown = [r for r in rows if _matches(r, tag, category, q)]
     if starred:
-        # Match the entry opened by the card and the project's own page.
-        # A saved view with extra parameters remains a separate bookmark.
-        urls = bookmarks.bookmark_urls()
+        # ONE STAR PER APP (D1700): a favourite saved on the app's entry page
+        # (the gallery's and the explorer's star), on its folder (an older
+        # explorer star) or on its app page lists the app — the card's star
+        # reads the same three (platform/lib/app-star). A saved view with
+        # extra parameters remains a separate bookmark.
+        stars = bookmarks.plain_star_paths()
         shown = [
             r for r in shown
-            if explorer_view_path(r.get("entry") or r.get("entry_html") or r["path"]) in urls
-            or app_page_path(r["path"]) in urls
+            if bookmarks.star_key(r["path"]) in stars
+            or any(bookmarks.star_key(e) in stars
+                   for e in (r.get("entry"), r.get("entry_html")) if e)
         ]
 
     def order(row):

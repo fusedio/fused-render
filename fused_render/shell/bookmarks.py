@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
-from fused_render._view_url_codec import rooted_fs_path
+from fused_render._view_url_codec import canonical_fs_path, rooted_fs_path
 from fused_render.shell import storage
 
 router = APIRouter()
@@ -218,18 +218,60 @@ def _flatten_bookmarks(items: list) -> list:
     return out
 
 
-def bookmark_urls() -> set[str]:
-    """Saved targets at every depth, without probing the filesystem for missing files."""
+_APP_PAGE_PREFIX = "/apps/"
+
+
+def plain_star_path(url: str) -> str | None:
+    """The path a favourite stars when it stars a PLAIN item (D1700): the file
+    or folder of an explorer address with no parameters, or the folder of an
+    app page (`/apps/<folder>`), in canonical form without a trailing slash.
+    None for a saved view (any query), a shell sentinel, a remote location or
+    anything else. The frontend's twin is `plainStarPath`
+    (platform/lib/app-star.ts) — the two must read a url the same way."""
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.query or parts.fragment:
+        return None
+    path = parts.path
+    if path.startswith(("/view/", "/embed/")):
+        path = "/explorer" + path
+    if path.startswith(_APP_PAGE_PREFIX):
+        rest = path[len(_APP_PAGE_PREFIX):]
+        segments = [unquote(s) for s in rest.split("/") if s]
+        if not segments or (len(segments) == 1 and segments[0].startswith("_")):
+            return None
+        fs_path = rooted_fs_path("/".join(segments))
+    else:
+        fs_path = _decode_fs_path(path)
+        if fs_path is None:
+            return None
+    canon = canonical_fs_path(fs_path)
+    return canon.rstrip("/") if len(canon) > 1 else canon
+
+
+def plain_star_paths() -> set[str]:
+    """`plain_star_path` of every saved favourite, at every depth — what the
+    /apps gallery's Favourites view matches an app's folder and entry page
+    against, so a star saved on either (or on its app page) lists the app."""
     items = storage.read_json(_path())
     if not isinstance(items, list):
         return set()
-    urls = set()
+    out = set()
     for leaf in _flatten_bookmarks(items):
-        url = leaf.get("url")
-        if isinstance(url, str):
-            # Match the legacy explorer routes normalized by the client on load.
-            urls.add("/explorer" + url if url.startswith(("/view/", "/embed/")) else url)
-    return urls
+        p = plain_star_path(leaf.get("url"))
+        if p is not None:
+            out.add(p)
+    return out
+
+
+def star_key(fs_path: str) -> str:
+    """An app's folder or entry path in the form `plain_star_paths` holds."""
+    canon = canonical_fs_path(fs_path)
+    return canon.rstrip("/") if len(canon) > 1 else canon
 
 
 def _bookmark_missing(url: str) -> bool:
