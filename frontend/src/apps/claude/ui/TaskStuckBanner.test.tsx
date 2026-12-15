@@ -30,9 +30,9 @@ const task = (key: string, over: Partial<Task> = {}): Task => ({
 
 const mounted: ReactTestRenderer[] = [];
 afterEach(() => { for (const r of mounted.splice(0)) act(() => r.unmount()); release = null; });
-function mount(t: Task) {
+function mount(t: Task, extra: Record<string, unknown> = {}) {
   let r!: ReactTestRenderer;
-  act(() => { r = create(createElement(TaskStuckBanner, { task: t })); });
+  act(() => { r = create(createElement(TaskStuckBanner, { task: t, ...extra })); });
   mounted.push(r);
   return { r, swap: (x: Task) => act(() => r.update(createElement(TaskStuckBanner, { task: x }))) };
 }
@@ -56,5 +56,38 @@ describe("TaskStuckBanner", () => {
     expect(buttons(r).every((b) => !b.props.disabled)).toBe(true);
     await act(async () => { release?.(); await new Promise((ok) => setTimeout(ok, 0)); });
     expect(words(r)).toEqual(["Retry", "Mark as archived"]);
+  });
+
+  // D1695 (QA tasks2-1): a usage-limited task had two different Retry buttons —
+  // the row's "Retry now" continued the run, the banner's "Retry" resent the
+  // message. The banner's press is now the row's: same label, same call.
+  test("a usage-limited task offers Retry now, the row's continue, never a resend", async () => {
+    const limited = task("lim", { blocked_reason: "usage_limit", resumes_at: 0 });
+    const pressed: string[] = [];
+    const { r } = mount(limited, { onLimitRetry: async () => { pressed.push("continue"); return ""; } });
+    expect(words(r)).toEqual(["Retry now", "Mark as archived"]);
+    expect(buttons(r)[0].props.title).toContain("where it stopped");
+    await act(async () => { await buttons(r)[0].props.onClick(); await new Promise((ok) => setTimeout(ok, 0)); });
+    expect(pressed).toEqual(["continue"]);
+  });
+
+  test("and says what happened, when it resets, and what the button does", () => {
+    const limited = task("lim", { blocked_reason: "usage_limit", resumes_at: 0 });
+    // The CLI's placeholder (`|9999999999`) is no time: said plainly.
+    const unknown = mount(limited, { limitResetsAt: 9999999999 }).r;
+    const lines = unknown.root.findAll((n) => typeof n.props.className === "string" && n.props.className.startsWith("stuck-banner-"));
+    const text = lines.map((n) => n.props.children).filter((c) => typeof c === "string").map((t: string) => t.replace(/\u00a0/g, " "));
+    expect(text).toContain("Usage limit reached \u00b7 reset time unknown");
+    expect(text.some((t) => /^Retry now continues this task where it stopped/.test(t))).toBe(true);
+    expect(text.join(" ")).not.toContain("9999999999");
+  });
+
+  test("a note from the server (the continue could not go this second) is said in the banner", async () => {
+    const limited = task("lim", { blocked_reason: "usage_limit" });
+    const { r } = mount(limited, { onLimitRetry: async () => "already retrying — the continue is running now" });
+    await act(async () => { await buttons(r)[0].props.onClick(); await new Promise((ok) => setTimeout(ok, 0)); });
+    const line = r.root.find((n) => typeof n.props.className === "string" && n.props.className.includes("stuck-banner-line"));
+    expect(line.props.children).toBe("already retrying — the continue is running now");
+    expect(words(r)).toEqual(["Retry now", "Mark as archived"]);
   });
 });

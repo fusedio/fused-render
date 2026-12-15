@@ -58,3 +58,35 @@
   cursor: default;
   opacity: 0.6;
 }
+/* A limited task's banner says what Retry now does on a second, quieter line
+   (D1695): the headline takes the whole first row, so its reset time is never
+   squeezed; the detail and the buttons share the next, and the buttons drop
+   under the detail when the chat is narrow. */
+.stuck-banner.has-detail {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  row-gap: 4px;
+}
+.stuck-banner.has-detail .stuck-banner-line {
+  flex: 1 0 100%;
+  order: 0;
+}
+.stuck-banner.has-detail .stuck-banner-line:not(.is-failed) {
+  color: var(--fg);
+}
+.stuck-banner.has-detail .stuck-banner-actions {
+  order: 2;
+  margin-left: auto;
+}
+.stuck-banner .stuck-banner-detail {
+  order: 1;
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 15px;
+}

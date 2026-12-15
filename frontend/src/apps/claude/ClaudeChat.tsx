@@ -48,7 +48,8 @@ import {
 } from "@platform/lib/drafts";
 import { spendHeldDraft, subscribeHeldDraft, takeHeldDraft } from "@platform/lib/held-draft-handoff";
 import { TaskPrChip } from "@platform/ui/TaskPrChip";
-import { draftUpdatedAt, isDraftTask } from "@shell/tasks-lib";
+import { draftUpdatedAt, isDraftTask, showsStuckBanner } from "@shell/tasks-lib";
+import { isUsageLimited } from "@platform/lib/usage-limit";
 import { COMPOSER_DRAFT_EVENT, buildBreakoutContext, exchangeKeys, liveKeys, type BreakoutExpert, type ComposerDraftDetail } from "@platform/lib/breakouts";
 import { listExperts } from "@platform/lib/experts";
 
@@ -234,6 +235,7 @@ import {
   retryPressAwaits,
   retryPressStep,
   retryPressTimes,
+  limitResetOf,
   type QueuedRetryWatch,
 } from "./protocol/quota";
 import { retryEntrySpent } from "./sched/scheduled";
@@ -6256,11 +6258,14 @@ function ChatBody(props: ChatBodyProps) {
     setRetryQueuedId("");
     setRetryFiredId("");
   }, [state.sessionId]);
-  const retryLimitNow = useCallback(async () => {
+  /** The press itself. `fromBanner`: the red task's banner (TaskStuckBanner)
+   *  says the outcome in its own line, so a note comes back to it and a
+   *  refusal is thrown to it rather than added to the log. */
+  const runLimitRetry = useCallback(async (fromBanner: boolean): Promise<string> => {
     const sid = state.sessionId;
     // One press at a time: the card's button cannot be disabled, so a second
     // press while the first is out is swallowed here.
-    if (!sid || limitRetryLive.current) return;
+    if (!sid || limitRetryLive.current) return "";
     limitRetryLive.current = true;
     setLimitRetrying(true);
     setRetryPressed(true);
@@ -6276,18 +6281,23 @@ function ChatBody(props: ChatBodyProps) {
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
       // not simply go says so in the log, where the card is.
-      if (res.note && !comebackBanner) controller.addNote(res.note);
+      if (res.note && !comebackBanner && !fromBanner) controller.addNote(res.note);
       schedRefresh();
+      return res.note || "";
     } catch (err) {
       setRetryPressed(false);
+      if (fromBanner) throw err;
       const said = "Could not retry: " + (err instanceof Error ? err.message : String(err));
       setLimitRetryNote(said);
       if (!comebackBanner) controller.addNote(said);
+      return "";
     } finally {
       limitRetryLive.current = false;
       setLimitRetrying(false);
     }
   }, [comebackBanner, controller, schedRefresh, state.sessionId]);
+  const retryLimitNow = useCallback(() => runLimitRetry(false), [runLimitRetry]);
+  const bannerLimitRetry = useCallback(() => runLimitRetry(true), [runLimitRetry]);
 
   /**
    * DELETE, from a waiting row: the words are dropped and nothing runs.
@@ -7234,6 +7244,12 @@ function ChatBody(props: ChatBodyProps) {
     file,
   );
   const stuckRow = state.sessionId ? (head.task ?? hostHead.task ?? ownRow.task) : null;
+  /** The red task's banner is up over the box with the usage limit's Retry
+   *  now (D1695): the chat's other seats for that press (the limit card, the
+   *  comeback card, the comeback's waiting row) stand down, so the chat
+   *  offers it once. */
+  const limitBanner =
+    !compact && !running && !!stuckRow?.session_id && showsStuckBanner(stuckRow) && isUsageLimited(stuckRow);
   breakoutTitle.current = head.task?.title || undefined;
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
@@ -8017,8 +8033,9 @@ function ChatBody(props: ChatBodyProps) {
                  prompt and is no follow-up (QA 2026-12-07). */
               comebackPending={!running && !sched.busy && !retryPressed && sched.comebackBookedAt > 0}
               /* No second Retry now on the limit card over a turn that is
-                 already running (the retry itself, usually). */
-              {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}
+                 already running (the retry itself, usually), nor while the
+                 red task's banner over the box carries it (D1695). */
+              {...(state.sessionId && !comebackBanner && !running && !limitBanner ? { onLimitRetry: () => void retryLimitNow() } : {})}
               limitRetrying={limitRetrying}
               actions={actions}
               liveMode={state.permissionMode}
@@ -8083,7 +8100,7 @@ function ChatBody(props: ChatBodyProps) {
                          thing the reader actually meant — and it posts the TEMPLATE
                          id the row carries, which is the only id that stops it. */
                       onStopRepeat={() => void deleteWaiting(row.entryId, row.stopId)}
-                      {...(state.sessionId && row.comeback ? { onRetry: () => void retryLimitNow() } : {})}
+                      {...(state.sessionId && row.comeback && !limitBanner ? { onRetry: () => void retryLimitNow() } : {})}
                       retrying={limitRetrying}
                     />
                   ))}
@@ -8120,7 +8137,7 @@ function ChatBody(props: ChatBodyProps) {
               tick={sched.tick}
               onStop={sched.onStop}
               cardRef={sched.cardRef}
-              {...(state.sessionId ? { onRetry: () => void retryLimitNow() } : {})}
+              {...(state.sessionId && !limitBanner ? { onRetry: () => void retryLimitNow() } : {})}
               retrying={limitRetrying}
               retryNote={limitRetryNote}
             />
@@ -8176,8 +8193,16 @@ function ChatBody(props: ChatBodyProps) {
               />
             ) : null}
             {/* A RED TASK'S WAY OUT (D1668): Retry or Mark as archived,
-                directly above the box, never over a turn that is running. */}
-            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
+                directly above the box, never over a turn that is running. A
+                usage-limited task's says when the limit resets, and its one
+                press is Retry now (D1695). */}
+            {!compact && !running ? (
+              <TaskStuckBanner
+                task={stuckRow}
+                onLimitRetry={bannerLimitRetry}
+                limitResetsAt={limitResetOf(state.turns)}
+              />
+            ) : null}
             {!compact ? (
               <Composer
                 {...card}

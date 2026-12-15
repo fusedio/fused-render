@@ -14627,6 +14627,11 @@ off side.
   Mark as archived, a bot in error Retry and Ignore (its status becomes idle
   on the server). A task on a card, a usage-limited one and a waiting bot
   offer nothing there: their card or the limit's own Retry now is the way.
+  AS OF D1695: a usage-limited task's banner offers Retry now (continue where
+  it stopped, the row's own press) and Mark as archived, says when the limit
+  resets ("reset time unknown" when the CLI gave no real time), and the
+  chat's other Retry now seats stand down while it shows. The older CLI's
+  "…limit reached|<epoch>" is read out, never printed.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.

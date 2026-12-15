@@ -7,6 +7,8 @@
 // continuing automatically at 12:30am". A reader who has seen the CLI say it
 // should recognise the same sentence here (Jakob's law), so these do not
 // paraphrase it.
+import { parseLimitMarker } from "@platform/lib/usage-limit";
+import type { Turn } from "./controller-api";
 import type { Quota, Segment } from "./types";
 
 /**
@@ -127,6 +129,23 @@ export function isPlanLimitText(text: string | null | undefined): boolean {
   // "your 5-hour limit" / "weekly limit": the CLI's newer "You've hit your 5-hour
   // limit · resets 9pm" and "…weekly limit…".
   return ["usage limit", "session limit", "your 5-hour limit", "weekly limit"].some((w) => low.includes(w));
+}
+
+/**
+ * WHEN THE LIMIT THAT STOPPED THIS CHAT RESETS, as the CLI said it — epoch
+ * seconds, 0 when it did not say (D1695). The newest row only, and only when
+ * it is the failure: an older limit is not what stopped the chat now.
+ *
+ * The window the failure carried (`quota.resets_at`, live or restored) when
+ * it has one; else the number the older CLI put after a pipe ("…limit
+ * reached|1751200000", `parseLimitMarker`, which calls the `|9999999999`
+ * placeholder 0).
+ */
+export function limitResetOf(turns: readonly Turn[]): number {
+  const last = turns[turns.length - 1];
+  if (!last || last.role !== "error") return 0;
+  if (last.quota && last.quota.resets_at > 0) return last.quota.resets_at;
+  return parseLimitMarker(last.text) ?? 0;
 }
 
 /** The ISO instant the comeback is due. */

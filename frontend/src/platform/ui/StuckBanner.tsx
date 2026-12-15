@@ -40,13 +40,16 @@ export interface StuckBannerProps {
   /** What happened, in one plain line. Long text wraps to two lines and the
    *  whole of it is the hint. */
   line: string;
+  /** What the buttons do, on a second, quieter line (a limited task's
+   *  "Retry now continues it sooner…", D1695). Omitted: one line. */
+  detail?: string;
   actions: StuckAction[];
   /** The state this banner is about (a status and its time): a landed press
    *  hides the banner until this changes. */
   stamp: string;
 }
 
-export function StuckBanner({ line, actions, stamp }: StuckBannerProps) {
+export function StuckBanner({ line, detail, actions, stamp }: StuckBannerProps) {
   const [busy, setBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState("");
   const [landedOn, setLandedOn] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export function StuckBanner({ line, actions, stamp }: StuckBannerProps) {
   };
   const said = failed || line;
   return (
-    <div className="stuck-banner" role="status" data-stuck-banner="">
+    <div className={"stuck-banner" + (detail ? " has-detail" : "")} role="status" data-stuck-banner="">
       <span className={"stuck-banner-line" + (failed ? " is-failed" : "")} title={said}>
         {said}
       </span>
@@ -93,6 +96,11 @@ export function StuckBanner({ line, actions, stamp }: StuckBannerProps) {
           </button>
         ))}
       </span>
+      {detail && !failed ? (
+        <span className="stuck-banner-detail" title={detail}>
+          {detail}
+        </span>
+      ) : null}
     </div>
   );
 }
