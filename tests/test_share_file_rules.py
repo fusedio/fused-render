@@ -4,7 +4,10 @@ network, no SDK — `resolve()` is pure. Locks in the four resolutions a reader
 will question (SPEC artifact-fileudf.md §3) plus the ordering edge cases."""
 from __future__ import annotations
 
+import os
 import sys
+
+import pytest
 
 from fused_render import share_file_rules as rules_mod
 
@@ -158,9 +161,10 @@ class _FakeUdf:
     """Stands in for the SDK's `Udf`: metadata lives on `.metadata`, an
     attribute — never a dict key."""
 
-    def __init__(self, name, metadata):
+    def __init__(self, name, metadata, collection_name=None):
         self.name = name
         self.metadata = metadata
+        self.collection_name = collection_name
 
 
 class _FakeUdfRegistry(dict):
@@ -175,7 +179,10 @@ class _FakeApi:
         self._catalogs = catalogs
 
     def get_udfs(self, whose):
-        return self._catalogs.get(whose, _FakeUdfRegistry())
+        found = self._catalogs.get(whose, _FakeUdfRegistry())
+        if isinstance(found, Exception):
+            raise found
+        return found
 
 
 class _FakeFusedModule:
@@ -185,8 +192,8 @@ class _FakeFusedModule:
 
 def _install_fake_fused(monkeypatch, community=None, team=None):
     catalogs = {
-        "community": _FakeUdfRegistry(community or {}),
-        "team": _FakeUdfRegistry(team or {}),
+        "community": community if isinstance(community, Exception) else _FakeUdfRegistry(community or {}),
+        "team": team if isinstance(team, Exception) else _FakeUdfRegistry(team or {}),
     }
     monkeypatch.setitem(sys.modules, "fused", _FakeFusedModule(catalogs))
 
@@ -203,6 +210,9 @@ def test_build_rules_traverses_a_udf_registry_not_a_list_of_dicts(monkeypatch):
     built = rules_mod.build_rules()
     assert [r["name"] for r in built] == ["default/Markdown_File"]
     assert built[0]["token"] == "UDF_Markdown_File"
+    # A community viewer is loaded by handle, without its collection prefix.
+    assert built[0]["load"] == "public/Markdown_File"
+    assert rules_mod.viewer_ref(built[0]) == "public/Markdown_File"
     # `fused:filePreviewMenuOrder` is a STRING in the real catalog ("1"); it
     # must come out coerced to an int so `_sort_key` can compare it.
     assert built[0]["order"] == 1
@@ -284,3 +294,94 @@ def test_build_rules_queries_both_team_and_community(monkeypatch):
 
     rules_mod.build_rules()
     assert set(seen_whose) == {"team", "community"}
+
+
+def test_team_viewer_keeps_its_shared_token(monkeypatch):
+    # A team UDF has no fixed owner handle to name, so its token stays the
+    # `fused.load` reference.
+    _install_fake_fused(monkeypatch, team={
+        "default/Team_Csv": _FakeUdf("default/Team_Csv", {
+            "fused:filePreview": True,
+            "fused:filePreviewExtensions": ["csv"],
+            "fused:sharedToken": "fsh_teamtoken",
+        }),
+    })
+    built = rules_mod.build_rules()
+    assert built[0]["load"] is None
+    assert rules_mod.viewer_ref(built[0]) == "fsh_teamtoken"
+
+
+def test_community_viewer_outside_the_default_collection_keeps_its_token():
+    # `fused.load("public/<slug>")` reads only the `default` collection.
+    rule = rules_mod._extract_rule(
+        {"name": "geo/Tile_Viewer",
+         "metadata": {"fused:filePreview": True, "fused:filePreviewExtensions": ["pmtiles"]}},
+        "community")
+    assert rule["load"] is None
+    assert rules_mod.viewer_ref(rule) == "UDF_geo/Tile_Viewer"
+
+
+def test_bare_community_name_and_builtin_load_by_handle():
+    rule = rules_mod._extract_rule(
+        {"name": "Markdown_File", "metadata": {"fused:filePreview": True}}, "community")
+    assert rule["load"] == "public/Markdown_File"
+    builtin = rules_mod._with_builtin([])
+    assert [rules_mod.viewer_ref(r) for r in builtin] == ["public/Fused_App_File"]
+
+
+def test_cached_rule_without_load_falls_back_to_its_token():
+    assert rules_mod.viewer_ref({"name": "x", "token": "UDF_x"}) == "UDF_x"
+
+
+def test_community_viewer_in_another_collection_keeps_its_token_through_the_registry(monkeypatch):
+    # The real SDK record carries a bare `.name` and its collection apart, in
+    # `.collection_name`; `public/<slug>` would load the default collection's.
+    _install_fake_fused(monkeypatch, community={
+        "geo/Tile_Viewer": _FakeUdf("Tile_Viewer", {
+            "fused:filePreview": True, "fused:filePreviewExtensions": ["pmtiles"],
+        }, collection_name="geo"),
+        "default/Markdown_File": _FakeUdf("Markdown_File", {
+            "fused:filePreview": True, "fused:filePreviewExtensions": ["md"],
+        }, collection_name="default"),
+    })
+    built = {r["name"]: r for r in rules_mod.build_rules()}
+    assert built["Tile_Viewer"]["load"] is None
+    assert rules_mod.viewer_ref(built["Tile_Viewer"]) == "UDF_Tile_Viewer"
+    assert built["Markdown_File"]["load"] == "public/Markdown_File"
+
+
+class _HttpError(Exception):
+    def __init__(self, status):
+        super().__init__(f"{status} error")
+        self.response = type("R", (), {"status_code": status})()
+
+
+@pytest.mark.parametrize("failure", [ConnectionError("offline"), _HttpError(503), _HttpError(401)])
+def test_a_failed_catalog_fetch_is_not_cached(tmp_path, monkeypatch, failure):
+    monkeypatch.setattr(rules_mod, "STATE_DIR", str(tmp_path))
+    _install_fake_fused(monkeypatch, team=failure)
+    with pytest.raises(rules_mod.CatalogFetchError):
+        rules_mod.load_rules()
+    assert not os.path.exists(rules_mod._cache_path())
+
+
+def test_a_failed_community_fetch_is_not_cached_even_as_a_4xx(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules_mod, "STATE_DIR", str(tmp_path))
+    _install_fake_fused(monkeypatch, community=_HttpError(404))
+    with pytest.raises(rules_mod.CatalogFetchError):
+        rules_mod.load_rules()
+    assert not os.path.exists(rules_mod._cache_path())
+
+
+def test_a_caller_with_no_team_still_gets_the_community_rules(tmp_path, monkeypatch):
+    # The team catalog endpoint refuses a caller with no environment (4xx):
+    # an empty team catalog, cached like any other answer.
+    monkeypatch.setattr(rules_mod, "STATE_DIR", str(tmp_path))
+    _install_fake_fused(monkeypatch, team=_HttpError(403), community={
+        "default/Markdown_File": _FakeUdf("Markdown_File", {
+            "fused:filePreview": True, "fused:filePreviewExtensions": ["md"],
+        }),
+    })
+    rules = rules_mod.load_rules()
+    assert "Markdown_File" in [r["name"] for r in rules]
+    assert os.path.exists(rules_mod._cache_path())

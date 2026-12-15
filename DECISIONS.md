@@ -6224,3 +6224,7 @@ Amends D1689.
 Amends D1689.
 - **Decision.** While the active tab is the Tasks page, the panel chat's composer shows no "This task is for X · + New Task" row, warning or quiet. Every task listed there belongs to that page, so a chat opened from it is not on "another place". The head's place tag stays a door to the task's place.
 - **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".
+
+## D1705: Shared pages load community viewers as `public/<slug>`, not by `UDF_` token (2026-12-15)
+- **Decision.** The wrapper UDF a shared app or file page runs loads its viewer by the community handle: `fused.load("public/Fused_App_File")` for an app, `public/<slug>` for a community file-preview rule in the `default` collection. A team viewer, a community viewer in another collection, and a rule from a cache that predates this keep their shared token. The rule cache moves to `share_file_rules.v2.json`, because publish serves a cached table for up to a year.
+- **Why.** A deployment mints `UDF_<name>` tokens for community UDFs only when it has a public environment. On one without, `fused.load("UDF_Fused_App_File")` answers 404 and every shared page errored, though the share itself reported success. The community UDFs are synced everywhere with public read, so the handle path reaches them on any deployment.
