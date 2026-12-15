@@ -42,21 +42,9 @@ let stage: Marked | null = null;
  * own output — emphasis, links, lists, GFM tables, fences — is untouched: that
  * is markup this file generated, not markup the model wrote.
  */
-function rawHtmlAsText(html: string, block?: boolean): string {
-  if (BR_TAG.test(html.trim())) return block ? "" : "<br>";
+function rawHtmlAsText(html: string): string {
   return escapeHtml(html);
 }
-
-/**
- * The one tag the rule lets through: a bare `<br>` (or `<br/>`, `<br />`).
- * Models reach for it as a line break, mostly inside a GFM table cell where a
- * newline would end the row, and sometimes alone between paragraphs as a
- * spacer. Shown as text it was just noise in the reply. Inline it renders as
- * a break; a block that is nothing but `<br>` is dropped, because the gap
- * between paragraphs is already there. It has no attributes and no content,
- * so it cannot carry anything the rule exists to stop.
- */
-const BR_TAG = /^<br\s*\/?>$/i;
 
 /**
  * Strikethrough needs the DOUBLE tilde. marked's GFM `del` rule also takes a
@@ -95,7 +83,7 @@ function mdSetup(): (t: string) => string {
     tokenizer: { del: doubleTildeOnly },
     renderer: {
       // See rawHtmlAsText above: the one raw-HTML rule, for every host.
-      html: (html: string, block?: boolean) => rawHtmlAsText(html, block),
+      html: rawHtmlAsText,
       // Positional (href, title, text): marked@12's signature. DOMPurify's
       // document-level sanitize enforces the URI allow-list; this only keeps
       // the raw href from breaking out of the attribute.

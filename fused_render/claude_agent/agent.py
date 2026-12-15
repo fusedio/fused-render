@@ -1800,6 +1800,12 @@ def _blocked_note(backend: str = "") -> str:
     tell a closing question from a closing answer, so the rule lives where the
     choice is made: the model must park on a card when it is blocked.
 
+    A background wake-up (a task notification, a Monitor event, a scheduled
+    wake-up) with nothing new to say still ends a turn, and left to itself the
+    model fills that turn with a placeholder: a lone `<br>` that the chat's
+    raw-HTML rule prints as text between two real replies.
+    The Claude text says such a turn ends with no text at all.
+
     The card is also the model's only way to talk while blocked, so a user
     who types a QUESTION into its "Other" box (which the CLI reports as a
     full answer, D407) used to get another card back with the reply buried in
@@ -1830,8 +1836,11 @@ def _blocked_note(backend: str = "") -> str:
     return (
         " When your turn ends, the app marks this task Done. Done means the "
         "work is finished; when it is, just end the turn — no closing "
-        "question, no offer of more work. If you cannot finish without "
-        "something only the user can give — a choice, missing information, "
+        "question, no offer of more work. A turn that a background event "
+        "starts (a task notification, a Monitor event, a scheduled wake-up) "
+        "and that leaves nothing new for the user ends with no text at all, "
+        "never a placeholder such as `<br>`, '.' or 'Noted'. If you cannot "
+        "finish without something only the user can give — a choice, missing information, "
         f"a decision — call `{ANSWERABLE_TOOL}` with the choices instead of "
         "asking in plain text: a question typed as text ends the turn and the "
         "task reads as finished, while the tool holds the task as waiting on "
