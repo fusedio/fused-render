@@ -4,6 +4,7 @@ import { noteFsMutation, noteIndexLifecycle } from "@platform/lib/index-freshnes
 import { outcomeFrom } from "@platform/lib/index-query";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
 import { currentPresencePage } from "@platform/lib/presence";
+import type { PackedExperts } from "@platform/lib/experts";
 
 export interface FdaState {
   // What THIS server process can read. Final for the process's lifetime.
@@ -44,14 +45,9 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
-  // Is this window a workspace (tabs on the left, D1514; the
-  // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
-  // decides before its first render. Absent (older server) reads as off.
-  workspace_tabs_enabled?: boolean;
-  // In a workspace: does the rail cap each section at three slots, the third
-  // a count item (`rail_section_cap_enabled`)? Absent reads as off.
-  rail_section_cap_enabled?: boolean;
-  // Do web links open as browser tabs (`browser_tabs_enabled`, SPEC §58)? Absent reads as off.
+  // Do web links open as browser tabs (`browser_tabs_enabled`, SPEC §58)? Here,
+  // not only in Prefs, because the shell decides before its first render.
+  // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
@@ -224,7 +220,7 @@ export function actionErrorMessage(err: unknown, connectionText: string): string
   return connectionText;
 }
 
-// `X-Fused-Source` (Job.source, SPEC-quiet-notifications.md bug 2): who
+// `X-Fused-Source` (Job.source): who
 // RAISED a job row, for presence suppression. Attached here — automatically,
 // on every request this module's own two transports send — rather than left
 // for each producer to opt into, because opting in is exactly what has been
@@ -385,6 +381,20 @@ export interface DiagnosticsOptions {
  *  postJson carries the `X-Fused: 1` write guard the endpoint requires. */
 export function buildDiagnostics(opts: DiagnosticsOptions = {}): Promise<DiagnosticsResult> {
   return postJson<DiagnosticsResult>("/api/diagnostics", opts);
+}
+
+/** The Preferences build in flight, or the last one's outcome — held by the
+ *  server so a page reopened mid-build re-attaches instead of offering a
+ *  second (a POST while one runs is a 409). */
+export interface DiagnosticsStatus {
+  running: boolean;
+  system_log: boolean;
+  result: DiagnosticsResult | null;
+  error: string | null;
+}
+
+export function fetchDiagnosticsStatus(): Promise<DiagnosticsStatus> {
+  return getJson<DiagnosticsStatus>("/api/diagnostics/status");
 }
 
 /** `GET /api/health` (SPEC §50): the running server's identity. `started_at`
@@ -587,6 +597,10 @@ export interface ClaudeHealth {
   /** Found, and runnable-looking, but it would not report its own version.
       Silent before this existed; `doctor` is what makes it sayable. */
   broken: boolean;
+  /** Why `--version` came back empty, as a clause ("it was still running
+      after 10 seconds", "it exited with code 1 and said: …"). Copilot's
+      snapshot only so far; absent or null everywhere else. */
+  version_error?: string | null;
   /** "native" | "npm" | "brew" | "system" | … , or null when we
       could not tell. Only ever set from `claude doctor` or, failing that, the
       shape of the resolved path. */
@@ -914,6 +928,42 @@ export interface UpdateStatus {
   // verify), or null. Distinct from `error`, which belongs to an install. The
   // manual check reads it to say "Couldn't check" instead of "Up to date".
   check_error?: string | null;
+  // The older version a rollback staged or is installing (Settings › General
+  // › Roll back), until the restart runs it. Absent on an older server.
+  rollback?: string | null;
+  // Why the last rollback did not finish, or null.
+  rollback_error?: string | null;
+  // After a rollback: updates are held through this version, until a newer
+  // release ships or the user resumes them.
+  hold?: string | null;
+}
+
+export interface RollbackOption {
+  version: string;
+  date: string | null;
+  notes: string | null;
+  // The data changes this release predates, in the user's words. Non-empty
+  // means rolling back is not recommended.
+  crossed: string[];
+}
+
+export interface RollbackOptions {
+  running: string;
+  options: RollbackOption[];
+  error: string | null;
+  supported: boolean;
+}
+
+export function getRollbackOptions(): Promise<RollbackOptions> {
+  return getJson<RollbackOptions>("/api/update/rollback");
+}
+
+export function startRollback(version: string): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/rollback", { version });
+}
+
+export function resumeUpdates(): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/resume", {});
 }
 
 export function updateCheck(): Promise<UpdateStatus> {
@@ -1104,7 +1154,7 @@ export interface IndexRankResult {
   mode: "substring" | "glob";
   // What `resolve_query` (fused_render/index/query.py) actually matched
   // against, after peeling off any leading base and expanding whitespace
-  // into wildcards (SPEC-search-space-wildcard.md §1) — always populated,
+  // into wildcards — always populated,
   // in BOTH modes, but only meaningful for highlighting when `mode ===
   // "glob"`: that is the one case a hit's `rel` is not promised to be a
   // literal substring of `pattern`, so recomputing highlight positions needs
@@ -1613,10 +1663,7 @@ export interface Prefs {
   // Whether the Canvases feature is OFFERED (opt-in, default off — D427). Gates
   // the shell's entry points to it (the sidebar row and the Settings menu
   // entry), not the /canvases routes, which keep answering a deep link.
-  // `embed_proxy`: the custom env's workbench frames through the loopback
-  // proxy (opt-in, default off — canvas_embed_proxy.py). `embed_proxy_locked`:
-  // `[render] canvases_embed_proxy_enabled` in ~/.fused/settings.toml sets it.
-  canvases: { enabled: boolean; embed_proxy?: boolean; embed_proxy_locked?: boolean };
+  canvases: { enabled: boolean };
   // Whether the unified Share sheet (public link + .fused file) is OFFERED in
   // place of the plain Export / Download action (opt-in, default off). Gates
   // the five share surfaces, not the /api/share routes.
@@ -1628,6 +1675,11 @@ export interface Prefs {
   // older server answers without it, and the reader (live-previews-flag.ts)
   // treats absence as off.
   live_previews?: { enabled: boolean };
+  // Legacy, read by nobody: "Tasks on the left" and "Inbox on the left bar"
+  // are always on since D1686 (platform/lib/tasks-left-flag,
+  // tasks-inbox-flag). The server still answers `true` for older readers.
+  tasks_left_enabled?: boolean;
+  tasks_inbox_enabled?: boolean;
   // Whether the process Monitor is OFFERED (opt-in, default off —
   // shell/prefs.py `monitor_enabled`): the status bar's System chip and the
   // /monitor page. Gates the entry points, not /api/system/activity. OPTIONAL:
@@ -1658,31 +1710,13 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
-  // Breakout side chats (`breakout_enabled`, shell/prefs.py; opt-in, off by
-  // default). Optional like `queue`: absent reads as off.
-  breakout?: { enabled: boolean };
-  // Experts (`experts_enabled`, shell/prefs.py; docs/experts.md).
-  // Experimental, off by default. Optional like `breakout`: absent reads as off.
-  experts?: { enabled: boolean };
+  // The Santa hat and header snow, Dec 1 – Jan 7 (`holiday_decorations_enabled`,
+  // shell/prefs.py; DEFAULT ON, D1683). Optional: absent (an older server) reads as on.
+  holiday_decorations?: { enabled: boolean };
   // The slow in-canvas screenshot fallback on a Mac
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
-  // Rail extras (`rail_extras_enabled`, shell/prefs.py; off by default): a
-  // file's other views as doors above Git, and free
-  // pinned rail windows (exact place and size, a second window for the rest).
-  // Optional: absent (older server) reads as off.
-  rail_extras?: { enabled: boolean };
-  // Left sidebar preview (`left_rail_peek_enabled`, shell/prefs.py; off by
-  // default): the collapsed left sidebar's icons preview their page in a
-  // hover card (shell/left-rail). Optional: absent (older server) reads as off.
-  left_rail_peek?: { enabled: boolean };
-  // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
-  // default, D1514). Optional: absent (older server) reads as off.
-  workspace_tabs?: { enabled: boolean };
-  // Rail: three tasks a section (`rail_section_cap_enabled`, shell/prefs.py;
-  // off by default). Optional: absent (older server) reads as off.
-  rail_section_cap?: { enabled: boolean };
   // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
   // default). Optional: absent (older server) reads as off.
   browser_tabs?: { enabled: boolean };
@@ -1709,27 +1743,15 @@ export interface Prefs {
    *  server-side as short identifiers only — the client still filters against
    *  tasks-lib.TASK_VIEWS, the one place a view NAME is decided. */
   tasks_view_tabs?: string[];
-  /** Task keys pinned to the top of the Tasks page's Detailed view
-   *  (shell/prefs.py `pinned_tasks`). */
-  pinned_tasks?: string[];
-  /** Whether a task on the Tasks page opens in a side panel beside the list
-   *  instead of navigating away (shell/prefs.py `task_peek_enabled`) — always
-   *  `true` since 2026-09-20; the Preferences switch is gone. Optional because
-   *  a server that predates the field sends nothing — which reads as ON too. */
-  task_peek?: {
-    enabled: boolean;
-    /** …and the APP PAGE's Tasks tab does the same — always `true` since
-     *  2026-09-21 (shell/prefs.py `project_peek_enabled`); the flag and its
-     *  Preferences switch are gone. Optional: a server that predates the
-     *  field sends nothing, and nothing reads as on too. */
-    project?: boolean;
-  };
+  /** The workspace's pinned tabs, ONE list for every window, in strip order
+   *  after Home (shell/prefs.py `pinned_tabs`; SPEC §56 WS-58). Each a page's
+   *  same-origin path+query; Home is never listed. */
+  pinned_tabs?: string[];
   /** Whether a finished-task notification fires for a session that entered
    *  from an interactive terminal, rather than only one started through
    *  fused-render's own Claude template (shell/prefs.py
-   *  `task_notify_terminal_sessions`, default off). Optional for the same
-   *  reason `task_peek` is: a server that predates the switch sends nothing,
-   *  and nothing reads as off — the default this branch fixed a bug by
+   *  `task_notify_terminal_sessions`, default off). Optional: a server that
+   *  predates the switch sends nothing, and nothing reads as off — the default this branch fixed a bug by
    *  choosing. See `Task.entrypoint`'s own doc comment for why this can only
    *  ever be a best-effort filter, never an exact one. */
   task_notify?: { terminal_sessions: boolean };
@@ -1785,11 +1807,10 @@ export interface Prefs {
   // Download a found app update without a click (default OFF; shell/prefs.py's
   // `auto_download_updates`). Restart stays manual. OPTIONAL: older servers omit it.
   update?: { auto_download: boolean };
-  // The macOS launcher's shortcuts (fused_render/launcher.py): the ⌥Space
-  // panel hotkey and the row modifier (`<modifier>+1…9` opens the Nth desk
-  // app, `+0` the shell). `available` is false off macOS, where the section
-  // is not rendered; `bound` / `pinned_bound` say whether the running app
-  // could register them (null until something tried). OPTIONAL like `chat`:
+  // The macOS launcher's shortcut (fused_render/launcher.py): the ⌥Space
+  // panel hotkey. `available` is false off macOS, where the section is not
+  // rendered; `bound` says whether the running app could register it (null
+  // until something tried). OPTIONAL like `chat`:
   // an older server answers without it.
   launcher?: LauncherPrefs;
   // The in-app search's shortcut (SPEC §57; shell/prefs.py `search_hotkey`):
@@ -1858,10 +1879,7 @@ export interface LauncherPrefs {
   available: boolean;
   hotkey: string;
   display: string;
-  row_modifier: string;
-  row_modifier_display: string;
   bound: boolean | null;
-  pinned_bound: boolean | null;
 }
 
 export interface AiIdlePrefs {
@@ -2165,15 +2183,11 @@ export function putCanvasesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvases_enabled: enabled });
 }
 
-export function putCanvasesEmbedProxy(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { canvases_embed_proxy: enabled });
-}
-
 /** The default Fused environment (`prefs.workbench.env`), set by its one
  *  writer: the Default environment row (shell/settings/accounts.tsx). 400
  *  outside `workbench.choices`, 423 while FUSED_RENDER_WORKBENCH_ENV pins it. The server re-exports the `fused` wrapper so its default follows,
  *  and starts the new environment's S3 bucket sync. */
-export function putWorkbenchEnv(env: "unstable" | "staging" | "prod" | "custom"): Promise<Prefs> {
+export function putWorkbenchEnv(env: string): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workbench_env: env });
 }
 
@@ -2181,7 +2195,7 @@ export function putWorkbenchEnv(env: "unstable" | "staging" | "prod" | "custom")
  *  canvas catalog's picker offers these. 400 for an empty list or a name
  *  outside the choices (the internal ones are choices only for a Fused
  *  employee), 423 under a FUSED_RENDER_WORKBENCH_ENV pin. */
-export function putWorkbenchEnvsEnabled(envs: ("unstable" | "staging" | "prod" | "custom")[]): Promise<Prefs> {
+export function putWorkbenchEnvsEnabled(envs: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workbench_envs_enabled: envs });
 }
 
@@ -2223,10 +2237,6 @@ export function getLauncherShown(): Promise<{ shown: boolean }> {
   return getJson<{ shown: boolean }>("/api/launcher/shown");
 }
 
-/** The row-shortcut modifier(s), `+`-joined (`"alt"`, `"alt+cmd"`). */
-export function putLauncherRowModifier(modifier: string): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { launcher_row_modifier: modifier });
-}
 
 export function putNativeWindowsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { native_windows_enabled: enabled });
@@ -2293,32 +2303,12 @@ export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { chat_recap_enabled: enabled });
 }
 
-export function putBreakoutEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { breakout_enabled: enabled });
-}
-
-export function putExpertsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { experts_enabled: enabled });
+export function putHolidayDecorationsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { holiday_decorations_enabled: enabled });
 }
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
-}
-
-export function putRailExtrasEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { rail_extras_enabled: enabled });
-}
-
-export function putLeftRailPeekEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { left_rail_peek_enabled: enabled });
-}
-
-export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
-}
-
-export function putRailSectionCapEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { rail_section_cap_enabled: enabled });
 }
 
 export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
@@ -2338,14 +2328,44 @@ export function putTasksViewTabs(tabs: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { tasks_view_tabs: tabs });
 }
 
-/** The Detailed view's pinned task keys (`Prefs.pinned_tasks`). */
-export function putPinnedTasks(keys: string[]): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { pinned_tasks: keys });
+/** ONE CHANGE of the workspace's shared pins (`Prefs.pinned_tabs`, WS-58),
+ *  applied atomically to the stored list (shell/prefs.py `apply_pin_op`): a
+ *  window sends what it changed, never its copy of the list, so two windows
+ *  changing it at once never undo each other. Answers the whole prefs
+ *  payload, told to every other tab and window as a PUT's is. */
+export type PinOp =
+  | { op: "add"; url: string; index: number }
+  | { op: "remove" | "order" | "merge"; urls: string[] };
+export function postPinOp(op: PinOp): Promise<Prefs> {
+  prefsInFlight = null;
+  return mutateJson<Prefs>("POST", "/api/prefs/pinned-tabs", op).then((next) => {
+    announcePrefs(next);
+    return next;
+  });
+}
+
+// ---- recently closed (shell/recently_closed.py; SPEC §56 WS-60) --------------
+
+/** An entry of the recently closed list: a tab (its page, its strip index,
+ *  whether it was pinned, the window it came from) or a window (its host
+ *  path, its whole strip). Paths only, never an origin. */
+export type ClosedEntry =
+  | { kind: "tab"; at: number; url: string; index: number; pinned: boolean; window?: string }
+  | { kind: "window"; at: number; path: string };
+
+/** A tab closed in the strip goes on the list (newest first). */
+export function pushClosedTab(tab: { url: string; index: number; pinned: boolean; window?: string }): Promise<{ entry: ClosedEntry }> {
+  return postJson<{ entry: ClosedEntry }>("/api/workspace/closed", { kind: "tab", ...tab });
+}
+
+/** Take the newest entry (of `kind`) off the list; null with none. */
+export function popClosed(kind?: "tab" | "window"): Promise<ClosedEntry | null> {
+  return postJson<{ entry: ClosedEntry | null }>("/api/workspace/closed/pop", kind ? { kind } : {}).then((r) => r.entry ?? null);
 }
 
 // ---- UI layout (shell/ui_layout.py, ~/.fused-render/ui_layout.json) ---------
 // The per-machine layout the shell used to keep in a dozen localStorage keys
-// (D1386): sidebar width and fold, the two sidebar section folds, the explorer
+// (D1386): sidebar width and fold, the explorer
 // companion pane's shut/width/full-screen, per-folder listing sort, the Tasks
 // page's view / calendar range / board lanes / group folds, and the New task
 // form's recent folders. Whole-document, last-write-wins (home_layout.py's
@@ -2356,11 +2376,6 @@ export interface UiLayoutDoc {
   sidebar?: { width: number; collapsed: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
-  bookmarksCollapsed?: boolean;
-  currentAppsCollapsed?: boolean;
-  /** The sidebar's Canvases section fold (the desk's canvas half). */
-  canvasesCollapsed?: boolean;
-  explorerSide?: { hidden?: boolean; width?: number | null; maximized?: boolean };
   /** canonical fs path → "?sort=..&order=.." (platform/lib/viewstate.ts). */
   viewState?: Record<string, string>;
   tasks?: {
@@ -2376,6 +2391,9 @@ export interface UiLayoutDoc {
   /** …and the favourite's card (FavouritePeek), dragged from its top and
    *  left edges; unset = its default 380×520. */
   canvasRailFav?: { width: number; height: number };
+  /** …and the workspace panel chat's window once dragged out of the panel
+   *  (shell/workspace panel-width `getDetachedSize`): the last one's size. */
+  wsDetachedChat?: { width: number; height: number };
   /** The chat text zoom, 1 = 100 % (platform/lib/chat-zoom.ts): one factor for
    *  every chat, always one of `CHAT_TEXT_SCALES` (ui-layout.ts). */
   chatTextScale?: number;
@@ -2574,8 +2592,11 @@ export function putAiIdleUnloadMinutes(minutes: number): Promise<Prefs> {
 }
 
 // Reveal a path in the OS file manager (same POST the breadcrumb button uses).
-export function revealPath(fsPath: string): Promise<void> {
-  return postJson<unknown>("/api/fs/reveal", { path: fsPath }).then(() => undefined);
+// `select`: show a folder selected in its parent rather than open it.
+export function revealPath(fsPath: string, opts?: { select?: boolean }): Promise<void> {
+  return postJson<unknown>("/api/fs/reveal", { path: fsPath, ...(opts?.select ? { select: true } : {}) }).then(
+    () => undefined,
+  );
 }
 
 // -- Filesystem mutations (fused_render/server.py; X-Fused write-guard) -------
@@ -3079,6 +3100,23 @@ export interface AppFileProbe {
   has_preview: boolean;
   readme?: string | null;
   metadata?: AppFileMetadata | null;
+  /** The experts the app brings (its packed `expert-*.fusedexpert` files, probed): a row that could not be read
+   *  carries only `error`, and never blocks the install. */
+  experts?: AppFileExpert[];
+}
+
+export interface AppFileExpert {
+  /** The id the app's page declares. */
+  id?: string;
+  name?: string;
+  about?: string;
+  skills?: number;
+  /** What installing does with it here (appfile.packed_experts): new | update | same | source | removed |
+   *  elsewhere (another copy of this app on this Mac is its home) | off. */
+  state?: string;
+  /** For `elsewhere`: the name of the app folder that provides it. */
+  provider?: string;
+  error?: string;
 }
 
 export interface AppFileInstallResult extends AppFileProbe {
@@ -3155,6 +3193,15 @@ export async function saveAppFileToDisk(
   // app folder's own name server-side when omitted or blank.
   name?: string,
 ): Promise<string> {
+  return (await exportAppFileToDisk(path, name)).path;
+}
+
+/** `saveAppFileToDisk`, plus what the export packed of the app's own experts
+ *  (`experts`, experts/owned.py `pack`; absent from a server without them). */
+export async function exportAppFileToDisk(
+  path: string,
+  name?: string,
+): Promise<{ path: string; experts: PackedExperts | null }> {
   const form = new FormData();
   form.set("path", path);
   if (name) form.set("name", name);
@@ -3174,7 +3221,7 @@ export async function saveAppFileToDisk(
     throw new Error(message);
   }
   const data = await res.json();
-  return data.path as string;
+  return { path: data.path as string, experts: (data.experts as PackedExperts | undefined) ?? null };
 }
 
 // Download the `.fused` at an http(s) `url` into ~/.fused-render/downloads
@@ -3396,6 +3443,8 @@ export interface UninstallPreflight {
   tasks: number;
   // Bot builds whose folder this is.
   bots: string[];
+  // Experts this app owns (experts/owned.py `owned_by`): kept as the user's own by default, or removed too.
+  experts?: { id: string; name: string; memory_lines: number; skills: number }[];
 }
 
 export function getUninstallPreflight(path: string): Promise<UninstallPreflight> {
@@ -3413,15 +3462,18 @@ export interface UninstallResult {
   data_kept_at: string | null;
   trashed_to?: string;
   archived?: number;
+  // The app's own experts after the uninstall: removed (`remove_experts`) or kept; `error` one that could not be.
+  experts?: { id: string; name: string; removed: boolean; error?: string }[];
 }
 
 /** Remove the app from every list and, for a workspace folder, from disk:
  *  the whole folder (`keep_data: false`, Trash — 501 means the OS has no bin
  *  for this path and nothing was removed: offer `mode: "delete"`), or its
- *  files and git only, leaving `.fused/` (`keep_data: true`). */
+ *  files and git only, leaving `.fused/` (`keep_data: true`). The experts the
+ *  app owns stay as the user's own unless `remove_experts`. */
 export function uninstallApp(
   path: string,
-  opts: { keep_data?: boolean; mode?: "trash" | "delete" } = {},
+  opts: { keep_data?: boolean; mode?: "trash" | "delete"; remove_experts?: boolean } = {},
 ): Promise<UninstallResult> {
   return postJson<UninstallResult>("/api/apps/uninstall", { path, ...opts });
 }
@@ -3447,7 +3499,11 @@ export interface AppsPage {
   categories: string[];
 }
 
+export type GallerySort = "edited" | "name" | "oldest";
+
 export interface AppsPageParams {
+  sort?: GallerySort;
+  starred?: boolean;
   offset: number;
   limit: number;
   tag?: string | null;
@@ -3466,6 +3522,8 @@ export function getAppsPage(p: AppsPageParams, signal?: AbortSignal): Promise<Ap
   if (p.tag) params.set("tag", p.tag);
   if (p.category) params.set("category", p.category);
   if (p.q) params.set("q", p.q);
+  if (p.sort) params.set("sort", p.sort);
+  if (p.starred) params.set("starred", "1");
   if (p.fresh) params.set("fresh", "1");
   return getJson<AppsPage>(`/api/apps?${params.toString()}`, { signal });
 }
@@ -3670,19 +3728,17 @@ export interface AppCheck {
    *  DIFFERENT quantity from the row's own `state`/`detail`, which fold in
    *  `_pushed_pending`'s path-scoped `@{upstream}..HEAD -- .` unpushed
    *  count against the branch's OWN upstream — on a feature branch the two
-   *  numbers routinely disagree (F1, FIXES-round-1.md). `behind`/`ahead`
-   *  exist so the UI can decide whether to show Pull without re-deriving it
-   *  from prose. */
+   *  numbers routinely disagree. `behind`/`ahead` exist so the UI can
+   *  decide whether to show Pull without re-deriving it from prose. */
   behind?: number | null;
   ahead?: number | null;
   /** `git` row only: whether HEAD is on the repo's resolved default branch,
    *  and whether the working tree is clean enough to fast-forward — the
    *  same two preconditions `git_upstream.update_repo`'s preflight enforces
    *  (refusing with `not-default` / `dirty` otherwise). `null` alongside
-   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull (B1,
-   *  FIXES-round-1.md): a feature branch or a dirty tree would make
-   *  `update_repo` refuse every time, so the row should not dangle a button
-   *  that always dead-ends. */
+   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull: a
+   *  feature branch or a dirty tree would make `update_repo` refuse every
+   *  time, so the row should not dangle a button that always dead-ends. */
   onDefault?: boolean | null;
   clean?: boolean | null;
   /** The repo root this row checked, or `null` when the folder isn't in a
@@ -3811,6 +3867,22 @@ export function openCurrentApp(path: string): Promise<OpenCurrentAppResult> {
   return postJson<OpenCurrentAppResult>("/api/current-apps/open", { path });
 }
 
+/** A page was opened in a tab: if it is an app's ENTRY page, the server puts
+ *  that app on the desk (when it is not there, born opened) and stamps it
+ *  opened, as `openCurrentApp` does (D1595). `app` is the desk folder, or
+ *  null with `opened: false` for any other page (nothing changed). */
+export interface OpenCurrentAppEntryResult {
+  ok: boolean;
+  opened: boolean;
+  app: string | null;
+  added: boolean;
+  opened_at: number | null;
+}
+
+export function openCurrentAppEntry(file: string): Promise<OpenCurrentAppEntryResult> {
+  return postJson<OpenCurrentAppEntryResult>("/api/current-apps/open-entry", { path: file });
+}
+
 /** The optional `icon.svg` of the app that owns `fsPath` (the folder itself
  *  or any file inside it — the server's ownership rule), or `icon: null`. */
 export interface AppIconResult {
@@ -3900,19 +3972,6 @@ export async function removeCurrentApp(
   });
   if (!r.ok) throw httpError(await r.json().catch(() => null), r.status);
   return r.json();
-}
-
-/** Rename the app's FOLDER on disk. The server settles the move the same way
- *  an out-of-band move is settled: stores repointed, Claude sessions carried
- *  along. Answers the new canonical path. */
-export function renameCurrentApp(
-  path: string,
-  name: string,
-): Promise<{ ok: boolean; path: string }> {
-  return postJson<{ ok: boolean; path: string }>("/api/current-apps/rename", {
-    path,
-    name,
-  });
 }
 
 /** Mark every message of every task under the app's folder read — clears the
@@ -4190,7 +4249,7 @@ export interface Task {
    *  for every other row. The door lands on the canvas page, node selected,
    *  chat on the task's session, instead of the clone in the explorer.
    *  Optional: pulse rows and older fixtures do not carry it. */
-  canvas?: { env: "unstable" | "staging" | "prod" | "custom"; name: string; file: string } | null;
+  canvas?: { env: string; name: string; file: string } | null;
   session_id: string; // "" until the first run
   // How the transcript's own session ENTERED — "cli" for an interactive
   // terminal (`claude` typed by hand), "sdk-cli" for a headless/programmatic
@@ -4375,6 +4434,10 @@ export interface Task {
   /** Every GitHub PR this session touched, oldest first (the server collects
    *  them from the transcript). `prRefsOf` merges it with what the words name. */
   prs?: { repo: string; number: number; url: string }[];
+  /** The branches the task's work sits on — its worktrees' checked-out
+   *  branches, then its PRs' heads as far as the server has heard them
+   *  (`routers/tasks._row_branches`). Absent from an older server. */
+  branches?: string[];
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4599,8 +4662,89 @@ export function getTaskDefaults(): Promise<{ model: string; effort: string }> {
   return getJson<{ model: string; effort: string }>("/api/claude-sessions/defaults");
 }
 
+/** The whole machine's listing — megabytes. Only the listing feed reads it
+ *  (`shell/tasksPulse`); a surface that wants the rows once asks the feed
+ *  (`readListingOnce`) rather than downloading its own copy (D1611). */
 export function getTasks(): Promise<{ tasks: Task[]; generation?: number }> {
   return getJson<{ tasks: Task[]; generation?: number }>("/api/tasks");
+}
+
+/** What `/api/tasks/search` answers: the tasks whose CONVERSATION holds the
+ *  words (the server's transcript index, `fused_render/tasks_search.py`), one
+ *  `snippet` each — a single line around the newest match. `building` is true
+ *  until the index's first pass in this server ends (either way); `indexed` / `total` are
+ *  that pass's progress in transcripts. */
+export interface TaskSearchResult {
+  /** The tokens the server looked up (folded words, or a quoted phrase; three
+   *  characters or more). Absent from an older server. */
+  tokens?: string[];
+  /** One per task whose conversation holds any token: `tokens` indexes into
+   *  the list above (which ones it holds), `count` how many of its messages
+   *  hold any, `snippet` a line from the newest message holding the most. */
+  hits: {
+    key: string;
+    snippet: string;
+    count?: number;
+    tokens?: number[];
+    /** Who said the snippet's message ("user" / "assistant"), when (epoch
+     *  seconds), and the turn its chat lands on (`msg=`). Absent from an
+     *  older server. */
+    role?: string;
+    at?: number;
+    anchor?: string;
+  }[];
+  building: boolean;
+  /** A failed index pass or query: `building` is then false, and the page
+   *  stops asking. Absent from a server that predates it. */
+  error?: boolean;
+  /** A pass is running (an incremental one after the first, too): these hits
+   *  may miss what it adds, so the page asks again. Absent from an older
+   *  server. */
+  refreshing?: boolean;
+  indexed: number;
+  total: number;
+}
+
+/** Search every task's transcript for the tokens of `q` (words, `"phrases"`).
+ *  Tokens under three characters are not looked up (the index is trigram). */
+export function searchTaskTranscripts(
+  q: string,
+  signal?: AbortSignal,
+  limit = 2000,
+  /** False for a re-ask while a pass catches up: it reads, and never starts
+   *  another pass or key-map refresh of its own. */
+  refresh = true,
+): Promise<TaskSearchResult> {
+  return getJson<TaskSearchResult>(
+    `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
+    { signal },
+  );
+}
+
+/** One task's messages that hold the search's tokens (`GET
+ *  /api/tasks/{key}/search`): most tokens first, then newest. */
+export interface TaskSearchMessages {
+  messages: { role: string; at: number; snippet: string; anchor: string; tokens: number[] }[];
+  total: number;
+  building?: boolean;
+  /** A pass (or the server's key map) is catching up: the list may grow. */
+  refreshing?: boolean;
+  error?: boolean;
+}
+
+/** The search accordion's fetch: one task's matching messages. */
+export function searchTaskMessages(
+  key: string,
+  q: string,
+  signal?: AbortSignal,
+  limit = 200,
+  /** As `searchTaskTranscripts`' `refresh`. */
+  refresh = true,
+): Promise<TaskSearchMessages> {
+  return getJson<TaskSearchMessages>(
+    `/api/tasks/${encodeURIComponent(key)}/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
+    { signal },
+  );
 }
 
 /** What `/api/tasks/changes` answers: the rows that moved since a generation,
@@ -5052,6 +5196,17 @@ export function markWholeTaskRead(
   });
 }
 
+// …AND BACK: the task's newest message reads unread again (owner, 2026-12-11:
+// the rail's right-click "Mark as unread"). Same endpoint, the third object.
+export function markTaskUnread(
+  key: string,
+): Promise<{ ok: boolean; unread: number }> {
+  return postJson<{ ok: boolean; unread: number }>("/api/tasks/read", {
+    key,
+    unread: true,
+  });
+}
+
 // WHAT THIS CHAT RUNS WITH, written on every pill pick.
 //
 // The composer's model/effort used to be remembered by the URL and nothing
@@ -5162,8 +5317,13 @@ export function onTaskArchived(fn: ArchiveListener): () => void {
   };
 }
 
-export async function archiveTask(key: string): Promise<ArchiveResult> {
-  const res = await postJson<ArchiveResult>("/api/tasks/archive", { key });
+export async function archiveTask(key: string, opts?: { teardown?: false }): Promise<ArchiveResult> {
+  // `teardown: false` — file it away and leave its session and worktree be,
+  // as the folder archive does (rail-menu-lib `archiveAllTasks`).
+  const res = await postJson<ArchiveResult>(
+    "/api/tasks/archive",
+    opts?.teardown === false ? { key, teardown: false } : { key },
+  );
   for (const fn of [...archiveListeners]) {
     try {
       fn(key, res);
@@ -6094,11 +6254,10 @@ export interface AiDownload {
   startedAt: number;
 }
 
-/** One capability stuck in `ModelSlotConflict` (SPEC-model-slot-conflict.md
- *  §1) — the swap loop caught, or a capability held by an explicit resolve.
- *  What the Models dock's conflict row and the actionable notification both
- *  read to draw "Keep A / Keep B / Stop both" (or, once `held`, "Held for
- *  A — Release"). */
+/** One capability stuck in `ModelSlotConflict` — the swap loop caught, or a
+ *  capability held by an explicit resolve. What the Models dock's conflict
+ *  row and the actionable notification both read to draw "Keep A / Keep B /
+ *  Stop both" (or, once `held`, "Held for A — Release"). */
 export interface AiConflict {
   capability: string;
   /** Ordered distinct models seen contending for the slot — grows as more
@@ -6112,11 +6271,11 @@ export interface AiConflict {
   /** True once the user has resolved it (`resolveModelConflict`) rather than
    *  the supervisor having caught the swap loop on its own. */
   held: boolean;
-  /** Each contending model's own requester label (SPEC-model-slot-conflict.md
-   *  §1) — "Notes app", "shell:playground", a page's own path — keyed by
-   *  model id, same as `supervisor.describe()`'s own `requesters` dict. A
-   *  model this page never names here was asked for by nobody the supervisor
-   *  could identify (an anonymous caller). */
+  /** Each contending model's own requester label — "Notes app",
+   *  "shell:playground", a page's own path — keyed by model id, same as
+   *  `supervisor.describe()`'s own `requesters` dict. A model this page never
+   *  names here was asked for by nobody the supervisor could identify (an
+   *  anonymous caller). */
   requesters?: Record<string, string>;
 }
 
@@ -6509,7 +6668,7 @@ export interface AiLoadStarted {
   state: string;
 }
 
-// Who is asking (SPEC-model-slot-conflict.md §1): `/load` and `/unload` tell
+// Who is asking: `/load` and `/unload` tell
 // the AI Models page's own Load/Unload buttons apart from every other caller
 // by this header — `USER_REQUESTER` is the one reserved identity that makes
 // a load/unload EXPLICIT (never refused for contention, and settles any
@@ -6548,8 +6707,8 @@ export function unloadAiModel(
     requester ? { headers: requesterHeaders(requester) } : undefined);
 }
 
-/** The user's way out of a model-slot conflict (SPEC-model-slot-conflict.md
- *  §2, `POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
+/** The user's way out of a model-slot conflict
+ *  (`POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
  *  and HOLDS the slot — the loser's request-path loads keep getting
  *  `model_slot_conflict` rather than evicting it again. `keep: null` instead
  *  stops both and holds the slot empty.
@@ -6949,6 +7108,11 @@ export interface RailGitRepo {
    *  move (the rail Git door's dots). Null with no upstream or a detached
    *  HEAD; absent from an older server. */
   upstream?: { ahead: number; behind: number } | null;
+  /** Files staged and unmerged paths (`git status`): the explorer Git mode's
+   *  dot. `{ unknown: true }` when the read timed out (a huge or busy repo:
+   *  no dot); null when git could not read the status; absent from an older
+   *  server. */
+  index?: { staged: number; conflicts: number } | { unknown: true } | null;
   /** A copy of someone else's app (contrib §17.8): the Git pane routes its
    *  push / pull, so the rail card offers neither. Absent from an older server. */
   guarded?: boolean;
@@ -6967,10 +7131,65 @@ export function getRailGit(path: string, limit?: number): Promise<RailGit> {
   return getJson<RailGit>(`/api/git/rail?path=${encodeURIComponent(path)}${n}`);
 }
 
+// SHARED READS: the window's rail (shell/claude-rail/rail-git) and the
+// explorer's Git mode dot (apps/explorer/lib/git-mode-dot) read the same path
+// on the same beats (mount, tab back in view). A read of a path joins one
+// already in flight, or one answered within RAIL_GIT_SHARE_MS, that asked for
+// at least as many commits — two identical reads cost one git run. A rail
+// check / push / pull drops the path's entry, so the read after it is fresh.
+const RAIL_GIT_SHARE_MS = 2000;
+const railGitReads = new Map<string, { limit: number; at: number | null; p: Promise<RailGit> }>();
+const railGitKey = (path: string) => path.replace(/\/+$/, "") || "/";
+
+/** Tests: forget every shared read. */
+export function resetRailGitReadsForTests(): void {
+  railGitReads.clear();
+}
+
+/** `getRailGit`, shared as above. `fresh` skips any earlier read (a caller
+ *  that knows the repository just moved) and leaves its own for the next.
+ *  `live` joins a read still in flight but never reuses an answered one (a
+ *  tab back in view: the repository may have moved while it was away). */
+export function readRailGit(
+  path: string,
+  limit: number,
+  opts: { fresh?: boolean; live?: boolean } = {},
+): Promise<RailGit> {
+  const key = railGitKey(path);
+  const hit = railGitReads.get(key);
+  if (
+    !opts.fresh &&
+    hit &&
+    hit.limit >= limit &&
+    (hit.at === null || (!opts.live && performance.now() - hit.at < RAIL_GIT_SHARE_MS))
+  ) {
+    return hit.p;
+  }
+  const entry: { limit: number; at: number | null; p: Promise<RailGit> } = {
+    limit,
+    at: null,
+    p: getRailGit(path, limit),
+  };
+  railGitReads.set(key, entry);
+  entry.p.then(
+    () => {
+      entry.at = performance.now();
+      setTimeout(() => {
+        if (railGitReads.get(key) === entry) railGitReads.delete(key);
+      }, RAIL_GIT_SHARE_MS);
+    },
+    () => {
+      if (railGitReads.get(key) === entry) railGitReads.delete(key);
+    },
+  );
+  return entry.p;
+}
+
 /** The rail's "Check for updates": git_upstream's own bounded check, then the
  *  fresh counts. `checked` is false when no fetch landed inside its wait
  *  (no remote, unreachable, another check holding the slot, still running). */
 export function postRailGitCheck(path: string, limit?: number): Promise<RailGit & { checked: boolean }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { checked: boolean }>("POST", "/api/git/rail/check", limit === undefined ? { path } : { path, limit });
 }
 
@@ -6992,6 +7211,7 @@ export function postRailGitSync(
   op: RailGitSyncOp,
   limit?: number,
 ): Promise<RailGit & { result: RailGitSyncResult }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { result: RailGitSyncResult }>(
     "POST",
     "/api/git/rail/sync",
@@ -7081,6 +7301,11 @@ export interface ScheduledMessage {
   target: string;
   message: string;
   due: string;
+  // A Retry now's continue (`schedule.retry_after_limit`): the comeback it ran
+  // ahead of. Present = a person's press, never a booked comeback.
+  retry_of?: string;
+  // An "Ask again" copy of the entry named (`schedule.resend`).
+  resent_from?: string;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];
@@ -7295,8 +7520,10 @@ export function scheduleMessage(body: {
   // NOT covered by `session_id`: a brand-new chat has no session id at all, and
   // its record is keyed `new:<file>` precisely because of it.
   draft_key?: string;
-}): Promise<{ entry: ScheduledMessage }> {
-  return postJson<{ entry: ScheduledMessage }>("/api/schedule", body);
+}): Promise<{ entry: ScheduledMessage; skipped?: boolean }> {
+  // `skipped: true` (with `entry: null`) is a usage-limit comeback asked for
+  // five hours or more out: nothing was stored (`editNotBooked`).
+  return postJson<{ entry: ScheduledMessage; skipped?: boolean }>("/api/schedule", body);
 }
 
 // Un-skip a skipped recurring run: cancelled occurrence -> pending again.

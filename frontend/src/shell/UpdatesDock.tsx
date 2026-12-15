@@ -4,10 +4,9 @@
 // show a check for updates button, version number and status for download
 // update restart etc the whole thing."
 //
-// WHY A CHIP AT ALL when the sidebar already carries `UpdateCard`: the chip
-// shows the version and "Check for updates" in one place at the bottom-left
-// on every route (owner's call); the sidebar card stays, it is the decision
-// surface for a found update and this chip only mirrors it.
+// The chip shows the version and "Check for updates" in one place at the
+// bottom-left on every route (owner's call), and its popover is the decision
+// surface for a found update; the rail only marks one with a dot on Settings.
 //
 // THE CHIP'S LABEL IS THE STATE, one line: "v0.6.22" at rest, "Update
 // available", "Downloading" over a progress line, "Installing", "Restart to
@@ -20,8 +19,8 @@
 // update is available, installed etc"), so the bottom-left never shifts;
 // disabled with a tooltip on a build with no updater (a dev run). The POPOVER holds the
 // rest: the running version, the state's detail sentence and its action
-// (Download / Restart now / Try again — the same `installUpdate` /
-// `requestRestart` paths UpdateCard takes), and the auto-download toggle
+// (Download / Restart now / Try again — `installUpdate` /
+// `requestRestart`), and the auto-download toggle
 // Preferences also offers.
 //
 // THE CHECK BUTTON IS AN ICON ALONE, BEFORE THE VERSION (Akshil: "prefix icon only button, on
@@ -77,7 +76,7 @@ export function updatesChip(
   }
   if (status.state === "installed") {
     if (restartInFlight(stage)) return { label: "Restarting…", tone: "on", progress: null };
-    if (stage === "ready") return { label: "Restart to update", tone: "on" };
+    if (stage === "ready") return { label: status.rollback ? "Restart to roll back" : "Restart to update", tone: "on" };
     return { label: rest, tone: "idle" };
   }
   if (status.state === "error") return { label: "Update failed", tone: "failure" };
@@ -85,13 +84,14 @@ export function updatesChip(
   return { label: rest, tone: "idle" };
 }
 
-/** The popover's state sentence and its one action, UpdateCard's own copy. */
+/** The popover's state sentence and its one action. */
 export function updatesDetail(
   status: UpdateStatus | null,
   stage: RestartStage,
 ): { title: string; detail: string; command?: string; action: { label: string; run: () => void } | null; error?: boolean; busy?: boolean } | null {
   if (!status) return null;
-  const v = status.latest_version ? `v${status.latest_version}` : "The update";
+  const shown = status.rollback ?? status.latest_version;
+  const v = shown ? `v${shown}` : "The update";
   if (status.state === "available") {
     return status.check_only
       ? status.manual_command
@@ -101,12 +101,16 @@ export function updatesDetail(
   }
   if (status.state === "installing") {
     const phase = status.phase === "installing" ? `Installing ${v}…` : `Downloading ${v}…`;
-    return { title: status.phase === "installing" ? "Installing update" : "Downloading update", detail: phase, action: null, busy: true };
+    const what = status.rollback ? "rollback" : "update";
+    return { title: status.phase === "installing" ? `Installing ${what}` : `Downloading ${what}`, detail: phase, action: null, busy: true };
   }
   if (status.state === "installed" && restartInFlight(stage)) {
     return { title: "Restarting…", detail: restartStageLabel(stage), action: null, busy: true };
   }
   if (status.state === "installed" && stage === "ready") {
+    if (status.rollback) {
+      return { title: "Rollback ready", detail: `Restart to roll back to v${status.rollback}.`, action: { label: "Restart now", run: () => requestRestart() } };
+    }
     return { title: "Update ready", detail: `${v} is installed. Restart to start using it.`, action: { label: "Restart now", run: () => requestRestart() } };
   }
   if (status.state === "error") {

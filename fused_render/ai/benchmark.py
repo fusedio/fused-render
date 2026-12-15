@@ -1064,7 +1064,7 @@ def _load_to_ready(model: str, capability: str) -> float | None:
         return None
     # `_start_resident(respect_holds=True)` is a benchmark's own entry: it
     # refuses a HELD conflict for a DIFFERENT model under `_lock`, the one
-    # place that check lives (SPEC-model-slot-conflict.md §1), the same as
+    # place that check lives, the same as
     # every other non-user caller — this run is neither a contender in a
     # standoff nor the user settling one, so it must not clear a hold either.
     # A held conflict raises `ModelSlotConflict`, which this module's `run`

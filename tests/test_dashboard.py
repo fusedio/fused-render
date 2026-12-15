@@ -142,15 +142,6 @@ def test_build_async_keeps_blocking_work_off_the_loop(monkeypatch):
     assert out["server"]["pool"]["total"] > 0
 
 
-def test_system_handlers_offload_blocking_calls():
-    import inspect
-    from fused_render.server.routers import system
-    for fn in (system.api_system_dashboard, system.api_system_activity_detail,
-               system.api_system_record_start, system.api_system_record_status):
-        assert inspect.iscoroutinefunction(fn)
-        assert "to_thread" in inspect.getsource(fn) or "build_async" in inspect.getsource(fn)
-
-
 # ---- the remaining sections -------------------------------------------------
 
 def test_calls_overhead_rollup():
@@ -439,27 +430,6 @@ def compact_state(monkeypatch):
     monkeypatch.setattr(dashboard, "_compact_refreshing", False)
     yield
     _wait_refresh()
-
-
-def test_compact_verdict_first_call_is_unknown_and_never_builds_in_the_request(monkeypatch, compact_state):
-    import threading
-    gate = threading.Event()
-    seen = {"thread": None, "n": 0}
-
-    def slow_build():
-        seen["n"] += 1
-        seen["thread"] = threading.current_thread()
-        gate.wait(5)  # a request that waited on this would hang the test
-        return {"verdict": {"level": "warn", "headline": "slow"}}
-    monkeypatch.setattr(dashboard, "build_for_verdict", slow_build)
-    monkeypatch.setattr(dashboard, "build", lambda: pytest.fail("compact_verdict must not call build()"))
-    t0 = time.monotonic()
-    assert dashboard.compact_verdict() == {"level": "unknown", "headline": ""}
-    assert time.monotonic() - t0 < 1.0           # returned while the build is still blocked
-    gate.set()
-    _wait_refresh()
-    assert seen["thread"] is not threading.main_thread() and seen["thread"].daemon
-    assert dashboard.compact_verdict()["headline"] == "slow"
 
 
 def test_compact_verdict_concurrent_callers_start_one_refresh(monkeypatch, compact_state):

@@ -33,7 +33,7 @@ function emit() {
   for (const l of listeners) l(current);
 }
 
-/** Open the "Share with bot" sheet for `file`. */
+/** Open the "Send to bot" sheet for `file`. */
 export function openShareBot(file: BotShareFile): void {
   seq += 1;
   current = { file, seq };

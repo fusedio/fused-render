@@ -1,0 +1,101 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:14:32.515Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"New bot\"",
+        "target": {
+          "role": "button",
+          "name": "New bot"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Orange Bot From scratch\" in \"New bot\"",
+        "target": {
+          "role": "button",
+          "name": "Orange Bot From scratch",
+          "within": "New bot"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"Price Watcher\" into textbox \"Name\"",
+        "target": {
+          "role": "textbox",
+          "name": "Name",
+          "placeholder": "e.g. LinkedIn scout"
+        },
+        "value": "Price Watcher"
+      },
+      {
+        "name": "select",
+        "summary": "select \"Haiku · Fast\" in combobox \"Model\"",
+        "target": {
+          "role": "combobox",
+          "name": "Model"
+        },
+        "value": "Haiku · Fast"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/bots.e2e.ts::Bots%20page::creating%20a%20bot%20from%20scratch%20adds%20it%20to%20the%20bot%20list",
+      "targetId": "chromium",
+      "instructionDigest": "c37af9e0d40ee13c116bbfd079a022bdc9ad2943d655d60e26985ac2eca98239",
+      "paramsDigest": "4a72f2b6dbffeb38ba863453618bee8fcfb2ec139382e273ff27e50e3b87e4e3",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened New bot, chose \"Orange Bot – From scratch\", set Name to \"Price Watcher\" and Model to \"Haiku · Fast\" (value haiku). The \"New Orange Bot\" dialog is still open and \"Create bot\" (#n35883) has not been pressed.",
+    "startPath": "/bots/bb25a477?_tabs=%2Fhome,.",
+    "endPath": "/bots/bb25a477?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "New Orange Bot"
+      },
+      {
+        "text": "Name it, say what it should do, pick a model."
+      },
+      {
+        "text": "Edit avatar"
+      },
+      {
+        "text": "Name"
+      },
+      {
+        "role": "textbox",
+        "name": "Name",
+        "placeholder": "e.g. LinkedIn scout",
+        "value": "Price Watcher"
+      },
+      {
+        "text": "Logins"
+      },
+      {
+        "role": "radio",
+        "name": "Fresh browser Starts logged out of everything."
+      },
+      {
+        "text": "Fresh browser"
+      }
+    ],
+    "endWaitMs": 13360,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

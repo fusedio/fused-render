@@ -1,9 +1,8 @@
 """Where experts live on disk.
 
 `root()` is `<workspace>/experts`; each expert's home is a direct child named by its slug; `.state/` beside
-them is root state (tokens, trash, and `learn/<id>/`, the folder a learning run works in). Nothing here creates a folder: with the flag off no code path may make
-`~/Fused/experts` appear, and the predicates are called per transcript by the Tasks page and per start by the
-project queue.
+them is root state (tokens, trash, and `learn/<id>/`, the folder a learning run works in). Nothing here creates a
+folder, and the predicates are called per transcript by the Tasks page and per start by the project queue.
 """
 from __future__ import annotations
 
@@ -93,8 +92,7 @@ def home(spec_id: str) -> str:
 
 
 def hidden_from_tasks(cwd: str) -> bool:
-    """A session whose cwd is inside the experts root is never a task, whether the flag is on or off, once the
-    root exists. Never raises."""
+    """A session whose cwd is inside the experts root is never a task, once the root exists. Never raises."""
     try:
         return bool(cwd) and is_inside_root(cwd) and os.path.isdir(root())
     except Exception:  # noqa: BLE001 — "cannot tell" must not hide a task
@@ -102,7 +100,7 @@ def hidden_from_tasks(cwd: str) -> bool:
 
 
 def is_inside_root(path: str) -> bool:
-    """Pure string test: is `path` the root or inside it? No disk access, no flag check."""
+    """Pure string test: is `path` the root or inside it? No disk access."""
     if not path:
         return False
     r = os.path.normpath(root())
@@ -129,11 +127,7 @@ def spec_of_path(path: str) -> str | None:
     return sid
 
 
-def flag_on_and_inside(path: str) -> bool:
-    """Flag on and `path` inside an expert's home (`project_queue.queue_key`). The string test runs first so a
-    path nowhere near the root costs no prefs read."""
-    if not is_inside_root(path):
-        return False
-    from fused_render.experts import flag
-
-    return flag.on() and spec_of_path(path) is not None
+def inside_a_home(path: str) -> bool:
+    """`path` inside an expert's home (`project_queue.queue_key`). The string test runs first so a path nowhere
+    near the root costs no manifest read."""
+    return is_inside_root(path) and spec_of_path(path) is not None

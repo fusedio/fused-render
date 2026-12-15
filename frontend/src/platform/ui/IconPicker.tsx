@@ -73,6 +73,9 @@ export interface IconPickerSet {
 interface IconPickerProps {
   /** Viewport rect of the glyph that opened the picker. */
   anchor: { top: number; left: number };
+  /** The glyph itself, when the host has it: only a scroll that moves it
+   *  closes the picker (a streaming chat's own scroll does not). */
+  anchorEl?: Element | null;
   /** Called for every applied pick — a grid choice, Enter, or a shuffle. The
    *  picker calls `onClose` itself for the first two, so a host must NOT close
    *  from here: shuffle applies without closing. Not asked of a host that
@@ -87,7 +90,7 @@ interface IconPickerProps {
    *  one of them is left to the host's click handler (the toggle), everything
    *  else closes. Each host must scope it to its own glyphs: two sections
    *  sharing a loose selector leave each other's pickers open (Bugbot,
-   *  2026-08-31). Defaults to the Bookmarks section's glyphs. */
+   *  2026-08-31). Without one, every outside mousedown closes. */
   toggleSelector?: string;
   /** Which tabs to offer. Bookmarks store a single emoji string and can't take
    *  an svg, so they pass ["emoji"]; the Projects rows take both. */
@@ -375,10 +378,11 @@ function LucideGlyph({ node, className }: { node: IconNode; className?: string }
 
 export default function IconPicker({
   anchor,
+  anchorEl = null,
   onPick,
   onRemove,
   onClose,
-  toggleSelector = ".bookmark-glyph:not(.folder-glyph):not(.current-app-glyph)",
+  toggleSelector,
   tabs = ["icon", "emoji"],
   set,
 }: IconPickerProps) {
@@ -442,7 +446,7 @@ export default function IconPicker({
       // host's click handler decide (closing here would make it reopen the
       // picker immediately after). Anything else — another section's glyphs
       // included — closes.
-      if (target.closest(toggleSelector)) return;
+      if (toggleSelector && target.closest(toggleSelector)) return;
       onClose();
     };
     // Capture phase + stopPropagation so Escape closes only the picker — a
@@ -453,10 +457,18 @@ export default function IconPicker({
         onClose();
       }
     };
-    // The popover is position:fixed against a one-shot anchor rect; any
-    // scroll outside it would detach it from its glyph, so close instead.
+    // The popover is position:fixed against a one-shot anchor rect; a scroll
+    // that MOVES its glyph would detach it, so close instead. Only one that
+    // moves it (owner, 2026-12-07: "when I click the ring and the response is
+    // streaming in it closes the icon selector"): a streaming chat scrolls its
+    // own transcript, which does not hold the head's ring — that scroll leaves
+    // the picker up. The opener is the host's glyph (`anchorEl`), else the
+    // element focused at mount; with none known, any outside scroll closes.
     const onScroll = (e: Event) => {
       if (rootRef.current && rootRef.current.contains(e.target as Node)) return;
+      const opener = anchorEl ?? restoreRef.current;
+      const scroller = e.target as Node | null;
+      if (opener instanceof HTMLElement && opener !== document.body && scroller && scroller !== document && typeof scroller.contains === "function" && !scroller.contains(opener)) return;
       onClose();
     };
     document.addEventListener("mousedown", onDocMouseDown);
@@ -467,7 +479,7 @@ export default function IconPicker({
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("scroll", onScroll, true);
     };
-  }, [onClose, toggleSelector]);
+  }, [onClose, toggleSelector, anchorEl]);
 
   // Keep the popover on-screen: it opens below the glyph, flips above when it
   // would overflow the bottom edge. Query, tab and data arrival all change the

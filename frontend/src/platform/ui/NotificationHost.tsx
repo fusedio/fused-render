@@ -10,10 +10,9 @@
 // toast could sit next to (or under) an unrelated card in the other corner.
 // One stack, one set of stacking rules. Unlike the old toast stack, a
 // message pop-up now auto-dismisses on its own after `JOB_POPUP_VISIBLE_MS`
-// (SPEC-toasts-become-notifications.md, reversing D663 for client-raised
-// messages only — see that spec and DECISIONS-actionable-notifications.md
-// for why the job-row rule itself is unchanged) and, if its tier is
-// `attention`/`trail`, is retained in the Notifications panel below.
+// (reversing D663 for client-raised messages only; the job-row rule itself
+// is unchanged) and, if its tier is `attention`/`trail`, is retained in the
+// Notifications panel below.
 //
 // Order is oldest → newest top to bottom, so the newest message is nearest the
 // bottom edge where the eye already is, and the server card sits below all of

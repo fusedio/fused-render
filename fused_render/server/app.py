@@ -16,6 +16,7 @@ missing).
 """
 
 import asyncio
+import inspect
 import json
 import os
 import threading
@@ -34,6 +35,7 @@ from fused_render.shell.home_layout import router as home_layout_router
 from fused_render.shell.notifications import router as notifications_router
 from fused_render.shell.prefs import router as prefs_router
 from fused_render.shell.recents import router as recents_router
+from fused_render.shell.recently_closed import router as recently_closed_router
 from fused_render.shell.ui_layout import router as ui_layout_router
 
 from fused_render.server.ai import prewarm_ai, router as ai_router, shutdown_ai_session
@@ -417,6 +419,19 @@ def _handler_name(handler) -> str:
     return getattr(handler, "__name__", None) or repr(handler)
 
 
+# FastAPI >= 0.165 wraps every request in its own OpenTelemetry layer, on by
+# default. fused-render is a local app with no exporter, and that layer has
+# already broken every request once (FastAPI 0.165 calls a `get_logger`
+# signature opentelemetry-api 1.46 removed: TypeError on each request, so the
+# server starts but answers nothing). Turn it off where the option exists;
+# older FastAPI has neither the layer nor the keyword.
+_NO_NATIVE_TELEMETRY = (
+    {"telemetry": {"tracing": False, "metrics": False, "logs": False}}
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters
+    else {}
+)
+
+
 def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     """Build the FastAPI app. ``lean=True`` (``fused-render open``) wires every
     router so requests still work, but skips every BACKGROUND and WARM-UP
@@ -502,7 +517,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
         return func
 
     app = FastAPI(title="fused-render",
-                  lifespan=_lifespan(startup_handlers, shutdown_handlers))
+                  lifespan=_lifespan(startup_handlers, shutdown_handlers),
+                  **_NO_NATIVE_TELEMETRY)
     # Exposed so the registry is inspectable — `on_event` kept its own on
     # `app.router.on_startup`/`on_shutdown`, and losing that would mean the
     # ORDER these run in, which is the contract, could only be checked by
@@ -640,6 +656,14 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # hour — for the environments in use. `@on_startup`, so a lean
     # `fused-render open` process and a bare create_app() (tests) never
     # spawn it; `start()` only arms a daemon timer and returns.
+    # The settings file's old top-level setup moves into `[envs.custom]`
+    # here, before the first request (canvases.start_name_custom).
+    @on_startup
+    async def _startup_name_custom():
+        from fused_render import canvases as _canvases_mod
+
+        await asyncio.to_thread(_canvases_mod.start_name_custom)
+
     @on_startup
     async def _startup_canvas_mirror():
         try:
@@ -1028,6 +1052,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
     app.include_router(lan_router)
     app.include_router(recents_router)
+    # Recently closed tabs and windows (SPEC §56 WS-60).
+    app.include_router(recently_closed_router)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.
     app.include_router(shell_calls.router)
@@ -1427,28 +1453,23 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         await asyncio.to_thread(bots_registry.shutdown)
 
-    # Experts (fused_render/experts/, docs/experts.md): `/api/experts*`, every route the
-    # unknown-path 404 while the flag is off. The tools router goes first: its literal `/tools/*` paths must win
-    # over the `/{id}` routes.
+    # Experts (fused_render/experts/, docs/experts.md): `/api/experts*`. The tools router goes first: its literal
+    # `/tools/*` paths must win over the `/{id}` routes.
     from fused_render.experts import file_routes as sp_file_routes
-    from fused_render.experts import flag as sp_flag
     from fused_render.experts import routes as sp_routes
     from fused_render.experts import tools as sp_tools
 
     app.include_router(sp_tools.router)
     app.include_router(sp_file_routes.router)  # literal `/file/*`, like `/tools/*`: before the `/{id}` routes
     app.include_router(sp_routes.router)
-    app.middleware("http")(sp_flag.off_middleware)
 
     @on_startup
     async def _startup_experts():
-        # Specialists become experts (experts/migrate.py), once, before the switch is read: the stored switch
-        # moves too, and seeding must find the homes that came across.
+        # Specialists become experts (experts/migrate.py), once, before seeding: seeding must find the homes that
+        # came across.
         from fused_render.experts import migrate
 
         await asyncio.to_thread(migrate.run_once)
-        if not sp_flag.on():
-            return
         from fused_render.experts import scheduler, seed
 
         try:
@@ -1577,11 +1598,11 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # ...and watch the filesystem for changes the app did not make itself
     # (a download, `touch ~/a.txt`, a sync client) so the index stays fresh
     # without guessing staleness from a clock — see
-    # fused_render/server/index_watch.py's module docstring and
-    # SPEC-index-live-watch.md §1 for why the previous approach (a
-    # time-based freshness check) failed three times. One background thread
-    # per configured root; `index_watch.start()` is idempotent, same
-    # singleton-start convention as the resource-trail start.
+    # fused_render/server/index_watch.py's module docstring for why the
+    # previous approach (a time-based freshness check) failed three times.
+    # One background thread per configured root; `index_watch.start()` is
+    # idempotent, same singleton-start convention as the resource-trail
+    # start.
     @on_startup
     async def _startup_index_watch():
         from fused_render import extras

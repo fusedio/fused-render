@@ -142,56 +142,6 @@ def test_warmup_is_a_no_op_when_not_signed_in(tmp_path, monkeypatch):
     assert called == []
 
 
-def test_lean_app_with_no_prior_full_server_run_shares_a_markdown_file(
-        tmp_path, monkeypatch):
-    """A lean server (`fused-render open`) never runs `_startup_warm_share_
-    rules` — this is exactly "a machine that has never run a full server"
-    (the coordinator's own phrasing): the on-disk cache is genuinely empty,
-    not just unread. `share_file._cached_rules` now kicks a background warm
-    the first time it sees that, so sharing still ends up working rather
-    than staying stuck on the built-in `.fused` rule forever, as it did
-    before that lazy-warm fix."""
-    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(share_app_mod, "STATE_DIR", str(tmp_path / "home"))
-    _isolate_state_dir(tmp_path, monkeypatch)
-    _sign_in(tmp_path, monkeypatch)
-
-    def fake_run_shim(request, timeout):
-        assert request["action"] == "rules"
-        return {"rules": [
-            {"name": "Markdown_File", "token": "UDF_Markdown_File",
-             "extensions": ["md"], "file_name": None, "regex": None, "order": 1},
-        ]}, None
-
-    monkeypatch.setattr(share_app_mod, "_run_shim", fake_run_shim)
-
-    app = create_app(start_dir=str(tmp_path), lean=True)
-    from fastapi.testclient import TestClient
-
-    with TestClient(app) as client:
-        path = tmp_path / "README.md"
-        path.write_text("# hello\n")
-
-        # First read: the cache is empty (fresh state dir, no prior full
-        # server run) — served from the built-in rules alone for THIS call,
-        # but it also kicks the lazy background warm. Whether that thread
-        # finishes before this very first response comes back is a race,
-        # not a contract (this stubbed, in-process shim is fast enough that
-        # it sometimes does) — so poll from the start rather than asserting
-        # a synchronous "before" state. What this test actually proves is
-        # the eventual state: a state dir that never ran a full server still
-        # ends up shareable.
-        deadline = time.monotonic() + 5.0
-        after = client.get("/api/share/file/status", params={"path": str(path)}).json()
-        while time.monotonic() < deadline and not after["can_share"]:
-            time.sleep(0.05)
-            after = client.get("/api/share/file/status", params={"path": str(path)}).json()
-
-    assert after["can_share"] is True
-    assert after["refusal"] is None
-    assert after["viewer"] == "Markdown_File"
-
-
 def test_warmup_retries_after_a_signed_out_read_and_then_signing_in(tmp_path, monkeypatch):
     """Bugbot finding: the lazy kick in `_cached_rules()` must not be a true
     one-shot across a sign-in. Before the fix, a reader's very first

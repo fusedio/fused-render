@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 
 const { ClaudeChat, annotationsForTests } = await import("./ClaudeChat");
-const { publishBreakoutEnabled, resetFlagsForTests } = await import("./feature-flag");
+const { resetFlagsForTests } = await import("./feature-flag");
 const { Kebab } = await import("./ui/Kebab");
 const { createMemoryParamsStore } = await import("./params/store");
 const { resetListingFeedForTests } = await import("@shell/tasksPulse");
@@ -183,8 +183,8 @@ const baseProps = {
 
 /** Mounts and lets the microtask queue drain a few times, which is all the boot
  *  needs once nothing is held back. */
-async function mountChat(extra: Record<string, unknown> = {}) {
-  const params = createMemoryParamsStore();
+async function mountChat(extra: Record<string, unknown> = {}, seed: Record<string, string> = {}) {
+  const params = createMemoryParamsStore(seed);
   let r!: ReturnType<typeof create>;
   await act(async () => {
     r = create(<ClaudeChat {...baseProps} params={params} {...extra} />);
@@ -351,6 +351,63 @@ test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-
   expect(started()[0].params.message).toContain("fix the chart");
 });
 
+test("the panel's first send holds its folder until start names the session (no home-follow away)", async () => {
+  // A loaded server held `start` for seconds; a tab switch in that window
+  // re-pointed the panel at the other tab's home, because `_right` named no
+  // session yet and the words had already left the box.
+  const inner = globalThis.fetch;
+  let answerStart: () => void = () => {};
+  (globalThis as { fetch: unknown }).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/claude/agent") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+      if (body.action === "start") {
+        runs.push({ action: "start", params: body });
+        await new Promise<void>((r) => (answerStart = r));
+        return jsonRes({ run_id: "r-held", session_id: "s-held" });
+      }
+    }
+    return inner(input, init);
+  };
+  const { draftWouldHold } = await import("@platform/lib/router");
+  const { r } = await mountChat({
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q", label: "q", path: "/w/q", kind: "folder" }),
+  });
+  expect(draftWouldHold("/w/p")).toBe(false);
+  const box = r.root.findAllByType("textarea")[0]!;
+  await act(async () => {
+    box.props.onChange({ target: { value: "hi" }, currentTarget: { value: "hi" } });
+  });
+  await act(async () => {
+    r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(20);
+  expect(started()).toHaveLength(1);
+  expect(draftWouldHold("/w/p")).toBe(true);
+  await act(async () => answerStart());
+  await settle(20);
+  expect(draftWouldHold("/w/p")).toBe(false);
+});
+
+test("a refused first send lets the panel's folder go (the hold is the send's, not the chat's)", async () => {
+  startAnswer = { error: "target not found: /x" };
+  const { draftWouldHold } = await import("@platform/lib/router");
+  const { r } = await mountChat({
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q", label: "q", path: "/w/q", kind: "folder" }),
+  });
+  const box = r.root.findAllByType("textarea")[0]!;
+  await act(async () => {
+    box.props.onChange({ target: { value: "hi" }, currentTarget: { value: "hi" } });
+  });
+  await act(async () => {
+    r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(20);
+  expect(started()).toHaveLength(1);
+  expect(draftWouldHold("/w/p")).toBe(false);
+});
+
 test("a refused start says its message once: the red row, with the trouble card still up", async () => {
   startAnswer = { error: "target not found: /x" };
   const { r } = await mountChat({ initialAsk: "go" });
@@ -486,7 +543,7 @@ test("the seats are absent on a chat-only mount with no host getter at all", asy
 });
 
 test("`noAnnTools` with a URL-carried annmode=1 boots DISARMED, and stays so", async () => {
-  // The canvas node pane (`_noann=1`): the chat is pinned to its chat view, so
+  // A `noAnnTools` mount (a rail window, a card): the chat is pinned to its chat view, so
   // an armed mode would have no toggle to undo it. `bootFromParam` arms AFTER
   // the hook's mount-time disarm (it waits for the target), which is why the
   // armed state itself is watched (CodeRabbit, #1880).
@@ -624,11 +681,11 @@ test("only a mount the reader has TOUCHED gets the caret back on a re-attach", a
     let calls = 0;
     let open!: () => void;
     pollGate = new Promise<void>((res) => (open = res));
-    const params = createMemoryParamsStore();
+    const params = createMemoryParamsStore({ run: "r1" });
     let r!: ReturnType<typeof create>;
     await act(async () => {
       r = create(
-        <ClaudeChat {...baseProps} params={params} initialSessionId={"s-focus-" + touch} initialRunId="r1" />,
+        <ClaudeChat {...baseProps} params={params} initialSessionId={"s-focus-" + touch} />,
         {
           createNodeMock: (el) =>
             el.type === "textarea"
@@ -709,11 +766,11 @@ test("a second mount's stale ?run= the shared chat already finished is dropped, 
   // the second mount does not resume it — and takes the spent id OFF its own
   // store, where it would otherwise read as a live run.
   // "s1" is the session the stub's poll names, so the chat stays filed under it.
-  await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  await mountChat({ initialSessionId: "s1" }, { run: "r1" });
   await settle(20);
   const polls = runs.filter((c) => c.action === "poll").length;
   expect(polls).toBeGreaterThan(0);
-  const b = await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  const b = await mountChat({ initialSessionId: "s1" }, { run: "r1" });
   await settle(20);
   expect(runs.filter((c) => c.action === "poll").length).toBe(polls);
   expect(b.params.get("run")).toBeUndefined();
@@ -1083,9 +1140,6 @@ test("no Breakout button in the bar: the kebab carries the item in the merged he
   const onBreakout = () => {};
   const merged = await mountChat({ mergedHead: true, onBreakout, initialSessionId: "sess-abc12345" });
   await settle(20);
-  // The flag is opt-in: the stubbed prefs read leaves it off until published.
-  await act(async () => publishBreakoutEnabled(true));
-  await settle(20);
   expect(byClass(merged.r, "c-anntools").length).toBe(0);
   expect(byClass(merged.r, "c-breakout").length).toBe(0);
   expect(kebabOf(merged.r).props.breakout.picking).toBe(false);
@@ -1097,13 +1151,8 @@ test("no Breakout button in the bar: the kebab carries the item in the merged he
   expect(kebabOf(strip.r).props.breakout).toBeDefined();
 });
 
-test("the kebab has no Breakout item while the flag is off (default) or without onBreakout", async () => {
-  const strip = await mountChat({ onBreakout: () => {}, initialSessionId: "sess-abc12345" });
-  await settle(20);
-  expect(kebabOf(strip.r).props.breakout).toBeUndefined();
+test("the kebab has no Breakout item without onBreakout", async () => {
   const none = await mountChat({ initialSessionId: "sess-abc12345" });
-  await settle(20);
-  await act(async () => publishBreakoutEnabled(true));
   await settle(20);
   expect(kebabOf(none.r).props.breakout).toBeUndefined();
 });
@@ -1156,8 +1205,6 @@ describe("breakout pick mode", () => {
     if (capture) doc.addEventListener = (t, fn) => void (t === "keydown" && capture.push(fn));
     try {
       const m = await mountChat({ initialSessionId: "sess-abc12345", onBreakout: (req: Opened) => void opened.push(req) });
-      await settle(20);
-      await act(async () => publishBreakoutEnabled(true));
       await settle(20);
       return { ...m, opened };
     } finally {
@@ -1267,9 +1314,9 @@ describe("breakout pick mode", () => {
     expect(picked(r)).toBe(2);
   });
 
-  test("no right-click pick without onBreakout, or while the flag is off", async () => {
+  test("no right-click pick without onBreakout", async () => {
     historyTurns = HISTORY;
-    const off = await mountChat({ initialSessionId: "sess-abc12345", onBreakout: () => {} });
+    const off = await mountChat({ initialSessionId: "sess-abc12345" });
     await settle(20);
     expect(idleTurns(off.r).length).toBe(0);
   });
@@ -1280,8 +1327,6 @@ describe("breakout pick mode", () => {
       historyTurns = HISTORY;
       const opened: Record<string, unknown>[] = [];
       const { r } = await mountChat({ initialSessionId: "sess-abc12345", initialAsk: "go", onBreakout: (req: Record<string, unknown>) => void opened.push(req) });
-      await settle(20);
-      await act(async () => publishBreakoutEnabled(true));
       await settle(20);
       toggle(r);
       act(() => byClass(r, "breakout-sel-start")[0]!.props.onClick());
@@ -1422,9 +1467,6 @@ describe("breakout pick mode", () => {
     });
     await settle(20);
     const last = () => seen[seen.length - 1];
-    expect(last()?.available).toBe(false); // flag off
-    await act(async () => publishBreakoutEnabled(true));
-    await settle(20);
     expect(last()).toMatchObject({ available: true, picking: false });
     const first = last()!.toggle;
     act(() => last()!.toggle());

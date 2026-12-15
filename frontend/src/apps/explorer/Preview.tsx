@@ -3,16 +3,12 @@
 //   2. else                      -> fallback metadata card
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
-import { usePanePresence } from "@platform/lib/pane-presence";
 import { canonFsPath } from "@platform/lib/path-url";
-import { isBackendEnabled, useAgentBackends } from "@platform/lib/agent-backends";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   getAppEntry,
-  setAppPreview,
   rawUrl,
-  statPath,
   resolveConditions,
   renameEntry,
   copyEntry,
@@ -21,11 +17,9 @@ import {
   getRegistryEntryForPath,
   resetRegistryBinding,
   repairTemplateRegistry,
-  getGitSnapshot,
 } from "@platform/lib/api";
 import type { StatResult, TemplateEntry, RegistryEntryForPath } from "@platform/lib/api";
-import { captureAppPreview, cropRect } from "@platform/lib/appShot";
-import { confirmLeave, navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, NO_SIDE_PANE, WS_ROLE } from "@platform/lib/router";
+import { navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, WS_ROLE } from "@platform/lib/router";
 import { explainErrorPrompt, explainWithAi } from "@platform/lib/explain-with-ai";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { formatSize, formatMtimeFull, basename } from "@platform/lib/format";
@@ -37,18 +31,24 @@ import {
   notePathDeleted,
   remapClipboardPath,
   trashEntry,
-  buildOpenWithItems,
   friendlyFsError,
-  claudeTerminalCommand,
-  claudeTerminalCwd,
 } from "@apps/explorer/lib/fs-actions";
-import { crumbMenu, fileMenu, splitItems } from "@apps/explorer/lib/bar-menus";
+import {
+  appOpenSearch,
+  canRenameBase,
+  canvasCloneOf,
+  crumbMenu,
+  entryMenu,
+  revealRow,
+  type EntryMenuRows,
+} from "@apps/explorer/lib/bar-menus";
+import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
+import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { useAppSharingFeature } from "@platform/lib/share-app-flag";
-import { enterPanel } from "@apps/explorer/lib/split-actions";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { setClipboard } from "@apps/explorer/lib/fs-clipboard";
@@ -57,101 +57,47 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
-import { flushedBeforeSwitch, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
+import { askInWorkspace, openInNewTab, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { flushedBeforeSwitch, isAppPath, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
-import { nodeOfFile, nodePageShot, type NodeOfFile } from "@apps/explorer/lib/node-shot";
-import { useCanvasPageShotResponder } from "@apps/claude/shots/canvas-page-shot-responder";
 import {
   isModePending,
-  isNodeEntry,
   isSidebarMode,
   modesUnderSnapshot,
   partitionModes,
-  unavailableReason,
   visibleModes,
   defaultMode,
   effectiveActive,
 } from "@platform/lib/mode-visibility";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
-import { takeClaudeAsk, claudeEntryReady, resolveClaudeAskRoute } from "@apps/explorer/lib/claude-ask";
+import { useGitModeDot } from "@apps/explorer/lib/git-mode-dot";
+import { takeClaudeAsk, claudeEntryReady } from "@apps/explorer/lib/claude-ask";
 import {
   pendingClaudeAskVersion,
   subscribePendingClaudeAsk,
   takePendingClaudeAsk,
 } from "@platform/lib/pending-claude-ask";
 import {
-  sideSplit,
-  parseSide,
-  resolveSide,
-  sideFromMemory,
-  sideParam,
-  writeQueryParam,
-  sideToggleTarget,
-  reconcileSideSearch,
-  sideReopenedByUrl,
-  type SideRequest,
-} from "@apps/explorer/lib/preview-side";
-import { getSideHidden, setSideHidden } from "@apps/explorer/lib/side-hidden-store";
-import { getSideTab, setSideTab } from "@apps/explorer/lib/side-tab-store";
-import {
-  isSha,
-  setResolvedSnapshot,
   shortSha,
   snapshotFrameSrc,
 } from "@platform/lib/snapshot-param";
-import { disarmSidebarOnFailedSelect } from "@apps/explorer/lib/snapshot-clear";
 import { usePreviewSnapshot } from "@apps/explorer/lib/usePreviewSnapshot";
 import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
-import { SideReopenEdge, SideToggleButton, startSideReopenPull } from "@apps/explorer/SideChrome";
-import { ClaudeRail, RAIL_W, paneHomeHref } from "@shell/claude-rail/ClaudeRail";
 import { placeRoot } from "@shell/claude-rail/claude-rail-lib";
 import { useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
-import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
-import { McpDialog } from "@apps/explorer/McpDialog";
-import PreviewSidebar from "@apps/explorer/PreviewSidebar";
-import { CANVAS_SHOT_FROM_PARENT, ChatMount } from "@apps/claude";
-import { OPEN_CHAT_EVENT, armFocusOnRegister } from "@platform/lib/chat-focus";
+import { ChatMount } from "@apps/claude";
 
-/** The chat companion's mode key, in `templates` and in `_side` alike. */
+/** The chat's mode key in `templates` (and what a chat door's `_side` says). */
 const CHAT_MODE = "claude";
-// `?_noann=1` on this document's URL (an embed a host frames): the content-pane
-// chat renders without its annotate seats (ChatMount `noAnnTools`).
-const NO_ANN_TOOLS = new URLSearchParams(location.search).get("_noann") === "1";
-// `?_canvasshot=1`: the host is a canvas page that can photograph its
-// workbench on request (CanvasWorkspace's `fused-canvas-shot`) — the chat's
-// Screenshot seat takes that picture (ChatMount `canvasShot`).
-const CANVAS_SHOT = new URLSearchParams(location.search).get("_canvasshot") === "1";
-// `?_hidepane=1`: the host frames this chat in a pane it can shut (the canvas
-// page's Claude pane): the chat draws the pane's close at its top row's left
-// end, and a click asks the parent to shut it (`fused-canvas-hide-pane`).
-const HIDE_PANE = new URLSearchParams(location.search).get("_hidepane") === "1";
-const hidePaneInParent = () => {
-  window.parent.postMessage({ type: "fused-canvas-hide-pane" }, location.origin);
-};
-// …and, in that pane, the chat head's place tag asks the editor to select
-// the node (apps/claude ui/PlaceTag; CanvasWorkspace `fused-canvas-select-node`).
-// `?_canvas=<env>:<name>` (CanvasWorkspace `nodeEmbedSrc`): the canvas this
-// node pane stands in — the tag's place root, and named in the ask so the
-// editor acts for its own canvas only.
-const FRAME_CANVAS = (() => {
-  const v = new URLSearchParams(location.search).get("_canvas");
-  const i = v ? v.indexOf(":") : -1;
-  return v && i > 0 ? { env: v.slice(0, i), name: v.slice(i + 1) } : null;
-})();
-const selectNodeInParent = (udfName: string | null, sessionId?: string | null) => {
-  window.parent.postMessage({ type: "fused-canvas-select-node", udfName, sessionId: sessionId ?? null, ...FRAME_CANVAS }, location.origin);
-};
 // `?_saveon=blur`: the host frames this document as a canvas node's code pane
 // (CanvasWorkspace). Forwarded onto the CONTENT frame's render URL, where the
 // code template reads it and saves on blur / Shift+Enter instead of 250 ms
 // after each edit (every save of a node file runs the node on the canvas).
 const SAVE_ON_FLAG =
   new URLSearchParams(location.search).get("_saveon") === "blur" ? "&_saveon=blur" : "";
-import { subscribePreviewSideSlot, previewSideSlot } from "@apps/explorer/preview-side-slot";
 import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
-import ContextMenu, { type MenuEntry, type MenuItem } from "@platform/ui/ContextMenu";
+import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
@@ -161,25 +107,13 @@ import { FileSearchField } from "@apps/explorer/FileSearchField";
 import { folderViewWearsBox } from "@apps/explorer/listing/search-frame";
 import { breakoutOpener } from "@platform/lib/breakouts";
 
-// The window global the injected runtime calls to hand this shell the commit the
-// git sidebar just selected (static/runtime.js `noteSnapshotSelected`, reached
-// from the template as `window._fusedSelectSnapshot`). Declared here, beside the
-// assignment that installs it, exactly as main.tsx declares `_fusedFsChanged`
-// beside its own — the other half of the same ancestor-global contract with
-// that runtime. The handler resolves `/api/git/snapshot` and writes
-// `_snapshot=<sha>` onto the shell's own URL (see the effect below) — a URL
-// write, unlike the in-memory selection the predecessor `_fusedRevSelected`
-// held, because every frame under this shell (not only the content pane) has
-// to see the same commit.
-//
-// `_fusedClaudeAsk` is the git sidebar's "Fix with AI" hop (static/runtime.js
+// `_fusedClaudeAsk` is the git template's "Fix with AI" hop (static/runtime.js
 // `noteAskClaude`, reached from the git template as `window._fusedAskClaude`):
 // the git template hands over the prompt, and this shell remembers it and
 // switches to Claude, which reads it once through the ask ledger (see the
 // effect below for why the prompt is never a param).
 declare global {
   interface Window {
-    _fusedSnapshotSelected?: (sha: unknown) => void;
     _fusedClaudeAsk?: (text: unknown) => void;
   }
 }
@@ -216,19 +150,9 @@ function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProp
 // itself portals down into the listing's left column, which rebuilds the slot
 // — and a node captured once would be a detached div from then on
 // (topbar-slot.ts).
-function TopbarActions({ children }: { children: ReactNode }) {
+export function TopbarActions({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(children, slot) : null;
-}
-
-// The preview sidebar's slot, up at StatView level (preview-side-slot.ts). The
-// sidebar is a PAGE-LEVEL column — a sibling of the crumb bar and the content
-// TOGETHER, not something inside the body under the bar — so the bar ends at the
-// divider and the sidebar's own header is the top of its column. This view is
-// what knows whether there is a sidebar, so it renders the content and StatView
-// renders the box: same arrangement as TopbarActions above, other way round.
-function usePreviewSideSlot(): HTMLElement | null {
-  return useSyncExternalStore(subscribePreviewSideSlot, previewSideSlot, () => null);
 }
 
 /** Whether the open file can be shared, and why not when it can't —
@@ -296,18 +220,18 @@ function openNewTab(url: string): void {
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
-// terminal, splits, the app rows — would act on (or show) that cache file, not
-// on anything the reader opened. What is left speaks the s3 address.
+// terminal, the app rows — would act on (or show) that cache file, not on
+// anything the reader opened. What is left speaks the s3 address.
 function remoteFileMenu(remoteUrl: string): MenuEntry[] {
-  return fileMenu({
-    open: [
+  return entryMenu("file", {
+    openIn: [
       {
-        label: "Open in New Tab",
+        label: "New Tab",
         icon: MenuIcons.newTab,
         onClick: () => openNewTab(urlForFsPath(remoteUrl)),
       },
     ],
-    copy: [
+    copyPath: [
       {
         label: "Copy Address",
         icon: MenuIcons.copyPath,
@@ -332,19 +256,15 @@ type PreviewDialog =
 // selection), reacts to mutations by NAVIGATING: a rename moves to the renamed
 // path (preserving the current query, i.e. `_mode`/params), a trash/delete
 // moves to the parent folder listing — so neither leaves a dead URL. Action
-// bodies come from lib/fs-actions, shared with Listing. `loadOpenWith` is
-// supplied by the caller since the two preview variants resolve modes
-// differently (TemplatePreview already knows its templates; FallbackPreview
-// re-stats).
+// bodies come from lib/fs-actions, shared with Listing.
 function usePreviewFileMenu(
   fsPath: string,
   stat: StatResult,
-  loadOpenWith: () => Promise<MenuItem[]>,
   // "This preview owns the window's crumb bar" — the same flag that portals its
   // mode control into it. While it holds, a right-click anywhere on that bar
   // opens THIS file's menu (topbar-menu.ts + lib/bar-menus).
   actionsInTopbar?: boolean,
-  // The view's COMPOSED file menu — this hook's groups plus the app rows the
+  // The view's COMPOSED file menu — this hook's rows plus the app rows the
   // view holds (useAppActionRows) — read at click time so the bar's right-click
   // shows exactly what the kebab shows. A ref, not a value, for the reason
   // useFileOps takes `folderMenuRef`: the view builds it after this hook has
@@ -358,10 +278,7 @@ function usePreviewFileMenu(
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [dialog, setDialog] = useState<PreviewDialog | null>(null);
   const canRun = useCanRunInTerminal();
-  // "Open in Claude" FOLLOWS THE CLAUDE SWITCH (docs/COPILOT_BACKEND.md D17):
-  // with Claude Code turned off in Preferences the terminal door to it goes
-  // too. Subscribed so a flip repaints; the menus read it when they open.
-  useAgentBackends();
+  const home = useHome();
   // Publish this header menu's overlay state to the shared registry (lib/
   // ui-overlay). A directory opened in Preview embeds a Listing whose own
   // document-level keyboard handlers would otherwise fire (Cmd+Backspace,
@@ -383,16 +300,28 @@ function usePreviewFileMenu(
   // In-flight guard (same as Listing's): a rapid double-invoke would race both
   // calls to the same free "… copy" name and 409 the second.
   const duplicateInFlight = useRef(false);
-  const doDuplicate = () => {
+  // `openAsApp`: Duplicate app — the copy opens as an app in a new tab, as
+  // the listing's does (useFileOps.doDuplicate).
+  const doDuplicate = (src = fsPath, name = stat.name, isDir = stat.is_dir, openAsApp = false) => {
     if (duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     (async () => {
       try {
-        const dst = await freeDuplicatePath(parent, stat.name, stat.is_dir);
-        await copyEntry(fsPath, dst);
+        const dst = await freeDuplicatePath(dirname(src), name, isDir);
+        await copyEntry(src, dst);
         notify({ title: `Duplicated as ${basename(dst)}`, tone: "info" });
+        if (openAsApp) {
+          void getAppEntry(dst).then(
+            (r) => {
+              if (r.entry) openNewTab(embedUrlForFsPath(canonFsPath(r.entry)));
+            },
+            () => {
+              /* the copy is made; opening it is a convenience */
+            },
+          );
+        }
       } catch (e) {
-        notify({ title: friendlyFsError(e, { verb: "duplicate", name: stat.name }), tone: "error" });
+        notify({ title: friendlyFsError(e, { verb: "duplicate", name }), tone: "error" });
       } finally {
         duplicateInFlight.current = false;
       }
@@ -444,22 +373,24 @@ function usePreviewFileMenu(
     });
   };
 
-  const startRename = () =>
+  // `src` is the file, or its app folder (the app menu's Rename app…): the
+  // open file moves with it either way.
+  const startRename = (src = fsPath, initial = stat.name) =>
     setDialog({
       kind: "prompt",
       title: "Rename",
-      initial: stat.name,
+      initial,
       confirmLabel: "Rename",
-      selectStem: true,
+      selectStem: src === fsPath,
       onConfirm: (name) => {
-        if (name === stat.name) return;
+        if (name === initial) return;
         const err = nameError(name);
         if (err) {
           notify({ title: err, tone: "error" });
           return;
         }
-        const dst = join(parent, name);
-        renameEntry(fsPath, dst).then(
+        const dst = join(dirname(src), name);
+        renameEntry(src, dst).then(
           () => {
             // Undoable, exactly as the listing's own rename is (lib/fs-undo).
             // The stack is module-level and the chord is served by whichever
@@ -468,16 +399,16 @@ function usePreviewFileMenu(
             // rename that skipped this left the stack's top entry describing some
             // older move, so Cmd+Z said "Undid the move" and yanked an unrelated
             // file out of a folder while this rename stayed unreachable.
-            recordFsOp({ kind: "rename", pairs: [{ from: fsPath, to: dst }] });
+            recordFsOp({ kind: "rename", pairs: [{ from: src, to: dst }] });
             // The clipboard may still be pointing at the old path (or inside
             // it, if this was a renamed folder holding the cut/copied entry)
             // — repoint it so a later Paste doesn't target a gone source.
-            remapClipboardPath(fsPath, dst);
+            remapClipboardPath(src, dst);
             // Navigate to the renamed file, preserving the current query
             // (`_mode`/params) so the same view stays open on the new path.
-            navigateUrl(urlForFsPath(dst, location.search));
+            navigateUrl(urlForFsPath(src === fsPath ? dst : join(dst, stat.name), location.search));
           },
-          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: stat.name }), tone: "error" })
+          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: initial }), tone: "error" })
         );
       },
     });
@@ -488,59 +419,42 @@ function usePreviewFileMenu(
     });
   };
 
-  const doReveal = () => {
-    revealPath(fsPath).catch((e) =>
-      notify({ title: friendlyFsError(e, { verb: "reveal", name: stat.name }), tone: "error" })
+  const doReveal = (path = fsPath, select = false) => {
+    revealPath(path, { select }).catch((e) =>
+      notify({ title: friendlyFsError(e, { verb: "reveal", name: basename(path) }), tone: "error" })
     );
   };
 
-  // Menu for the open file, macOS Finder order. No Open (already viewing it),
-  // no Paste/New/Refresh/Download (nothing to paste INTO from a single file).
-  const buildMenu = (): MenuEntry[] => [
-    { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith },
-    "separator",
-    { label: "Delete", icon: MenuIcons.trash, onClick: doTrash },
-    "separator",
-    { label: "Rename…", icon: MenuIcons.rename, onClick: startRename },
-    { label: "Duplicate", icon: MenuIcons.duplicate, onClick: doDuplicate },
-    "separator",
-    { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
-    { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
-    "separator",
-    { label: "Copy Path", icon: MenuIcons.copyPath, onClick: doCopyPath },
-    { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: doReveal },
-  ];
+  // The HEADER right-click over a file in a pane (and FallbackPreview's): the
+  // file's ROW menu — what a right-click on its row in the listing shows
+  // (bar-menus' entryMenu, "file") — so the destructive and clipboard verbs
+  // the bar/kebab leave out are here. No Open (already viewing it), no Paste
+  // (nothing to paste INTO a file).
+  // An app's entry page or a canvas's canvas.toml wears its folder's menu
+  // here too — the view's composed list, the one its kebab shows.
+  const buildMenu = (): MenuEntry[] => {
+    const viewMenu = !actionsInTopbar && !stat.is_dir ? (fileMenuRef?.current?.() ?? []) : [];
+    if (viewMenu.length) return viewMenu;
+    return entryMenu(stat.is_dir ? "plain" : "file", {
+      ...barRows(),
+      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate() }],
+      clipboard: [
+        { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
+        { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
+      ],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: doTrash }],
+    });
+  };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: remoteUrl ? remoteFileMenu(remoteUrl) : buildMenu() });
   };
 
-  // Where the status-bar drawer exists, run a new Claude Code session on this
-  // file's folder there directly; everywhere else, the same clipboard
-  // hand-off the listing's row menu makes.
-  const doOpenInClaude = () => {
-    void runOrCopyInTerminal("claude", {
-      cwd: claudeTerminalCwd(fsPath, stat.is_dir, parent),
-      copyCommand: claudeTerminalCommand(fsPath, stat.is_dir, parent),
-    });
-  };
-
-  // THE SECONDARY DOOR, only where the primary one no longer copies: a reader
-  // with their own terminal should not have to fight the drawer for the
-  // string.
-  const doCopyClaudeCommand = () => {
-    copyToClipboard(claudeTerminalCommand(fsPath, stat.is_dir, parent)).then((ok) => {
-      if (ok) notify({ title: "Command copied — paste it in your terminal", tone: "info" });
-    });
-  };
-
   // IS THIS FILE AN APP'S FACE? The one shared entry rule, asked of the server
   // (/api/apps/entry) exactly as useAppActionRows asks it — under the marker
-  // rule a filename says nothing. Only an entry gets "Set Current View as
-  // Preview": a preview.png beside a plain html file has no card to show it.
-  // The same answer suppresses the file Share… row, which an entry gets from
-  // the app rows instead (shareRow's doc comment).
+  // rule a filename says nothing. The answer suppresses the file Share… row,
+  // which an entry gets from the app rows instead (shareRow's doc comment).
   const [isAppEntry, setIsAppEntry] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -594,138 +508,67 @@ function usePreviewFileMenu(
   };
   const botsOffered = useBotsAvailable();
 
-  // "Set Current View as Preview" (Akshil, 2026-08-27): photograph what the
-  // frame is showing and write it as the folder's preview.png — the ONE
-  // place a preview is photographed (appShot.captureAppPreview; Share no
-  // longer shoots implicitly). A native screen shot, so on macOS the first
-  // one raises the Screen Recording prompt and comes back empty.
-  //
-  // ORDER: when a still already exists the capture moves to the CONFIRM's
-  // click (Akshil: confirm before overwriting). Nothing is written until a
-  // frame is in hand: a refused shot leaves the old file alone.
-  const shootPreview = async (replacing: boolean) => {
-    const name = basename(parent);
-    // THE CURRENT VIEW OR NOTHING: a frame that can't be cropped is refused
-    // up front rather than saved under a "Preview saved" toast (Bugbot,
-    // 2026-08-27).
-    const frame = document.querySelector(".preview-frame.is-shown");
-    if (!cropRect(frame)) {
-      notify({
-        title: "Preview not captured — the app frame has to be fully on screen",
-        tone: "error",
-      });
-      return;
-    }
-    const blob = await captureAppPreview(frame);
-    if (!blob) {
-      notify({ title: "Preview not captured — nothing was changed", tone: "info" });
-      return;
-    }
-    try {
-      await setAppPreview(parent, blob);
-      notify({
-        title: (replacing ? "Preview replaced — " : "Preview saved — ") + name + "/preview.png",
-        tone: "info",
-      });
-    } catch (e) {
-      notify({ title: "Could not save preview: " + (e as Error).message, tone: "error" });
-    }
-  };
-  const doSetPreview = () => {
-    statPath(join(parent, "preview.png")).then(
-      (s) => {
-        if (s.is_dir) {
-          notify({ title: "preview.png here is a folder — move it first", tone: "error" });
-          return;
-        }
-        setDialog({
-          kind: "confirm",
-          title: "Replace preview?",
-          message: `"${basename(parent)}" already has a preview.png. Replace it with what the app shows now?`,
-          confirmLabel: "Replace",
-          onConfirm: () => void shootPreview(true),
-        });
-      },
-      () => void shootPreview(false),
-    );
-  };
-
-  // THIS HOOK'S SHARE OF THE FILE MENU (bar-menus' fileMenu), by group. The
-  // view composes them with the app rows into the one list its kebab and the
-  // crumb bar's right-click both show. Two pieces come back on their own rather
-  // than inside a group because the view has to slot rows around them:
-  //   `setPreview` belongs in `app` AFTER the app rows (it photographs the app
-  //   the file fronts — Akshil, 2026-08-27: "if I right-click ... I want an
-  //   option of add a preview"), and only on the entry page: a preview.png
-  //   beside a plain html file has no card to show it;
-  //   `splits` close `open`, on the condition TemplatePreview uses for its
-  //   own split affordances: a single file, not inside a pane that already
-  //   is a split (the view's Open in embed is its own last group).
-  //   `share` is its own group ahead of `copy` (share-any-file-plan.md task
-  //   7): a plain file, never a directory and never an app's entry file (both
-  //   of those are the app sheet's row, EntryActionsMenu.tsx — a different
-  //   concept), behind the same flag the app sheet uses. Present but disabled
-  //   — never silently missing — for an extension the Fused catalog has no
-  //   viewer for, naming the reason.
+  // THIS HOOK'S SHARE OF THE FILE MENU (bar-menus' entryMenu rows), for the
+  // kebab and the crumb bar: the view adds the app rows (useAppActionRows)
+  // and composes the one list both show. No Duplicate / Cut / Copy / Delete —
+  // a top bar is not where a file gets destroyed; those are the row's
+  // (`buildMenu`, above). Share… is the FILE's (share-any-file-plan.md task
+  // 7): a plain file, never a directory and never an app's entry file (both
+  // are the app sheet's row, EntryActionsMenu.tsx), behind the same flag the
+  // app sheet uses; present but disabled — never silently missing — for an
+  // extension the Fused catalog has no viewer for, naming the reason.
   // Rebuilt per call: `isAppEntry`/`shareEligibility` land after first paint.
-  const fileGroups = (): Record<"file" | "open" | "share" | "copy" | "setPreview" | "splits", MenuEntry[]> => ({
-    file: [{ label: "Rename…", icon: MenuIcons.rename, onClick: startRename }],
-    open: [
-      { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: doReveal },
-      {
-        label: "Open in New Tab",
-        icon: MenuIcons.newTab,
-        onClick: () => openNewTab(urlForFsPath(fsPath)),
-      },
+  const barRows = (): EntryMenuRows => ({
+    openIn: [
+      { label: "New Tab", icon: MenuIcons.newTab, onClick: () => openNewTab(urlForFsPath(fsPath)) },
+      { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: () => doReveal() },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
       ...(canRun
         ? [
             {
-              label: "Open in Terminal",
+              label: "Terminal",
               icon: MenuIcons.terminal,
               onClick: () => openTerminal({ cwd: stat.is_dir ? fsPath : dirname(fsPath) }),
             },
           ]
         : []),
     ],
-    share: [
-      ...shareRow({
-        sharingEnabled: sharingFilesEnabled,
-        isDir: stat.is_dir,
-        isAppEntry,
-        name: stat.name,
-        eligibility: shareEligibility,
-        onClick: doShareFile,
-      }),
-      ...shareBotRow({
-        botsAvailable: botsOffered,
-        isDir: stat.is_dir,
-        onClick: () => openShareBot({ path: fsPath, name: stat.name, size: stat.size, isDir: stat.is_dir }),
-      }),
-    ],
-    copy: [
-      { label: "Copy Path", icon: MenuIcons.copyPath, onClick: doCopyPath },
-      ...(isBackendEnabled("claude") ? [{
-        label: canRun ? "Open in Claude" : "Copy Claude session command",
-        icon: MenuIcons.openWith,
-        onClick: doOpenInClaude,
-      }] : []),
-      ...(canRun && isBackendEnabled("claude")
-        ? [
-            {
-              label: "Copy Claude session command",
-              icon: MenuIcons.copyPath,
-              onClick: doCopyClaudeCommand,
-            },
-          ]
-        : []),
-    ],
-    setPreview: isAppEntry
-      ? [{ label: "Set Current View as Preview", icon: MenuIcons.camera, onClick: doSetPreview }]
-      : [],
-    splits: !stat.is_dir && !IS_EMBED ? splitItems((dir) => enterPanel(fsPath, dir)) : [],
+    bot: shareBotRow({
+      botsAvailable: botsOffered,
+      isDir: stat.is_dir,
+      onClick: () => openShareBot({ path: fsPath, name: stat.name, size: stat.size, isDir: stat.is_dir }),
+    }),
+    share: shareRow({
+      sharingEnabled: sharingFilesEnabled,
+      isDir: stat.is_dir,
+      isAppEntry,
+      name: stat.name,
+      eligibility: shareEligibility,
+      onClick: doShareFile,
+    }),
+    rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename() }],
+    copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: doCopyPath }],
   });
+
+  // An app's entry page: the app menu's own rows act on its FOLDER — and,
+  // as in the listing (canRenameBase), never on the root or home folder.
+  const appDirRows = (): EntryMenuRows => {
+    const name = basename(parent);
+    const movable = canRenameBase(parent, { home });
+    return {
+      reveal: revealRow(() => doReveal(parent, true)),
+      bot: shareBotRow({
+        botsAvailable: botsOffered,
+        isDir: true,
+        onClick: () => openShareBot({ path: parent, name, isDir: true }),
+      }),
+      duplicate: movable
+        ? [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate(parent, name, true, true) }]
+        : [],
+      rename: movable ? [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(parent, name) }] : [],
+    };
+  };
 
   // The CRUMB BAR's menu for this file: the view's composed list when it
   // published one, this hook's groups alone otherwise — in the same
@@ -733,14 +576,7 @@ function usePreviewFileMenu(
   const barMenuItems = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
     if (fileMenuRef?.current) return fileMenuRef.current();
-    const own = fileGroups();
-    return fileMenu({
-      app: own.setPreview,
-      file: own.file,
-      open: [...own.open, ...own.splits],
-      share: own.share,
-      copy: own.copy,
-    });
+    return isAppEntry ? entryMenu("appFile", appDirRows()) : entryMenu("file", barRows());
   };
 
   // Publish it for as long as this preview owns the bar. Through a ref for the
@@ -815,7 +651,7 @@ function usePreviewFileMenu(
     </>
   );
 
-  return { onContextMenu, overlays, fileGroups };
+  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry };
 }
 
 // `_mode` (shell URL) selects among stat.templates by name (SPEC PT-9): absent
@@ -881,24 +717,6 @@ const FRAME_FADE_MS = 150;
 // previous mode's content forever — past this the swap completes regardless.
 const FRAME_SWAP_TIMEOUT_MS = 4000;
 
-/**
- * THE CONTENT PANE THE SIDEBAR SITS BESIDE, found by its own mark.
- *
- * The `_side` split puts the chat next to this file's preview, and that preview
- * IS the app: it is the document the sidebar's notes point at and the document
- * its app-state reads describe (`ClaudeChat`'s `annotateTarget`). The sidebar is
- * a subtree of THIS document, so the lookup is a plain `querySelector` and
- * nothing crosses a frame boundary at all.
- *
- * BY MARK, NOT BY POSITION, for the reason the attribute exists (see where it is
- * stamped below): the held-frame swap keeps two frames mounted and only the
- * SHOWN one carries the mark, so this cannot be fooled by a mode switch — and a
- * view with no content pane at all (a listing, a pending gate, the fallback
- * card) answers `null`, which the chat reads as "no pane".
- */
-const annotateTargetFrame = (): HTMLIFrameElement | null =>
-  document.querySelector<HTMLIFrameElement>("iframe[data-fused-annotate-target]");
-
 // A box the shell draws into, in the held-frame swap (an uncached bucket
 // object's download card): what a frame's `load` is to an iframe, its mount
 // is to this, so there is nothing to wait for before showing it.
@@ -929,18 +747,17 @@ function NativePane({
 // are a past commit's" without every template growing a line for it. That
 // held for a plain file, but not for a rendered APP: its iframe looks
 // completely, indistinguishably live, and silently serving frozen content
-// behind a normal-looking pane reads as a bug rather than a feature — see
-// DECISIONS-app-snapshot-preview.md's later entry. `TemplatePreview` below
-// now renders that same `.listing-snapshot-banner` (reused verbatim from
-// Listing.tsx's own, not a duplicate) above `.preview-frames`, gated on
-// `snapshotResolved` so it only shows once the sha is genuinely resolved for
-// THIS file's app folder. The git sidebar's commit list still carries the
-// dot and the `previewing` pill on the previewed row, and its own banner
-// still carries the way back (templates/git/template.html) — nothing here
-// duplicates that. Listing.tsx's own banner (".listing-snapshot-banner")
-// still exists for browsing the app's OWN subfolders under a snapshot, for
-// the same reason: a listing has no per-row heading a template could wear
-// instead.
+// behind a normal-looking pane reads as a bug rather than a feature.
+// `TemplatePreview` below now renders that same `.listing-snapshot-banner`
+// (reused verbatim from Listing.tsx's own, not a duplicate) above
+// `.preview-frames`, gated on `snapshotResolved` so it only shows once the
+// sha is genuinely resolved for THIS file's app folder. The git sidebar's
+// commit list still carries the dot and the `previewing` pill on the
+// previewed row, and its own banner still carries the way back
+// (templates/git/template.html) — nothing here duplicates that.
+// Listing.tsx's own banner (".listing-snapshot-banner") still exists for
+// browsing the app's OWN subfolders under a snapshot, for the same reason: a
+// listing has no per-row heading a template could wear instead.
 /** An uncached bucket object's content per mode (RemoteView.tsx, D1492). A
  *  mode whose template streams the object is framed on its `s3://` address as
  *  usual; any other mode shows `pane` (the download card) in place of its
@@ -991,7 +808,6 @@ function TemplatePreview({
     error: snapshotError,
     retry: retrySnapshot,
     backToLive,
-    applySelected: applySelectedSnapshot,
   } = usePreviewSnapshot(fsPath, urlVersion);
   // A CANVAS NODE TEMPLATE IS LIVE BY NATURE (SPEC §53.2): it draws the node
   // as it stands now, never as of a commit. Under a snapshot it is not
@@ -1000,81 +816,42 @@ function TemplatePreview({
   // commit …"; Back to live brings it back.
   const offered = modesUnderSnapshot(templates, snapshotSha);
 
-  // --- the content/sidebar split (`_side`) ----------------------------------
-  // ONE surface splits: a single FILE opened on the explorer route in its own
-  // window. Everything else keeps `claude` as an ordinary content mode,
-  // and deliberately:
-  //   * a DIRECTORY's chat is the folder-scoped one and has no file preview to
-  //     sit beside; its mode list is governed from the listing's pane instead
-  //     (see headerActions);
-  //   * `IS_EMBED` is every pane of panel/tab mode — those panes ARE a split the
-  //     user built, sized by them, with their own bar (PaneModeMenu) writing
-  //     `_mode`. A pane that grew a second split of its own would be answering a
-  //     layout question the user already answered;
-  // Never for a remote location's cache copy (RemoteView.tsx): the companions
-  // (Claude chat, git, the parent's MCP) and the rail would all be about the
-  // cache folder, not the `s3://` object the reader opened.
-  // …and never IN A WORKSPACE FRAME (D1514): Claude lives in the window's
-  // right panel (specified by later clauses), so the file draws no sidebar
-  // and no rail and its content takes the whole width — its companions stay
-  // content modes, as in a pane. Stage 2's "open this chat on the right"
-  // hooks in here.
-  const splitCapable = !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !IS_WS_FRAME && !NO_SIDE_PANE && !remoteUrl;
-  // …AND IN A WORKSPACE TAB the shown content frame is what the window's
-  // panel chat marks (SPEC §56 WS-55): the same single-file preview
-  // `splitCapable` describes, minus only the workspace-frame exclusion — there
-  // is no sidebar here, the HOST's panel reads the mark down through the tab.
-  // Never a Git view: that is a page of its own whose "content" is the Git
-  // UI, which the panel photographs like any other page but does not mark.
-  const tabAnnotatable = IN_TAB && !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !NO_SIDE_PANE && !remoteUrl;
+  // IN A WORKSPACE TAB the shown content frame is what the window's panel
+  // chat marks (SPEC §56 WS-55): a single FILE's preview on the explorer
+  // route — the HOST's panel reads the mark down through the tab. Never a Git
+  // view: that is a page of its own whose "content" is the Git UI, which the
+  // panel photographs like any other page but does not mark.
+  const tabAnnotatable = IN_TAB && !!actionsInTopbar && !stat.is_dir && !IS_EMBED && !remoteUrl;
   const parts = partitionModes(offered);
 
-  // --- the BORROWED companion `git`, and the parent's `mcp`, from this file's parent folder -
-  // A working tree belongs to the FOLDER (templates/git/condition.py), and so does
-  // an app's MCP manifest (templates/mcp/condition.py), so the registry keeps both
-  // on the universal "/" key alone and this file's own template list will never
-  // carry either. "What has changed in here" and "what tools does this app
-  // publish" are worth just as much while reading one of its files, so this view
-  // asks the PARENT DIRECTORY for its entries through the ordinary stat +
-  // condition machinery every mode surface uses (lib/dir-mode — which is also
-  // where the caching lives, so walking a folder file by file costs one probe per
-  // mode rather than one per file). A parent outside a repository, or one that is
-  // not an app, or one on a mount, denies the gate and there is simply no pill.
-  // Only `git` is a SIDEBAR companion; the `mcp` probe feeds the crumb bar's
-  // kebab and its dialog instead (`mcpSrc`, below).
+  // --- the BORROWED `git`, from this file's parent folder --------------------
+  // A working tree belongs to the FOLDER (templates/git/condition.py), so the
+  // registry keeps it on the universal "/" key alone and this file's own
+  // template list will never carry it. "What has changed in here" is worth just
+  // as much while reading one of its files, so in a workspace tab (where Git is
+  // a content mode, `frameGit`) this view asks the PARENT DIRECTORY for its
+  // entry through the ordinary stat + condition machinery every mode surface
+  // uses (lib/dir-mode — which is also where the caching lives, so walking a
+  // folder file by file costs one probe rather than one per file). A parent
+  // outside a repository, or one on a mount, denies the gate and there is no Git.
   //
-  // Unless the file HAS one of its own: a user registry may bind either mode to a
-  // file extension, and then the entry is the file's, aimed at the file, and there
-  // is nothing to borrow — offering both would draw the same mode twice.
+  // Unless the file HAS one of its own: a user registry may bind the mode to a
+  // file extension, and then the entry is the file's, aimed at the file, and
+  // there is nothing to borrow — offering both would draw the same mode twice.
   const parentDir = dirname(fsPath);
   const ownGit = parts.sidebar.some((e) => e.mode === "git");
-  // …asked in a workspace tab too, where Git is a content mode (`frameGit`).
   const wsFileGit = IS_WS_FRAME && !stat.is_dir && !remoteUrl;
-  const parentGit = useDirMode((splitCapable || wsFileGit) && !ownGit ? parentDir : null, "git");
-  // The parent's MCP manifest, probed the same way — but never a sidebar entry
-  // (mode-visibility's SIDEBAR_MODES is Claude and Git): it feeds the kebab's
-  // "MCP config" row and the dialog behind it (`mcpSrc`, below).
-  const parentMcp = useDirMode(splitCapable ? parentDir : null, "mcp");
-  // One list, though `git` is the only borrowed companion (`mcp` was the second
-  // and is a dialog now — McpDialog), because `sideSplit` ranks the assembled
-  // set; the pending half names MODES rather than being a flag for the same
-  // reason. A `?_side=mcp` deep link resolves to the default companion, as any
-  // unknown `_side` does.
-  const borrowedEntries = [!ownGit ? parentGit.entry : null].filter(
-    (e): e is TemplateEntry => !!e
-  );
-  const borrowedPendingModes = [...(!ownGit && parentGit.pending ? ["git"] : [])];
-  // Is THIS mode one the sidebar took from the parent? Asked in three places
-  // downstream (the pending predicate, the iframe's target, the `_remote` flag),
-  // and a predicate rather than three `m === "git" && !ownGit` because a file that
-  // binds the mode itself must answer no at every one of them or the sidebar aims
-  // a file-scoped view at the parent directory.
+  const parentGit = useDirMode(wsFileGit && !ownGit ? parentDir : null, "git");
+  // Is THIS mode one taken from the parent? Asked in two places downstream (the
+  // pending predicate, the iframe's target), and a predicate rather than two
+  // `m === "git" && !ownGit` because a file that binds the mode itself must
+  // answer no at both of them or the view aims a file-scoped view at the
+  // parent directory.
   const isBorrowedMode = (m: string): boolean => m === "git" && !ownGit;
   // GIT, A CONTENT MODE IN A WORKSPACE TAB (SPEC §56 WS-25): no sidebar and
   // no right-panel Git there, so the tab's mode menu offers it, LAST — this
   // target's own entry (a folder's, or a file's own binding), else the parent
-  // folder's, borrowed and framed on the folder as the sidebar frames it
-  // (`srcFor`). While the parent's probe is out its placeholder is listed
+  // folder's, borrowed and framed on the folder (`srcFor`). While the parent's probe is out its placeholder is listed
   // PENDING (CT-12's posture: a `?_mode=git` is not dropped before the
   // verdict); a denial takes it out. Never the default (gated, as the
   // template is — the placeholder says nothing), never for a remote cache copy.
@@ -1083,75 +860,20 @@ function TemplatePreview({
       ? (parts.sidebar.find((e) => e.mode === "git") ?? (wsFileGit ? parentGit.entry : null))
       : null;
   const frameGit: TemplateEntry | null = frameGitEntry ? { ...frameGitEntry, conditional: true } : null;
-  // Registry order for the file's own companions, then SIDEBAR_MODES order over
-  // the assembled list — Claude / Git, whatever the registry ranked
-  // (see orderSidebarModes). `on` vs `offered` is the pending placeholder's whole
-  // story and lib/preview-side is where it is written down: while the borrowed
-  // probe is in flight the entry may be LISTED (so a `?_side=git` deep link is not
-  // stripped before the verdict) but decides nothing — it cannot turn the split
-  // on for a file that has no companion of its own, cannot become the toggle's
-  // target, and cannot leave a `_side` behind if the verdict is no.
-  //
-  // `bound` is the icon supply for the DISABLED rows, and it is the one place
-  // this component deliberately reaches past `templates` to the raw stat: a
-  // companion whose gate said no was filtered out upstream (Preview's
-  // `visibleModes`), and with it went the icon the switcher still has to draw —
-  // an unavailable Claude is the Claude glyph dimmed, not a boxed "C". The
-  // parent's `git` binding comes the same way from lib/dir-mode, which keeps it
-  // through a denial for exactly this. Icons only: `path` never crosses over
-  // (lib/preview-side), so none of these can become something to frame.
-  const split = sideSplit({
-    splitCapable,
-    content: parts.content,
-    own: parts.sidebar,
-    borrowed: borrowedEntries,
-    borrowedPending: borrowedPendingModes,
-    // This file's own gates, for `defaultSide` alone: an absent `_side` must not
-    // open a companion whose condition.py has not answered — `claude` HAS one, so
-    // that is every file for as long as /api/fs/conditions takes, and on a
-    // mount-backed file the answer is no (lib/preview-side's `defaultSide`).
-    conditionsPending: conditions === null,
-    bound: [
-      ...partitionModes(stat.templates).sidebar,
-      ...(parentGit.bound ? [parentGit.bound] : []),
-    ],
-  });
-  const sideOn = split.on;
-  // What the CONTENT pane may show, and what the SIDEBAR may show. Unsplit
-  // surfaces put everything in the content list, which is what keeps their
-  // behaviour byte-identical to before. Keyed on `offered` rather than on `on`:
-  // the two differ only for a file with no companions of its own, where both
-  // branches are the same list anyway, and the sidebar half has to keep listing
-  // the pending entry for the deep link's sake.
-  // A remote cache copy never gets here with a companion in `templates`
-  // (Preview drops them upstream), so this needs no remote case.
-  // IN A WORKSPACE FRAME (SPEC §56 WS-25) Claude is no content mode either:
-  // it lives in the window's right panel. A URL that arrives on
-  // `_mode=claude` was handed to the host at boot (workspace-bridge
-  // `adoptWorkspaceArrival`) and opens the default mode. Git is one there,
-  // the last (`frameGit`).
-  const contentModes = split.offered
-    ? parts.content
-    : IS_WS_FRAME && parts.content.length > 0
+  // What the CONTENT pane may show: every mode this target offers — `claude`
+  // as an ordinary content mode (an embed's `_mode=claude`). A remote cache
+  // copy never gets here with a companion in `templates` (Preview drops them
+  // upstream), so this needs no remote case.
+  // IN A WORKSPACE FRAME (SPEC §56 WS-25) Claude is no content mode: it lives
+  // in the window's right panel. A URL that arrives on `_mode=claude` was
+  // handed to the host at boot (workspace-bridge `adoptWorkspaceArrival`) and
+  // opens the default mode. Git is one there, the last (`frameGit`).
+  const contentModes =
+    IS_WS_FRAME && parts.content.length > 0
       ? frameGit
         ? [...parts.content, frameGit]
         : parts.content
       : offered;
-  const sidebarModes = split.offered ? split.all : [];
-  // What the sidebar's switcher DRAWS, which is a longer list than the one above:
-  // all three companions, the ones this file cannot show disabled and explaining
-  // themselves (lib/preview-side). Kept apart from `sidebarModes` on purpose —
-  // every decision below (`sideEntry`, `activeSide`, the toggle, the reconcile)
-  // reads the short list, so a disabled row can be rendered without becoming
-  // something the URL or the split can land on.
-  const sidebarMenu = split.offered ? split.menu : [];
-  // Pending, for a SIDEBAR entry. A borrowed entry is gated on the PARENT's
-  // verdicts, resolved by lib/dir-mode — not on any of this file's, so it cannot
-  // go through `isPending` (which reads `conditions`, this file's map, and would
-  // call a borrowed entry settled the moment the file's own gates landed).
-  // Everything else is an ordinary entry of this file's.
-  const isSidePending = (t: TemplateEntry) =>
-    isBorrowedMode(t.mode) ? borrowedPendingModes.includes(t.mode) : isPending(t);
 
   const defaultEntry = defaultTemplate(contentModes);
   // `mode` is what the user (or the URL) ASKED for; `entry` is what this paint
@@ -1185,109 +907,11 @@ function TemplatePreview({
     />
   ) : null;
 
-  // --- `_side`: which companion the sidebar shows, ABSENT = OPEN (D326) ------
-  // Read from the URL at mount as a REQUEST — open/shut plus the companion named,
-  // if any — then owned as state and written back through replaceSearch, since the
-  // sidebar is a view of this same file and not a navigation. An absent `_side`
-  // asks for "open at whatever this file offers first", exactly as it does on a
-  // folder (lib/preview-side's header has the whole argument, and why the old
-  // absent-means-closed rule had to go); `_side=off` is how a shut sidebar says so.
-  //
-  // The request itself is not persisted: it rides the URL. What survives a hop or
-  // a refresh is held by the shared stores — the open/closed flag
-  // (`lib/side-hidden-store`, persisted) and the last selected tab
-  // (`lib/side-tab-store`, memory only) — and applies only where the URL is silent.
-  const [sideReq, setSideReq] = useState<SideRequest>(() =>
-    parseSide(location.search, getSideHidden())
-  );
-  // Whether the CURRENT `sideReq` is closed ONLY because the session's hidden
-  // flag (`lib/side-hidden-store.ts`) closed a URL that was itself silent about
-  // `_side` — as opposed to an explicit `_side=off`, which needs none of this
-  // (see the reconcile effect below). Tracked separately from `sideReq` itself
-  // because the reconcile effect must not write this particular closed state
-  // into the URL: the flag lives in the store (persisted across reloads), and a
-  // `_side=off` written on its behalf would make the URL, not just the store,
-  // say shut — a link copied from the address bar for this file would carry a
-  // close nobody clicked (exactly what `platform/lib/session-params.ts` strips
-  // `_side` to prevent for recents), and an explicit `off` could no longer be
-  // told from the stored preference.
-  // `parseSide(location.search)` here (hidden defaulted false) is what the URL
-  // ALONE would have resolved to; it differs from `sideReq.open` only in this
-  // one case, since an explicit `_side` — off or a mode — resolves the same way
-  // whether or not the flag is set (lib/preview-side's `unchosenOrHidden` is
-  // only ever reached where the URL said nothing). `setSide` below always
-  // clears this, since any explicit open/close from here on is real, URL-worthy
-  // state, not a flag's inference.
-  const [sideFromHiddenFlag, setSideFromHiddenFlag] = useState<boolean>(
-    () => parseSide(location.search).open && !sideReq.open
-  );
-  // D495's two rules — "an explicit `_side` always wins" and "reopening on
-  // either surface clears the flag" — collide exactly here: a deep link that
-  // OPENS the sidebar (`?_side=claude`) wins over the flag per the first rule
-  // (`parseSide`'s explicit branches never even look at `hidden`), but nothing
-  // was clearing the flag for it, so the flag stayed "shut" even though the
-  // panel the user is looking at right now is open. The very next hop to a
-  // silent URL then closed it again — the opposite of what "wins" should mean
-  // for state that outlives this one paint. Resolved as: a deep link that
-  // OPENS is the same observable outcome as clicking reopen, so it clears the
-  // flag too (see the corrected D495 entry in DECISIONS.md). The pure rule is
-  // `sideReopenedByUrl` (lib/preview-side.ts); this is only a MOUNT-TIME
-  // reconciliation of it — `setSide` is what keeps the flag current for every
-  // click from here on.
-  useEffect(() => {
-    if (sideReopenedByUrl(getSideHidden(), sideReq)) setSideHidden(false);
-    // Mount only, deliberately: this reconciles the flag against what the URL
-    // asked for when this file OPENED, not on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // Same request/paint distinction as `mode` above, and here it is RESOLVED rather
-  // than reconciled: a verdict that denies the open companion cannot leave this
-  // paint framing it, because `activeSide` is recomputed from the lists every
-  // render and an unhonourable request falls to the default (lib/preview-side).
-  const activeSide = resolveSide(sideReq, split, getSideTab());
-  // THE COLUMN SLIDES (platform/lib/pane-presence): held mounted through its
-  // exit, still showing the companion it had, like the app page's pane.
-  const heldSide = useRef(activeSide);
-  if (activeSide) heldSide.current = activeSide;
-  const sidePane = usePanePresence(!!activeSide);
-  const shownSide = activeSide ?? (sidePane.mounted ? heldSide.current : null);
-  const sideEntry = activeSide ? sidebarModes.find((e) => e.mode === activeSide) ?? null : null;
-  // Which companion a bare "open the sidebar" reopens: the last one the user had
-  // open on this file, so closing and reopening is not a reset. STATE, not a ref,
-  // because the toggle button RENDERS from it — it wears the icon of the mode it
-  // would open, so a closed sidebar that last showed Git shows the Git
-  // glyph, and a ref read during render is a value React does not promise is
-  // current.
-  const [lastSide, setLastSide] = useState<string | null>(null);
-  useEffect(() => {
-    if (activeSide) setLastSide(activeSide);
-  }, [activeSide]);
-  // The MCP dialog (McpDialog), opened from the kebab's row or from Open With →
-  // MCP. State here rather than in the kebab because Open With (`openMode`) has
-  // to reach it. Shut on every file hop: the dialog is about ONE folder's
-  // manifest, and a hop may leave the folder.
-  const [mcpOpen, setMcpOpen] = useState(false);
-  useEffect(() => {
-    setMcpOpen(false);
-  }, [fsPath]);
-  // What the toggle acts on, and so what it looks like (lib/preview-side). Over
-  // the SETTLED companions only: a placeholder whose probe may yet say "no
-  // repository here" must not put a button in the bar for the length of that
-  // probe and take it away again, and must not outrank a companion this file
-  // definitely has.
-  const sideTargets = sideOn ? split.settled : [];
-  const sideTarget = sideToggleTarget(sideTargets, activeSide, lastSide ?? getSideTab());
-  const sideTargetEntry = sideTargets.find((e) => e.mode === sideTarget) ?? null;
-
   // --- the shell's git snapshot (`_snapshot`) --------------------------------
-  // A commit clicked in the git sidebar puts the WHOLE SHELL into
-  // `_snapshot=<sha>`, not merely this content pane: the sha arrives from the
-  // sidebar's frame through the runtime's ancestor-window hop — a global on
-  // this window, the same idiom `_fusedFsChanged` uses (static/runtime.js) —
-  // and the RESPONSE to it is a URL write, deliberately, unlike the deleted
-  // `_rev` design's in-memory selection: every frame under this shell (the
-  // file explorer's own listing included) has to see the same commit, which
-  // component state cannot reach.
+  // A previewed commit is the WHOLE SHELL's `_snapshot=<sha>`, not merely this
+  // content pane: every frame under this shell (the file explorer's own
+  // listing included) has to see the same commit, which component state
+  // cannot reach.
   //
   // `useUrlVersion()` in the deps (code review finding B5, the reverse
   // direction): a commit selection or a "back to live" is a `replaceSearch`,
@@ -1298,7 +922,7 @@ function TemplatePreview({
   // its stale `snapshotSha` state and kept building every frame's src with
   // it. `useUrlVersion` listens to `fused:urlchange`, which `replaceSearch`
   // always dispatches, so any writer of `_snapshot` — this component's own
-  // handler below, or a sibling Listing.tsx — reaches this one too.
+  // Back to live, or a sibling Listing.tsx — reaches this one too.
   //
   // The resolve/error/retry/back-to-live state machine itself lives in
   // `usePreviewSnapshot` (apps/explorer/lib/), extracted so it can be driven
@@ -1311,93 +935,15 @@ function TemplatePreview({
   // (The hook itself is called at the top of this component: the canvas node
   // templates' snapshot rule, below `isPending`, needs `snapshotSha` before the mode
   // lists are built.)
-  useEffect(() => {
-    // Only the splitting surface installs the hook: it is the one surface with a
-    // git sidebar to select in, and two instances racing for one window global
-    // (a panel of panes) would have the last mount win the callback for all of
-    // them. Re-installed per file so a resolve in flight from a PREVIOUS file
-    // can never land after this effect's own cleanup has already fired.
-    if (!splitCapable) return;
-    let alive = true;
-    window._fusedSnapshotSelected = (sha: unknown) => {
-      if (!isSha(sha)) {
-        // Back to live: drop both the resolution the carry rule and the
-        // listing's own rewrite check, and the shell's own `_snapshot` param.
-        backToLive();
-        return;
-      }
-      getGitSnapshot(fsPath, sha)
-        .then((r) => {
-          if (!alive) return; // a later selection, or this file closed, already won
-          const snap = { sha, dir: r.dir, app_dir: r.app_dir };
-          setResolvedSnapshot(snap);
-          applySelectedSnapshot(snap);
-          // Finding B8: `location.search` is snapshotted BEFORE this `await`
-          // (the `getGitSnapshot` round trip) if read at the top of the
-          // handler — any OTHER `replaceSearch` landing in that window (e.g.
-          // `setSide` writing `_side`) would then be silently discarded when
-          // this write goes out, since it would overwrite the query string
-          // with a stale copy taken before that other write happened. Reading
-          // it fresh HERE, inside the `.then()`, is what makes this write
-          // additive to whatever the query string actually is by the time
-          // this call is ready to land, rather than a snapshot of what it
-          // was when the click happened.
-          const search = writeQueryParam(
-            location.search.replace(/^\?/, ""),
-            "_snapshot",
-            sha
-          );
-          replaceSearch(location.pathname + (search ? "?" + search : ""));
-        })
-        .catch(() => {
-          if (!alive) return; // a later selection, or this file closed, already won
-          // No app folder encloses this path, a mount-backed path, git
-          // trouble: the same posture the deleted `_rev` design took toward
-          // a junk value — the pane stays live rather than surfacing a
-          // broken param. But `preview()` in template.html arms the
-          // sidebar's "previewing" banner and Checkout button
-          // SYNCHRONOUSLY, before this resolve ever confirms anything — a
-          // swallowed failure here used to leave the sidebar armed against
-          // a sha this pane never actually adopted, DESTRUCTIVE Checkout
-          // included, while the pane quietly stayed live (round 4, item 3;
-          // the review filed this as a bare `.catch(() => {})`, but the
-          // sidebar's own optimism is the root cause). See
-          // `disarmSidebarOnFailedSelect`'s own comment for exactly what it
-          // does and does not fix.
-          disarmSidebarOnFailedSelect();
-        });
-    };
-    return () => {
-      alive = false;
-      delete window._fusedSnapshotSelected;
-    };
-  }, [splitCapable, fsPath, backToLive, applySelectedSnapshot]);
 
-  // The box the sidebar goes in — StatView's, one level up from #content, so the
-  // column stands beside the crumb bar rather than under it.
-  const sideSlot = usePreviewSideSlot();
-  // Where the rail stands while the column is shut (below): this file, in
-  // its folder — the folder's other chats ride under the file's own, faded
-  // (claude-rail-lib `railRows`; owner, 2026-11-16).
+  // This file, in its folder — what a rail beside it would show (the folder's
+  // other chats ride under the file's own, faded: claude-rail-lib `railRows`).
   const railPlace = useMemo(
     () => ({ kind: "file" as const, file: fsPath, dir: parentDir }),
     [fsPath, parentDir],
   );
-  // THE RAIL IS CLAUDE'S: it stands only where the Claude companion is ready
-  // to open (`sideTargets`, the settled list), and its door opens CLAUDE —
-  // not the last companion the toggle would (a git column reopened from a
-  // rail of chat rings would be a lie). A file whose only companion is git
-  // keeps the crumb bar's Show button and the bare reopen edge.
-  // …and never beside a FULL-BODY chat (`_mode=claude`, the content pane
-  // itself the chat): a rail of this file's chats next to this file's chat
-  // would be the same thing twice. The bar's Show button and the bare edge
-  // stand there, as they did.
-  const railHere = !!sideSlot && activeMode !== CHAT_MODE && sideTargets.some((e) => e.mode === "claude");
-  const openClaudeSide = () => setSide("claude");
-  // The rail's Git section opens the git companion where this file has one.
-  const railGitDoor = sideTargets.some((e) => e.mode === "git") ? () => setSide("git", "git") : undefined;
-  // IN A WORKSPACE TAB the window's one rail stands instead (§56 WS-20): this
-  // page says what its rail would show, as data.
+  // IN A WORKSPACE TAB the window's one rail stands (§56 WS-20): this page
+  // says what its rail would show, as data.
   useWorkspacePlace(
     IS_WS_FRAME && !stat.is_dir && !remoteUrl
       ? {
@@ -1422,78 +968,16 @@ function TemplatePreview({
       : null,
   );
 
-  // The one writer. `null` CLOSES, and closing is a value (`_side=off`) rather
-  // than a deleted param now that absence means open — while choosing the
-  // companion a bare URL would have opened deletes the param instead, so the
-  // ordinary state keeps the clean URL (`sideParam`, lib/preview-side).
-  //
-  // Also the one place that records a close/reopen into the session's shared
-  // hidden flag (`lib/side-hidden-store.ts`) — a close here must be visible to
-  // the folder pane's later mounts too, same store either surface writes.
-  //
-  // `tab` is the companion the user EXPLICITLY picked (the switcher, App Doctor's
-  // Open Git) and is the ONLY thing that writes the remembered tab
-  // (`lib/side-tab-store.ts`), mirroring Listing. A toggle reopen, a close and the
-  // reconcile pass none: reopening on a file that lacks the remembered companion
-  // lands on a fallback, and recording that would overwrite the real pick.
-  const applySide = (next: string | null, tab?: string) => {
-    setSideHidden(next === null);
-    if (tab) setSideTab(tab);
-    // A user click is always real, URL-worthy state now, whichever way it
-    // went — the flag-only closed state `sideFromHiddenFlag` guards against
-    // does not survive a click either way.
-    setSideFromHiddenFlag(false);
-    // Written textually (`writeQueryParam`) so a click on the sidebar cannot
-    // re-encode a template's own params on its way past them — LSN-2's verbatim
-    // rule, and this runs on the first close of every auto-opened sidebar.
-    const search = writeQueryParam(
-      location.search.replace(/^\?/, ""),
-      "_side",
-      sideParam(next, split.defaultSide)
-    );
-    replaceSearch(location.pathname + (search ? "?" + search : ""));
-    setSideReq({ open: next !== null, mode: next });
-  };
-  /**
-   * …AND TAKING THE CLAUDE PANEL OFF SCREEN ASKS FIRST (Bugbot review of
-   * caef75eb1, MED-3).
-   *
-   * The panel's ✕ and a switch to another companion both REPLACE what is on
-   * screen without a navigation — `replaceSearch` is deliberately unguarded, it
-   * is the in-place param sync — so the composer inside simply unmounted, and an
-   * unsent message was saved without anybody being told. That is the one door
-   * this design hands the reader: the same `confirmLeave()` the chat's own Back
-   * and session-switch ask (platform/lib/router.ts), and a "stay" leaves the
-   * panel exactly where it was.
-   *
-   * Only when CLAUDE is what is going away: every other companion has nothing to
-   * lose, and a question in front of a git panel's ✕ is a dialog nobody earned.
-   */
-  const setSide = (next: string | null, tab?: string) => {
-    if (activeSide !== "claude" || next === "claude") {
-      applySide(next, tab);
-      return;
-    }
-    void confirmLeave().then((ok) => {
-      if (ok) applySide(next, tab);
-    });
-  };
-  const toggleSide = () => {
-    if (activeSide) setSide(null);
-    else if (sideTarget) setSide(sideTarget);
-  };
-
-  // --- the CLAUDE sidebar's seeded prompt (`window._fusedAskClaude`) ---------
-  // The git sidebar's "Fix with AI" button has no chat of its own — it hands the
-  // prompt it built to whichever ancestor owns a Claude sidebar, through the
-  // runtime's ancestor-window hop (static/runtime.js `noteAskClaude`), the same
-  // idiom `_fusedSnapshotSelected` above uses for `_snapshot`.
+  // --- the CLAUDE chat's seeded prompt (`window._fusedAskClaude`) ------------
+  // The git template's "Fix with AI" button has no chat of its own — it hands
+  // the prompt it built to whichever ancestor owns a Claude chat, through the
+  // runtime's ancestor-window hop (static/runtime.js `noteAskClaude`).
   //
   // THIS IS A PULL, NOT A PARAM (review #804 round 2). It used to be a
   // `_fused_ask` query baked into the chat's URL, kept one-shot by a cache
   // keyed on "has the src's own base changed" — and that shape had a hole no
   // amount of caching closed: ANY remount for a reason that has NOTHING to do
-  // with a new ask (toggling the sidebar to `git` and back, closing and
+  // with a new ask (switching the mode to `git` and back, closing and
   // reopening the folder pane, a panel/tab reattaching) rebuilt the exact same
   // cached address and replayed the ask into a brand-new conversation.
   //
@@ -1503,7 +987,7 @@ function TemplatePreview({
   const claudeSeedRef = useRef<string | null>(null);
   // A new ask can arrive while claude is ALREADY showing — a second "Fix with
   // AI" click without leaving it first — and that is the one case a plain ref
-  // cannot handle: the chat (sidebar OR content pane) is `key`ed on the mode
+  // cannot handle: the chat is `key`ed on the mode
   // and the delivery, so nothing remounts it to boot with the new text until
   // the ledger below has pulled it. This state is what triggers that pull:
   // bumped on every incoming ask (see the ref below).
@@ -1529,8 +1013,8 @@ function TemplatePreview({
     if (text) setAskDelivery({ text, seq: claudeAskInstance });
   }, [claudeAskInstance]);
   // AND CLEARED ONCE IT HAS BEEN HANDED OVER. The mount keyed on this seq read
-  // the text at its own boot; a LATER remount at the same key — toggling the
-  // sidebar companion to git and back is one, see the held-frame note below —
+  // the text at its own boot; a LATER remount at the same key — switching the
+  // mode to git and back is one, see the held-frame note below —
   // must not replay the same ask into a brand-new conversation, which is the
   // round-1 bug the read-is-the-clear pull exists to prevent.
   const deliveredAsk = useRef(-1);
@@ -1541,113 +1025,47 @@ function TemplatePreview({
     askDelivery && deliveredAsk.current !== askDelivery.seq ? askDelivery.text : null;
   // --- review #804 round 3: is claude actually going to be SHOWN? ----------
   // `window._fusedAskClaude`'s return value has to mean that, not merely "a
-  // callback exists" (finding 4) — and answering it honestly is also what
-  // closes finding 1 (a target with no sidebar at all, a directory opened at
-  // `?_mode=git` as Preview's MAIN BODY, still has a real route to claude:
-  // its own content-mode switch) and finding 3 (a seed is only ever STORED
-  // once we already know it is about to be delivered, so there is nothing
-  // left to leak into an unrelated later boot).
-  //
-  // `claudeSideEntry`/`claudeContentEntry` ask the exact question `resolveSide`/
-  // `setMode`'s own gate would ask of a click doing this by hand — `split.all`
-  // is what `_side` may NAME (preview-side.ts), `contentModes` is what
-  // `setMode` may switch to — with `claudeEntryReady` additionally requiring
-  // the gate to have SETTLED (not merely exist): a pending verdict is not a
-  // "no", but promising delivery for it would be exactly finding 3's hole
-  // again, so it reads as "not ready yet" and the click can be retried once
-  // the gate lands.
-  const claudeSideEntry = split.all.find((e) => e.mode === "claude") ?? null;
-  const claudeSideReady = claudeEntryReady(
-    claudeSideEntry,
-    !!claudeSideEntry && isSidePending(claudeSideEntry)
-  );
+  // callback exists" (finding 4) — and a seed is only ever STORED once we
+  // already know it is about to be delivered (finding 3), so there is nothing
+  // left to leak into an unrelated later boot. Claude is one of this target's
+  // ordinary content modes, so the question is the one `setMode`'s own gate
+  // would ask of a click doing this by hand — with `claudeEntryReady`
+  // additionally requiring the gate to have SETTLED (not merely exist): a
+  // pending verdict is not a "no", but promising delivery for it would be
+  // exactly finding 3's hole again, so it reads as "not ready yet" and the
+  // click can be retried once the gate lands.
   const claudeContentEntry = contentModes.find((t) => t.mode === "claude") ?? null;
-  const claudeContentReady = claudeEntryReady(
+  const claudeAskReady = claudeEntryReady(
     claudeContentEntry,
     !!claudeContentEntry && isPending(claudeContentEntry)
   );
-  const claudeAskRoute = resolveClaudeAskRoute({
-    splitCapable,
-    sideReady: claudeSideReady,
-    contentReady: claudeContentReady,
-  });
   // The action this render would take, kept in a ref updated on EVERY render
   // (no dependency array) rather than folded straight into the installed
   // export below — review #804 round 3 finding 6. The export itself is
   // installed ONCE (empty deps) and stays a stable function forever; without
   // this indirection it would have to be reinstalled whenever anything it
-  // closes over changes (`claudeAskRoute`, `setSide`, `setMode`) to stay
-  // current, and the ORIGINAL version of this hook — reinstalled only on
-  // `splitCapable` changing — proved that "this closure doesn't need to
-  // react" is exactly the kind of claim that goes stale quietly: `setSide`
-  // reads `split.defaultSide`, which resolves asynchronously from the
-  // companion gates and can legitimately change without `splitCapable` doing
-  // so, and an ask handled through the stale closure would write the wrong
-  // `_side` spelling (explicit when it should be the clean/default form, or
-  // the reverse) — invisible in the moment (`sideReq` still paints correctly)
-  // and wrong only on a later reload or bookmark. Delegating through a ref
-  // updated every render is what makes "always current" true without paying
-  // for a reinstall on every one of those renders too.
+  // closes over changes (`claudeAskReady`, `setMode`) to stay current — and
+  // "this closure doesn't need to react" is exactly the kind of claim that
+  // goes stale quietly. Delegating through a ref updated every render is what
+  // makes "always current" true without paying for a reinstall on every one
+  // of those renders too.
   const claudeAskActionRef = useRef<(text: string) => boolean>(() => false);
   useEffect(() => {
     claudeAskActionRef.current = (text: string) => {
       // In a tab no pane or Claude mode is drawn: the window's panel takes it.
       if (IS_WS_FRAME) return askInWorkspace(fsPath, text);
-      if (claudeAskRoute === null) return false;
+      if (!claudeAskReady) return false;
       claudeSeedRef.current = text;
       setClaudeAskInstance((n) => n + 1);
-      if (claudeAskRoute === "side") {
-        // Switches the sidebar to Claude — REPLACING whatever companion (most
-        // often `git`, the one that just failed) was showing. Two sidebars is
-        // not a layout this column has, and it is not a loss here: the error
-        // and the repo state the git pane knew are already folded into `text`.
-        setSide("claude");
-      } else {
-        // No sidebar exists for this target (review #804 round 3 finding 1) —
-        // most commonly a DIRECTORY opened at `?_mode=git` as Preview's own
-        // main body, where `splitCapable` is false because `stat.is_dir` is
-        // true. Claude is still one of this target's ordinary content modes,
-        // so switch the whole pane to it the same way clicking its own
-        // switcher entry would.
-        void setMode("claude");
-      }
-      return true;
-    };
-  });
-  // Bare "/" with no chat on screen (lib/chat-focus): open the Claude sidebar
-  // and let its composer take the caret once it mounts. Same every-render ref
-  // as the ask above, so the once-installed listener never reads stale gates.
-  const openChatRef = useRef<() => boolean>(() => false);
-  useEffect(() => {
-    openChatRef.current = () => {
-      if (!splitCapable || !claudeSideReady) return false;
-      // Already on Claude but its composer did not take the key (still
-      // booting): arm the focus for when it registers, and keep the key.
-      armFocusOnRegister();
-      // No `tab`: a keystroke is not an explicit companion pick, so the
-      // remembered tab (lib/side-tab-store) stays what the reader chose.
-      if (activeSide !== CHAT_MODE) applySide(CHAT_MODE);
+      // Claude is one of this target's ordinary content modes (most commonly a
+      // DIRECTORY opened at `?_mode=git` as Preview's own main body, review
+      // #804 round 3 finding 1): switch the whole pane to it the same way
+      // clicking its own switcher entry would.
+      void setMode("claude");
       return true;
     };
   });
   useEffect(() => {
-    const onOpenChat = (e: Event) => {
-      if (!e.defaultPrevented && openChatRef.current()) e.preventDefault();
-    };
-    document.addEventListener(OPEN_CHAT_EVENT, onOpenChat);
-    return () => document.removeEventListener(OPEN_CHAT_EVENT, onOpenChat);
-  }, []);
-  // A directory's `_listing` mode embeds its OWN `<Listing>` (the folder
-  // peek, below) — the same window, a CHILD component — and that component
-  // installs its own copy of this pair for its OWN companion pane
-  // (Listing.tsx, gated on `paneEnabled`). Two installers in one window would
-  // just be a last-mount-wins race for the property assignment, so this one
-  // stands down entirely while `_listing` owns the screen, and reclaims the
-  // export the moment the mode moves to anything else (including back to a
-  // route this component itself can serve, like `claude` or `git` directly).
-  const suppressForListing = entry.mode === "_listing";
-  useEffect(() => {
-    if (suppressForListing) return;
     window._fusedClaudeAsk = (text: unknown) => {
       if (typeof text !== "string" || !text) return false;
       return claudeAskActionRef.current(text);
@@ -1655,20 +1073,16 @@ function TemplatePreview({
     return () => {
       delete window._fusedClaudeAsk;
     };
-    // The only thing this effect needs to re-run for is `suppressForListing`
-    // itself — everything the wrapper function DOES is read fresh out of
-    // `claudeAskActionRef.current` at call time (see that ref's own comment),
-    // so the wrapper never goes stale just by staying installed.
-  }, [suppressForListing]);
+    // Installed once: everything the wrapper function DOES is read fresh out
+    // of `claudeAskActionRef.current` at call time (see that ref's own
+    // comment), so the wrapper never goes stale just by staying installed.
+  }, []);
   // A still-pending ask abandoned by a file navigation that lands BETWEEN
-  // storing the seed (once `claudeAskRoute` confirmed it was about to be
+  // storing the seed (once `claudeAskReady` confirmed it was about to be
   // delivered) and the switch actually completing — the target changes out
-  // from under a `setSide`/`setMode` call already in flight — must not
-  // survive into an unrelated later boot on a DIFFERENT file: `fsPath` carries
-  // no key of its own into `PreviewSidebar`'s iframe (unlike the folder pane's
-  // `paneKey`, which already includes it), so without this the ref would sit
-  // there until the next file's claude sidebar opened and pulled someone
-  // else's error.
+  // from under a `setMode` call already in flight — must not survive into an
+  // unrelated later boot on a DIFFERENT file, which would pull someone else's
+  // error.
   useEffect(() => {
     claudeSeedRef.current = null;
   }, [fsPath]);
@@ -1680,109 +1094,32 @@ function TemplatePreview({
   // `window._fusedClaudeAsk` the way the git companion's OWN button does,
   // because that export only exists once a surface for this exact path is
   // already mounted — the whole reason this file's copy of the pull exists.
-  // Gated on `claudeAskRoute` (not merely mounted) for the same reason the
+  // Gated on `claudeAskReady` (not merely mounted) for the same reason the
   // installer above is: nothing may be handed to a surface whose Claude
-  // entry cannot actually show it yet. ALSO gated on `suppressForListing`,
-  // for the same reason the installer above stands down there: a directory
-  // is exactly the target "Fix with Claude" navigates to (the repo root),
-  // which mounts `_listing` mode — `claudeAskRoute` resolves to `"content"`
-  // there (no split), so without this gate this file's own pull would win
-  // the race against the child `<Listing>`'s independent pull and consume
-  // the staged ask itself, `void setMode("claude")`-ing over the folder
-  // listing wholesale instead of leaving it to whichever installer the
-  // Lockstep contract actually intends for a directory target.
+  // entry cannot actually show it yet.
   // `askVersion` (finding 17b, code review 2026-08-27): the case
-  // `[fsPath, claudeAskRoute, suppressForListing]` alone misses is a SECOND
-  // stage for the SAME path while this surface never left it — the common
+  // `[fsPath, claudeAskReady]` alone misses is a SECOND stage for the SAME path while this surface never left it — the common
   // one, since the user is usually already looking at the very repo whose
-  // card just failed. None of those three deps change, so without this the
+  // card just failed. Neither of those deps changes, so without this the
   // effect would never re-run and the prompt would sit unseen until it
-  // expires. `pending-claude-ask.ts`'s own header has the full reasoning;
-  // Listing.tsx's copy of this hook does the identical thing, independently
-  // (the "Lockstep" its own comment names) — this file's own subscription
-  // must not be merged into that one.
+  // expires. `pending-claude-ask.ts`'s own header has the full reasoning.
   const askVersion = useSyncExternalStore(
     subscribePendingClaudeAsk,
     pendingClaudeAskVersion,
     pendingClaudeAskVersion,
   );
   useEffect(() => {
-    if (suppressForListing) return;
-    if (!claudeAskRoute) return;
+    if (!claudeAskReady) return;
     const prompt = takePendingClaudeAsk(fsPath);
     if (prompt) claudeAskActionRef.current(prompt);
-  }, [fsPath, claudeAskRoute, suppressForListing, askVersion]);
+  }, [fsPath, claudeAskReady, askVersion]);
 
-  // Keep the URL honest about what is actually open, for the cases the user's
-  // own clicks don't cover: the legacy `_mode=claude` migration above, and a
-  // `_side` that named a mode this file doesn't offer (a carried-over param, or
-  // a gate that has just denied it). Both are REPLACED, never pushed — neither
-  // is a place the Back button should have to visit. The rules, including which
-  // of them a still-pending borrowed entry suspends, are in lib/preview-side.
-  //
-  // Guarded on `splitCapable` and not on the split being ON, which is the whole
-  // point: a borrowed `git` that resolves to DENIED takes the split off with it,
-  // and a `_side=git` left in the URL there is a param naming a state nothing on
-  // this file can honour. (It used to be worse than that — the session sidecar
-  // recorded the query and replayed it on the next bare open, which the `_side`
-  // strip was written to prevent. That sidecar is gone outright now, D329; the
-  // strip lives on for the recents store, lib/session-params.)
-  // The tab on screen came only from the remembered store: the reconcile must not
-  // write it (see `sideFromMemory`). Recomputed each render, so it is a dep.
-  const activeFromMemory = sideFromMemory(sideReq, activeSide, getSideTab());
-  const sideKeys = sidebarModes.map((e) => e.mode).join(",");
-  useEffect(() => {
-    const search = reconcileSideSearch(location.search, {
-      splitCapable,
-      offered: split.offered,
-      // NOT `sideReq.open` when the hidden flag alone is what closed it —
-      // `sideFromHiddenFlag`'s own comment has the full argument. Passing
-      // `true` here with `activeSide` genuinely null (the panel IS shut for
-      // rendering) lands in `reconcileSideSearch`'s own "no verdict yet, leave
-      // `_side` alone" branch, which is exactly the outcome wanted: the URL
-      // stays exactly as silent as it already was.
-      open: sideFromHiddenFlag ? true : sideReq.open,
-      activeSide,
-      defaultSide: split.defaultSide,
-      fromMemory: activeFromMemory,
-    });
-    if (search === null) return; // already agrees
-    replaceSearch(location.pathname + (search ? "?" + search : ""));
-    // `sideKeys` is in the deps because a landing verdict is what makes a
-    // previously-fine `_side` stale.
-  }, [
-    splitCapable,
-    split.offered,
-    split.defaultSide,
-    sideReq.open,
-    sideFromHiddenFlag,
-    activeSide,
-    activeFromMemory,
-    sideKeys,
-  ]);
   // `_listing` sentinel (D81): the shell's built-in directory listing, mounted
   // in place of the preview iframe — no iframe, no `_file`. Every directory
   // renders through this same header + body chrome (even a plain folder's
   // single `_listing` mode), so the preview header is uniform across files and
   // dirs.
   const isListing = entry.mode === "_listing";
-  // Whether the listing's right preview pane is showing — and it is now the same
-  // question as "is this a listing at all". The pane has no on/off state to read
-  // (no toggle, no `preview` param, no saved key) and, since D282, no width gate
-  // either: a Listing that can have a pane has one. This used to measure THIS body
-  // with the same ResizeObserver the listing used, so the two could not disagree
-  // about whether 700px had been reached; with the threshold deleted there is
-  // nothing to measure and nothing to agree on.
-  //
-  // Used for the one thing the pane displaces: .preview-browse-chip, whose
-  // corner is INSIDE the pane when there is one (see its comment below) — an
-  // embed-only control now, but an embedded listing can have a pane too. **So the
-  // chip no longer appears over a listing at any width**, where a narrow embed
-  // used to get one; a `.zarr` folder's embed reaches its map through the chip
-  // only while showing the MAP (the `isListing` half), not while showing the
-  // listing. The top-bar mode control is not displaced but removed — for an
-  // explorer folder it is gone whether the pane is open or not; see headerActions.
-  const listingPaneOpen = isListing;
   // Tab title (App's StatView owns the actual document.title write, and it
   // also feeds the default bookmark name and the Recents row — see
   // Breadcrumb.tsx / recents.ts): only a "_render" entry is the file's OWN
@@ -1858,7 +1195,7 @@ function TemplatePreview({
     // that tab, and this one stays exactly as it is — asked before anything
     // here moves (no spinner, no flash of the other mode).
     if (IN_TAB) {
-      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      const search = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
       if (takeWorkspaceModeSwitch(location.pathname + (search ? "?" + search : ""), defaultEntry.mode)) return;
     }
     switching.current = true;
@@ -1908,13 +1245,13 @@ function TemplatePreview({
     // …and, in a tab, asked again: another tab may have come onto that page
     // while the flush ran (WS-46).
     if (IN_TAB) {
-      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true);
+      const after = modeSwitchQuery(location.search, next, defaultEntry.mode, true, isAppPath(location.pathname));
       if (takeWorkspaceModeSwitch(location.pathname + (after ? "?" + after : ""), defaultEntry.mode)) return;
     }
     // Selecting the default mode DELETES _mode (clean URLs); any other mode
     // sets it. In a tab frame the mode left's `view` goes too (Reader's,
     // lib/frame-mode-url).
-    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB);
+    const search = modeSwitchQuery(location.search, next, defaultEntry.mode, IN_TAB, isAppPath(location.pathname));
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     setModeState(next);
   };
@@ -2016,7 +1353,7 @@ function TemplatePreview({
       });
     }
     // The parent's Git in a workspace tab (`frameGit`): its template aimed at
-    // the folder, the sidebar's own framing (`sideSrcFor`).
+    // the folder.
     if (frameGit && m === "git" && isBorrowedMode(m)) {
       return frameGit.path === null
         ? null
@@ -2040,48 +1377,9 @@ function TemplatePreview({
       : null;
   };
 
-  // The SIDEBAR's iframe URL. Built here rather than through `srcFor` above,
-  // because the two differ on both of the things that URL says:
-  //
-  //   WHICH ENTRY. The borrowed `git` entry is not in `templates` (it is the
-  //   parent folder's — see above), so a lookup there would miss it. The lookup
-  //   is `sidebarModes`, which is the list the column is actually showing.
-  //
-  //   WHAT `_file` NAMES. For the companions of this file, this file. For a
-  //   borrowed `git`, the PARENT DIRECTORY — the template is unchanged and asks
-  //   git about whatever `_file` names, so aiming it at the folder is the whole
-  //   of the borrowing.
-  //
-  // Null while the mode's gate is unresolved — a pending borrowed entry has no
-  // template path yet — and the column holds a spinner. The CHAT is a mount,
-  // not a document, so it has no address: its answer is "" once its gate has
-  // resolved, which is all `PreviewSidebar` reads it for. The "Fix with AI"
-  // prompt is never part of any of this (review #804 round 2) — see the seed
-  // ref's own comment above.
-  const sideSrcFor = (m: string): string | null => {
-    const t = sidebarModes.find((e) => e.mode === m);
-    if (!t || t.path === null) return null;
-    if (m === CHAT_MODE) return "";
-    const borrowed = isBorrowedMode(m);
-    const target = borrowed ? parentDir : fsPath;
-    return (
-      `/render?path=${encodeURIComponent(t.path)}` +
-      `&_file=${encodeURIComponent(target)}${thumbFlags}`
-    );
-  };
-  // The MCP dialog's document: the same URL shape `sideSrcFor` builds for a
-  // borrowed companion, aimed at the PARENT folder (the manifest is the app's).
-  // `null` while the parent's probe is out or when the folder is not an app,
-  // which is what the kebab's row reads to disable itself.
-  const mcpEntry = parentMcp.pending ? null : parentMcp.entry;
-  const mcpSrc =
-    mcpEntry && mcpEntry.path !== null
-      ? `/render?path=${encodeURIComponent(mcpEntry.path)}` +
-        `&_file=${encodeURIComponent(parentDir)}${thumbFlags}`
-      : null;
-  // The chat's REMOUNT key, for both the sidebar and the content pane. The
-  // mode alone is the ordinary key — switching to a DIFFERENT companion and
-  // back is exactly when a fresh chat is wanted. The one gap is a second "Fix
+  // The content pane chat's REMOUNT key. The mode alone is the ordinary key —
+  // switching to a DIFFERENT mode and back is exactly when a fresh chat is
+  // wanted. The one gap is a second "Fix
   // with AI" ask that arrives while claude is ALREADY active: the mode never
   // changes, so nothing would remount the chat to boot with the new text. The
   // host pulls in a committed effect, so the render that first sees a bumped
@@ -2116,41 +1414,6 @@ function TemplatePreview({
   // mount of the same mode is a NEW document that has to load again.
   const loadedFrames = useRef<Set<string>>(new Set());
 
-  // THE AGENT'S `canvas_screenshot`, ANSWERED FROM THIS PANE (SPEC §53.8).
-  // While the pane shows a canvas node through its node template, a chat
-  // working on that node can be shown its output from here: this page says
-  // it shows the node (the responder's heartbeat), and pictures its own
-  // content frame when asked. Only the surface with the frame the sidebar
-  // points at (`splitCapable`, the mark `annotateTargetFrame` reads), and
-  // never under a snapshot (no node template is offered there).
-  const shownIsNode =
-    splitCapable && !isListing && contentModes.some((t) => t.mode === shown && isNodeEntry(t));
-  const [nodeShown, setNodeShown] = useState<NodeOfFile | null>(null);
-  useEffect(() => {
-    if (!shownIsNode) {
-      setNodeShown(null);
-      return;
-    }
-    let cancelled = false;
-    void nodeOfFile(fsPath).then((n) => {
-      if (!cancelled) setNodeShown(n);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [shownIsNode, fsPath]);
-  const nodeShot = useMemo(
-    () => nodePageShot(annotateTargetFrame, nodeShown?.node ?? ""),
-    [nodeShown?.node],
-  );
-  useCanvasPageShotResponder({
-    env: nodeShown?.env ?? null,
-    name: nodeShown?.name ?? "",
-    node: nodeShown?.node,
-    shot: nodeShot,
-    frameUp: () => !!annotateTargetFrame() && loadedFrames.current.has(shown),
-    error: null,
-  });
   // `snapshotPending` in the mix too (code review finding [6], round 2):
   // without it, `srcFor` returns `null` for a pending resolve but this stayed
   // `false` — the frame still mounted with `src={null}`, React omits the
@@ -2232,50 +1495,22 @@ function TemplatePreview({
       ? () => setMode(isListing ? (counterpart as string) : "_listing")
       : null;
 
-  // Preview already knows its resolved templates, so Open With switches mode
-  // IN PLACE (setMode does the editor-flush + `_mode` replaceState) rather than
-  // re-navigating to the same path — no re-stat, no iframe teardown/rebuild
-  // beyond the mode change the switcher would make anyway.
-  //
-  // It lists EVERY mode, sidebar companions included — "Open With → Claude" is a
-  // request for the chat, and where the chat lives is this view's business, not
-  // the menu's. On a splitting surface that request opens the sidebar instead of
-  // replacing the content pane, which is the same answer the mode partition
-  // gives everywhere else.
-  //
-  // MCP is the one companion with a third home: "Open With → MCP" opens the
-  // dialog (McpDialog) the kebab's row opens, since the sidebar no longer lists
-  // it. Only when there is a manifest to show; otherwise the request falls
-  // through to the content pane as any unsplit surface would take it.
-  //
-  // IN A WORKSPACE FRAME (§56 WS-25) Claude lives in the window's right
-  // panel: its row opens it there (a `_mode` here would do nothing). Git is
-  // a content mode there (`frameGit`).
-  const openMode = (m: string) => {
-    if (IS_WS_FRAME && m === "claude") void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=" + m));
-    else if (m === "mcp" && mcpSrc) setMcpOpen(true);
-    else if (sideOn && isSidebarMode(m)) setSide(m, m);
-    else void setMode(m);
-  };
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems(offered, openMode));
   const fileMenuRef = useRef<(() => MenuEntry[]) | null>(null);
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, fileMenuRef, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, fileMenuRef, remoteUrl);
 
-  // THE APP ROWS (EntryActionsMenu's hook): App Doctor, Share, Open as project,
-  // MCP config, gated on this file being its folder's entry page (the hook asks
-  // /api/apps/entry), and Open in embed. Over a DIRECTORY previewed by this
-  // view in one of its NON-LISTING modes `isEntry` is answered `false` up
-  // front — the folder is not a page — so none of the app rows are asked for,
-  // and nothing probes the parent for MCP.
+  // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
+  // app and App settings, gated on this file being its folder's entry page
+  // (the hook asks /api/apps/entry), and the Embed row of Open in ▸ on any
+  // other page. Over a DIRECTORY previewed by this view in one of its
+  // NON-LISTING modes `isEntry` is answered `false` up front — the folder is
+  // not a page — so none of the app rows are asked for.
   //
-  // Open in embed opens this same page under the chrome-free embed prefix — no
-  // sidebar, no crumb, no header — with the current query carried over and
-  // `_mode` stamped explicitly even when the view is on its default (the URL
-  // omits it then). In a NEW TAB: the view/embed prefix is read once at module
-  // init (router.ts), so it is a new document either way, and the old
-  // fullscreen button's `location.assign` left this tab with no way back but
-  // EmbedStrip's "Open in explorer". The explorer stays put now; the embed's
-  // strip still carries the query back for anyone who wants it.
+  // Open as App / Embed opens this same page under the chrome-free embed
+  // prefix — no sidebar, no crumb, no header — with the current query carried
+  // over and `_mode` stamped explicitly even when the view is on its default
+  // (the URL omits it then). In a NEW TAB: the view/embed prefix is read once
+  // at module init (router.ts), so it is a new document either way; the
+  // explorer stays put, and the embed's strip carries the query back.
   const appRows = useAppActionRows({
     fsPath,
     // A remote cache copy is nobody's entry page: no app rows, no probe.
@@ -2289,68 +1524,45 @@ function TemplatePreview({
       // round trip, which would re-encode every value on the way. Only the
       // `_mode` stamp is appended, and only when the URL omits it (the
       // default mode; setMode deletes the param for clean URLs).
-      const search = location.search;
-      const stamped = new URLSearchParams(search).has("_mode")
-        ? search
-        : (search ? search + "&" : "?") + "_mode=" + encodeURIComponent(entry.mode);
-      window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
+      // Always the app's RENDER mode: from Code view, Open as App still
+      // opens the app (as the listing row's does), not its source.
+      window.open(embedUrlForFsPath(fsPath, appOpenSearch(location.search, defaultEntry.mode)), "_blank", "noopener");
     },
-    // No MCP row on a surface that never probed the parent (a panel/tab
-    // pane): the prop's own comment says why silence beats a wrong reason
-    // there.
-    mcp: splitCapable
-      ? {
-          available: mcpSrc !== null,
-          pending: parentMcp.pending,
-          reason: unavailableReason("mcp"),
-        }
-      : undefined,
-    onOpenMcp: () => setMcpOpen(true),
-    // G1 (FIXES-round-3.md): App Doctor's "Open in git" opens THIS file's own
-    // sidebar on its Git tab, through the same writer the sidebar's own
-    // switcher calls (`applySide`) — never a navigation to a separate page.
-    // Only where this view actually splits (`splitCapable`): a panel/tab pane
-    // has no sidebar of its own (see `applySide`'s definition above), so
-    // there `onOpenGit` is left `undefined` and the row falls back to
-    // navigating instead.
-    // …and in a workspace tab, this view's own Git mode (§56 WS-25) — only
-    // once the tab's Git entry is there and settled (a click while the probe
-    // is out would do nothing, and one after a denial would leave a dead
-    // `_mode=git`); until then the row navigates, as anywhere without one.
-    onOpenGit: splitCapable
-      ? () => applySide("git", "git")
-      : IS_WS_FRAME && frameGit && !isPending(frameGit)
-        ? () => void setMode("git")
-        : undefined,
   });
 
   // THE FILE MENU — one list, two surfaces (the kebab, the crumb bar's
-  // right-click through `fileMenuRef`). Built per open, never memoised: the
-  // app rows track their probes. The groups and their order are bar-menus'
-  // fileMenu; this only fills them. The file's own rows (Rename, Reveal, the
-  // copies, the splits, Set Current View as Preview) join ONLY where this
-  // preview owns the crumb bar over a FILE — the same `ownsBar` the bar menu
-  // is published on. Elsewhere the kebab stays the app rows alone, as it was:
-  // over a directory in a non-listing mode (Rename here would rename the
-  // folder through the file's dialog) and over a file in a pane, whose header
-  // right-click carries the full Finder menu (usePreviewFileMenu's buildMenu)
-  // instead.
+  // right-click through `fileMenuRef`), in bar-menus' entryMenu arrangement.
+  // Built per open, never memoised: the app rows track their probes. An app's
+  // entry page gets the app menu (its rows act on the folder) wherever it
+  // shows; a plain file's own rows only where this preview owns the crumb bar
+  // over a FILE — elsewhere its header right-click carries them (buildMenu).
   const ownsFileBar = !!actionsInTopbar && !stat.is_dir;
+  // A canvas clone's canvas.toml wears its canvas's menu, as an app's entry
+  // page wears the app's (lib/canvas-rows; the rows act on the folder).
+  const fusedDir = useFusedDir();
+  const home = useHome();
+  const canvasDir =
+    !remoteUrl &&
+    !stat.is_dir &&
+    basename(fsPath) === CANVAS_ENTRY &&
+    canvasCloneOf(parentDir, fusedDir)
+      ? parentDir
+      : null;
   const buildFileMenu = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
-    if (!ownsFileBar) return fileMenu({ app: [...appRows.app, ...appRows.doctor], embed: appRows.embed });
-    const own = fileOps.fileGroups();
-    return fileMenu({
-      app: [...appRows.app, ...own.setPreview, ...appRows.doctor],
-      file: own.file,
-      // Not `...appRows.terminal` too: `own.open` (fileGroups' own "open"
-      // group, above) already carries an "Open in Terminal" row for this
-      // file, so appending the app-rows one here would show it twice.
-      open: [...own.open, ...own.splits],
-      share: own.share,
-      copy: own.copy,
-      embed: appRows.embed,
-    });
+    if (canvasDir) {
+      const { reveal, bot } = fileOps.appDirRows();
+      return entryMenu("canvasFile", { ...canvasMenuRows(canvasDir, home), reveal, bot });
+    }
+    if (appRows.isEntry) {
+      return entryMenu("appFile", {
+        ...fileOps.appDirRows(),
+        open: appRows.openAs,
+        share: appRows.share,
+        settings: appRows.settings,
+      });
+    }
+    return ownsFileBar ? entryMenu("file", fileOps.barRows()) : [];
   };
   fileMenuRef.current = buildFileMenu;
 
@@ -2371,6 +1583,16 @@ function TemplatePreview({
     frameGit && isPending(frameGit) && activeMode !== "git" && contentModes.length === 2
       ? contentModes.filter((t) => t !== frameGit)
       : contentModes;
+  // THE GIT ENTRY'S DOT (BarMenu `dot`; owner, 2026-12-08): the repository's
+  // state, read only once the bar offers Git (lib/git-mode-dot), and again on
+  // every mode switch — leaving the Git view after a commit re-reads it.
+  const gitDot = useGitModeDot(frameGit && !isPending(frameGit) ? fsPath : null, activeMode);
+  const modeEntry = (t: TemplateEntry) => ({
+    mode: t.mode,
+    icon: templateModeIcon(t),
+    pending: isPending(t),
+    ...(t === frameGit && gitDot ? { dot: gitDot.dot, dotLabel: gitDot.label } : {}),
+  });
 
   const headerActions = (
     <>
@@ -2385,59 +1607,25 @@ function TemplatePreview({
           of the kebab AFTER the mode control (useAppActionRows → buildFileMenu,
           above). They stood here as bordered buttons of their own for a while;
           the argument for the menu is on EntryActionsMenu.tsx. */}
-      {/* One mode control per view, and for an explorer FOLDER it is the
-          preview pane's, not this one. The pane header carries a ModeMenu of
-          its own beside the previewed row (ListingPreviewPane), so a folder
-          browsed in the explorer had two switchers in view at once — one
-          top-right, one a few hundred pixels below it — and telling which
-          governed which half is not something a user should have to work out.
-          The pane's is the one that stays: it sits with the thing it changes.
-          Files keep this control (they have no pane). The app view had a third
-          answer here — it kept this control, because under its own route the
-          folder was the whole subject rather than a listing beside a preview —
-          and that route is gone, so a folder is a folder wherever you reached
-          it from.
+      {/* One mode control per view. A FILE has this one. A FOLDER has none of
+          its own here: its listing is the explorer, and its other `_mode`
+          views (`graph`, say) are opt-in tools entered by URL — a typed
+          `?_mode=`, a bookmark, the file menu's Open With.
           Getting back out of one of the non-listing modes is the BROWSER'S
-          BACK button, and deliberately nothing else (owner call). A folder
-          only ever enters those modes by navigating — a typed `?_mode=`, a
-          bookmark, Open With — so the navigation that got the user there is
-          the thing that undoes it, and it is already at the top of the window.
-          This view carried a floating "Browse contents" chip for that state
-          for one release; over a template that draws its own header row it sat
-          on the content and read as a stray tooltip rather than as a way out.
-          A control that has to be explained is worse than the standard one
-          every user already has.
-          ACCEPTED TRADEOFF, and this part IS the product decision: nothing
-          switches a folder's own `_mode` from the explorer any more. The pane's
-          menu writes `_side` — which of the PANE's three the pane is showing
-          (Preview / Claude / Git, listing/pane-side.ts) — and the chip only ever
-          offers the listing⇄counterpart pair. So a folder's other `_mode`
-          views (`graph`, say) are entered by URL (a bookmark, the file menu's Open
-          With) and left by the chip. The user chose that over two switchers in one
-          view: for a folder, the pane IS the explorer, and its peers are opt-in
-          tools rather than ways of looking at the listing.
-          Two of those peers came BACK as pane modes rather than as `_mode` views,
-          and that is the same call rather than a reversal: the pane's Claude and
-          Git sit beside the listing instead of replacing it, so they are
-          companions to browsing the folder — which is exactly the argument the
-          file sidebar makes one level down.
-          THE ONE EXCEPTION, IN A WORKSPACE TAB (§56 WS-25): there the listing
-          has no pane at all (Listing.tsx `paneEnabled`) and Git is the tab's
-          own mode, so a folder in a repository gets a bar control after all —
-          `Listing | Git` (`folderGitModes`, below) — and it does switch the
-          folder's `_mode` between those two. Still one mode control in view.
-          Outside a workspace tab all of the above holds unchanged. */}
+          BACK button, and deliberately nothing else (owner call): the
+          navigation that got the user there is the thing that undoes it, and
+          it is already at the top of the window. This view carried a floating
+          "Browse contents" chip for that state for one release; over a
+          template that draws its own header row it sat on the content and
+          read as a stray tooltip rather than as a way out.
+          THE ONE EXCEPTION, IN A WORKSPACE TAB (§56 WS-25): Git is the tab's
+          own mode there, so a folder in a repository gets a bar control after
+          all — `Listing | Git` (`folderGitModes`, below) — and it does switch
+          the folder's `_mode` between those two. Still one mode control in
+          view. */}
       {!stat.is_dir && (
         <ModeMenu
-          /* Content modes only where the split is on: the companions
-             (`claude`, `git`) are the SIDEBAR's list, and offering them
-             here as well would be one control writing two different halves of
-             the screen. See the partition above. */
-          entries={fileMenuModes.map((t) => ({
-            mode: t.mode,
-            icon: templateModeIcon(t),
-            pending: isPending(t),
-          }))}
+          entries={fileMenuModes.map(modeEntry)}
           active={entry.mode}
           /* Spinner from the click until the incoming frame has actually taken
              over — the flush wait AND the new document's load are both time the
@@ -2456,7 +1644,7 @@ function TemplatePreview({
           does, and a switch between the two moves nothing. */}
       {folderGitModes.length > 0 && (
         <ModeMenu
-          entries={folderGitModes.map((t) => ({ mode: t.mode, icon: templateModeIcon(t), pending: isPending(t) }))}
+          entries={folderGitModes.map(modeEntry)}
           active={entry.mode}
           busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
           onSelect={setMode}
@@ -2475,22 +1663,6 @@ function TemplatePreview({
           this one stands down — two `⋮` in one bar was the bug. */}
       {!(stat.is_dir && isListing) && (
         <OverflowMenu items={buildFileMenu()} title="File actions" badge={remoteUrl ? undefined : appRows.badge} />
-      )}
-      {/* The sidebar's OPENER, LAST in the bar — the shared control (SideChrome),
-          which is where the "one affordance, two places, chosen by state" split
-          between this button and the column's own close button is written down,
-          and why the two wear one panel glyph. It renders only while the column
-          is SHUT; the tooltip names the companion it would reopen (the last one
-          open on this file).
-
-          Rightmost on purpose: it is the control for the right-hand column, so it
-          sits on the window's right edge, where that column appears.
-
-          Absent entirely when this file has no companion at all (no `claude`, no
-          `git` in the parent, or a gate denied them): a control for
-          nothing is worse than no control. */}
-      {sideTargetEntry && !activeSide && !railHere && (
-        <SideToggleButton what={modeTitle(sideTargetEntry.mode)} onClick={toggleSide} />
       )}
     </>
   );
@@ -2550,9 +1722,8 @@ function TemplatePreview({
                 that resolution's app folder actually encloses THIS file (the
                 same guard `srcFor` below trusts) — never a flash of "as of
                 commit" for a sha that turns out to belong to a different app,
-                or for a still-pending resolve. See
-                DECISIONS-app-snapshot-preview.md for why this reverses that
-                doc's "invisible outside the listing" rule. */}
+                or for a still-pending resolve. This reverses the earlier
+                "invisible outside the listing" rule. */}
             {/* `.preview-body` is a flex ROW (it also hosts the mode iframe,
                 see preview.css's own note above `.metadata-stack`), so the
                 banner needs its own flex-COLUMN wrapper here too — without
@@ -2636,8 +1807,8 @@ function TemplatePreview({
               if (m === CHAT_MODE) return (
                 <ChatMount
                   onBreakout={breakoutOpener()}
-                  // The content pane's chat remounts for a fresh ask on the same
-                  // rule the sidebar's does: `initialAsk` is read once, at boot
+                  // The content pane's chat remounts for a fresh ask:
+                  // `initialAsk` is read once, at boot
                   // (ClaudeChat's `booted`), so a second ask arriving while this
                   // pane already shows claude needs a fresh mount to boot it.
                   key={claudeMountKey(m)}
@@ -2645,29 +1816,15 @@ function TemplatePreview({
                   file={fsPath}
                   paramsSource="url"
                   prChip
-                  /* THE RECAP OPT-IN, and one of only two sites that take it:
-                     this pane and the `?_side=claude` sidebar are the full chat
-                     the reader opened. A thumbnail is neither — `IS_PREVIEW`
+                  /* THE RECAP OPT-IN: this pane is the full chat the reader
+                     opened. A thumbnail is neither — `IS_PREVIEW`
                      already says "display-only", and that is as true of a ~12s
                      model call for a fold nobody reads as it is of the keyboard
                      (ChatMount's `recap`). */
                   {...(IS_PREVIEW ? { preview: true, noFocus: true } : { recap: true })}
-                  {...(NO_ANN_TOOLS
-                    ? // `_noann=1`: a host framing this route where the chat's
-                      // pane must stay out of reach (the canvas node pane) asks
-                      // for no annotate seats and no view toggle. Read off this
-                      // document's URL, the embed's own.
-                      { noAnnTools: true }
-                    : {})}
-                  {...(CANVAS_SHOT ? { canvasShot: CANVAS_SHOT_FROM_PARENT } : {})}
-                  {...(HIDE_PANE ? { onHidePane: hidePaneInParent } : {})}
-                  {...(HIDE_PANE && FRAME_CANVAS ? { onSelectNode: selectNodeInParent } : {})}
-                  // The head's place tags: this file's own page — or, in the
-                  // canvas pane, the canvas the pane stands in, so the node's
-                  // tag selects its node in the editor and the Canvas tag
-                  // fits the canvas.
-                  pageRoot={FRAME_CANVAS ? `canvas:${FRAME_CANVAS.env}:${FRAME_CANVAS.name}` : placeRoot({ kind: "file", file: fsPath })}
-                  {...(nativeAsk && claudeAskRoute === "content"
+                  // The head's place tags: this file's own page.
+                  pageRoot={placeRoot({ kind: "file", file: fsPath })}
+                  {...(nativeAsk && claudeAskReady
                     ? { initialAsk: nativeAsk }
                     : {})}
                   onReady={() => {
@@ -2695,12 +1852,10 @@ function TemplatePreview({
                 </NativePane>
               );
               // THE ONE FRAME ELEMENT, for every mode but the chat. Written once
-              // because of the capability marks on it — each is a contract
-              // with EXACTLY ONE holder ("this frame is what notes point at" / "a
-              // revision can be driven into this frame"), and
-              // `tests/test_git_scope.py` counts the literal to keep it that way.
-              // Sharing only the CONDITION in a const and writing the attribute in
-              // both branches would still be two marks in the source; sharing the
+              // because of the capability mark on it — a contract with EXACTLY
+              // ONE holder ("this frame is what notes point at"). Sharing only
+              // the CONDITION in a const and writing the attribute in two
+              // branches would still be two marks in the source; sharing the
               // element is what keeps it at one.
               const frame = (
                 <iframe
@@ -2708,65 +1863,29 @@ function TemplatePreview({
                   className={"preview-frame" + (m === shown ? " is-shown" : "")}
                   src={srcFor(m) as string}
                   /* The shell's ONE contribution to annotation, and deliberately
-                     the whole of it: the claude sidebar finds the frame this
-                     attribute marks (`annotateTargetFrame`) and treats it as the
-                     document its notes point at. Nothing here knows what
-                     annotation is: no mark, no annotate switch.
+                     the whole of it: in a workspace TAB (`tabAnnotatable`) the
+                     window's panel chat finds the frame this attribute marks and
+                     treats it as the document its notes point at (SPEC §56
+                     WS-55) — nothing inside a tab reads it: no chat mounts in a
+                     tab (WS-25). Nothing here knows what annotation is: no mark,
+                     no annotate switch.
 
                      The contract is "exactly one, and it is the content the reader
-                     is looking at". So it rides `shown` and not `activeMode`: the
-                     swap above keeps BOTH frames mounted while the incoming
-                     document loads, and only the shown one is on screen (the other
-                     is transparent and un-clickable), so marking the active mode
-                     mid-swap would aim the pins at a frame nobody can see. `shown`
-                     catches up the moment that frame paints.
-
-                     `splitCapable` is what keeps it to the single-file explorer
-                     preview: a folder renders <Listing> and never reaches this
-                     branch, and a panel/tab embed has no sidebar to answer the
-                     mark. When no content pane shows at all — a listing, a pending
-                     gate, the fallback card — no frame renders and the mark is
-                     simply absent, which is exactly how the template is told
-                     there is nothing to annotate. */
-                  /* In a workspace TAB (`tabAnnotatable`) the same mark, for the
-                     same contract, answers the window's panel chat instead
-                     (SPEC §56 WS-55) — nothing inside a tab reads it: no chat
-                     mounts in a tab (WS-25), `annotateTargetFrame` is read only
-                     by the sidebar and the node-shot responder, both gated on
-                     `splitCapable`, and the revision mark below keeps its own
-                     condition. In a tab the mark also waits out a view
-                     switch (`m === activeMode`): the chat names the page by
-                     the tab's url, whose `_mode` is the NEW view from the
-                     click on, while the held swap still shows the OLD view's
-                     frame — a note made in that window took the new view's
-                     identity with the old view's anchor (review, PR #2616).
-                     The panel's tools stay drawn, disabled, until the new
-                     frame is shown. */
+                     is looking at". So it rides `shown`: the swap above keeps BOTH
+                     frames mounted while the incoming document loads, and only the
+                     shown one is on screen (the other is transparent and
+                     un-clickable), so marking a frame mid-swap would aim the pins
+                     at a frame nobody can see. It also waits out a view switch
+                     (`m === activeMode`): the chat names the page by the tab's
+                     url, whose `_mode` is the NEW view from the click on, while
+                     the held swap still shows the OLD view's frame — a note made
+                     in that window took the new view's identity with the old
+                     view's anchor (review, PR #2616). The panel's tools stay
+                     drawn, disabled, until the new frame is shown. When no content
+                     pane shows at all — a listing, a pending gate, the fallback
+                     card — no frame renders and the mark is simply absent. */
                   data-fused-annotate-target={
-                    (splitCapable || (tabAnnotatable && m !== "git" && m === activeMode)) && m === shown ? "" : undefined
-                  }
-                  /* The REVISION capability, and a second mark rather than a
-                     second reading of the one above: they are stamped under the
-                     same condition today and they do not mean the same thing —
-                     one says "this frame is what notes point at", the other says
-                     "a revision can be driven into this frame". A sidebar reading
-                     the annotate mark to decide whether to offer a commit preview
-                     would be inferring one capability from another, and the day
-                     either condition moves it would silently be wrong.
-
-                     Same contract shape as the annotate mark, for the same reason
-                     and read the same way (the git template polls
-                     `parent.document` for it): PRESENT ONLY WHERE THE CAPABILITY
-                     REALLY EXISTS. `splitCapable` is what makes this the single-
-                     file explorer preview — the one surface with both a content
-                     pane and a git sidebar to select in — and `m === shown` keeps
-                     it on the frame the reader is actually looking at, since the
-                     held-frame swap can leave two mounted. A folder's listing
-                     preview pane renders no frame at all and so stamps nothing,
-                     which is exactly how the git template running in THAT pane
-                     learns it has nothing to drive. */
-                  data-fused-rev-target={
-                    splitCapable && m === shown ? "" : undefined
+                    tabAnnotatable && m !== "git" && m === activeMode && m === shown ? "" : undefined
                   }
                   onLoad={(e) => {
                     // Completes the swap: the incoming document has painted, so
@@ -2798,42 +1917,24 @@ function TemplatePreview({
             the way back out of a mode you navigated into is the browser's Back
             button, which costs the view nothing to provide.
 
-            Not while the listing's preview pane is open: the chip pins to this
-            element's top-right corner, and with the pane on, that corner is
-            INSIDE the pane — the chip lands in the pane's header row, where it
-            reads as pane chrome. It is not (it switches the FOLDER's mode, not
-            the previewed file's), so a bare mode name like "Claude" sitting
-            there is a mystery button.
-
-            **That guard now bites in `_listing` mode ALWAYS**, because since D282
-            a listing always has a pane — `listingPaneOpen` is exactly `isListing`.
-            So the chip only ever renders over a NON-listing mode, and its label is
-            unconditionally "Browse contents"; the `isListing` label branches
-            ("Back", the counterpart's own name) were unreachable and are deleted
-            rather than left as a suggestion that they can happen.
-
-            **The direction that is now unreachable is listing → the other mode.**
-            In an embed the whole `.preview-header` and its switcher are hidden, so
-            this chip was the only control there: a `.zarr` folder embedded at any
-            width can go map → listing and then has nothing to click back with. It
-            is a dead end, not a degradation, and it is left standing on purpose —
-            the fix is either a chip that does not sit under the pane's corner or a
-            pane the embed does not get, and re-gating either on a WIDTH is what
-            D282 removed. Recorded in D282 for the owner to rule on.
+            Never over a listing (D282): the chip only renders over a
+            NON-listing mode, so its label is unconditionally "Browse contents".
+            In an embed the whole `.preview-header` is hidden, so a `.zarr`
+            folder embedded can go map → listing and has nothing to click back
+            with (recorded in D282 for the owner to rule on).
 
             **Under a FOREIGN host the chip navigates the TOP WINDOW instead**
-            (D331). An embed framed by a non-explorer page (the canvases
-            workspace's chat pane) is a component in someone else's layout: an
-            in-place `_mode` swap there turns the host's chat column into a
-            chrome-free listing — half a browsing surface where the host put a
-            conversation — and walks straight into the dead end above. "Browse
+            (D331). An embed framed by a non-explorer page is a component in
+            someone else's layout: an in-place `_mode` swap there turns the
+            host's column into a chrome-free listing and walks straight into
+            the dead end above. "Browse
             contents" under that host means "take me to the real explorer for
             this folder", so the whole page goes to the view-prefixed URL (a
             plain location.assign: the host is a different document, and Back
-            returns to it). Inside the explorer's own surfaces (panel panes,
-            tabs — IS_FOREIGN_EMBED is false there) the in-place switch stays:
-            those panes own their layout and a top nav would blow it away. */}
-        {toggleListing && !listingPaneOpen && (
+            returns to it). Inside the explorer's own surfaces (tabs —
+            IS_FOREIGN_EMBED is false there) the in-place switch stays: they
+            own their layout and a top nav would blow it away. */}
+        {toggleListing && !isListing && (
           <button
             type="button"
             className="preview-browse-chip"
@@ -2854,152 +1955,7 @@ function TemplatePreview({
           </button>
         )}
       </div>
-      {/* The `_side` split's right-hand column, portaled UP to StatView's split
-          container (usePreviewSideSlot). It is a sibling of the whole left column
-          — crumb bar included — which is what makes the bar stop at the divider
-          and the sidebar's header line up with it at the top of the window.
-          The portal is also what keeps the CONTENT iframe alive across an
-          open/close: nothing above `.preview-body` is restructured, so React never
-          re-parents the frame, and re-parenting an iframe reloads its document
-          (the same rule the held-frame swap keeps for reordering). */}
-      {/* ONE PORTAL FOR THE SLOT'S THREE TENANTS, in this order — the column,
-          the rail, the bare reopen edge: two portals into one container
-          append in mount order, so a column opened while the rail stood
-          (favourites on, the rail beside the open column) would land to the
-          rail's RIGHT. One portal keeps the column first and the rail at the
-          window's edge, and the rail in one slot either way (no remount). */}
-      {sideSlot &&
-        createPortal(
-          <>
-          {shownSide && (
-          <PreviewSidebar
-            phase={sidePane.phase}
-            entries={sidebarMenu.map((t) => ({
-              mode: t.mode,
-              icon: templateModeIcon(t),
-              pending: isSidePending(t),
-              disabledReason: t.disabledReason,
-            }))}
-            active={shownSide}
-            src={sideEntry && isSidePending(sideEntry) ? null : sideSrcFor(shownSide)}
-            chat={
-              /* THE SIDEBAR'S CHAT, `chat_only` because the chat's own left
-                 pane would be this same file previewed twice in one window. The
-                 key (`claudeMountKey`) is what makes a second "Fix with AI" ask
-                 remount with it. A thumbnail must not take the keyboard (D348),
-                 and the ask itself is PULLED here, in the host. */
-              <ChatMount
-                onBreakout={breakoutOpener()}
-                key={claudeMountKey(CHAT_MODE)}
-                file={fsPath}
-                pageRoot={placeRoot({ kind: "file", file: fsPath })}
-                chatOnly
-                /* `chat_only` takes the chat's OWN pane away, not the pane:
-                   the app is still on screen in the middle column, and that
-                   frame is what the sidebar reads app state from and points its
-                   notes at. Handing it over is the whole of the shell's side of
-                   that contract (see `annotateTargetFrame`). Without it the
-                   chat reported `has_pane:"0"`, pushed no `<live-app-state>`
-                   block, and its sessions were recorded as FOLDER chats that
-                   never appeared in this file's Recent list. */
-                annotateTarget={annotateTargetFrame}
-                paramsSource="url"
-                prChip
-                /* THE RECAP OPT-IN, and one of only two sites that take it:
-                   this pane and the `?_side=claude` sidebar are the full chat
-                   the reader opened. A thumbnail is neither — `IS_PREVIEW`
-                   already says "display-only", and that is as true of a ~12s
-                   model call for a fold nobody reads as it is of the keyboard
-                   (ChatMount's `recap`). */
-                {...(IS_PREVIEW ? { preview: true, noFocus: true } : { recap: true })}
-                {...(nativeAsk && claudeAskRoute !== "content" ? { initialAsk: nativeAsk } : {})}
-              />
-            }
-            onSelect={(m) => setSide(m, m ?? undefined)}
-            onClose={() => setSide(null)}
-          />
-          )}
-      {/* And when it is SHUT, THE CLAUDE RAIL takes the edge, into the same
-          slot (shell/claude-rail — the canvas page's rail, the same on every
-          page since 2026-11-01): the way back in (its panel button, which is
-          the crumb bar's Show button moved to the column's own edge — exactly
-          one opener on screen, SideChrome's rule), a + that opens the New
-          task card on this file, and one ring per chat ON THIS FILE in the
-          List's order — what the shut column's Claude tab was showing — then
-          a hairline and the folder's other chats, faded (owner, 2026-11-16:
-          the canvas rail's node sort, for an open file). Its
-          inner seam is the reopen drag the invisible SideReopenEdge used to
-          carry (startSideReopenPull). Only where Claude is a ready companion
-          (`railHere`): a file whose column holds git alone keeps the button
-          and the bare edge below, because there would be no chats on the
-          other side of a rail.
-          It stands past the OPEN column too, at the
-          split's right edge (ClaudeRail `paneOpen`; owner, 2026-11-05) —
-          open on CLAUDE only: a column showing git keeps the rail's glyph and
-          seam, its way into the chat. */}
-      {sideTargetEntry && railHere && (
-          <ClaudeRail
-            paneOpen={activeSide === "claude"}
-            place={railPlace}
-            newTask={{ target: fsPath, waiting: null, on: null }}
-            git={{ path: fsPath, ...(railGitDoor ? { onOpenGit: railGitDoor } : {}) }}
-            // The file's other modes as doors above Git (owner, 2026-11-20):
-            // the mode menu's own list and order, the active entry and any
-            // whose gate has not answered left out; a door's card draws the
-            // file in that mode (an embed frame), its Open is the menu's
-            // switch.
-            {...(stat.is_dir
-              ? {}
-              : {
-                  fileModes: {
-                    path: fsPath,
-                    rev: snapshotSha ?? "",
-                    doors: contentModes
-                      .filter((t) => t.mode !== entry.mode && !isPending(t))
-                      .map((t) => ({ mode: t.mode, title: modeTitle(t.mode), icon: templateModeIcon(t) })),
-                    src: (m: string) =>
-                      embedSrc(
-                        fsPath,
-                        "?" +
-                          new URLSearchParams({ _mode: m, ...(snapshotSha ? { _snapshot: snapshotSha } : {}) }).toString(),
-                      ),
-                    onOpen: (m: string) => void setMode(m),
-                  },
-                })}
-            activeSessionId={new URLSearchParams(location.search).get("session_id")}
-            onOpen={openClaudeSide}
-            // A ring's door is its chat's own page with the session
-            // (`taskHref`): for this file's chats that is this file's URL —
-            // the sidebar opens on it like any `_side=claude` link; a faded
-            // ring's (the folder's, another file's) navigates there.
-            onOpenChat={(href) => navigateUrl(href)}
-            // The + beside the open column: this file's chat with no
-            // session, its Recent chats page (already there: nothing to load).
-            onNewChat={() => {
-              const home = paneHomeHref(location.href);
-              if (home) navigateUrl(home);
-            }}
-            onPullStart={(e) =>
-              startSideReopenPull(e, e.currentTarget.closest<HTMLElement>(".stat-split"), openClaudeSide, RAIL_W)
-            }
-          />
-      )}
-      {/* …and with no Claude companion, the seam the shut column left behind
-          (SideReopenEdge): drag the split's right edge to pull the column
-          back, the way it always was. */}
-      {sideTargetEntry && !activeSide && !railHere && <SideReopenEdge onOpen={toggleSide} />}
-          </>,
-          sideSlot,
-        )}
-      {/* The MCP companion's dialog — the kebab's row and Open With → MCP both
-          open it (McpDialog). `mcpSrc` is re-checked here rather than trusted
-          from the click: the parent's verdict can change under an open dialog. */}
-      {mcpOpen && mcpSrc && (
-        <McpDialog src={mcpSrc} folderName={basename(parentDir)} onClose={() => setMcpOpen(false)} />
-      )}
       {fileOps.overlays}
-      {/* The App Doctor's dialog, off the file menu's row (useAppActionRows). */}
-      {appRows.modal}
     </>
   );
 }
@@ -3155,10 +2111,7 @@ function FallbackPreview({
   onReload?: () => void;
   remoteUrl?: string;
 }) {
-  // No renderable views back this file (that's why it's the fallback), so Open
-  // With resolves to the empty "No views available" list without a re-stat.
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems([], () => {}));
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, undefined, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, undefined, remoteUrl);
   return (
     <>
       {!actionsInTopbar && <Header fsPath={fsPath} stat={stat} onContextMenu={fileOps.onContextMenu} />}
@@ -3208,8 +2161,7 @@ interface PreviewProps {
   // (apps/explorer/RemoteView.tsx). The viewer renders the cache file as usual
   // — templates only ever see local paths — while the location the reader is
   // at stays this address: the bar's merged search field stands down (it would
-  // show the cache folder as the path), the sidebar/rail/companion modes are
-  // off, and the file menus shrink to the address's own verbs
+  // show the cache folder as the path), the companion modes are off, and the file menus shrink to the address's own verbs
   // (remoteFileMenu). Undefined for every local view.
   remoteUrl?: string;
   // An UNCACHED remote object (RemoteView.tsx, D1492): `fsPath` and
@@ -3227,23 +2179,6 @@ export default function Preview({
   remoteUrl,
   remoteContent,
 }: PreviewProps) {
-  // Flush relay for a host framing THIS document (the canvas node pane, two
-  // frames up from the editor): the host asks this window, and the ask goes
-  // down to the shown content frame's own `__fusedFlushEdits` (the code
-  // template's), the way the mode switch above flushes before a remount. No
-  // editor up, or no buffer to flush: `{ok: true}`.
-  useEffect(() => {
-    const w = window as Window & { __fusedFlushEdits?: () => Promise<{ ok: boolean }> };
-    w.__fusedFlushEdits = async () => {
-      const frame = document.querySelector<HTMLIFrameElement>(".preview-body iframe.is-shown");
-      const flush = frame?.contentWindow && (frame.contentWindow as any).__fusedFlushEdits;
-      if (typeof flush !== "function") return { ok: true };
-      return flush();
-    };
-    return () => {
-      delete w.__fusedFlushEdits;
-    };
-  }, []);
   // The merged field, for a plain FILE — same condition as `usePreviewFileMenu`'s
   // own `ownsBar`, and as `Header`'s own `actionsInTopbar` check just below:
   // this IS the explorer's own file view, so its bar is the one the field

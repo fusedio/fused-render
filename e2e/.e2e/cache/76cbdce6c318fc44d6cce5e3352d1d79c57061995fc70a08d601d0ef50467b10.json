@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:12:34.750Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"Tasks\" (1 of 2)",
+        "target": {
+          "role": "link",
+          "name": "Tasks",
+          "position": {
+            "index": 0,
+            "of": 2
+          }
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::a%20left-nav%20link%20opens%20its%20page%20in%20a%20new%20tab%20beside%20Home",
+      "targetId": "chromium",
+      "instructionDigest": "86823bbddca99fe42464e19202be2e7609396af54f50816fbe19f8c00d2333e4",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"Tasks\" link in the left navigation. The app went to /tasks, a new \"Tasks\" tab is selected, and the Tasks page shows with the List/Board view toggle and a \"No tasks yet\" empty state.",
+    "startPath": "/home",
+    "endPath": "/tasks?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "tab",
+        "name": "Home"
+      },
+      {
+        "text": "Tasks"
+      },
+      {
+        "text": "List"
+      },
+      {
+        "text": "Board"
+      },
+      {
+        "role": "button",
+        "name": "Edit views"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…"
+      },
+      {
+        "text": "Status"
+      },
+      {
+        "text": "New task"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "status",
+        "name": "Loading bots"
+      },
+      {
+        "role": "tab",
+        "name": "Home",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Customize"
+      },
+      {
+        "role": "combobox",
+        "name": "Search your files",
+        "placeholder": "Search your files — or paste a path like ~/Downloads"
+      },
+      {
+        "role": "button",
+        "name": "All files"
+      },
+      {
+        "text": "What do you want to build?"
+      },
+      {
+        "role": "textbox",
+        "name": "What do you want to build?",
+        "placeholder": "What do you want to build?"
+      },
+      {
+        "text": "Haiku"
+      }
+    ],
+    "endWaitMs": 12916,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

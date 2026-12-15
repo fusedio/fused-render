@@ -3,14 +3,11 @@
 // close button, an Undo toast and a keyboard map. Its rules live in
 // workspace-lib; this file draws them and runs the two polls the rows need
 // (ports and holds), asked for the visible rows only.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveTask,
   fetchTaskHolds,
   fetchTaskPorts,
-  dropSharedPrefsRead,
-  getPrefsShared,
-  putPinnedTasks,
   unarchiveTask,
 } from "@platform/lib/api";
 import type { Task, TaskHold } from "@platform/lib/api";
@@ -29,6 +26,14 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
+import { Highlight, useSearchQuery } from "./search-highlight";
+import { queryKey } from "@platform/lib/search-query";
+import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
+import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
+
+/** What a Detailed card prints beyond its title, id and folder. Not `reply`:
+ *  the card's second line is the preview or the waiting caption. */
+const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr"];
 import {
   type FilingIntent,
   basename,
@@ -72,25 +77,12 @@ import {
 
 /** How long the Undo toast stays up after a close. */
 export const UNDO_MS = 8000;
-// ONE PIN LIST ACROSS WORKSPACES (CodeRabbit, 2026-11-08): the page's
-// Workspace and the rail's Tasks card's can both stand in Detailed view, and
-// each sends the WHOLE `pinned_tasks` list on a write. Left to their own
-// copies, a pin in one and then a pin in the other would send the second's
-// stale copy and drop the first. So every change a Workspace makes is told
-// to the others (`tellPins` — each adopts it as the stored list), and the
-// writes of all of them queue on one chain, so the last PUT carries every
-// toggle, whichever side made it.
-const pinEars = new Set<(pins: string[], from: object) => void>();
-let pinQueue: Promise<void> = Promise.resolve();
-
-function tellPins(pins: string[], from: object): void {
-  for (const ear of [...pinEars]) ear(pins, from);
-}
-
 const POLL_MS = 15000;
 /** The server answers at most this many ids per read. */
 const MAX_IDS = 100;
 const COLLAPSED_KEY = "fused.tasks.workspace.collapsed";
+/** No search folds yet: every group holding a result is open. */
+const NO_FOLDS: Readonly<Record<string, boolean>> = {};
 
 /** Group headers the reader folded (true) or unfolded (false); absent = default. */
 function readCollapsed(): Record<string, boolean> {
@@ -273,7 +265,6 @@ function WorkspaceCard({
   task,
   selected,
   peeked,
-  peekOn,
   ports,
   reasons,
   holdRows,
@@ -285,8 +276,6 @@ function WorkspaceCard({
   onSelect,
   onOpen,
   onFile,
-  pinned,
-  onPin,
   bulk,
 }: {
   task: Task;
@@ -295,7 +284,6 @@ function WorkspaceCard({
   bulk: BulkSelect;
   selected: boolean;
   peeked: boolean;
-  peekOn: boolean;
   ports: number[];
   /** The full hold list; the card prints the visible part and "clear" on none. */
   reasons: string[];
@@ -309,9 +297,6 @@ function WorkspaceCard({
   onOpen: () => void;
   /** The ring-slot button: archive (with Undo) or unarchive, the `x` key's own path. */
   onFile: (intent: FilingIntent) => void;
-  /** Whether the card is pinned, and the pin button's press (the `p` key's own path). */
-  pinned: boolean;
-  onPin: () => void;
 }) {
   const file = filingIntent(task);
   // THE A/B CARD (owner, 2026-11-16: "detailed view doesn't have archive button
@@ -363,7 +348,7 @@ function WorkspaceCard({
       data-needs-you={needsYou(task) ? "1" : undefined}
       data-unread={task.unread > 0 ? "1" : undefined}
       aria-selected={selected}
-      {...(peekOn ? peekItemProps(task.key, peekOpenable(task)) : {})}
+      {...peekItemProps(task.key, peekOpenable(task))}
       onClick={(e) => {
         // A PRESS FROM A PORTAL IS NOT THE CARD'S (Bugbot, PR #2300): the a/b
         // ring's icon picker is portalled to the body and React bubbles its
@@ -402,24 +387,7 @@ function WorkspaceCard({
           <IdChip id={task.task_id} kind="task" />
           {file ? <FileAct file={file} onPress={() => onFile(file)} /> : null}
         </span>
-        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}>{task.title || "(untitled)"}</span>
-        {task.status !== "archived" && !isDraftTask(task) && (
-          <button
-            type="button"
-            className={"ws-pin" + (pinned ? " is-pinned" : "")}
-            data-hint={pinned ? "Unpin" : "Pin to top"}
-            aria-label={pinned ? "Unpin" : "Pin to top"}
-            aria-pressed={pinned}
-            onClick={(e) => {
-              e.stopPropagation();
-              onPin();
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-            </svg>
-          </button>
-        )}
+        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}><Highlight text={task.title || "(untitled)"} /></span>
         {when.kind !== "none" && (
           <span className="ws-time" title={when.title}>
             {when.text}
@@ -432,10 +400,10 @@ function WorkspaceCard({
       {hasContext && (
         <div className="ws-card-ctx">
           {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
-          {preview && <span className="ws-preview">{preview}</span>}
+          {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>
-              {ask}
+              <Highlight text={ask} />
             </span>
           )}
         </div>
@@ -447,7 +415,7 @@ function WorkspaceCard({
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />
               </svg>
-              <span className="ws-branch-name">{branch.name}</span>
+              <span className="ws-branch-name"><Highlight text={branch.name} /></span>
             </span>
           )}
           <PrChips task={task} states={states} />
@@ -496,6 +464,9 @@ function WorkspaceCard({
       )}
         </div>
       )}
+      {/* Why the card matched, when its title does not say so (D1608): the
+          conversation's best message, or a field it does not print. */}
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} />
     </li>
   );
 }
@@ -505,7 +476,6 @@ export function TaskWorkspace({
   resetKey = "",
   allTasks,
   emptyLabel,
-  peekOn,
   onReload,
   onNewTask,
   onOpenDraft,
@@ -518,8 +488,7 @@ export function TaskWorkspace({
   tasks: Task[];
   /** Every task, archived included: the palette's corpus. */
   allTasks: Task[];
-  emptyLabel: string;
-  peekOn: boolean;
+  emptyLabel: React.ReactNode;
   onReload: () => void;
   onNewTask: () => void;
   /** A draft row's press: reopens the New task form it was saved from (the
@@ -531,77 +500,43 @@ export function TaskWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
+  // WHILE THE PAGE SEARCHES, EVERY GROUP HOLDING A MATCH IS OPEN (D1608): a
+  // folded "Archived" hid most of a search's answers. The reader's folds in
+  // the meantime live here, never in the stored ones, for THIS query (D1646: a new
+  // query opens everything again), so clearing the search brings their own
+  // layout back exactly.
+  const pageQuery = useSearchQuery();
+  const pageSearch = pageQuery.tokens.length > 0;
+  const pageKey = queryKey(pageQuery);
+  const transcripts = useContext(TranscriptContext);
+  const [searchFoldsAt, setSearchFoldsAt] = useState<{ query: string; folds: Readonly<Record<string, boolean>> }>(
+    () => ({ query: "", folds: {} }),
+  );
+  const searchFolds = searchFoldsAt.query === pageKey ? searchFoldsAt.folds : NO_FOLDS;
+  // Dropped at every query change, clearing included (review, #2924): the
+  // same query typed again opens every group again.
+  useEffect(() => {
+    setSearchFoldsAt((cur) => (cur.query === pageKey && Object.keys(cur.folds).length === 0
+      ? cur
+      : { query: pageKey, folds: NO_FOLDS }));
+  }, [pageKey]);
+  const pageKeyRef = useRef(pageKey);
+  pageKeyRef.current = pageKey;
+  const setSearchFolds = useCallback((edit: (f: Readonly<Record<string, boolean>>) => Record<string, boolean>) => {
+    setSearchFoldsAt((cur) => {
+      const q = pageKeyRef.current;
+      return { query: q, folds: edit(cur.query === q ? cur.folds : NO_FOLDS) };
+    });
+  }, []);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ key: string; text: string } | null>(null);
   const undoTimer = useRef<number | null>(null);
-  // Pinned task keys (the `pinned_tasks` pref). `pinsRef` is the current list
-  // (what a write sends); state mirrors it for rendering. `loaded` says the
-  // stored list has been read: a toggle before that reads it first, so a failed
-  // load never makes a one-item PUT that wipes the stored pins.
-  const [pinnedKeys, setPinnedKeys] = useState<readonly string[]>([]);
-  const pinsRef = useRef<string[]>([]);
-  const pinsLoaded = useRef(false);
-  const archivedKnown = useRef<ReadonlySet<string>>(new Set());
-  archivedKnown.current = useMemo(
-    () => new Set(allTasks.filter((t) => t.status === "archived").map((t) => t.key)),
-    [allTasks],
-  );
-  const dropPinsRef = useRef<(keys: readonly string[]) => void>(() => undefined);
-  const setPins = useCallback((next: string[]): void => {
-    pinsRef.current = next;
-    setPinnedKeys(next);
-  }, []);
-  // A change of this Workspace's own: kept here and told to the others
-  // (module header). What another tells is adopted as the stored list — it
-  // had read that list before it could write.
-  const pinSelf = useRef({});
-  const sharePins = useCallback(
-    (next: string[]): void => {
-      setPins(next);
-      tellPins(next, pinSelf.current);
-    },
-    [setPins],
-  );
-  useEffect(() => {
-    const ear = (pins: string[], from: object) => {
-      if (from === pinSelf.current) return;
-      pinsLoaded.current = true;
-      setPins(pins);
-    };
-    pinEars.add(ear);
-    return () => {
-      pinEars.delete(ear);
-    };
-  }, [setPins]);
-  const readPins = useCallback(async (fresh: boolean): Promise<void> => {
-    if (fresh) dropSharedPrefsRead();
-    const p = await getPrefsShared();
-    if (pinsLoaded.current) return;
-    pinsLoaded.current = true;
-    if (Array.isArray(p.pinned_tasks)) setPins([...p.pinned_tasks]);
-  }, [setPins]);
-  useEffect(() => {
-    let alive = true;
-    void getPrefsShared()
-      .then((p) => {
-        if (!alive || pinsLoaded.current) return;
-        pinsLoaded.current = true;
-        if (Array.isArray(p.pinned_tasks)) setPins([...p.pinned_tasks]);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [setPins]);
-  const pinnedSet = useMemo(() => new Set(pinnedKeys), [pinnedKeys]);
-
   const { tasks, selection, archiveSelected, node: bulkNode, bulk } = useBulkArchive({
     tasks: tasksIn,
     selectable: selectableTask,
     resetKey,
     onReload,
-    onArchived: (keys) => dropPinsRef.current(keys),
   });
   const base = useMemo(() => workspaceTasks(tasks).filter((t) => !hidden.has(t.key)), [tasks, hidden]);
   const keys = useMemo(() => base.filter((t) => t.status !== "archived").map((t) => t.key), [base]);
@@ -623,17 +558,17 @@ export function TaskWorkspace({
   );
   // Grouped by state; the flat list below is what j/k/n walk, so the keyboard
   // order is the order on screen. Hidden (just-closed) rows never count.
-  const groups = useMemo(() => groupTasks(base, factsFor, Date.now() / 1000, pinnedSet), [base, factsFor, pinnedSet]);
+  const groups = useMemo(() => groupTasks(base, factsFor, Date.now() / 1000), [base, factsFor]);
   // Only the cards on screen: a folded group has none, a capped one its first 8.
   // j/k/n walk this list, so they never land on a card that is not drawn.
   const shownGroups = useMemo(
     () =>
       groups.map((g) => {
         const { shown, more } = visibleGroupTasks(g.tasks, expanded.has(g.key));
-        const folded = groupCollapsed(g.key, collapsed);
+        const folded = pageSearch ? !!searchFolds[g.key] : groupCollapsed(g.key, collapsed);
         return { ...g, folded, shown: folded ? [] : shown, more: folded ? 0 : more };
       }),
-    [groups, expanded, collapsed],
+    [groups, expanded, collapsed, pageSearch, searchFolds],
   );
   const rows = useMemo(() => shownGroups.flatMap((g) => g.shown), [shownGroups]);
   const ports = useRowPorts(useMemo(() => rows.map((t) => t.key), [rows]));
@@ -641,68 +576,18 @@ export function TaskWorkspace({
   const showProject = useMemo(() => spansProjects(rows), [rows]);
 
   // What the key handler reads, kept current without re-binding it.
-  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected });
-  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected };
-
-  // Writes run one at a time (across every Workspace — module header) and
-  // each sends the list as it is when it starts, so the last PUT always
-  // carries every toggle. Keys of tasks known to be archived are pruned from
-  // every write (an archived card has no pin button).
-  const writePins = useCallback(
-    (onFail?: () => void): void => {
-      pinQueue = pinQueue.then(async () => {
-        const kept = pinsRef.current.filter((k) => !archivedKnown.current.has(k));
-        if (kept.length !== pinsRef.current.length) sharePins(kept);
-        try {
-          await putPinnedTasks([...pinsRef.current]);
-        } catch (e) {
-          onFail?.();
-          notify({ title: (e as Error).message || "Could not update the pin", tone: "error" });
-        }
-      });
-    },
-    [sharePins],
-  );
-  const applyToggle = useCallback(
-    (key: string): void => {
-      const was = pinsRef.current.includes(key);
-      sharePins(was ? pinsRef.current.filter((k) => k !== key) : [...pinsRef.current, key]);
-      // A failure undoes only this key, against whatever the list is by then.
-      writePins(() => {
-        const has = pinsRef.current.includes(key);
-        if (was && !has) sharePins([...pinsRef.current, key]);
-        else if (!was && has) sharePins(pinsRef.current.filter((k) => k !== key));
-      });
-    },
-    [sharePins, writePins],
-  );
-  const togglePin = useCallback(
-    (key: string): void => {
-      if (pinsLoaded.current) return applyToggle(key);
-      readPins(true).then(
-        () => applyToggle(key),
-        (e: Error) => notify({ title: e.message || "Could not read the pinned tasks", tone: "error" }),
-      );
-    },
-    [applyToggle, readPins],
-  );
-  /** A task archived from this view loses its pin (nothing else could remove it). */
-  const dropPins = useCallback(
-    (gone: readonly string[]): void => {
-      if (!pinsLoaded.current || !gone.some((k) => pinsRef.current.includes(k))) return;
-      sharePins(pinsRef.current.filter((k) => !gone.includes(k)));
-      writePins();
-    },
-    [sharePins, writePins],
-  );
-
-  dropPinsRef.current = dropPins;
+  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch });
+  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch };
 
   const toggleGroup = useCallback((key: WorkspaceGroupKey): void => {
+    if (live.current.pageSearch) {
+      setSearchFolds((f) => ({ ...f, [key]: !f[key] }));
+      return;
+    }
     const next = { ...live.current.collapsed, [key]: !groupCollapsed(key, live.current.collapsed) };
     writeCollapsed(next);
     setCollapsed(next);
-  }, []);
+  }, [setSearchFolds]);
 
   useEffect(
     () => () => {
@@ -730,10 +615,12 @@ export function TaskWorkspace({
       return;
     }
     if (!peekOpenable(task)) return;
-    if (peekOn && openPeek(task.key)) return;
+    // A search result opens on its best match, the words marked (D1608).
+    const anchor = searchLanding(transcripts, task.key, pageQuery);
+    if (openPeek(task.key, anchor ? { anchor } : undefined)) return;
     const intent = openThreadIntent(task);
-    if (intent) navigateUrl(intent.href);
-  }, [peekOn, onOpenDraft]);
+    if (intent) navigateUrl(anchor ? `${intent.href}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : intent.href);
+  }, [onOpenDraft, transcripts, pageQuery]);
 
   const archiveAsk = useArchiveConfirm();
   const doClose = useCallback(
@@ -746,7 +633,6 @@ export function TaskWorkspace({
       if (peeked === task.key) closePeek();
       archiveTask(task.key)
         .then((res) => {
-          dropPins([task.key]);
           setUndo({ key: task.key, text: closedToastText(`Closed \u201c${task.title}\u201d`, [res.teardown]) });
           if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
           undoTimer.current = window.setTimeout(() => setUndo(null), UNDO_MS);
@@ -761,7 +647,7 @@ export function TaskWorkspace({
           notify({ title: e.message || "Could not close the task", tone: "error" });
         });
     },
-    [onReload, dropPins],
+    [onReload],
   );
   // The `x` key and the ring-slot button both land here: a running task asks first.
   const close = useCallback(
@@ -782,12 +668,12 @@ export function TaskWorkspace({
           onReload();
           if (thenOpen) {
             setSelected(key);
-            if (peekOn) openPeek(key);
+            openPeek(key);
           }
         })
         .catch((e: Error) => notify({ title: e.message || "Could not reopen the task", tone: "error" }));
     },
-    [onReload, peekOn],
+    [onReload],
   );
 
   useEffect(() => {
@@ -815,7 +701,7 @@ export function TaskWorkspace({
           e.preventDefault();
           const to = moveSelection(st.rows, st.selected, action === "next" ? 1 : -1);
           setSelected(to);
-          if (to && st.peekedKey !== null && peekOn) openPeek(to);
+          if (to && st.peekedKey !== null) openPeek(to);
           return;
         }
         case "open":
@@ -841,12 +727,6 @@ export function TaskWorkspace({
             close(sel);
           }
           return;
-        case "pin":
-          if (sel && sel.status !== "archived" && !isDraftTask(sel)) {
-            e.preventDefault();
-            togglePin(sel.key);
-          }
-          return;
         case "new":
           e.preventDefault();
           onNewTask();
@@ -859,13 +739,14 @@ export function TaskWorkspace({
           let to = nextNeedingYou(st.rows, st.selected);
           if (!to) {
             // Every drawn card is checked first; a folded or capped group may
-            // hold one that is not drawn. A pinned task that needs you lives in
-            // "Pinned", which is drawn before "Needs you", so it is checked first.
-            for (const key of ["pinned", "needs"] as const) {
+            // hold one that is not drawn. A favourite that needs you lives in
+            // Favourites, drawn before Needs you, so it is checked first.
+            for (const key of ["favourites", "needs"] as const) {
               const hit = st.groups.find((x) => x.key === key)?.tasks.find(needsYou);
               if (!hit) continue;
               to = hit.key;
-              if (groupCollapsed(key, st.collapsed)) {
+              if (st.pageSearch) setSearchFolds((f) => ({ ...f, [key]: false }));
+              else if (groupCollapsed(key, st.collapsed)) {
                 const next = { ...st.collapsed, [key]: false };
                 writeCollapsed(next);
                 setCollapsed(next);
@@ -892,7 +773,7 @@ export function TaskWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close, onNewTask, peekOn, togglePin]);
+  }, [open, close, onNewTask, setSearchFolds]);
 
   useEffect(() => {
     if (!selected) return;
@@ -943,7 +824,6 @@ export function TaskWorkspace({
                     task={t}
                     selected={selected === t.key}
                     peeked={peekedKey === t.key}
-                    peekOn={peekOn}
                     ports={ports[t.key] ?? []}
                     reasons={reasons}
                     holdRows={holds[t.key] ?? []}
@@ -955,8 +835,6 @@ export function TaskWorkspace({
                     onSelect={() => setSelected(t.key)}
                     onOpen={() => open(t)}
                     onFile={(f) => (f.kind === "archive" ? close(t) : reopen(t.key, false))}
-                    pinned={pinnedSet.has(t.key)}
-                    onPin={() => togglePin(t.key)}
                     bulk={bulk}
                   />
                 );

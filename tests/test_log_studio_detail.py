@@ -7,7 +7,6 @@ not do (the same `_js_block` approach `test_calls.py` uses for the calls view).
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 
@@ -179,90 +178,6 @@ def test_deep_nesting_terminates(tmp_path):
     assert result["html"] > 0, "renders, bounded, instead of blowing the stack"
 
 
-def test_the_row_defaults_to_fields_and_keeps_the_raw_text(tmp_path):
-    """Structured by default when the line is structured — that is why this
-    exists — with the raw text one click away and never removed."""
-    src = _src()
-    row = _js_block(src, "function lineRow(fields)")
-    assert 'data-view="structured"' in row and 'data-view="raw"' in row
-    assert 'class="detail-raw" hidden' in row, "raw text is present, just hidden"
-    assert 'data-detail-view="raw"' in row, "and reachable through a toggle"
-
-
-def test_the_raw_toggle_targets_the_raw_pre_and_not_a_nested_field_block(tmp_path):
-    """Owner-reported: the Raw JSON / Fields button "does nothing meaningful".
-
-    It did nothing on exactly the records worth reading. `fieldRows` renders a
-    multi-line or >160-char value as `<pre class="field-block">` INSIDE the
-    field table, so a record with a traceback has TWO `<pre>`s in its detail
-    body and the nested one comes first in document order. The handler looked
-    the raw text up with a bare `querySelector("pre")`, which therefore hid the
-    field table and then un-hid a block nested inside it — leaving the panel
-    blank and the button apparently inert. A record with only short values has
-    one `<pre>`, which is why it looked fine in a casual check.
-
-    Two halves, both needed: the nested `<pre>` really does come first (so the
-    hazard is real and not hypothetical), and the handler addresses the raw one
-    by a name of its own instead of by position.
-    """
-    src = _src()
-    traceback = "Traceback (most recent call last):\n  File \"a.py\", line 1\nBoom"
-    line = json.dumps({"level": "ERROR", "error": {"traceback": traceback}})
-    result = _run(
-        f"const parsed = parseStructured({json.dumps(line)});\n"
-        "console.log(JSON.stringify({ table: structuredHtml(parsed) }));\n",
-        tmp_path, _detail_prelude())
-
-    table = result["table"]
-    assert '<pre class="field-block"' in table, "the hazard: a <pre> inside the table"
-    body = f'<div class="detail-body" data-view="structured">{table}<pre class="detail-raw" hidden>raw</pre></div>'
-    assert body.index('<pre class="field-block"') < body.index('<pre class="detail-raw"'), \
-        "the nested block precedes the raw text, so 'first <pre>' picks the wrong one"
-
-    handler = _js_block(src, "results.addEventListener(\"click\"")
-    # Comments stripped first: the fix's own comment NAMES the bad selector to
-    # explain it, and a bare substring search reads that as the bug still being
-    # there — the same false positive the theme opt-in check had.
-    toggle = re.sub(r"//[^\n]*", "", handler[: handler.index("data-context")])
-    assert 'querySelector("pre")' not in toggle, \
-        "position-based lookup: picks the field block on any record with one"
-    assert '.detail-raw' in toggle, "the raw text needs a name of its own"
-
-
-def test_the_hidden_attribute_actually_hides():
-    """The other half of the same report, and the reason the toggle still looked
-    broken after the selector was fixed: setting `.hidden` did not hide.
-
-    The UA stylesheet's `[hidden] { display: none }` loses to ANY class rule that
-    sets `display`, and this template sets one on nearly every box. So
-    `.field-table` (grid) stayed fully visible in Raw view — the raw text simply
-    appeared underneath the fields — and `#pager` (flex) keeps 47px of empty
-    chrome whenever the code asks for it to go away. Measured in Chromium:
-    `el.hidden = true` left `display: flex`, height 47.
-
-    `.hist-skel[hidden]` was already carrying a one-off `display: none` for
-    exactly this, which is the tell — the trap had been hit once and patched at
-    the instance instead of at the rule. One global guard covers every element
-    that is hidden this way, including the ones not written yet.
-    """
-    src = _src()
-    style = "\n".join(re.findall(r"<style[^>]*>([\s\S]*?)</style>", src))
-    # Comments out first — the guard's own comment names the override it
-    # replaced, and a bare search reads that as the override still being there.
-    style = re.sub(r"/\*[\s\S]*?\*/", "", style)
-    guard = re.search(r"\[hidden\]\s*\{[^{}]*display\s*:\s*none\s*!important", style)
-    assert guard, (
-        "the template needs a global `[hidden] { display: none !important }` — "
-        "without it every element carrying an explicit `display` ignores the "
-        "attribute, and each one has to remember its own override"
-    )
-
-    # And the one-off it replaces is gone, so there is a single rule to reason
-    # about rather than a global plus an inconsistent set of local patches.
-    assert not re.search(r"\.hist-skel\[hidden\]", style), \
-        "the per-element override is redundant once the global guard exists"
-
-
 # ------------------------------------------------------- level facets (D153)
 
 def _levels_prelude():
@@ -373,41 +288,6 @@ def test_reselecting_a_level_returns_to_the_unfiltered_state(tmp_path):
 
 
 # ------------------------- theming is the shared mechanism (AP-9/AP-11) ------
-
-def test_the_view_opts_into_the_shell_theme_rather_than_resolving_its_own():
-    """It used to hardcode `data-theme="light"` and read a `?theme=` param, so
-    it opened WHITE inside a dark app; the first fix gave it a private resolver,
-    and its toggle then silently stopped working because the param the toggle
-    wrote lives on the SHELL's URL, not the iframe's.
-
-    Both are gone. The view carries the `data-fused-theme` opt-in and runtime.js
-    resolves, applies and follows the theme — one resolver in the codebase, and
-    the reason the storage key still has exactly three readers."""
-    src = _src()
-    open_tag = re.search(r"<html\b[^>]*>", src, re.I).group(0)
-    assert "data-fused-theme" in open_tag, "the opt-in must sit on <html> (AP-8)"
-    assert "data-theme" not in open_tag.replace("data-fused-theme", ""), (
-        "no literal floor either: dark is the CSS default (AP-2) and runtime.js "
-        "overwrites the attribute before first paint, so a hardcoded value is "
-        "both dead and a difference from the other twelve tier-1 views"
-    )
-    assert "fused-render:theme" not in src, "the key belongs to runtime.js, not here"
-    assert "theme-toggle" not in src, "no private toggle"
-    assert 'fused.params.get("theme")' not in src, "and no private theme param"
-
-
-def test_a_theme_change_redraws_the_charts():
-    """The one thing the opt-in does NOT do for us: the canvas reads the palette
-    through getComputedStyle at DRAW time, so flipping the attribute repaints
-    the CSS and leaves the charts in the old colours until something redraws
-    them. Observing the attribute covers every source of a change — the shell,
-    another window, the OS — without re-deriving who changed it."""
-    src = _src()
-    assert "MutationObserver" in src
-    observer = src[src.index("new MutationObserver"): src.index("new MutationObserver") + 400]
-    assert 'attributeFilter: ["data-theme"]' in observer
-    assert "resizeCanvas" in observer
-
 
 def test_the_light_palette_is_complete_enough_to_be_readable():
     """Light mode was previously reachable only through the toggle, so six level

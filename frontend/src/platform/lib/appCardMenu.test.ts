@@ -66,7 +66,7 @@ test("the card menu offers Finder-order entries, Open in Explorer second", () =>
     // The Share sheet is always offered (share-app-flag.ts: the contribution
     // loop, whose GitHub link it carries, is always on since 2026-10-29).
     "Share…",
-    "Copy Path",
+    "Copy path",
     "separator",
     "Uninstall…",
   ]);
@@ -78,7 +78,7 @@ test("every entry carries an icon", () => {
   for (const item of appCardMenu(app())) {
     if (item !== "separator") expect(item.icon).toBeDefined();
   }
-  expect(itemNamed(appCardMenu(app()), "Copy Path").icon).toBe(MenuIcons.copyPath);
+  expect(itemNamed(appCardMenu(app()), "Copy path").icon).toBe(MenuIcons.copyPath);
 });
 
 test("Open in Explorer opens the app FOLDER in the internal explorer", () => {

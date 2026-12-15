@@ -56,9 +56,10 @@ export interface FileSearchFieldProps {
   fsPath: string;
   // `fsPath` is a folder showing a non-listing view (see the header).
   folder?: boolean;
+  onSearch?: (query: string) => void;
 }
 
-export function FileSearchField({ active, fsPath, folder = false }: FileSearchFieldProps) {
+export function FileSearchField({ active, fsPath, folder = false, onSearch }: FileSearchFieldProps) {
   // The folder the box searches and hands off to: the file's parent, or the
   // folder itself.
   const parentPath = folder ? fsPath : dirname(fsPath);
@@ -89,13 +90,10 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
 
   // The claim itself: this file's bar behaves like a claimed folder's (the
   // field replaces the path's click-to-edit, the star moves inside its
-  // border) without relocating anything — no slot, so the bar stays exactly
-  // where it always rendered (Preview.tsx has no split column for it to move
-  // into; that layout change is a folder-only concern, D-something in
-  // folder-chrome.ts).
+  // border); see folder-chrome.ts.
   useLayoutEffect(() => {
     if (!active) return;
-    return claimFolderChrome(null);
+    return claimFolderChrome();
   }, [active]);
 
   // The gate this box answers is exactly Decision 4's (useListingSearch):
@@ -113,9 +111,8 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
   // request goes out: `gateOpen` flips the instant the query is a plain
   // filter/glob or Enter has run, with no round trip in between.
   //
-  // `!isPristineQuery(q, ...)` (SPEC-omnibox-search-affordance.md
-  // correction, 2026-09-10) — a hard requirement, not an optimisation: this
-  // box always arrives pre-filled with the FILE's own absolute path
+  // `!isPristineQuery(q, ...)` — a hard requirement, not an optimisation:
+  // this box always arrives pre-filled with the FILE's own absolute path
   // (SearchField.tsx's `onFocus`, seeded from `crumbsFsPath`), and since
   // `escapesFsPath` no longer treats a same-subtree absolute path as
   // escaping, that untouched pre-fill alone now satisfies `searching &&
@@ -142,7 +139,8 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
     // file's own path as a "committed" search query.
     if (isPristineQuery(q, parentPath, home, fsPath)) return;
     firedRef.current = true;
-    navigate(parentPath, { isDir: true, q: query });
+    if (onSearch) onSearch(query);
+    else navigate(parentPath, { isDir: true, q: query });
   });
 
   // Same target Listing.tsx's folder box portals into (search-slot.ts) —

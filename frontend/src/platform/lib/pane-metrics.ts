@@ -1,6 +1,5 @@
-// THE NARROWEST A RIGHT-HAND CHAT PANE MAY BE, stated once for the two panes
-// that are the same chat in the same shell: the Explorer listing's Claude pane
-// (`.listing-pane-slot`) and the Tasks page's side peek.
+// THE NARROWEST A RIGHT-HAND CHAT PANE MAY BE: the Tasks page's side peek's
+// floor (shell/task-peek-store `PEEK_MIN_WIDTH`).
 //
 // ── WHY IT IS A MEASUREMENT AND NOT A TASTE ─────────────────────────────────
 //
@@ -33,11 +32,5 @@
 // and none of it is this module's to control, so the floor carries headroom for
 // it and comes out at 400. Akshil's own estimate was 380-420; this sits in it.
 //
-// It replaces 220, which was the Explorer pane's own number and predates the
-// composer row having three selects in it.
+// It replaces 220, which predates the composer row having three selects in it.
 export const SIDE_PANE_MIN_WIDTH = 400;
-
-/** The same number for the stylesheets, which cannot import this one. Written
- *  on `:root` in styles/tokens.css; `pane-metrics.test.ts` pins the two
- *  together, so neither can move without the other. */
-export const SIDE_PANE_MIN_VAR = "--side-pane-min";

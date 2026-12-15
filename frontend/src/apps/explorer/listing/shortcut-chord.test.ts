@@ -42,8 +42,6 @@
 //      in a child process with a Linux `navigator`; between the two files both
 //      halves are exercised whichever machine runs them.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { isMac } from "@platform/lib/platform";
 import { matchChord } from "./shortcut-chord";
 
@@ -230,38 +228,11 @@ test("rename is bare F2 — Alt+F2 is a desktop run dialog on Linux", () => {
   expect(matchChord(mod("F2"), listing)).toBeNull();
 });
 
-// ── the reload guard ────────────────────────────────────────────────────────
-// Cmd+R / Ctrl+R belongs to the browser on every platform, and `isMod` matches
-// both — so a `mod && key === "r"` branch that calls preventDefault steals
-// reload everywhere, in a shell whose whole UI lives in one long-running page
-// where "reload" is the user's escape hatch. It used to do exactly that, to
-// re-run the listing's own fetch; the folder is refreshed by the toolbar's
-// Refresh control and by the watch socket, so the chord bought nothing it cost.
-//
-// Kept as a SOURCE guard rather than folded into the dispatch tests above:
-// those prove what today's table does, while this one fails on an "r" appearing
-// anywhere in the file, including in a branch nobody thought to test.
-const SRC = readFileSync(join(import.meta.dir, "shortcut-chord.ts"), "utf8")
-  // Comments talk ABOUT keys (this file's reasoning is quoted there), so only
-  // real code counts.
-  .replace(/\/\/[^\n]*/g, "")
-  .replace(/\/\*[\s\S]*?\*\//g, "");
-
+// Cmd+R / Ctrl+R belongs to the browser on every platform: the listing must
+// never claim it, or reload — the user's escape hatch — stops working.
 test("the listing does not hijack the browser's reload chord", () => {
-  const keys = new Set<string>();
-  for (const m of SRC.matchAll(/\bkey\s*===\s*"([^"]+)"/g)) keys.add(m[1]);
-  // The extraction works — if a rewrite changes how comparisons are spelled,
-  // these fail rather than letting the assertion below pass vacuously.
-  expect(keys).toContain("c");
-  expect(keys).toContain("x");
-  expect(keys).toContain("v");
-  expect(keys).toContain("d");
-  expect(keys).toContain("F2");
-  // …and reload is not among them, in either case.
-  expect(keys).not.toContain("r");
-  expect(keys).not.toContain("R");
-  // Nothing in the table may name it, however the branch is written.
-  expect(SRC).not.toMatch(/"[rR]"/);
+  expect(matchChord(mod("r"), listing)).toBeNull();
+  expect(matchChord(mod("R", { shift: true }), listing)).toBeNull();
 });
 
 test("selected text keeps Cmd+C, wherever it is", () => {

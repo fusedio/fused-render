@@ -112,8 +112,8 @@ export interface PaneSrcFlags {
   /** `_preview=1` — a shell-mounted view is not the user opening the app. */
   preview?: boolean;
   /** `_noopen=1` — do not record an app OPEN, while staying fully interactive
-   *  (D622, the listing pane). Deliberately not `_preview=1`, which would also
-   *  disable `fused.daemon.*` for the app this pane frames. */
+   *  (D622). Deliberately not `_preview=1`, which would also disable
+   *  `fused.daemon.*` for the app this pane frames. */
   noOpen?: boolean;
 }
 

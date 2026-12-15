@@ -1,51 +1,31 @@
-// What the collapsed rail shows below its nav icons (GlobalSidebar): the
-// desk's apps, then its canvases, then the pinned bookmarks — each capped so
-// the rail stays a column of doors, not a second sidebar. Pure, so the caps,
-// the split and the gates are testable without rendering the shell.
-//
-// …and, in a WORKSPACE HOST (tabs mode, `workspace_tabs_enabled`), the
-// tabs-mode rail's own lists and its height fit (the second half below).
-import type { Bookmark } from "@platform/lib/bookmarks";
+// The sidebar's rail (GlobalSidebar): its lists and its height fit. Pure, so
+// the caps, the order and the fit are testable without rendering the shell.
 import type { BotsPulse } from "@platform/lib/botsPulse";
 import type { CurrentApp } from "@shell/current-apps-lib";
 import type { TasksPulse } from "@shell/tasks-lib";
 
-// Seven of each (owner, 2026-11-09: was 5 / 5 / 3); the rail's middle
-// scrolls on a short window (sidebar.css `.sidebar-rail-scroll`).
-export const RAIL_APPS_MAX = 7;
-export const RAIL_CANVASES_MAX = 7;
-export const RAIL_PINS_MAX = 7;
-
-/** The three groups in the order their sections show them, capped. `desk` is
- *  the whole desk in section order; it splits on `canvas` exactly as the
- *  sections do (CurrentAppsSection `inSection`). The canvases group follows
- *  the Canvases section's own gate (`canvases`: the feature on, owner 2026-10-22 — no
- *  sign-in half, so a new machine sees the group with the switch). */
-export function railExtras({
-  desk,
-  pins,
-  canvases,
-}: {
-  desk: CurrentApp[];
-  pins: Bookmark[];
-  canvases: boolean;
-}): { apps: CurrentApp[]; canvases: CurrentApp[]; pins: Bookmark[] } {
-  return {
-    apps: desk.filter((a) => a.canvas === null).slice(0, RAIL_APPS_MAX),
-    canvases: canvases ? desk.filter((a) => a.canvas !== null).slice(0, RAIL_CANVASES_MAX) : [],
-    pins: pins.slice(0, RAIL_PINS_MAX),
-  };
-}
-
-// ---- the tabs-mode rail (owner, 2026-12-03) ---------------------------------
+// ---- the rail (owner, 2026-12-03) -------------------------------------------
 //
-// In a workspace host the sidebar is ALWAYS this rail (platform/lib/
-// sidebarstate): the Fused mark (Home) on top, then Tasks, Bots, AI Models,
+// The sidebar is ALWAYS this rail (platform/ui/sidebar/SidebarFrame): the
+// Fused mark (Home) on top, then Tasks, Bots, AI Models,
 // Community, a hairline, RECENT — apps and canvases in ONE list, last opened
-// first — and every favourite bottom-anchored above the setup ring and
-// Settings. No "+" doors, no Search, no scroll box: on a short window Recent
-// gives up icons first (down to none), then the favourites are clipped,
-// whole icons only (`fitTabsRail`).
+// first — then the setup ring and Settings, bottom-anchored. No favourites
+// (owner, 2026-12-05: "bookmarks need to be removed from bottom left sidebar
+// rail"), no "+" doors, no Search, no scroll box: on a short window Recent
+// gives up icons (down to none), whole icons only (`fitTabsRail`).
+
+// THE BAR'S PAGE ICONS, top to bottom. On its own: Tasks, Bots, AI Models,
+// Community. CARRYING THE TASK RAIL ("Tasks on the left"; D1619; Akshil,
+// 2026-12-11: the bar reads +, Bots, Tasks, New task, "no separator in top
+// part of the rail"): none of its own — AI Models and Community leave the
+// bar (Models heads the Settings menu, Community is a row of the + menu),
+// and Bots and Tasks are the rail's own doors under the +, each with its
+// window A card (D1620; claude-rail ClaudeRail `navDoor`).
+export type RailPage = "tasks" | "bots" | "ai-models" | "marketplace";
+
+export function railPages(railRides: boolean): readonly RailPage[] {
+  return railRides ? [] : ["tasks", "bots", "ai-models", "marketplace"];
+}
 
 /** At most this many Recent icons, whatever the height. */
 export const RAIL_RECENTS_MAX = 7;
@@ -74,20 +54,6 @@ export function railRecents(desk: readonly CurrentApp[], canvases: boolean): Cur
     .map((x) => x.a);
 }
 
-/** At most seven favourites on the tabs-mode rail (owner, 2026-12-03: "for
- *  bookmarks let's add a cap of 7") — Recent's cap; the rest are the +
- *  menu's Favourites list. */
-export const RAIL_FAVS_MAX = 7;
-
-/** The rail's favourites: the FIRST SEVEN of the + menu's list
- *  (shell/workspace/newtab-lib) — `all` is the bookmarks flattened out of
- *  their folders in the sidebar's order (bookmarks `allBookmarks`), a missing
- *  one left out before the cap, so it never costs a seat. Pinned or not is no
- *  longer a difference here — there is no pin in tabs mode. */
-export function railFavourites(all: readonly Bookmark[], missing: (id: string) => boolean): Bookmark[] {
-  return all.filter((b) => !missing(b.id)).slice(0, RAIL_FAVS_MAX);
-}
-
 // THE RAIL'S GEOMETRY, as sidebar.css draws it — restated so the fit is plain
 // arithmetic, measured once per resize instead of laid out and re-measured
 // per icon. `.sidebar-rail-btn` is 28px; `.sidebar-rail-items` spaces its
@@ -105,7 +71,7 @@ export interface RailSlot {
 }
 
 /** The least height a flat run of rail items takes (no scroll boxes — the
- *  tabs-mode rail has none): each icon, the push and hairline it asks for,
+ *  rail has none): each icon, the push and hairline it asks for,
  *  and the gap between every two children. */
 export function railStackPx(items: readonly RailSlot[]): number {
   let children = 0;
@@ -122,63 +88,49 @@ export function railStackPx(items: readonly RailSlot[]): number {
   return px + Math.max(0, children - 1) * RAIL_GAP_PX;
 }
 
-/** The tabs-mode rail with `r` Recent and `f` favourite icons, its groups'
- *  hairlines and the bottom push set: the first Recent icon starts the
- *  section under Community; the first favourite is pushed to the bottom
- *  behind a hairline; under favourites the foot (setup ring, Settings) takes
- *  a hairline, with none it takes the push — today's pinned favourites'
- *  rules exactly. */
+/** The rail with `r` Recent icons, its hairline and the bottom push set:
+ *  the first Recent icon starts the section under Community behind a
+ *  hairline; the foot (setup ring, Settings) is pushed to the bottom. */
 export function tabsRail<T extends RailSlot>(
-  { top, recents, favs, foot }: { top: readonly T[]; recents: readonly T[]; favs: readonly T[]; foot: readonly T[] },
+  { top, recents, foot }: { top: readonly T[]; recents: readonly T[]; foot: readonly T[] },
   r: number,
-  f: number,
 ): T[] {
   const rs = recents.slice(0, Math.max(0, r)).map((it, i) => (i === 0 ? { ...it, dividerBefore: true } : it));
-  const fs = favs
-    .slice(0, Math.max(0, f))
-    .map((it, i) => (i === 0 ? { ...it, dividerBefore: true, pinBottom: true } : it));
-  const ft = foot.map((it, i) => (i === 0 ? { ...it, pinBottom: fs.length === 0, dividerBefore: fs.length > 0 } : it));
-  return [...top, ...rs, ...fs, ...ft];
+  const ft = foot.map((it, i) => (i === 0 ? { ...it, pinBottom: true } : it));
+  return [...top, ...rs, ...ft];
 }
 
-/** How many Recent and favourite icons fit `space` px (the rail's item
- *  column, measured): Recent gives up icons first, down to none, then the
- *  favourites — whole icons only, never a scroll. A `space` of null (not
- *  measured yet) fits everything. */
-export type RailFit = { recents: number; favs: number };
 export type RailParts = {
   top: readonly RailSlot[];
   recents: readonly RailSlot[];
-  favs: readonly RailSlot[];
   foot: readonly RailSlot[];
 };
 
-export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
+/** How many Recent icons fit `space` px (the rail's item column, measured):
+ *  whole icons only, never a scroll. A `space` of null (not measured yet)
+ *  fits every icon. */
+export function fitTabsRail(parts: RailParts, space: number | null): number {
   let r = parts.recents.length;
-  let f = parts.favs.length;
-  if (space === null) return { recents: r, favs: f };
-  const fits = () => railStackPx(tabsRail(parts, r, f)) <= space;
-  while (r > 0 && !fits()) r--;
-  while (f > 0 && !fits()) f--;
-  return { recents: r, favs: f };
+  if (space === null) return r;
+  while (r > 0 && railStackPx(tabsRail(parts, r)) > space) r--;
+  return r;
 }
 
-/** A RESIZE RE-RENDERS THE RAIL ONLY WHEN ITS FIT CHANGES (D1572: resize cost
- *  in tabs mode). The measured height moves every frame of a window drag;
+/** A RESIZE RE-RENDERS THE RAIL ONLY WHEN ITS FIT CHANGES (D1572: resize
+ *  cost). The measured height moves every frame of a window drag;
  *  the fit only every icon or so. Given the fit on screen (`shown`), the
  *  parts it was fitted from and the new height: the new fit when it differs,
  *  else null — nothing to draw again. Compared with what is SHOWN, not with
  *  a remembered answer, so a desk that changed between two measurements is
  *  never mistaken for "no change". */
-export function refitTabsRail(shown: RailFit, parts: RailParts, space: number): RailFit | null {
+export function refitTabsRail(shown: number, parts: RailParts, space: number): number | null {
   const next = fitTabsRail(parts, space);
-  return next.recents === shown.recents && next.favs === shown.favs ? null : next;
+  return next === shown ? null : next;
 }
 
-// THE TASKS AND BOTS ICONS' DOTS (`.sidebar-rail-dot`), the Claude rail's own
-// doors' rules (ClaudeRail `tasksDot` / `botsDot`): red waits on the reader,
-// yellow runs, green is news not yet seen — the Tasks one suppressed while
-// the Tasks page is the one on screen. Null: no dot.
+// THE TASKS AND BOTS ICONS' DOTS (`.sidebar-rail-dot`): red waits on the
+// reader, yellow runs, green is news not yet seen — the Tasks one suppressed
+// while the Tasks page is the one on screen. Null: no dot.
 export type RailDot = "is-attention" | "is-running" | "is-unread";
 
 export function tasksRailDot(

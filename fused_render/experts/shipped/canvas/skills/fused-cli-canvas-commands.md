@@ -23,7 +23,7 @@ These are the exact forms in fused-render's code:
 | `fused workbench canvas pull <name> -o <dir> --force` | download a canvas into a folder |
 | `fused workbench canvas push <dir> --canvas <name>` | upload a folder as that canvas (replaces the remote UDF set) |
 | `fused workbench canvas validate <dir>` | check a canvas folder; fused-render also runs it with `--skip node_files` |
-| `fused workbench canvas rename <name> <new>` | rename a canvas |
+| `fused workbench canvas rename <name> <new>` | rename a canvas on the server (the app's own rename moves the clone too; never run it for a cloned canvas) |
 | `fused workbench canvas delete <name>` | delete a canvas |
 | `fused workbench --format json canvas mirror --output <env root>` | fill `user/`, `team/`, `public/` with read-only reference copies |
 
@@ -34,6 +34,7 @@ Flags not listed here are not covered by this expert; check `fused --help` or th
 - Do NOT run `fused workbench canvas push` or `pull` in a clone. The folder publishes itself when the session's turn ends (and whenever it goes quiet with no turn running), and server changes are merged in automatically.
 - A push whose target is a clone only prints the folder's sync state and exits 0. A pull into a clone is refused (exit 1).
 - DO run `fused workbench canvas validate .` after structural edits (renames, added or removed nodes or edges). An invalid canvas is not published and its errors reach the user.
+- Never rename a canvas that has a clone with `fused workbench canvas rename`: the server canvas is renamed, the clone folder is not, and the folder can no longer publish (it is refused for such a canvas). In a session working in the clone, call the `canvas_rename` tool; it renames the canvas when the turn ends, on the server and in the folder. Without the tool, tell the user to use "Rename…" on the canvas in fused-render's sidebar.
 
 ## Inside a reference copy
 

@@ -64,7 +64,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import type { BotPulseRow } from "@platform/lib/botsPulse";
+import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
+import { BotDot } from "@platform/ui/BotDot";
 import { getUiLayout, patchUiLayout, subscribeUiLayout } from "@platform/lib/ui-layout";
 import { ChatChunkBoundary } from "@apps/claude/ChatMount";
 import { Face } from "@apps/bots/components/Face";
@@ -81,6 +82,8 @@ import {
   floatPlacement,
   floatResize,
   dockedBAxes,
+  dockEdge,
+  dockGrips,
   isDockEdge,
   snapResize,
   type ResizeAxes,
@@ -88,8 +91,7 @@ import {
   wishSize,
   type MoveEdge,
 } from "./rail-move-lib";
-import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store";
-import { useRailExtras } from "./rail-extras-flag";
+import { magnetBox, usePusher, useWindowBox } from "./rail-move-store";
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
 import {
   FAV_HEIGHT,
@@ -98,7 +100,10 @@ import {
   PEEK_MIN_HEIGHT,
   PEEK_MIN_WIDTH,
   dragMaxWidth,
+  bridgeBox,
+  clampAnchor,
   dragResize,
+  railNearEdge,
   favCardWish,
   favMaxHeight,
   inSafeCone,
@@ -107,7 +112,6 @@ import {
   snapWidth,
   type Box,
   type PeekWish,
-  type ResizeEdge,
 } from "./rail-peek-lib";
 
 const BotChat = lazy(() => import("@apps/bots/components/BotChat"));
@@ -144,7 +148,7 @@ function storedPeekSize(): { width: number; height: number } | null {
   };
 }
 
-const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
+const ALL_GRIPS = dockGrips;
 
 export interface BotPeekHandle {
   /** The keyboard into the card: the composer, else its first button. */
@@ -225,9 +229,6 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
   const cardRef = useRef<HTMLDivElement | null>(null);
   // FREE PINS (rail-slots-lib): pinned, the card is frozen at the box its own
   // pin's id holds (`pinId`; many pins, 2026-11-24); not pinned, it pushes the pins it would cover.
-  const freePins = useRailExtras();
-  const freePinsRef = useRef(false);
-  freePinsRef.current = freePins;
   // A PINNED WINDOW MOVES (rail-move-lib; owner, 2026-11-17): this card is
   // window B's, as the favourite's is. Pinned and dragged by its head, it
   // FLOATS at the window's position — kept through a swap to a favourite.
@@ -279,10 +280,23 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     // FLOATING: at the window's position, its size, inside the viewport;
     // never "no room" (rail-move-lib).
     const at = floatingRef.current ? move.at() : null;
-    if (at) return floatPlacement(at, (freePinsRef.current ? move.size() : null) ?? wishSize(wish()), viewportOf(window));
-    if (!anchorOf(key) || !railEl || !row) return null;
+    if (at) return floatPlacement(at, move.size() ?? wishSize(wish()), viewportOf(window));
+    const ring = anchorOf(key);
+    if (!ring || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
-    railLeft.current = rail.left;
+    railLeft.current = railNearEdge(rail);
+    // A BOT OF THE LIST (the inbox's, D1632) STANDS WHERE WINDOW A DOES
+    // (D1640; owner, 2026-12-13: "it should follow window A rule, not open in
+    // bottom … i hover on a bot near + and it shows me window at bottom that
+    // was a bug"): beside the list, its top on the list's first ring
+    // (RailPeek `place`) — not at the bar's foot, which is a pinned bot's.
+    const list = ring.closest(".claude-rail-chats");
+    if (list) {
+      const first = list.querySelector<HTMLElement>("a[data-task-key], a[data-bot-id]") ?? ring;
+      const at = clampAnchor(first.getBoundingClientRect(), list.getBoundingClientRect());
+      const { width, maxHeight } = wish();
+      return peekPlacement(at, rail, row.getBoundingClientRect(), { width, maxHeight });
+    }
     return peekPlacement(rail, rail, row.getBoundingClientRect(), wish());
   };
 
@@ -327,7 +341,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     const otherBox = magnetBox("a", floating, { self: move.key, box });
     // FREE PINS: a docked card's neighbour is window A's non-pin, which never
     // floats.
-    const magnet = dockedBAxes({ floating, aFloats: !freePins && windowPos("a") !== null, mine: box, other: otherBox });
+    const magnet = dockedBAxes({ floating, mine: box, other: otherBox });
     dragStart.current = {
       x: e.clientX,
       y: e.clientY,
@@ -364,13 +378,15 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     }
     if (!row) return;
     const bounds = row.getBoundingClientRect();
-    const dock = start.corner;
+    // The grip as the docked rules name it (rail-move-lib `dockEdge`); the
+    // magnet works in the viewport and keeps the grip's on-screen name.
+    const dock = dockEdge(start.corner);
     let next: Box;
     if (start.magnet) {
       // WITH THE PIN: the held edge's magnet on the axes window A holds
       // still on (`snapResize`) — the width magnet is its left↔left case.
       const pulled = snapResize(
-        dock,
+        start.corner,
         dx,
         dy,
         (x, y) => dragResize(dock, start.box, x, y, bounds, start.floor, start.cap),
@@ -401,7 +417,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     if (start && start.el.hasPointerCapture?.(start.pointerId)) start.el.releasePointerCapture(start.pointerId);
     // A FREE PIN'S RESIZE IS THE PIN'S ALONE (rail-slots-lib): the window's
     // frozen box, never the shared size.
-    if (start?.floating && freePinsRef.current) {
+    if (start?.floating) {
       if (
         save &&
         lastBox &&
@@ -413,10 +429,6 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         move.commitBox(lastBox);
       return;
     }
-    // A FLOATING card's left or top grip moved its corner: the window stands
-    // there now (rail-move-lib).
-    if (save && start?.floating && lastBox && (lastBox.left !== start.box.left || lastBox.top !== start.box.top))
-      move.setPos({ left: lastBox.left, top: lastBox.top });
     if (!save || !start || !lastBox || !shownKey || (lastBox.width === start.box.width && lastBox.height === start.box.height)) return;
     // Only a dimension the drag changed, and only past the grips' minimums
     // (RailPeek `endDrag`); the other keeps what was remembered.
@@ -470,9 +482,9 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     [],
   );
   // Its live box for window A's head drag (rail-move-store `windowBox`).
-  useWindowBox("b", visible ? box : null, freePins && move.floating ? move.key : null);
+  useWindowBox("b", visible ? box : null, move.floating ? move.key : null);
   // A clicked-open non-pin pushes the pins it covers (rail-slots-lib).
-  usePusher("b", freePins && visible && !move.floating && pinned ? box : null);
+  usePusher("b", visible && !move.floating && pinned ? box : null);
   const dragKey = useRef<string | null>(null);
   useEffect(() => {
     if (dragStart.current && (!gripsOn || dragKey.current !== shownKey)) endDrag(false);
@@ -639,16 +651,14 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
   // THE BRIDGE over the gap to the rail (RailPeek).
   // None while FLOATING.
   const bridge =
-    !move.floating && box && railLeft.current > box.left + box.width + 1
-      ? { left: box.left + box.width, top: box.top, width: Math.max(0, railLeft.current - 3 - (box.left + box.width)), height: box.height }
-      : null;
+    !move.floating && box ? bridgeBox(box, railLeft.current) : null;
 
   // A FREE PIN IS DRAWN WHERE ITS WINDOW STANDS THIS RENDER (owner, 2026-11-19:
   // a pushed pin trailed the edge of the window being resized): `box` follows
   // the window's position through a placement effect, a render or two behind;
   // the position itself (`move.pos`, pushed and all) is in hand now. The size
   // is the box's. Not while this card's own grip is held: the grip moves it.
-  const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
+  const drawn = move.floating && !resizing ? drawnBox(box, move.pos) : box;
   return createPortal(
     <>
       {bridge && (
@@ -668,19 +678,20 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         aria-label={view ? `${name} — chat` : "Bot chat"}
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}
-        {...(freePins && pinId ? { "data-pin-id": pinId } : {})}
+        {...(pinId ? { "data-pin-id": pinId } : {})}
+        // The head row's caption where a press grabs it (useCardMove `grabHint`).
+        {...move.grabHint}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
         onPointerDownCapture={onPressInsideCapture}
         onPointerDown={move.onPointerDown}
-        onDoubleClick={move.onDoubleClick}
         onFocusCapture={onFocusCapture}
         onBlurCapture={onBlurCapture}
         onKeyDown={onKeyDown}
       >
         {gripsOn &&
           // …and, FLOATING, the right edge and corners too (rail-move-lib).
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((corner) => (
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((corner) => (
             <div
               key={corner}
               className={"claude-rail-peek-grip is-" + corner + (resizing === corner ? " is-active" : "")}
@@ -693,7 +704,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
             />
           ))}
         {gripsOn &&
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
         <div className="claude-rail-peek-card">
           {view && subject && (
             <div className="claude-rail-peek-head">
@@ -702,12 +713,14 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
                 <RailPinButton variant="legacy" pinned={pinCtl.pinned} onToggle={pinCtl.onToggle} />
                 <span className="claude-rail-peek-botface" aria-hidden="true">
                   <Face b={subject} />
+                  {/* The one bot dot (D1639). */}
+                  <BotDot status={view.status} unread={botHasUnread(view)} blocked={view.needs_you === true} />
                 </span>
                 <span className="claude-rail-peek-botname" data-hint={name}>
                   {name}
                 </span>
                 <span className="claude-rail-peek-gap" aria-hidden="true" />
-                <span className={"claude-rail-peek-words" + (view.status === "waiting" ? " is-waiting" : "")}>{words}</span>
+                {words && <span className={"claude-rail-peek-words" + (view.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
                 <button
                   type="button"
                   className="btn claude-rail-peek-open"

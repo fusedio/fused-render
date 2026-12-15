@@ -1,10 +1,10 @@
-// SPEC-omnibox-search-affordance.md, scope item 4: the completion dropdown
+// The completion dropdown
 // used to offer only folder names to complete. This is the pure computation
 // behind the one NEW row kind it gains — an explicit offer to search,
 // surfaced in words instead of left implicit in a banner above the file
 // list (the banner this replaces: Listing.tsx's old `enterPrompt`/
-// `pathNotFoundMessage` row, see DECISIONS-omnibox-search-affordance.md for
-// why the two migrate into one row shape instead of two).
+// `pathNotFoundMessage` row — the two migrate into one row shape
+// instead of two).
 //
 // Kept a pure function of the same values the rest of the field already
 // reads (`isPathQuery`, `typedAddress`, `searching`) rather than a second,

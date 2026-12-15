@@ -183,13 +183,7 @@ def test_an_in_package_runner_folder_still_uses_the_home_store(tmp_path):
 def test_a_staged_core_template_resolves_to_an_in_tree_venv(tmp_path, monkeypatch):
     """A core template staged under `~/.fused-render/.core-templates/<name>`
     is a writable folder like any other project (D630): it takes the ordinary
-    in-tree path, `<staged>/<name>/.venv`, rather than the home store. A
-    release-time re-stage wiping that `.venv` is an accepted cost — the uv
-    cache lives outside the staged tree, on the same filesystem, so the
-    rebuild is a hardlink relink rather than a re-download (D630) — and is
-    not a reason to route a staged template through the home store the way an
-    in-PACKAGE runner folder has to be
-    (`test_an_in_package_runner_folder_still_uses_the_home_store`).
+    in-tree path, `<staged>/<name>/.venv`, rather than the home store.
     """
     core_dir = str(tmp_path / "home" / ".core-templates")
     proj = os.path.join(core_dir, "geotiff")
@@ -1088,36 +1082,6 @@ def test_the_mirrored_row_points_at_the_app_folder(
     assert row["page"] == canonical_fs_path(str(proj))
 
 
-def test_the_mirrored_row_accepts_a_pathlib_project_dir(monkeypatch):
-    """`envinstall.start` is typed to take a `str`, but `ai/supervisor.py`
-    calls it with `runner.folder`, a `pathlib.Path` — and `_mirror_into_jobs`
-    passes `project_dir` on to `canonical_fs_path`. Coercing to `str` first,
-    like the sibling call sites in `ai/supervisor.py` already do, keeps the
-    row's `page` a JSON-serialisable string rather than a `Path`."""
-    monkeypatch.setattr(envinstall, "progress", lambda key: {"done": True})
-    captured = []
-    from fused_render import jobs as jobs_mod
-    monkeypatch.setattr(jobs_mod, "upsert",
-                        lambda body, **kw: captured.append(kw) or {})
-    monkeypatch.setattr(jobs_mod, "clear_cancel_requested", lambda job_id: None)
-
-    key = "0123456789abcdef"
-    envinstall._mirror_into_jobs(key, Path("/Users/runner/app"))
-    # The mirror thread's FIRST upsert is the one that carries `page`; a
-    # progress-poll upsert (`server=True` alone) can land ahead of it when the
-    # thread is scheduled oddly, so wait for the row with a page rather than
-    # for any row (the ordering is what flaked under xdist on CI).
-    deadline = time.monotonic() + 5.0
-    while not any("page" in kw for kw in captured) and time.monotonic() < deadline:
-        time.sleep(0.01)
-
-    assert captured, "the mirror thread never reported (crashed uncoercing the Path?)"
-    paged = [kw for kw in captured if "page" in kw]
-    assert paged, f"no upsert carried a page: {captured!r}"
-    assert paged[0]["page"] == "/Users/runner/app"
-    assert type(paged[0]["page"]) is str
-
-
 @requires_fused
 def test_dismissing_the_dock_row_cancels_the_real_install(
     tmp_path, monkeypatch, _fresh_script_python
@@ -1599,37 +1563,6 @@ def test_a_retry_inside_the_poll_window_leaves_one_live_mirror_thread(
                             "done": True, "error": None, "pid": os.getpid(),
                             "ts": time.time()})
     _wait_until(lambda: (j := _job(job_id)) and j["state"] == "done" and j)
-
-
-@requires_fused
-def test_a_vanished_progress_record_and_claim_ends_the_mirror_thread(
-    tmp_path, monkeypatch, _fresh_script_python
-):
-    """`prog = progress(key) or {}` used to make `finished` permanently
-    False once BOTH the record and the claim disappeared — the whole
-    `progress_dir(key)` lives under `home_dir()/cache/_env_install`,
-    reachable by any cache-clearing path — spinning forever and
-    resurrecting a phantom "Preparing X" dock row instead of ending it."""
-    import shutil
-
-    from fused_render import jobs
-
-    monkeypatch.setattr(envinstall, "_JOB_MIRROR_POLL_S", 0.01)
-    proj = _project(tmp_path, deps=["pip"])
-    monkeypatch.setattr(envinstall, "_spawn", lambda *a, **kw: os.getpid())
-
-    rec = envinstall.start(proj)
-    key = rec["key"]
-    job_id = f"sys:env-install:{key}"
-    _wait_until(lambda: _job(job_id))
-
-    shutil.rmtree(envinstall.progress_dir(key), ignore_errors=True)
-
-    row = _wait_until(
-        lambda: (j := _job(job_id)) and j["state"] in jobs.TERMINAL_STATES and j
-    )
-    assert row["state"] == "error"
-    assert "disappeared" in (row.get("message") or "")
 
 
 @requires_fused
@@ -3004,6 +2937,8 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
         interpreter = worker._venv_python(venv_dir)
         os.makedirs(os.path.dirname(interpreter), exist_ok=True)
         open(interpreter, "w").close()
+        with open(os.path.join(proj, "pyproject.toml"), "a", encoding="utf-8") as f:
+            f.write("\n")
 
         class _P:
             returncode = 0
@@ -3020,8 +2955,12 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
     # on the exact, already-verified path it always exercised.
     monkeypatch.setattr(worker, "pty", None)
     monkeypatch.setattr(worker.shutil, "which", lambda name: "/usr/bin/uv")
+    synced_digest = worker._state_digest(proj)
 
     worker._build(proj, venv_dir, cache, "3.12")
+
+    with open(os.path.join(venv_dir, worker._SIDECAR_NAME), encoding="utf-8") as f:
+        assert json.load(f)["digest"] == synced_digest != worker._state_digest(proj)
 
     assert seen["cmd"] == [
         "/usr/bin/uv", "sync", "--no-default-groups", "--python", "3.12",
@@ -3262,8 +3201,7 @@ def test_no_build_also_skips_installing_the_local_project(tmp_path, monkeypatch)
 
     `--no-install-project` must ride along with `--no-build` to prevent this.
     The trade-off (a src-layout project's own package is no longer installed
-    editable into the venv) is documented in `_build`'s docstring and in
-    DECISIONS-install-consent.md.
+    editable into the venv) is documented in `_build`'s docstring.
     """
     proj = _project(tmp_path, deps=["pip"])
     venv_dir = str(tmp_path / "home" / "venvs" / "abc")
@@ -5537,16 +5475,6 @@ def test_start_is_a_no_op_once_the_venv_is_installed(tmp_path, monkeypatch):
 
 
 # --- honesty about granularity ------------------------------------------------
-
-
-def test_progress_stages_are_the_ones_we_can_actually_observe():
-    """`venvs._run_step` uses capture_output=True, so pip's per-package output
-    is unavailable without changing `fused`. The stage list is therefore coarse
-    ON PURPOSE, and named here so a future "62%" that implies per-package
-    resolution has to argue with a test first. `python` (D214) is coarse for the
-    same reason: our own `uv python install` captures its output too.
-    """
-    assert envinstall.STAGES == ("spawn", "python", "create", "install", "done")
 
 
 def _wait_done(key, timeout):

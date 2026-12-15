@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T06:21:52.990Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Board\"",
+        "target": {
+          "role": "button",
+          "name": "Board"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks.e2e.ts::Tasks%20page::board%20view%20sorts%20a%20scheduled%20task%20into%20Upcoming",
+      "targetId": "chromium",
+      "instructionDigest": "be57e92927819154a2b0ed4af91dae02bc96f32f9c8d2c2ba0ee0b8b910e40e4",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped \"Board\" in the View radiogroup on the Tasks page. The Board button is now pressed, the URL is /tasks?view=board, and the page shows board columns (Upcoming, In Progress, Blocked, Done, Archive) with the Quarterly digest task in Upcoming.",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=board&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "checkbox",
+        "name": "Select all in Upcoming"
+      },
+      {
+        "text": "Upcoming"
+      },
+      {
+        "role": "button",
+        "name": "Archive T001"
+      },
+      {
+        "role": "box",
+        "name": "In Progress"
+      },
+      {
+        "text": "In Progress"
+      },
+      {
+        "role": "box",
+        "name": "Blocked"
+      },
+      {
+        "text": "Blocked"
+      },
+      {
+        "role": "box",
+        "name": "Done"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "name": "1 message",
+        "text": "1"
+      },
+      {
+        "role": "button",
+        "name": "List",
+        "states": [
+          "pressed"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Board"
+      },
+      {
+        "role": "button",
+        "name": "Choose icon"
+      }
+    ],
+    "endWaitMs": 14624,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

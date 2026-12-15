@@ -23,12 +23,12 @@
 // card (docked or floating, while it is up — rail-move-store `windowBox`) or
 // of the viewport — or centred on either (owner, 2026-11-18: "top bottom
 // left right middle everywhere") — each axis on its own, with the dashed
-// guides along every line it stands on (card-snap) until the release. With
-// FREE PINS a pin's drag lines up with the NEAREST OTHER PIN, whichever
-// section (owner, 2026-11-24, many pins; rail-move-store `magnetBox`).
+// guides along every line it stands on (card-snap) until the release. A
+// pin's drag lines up with the NEAREST OTHER PIN, whichever section (owner,
+// 2026-11-24, many pins; rail-move-store `magnetBox`).
 //
-// MANY PINS (rail-slots-lib; owner, 2026-11-24): with free pins a pinned
-// card moves under its OWN key — its pin's id (`pinId`), never its window's —
+// MANY PINS (rail-slots-lib; owner, 2026-11-24): a pinned card moves under
+// its OWN key — its pin's id (`pinId`), never its window's —
 // so each pin has its own position, its own drag and its own place in the
 // stacking (an inline z-index, `z`, last pressed on top). A pin whose mark
 // goes (its ×) keeps the box it last drew while it fades out, and never
@@ -45,14 +45,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import type { Size } from "./rail-move-lib";
 import {
+  DRAG_TO_PIN_HINT,
+  MOVE_CONTROL_SELECTOR,
   clampPos,
-  headDocks,
   headPress,
   isFloating,
   pastThreshold,
@@ -80,7 +80,8 @@ import {
 } from "./rail-move-store";
 import type { Box } from "./rail-peek-lib";
 import { setSnapGuides } from "./card-snap";
-import { useRailExtras } from "./rail-extras-flag";
+import { isADetached } from "@platform/lib/last-chat";
+import { setDetachedSize } from "@shell/workspace/panel-width";
 
 /** WHERE A FLOATING CARD IS DRAWN THIS RENDER: `box` as its chassis placed
  *  it, moved to the window's position now (`pos`, inside the viewport) — or
@@ -117,7 +118,9 @@ export function useRailResizing(resizing: boolean): void {
 
 /** On <html> while a card is being moved: frames take no pointer, nothing
  *  selects (claude-rail.css). */
-export const MOVING_CLASS = "rail-card-moving";
+const MOVING_CLASS = "rail-card-moving";
+
+const NO_HINT: Record<string, string> = {};
 
 export interface CardMove {
   /** Pinned AND placed by the reader: the card stands at `pos`, not beside
@@ -131,6 +134,11 @@ export interface CardMove {
    *  ` is-dragging`, ` is-front` (pressed last, rail-move-lib `raised`) —
    *  "" while none applies, so a card with nothing to move renders as it was. */
   className: string;
+  /** For a CHAT's box (D1641): the head row's caption where a press would
+   *  grab it — "Click and drag to pin the chat" on a non-pin, "…to move…" on
+   *  a pinned one — and nowhere else in the box (platform/lib/hints
+   *  `data-hint-grab`). Empty while the head grabs nothing. */
+  grabHint: Record<string, string>;
   /** A FREE PIN'S z-index (rail-move-store `pinZ`: last pressed on top), for
    *  the box's inline style; null for every other card (its class rules). */
   z: number | null;
@@ -138,8 +146,6 @@ export interface CardMove {
   key: MoveKey;
   /** The box's pointerdown (bubble phase). */
   onPointerDown(e: ReactPointerEvent<HTMLElement>): void;
-  /** The box's double-click: a floating card docks, and stays pinned. */
-  onDoubleClick(e: ReactMouseEvent<HTMLElement>): void;
   /** Any press inside the card (its capture handler): this window is on top. */
   notePress(): void;
   /** Where the window now stands for good (a left or top resize moved it),
@@ -151,8 +157,9 @@ export interface CardMove {
   at(): Pos | null;
   /** …and its frozen size (free pins), the same way. */
   size(): Size | null;
-  /** A FREE PIN'S BOX, WHOLE (a resize's release): its frozen box now. */
-  commitBox(box: Box): void;
+  /** A FREE PIN'S BOX, WHOLE (a resize's release): its frozen box now.
+   *  `changed`: which sides the resize moved, against its drag's start. */
+  commitBox(box: Box, changed?: { width: boolean; height: boolean }): void;
 }
 
 interface Drag {
@@ -178,7 +185,9 @@ function elementOf(t: EventTarget | null): (MoveTarget & Node) | null {
   return p && typeof p.closest === "function" ? (p as MoveTarget & Node) : null;
 }
 
-function rootClass(on: boolean): void {
+/** `.rail-card-moving` on <html> (header) — also the panel chat's drag-out's
+ *  (shell/workspace panel-detach), which moves a pin from outside its card. */
+export function setCardMoving(on: boolean): void {
   const cl = typeof document === "undefined" ? null : document.documentElement?.classList;
   if (!cl) return;
   if (on) cl.add(MOVING_CLASS);
@@ -187,7 +196,7 @@ function rootClass(on: boolean): void {
 
 /** A real drag ends with a click on whatever the pointer came up over (the
  *  head's title, a seat): that click was the drag's, not a press. */
-function swallowNextClick(): void {
+export function swallowNextClick(): void {
   if (typeof window === "undefined") return;
   const swallow = (e: Event) => {
     e.stopPropagation();
@@ -202,7 +211,7 @@ function swallowNextClick(): void {
 
 export function useCardMove(o: {
   win: RailWindow;
-  /** FREE PINS: the pin this card is (platform/lib last-chat — a section A
+  /** The pin this card is (platform/lib last-chat — a section A
    *  word, `fav:<key>`, `bot:<id>`), or null while it is a non-pin. A card
    *  pinned by its head's drag (`dragPins`) has it from the render its pin's
    *  press flushes, and the drag carries on under it. */
@@ -220,7 +229,7 @@ export function useCardMove(o: {
   shown?: string | null;
   /** A NON-PIN'S HEAD DRAG PINS IT (owner, 2026-11-24: "if i move the window
    *  we pin it, like from the topbar … when i click and drag the whole
-   *  topbar, that should pin it"; free pins only): the card's own pin press —
+   *  topbar, that should pin it"): the card's own pin press —
    *  what its pin icon does on a card that is not pinned — or null on one
    *  that has none to give (pinned already, or not up). Called once, when a
    *  head drag on the non-pin passes the threshold: the card is frozen where
@@ -231,8 +240,7 @@ export function useCardMove(o: {
   const { win, headSelector } = o;
   // FREE PINS (rail-slots-lib): a pinned window is frozen where it stood, so
   // it always floats and nothing docks it but its unpin.
-  const freePins = useRailExtras();
-  const pinId = freePins ? (o.pinId ?? null) : null;
+  const pinId = o.pinId ?? null;
   const key: MoveKey = pinId ?? win;
   const shown = o.shown ?? null;
   const movable = o.movable;
@@ -248,13 +256,13 @@ export function useCardMove(o: {
   const had = useRef<{ key: MoveKey; pos: Pos | null; size: Size | null }>({ key, pos: null, size: null });
   const at = (): Pos | null => {
     const pos = windowPos(key);
-    if (pos === null && freePins && had.current.key === key && had.current.pos) return had.current.pos;
+    if (pos === null && had.current.key === key && had.current.pos) return had.current.pos;
     had.current = { key, pos, size: windowSize(key) };
     return pos;
   };
   const size = (): Size | null => {
     const s = windowSize(key);
-    if (s === null && freePins && had.current.key === key && windowPos(key) === null) return had.current.size;
+    if (s === null && had.current.key === key && windowPos(key) === null) return had.current.size;
     return s;
   };
   // Read live only while this card can float: a drag's every frame would
@@ -281,9 +289,9 @@ export function useCardMove(o: {
   const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag | null>(null);
   const stop = useRef<(() => void) | null>(null);
-  const dragPins = freePins && !movable ? (o.dragPins ?? null) : null;
-  const now = useRef({ movable, floating, headSelector, freePins, dragPins, key });
-  now.current = { movable, floating, headSelector, freePins, dragPins, key };
+  const dragPins = !movable ? (o.dragPins ?? null) : null;
+  const now = useRef({ movable, headSelector, dragPins, key });
+  now.current = { movable, headSelector, dragPins, key };
 
   const finish = (commit: boolean) => {
     const d = drag.current;
@@ -295,7 +303,7 @@ export function useCardMove(o: {
     if (!d.moved) return;
     // The magnet's guides go with the drag: release, cancel or unmount.
     setSnapGuides([], []);
-    rootClass(false);
+    setCardMoving(false);
     setDragging(false);
     try {
       if (d.el.hasPointerCapture?.(d.pointerId)) d.el.releasePointerCapture(d.pointerId);
@@ -362,7 +370,7 @@ export function useCardMove(o: {
         }
         d.moved = true;
         setDragging(true);
-        rootClass(true);
+        setCardMoving(true);
         try {
           d.el.setPointerCapture?.(d.pointerId);
         } catch {
@@ -377,8 +385,8 @@ export function useCardMove(o: {
       }
       const size = { width: d.width, height: d.height };
       const view = viewportOf(window);
-      // THE EDGE MAGNET (header): flush with the other window's card — with
-      // free pins the nearest other pin — or the viewport, an edge or the
+      // THE EDGE MAGNET (header): flush with the other window's card — the
+      // nearest other pin — or the viewport, an edge or the
       // middle, within EDGE_SNAP_PX, the guides along every line the box now
       // stands on.
       const asked = clampPos({ left: d.left + dx, top: d.top + dy }, size, view);
@@ -410,14 +418,6 @@ export function useCardMove(o: {
     };
   };
 
-  const onDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
-    // A free pin has no dock to go back to (rail-slots-lib): its unpin does that.
-    if (!now.current.floating || now.current.freePins) return;
-    const el = elementOf(e.target);
-    if (!el || !e.currentTarget.contains(el) || !headDocks(el, now.current.headSelector)) return;
-    commitWindowPos(now.current.key, null);
-  };
-
   // The pin went under the drag (the pin icon by keyboard, a close): the drag
   // goes with it, unsaved. And an unmount ends it the same way.
   useEffect(() => {
@@ -432,7 +432,7 @@ export function useCardMove(o: {
 
   // A FREE PIN stands in the pins' own stacking (`z`): on top of them is
   // `is-front`. Every other card: last pressed window on top, as ever.
-  const freePin = freePins && floating;
+  const freePin = floating;
   const pinTop = freePin && z === PIN_Z_TOP;
   const isFront = freePin ? pinTop : raised({ win, front, anyFloating: floating || otherFloats });
   return {
@@ -448,16 +448,37 @@ export function useCardMove(o: {
       // A FREE PIN (rail-slots-lib): under the non-pins, and never dimmed by a
       // ring's hover row (claude-rail.css).
       (freePin ? " is-free-pin" : ""),
+    grabHint:
+      (movable || dragPins) && !dragging
+        ? {
+            "data-hint": dragPins ? DRAG_TO_PIN_HINT : "Click and drag to move the chat",
+            "data-hint-grab": headSelector,
+            "data-hint-grab-not": MOVE_CONTROL_SELECTOR,
+          }
+        : NO_HINT,
     z: freePin ? z : null,
     key,
     onPointerDown,
-    onDoubleClick,
     notePress: () => {
       noteFrontWindow(win, now.current.movable ? pinId : null);
     },
     setPos: (p) => commitWindowPos(key, p),
     at,
     size,
-    commitBox: (box) => commitWindowBox(key, box),
+    commitBox: (box, changed) => {
+      const before = windowSize(key);
+      commitWindowBox(key, box);
+      // A CHAT DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
+      // "remember size"; last-chat `isADetached`): the size the reader
+      // resized it to is the next drag-out's (panel-width `setDetachedSize`)
+      // — only the side the resize changed (against the drag's start, else
+      // the frozen size): a side drawn squeezed by a small viewport keeps the
+      // remembered one.
+      if (!isADetached(key)) return;
+      setDetachedSize(box, {
+        width: changed?.width ?? !(before && box.width === before.width),
+        height: changed?.height ?? !(before && box.height === before.height),
+      });
+    },
   };
 }

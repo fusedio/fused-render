@@ -20,7 +20,7 @@
 //     panel, inside `.tasks-peek-host` — which is what every selector in
 //     styles/task-peek.css and the store's `measureTasksBaseline` rely on.
 //
-// Off (flag off, wrong tab, or a page that never asked) it renders its
+// Off (wrong tab, or a page that never asked) it renders its
 // children bare: the page is exactly the page it was.
 import {
   createContext,
@@ -48,7 +48,7 @@ export function TaskPeekFrame({
   children,
   peek,
 }: {
-  /** Is there a peek on this page at all (the flag, and the page's own gate)? */
+  /** Is there a peek on this page at all (the page's own gate)? */
   peekable: boolean;
   /** The page — what the panel slides in beside. */
   children: ReactNode;

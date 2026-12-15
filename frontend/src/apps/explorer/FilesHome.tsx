@@ -469,36 +469,21 @@ export function FilesSearch({
   compact,
   autoFocus = true,
   resultsHost,
-  onGo,
-  clearKey,
-  initialAi = true,
   lead,
 }: {
   home: string;
   initialQuery: string;
-  /** THE BOX IN A CARD'S HEAD (the sidebar's Home card, shell/left-rail
-   *  LeftPeek): given, this box draws only itself where it is mounted and its
+  /** THE BOX IN A CARD'S HEAD (a new tab's page, shell/workspace NewTab):
+   *  given, this box draws only itself where it is mounted and its
    *  results — notes, banners, the list — in `resultsHost` (null: not drawn
    *  yet, no results drawn). It then keeps to itself: no page-wide "typing
    *  goes to the box", no `?q=` on the page's address, no "All files" (the
    *  card's Open is that). */
   resultsHost?: HTMLElement | null;
-  /** Where a picked row goes (Enter, the open row, the keyboard's pick) —
-   *  the page by default (`navigate`); the Home card opens it in the card.
-   *  Rows that are links (`a[href]`) are the caller's to catch. */
-  onGo?: (fsPath: string, opts?: { isDir?: boolean }) => void;
-  /** A new value empties the box, as its Clear does (the Home card's Back
-   *  out of the results). */
-  clearKey?: number;
-  /** `initialQuery` was a committed AI search (a `?q=` the page wrote), so
-   *  it runs one again. False: an instant search handed over (the Home
-   *  card's Open, `qmode=instant`) — its query is typed, no model call. */
-  initialAi?: boolean;
   /** Rows ahead of the results, first in the keyboard list (SearchLeadRows). */
   lead?: SearchLeadRows;
-  /** The caret starts in the box (the page's own posture). Off for a box in
-   *  a hover card (the shell's sidebar search preview), which must not take
-   *  the keyboard until the reader presses into it. */
+  /** The caret starts in the box (the page's own posture). Off for a box
+   *  that must not take the keyboard until the reader presses into it. */
   autoFocus?: boolean;
   /** Shorter placeholder for a one-column widget. */
   compact?: boolean;
@@ -515,7 +500,7 @@ export function FilesSearch({
   onScanRequested: () => void;
 }) {
   const inCard = resultsHost !== undefined;
-  const go = (fsPath: string, opts?: { isDir?: boolean }) => (onGo ? onGo(fsPath, opts) : navigate(fsPath, opts));
+  const go = (fsPath: string, opts?: { isDir?: boolean }) => navigate(fsPath, opts);
   const [query, setQuery] = useState(initialQuery);
   const [ai, setAi] = useState<AiPhase>(AI_OFF);
   const [picked, setPicked] = useState<RowId | null>(null);
@@ -699,19 +684,18 @@ export function FilesSearch({
   // failure was terminal: none of the other deps is something a user can move,
   // so search stayed dead until a reload.
   const [retryNonce, setRetryNonce] = useState(0);
-  // Per-query dedup for the covered-but-empty scan trigger below
-  // (SPEC-empty-search-scan.md, code review finding 5): keyed on `trimmedQ`,
-  // not the raw `q` — the spec asks for "at most once per distinct trimmed
-  // query string", and "report" vs "report " are the SAME scan target (both
-  // resolve to `next.base`, a folder, never a whitespace-sensitive glob) even
-  // though A1 above deliberately keeps them different RANK requests. Reset
-  // scope is root-only (`[home]`), matching `useListingSearch.ts`'s own reset
-  // (finding 5's other half — the two implementations must agree): resetting
-  // on a lifecycle/mutation bump instead would re-arm the very query whose
-  // scan just finished, the moment that scan's own completion bumps the
-  // lifecycle counter, re-firing a request for a root that was JUST scanned.
-  // A different root is a different session for this purpose; nothing else
-  // is.
+  // Per-query dedup for the covered-but-empty scan trigger below: keyed on
+  // `trimmedQ`, not the raw `q` — the trigger fires at most once per distinct
+  // trimmed query string, and "report" vs "report " are the SAME scan target
+  // (both resolve to `next.base`, a folder, never a whitespace-sensitive
+  // glob) even though A1 above deliberately keeps them different RANK
+  // requests. Reset scope is root-only (`[home]`), matching
+  // `useListingSearch.ts`'s own reset (the two implementations must agree):
+  // resetting on a lifecycle/mutation bump instead would re-arm the very
+  // query whose scan just finished, the moment that scan's own completion
+  // bumps the lifecycle counter, re-firing a request for a root that was JUST
+  // scanned. A different root is a different session for this purpose;
+  // nothing else is.
   const firedEmptyScan = useRef<Set<string>>(new Set());
   // Whether a scan THIS page itself asked for (the trigger below) has been
   // confirmed running via `requestFolderScan`'s own `started` reply — see
@@ -838,7 +822,7 @@ export function FilesSearch({
           setAnswer(next);
           setFailure("");
           setPending(false);
-          // The covered-but-empty scan trigger (SPEC-empty-search-scan.md):
+          // The covered-but-empty scan trigger:
           // a settled answer that says the root IS covered (reason === "")
           // but found no files is real evidence the index may be behind
           // this exact query — ask for a background scan of the answer's
@@ -1041,14 +1025,6 @@ export function FilesSearch({
     setPicked(null);
     syncQueryParam(null);
   };
-  const clearNow = useRef(clear);
-  clearNow.current = clear;
-  const clearSeen = useRef(clearKey);
-  useEffect(() => {
-    if (clearSeen.current === clearKey) return;
-    clearSeen.current = clearKey;
-    clearNow.current();
-  }, [clearKey]);
 
   const edit = (value: string) => {
     setQuery(value);
@@ -1082,7 +1058,7 @@ export function FilesSearch({
   useEffect(() => {
     if (ranInitial.current) return;
     ranInitial.current = true;
-    if (initialAi && initialQuery.trim()) runAi(initialQuery);
+    if (initialQuery.trim()) runAi(initialQuery);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1144,18 +1120,18 @@ export function FilesSearch({
   // real estate, and a query under MIN_QUERY_CHARS never asked anything.
   // A covered (`reason === ""`) answer normally means the ternary below's
   // plain "No file name matched" is the whole story. The one exception: the
-  // covered-but-empty scan trigger (SPEC-empty-search-scan.md, in the fetch
-  // effect above) can have a scan running RIGHT NOW for this exact root.
-  // `emptyScanRunning` (not `liveScanning` — code review finding 2) is the
-  // one signal that means "a scan WE asked for, for THIS root, is confirmed
-  // running": `liveScanning` is the machine-wide poll, true for any scan of
-  // any root, so using it here made an unrelated scan elsewhere (e.g. the
-  // whole-index button) claim a build was in progress for a root nothing is
-  // scanning. Gated on `hits.length === 0` so a covered answer that DOES have
-  // rows never loses them to a "still building" note. `failure === ""`
-  // (finding 6) keeps a failed request's held answer — real evidence about a
-  // PREVIOUS query, not this one — from reading as "no matches" for a query
-  // that never actually got a covered-but-empty verdict of its own.
+  // covered-but-empty scan trigger (in the fetch effect above) can have a
+  // scan running RIGHT NOW for this exact root. `emptyScanRunning` (not
+  // `liveScanning` — code review finding 2) is the one signal that means "a
+  // scan WE asked for, for THIS root, is confirmed running": `liveScanning`
+  // is the machine-wide poll, true for any scan of any root, so using it here
+  // made an unrelated scan elsewhere (e.g. the whole-index button) claim a
+  // build was in progress for a root nothing is scanning. Gated on
+  // `hits.length === 0` so a covered answer that DOES have rows never loses
+  // them to a "still building" note. `failure === ""` (finding 6) keeps a
+  // failed request's held answer — real evidence about a PREVIOUS query, not
+  // this one — from reading as "no matches" for a query that never actually
+  // got a covered-but-empty verdict of its own.
   const gap =
     displayAnswer !== null && !displayAnswer.covered && !showOpenRow && searchable
       ? indexGap(displayAnswer.reason, liveScanning)

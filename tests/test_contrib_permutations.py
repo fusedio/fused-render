@@ -209,9 +209,14 @@ def _check_return(kind, tip, *, method):
     return out
 
 
-@pytest.mark.parametrize("after", AFTER)
-@pytest.mark.parametrize("via", ("fused", "github"))
-@pytest.mark.parametrize("method", METHODS)
+# What Bob did after sending is his side of the return and does not depend on
+# where Alice pressed accept, so every `after` runs against every method once
+# (in fused); github.com gets each method once.
+ACCEPT_CASES = ([(m, "fused", a) for m in METHODS for a in AFTER]
+                + [(m, "github", "none") for m in METHODS])
+
+
+@pytest.mark.parametrize("method,via,after", ACCEPT_CASES)
 def test_accept_matrix(world, method, via, after):
     setup_world()
     number = propose(W.bob, {"app.py": louder(3)}, "louder wave", title="Louder wave")

@@ -81,7 +81,10 @@ TASK_STOP_POOL = ThreadPoolExecutor(max_workers=2,
 SIDE_POOLS: dict[str, ThreadPoolExecutor] = {"task_output": TASK_OUTPUT_POOL,
                                               "context_usage": TASK_OUTPUT_POOL,
                                               "task_stop": TASK_STOP_POOL,
-                                              "task_background": TASK_STOP_POOL}
+                                              "task_background": TASK_STOP_POOL,
+                                              # ↑'s take-back waits on the CLI's
+                                              # answer to `cancel_async_message`.
+                                              "unqueue": TASK_STOP_POOL}
 
 
 def pool_for(action: str) -> ThreadPoolExecutor:
@@ -113,6 +116,7 @@ BUDGETS_S: dict[str, float] = {
     "context_usage": 15.0,
     "task_stop": 15.0,
     "task_background": 15.0,
+    "unqueue": 15.0,
     "commands": 30.0,
     # A finished turn's tasks panel: a registry read (plus a bounded catch-up).
     "tasks": 30.0,

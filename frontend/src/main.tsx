@@ -11,16 +11,20 @@ import {
   bootWorkspaceHost,
   installWorkspaceFrameSink,
   installWorkspaceCloseTabKey,
+  installWorkspaceReopenKey,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
   onBrowserNativeEvent,
   onNativeWorkspaceOpen,
+  onNativeWorkspaceReopen,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
   WS_NATIVE_OPEN_EVENT,
+  WS_NATIVE_REOPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
+import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
 import { clearListPrefetch, getConfig, getPrefsShared } from "@platform/lib/api";
 import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
@@ -39,6 +43,7 @@ import App from "@shell/App";
 import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
 import { botsOpenListener } from "@shell/workspace/workspace-lib";
 import { installWorkspaceNewTabClicks } from "@shell/workspace/new-tab-clicks";
+import { hydrateSharedPins } from "@shell/workspace/shared-pins";
 import "./shell.css";
 
 // FIRST, before any of the wiring below: a throw anywhere in this module's
@@ -138,6 +143,12 @@ if (IS_SNAPSHOT) document.body.classList.add("snapshot");
 
 const root = createRoot(document.getElementById("root")!);
 
+// THE PAGE INSIDE THE SETTINGS MODAL (D1582): its hops to another settings
+// page stay in the frame, every other hop closes the modal and runs in the
+// window, Escape closes it — and the modal unmounts this root before it drops
+// the frame, so a page's cleanups run as a hop away would run them.
+installSettingsFrame(() => root.unmount());
+
 // Bounded, because an unsettled /api/config is the one boot failure that
 // shows NOTHING: no render, no error card, a themed empty page at a valid
 // URL. A local server answers this in milliseconds; a cold start under load
@@ -160,7 +171,11 @@ const CONFIG_TIMEOUT_MS = 20_000;
 // companion side pane's shut / width / full-screen stores in its first render.
 // They skip the notifications state — no embed draws the panel, and every
 // preview card on Home is an embed, so that would be one wasted request each.
-const uiState = hydrateUiState(NO_SHELL_CHROME ? [] : [hydrateNotificationsState]);
+// …and a workspace host's shared pins (SPEC §56 WS-58), so its strip paints
+// with them from the first frame instead of drawing without them and jumping.
+const uiState = hydrateUiState(
+  NO_SHELL_CHROME ? [] : shouldHostWorkspace() ? [hydrateNotificationsState, hydrateSharedPins] : [hydrateNotificationsState],
+);
 
 // The task faces' sprite, asked for NOW — before the config answers and the
 // first render mounts a workspace's tab frames, whose loads would otherwise
@@ -173,7 +188,7 @@ if (!NO_SHELL_CHROME) loadTaskSprite();
 // A workspace frame's own hops that are not its to make (Home stays Home, the
 // wizard is the whole window) go to the host instead (workspace-bridge).
 installWorkspaceFrameSink(ONBOARDING_PATH);
-// …and a tab that boots on a companion pane (`_side=claude`) hands it to the
+// …and a tab that boots on a chat door (`_side=claude`) hands it to the
 // host's right panel before the page reads its URL.
 adoptWorkspaceArrival();
 
@@ -187,7 +202,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // before any frame mounts: its frames read the mark at their module init.
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
-    const hosting = shouldHostWorkspace(config);
+    const hosting = shouldHostWorkspace();
     // BROWSER TABS (SPEC §58): a host, the flag, and the desktop app's handler
     // — decided once, here, as hosting is. Off anywhere, nothing changes.
     const browserTabs = hosting && config.browser_tabs_enabled === true && browserNativePort() !== null;
@@ -205,6 +220,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       // …and native's word on the web views, from boot on: one that arrives
       // while the layout mounts waits for it.
       if (browserTabs) window.addEventListener(BROWSER_NATIVE_EVENT, onBrowserNativeEvent);
+      // …and File → Reopen Closed Tab (§56 WS-61), the same way.
+      window.addEventListener(WS_NATIVE_REOPEN_EVENT, onNativeWorkspaceReopen);
     }
     // The native window learns whether its top document is a host (§56 WS-52).
     announceWorkspaceRole(hosting);
@@ -216,11 +233,13 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘K (Settings › Keyboard): the window's in-app search, the same way
-    // (SPEC §57; a plain window's is App's).
+    // (SPEC §57).
     installWorkspaceSearchKey();
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     installWorkspaceCloseTabKey();
+    // ⌥⇧T: reopen the newest closed tab or window (§56 WS-61).
+    installWorkspaceReopenKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();

@@ -241,20 +241,19 @@ def start(cfg: IndexConfig, root: str, full: bool = False,
         # with the UI having reported a rebuild. `full` is one-way: a full
         # rebuild already covers an incremental request, not the reverse.
         #
-        # Same one-way shape for `hint` (SPEC-scan-cost.md part 2's
-        # "correctness trap"): a live run with NO hint is a full walk (or a
-        # completed whole-root journal replay), so it covers any hinted
-        # request. A live run that IS hinted only walked its own named dirs,
-        # so it can answer a request only when the two hints are the exact
-        # same set — a live hint of {/a} does not cover a request for {/a,
-        # /b}, and (the direction it's tempting to wave through) it does not
-        # cover an UNHINTED request either, which needs the whole root, not
-        # just /a. Checking "is the request's hint a SUBSET of the live
-        # run's" would let more joins through correctly, but nothing here
-        # needs that set-logic and a wrong subset check is exactly the class
-        # of bug the ignore_sig check above was written to prevent — so this
-        # picks the conservative rule (identical or nothing) over the
-        # optimal one.
+        # Same one-way shape for `hint` (a correctness trap otherwise): a
+        # live run with NO hint is a full walk (or a completed whole-root
+        # journal replay), so it covers any hinted request. A live run that
+        # IS hinted only walked its own named dirs, so it can answer a
+        # request only when the two hints are the exact same set — a live
+        # hint of {/a} does not cover a request for {/a, /b}, and (the
+        # direction it's tempting to wave through) it does not cover an
+        # UNHINTED request either, which needs the whole root, not just /a.
+        # Checking "is the request's hint a SUBSET of the live run's" would
+        # let more joins through correctly, but nothing here needs that
+        # set-logic and a wrong subset check is exactly the class of bug the
+        # ignore_sig check above was written to prevent — so this picks the
+        # conservative rule (identical or nothing) over the optimal one.
         live_hint_key = _hint_key(live["hint"])
         hint_ok = live_hint_key is None or live_hint_key == req_hint_key
         if live["ignore_sig"] == sig and (live["full"] or not full) and hint_ok:

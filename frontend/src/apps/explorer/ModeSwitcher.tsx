@@ -29,9 +29,7 @@ export { modeTitle } from "@platform/lib/mode-name";
 // star (AppStar: the same mark the Projects row, the app cards and the app
 // page wear for an app with no icon.svg), because this mode IS the app as
 // shipped — the file's own HTML, nothing of ours wrapped around it. Named
-// "Preview" (mode-name.ts) to match. The folder pane's Preview side
-// (PREVIEW_SIDE_ICON, SideChrome.tsx) keeps its play-in-a-box glyph: that one
-// means "whatever this row's default view is", which is not always this mode.
+// "Preview" (mode-name.ts) to match.
 const RENDER_SENTINEL_ICON = <AppStar width={16} height={16} />;
 
 // Shell-baked icon for the "_listing" sentinel (PT-12/D81) — the built-in
@@ -52,7 +50,9 @@ const LISTING_SENTINEL_ICON = (
 // mode's first letter; otherwise a monochrome SVG tinted via CSS mask-image +
 // currentColor (so active/inactive coloring is free).
 export function templateModeIcon(entry: TemplateEntry): React.ReactNode {
-  if (entry.mode === "_render") {
+  // canvas.toml's `canvas` view is shown as "Preview" (mode-name.ts), so it
+  // wears the other Preview's mark too (owner, 2026-12-14).
+  if (entry.mode === "_render" || entry.mode === "canvas") {
     return RENDER_SENTINEL_ICON;
   }
   if (entry.mode === "_listing") {

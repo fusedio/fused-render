@@ -557,7 +557,7 @@ def test_a_clean_install_finishes_and_installs_the_binary(tmp_path, monkeypatch)
 
 
 def test_the_reported_install_job_points_at_preferences(tmp_path, monkeypatch):
-    """SPEC-actionable-notifications.md: no repo root applies to this job,
+    """No repo root applies to this job,
     and there is no dedicated GitHub-settings tab — /preferences is the most
     defensible destination available."""
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
@@ -940,7 +940,7 @@ def test_a_successful_publish_records_the_repo_url(tmp_path, monkeypatch):
 
 
 def test_the_reported_publish_job_points_at_the_repo_root(tmp_path, monkeypatch):
-    """SPEC-actionable-notifications.md: `PUBLISH_JOB_ID`'s row has to open
+    """`PUBLISH_JOB_ID`'s row has to open
     the repository it just published, not merely say what it was."""
     root = _repo_with_a_commit(tmp_path, monkeypatch)
 

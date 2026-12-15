@@ -60,9 +60,17 @@ PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{f
           "when it is over, merge lines that say the same thing (add the counts, keep the newest date) and move the "
           "oldest, lowest-count lines to memory-archive.md unchanged until it is clearly under. A line you remove or replace because it is out of date, merged or "
           "making room goes to memory-archive.md with today's date (one shown wrong is simply deleted). The app "
-          "archives inbox/ when you finish. Your final message is all the user sees: in it, say in a few plain sentences what the conversations showed working or failing, "
+          "archives inbox/ when you finish.\n"
+          "Then rewrite overview.json, the card at the top of your Overview tab, in your own voice: warm, a little "
+          "playful, and true to your memory and skills. It is one JSON object: \"line\", a short first-person "
+          "sentence with personality, at most 60 characters and no numbers; \"sub\", one plain sentence that backs "
+          "it with something concrete you did for the user or know, at most 110 characters; \"stat\", the most "
+          "impressive measured result you got for the user, as {\"value\": a number with its unit, at most 10 "
+          "characters, \"label\": one to three words}, or null when your memory holds none; \"ask\", three short "
+          "questions the user might ask you next, each at most 50 characters.\n"
+          "Your final message is all the user sees: in it, say in a few plain sentences what the conversations showed working or failing, "
           "what you added, what you changed, and what you left out and why, without mentioning files, folders, "
-          "notes, transcripts, reports or how this works.")
+          "notes, transcripts, reports, the Overview card or how this works.")
 #: How the transcripts are read, per agent (`{readers}`): Claude Code hands each to a cheap subagent; an agent
 #: without that tool (Copilot, Cursor) reads them itself with the same grep commands.
 READERS = {

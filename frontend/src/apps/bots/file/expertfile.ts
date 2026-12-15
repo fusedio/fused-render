@@ -101,8 +101,6 @@ export async function upload(file: File): Promise<{ ok: true; path: string }> {
   }
   if (!r.ok) {
     const err = data && typeof data === "object" ? (data as { error?: unknown }).error : undefined;
-    // Experts switched off: every /api/experts route answers the unknown-path 404.
-    if (r.status === 404 && !err) throw new ApiError("Experts are switched off. Turn them on in Preferences, then drop the file again.", 404);
     throw new ApiError((err ? String(err) : "") || text.trim() || `${r.status} ${r.statusText}`, r.status);
   }
   return data as { ok: true; path: string };

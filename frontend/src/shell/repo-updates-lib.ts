@@ -109,15 +109,10 @@ export function repoDismissSignature(repo: RepoStatus): string {
 }
 
 /** R8 — the explorer deep link a repo row's clickable body opens: the repo's
- *  own folder, with `_side=git` so the listing's companion pane lands open on
- *  its Git tab rather than whatever it was last left on (or closed) — an
- *  explicit `_side` on the url wins over that session state, and an absent
- *  one would mean "whatever the pane already shows", which is not what a
- *  click on "Newer changes available" promises. The open/close semantics of
- *  that param live in apps/explorer/listing/pane-side.ts; this just spells
- *  the one value this row ever asks for. */
+ *  own folder in its Git mode (`_mode=git`, the folder's own view of its
+ *  working tree) — what a click on "Newer changes available" promises. */
 export function repoGitHref(root: string): string {
-  return urlForFsPath(root, "?_side=git");
+  return urlForFsPath(root, "?_mode=git");
 }
 
 /** Which rows a dismissal (decision C) still hides. No server state is needed:

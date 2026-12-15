@@ -6,12 +6,17 @@
 import { describe, expect, it } from "bun:test";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import { sortForList } from "@shell/tasks-lib";
+import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
+import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsOn,
+  homeTask,
   activeRing,
   chipDoor,
   chipPath,
   hasWhereTag,
   dragging,
+  ownPlace,
   placeTags,
   chipLabel,
   chipPlace,
@@ -24,8 +29,11 @@ import {
   botStatusWords,
   keepMarks,
   onRail,
+  homeSplit,
+  splitHome,
   placeName,
   placeRoot,
+  placeTabHref,
   queuedEditHref,
   capSections,
   moreLabel,
@@ -37,13 +45,12 @@ import {
   sectionProjects,
   railScope,
   readMark,
-  fallbackRailUp,
-  paneHomeHref,
-  plusDoor,
   ringPress,
   ringMarks,
   type RailPlace,
   type RingMarkInput,
+  heldThroughTab,
+  holdThroughTab,
 } from "./claude-rail-lib";
 import { favLike, isBlockedChat } from "./rail-peek-lib";
 
@@ -447,10 +454,11 @@ describe("pinnedBots (owner, 2026-11-05)", () => {
     expect(botRingRoute({ noRoom: false })).toBe("card");
     expect(botRingRoute({ noRoom: true })).toBe("door");
   });
-  it("the bot card's status words are the page's", () => {
+  it("the bot card's status words are the page's; idle says nothing (D1691)", () => {
     expect(botStatusWords("waiting")).toBe("waiting for you");
     expect(botStatusWords("running")).toBe("running");
-    expect(botStatusWords("idle")).toBe("idle");
+    expect(botStatusWords("error")).toBe("error");
+    expect(botStatusWords("idle")).toBe("");
     expect(botStatusWords("odd")).toBe("odd");
   });
 });
@@ -548,6 +556,49 @@ describe("railRows on an open file (the folder's list, the file's first; 2026-11
   });
 });
 
+// D1682 (Akshil, 2026-12-14): the panel home on the active tab's target lists
+// the rail's narrowing as two sections — the file's then its folder's, the
+// node's then the canvas's; a folder or a whole canvas keeps one list.
+describe("homeSplit / splitHome (the panel home's two sections)", () => {
+  const APP = "/home/me/apps/weather";
+  const fileAt = (target: string, key: string) => task({ key, target, project: APP });
+
+  it("a file: its own chats, then its folder's (the one it was opened in, else its parent)", () => {
+    const split = homeSplit({ kind: "file", file: `${APP}/app.py`, dir: APP })!;
+    expect(split).toEqual({ narrow: { kind: "file", file: `${APP}/app.py`, dir: APP }, wide: APP, ours: "app.py", rest: "weather" });
+    expect(homeSplit({ kind: "file", file: `${APP}/index.html` })?.wide).toBe(APP);
+    const rows = [fileAt(`${APP}/app.py`, "a"), fileAt(`${APP}/index.html`, "b"), fileAt(APP, "c"), fileAt(`${APP}/app.py`, "d")];
+    const cut = splitHome(rows, split);
+    expect(cut.ours.map((t) => t.key)).toEqual(["a", "d"]);
+    expect(cut.rest.map((t) => t.key)).toEqual(["b", "c"]);
+  });
+
+  it("a canvas with a node selected: the node's chats by name (stamped or by target), then the canvas's", () => {
+    const place: RailPlace = { ...PLACE, file: "hex.py" };
+    const split = homeSplit(place)!;
+    expect(split).toEqual({ narrow: place, wide: DIR, ours: "hex", rest: DIR.slice(DIR.lastIndexOf("/") + 1) });
+    const stamped = task({ key: "a", canvas: { env: "unstable", name: "demo", file: "hex.json" } } as Partial<Task> & { key: string });
+    const byTarget = task({ key: "b", target: `${DIR}/hex.py` });
+    const other = task({ key: "c", target: `${DIR}/grid.py` });
+    const whole = task({ key: "d" });
+    const cut = splitHome([stamped, other, byTarget, whole], split);
+    expect(cut.ours.map((t) => t.key)).toEqual(["a", "b"]);
+    expect(cut.rest.map((t) => t.key)).toEqual(["c", "d"]);
+  });
+
+  it("a file selected in a folder's listing: that file's chats, then the folder's", () => {
+    const split = homeSplit({ kind: "folder", dir: APP, file: `${APP}/app.py` })!;
+    expect(split).toEqual({ narrow: { kind: "file", file: `${APP}/app.py`, dir: APP }, wide: APP, ours: "app.py", rest: "weather" });
+  });
+
+  it("one list, as before: a folder, an app page, a canvas with no node or no clone yet", () => {
+    expect(homeSplit({ kind: "folder", dir: APP })).toBeNull();
+    expect(homeSplit({ kind: "folder", dir: APP, word: "App" })).toBeNull();
+    expect(homeSplit(PLACE)).toBeNull();
+    expect(homeSplit({ ...PLACE, dir: null, file: "hex.py" })).toBeNull();
+  });
+});
+
 describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
   const A = "/home/me/a";
   const B = "/home/me/b";
@@ -621,7 +672,10 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
   });
   it("an active tab with no place: every other tab's rows, all faded", () => {
     const seats = railRows(all, new Map(), NO_PLACE, 1_000, [folder(A), folder(B)]);
-    expect(keysOff(seats)).toEqual([...group([a1, a2], true), ...group([b1, b2], true)]);
+    // ONE list in the List's order — and a settled row with no run in its
+    // window is ordered by the time it prints (2026-12-07), not left in the
+    // order it arrived.
+    expect(keysOff(seats)).toEqual(group([a1, a2, b1, b2], true));
   });
   it("a task in two tabs' places is seated once, in the highest group it belongs to", () => {
     // `shared` is A's by its target and B's by its project.
@@ -663,6 +717,13 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(shape(capSections(mk(4, A)))).toEqual(["a0", "a1", "active+2"]);
     expect(shape(capSections(mk(12, A)))).toEqual(["a0", "a1", "active+10"]);
   });
+  it("the count item carries the seats it hides, in the list's order (its list, 2026-12-07)", () => {
+    const more = capSections([...mk(5, A), ...mk(4, B, true)]).filter((x) => x.kind === "more");
+    expect(more.map((x) => (x.kind === "more" ? x.seats.map((s) => s.pulse.key) : []))).toEqual([
+      ["a2", "a3", "a4"],
+      ["b2", "b3"],
+    ]);
+  });
   it("each section is capped on its own, the active tab's first", () => {
     expect(shape(capSections([...mk(5, A), ...mk(3, B, true)]))).toEqual(["a0", "a1", "active+3", "b0", "b1", "b2"]);
     expect(shape(capSections([...mk(1, A), ...mk(7, B, true)]))).toEqual(["a0", "b0", "b1", "others+5"]);
@@ -693,8 +754,8 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
     expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
-  it("the count's words: the number then a plus, one digit at most", () => {
-    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
+  it("the count's words: the exact number up to nine, then 9+ (D1690)", () => {
+    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2", "3", "9", "9+", "9+"]);
   });
   it("placeProject: a folder, a file's folder, a canvas's own folder", () => {
     expect(placeProject(folder("/home/me/a/"))).toBe(A);
@@ -1002,30 +1063,6 @@ describe("chipPlace / chipDoor (the where-chip's door)", () => {
 });
 
 
-// ---- THE SHELL'S FALLBACK RAIL (owner, 2026-11-05) -------------------------
-describe("fallbackRailUp", () => {
-  it("no page rail mounted: the fallback is up", () => {
-    expect(fallbackRailUp({ pageRails: 0 })).toBe(true);
-  });
-  it("a page rail mounted: never both", () => {
-    expect(fallbackRailUp({ pageRails: 1 })).toBe(false);
-    expect(fallbackRailUp({ pageRails: 2 })).toBe(false);
-  });
-});
-
-// ---- THE + AND A RING'S PRESS BY THE PANE (owner, 2026-11-05) --------------
-describe("plusDoor", () => {
-  it("pane open, a page with a home: the New task card all the same (owner, 2026-11-08: the + never focuses the expanded sidebar)", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: true })).toBe("modal");
-  });
-  it("pane shut: the New task card, as today", () => {
-    expect(plusDoor({ paneOpen: false, paneHome: true })).toBe("modal");
-  });
-  it("no home to show: the card", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: false })).toBe("modal");
-  });
-});
-
 describe("ringPress (a list ring's plain press)", () => {
   it("the card pins, pane open or shut (owner, 2026-11-08) — the pane is the Open door's alone", () => {
     expect(ringPress({ noRoom: false })).toBe("card");
@@ -1036,22 +1073,6 @@ describe("ringPress (a list ring's plain press)", () => {
 });
 
 
-
-describe("paneHomeHref", () => {
-  it("drops the conversation's params, keeps the rest", () => {
-    expect(paneHomeHref("/apps/x?_tab=overview&session_id=s1&backend=claude#h")).toBe("/apps/x?_tab=overview#h");
-    expect(paneHomeHref("http://127.0.0.1:1880/explorer/view/a?queued=q1")).toBe("/explorer/view/a");
-  });
-  it("no conversation named: home already (null)", () => {
-    expect(paneHomeHref("/apps/x?_tab=overview")).toBeNull();
-  });
-  it("a streaming turn's `run` is a conversation too, and goes with it (2026-11-08)", () => {
-    // The + beside a running task's pane dropped `session_id` but kept `run`, and
-    // the remounted "home" resumed that very run.
-    expect(paneHomeHref("/apps/x?session_id=s1&run=r1&_tab=overview")).toBe("/apps/x?_tab=overview");
-    expect(paneHomeHref("/apps/x?run=r1")).toBe("/apps/x");
-  });
-});
 
 describe("ringMarks beside the open pane (owner, 2026-11-08: the same ring as shut)", () => {
   const o = { peekKey: null, pinned: false, openFavKey: null };
@@ -1070,6 +1091,28 @@ describe("ringMarks with another window A card pinned (`windowAHeld`; Bugbot on 
     expect(list.titleOnly).toBe(true);
     expect(ringMarks({ ...o, key: "f", foot: true, windowAHeld: true }).titleOnly).toBe(false);
     expect(ringMarks({ ...o, key: "a", foot: false, windowAHeld: false }).titleOnly).toBe(false);
+  });
+});
+
+describe("homeTask (a new chat's place, the panel home; 2026-12-07)", () => {
+  const tagsOf = (target: string, workdir: string) => {
+    const t = homeTask(target, workdir);
+    return placeTags(railScope(t, ownPlace(t)), ownPlace(t), { pageRoot: null, here: false }).map((x) => x.label);
+  };
+  it("a folder is one tag; a file is folder › file", () => {
+    expect(tagsOf("/u/Fused", "/u/Fused")).toEqual(["Fused"]);
+    expect(tagsOf("/u/Fused/app/pin/index.html", "/u/Fused/app/pin")).toEqual(["pin", "index.html"]);
+  });
+  it("a canvas clone is canvas › Canvas, a node file in it canvas › node", () => {
+    expect(tagsOf("/u/Fused/canvas/prod/user/alpha", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "Canvas"]);
+    expect(tagsOf("/u/Fused/canvas/prod/user/alpha/udf_1.py", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "udf_1"]);
+  });
+  it("a nested path or a top-level non-node file in a clone is no canvas (tasks.py `_task_canvas`)", () => {
+    const c = "/u/Fused/canvas/prod/user/alpha";
+    expect(homeTask(c + "/data/x.py", c).canvas).toBeNull();
+    expect(homeTask(c + "/canvas.toml", c).canvas).toBeNull();
+    expect(homeTask(c + "/.sync", c).canvas).toBeNull();
+    expect(homeTask(c + "/udf_1.py", c).canvas).toEqual({ env: "prod", name: "alpha", file: "udf_1.py" });
   });
 });
 
@@ -1175,5 +1218,70 @@ describe("dragging", () => {
     expect(dragging({ buttons: 1 })).toBe(true); // a text selection, a resize
     expect(dragging({ buttons: 2 })).toBe(true);
     expect(dragging({ buttons: 0 })).toBe(false); // a plain hover
+  });
+});
+
+// A place tag's tab door holds its card through the hop (Akshil, 2026-12-05).
+describe("holdThroughTab", () => {
+  it("spares that chat's card one hop and one blur, briefly", () => {
+    holdThroughTab("k1", 1000);
+    expect(heldThroughTab("k2", "hop", 1100)).toBe(false);
+    expect(heldThroughTab(null, "hop", 1100)).toBe(false);
+    expect(heldThroughTab("k1", "hop", 1100)).toBe(true);
+    expect(heldThroughTab("k1", "hop", 1200)).toBe(false);
+    expect(heldThroughTab("k1", "blur", 1200)).toBe(true);
+    expect(heldThroughTab("k1", "blur", 1300)).toBe(false);
+  });
+
+  it("lets go after a short while", () => {
+    holdThroughTab("k1", 1000);
+    expect(heldThroughTab("k1", "blur", 2600)).toBe(false);
+  });
+});
+
+describe("placeTabHref (a ring's ⌘-click tab)", () => {
+  it("names the row's own place: canvas, else folder, else file, with no chat on it", () => {
+    expect(placeTabHref({ canvas: { env: "prod", name: "HLS_Data", file: "" }, project: "/w/HLS_Data", target: "" })).toBe(
+      canvasPagePathFor("prod", "HLS_Data", { focus: "canvas" }),
+    );
+    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj" })).toBe(urlForFsPath("/w/proj"));
+    expect(placeTabHref({ project: "", target: "/w/a.py" })).toBe(urlForFsPath("/w/a.py"));
+  });
+  it("narrows to the row's file in its folder, and to the canvas node, focused", () => {
+    // An app's entry page: the app itself (D1595), not its folder listing.
+    expect(placeTabHref({ project: "/w/app/pin", target: "/w/app/pin/index.html" })).toBe(urlForFsPath("/w/app/pin/index.html"));
+    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj/src/a.py" })).toBe(urlForFsPath("/w/proj/src/a.py"));
+    // A file outside the folder is not the folder's: the folder.
+    expect(placeTabHref({ project: "/w/proj", target: "/w/projX/a.py" })).toBe(urlForFsPath("/w/proj"));
+    expect(placeTabHref({ canvas: { env: "unstable", name: "C", file: "udf_2.py" }, project: "/w/C", target: "" })).toBe(
+      canvasPagePathFor("unstable", "C", { file: "udf_2.py", focus: "node" }),
+    );
+    // The canvas row's node from its target file, as the rail scopes it.
+    expect(placeTabHref({ canvas: { env: "unstable", name: "C", file: "" }, project: "/w/C", target: "/w/C/udf_1.py" })).toBe(
+      canvasPagePathFor("unstable", "C", { file: "udf_1.py", focus: "node" }),
+    );
+  });
+  it("is null for a row with no place", () => {
+    expect(placeTabHref({ project: "", target: "" })).toBeNull();
+    expect(placeTabHref({ project: "/", target: "" })).toBeNull();
+    expect(placeTabHref({ project: "/", target: "/a.py" })).toBe(urlForFsPath("/a.py"));
+  });
+});
+
+describe("standsOn (D1689)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES/", word: "Folder" };
+  it("is the tab's own root", () => {
+    expect(standsOn(folder, "folder:/u/Fused/GOES")).toBe(true);
+    expect(standsOn({ kind: "canvas", env: "prod", name: "c", dir: null }, "canvas:prod:c")).toBe(true);
+  });
+  it("counts a file tab directly in the folder as the folder", () => {
+    expect(standsOn(folder, "file:/u/Fused/GOES/index.html")).toBe(true);
+    expect(standsOn(folder, "file:/u/Fused/GOES/sub/index.html")).toBe(false);
+    expect(standsOn(folder, "file:/u/Fused/GOES2/index.html")).toBe(false);
+  });
+  it("is another place elsewhere, and with no page", () => {
+    expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
+    expect(standsOn(folder, null)).toBe(false);
+    expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
   });
 });

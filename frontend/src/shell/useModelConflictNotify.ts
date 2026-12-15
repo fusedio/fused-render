@@ -1,23 +1,23 @@
-// ONE NOTIFICATION PER MODEL-SLOT-CONFLICT EPISODE (SPEC-model-slot-
-// conflict.md §4) — detected off the SAME `useAiRuntime` poll `ModelsDock.tsx`
-// and the sidebar's resident-model dot already share (no new transport; see
-// `aiRuntime.ts`'s own header). A conflict standing across many polls in a
-// row must raise exactly once, not on every tick it is still refused — the
-// same "backfill vs news" shape `useTaskStatusNotify.ts` solves with its own
-// `previous` map, reused here at the simpler grain of "have I already
-// notified for this capability's CURRENT standoff".
+// ONE NOTIFICATION PER MODEL-SLOT-CONFLICT EPISODE — detected off the SAME
+// `useAiRuntime` poll `ModelsDock.tsx` and the sidebar's resident-model dot
+// already share (no new transport; see `aiRuntime.ts`'s own header). A
+// conflict standing across many polls in a row must raise exactly once, not on
+// every tick it is still refused — the same "backfill vs news" shape
+// `useTaskStatusNotify.ts` solves with its own `previous` map, reused here at
+// the simpler grain of "have I already notified for this capability's CURRENT
+// standoff".
 //
-// NOT THE SAME THREE CHOICES AS THE DOCK ROW (see `DECISIONS-model-slot-
-// conflict.md`): `notify()`'s own `NotificationInput` carries only two action
-// slots (`action`/`extraAction`), never the third `liveAction` slot
-// `NotificationCard` itself supports — `ModelsDock.tsx`'s `ConflictRow` talks
-// straight to `NotificationCard` and so gets all three, but the toast here
-// cannot. Dismissing this toast is equivalent to keeping whichever model is
-// currently resident: the supervisor already serves that one normally and
-// only refuses the OTHER model's request-path loads, held or not — so the
-// two slots offered here are "Keep `<the other model>`" (switch residency)
-// and "Stop both" (`keep: null`). The dock's row stays the one place that
-// also offers "Keep `<the current resident>`" explicitly.
+// NOT THE SAME THREE CHOICES AS THE DOCK ROW: `notify()`'s own
+// `NotificationInput` carries only two action slots (`action`/`extraAction`),
+// never the third `liveAction` slot `NotificationCard` itself supports —
+// `ModelsDock.tsx`'s `ConflictRow` talks straight to `NotificationCard` and
+// so gets all three, but the toast here cannot. Dismissing this toast is
+// equivalent to keeping whichever model is currently resident: the supervisor
+// already serves that one normally and only refuses the OTHER model's
+// request-path loads, held or not — so the two slots offered here are "Keep
+// `<the other model>`" (switch residency) and "Stop both" (`keep: null`). The
+// dock's row stays the one place that also offers "Keep
+// `<the current resident>`" explicitly.
 //
 // ONLY FRESHLY AUTO-DETECTED CONFLICTS RAISE A TOAST — a capability that
 // enters `conflicts` already `held` (a `resolveModelConflict` call pre-

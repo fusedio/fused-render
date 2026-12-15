@@ -31,6 +31,12 @@ dependencies = [
     # Adding a line here is a cost every `open` user pays on first install.
     # The bar is "the embed page or `/api/run` cannot work without it".
     "fastapi>=0.110",
+    # FastAPI >= 0.165 depends on opentelemetry-api with no ceiling and calls
+    # `get_logger(name, version, provider, schema_url=...)`, which 1.46 dropped:
+    # every request through a FastAPI app raised TypeError. server/app.py turns
+    # FastAPI's telemetry off; this ceiling covers every other FastAPI app
+    # (tests, routers mounted alone). Lift it once FastAPI ships the fix.
+    "opentelemetry-api<1.46",
     "uvicorn>=0.29",
     # /api/fs/events is a WebSocket (D74); plain uvicorn has no WS protocol
     # implementation, so the ws library is a hard dependency.
@@ -77,7 +83,7 @@ dependencies = [
     # deploy, share and MCP features need on top. The version must match that
     # extra's pin (tests/test_bundle_contents.py checks it), so the base
     # engine and the full one are the same build.
-    "fused==2.9.3b18",
+    "fused==2.9.3b20",
 ]
 
 [project.optional-dependencies]
@@ -302,7 +308,7 @@ hf = [
 # WARNS on an unknown extra, so tests/test_bundle_contents.py checks that every
 # extra named here is one the installed `fused` provides.
 fused = [
-    'fused[aws,mcp]==2.9.3b18 ; python_version >= "3.11"',
+    'fused[aws,mcp]==2.9.3b20 ; python_version >= "3.11"',
     'anthropic>=0.40.0 ; python_version >= "3.11"',
     # Platform-conditional ceiling (LEAN_WHEEL_SPEC.md item 1). fused-render
     # does not use cryptography itself, but `pyjwt[crypto]` from both

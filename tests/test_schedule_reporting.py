@@ -128,10 +128,10 @@ def test_a_spawn_failure_reports_everywhere_at_once(target, monkeypatch):
 
 
 def test_a_send_alone_announces_itself_and_nothing_more(target, sent):
-    """SPEC-quiet-notifications.md §5 reverses the old rule here: starting IS
-    now news (suppressible if the run's own chat is open, never lost if it
-    isn't) — but only starting. A send that hasn't finished must not also
-    claim an outcome it doesn't have yet."""
+    """The old rule is reversed here: starting IS now news (suppressible if
+    the run's own chat is open, never lost if it isn't) — but only starting.
+    A send that hasn't finished must not also claim an outcome it doesn't
+    have yet."""
     _overdue(target)
     schedule.tick()
 

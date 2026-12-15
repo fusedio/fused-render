@@ -60,6 +60,29 @@ describe("PlusPopIntent", () => {
     intent.seeded(PLUS_DOOR);
     expect(log[log.length - 1]).toBe("open pinned");
   });
+  it("cancelPress drops a press's pending read too, and leaves a card that is up alone", () => {
+    const { clock, log, intent } = plus();
+    // The first click of a double-click: its card is still on its way.
+    intent.press();
+    intent.cancelPress();
+    intent.seeded(PLUS_DOOR);
+    clock.tick(PEEK_OPEN_MS + 1);
+    expect(log).toEqual(["seed", "cancel"]);
+    expect(intent.state).toBe("closed");
+    // A hover's read goes the same way.
+    intent.enterPlus();
+    intent.cancelPress();
+    intent.seeded(PLUS_DOOR);
+    clock.tick(PEEK_OPEN_MS + 1);
+    expect(intent.state).toBe("closed");
+    // A card already up is the caller's to close: nothing is closed here.
+    intent.press();
+    intent.seeded(PLUS_DOOR);
+    expect(intent.state).toBe("pinned");
+    intent.cancelPress();
+    expect(intent.state).toBe("pinned");
+    expect(log).not.toContain("close");
+  });
   it("a hover reads at once and shows the preview after the delay, once the read is in", () => {
     const { clock, log, intent } = plus();
     intent.enterPlus();

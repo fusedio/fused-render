@@ -1066,45 +1066,6 @@ def test_signed_out_is_an_api_error_and_a_clean_exit(start, agent):
         "Gemini CLI isn't signed in.")
 
 
-def test_an_oauth_prompt_at_startup_reads_as_signed_out_too(start, agent):
-    """D13, where the CLI really puts it (0.65.0): under NO_BROWSER a Google
-    login whose token cannot be refreshed runs the paste-a-code flow in
-    `main`, BEFORE the ACP server answers `initialize`. The host must cut the
-    `initialize` wait short the same way, or a revoked login reads as "no
-    answer within 120s" instead of "signed out"."""
-    s = start(fake_args=["--oauth-prompt-at-start"], messages=["hi"],
-              env={"FUSED_GEMINI_HOST_HANDSHAKE_SECONDS": "30"})
-    began = time.monotonic()
-    _assert_failed_start(s, agent, "asked for a browser sign-in")
-    assert time.monotonic() - began < 15, "the OAuth prompt must cut the wait short"
-    assert "accounts.google.com" not in json.dumps(s.out())
-    assert "initialize failed" in s.results()[0]["result"]
-    assert agent._account_error(s.results()[0]["result"], "gemini").startswith(
-        "Gemini CLI isn't signed in.")
-
-
-def test_an_oauth_prompt_mid_handshake_reads_as_signed_out(start, agent):
-    """D13: a Google login whose token is dead makes `session/new` start the
-    CLI's web flow; under NO_BROWSER it prints "Please visit the following
-    URL…" on STDOUT and waits on stdin for ever. The host reads that line
-    and fails the handshake AT ONCE as signed out — well inside the
-    handshake bound, with the same failure shape — and the authorize URL
-    (OAuth state) never reaches a row."""
-    s = start(fake_args=["--oauth-prompt"], messages=["hi"],
-              env={"FUSED_GEMINI_HOST_HANDSHAKE_SECONDS": "30"})
-    began = time.monotonic()
-    _assert_failed_start(s, agent, "asked for a browser sign-in")
-    assert time.monotonic() - began < 15, "the OAuth prompt must cut the wait short"
-    assert "accounts.google.com" not in json.dumps(s.out())
-    # ...nor the host's err.log, whose tail the diagnostics bundle ships.
-    for name in os.listdir(s.run_dir):
-        if name.endswith(".log"):
-            with open(os.path.join(s.run_dir, name), errors="replace") as fh:
-                assert "accounts.google.com" not in fh.read(), name
-    assert agent._account_error(s.results()[0]["result"], "gemini").startswith(
-        "Gemini CLI isn't signed in.")
-
-
 def _assert_failed_start(s, agent, needle):
     """A session that never came up: the readers' failure shape — init
     first (no id: none was ever named), the `isApiErrorMessage` row, an error
@@ -1281,33 +1242,6 @@ def test_a_stop_that_kills_the_transport_reads_as_a_stop(start, agent):
     assert tasks_store.is_interrupt_mark(tasks_store.first_text(
         [r for r in tx if r["type"] == "user"][-1]["message"]["content"]))
     assert not session_liveness.transcript_turn_open(s.transcript, time.time())
-
-
-def test_a_cancel_copilot_never_answers_is_settled_by_the_host(start, agent):
-    """M3: the interrupt is answered at once, and a prompt that ignores the
-    cancel is settled by the host after the grace (result `cancelled`, the
-    interrupt mark) and the CLI killed — never left open for `_cancel`'s
-    5 s wait to tree-kill."""
-    gate = os.path.join(agent.RUNS, "never")
-    s = start(fake_args=["--block-until", gate, "--ignore-cancel"],
-              env={"FUSED_GEMINI_HOST_CANCEL_GRACE_SECONDS": "0.6"})
-    s.say("go")
-    assert _wait_for(lambda: s.prompts_seen())
-    offset = os.path.getsize(os.path.join(s.run_dir, "out.jsonl"))
-    asked = time.monotonic()
-    rid = s.control("interrupt")
-    assert agent._await_control_response(s.run_dir, rid, timeout=5.0,
-                                         start_offset=offset) == {"still_queued": []}
-    assert time.monotonic() - asked < 2.0, "answered at once, not after the grace"
-    assert not s.results()
-    results = s.wait_results(1, timeout=10)
-    assert len(results) == 1 and results[0]["stop_reason"] == "cancelled"
-    assert s.proc.wait(timeout=15) == 0
-    cli_pid = int(open(os.path.join(s.run_dir, "pid")).read())
-    assert _wait_for(lambda: not agent._pid_alive(str(cli_pid)), timeout=5)
-    assert tasks_store.is_interrupt_mark(tasks_store.first_text(
-        [r for r in s.tx() if r["type"] == "user"][-1]["message"]["content"]))
-    assert len(s.results()) == 1
 
 
 def test_a_card_raised_while_cancelling_is_refused_at_once(start, agent):

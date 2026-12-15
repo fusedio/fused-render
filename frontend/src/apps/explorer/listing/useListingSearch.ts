@@ -46,6 +46,7 @@ import {
   subscribeFsMutations,
   subscribeIndexLifecycle,
 } from "@platform/lib/index-freshness";
+import { searchRoot } from "@apps/explorer/listing/search-scope";
 import { escapesFsPath } from "@apps/explorer/listing/query-base";
 import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
 import { navHintQCommitted, replaceSearch } from "@platform/lib/router";
@@ -108,9 +109,9 @@ interface RankAnswer {
   // caller building an absolute row path from `entry.rel` has to join it
   // onto THIS, not onto `fsPath` (api.ts's `IndexRankResult.base` doc).
   base: string;
-  // Which mode the server actually ran (resolve_query's own call — see
-  // SPEC-one-search-language.md), never re-derived client-side: it is what
-  // decides which cap applies below (listing/result-cap).
+  // Which mode the server actually ran (resolve_query's own call), never
+  // re-derived client-side: it is what decides which cap applies below
+  // (listing/result-cap).
   mode: "substring" | "glob";
   // Decision 10: `Date.now()` at issue to `Date.now()` when this answer was
   // applied — end-to-end latency the user actually felt, matching
@@ -132,7 +133,7 @@ interface RankAnswer {
 // computed, for the one hook that both drives the rank request AND is the
 // query's source of truth.
 export function useListingSearch(
-  fsPath: string,
+  folderPath: string,
   home: string | undefined,
   refresh: number,
   urlSync = true,
@@ -142,7 +143,7 @@ export function useListingSearch(
   // than wait out its full idle interval before noticing the scan.
   onScanRequested?: () => void,
   // Whether this instance ever runs the covered-but-empty scan trigger at
-  // all (SPEC-empty-search-scan.md) — default true for every real search
+  // all — default true for every real search
   // box. FileSearchField.tsx passes false: it mounts this hook purely to
   // decide when to hand a query off to the PARENT folder's own Listing
   // (`isPristineQuery`/`gateOpen`, see that file's header), never to render
@@ -159,6 +160,14 @@ export function useListingSearch(
   // The owner's unranked-search preference (D720) — same module-level cache
   // FilesHome.tsx's home search reads; both boxes honour the one setting.
   const rankedPref = useRankedSearchEnabled();
+  // D1642: the search scope — this folder, or the whole machine ("This Mac").
+  // `fsPath` below is the SEARCHED root: the folder itself, or the home root
+  // (the one the home page's box searches) when global. Everything this hook
+  // keys on a root — requests, memo, scans, base — follows it, so switching
+  // scope is just a root change. Back to the folder on navigation or when the
+  // query is cleared.
+  const [scopeGlobal, setScopeGlobal] = useState(false);
+  const fsPath = searchRoot(folderPath, home, scopeGlobal ? "global" : "folder");
   const [query, setQueryState] = useState<string>(() => (urlSync ? currentQuery() : ""));
   // Bumped to re-run the request after an error, from a real user gesture only
   // (focus / typing) — an effect-driven retry would loop forever.
@@ -232,12 +241,11 @@ export function useListingSearch(
   // a half-typed one would otherwise produce. A glob anchored at the box
   // root, like "*/*.json", never leaves the folder being searched and
   // live-filters like plain text — and NEITHER does an absolute/tilde query
-  // that resolves right back inside `fsPath` (SPEC-omnibox-search-
-  // affordance.md correction, 2026-09-10): the box always arrives pre-filled
-  // with `fsPath`'s own absolute path, so appending a pattern to what's
-  // already there is the single most natural gesture here, and it should
-  // live-filter exactly like the equivalent relative query, not wait for
-  // Enter. `escapesFsPath` (query-base.ts) is the fsPath-aware predicate
+  // that resolves right back inside `fsPath`: the box always arrives
+  // pre-filled with `fsPath`'s own absolute path, so appending a pattern to
+  // what's already there is the single most natural gesture here, and it
+  // should live-filter exactly like the equivalent relative query, not wait
+  // for Enter. `escapesFsPath` (query-base.ts) is the fsPath-aware predicate
   // this needs — `escapesBase` alone can't tell a same-subtree absolute
   // path from a genuinely different one with no `fsPath` to compare against,
   // and it stays as it is for `isPathQuery` (path-shaped-query.ts), which
@@ -336,19 +344,19 @@ export function useListingSearch(
   const asked = useRef(false);
   const sinceAsk = useRef(0);
   const polls = useRef(0);
-  // Per-query dedup for the SEPARATE covered-but-empty scan trigger below
-  // (SPEC-empty-search-scan.md): a query already asked for a scan must not
+  // Per-query dedup for the SEPARATE covered-but-empty scan trigger below:
+  // a query already asked for a scan must not
   // ask again just because the same text comes back around (backspacing and
   // retyping, or a lifecycle bump re-asking the identical query). Distinct
   // from `asked` above, which is folder+generation scoped for the uncovered
   // path.
   //
   // Keyed on the TRIMMED query, not the raw `q` this hook uses everywhere
-  // else (A1): the spec's own wording is "at most once per distinct trimmed
-  // query string" (SPEC-empty-search-scan.md), and code review finding 5
-  // caught that this used to key on raw `q` — so "src" and "src " (genuinely
-  // different requests to `indexRank`, A1) could each fire their own scan of
-  // the identical folder for what is, for this purpose, the same query.
+  // else (A1): it fires at most once per distinct trimmed query string, and
+  // code review finding 5 caught that this used to key on raw `q` — so "src"
+  // and "src " (genuinely different requests to `indexRank`, A1) could each
+  // fire their own scan of the identical folder for what is, for this
+  // purpose, the same query.
   //
   // Reset on `[fsPath]` ALONE, not `[fsPath, pinned]` — the other half of
   // finding 5. This hook and FilesHome.tsx's own copy of this same feature
@@ -460,12 +468,21 @@ export function useListingSearch(
   }, [fsPath, pinned, lifecycle, rankedPref]);
   // A new folder or an adopted generation, on the other hand, drops the answer
   // outright: those rows are about something else.
+  // …BUT A SCOPE SWITCH KEEPS THE COMMIT (D1642; Bugbot on #2909, QA
+  // 2026-12-13): "This Mac | <folder>" moves `fsPath` under the same folder
+  // and the same query. Closing the gate there asked for Enter again on a
+  // path-style query the reader had already committed, and its "Press Enter
+  // to open …" row came back up over the switch itself, which then could not
+  // be pressed. Only a new folder or generation closes it.
+  const gateFor = useRef({ folderPath, pinned });
   useEffect(() => {
     setAnswer(null);
     answered.current = false;
     setFailure("");
-    committedGate.current = null;
-  }, [fsPath, pinned]);
+    const was = gateFor.current;
+    if (was.folderPath !== folderPath || was.pinned !== pinned) committedGate.current = null;
+    gateFor.current = { folderPath, pinned };
+  }, [fsPath, pinned, folderPath]);
   useEffect(() => () => inflight.current?.abort(), []);
 
   // What to do with an answer: render it, ask for a scan, or poll. The
@@ -627,7 +644,7 @@ export function useListingSearch(
           if (ctl.signal.aborted || sourceEpoch.current !== epoch) return;
           inflightKey.current = null;
           const step = applyStep(res, epoch);
-          // The covered-but-empty scan trigger (SPEC-empty-search-scan.md):
+          // The covered-but-empty scan trigger:
           // a settled answer that says the root IS covered (reason === "")
           // but found no files is real evidence the index may be behind this
           // exact query — ask for a background scan of the answer's OWN
@@ -773,6 +790,12 @@ export function useListingSearch(
     },
     [],
   );
+
+  // D1642: the scope never outlives the search or the folder it was chosen in.
+  useEffect(() => setScopeGlobal(false), [folderPath]);
+  useEffect(() => {
+    if (query === "") setScopeGlobal(false);
+  }, [query]);
 
   const setQuery = (value: string) => {
     setQueryState(value);
@@ -1062,5 +1085,7 @@ export function useListingSearch(
     rowsAnswerQuery,
     cappedAway,
     mode,
+    scopeGlobal,
+    setScopeGlobal,
   };
 }

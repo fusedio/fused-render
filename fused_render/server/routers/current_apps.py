@@ -20,14 +20,19 @@ The row's right-click menu adds three more verbs, all folder-scoped:
   half: archive every task under the folder, keep the row.
 * ``POST /api/current-apps/open`` — stamp the row opened (its ``openedAt``):
   the sidebar's green dot clears on this, not on reading the tasks.
+* ``POST /api/current-apps/open-entry`` — a page opened in a tab: when it is
+  an app's entry page, put the app on the desk (if it is not there) and stamp
+  it opened (D1595).
 
-Two ways onto the desk: the tasks listing (`current_apps.observe`, run inside
+Three ways onto the desk: the tasks listing (`current_apps.observe`, run inside
 `tasks._task_rows`) adds the app of every new task, and
 
 * ``POST /api/current-apps/add`` — the explorer's "Open in project" button
   puts the folder on the desk by hand before hopping to its app page. Already
   there is not an error (``added: false``): the sidebar focuses the row it
   has rather than inserting a second.
+
+and ``open-entry`` above, an app opened on its entry page.
 
 The GET lists by RECENCY — newest task activity under each folder, else when
 it was added (`current_apps.list_apps`). There is no order verb: the drag and
@@ -164,6 +169,35 @@ def api_current_apps_open(patch: FolderPatch):
     # adopt it in the same tick it lifts its optimistic cover — no second read
     # that a fetch already in flight could overtake (Bugbot, 2026-09-07).
     return {"ok": True, "opened": opened, "opened_at": at, "apps": current_apps.list_apps()}
+
+
+@router.post("/api/current-apps/open-entry")
+def api_current_apps_open_entry(patch: FolderPatch,
+                                x_fused: str | None = Header(default=None)):
+    """A page was opened in a tab (the workspace host's open stamp,
+    workspace-lib `deskOpenStamp`): when ``path`` is its folder's ENTRY page
+    the app was opened — on the desk if it was not (born opened, as ``/add``
+    puts it there) and stamped opened, as ``/open`` does (D1595: a quick
+    link opens an app on its entry page, and the rail's Recent must list it).
+    The client cannot tell an entry page of an app off the desk from any
+    other ``.html``, so it asks and this decides: any other page answers
+    ``opened: false`` and changes nothing. ``apps`` is the table after a
+    change, as ``/open`` answers it."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    # An absolute path only: a relative one would resolve against the
+    # server's cwd, which no page means.
+    if not os.path.isabs(patch.path):
+        raise HTTPException(status_code=400, detail="path must be absolute")
+    page = _require_folder(patch.path)
+    at = time.time()
+    app, added = current_apps.open_entry(page, at)
+    if app is None:
+        return {"ok": True, "opened": False, "app": None, "added": False,
+                "opened_at": None, "apps": None}
+    return {"ok": True, "opened": True, "app": app, "added": added,
+            "opened_at": at, "apps": current_apps.list_apps()}
 
 
 @router.post("/api/current-apps/archive")

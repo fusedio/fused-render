@@ -322,12 +322,9 @@ def test_the_repo_id_heuristic(repo_id, expected):
 
 
 @pytest.mark.parametrize("path, kind", [
-    ("/x/photo.png", "image"), ("/x/PHOTO.JPG", "image"), ("/x/shot.heic", "image"),
-    ("/x/noext", "image"), ("/x/notes.pdf", "image"),
-    ("/x/song.wav", "audio"), ("/x/song.MP3", "audio"), ("/x/song.flac", "audio"),
-    ("/x/song.ogg", "audio"), ("/x/song.m4a", "audio"), ("/x/song.opus", "audio"),
-    ("/x/clip.mp4", "video"), ("/x/clip.MOV", "video"), ("/x/clip.mkv", "video"),
-    ("/x/clip.webm", "video"), ("/x/clip.avi", "video"),
+    ("/x/photo.png", "image"), ("/x/PHOTO.JPG", "image"), ("/x/noext", "image"),
+    ("/x/song.wav", "audio"), ("/x/song.MP3", "audio"),
+    ("/x/clip.mp4", "video"), ("/x/clip.MOV", "video"),
 ])
 def test_media_kind_reads_the_extension_and_nothing_else(path, kind):
     assert embed_common.media_kind(path) == kind

@@ -70,6 +70,13 @@ The differentiating feature is the **renderable HTML** system: HTML files can ca
 
 - **FS-1** Directory listing with name, size, modified time, type; sortable columns (sort state in URL params `sort`/`order`; **name** sorts purely alphabetically with dirs and files interleaved, **size**/**mtime** group dirs first since a dir has neither meaningfully; dot-entries always last).
 - **FS-2** Breadcrumb navigation. *(tree pane, keyboard nav: follow-up)*
+  AS OF D1642, over what follows: the path bar opens with an Up button (↑,
+  "Up one folder") that goes to the parent folder, disabled at a root and
+  absent on remote locations. While a search shows results, its "Path in …"
+  header row carries a two-way switch, the open folder's name or "This Mac"
+  ("This computer" off a Mac); "This Mac" runs the same query from the home
+  root, the search the home page's box uses. The scope returns to the folder
+  on navigation or when the search is cleared.
 - **FS-3** **DECIDED:** the explorer browses the **entire computer** — there is no root-scoping concept. The CLI may take a *start directory* (`--start-dir`, default home) but it is only the initial UI location, not a restriction.
 - **FS-4** v1 shows all files including dotfiles. *(hide/toggle: follow-up)*
 - **FS-5** Opening a file shows its preview (§5); opening a directory navigates into it. **What OPENS is a plain press's RELEASE, provided it never left the row — no drag, no sweep — or `Enter`; a MODIFIED press (Shift/Mod) only selects — on every row, in every listing, at every window width** (FS-15, D460). *This clause has gone through three shapes. It first said a single click opened, with a second click model taking over "with the split preview pane on" — two press models chosen by a pane the user no longer switched on (FS-9), so the same click in the same folder opened a file or not depending on how wide the window happened to be. That became double-click-opens, uniformly, because the pane still needed a plain click to be able to SELECT a row without navigating away from it — the pane's own Preview mode showed whatever was selected. D460 deleted that dependency (the pane is folder-scoped now, FS-10/FS-11) and with it the reason double-click ever existed, so a plain click is back to opening — this time for every row in every listing alike, with no width or pane-state exception anywhere in it.*
@@ -78,6 +85,8 @@ The differentiating feature is the **renderable HTML** system: HTML files can ca
 - **FS-8** "Open raw" escape hatch for any file: streams bytes with correct MIME type (used for download and by templates for images/video/pdf).
 
 ### Split preview pane (D185)
+(Removed, D1590: the Listing preview pane and all of FS-9 to FS-14 and the pane parts of FS-15/FS-16 — the Claude | Git side pane, its divider, width store, `_side` choice, skeleton and `explorerSide` keys. A listing is the list only; Claude chats live in the host's right panel and Git is `?_mode=git`.)
+
 
 The listing may show the selected entry's preview beside the list — Finder's list view. This is the one feature the deleted `preview` directory template had and the shell did not (D185); it lives here so it inherits the listing's watch (LS-1), file operations (§24), multi-select, streaming search (§22) and theming (§30) instead of re-implementing them.
 
@@ -587,7 +596,7 @@ const page = await fused.runPython("./reader.py",
 - **PT-11** **Icons:** a template folder may ship `icon.svg` — **monochrome** (single fill; the shell tints it via CSS `mask-image` + `currentColor`, so only alpha matters), square viewBox (24×24 suggested), legible at 16px. `icon` in the stat entry is the abs path of the `icon.svg` sitting next to the *resolved* `template.html` (the user folder's icon when a user template resolved), or `null`. The shell loads it through the existing `/api/fs/raw` endpoint — no new routes. Every built-in folder ships one. Sentinel modes (`_render`, `_listing`) have no folder, so the shell bakes their icons in (PT-12).
 - **PT-12** **Sentinel modes:** a mode name starting with `_` is a **shell sentinel** — no template folder backs it; the shell knows what it means. Server resolution special-cases sentinels: the stat entry is emitted as `{"mode": "_<name>", "path": null, "icon": null}` without touching the filesystem. The `_` prefix matches the reserved-param convention (`_mode`, `_file`). The sentinel namespace is **shell-owned**; since D73 the server keeps a **known-sentinel set** (`KNOWN_SENTINELS = {"_render", "_listing"}`, D81) and a name in that set is referenceable from **any** registry list, built-in or user — any other `_`-prefixed name is invalid (dropped + `template_error`, CT-6). Two sentinels exist:
   - **`_render`** — "render the file itself" — the default mode of the built-in `.html`/`.htm` list `["_render", "code"]`. Shell handling: iframe src `/render?path=<the file itself>` (no `_file`), shell-baked eye icon.
-  - **`_listing`** — "the shell's built-in directory listing" (sortable columns + in-folder search, FS-1/§13.4, plus the optional split preview pane, FS-9..FS-15) — the default of the universal `/` directory key (PT-13, D81), and a peer mode of `.zarr/`'s `["zarr_aoi", "_listing"]`. It backs no folder and takes no `_file`: when it is the active mode the shell **mounts its Listing component in place of the preview iframe** (no iframe at all). Shell-baked list icon.
+  - **`_listing`** — "the shell's built-in directory listing" (sortable columns + in-folder search, FS-1/§13.4, the former split preview pane, FS-9..FS-15, removed D1590) — the default of the universal `/` directory key (PT-13, D81), and a peer mode of `.zarr/`'s `["zarr_aoi", "_listing"]`. It backs no folder and takes no `_file`: when it is the active mode the shell **mounts its Listing component in place of the preview iframe** (no iframe at all). Shell-baked list icon.
 
   *The `_node` sentinel (the canvas node view) and the conditional-sentinel mechanism that existed for it (D1490: a gate function per sentinel, `SENTINEL_CONDITIONS`) are removed (D1495): a canvas node is now drawn by three gated template folders (§53), which gate themselves with an ordinary `condition.py`. A sentinel is unconditional again; a `_node` in a user registry is an unknown sentinel (dropped + `template_error`, CT-6).*
 - **PT-13** **Directory views (D65, revised by D73 and D81):** a preview target may be a **directory**. Directories resolve through the **same registry** as files (PT-7, CT-3): a key with a **trailing `/`** binds a directory's basename, and the **universal `/` key** (zero segments, CT-3) matches *every* directory at lowest specificity. The built-in registry ships `"/": ["claude", "_listing", "git", "graph", "zarr_aoi", "model_card"]` — **`claude` leads it as of D280** — *this clause used to add that the listing's preview pane read this order for its default literally (`activePaneMode` takes the first offered mode), so the lead was what a SELECTED folder row previewed as; D460 deleted that entire reading (the pane never previews a selected row's templates any more, FS-11), so the lead's only remaining consumer of this order is the FULL-SCREEN folder route below* — which resolves "first entry without `conditional`" instead (PT-8), so `_listing` still wins there from second place and opening a folder still lands on its file table. **Dropping `_listing` rather than demoting it is what would break that** — every folder would open on a gated chat with no listing at all — so it stays, and the reorder is the whole of the change (D185 removed `preview` and D264 removed `app` — the mode and its template folder are deleted, so a folder is its listing; `model_card` joined the row with D249/§37; `graph` per MD-2; `git` per §33/D193, directory-only per D235/GT-2 and gated to a folder in a work tree; the per-path timeline mode that used to close this row is deleted (PT-14); `claude` — the one chat template since D237, which deleted the second one this key used to carry — gated only on the path existing, §7.2's `/` row and PT-14/PT-16) and `".zarr/": ["zarr_aoi", "_listing"]` — so **every** directory carries a non-empty `templates` list (≥ `["_listing"]`), and dispatch is uniform: a directory previews its default mode exactly like a file. The built-in **listing is itself a mode** — the `_listing` sentinel (PT-12) — so it rides the ordinary mode switcher (PT-10) and `_mode` selection (PT-9): a plain folder's single-mode `["_listing"]` shows the listing with no switcher; a `.zarr` store shows the listing by default with the `zarr_aoi` map joining as a `condition.py`-gated peer (CT-12) once its background verdict confirms the store (`_mode=zarr_aoi` selects it). This replaces D65's one-way `?listing=1` "Browse contents" escape hatch, which is **removed** (D81) — the only way to the listing is now the `_listing` mode. In **embed** (the preview header, hence the switcher, is hidden), a corner chip toggles the `_listing` mode (writing/deleting `_mode`) so an embedded directory preview can still reach its members. Annotate (§17) is not offered for `_listing` (no iframe to overlay) — moot in the core registry since D235, where `annotate` is bound to nothing at all, but still the rule for a user who re-binds it (§16). A directory resolves to an **empty** list only when a `null` binding disables it (CT-2); the shell then falls back to the built-in listing regardless (a folder must always render something). Users bind directory views like any other key — `"/": ["_listing", "gallery"]` lists the built-in listing plus a gallery mode for every folder (built-in names are listed explicitly — there is no splice, D94); dropping `_listing` from a list forgoes the file listing for those directories (owner call, same "user can shoot themselves" posture as D73's `.html` rebind). Accepted break: old `?listing=1` bookmarks ignore the dropped param — a plain folder still lists (its default), and a `.zarr` bookmark also lists by default now (the `zarr_aoi` map is a gated peer reached via `_mode=zarr_aoi`, not the default). Accepted break (D185): the `preview` folder-preview template is **deleted** and gone from this key, and the two ways a leftover reference surfaces are **different mechanisms** — a **`?_mode=preview` URL or bookmark** is an unknown `_mode` value, so it falls back to the default (`_listing`) **silently, with no error** per PT-9 (and lands on the listing that now carries the split pane, FS-9..FS-15, which is what such a URL was asking for); a **user registry** still listing `"preview"` is instead a dangling name per CT-6/D95 — dropped from the mode list with `template_error` naming it on the stat payload and a broken (`exists:false`) row in the Templates view (§23).
@@ -645,7 +654,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
 - **DM-3** **DECIDED (v2, D34):** regular app — **Dock icon AND menu bar ✦** (Open in browser / Copy URL / Quit). No LSUIElement. Dock right-click → Quit is the discoverable lifecycle path.
 - **DM-4** **DECIDED (v2, D73):** signing is credential-driven in `scripts/build_dmg.sh` — a **Developer ID** identity in the keychain (auto-detected or via `FUSED_RENDER_CODESIGN_IDENTITY`) triggers hardened-runtime, inside-out signing + optional notarization (`FUSED_RENDER_NOTARY_PROFILE`); with no identity it **ad-hoc signs** (local testing, unchanged). Developer-ID signing is also the general fix for the repeated Downloads/Desktop/Documents prompt (one Team ID unifies the app + its executor subprocess, complementing the D72 in-process reader split). Details: `docs/signing.md`. Supersedes the earlier "Briefcase external-app" plan (D35 — Briefcase's template breaks `sys.executable`).
-- **DM-5** Launch flow: pidfile+portfile in `~/Library/Application Support/fused-render/`; liveness probe = GET `/` (file-backed, catches zombies); already running (a second source run) ⇒ open browser only; else start (1777, fall forward to 1787), write pidfile, open a Home window (`FUSED_RENDER_NO_BROWSER=1` suppresses it). A Dock click on the running app brings forward the last-used fused-render window — Home, Apps, Tasks, Bots, the explorer, Preferences alike; an app's own run window (embed) and popups excepted — or opens Home when none is open (same rule as the menu-bar Dock's Home tile and the launcher's Home row). An app clicked inside the shell opens in the explorer view in that same window. Only the launcher and the menu-bar Dock's app tiles open an app's chrome-free embed, always in a new window of its own (with tabs on and a host window open, a Dock tile opens the app's page in a tab of it instead, §56 WS-52; a launcher pick always takes the window, D1571). The Dock icon's right-click menu carries "New Window" (same as File → New Window; "New Tab" while a tabs host window is open, WS-52) when native windows are on.
+- **DM-5** Launch flow: pidfile+portfile in `~/Library/Application Support/fused-render/`; liveness probe = GET `/` (file-backed, catches zombies); already running (a second source run) ⇒ open browser only; else start (1777, fall forward to 1787), write pidfile, open a Home window (`FUSED_RENDER_NO_BROWSER=1` suppresses it). A Dock click on the running app brings forward the last-used fused-render window — Home, Apps, Tasks, Bots, the explorer, Preferences alike; an app's own run window (embed) and popups excepted — or opens Home when none is open (same rule as the menu-bar Dock's Home tile and the launcher's Home row). An app clicked inside the shell opens in the explorer view in that same window. Only the launcher and the menu-bar Dock's app tiles open an app's chrome-free embed, always in a new window of its own (with tabs on and a host window open, a Dock tile opens the app's page in a tab of it instead, §56 WS-52; a launcher pick always takes the window, D1571). The Dock icon's right-click menu carries "New Window" (same as File → New Window, a new window in tabs mode too, D1580) when native windows are on.
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
@@ -660,7 +669,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **M2 — Sidebar & bookmarks:** SHIPPED.
 - **M3 — DMG distribution:** menu-bar app + bundled CPython + build script (§12).
 - **M4 — Live editing:** autosave + live change feed (WebSocket, D74) + auto-reloading views (§13).
-- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72).
+- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72). *Removed 2026-12 — see §14.*
 - **M6 — Tab mode:** tabbed set of embed views on the §14 URL model; bookmark folders open as tab layouts (§15).
 - **M7 — Custom templates:** user template folders in `~/.fused-render/templates/` + `registry.json` extension bindings, overriding built-ins (§16).
 - **M8 — Template modes:** 1:n extension→template mapping — folder-per-template built-ins (renamed to public names), ordered mode lists (first = default), registry `list|string|null` grammar (the `"..."` splice shipped here was later removed, D94), `_mode` shell param + icon-only mode switcher, stat `templates` array replacing `template`, html folded in as the hardcoded `["_render", "code"]` sentinel list (§7, §16 / PT-6..PT-12, CT-10..CT-11).
@@ -723,9 +732,11 @@ Write surfaces are decentralized (the code editor via `/api/fs/write`; the sqlit
 - **RO-7** (D110) An archive member's **preview** copy (zip and tar readers) lands **0444**: it is a throwaway — an edit "saved" to it never reaches the archive — and the permission bit routes it through RO-1..RO-6 unchanged (stat.writable false, templates open read-only, `/api/fs/write` refuses, writer gates hold). The copy is written to a unique temp file and `os.replace`'d into place, so a re-preview swaps out a stale read-only copy and a concurrent preview of the same member never sees a half-written or permission-flapping file. Deliberate `extract`/`extract_all` output keeps the original semantics: writable, and failing loudly (EACCES) on a write-protected existing target rather than silently replacing it.
 - **RO-8** *(removed; the number is left as a gap.)*
 
-## 14. Layout Mode — Split Panes (M5)
+## 14. Layout Mode — Split Panes (M5) — REMOVED
 
-Goal: view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
+> **Removed 2026-12 (owner decision).** The split view ("Split right" / "Split down") is gone: no entry point, no `Panel.tsx`. An old `<prefix>/_panel?_layout=(…)` URL (a link, a bookmark, a restored tab) opens its **first pane** as a plain view — or the start folder when `_layout` is unreadable — via a render-time rewrite in `shell/App.tsx` (`layout-codec`'s `firstPanelPane`). The `_layout` codec and the param rules below (LM-2, LM-3, LM-7..LM-9) still stand: tab mode (§15) is built on them. LM-4..LM-6 and LM-10..LM-12 are history.
+
+Goal (historical): view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
 
 ### 14.1 URL & route
 
@@ -779,7 +790,7 @@ Goal: the same URL-is-state model as §14, but as **tabs instead of a grid**: on
 
 ### 15.4 Module
 
-- **TM-10** The §14 codec (escape/parse/encode/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; `Panel.tsx`, **`Tabs.tsx`** and `Breadcrumb.tsx` import it. `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
+- **TM-10** The §14 codec (escape/parse/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; **`Tabs.tsx`** imports it (and `shell/App.tsx`, for the retired `_panel` redirect). `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
 
 ## 16. Custom Templates — User Overrides (M7)
 
@@ -1348,9 +1359,9 @@ never imports server).
   any non-`true` stored value reading as off, so an existing install — signed in
   to Fused or not — has to opt in. On, the shell offers Canvases in the two
   places it ever did: the sidebar's primary row and rail icon (which keep their
-  own additional sign-in gate — the row is `enabled && logged_in`) and the
-  Settings menu entry (gated on this pref **alone**, since that entry has always
-  been the affordance for a feature you have not set up yet). `/canvases` and
+  own additional sign-in gate — the row is `enabled && logged_in`) and — until
+  D1582 (2026-12-04) — the Settings menu entry, which is gone: Canvases is its
+  sidebar section and its route. `/canvases` and
   `/canvases/<name>` answer regardless, exactly as they do signed out: a
   bookmark, a deep link and an open workspace survive the switch, and the page
   explains its own state. The shell reads the flag through a standalone module
@@ -1494,6 +1505,33 @@ in-app affordance to gate.
   endpoint stays** (unchanged contract, TV-4); it is now consumed by the
   Templates view instead of Preferences.
 
+### 20.7 The settings modal (D1582)
+
+- **PF-10** The Settings menu's settings entries — Templates, Skills, Claude
+  Code, Integrations, Preferences — open as ONE modal over the window, not as a
+  page or a tab; the menu has no Canvases entry
+  (Canvases is its sidebar section and its route), Help › is unchanged,
+  Shift+click on a row is a tab, and every other link or a typed URL is still
+  the page. The page runs in a frame at the address a tab shows (`<path>`, not
+  `?embed=1`) whose element carries `data-settings-modal="1"`; its hops to
+  another of these pages stay in the
+  frame and replace, any other hop (a file, a template's "create") closes the
+  modal and is made by the window. Escape closes it unless the frame spent it,
+  holds it (an open menu, list, popover or dialog, a live Skills draft) or is
+  typing in a text field or area (first press leaves it); ⌘W closes it too, ⌘K
+  and ⌘T close it and then press in the window (from the frame or the modal's
+  head alike; a page recording a shortcut keeps the press); the ✕ and the scrim close it, and the focus goes back to the
+  trigger. Opening another entry while one is up asks the old page's leave
+  guard first. The spinner holds until the framed page has painted (a retry
+  card after 15 s). Size: at most 1100 × 960 with 32px of window round it, the
+  window less 8px below 720px wide or 560px tall; only the page's content
+  scrolls inside (its search and nav stay put; Templates' title, tabs and
+  toolbar too), its scrollbar room always kept (`scrollbar-gutter: stable`) and every page on the
+  same 24px column, so switching a section or an entry moves nothing. Prefs
+  written in the frame reach the window behind at once. A dialog of the page's
+  own opens inside the frame and the modal's head dims with the page under it;
+  the ✕ and the outer scrim wait for that dialog.
+
 ---
 
 ## 21. Session Restore — Per-File Last Params (D84) — **REMOVED (D329)**
@@ -1531,6 +1569,7 @@ tree under `~/.fused-render/sidecar/` is inert residue.)*
 owned by RECENTS.**
 
 - **LSN-12** **SOME PARAMS MAY NEVER BE PERSISTED, and `_side` is the first**
+  (Removed, D1590: `_side` as a companion-sidebar state. Only the chat door `?_side=claude&session_id=…` remains, translated by the host; the never-persist rule still strips it.)
   (D326). The companion sidebar — whether it is up and which companion it shows —
   is **session-only by policy**: it opens at its default on every page load and a
   refresh is the way back from any change to it (FS-13's posture, stated for the
@@ -2371,7 +2410,13 @@ offer it — a plain `.toml` never shows the mode at all.
     mime, width, height, nodes, folders, edges, focus}`, or 422 `{error,
     no_browser?}`: no file, a file that does not parse or is not a canvas, a
     `focus` naming nothing (the names are listed), no browser, a browser
-    that failed. `canvas_layout_shot.py` starts one headless Chrome (the
+    that failed. Inside the macOS desktop app (D1613) the app draws it in a
+    hidden view of the engine its windows get — Chromium (an `FRChromiumView`
+    in a window never on screen, driven over `callDevToolsMethod:`) with
+    `chromium_windows_enabled` on and an engine that answers it, else WebKit
+    (a `WKWebView` in no window, `takeSnapshot`) — so no browser process of
+    its own starts and nothing reaches the Dock. Elsewhere (a `fused-render
+    serve`, Linux, Windows) `canvas_layout_shot.py` starts one headless Chrome (the
     browser the Bots look for; 1568 x 980 at scale 1; a profile of its own in
     a temp folder), loads the view, polls `data-cv` over DevTools, takes the
     PNG and ends the browser; two at a time, and 30 s at most INCLUDING the
@@ -3084,13 +3129,10 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
 
 - **MD-1** **One surface, not a reading mode and a writing mode.** The **note
   view** (`markdown`, the `.md` default) is a **Live Preview editor and nothing
-  else**: always editable, markup rendered in place, and no mode switcher.
-  Obsidian splits Reading view from Editing view; this deliberately does not,
-  because a mode switch here is a *template swap* rather than a sub-mode of one
-  persistent editor — the caret and the undo history would not survive it, so
-  the toggle would cost more than it does in Obsidian and buy less. A read-only
-  file is the reading view: the same decorations over a locked buffer (MD-15),
-  which unifies that path instead of branching it. The **local graph** is a
+  else**: markup rendered in place, one editor whether reading or writing. Its
+  reading view (MD-1a) is NOT a second renderer or a template swap: it is the
+  same decorations over a locked buffer, which is also what a read-only file
+  gets (MD-15), so the caret and the undo history survive a switch. The **local graph** is a
   panel inside the view (MD-19), and the **folder graph** (`graph`) is a
   directory mode over every note under the folder you are standing in. All
   three read `templates/markdown/graph.py` — one module owns parsing,
@@ -3098,29 +3140,28 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   or where it points. The folder mode calls it as `../markdown/graph.py`
   (`/api/run` resolves a relative `py` against the page's directory) rather
   than shipping a second copy.
-- **MD-1a** **There is no mode. A writable note is editable, full stop** (D620,
-  reversing D186). `writable` — read off the shell's persisted `stat.writable`
-  (MD-15) — is the ONLY editability gate; `edit`/`editWanted()`/`editing()`/
-  `applyEditMode`/`#toggle-edit` are deleted outright, not merely hidden. A
-  genuinely unwritable file (a snapshot, a read-only file) still opens locked,
-  through the SAME mechanism it always used — CM's two read-only facets
-  (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`), the
-  shared read-only badge — so removing the mode cost nothing there: the locked
-  buffer was always its own path, not a state the mode toggle shared. There is
-  no different typography, no restyled surface and no second render pipeline
-  either way (MD-1/D158). `selectedLines` still gates reveal on `writable`
-  alone, for the reason it always did — a browser text selection inside a
-  non-editable view still reaches the state's selection and would un-render
-  whatever was swiped over. **The trade this reverses:** D186 put a note behind
-  a read-only-by-default lock because the surface autosaves 2s after the last
-  keystroke with no save button, so a stray keystroke on a note opened only to
-  look at it would silently rewrite it — that risk has not gone away, it is
-  now accepted, by owner call, in exchange for one editable surface with no
-  mode chrome at all.
+- **MD-1a** **Editing and reading views, Obsidian's corner toggle** (reverses
+  D620's "no mode"). A writable note opens in the editing view; the button in
+  the document's top-right corner (a book while editing, a pencil while
+  reading, with Obsidian's "Current view: … / Click to …" tooltip; no ⌘-click
+  split) switches to the reading view and back. Reading = CM's two read-only
+  facets (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`)
+  swapped in through a `Compartment` on the RUNNING view, plus `relinkEffect`
+  to re-decorate — never a rebuild, so caret, scroll and undo survive.
+  `reading` (the `read=1` param, carried by `openNote` so a followed link opens
+  reading too) is kept apart from `writable`: every interaction gate asks
+  `canEdit()` (`writable && !reading`) — the reveal rule (`selectedLines`), the
+  table's editable cells (and its widget key, since `DomWidget` equality is the
+  key) — while saving, the conflict banner and the read-only badge ask
+  `writable`, so an edit made just before switching still flushes. A task
+  checkbox stays clickable while reading, as in Obsidian; a bare URL opens on a
+  plain click while reading (no caret to place). An unwritable file has only
+  the reading view: the toggle is hidden and the read-only badge shows. ⌘E
+  stays unbound.
 - **MD-2a** **No toolbar, and no floating corner cluster at all** (D620
   follow-up — this reverses the cluster's own earlier design). The shell's own
-  breadcrumb already names the open file, and Obsidian shows no save state, no
-  dirty indicator and no mode buttons — which left a corner cluster holding
+  breadcrumb already names the open file, and Obsidian shows no save state and
+  no dirty indicator — which left a corner cluster holding
   nothing of its own once the read/write mode (MD-1a) was removed and the
   sidebar toggle followed it into the panel it controls (MD-19a/MD-19b): a
   floating button belongs to neither the panel it opens nor the document it
@@ -3457,8 +3498,8 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   on the page (D189). Obsidian ships no default hotkey for strikethrough or
   inline code, so `⌘⇧X`/`⌘⇧E` match nothing and were chosen for being free of
   `markdownKeymap`, `basicSetup`'s default/search/close-brackets keymaps and the
-  completion keymap. `⌘E` specifically is left unbound: the read-only↔editing
-  mode (MD-1a) is the corner button only, by owner call.
+  completion keymap. `⌘E` specifically is left unbound: the reading↔editing
+  view (MD-1a) is the corner button only, by owner call.
   Two behaviours are Obsidian's rather than the naive form. A toggle with **no
   selection wraps the word under the caret** — `state.wordAt`, so there is no
   second definition of a word here — and toggles it off again from the same bare
@@ -12836,7 +12877,7 @@ is never sent it, and every alternation of their generations resets the view
 ### 53.3 `canvas_widget`: a widget or an HTML node
 
 - **NW-1 The frame.** `<base>/embed/node/<canvas>/<node>?fused_embed_auth=1&fused_embed_v=3`,
-  `<base>` the environment's `embed_url` (the custom environment's loopback
+  `<base>` the environment's `embed_url` (a deployment's loopback
   proxy when that is on) else its `base_url`, from `GET /api/canvases/status`
   — the workspace's own sources. `referrerpolicy="origin"` (the proxy admits
   the load by it) and the clipboard permissions, as the workspace's frame.
@@ -12871,8 +12912,8 @@ is never sent it, and every alternation of their generations resets the view
 
 - **NW-7 The SQL engine.** With the engine installed (§55) and the frame
   loaded from the workbench's own origin (`origin == publicOrigin`, never
-  through the embed proxy), the token message is `caps: ["sql"], sqlEngine:
-  {name, version}`; `GET /api/canvases/status` carries the same pair as
+  through the embed proxy), the token message is `caps: ["sql", "udf",
+  "udf-read", "sql-saved"], sqlEngine: {name, version}`; `GET /api/canvases/status` carries the same pair as
   `sql_engine` (null when the engine is not installed; the version is package metadata, and reading it starts
   nothing). Otherwise it is `caps: []` with no `sqlEngine`, as before, and
   every `fused-embed-sql` message is ignored, as is one for a document that
@@ -12881,13 +12922,19 @@ is never sent it, and every alternation of their generations resets the view
   makes the call.
   Frame to page, `fused-embed-sql {req, op, …}`, `req` matching
   `^[A-Za-z0-9._-]{1,128}$` (a message without one is dropped):
-  `query {sql}`; `register {name, bytes | text | handle}` (`handle`:
-  `udf:<token>`, linked, not copied); `drop {name}`; `export {name}`;
+  `query {sql}`; `register {name, bytes | text | handle, keep?}` (`handle`:
+  `udf:<token>` or `run:<key>.<gen>.<i>`, linked, not copied; `keep: {run,
+  index}` also keeps the file as file `index` of the loading run `run`,
+  §55.6); `keep {run, index, bytes}` (bytes the frame holds itself kept as
+  file `index` of `run`); `saved {key, read?}` (answers `handles`, the saved
+  run's files in order, or null, and `savedAt`; with `read: true` also
+  `files`, their bytes); `commit {key, run, count}` (the run's files
+  0..count-1 become the saved run of `key`); `discard {run}`; `drop {name}`; `export {name}`;
   `insert {table, ipc, create}` (`ipc`: an Arrow IPC stream); `cancel
   {target}` (the `req` of a running query); `reset`. Names and tables follow
   §55.2 and are refused as `invalid_args` before any call. Page to frame,
-  `fused-embed-sql-result {req, ok: true, ipc?, bytes?}` (`ipc` for a query,
-  `bytes` for an export) or `{req, ok: false, error: {code, message}}`,
+  `fused-embed-sql-result {req, ok: true, ipc?, bytes?, files?}` (`ipc` for a query,
+  `bytes` for an export, `files` for a read) or `{req, ok: false, error: {code, message}}`,
   `code` one of `invalid_args`, `not_found`, `cancelled`, `engine_error`,
   `too_large`, `unsupported`; a route's `{code, message}` passes through,
   a network failure is `engine_error`, and a handler that throws still
@@ -12899,7 +12946,9 @@ is never sent it, and every alternation of their generations resets the view
   deleted on `pagehide` and when the frame loads a new document; a 404 for the session itself (the engine went
   away) forgets it, answers that request `not_found` ("the SQL session
   ended") and lets the next message start a new one. `reset` deletes it
-  and starts none. Deleting a session does not remove registered files:
+  and starts none. Run ids are namespaced per page load before they reach
+  the server; runs a document leaves unfinished are discarded with its
+  session. Deleting a session does not remove registered files:
   they stay for the engine's life (LQ-2). SQL text and file names are never
   logged.
 
@@ -13123,7 +13172,8 @@ shared.
 
 ### 53.7 Out of scope
 
-`team/` and `public/` canvases, in any form. Writes from a node's page
+`team/` and `public/` canvases, in any form (a page may still RUN a team
+canvas's UDF with `fused.workbench.udf`, §54 SS-1a). Writes from a node's page
 (params, widget state, a rename). Cloning or adopting a reference copy from
 a node's page, and pulling when Fused has newer changes: the canvas page
 does both. Running a UDF again when a node it loads was pushed. A map for a UDF that
@@ -13197,11 +13247,33 @@ milliseconds.
 
 - **SS-1 Handle.** `fused.workbench.udf(ref, opts?)`: `ref` is `{file}` (a
   UDF's `.py`; a canvas node file runs in its canvas and environment, any
-  other needs `env`), `{canvas, name, env?}` (as saved on Fused; `env`
-  defaults to the workbench environment), or `"<canvas>/<udf name>"`.
-  `opts.env` fills a missing `env`. A malformed `ref` throws `TypeError`.
-  `handle.schema()` resolves to the UDF's parameters (an OpenAPI operation,
-  the CLI's `udf-schema`).
+  other needs `env`), `{canvas, name, env?, scope?}` (as saved on Fused;
+  `env` defaults to the workbench environment), `"<canvas>/<udf name>"`, or
+  `"team/<canvas>/<udf name>"`. `opts.env` fills a missing `env`, and
+  `opts.scope` a missing `scope`. A malformed `ref` (or a `scope` other
+  than `"user"` or `"team"`) throws `TypeError`. `handle.schema()` resolves
+  to the UDF's parameters (an OpenAPI operation, the CLI's `udf-schema`).
+- **SS-1a Team canvases.** `scope: "team"` (or the `"team/…"` string) names
+  the UDF of the canvas of that name in the signed-in account's Fused team:
+  the worker loads it with `fused.load("team/<name>", collection_name=
+  <canvas>)`, always as saved on Fused. The reference copy under `team/` is
+  never what runs, since it is read-only and may be behind. `scope` defaults
+  to `"user"` (the account's own canvas, SS-1's rule), and `handle.ref`
+  carries `scope` only when it is `"team"`. A `{file}` that is a UDF node of
+  a team canvas's reference copy (`<env>/team/<dir>/<name>.py`, its row in
+  that copy's `canvas.toml`, its `.fused-canvas.json` saying `scope: "team"`)
+  runs as that team UDF, in the copy's environment and the canvas the
+  marker names (the folder name may carry a collision suffix). Any other
+  `.py` under `team/` keeps the loose-file rule (`env` required). A team
+  UDF's run key starts `"team"`, so it never shares a saved copy with the
+  account's own canvas of the same name, and its saved results live in the
+  home folder's store (it has no canvas folder of its own, SR-3a).
+- **SS-1b Environments.** `fused.workbench.envs()` resolves to the envs
+  turned on in Preferences (`GET /api/udf/envs`, `canvases.env_summaries`):
+  `[{key, label, kind, host, available, signedIn, default}]`, `kind`
+  `"hosted"` or `"deployment"`, empty while Fused Workbench is off. No URL,
+  path or token. Agents get the same list from the `workbench_envs` MCP
+  tool, offered and pre-allowed with the S3 tools.
 - **SS-2 Run.** `handle.run(params?, {format, cache, confirm, signal, tile})`
   returns a run: `run.saved` (a Promise of a Result or null, resolving at
   once: `await run.saved`), `run.result` (a Promise of the fresh Result;
@@ -13352,10 +13424,16 @@ All guarded by `X-Fused` (GETs too); none is on the LAN allowlist.
 | `POST …/{s}/cancel` | `{query_id}` | `{}`; also for an id not started yet |
 | `POST …/{s}/keepalive` | none | `{}`; 404 `not_found` for an unknown session |
 | `PUT …/{s}/file/{name}` | raw bytes | `{}` |
-| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`; `idx:` → `unsupported`) | `{}` |
+| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`, `run:<key>.<gen>.<i>`; `idx:` → `unsupported`) | `{}` |
 | `GET` / `DELETE …/{s}/file/{name}` | | the bytes (`application/octet-stream`, nosniff + sandbox CSP) / `{}` |
 | `POST …/{s}/arrow/{table}?create=0\|1` | Arrow IPC stream | `{}`; 1 = create or replace, 0 = append |
 | `DELETE /api/sql/session/{s}` | | `{}` |
+| `POST …/{s}/saved/lookup` | `{key}` | `{handles, saved_at, bytes, gen}` or `{handles: null}` (§55.6) |
+| `POST …/{s}/saved/stage` | `{run, index, name}` | `{}`; `files/<name>` kept as file `index` of `run` |
+| `PUT …/{s}/saved/put/{run}/{index}` | raw bytes | `{}`; the body kept as file `index` of `run` |
+| `POST …/{s}/saved/read` | `{key, gen, index}` | the bytes of file `index` of the key's run committed as `gen`; `not_found` once it expired or was replaced |
+| `POST …/{s}/saved/commit` | `{key, run, count}` | `{saved_at, bytes}`; `not_found` when a file 0..count-1 was not staged |
+| `POST …/{s}/saved/discard` | `{run}` | `{}`; no live session needed |
 
 Errors are `{code, message}`: `invalid_args` 400, `engine_error` 400
 (503 while quitting, when the worker cannot start or when 16 engines are
@@ -13438,31 +13516,74 @@ stdin EOF exits at once. Spawned by the first query/insert; stopped (stdin
 closed, killed after 2 s, directory removed) by `refuse_new()` +
 `sql-engine` in `_stop_children` and an always-on shutdown hook.
 
+### 55.6 Saved runs (`sql/saved.py`)
+
+A page that loads data into the engine as a series of files can keep the
+series (a run) on disk, so its next open links the same files back at once
+instead of loading them again. fused-render never reads the files: a run is
+opaque bytes under a key. A canvas widget node uses it for data its widgets
+fetch in the frame (NW-7), the counterpart of the UDF relay's saved results
+(NW-9), where fused-render runs the UDF itself.
+
+- **SQ-1 Key.** sha256 of the session's scope, the account that scope's
+  credentials sign in as (hashed token `sub`, as SR-1) and the page's own
+  key (`[A-Za-z0-9._-]{1,128}`). The page never supplies scope or account,
+  so a run is found only by the same account in the same environment, and
+  every page that loads the same thing under the same key shares one run.
+- **SQ-2 Unit.** A run is saved whole or not at all. Each file is staged as
+  it is registered (`staging/<run>/<index>`, a hard link to the engine's
+  `files/<name>`, read-only on POSIX); `commit` with `count` makes files
+  0..count-1 the key's run, replacing the previous one (engines that linked
+  the old files keep them), and fails `not_found` when one is missing;
+  `count` 0 (an empty answer) removes the key's run instead. A file the
+  relay could not stage still registers; its run then fails to commit. A
+  run is bound to the account its first file was staged under; a commit
+  under another account is refused (`invalid_args`). An
+  unfinished run is discarded by the page or swept after an hour.
+- **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<gen>.<i>`
+  handles, which `register_link` hard-links into `files/` (§55.3). A saved
+  run is always the page's to label saved; it is not checked for freshness.
+  `gen` names one commit: a handle or read of a run since replaced (or
+  expired) is `not_found`, checked after the file is linked or opened, so
+  a reader never mixes two runs' files.
+  A page that draws bytes instead of querying them (map tiles, one run per
+  tile) stages each with `saved/put` and reads them back with `saved/read`.
+- **SQ-4 Bounds.** `<home>/cache/sql-saved/runs/<key>/` (files `0..n-1` and
+  `run.json`), never in a canvas folder. As SR-3: no size limit, older than
+  7 days is a miss and is removed, the daily UDF prune (`store.prune`) also
+  prunes runs, stale staging and interrupted replaces. `GET /api/udf/saved`
+  counts runs with the saved UDF results and `DELETE /api/udf/saved` clears
+  both (SR-5).
+
 ## 56. Workspace — Tabs On The Left, One Panel On The Right (D1514)
 
-Behind `workspace_tabs_enabled` (Settings › Experimental flags › "Tabs and side
-panel", default off), a window becomes a workspace: its pages open as tabs on
-the left, and one panel on the right shows what the rail opens there. Off,
-nothing here exists and nothing changes.
+A window is a workspace: its pages open as tabs on the left, and one panel on
+the right shows what the rail opens there. It is the only mode (D1589): the
+switch "Tabs and side panel" and `workspace_tabs_enabled` are gone, and the
+plain window they turned off (the expandable sidebar, a page's own Claude | Git
+side pane on a file) no longer exists. Where a rule below says "tabs mode
+only", "with the flag on" or "off the flag", read it as always: there is no
+off side.
 
-- **WS-1 Flag.** Only a stored `true` is on. `GET /api/prefs` answers
-  `workspace_tabs: {enabled}`; `PUT` takes a boolean or answers 400.
-  `/api/config` carries `workspace_tabs_enabled`, because the shell decides
-  before its first render. A window is a host or not for its whole life, so
-  the switch reloads the top window after a successful save — switched off
-  from inside a tab, onto that tab's own URL (no `_tabs` / `_right`).
-- **WS-2 Host and frames.** A window is a host when the flag is on, it is the
-  top window and not an embed. It keeps the window's chrome (sidebar, status
+- **WS-1 No flag (D1589).** `workspace_tabs_enabled` is not a preference:
+  `/api/prefs` and `/api/config` do not carry it, a `PUT` of it is an unknown
+  key, and a `false` left in `prefs.json` is read by nothing. A window is a
+  host or not for its whole life.
+- **WS-2 Host and frames.** A window is a host when it is the
+  top window and not an embed. A shell page in a frame that is neither an
+  embed nor one of the host's own (no `data-ws-role`) draws no window chrome. It keeps the window's chrome (sidebar, status
   bar, terminal drawer, card hosts, notifiers) and draws its page column as a
   tab strip over a stack of frames, one per tab. A frame loads the page's
   ordinary URL (no embed spelling) and keeps its page chrome; it draws none of
   the window's. The host marks each frame element `data-ws-role`
   (`home` | `tab`; `panel` for the panel's mode frame) before setting its `src`; a page reads
   its role once at load (`router.ts WS_ROLE`).
-- **WS-3 Tabs.** Home is the host's tab 0, pinned, and is not drawn in the
-  strip: the left rail's Fused mark is Home (WS-12, D1575); while Home is the
-  page no tab of the strip is the shown one, and with every tab closed the
-  strip is just its +. Every tab shows an icon — the
+- **WS-3 Tabs.** Home is the host's tab 0, pinned, and the strip's first
+  tab, fixed (D1586, superseding D1575's "not drawn"): its house icon alone
+  at 36px before every pinned tab, "Home" its name, no close and no menu,
+  never closed, pinned, unpinned or moved; the left rail's Fused mark is
+  Home too (WS-12). While Home is the page it is the shown tab. The bar's
+  first thing, left of Home, is a chevron — tab search (below). Every tab shows an icon — the
   page's own (an app's) when it sets one, else its kind's (folder, file, app,
   canvas, AI Models, Community, settings; the left sidebar's drawing where it
   has one; a Git view, `_mode=git`, the Git glyph — even over an app's own
@@ -13470,17 +13591,37 @@ nothing here exists and nothing changes.
   its title without the brand suffix, and a close that takes no seat: it
   shows under the pointer (or the keyboard's ring) floating over the title's
   end, which fades out beneath it, so a tab never changes width under the
-  pointer. A pinned tab has no close; the last tab has one (D1575). A tab is exactly as
-  wide as its icon and whole title, up to 320px (an ellipsis past it), and
-  never shrinks (D1558, D1559); past the strip's room it scrolls sideways with
-  no bar, its edges fading where tabs lie beyond them, and the shown tab is
-  always scrolled into view. While it overflows, an arrow floats over each of
-  its ends while the pointer is on the bar — taking no room, gone at an end
-  with nothing more to show — and walks it most of a stripful a press; an
-  up-down turn of the mouse wheel over the strip scrolls it sideways too. The strip is one tab stop: the arrows, Home and End walk it, Enter or
-  Space shows the focused tab, Delete closes it (WS-6); while Home is the
-  page the first tab is the stop, and a close that empties the strip hands
-  the keyboard to Home's frame. A tab's frame mounts the first time it is
+  pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
+  IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
+  shrinks"): it shrinks before it scrolls. A tab is
+  exactly as wide as its icon and whole title, up to 235px (D1625; 320px before; cut past it); when the tabs no longer fit they share the bar equally, each stopped
+  at its own title's width, so the widest give way first: an inactive tab
+  down to its icon alone (28px at least), the shown one never under 56px;
+  past that the window's own tabs SCROLL SIDEWAYS (D1687; the strip clipped
+  them before): no scrollbar and no arrows — the wheel or a trackpad moves
+  them, a 20px fade marks each end with more tabs past it — while Home and
+  the pinned tabs stand still before them, and THE SHOWN TAB IS ALWAYS IN
+  VIEW, clear of the fades and of the chevron beside the +: the run scrolls
+  to it whenever it changes (a click, the tab search, the keyboard), a tab
+  opens or closes, or the bar narrows; the tab search still lists every tab. A
+  tab's title is cut at its edge with no "…" — the letters that fit, the
+  rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
+  title fits (26px of content or less) hides its label; a shrunk INACTIVE
+  tab with under 68px of content shows no close under the pointer (Chrome's
+  cutoff) — the shown tab always has its close, and a short title standing
+  whole in its own small tab keeps it. Closed by its ×, a tab leaves the
+  others at the width each had until the pointer leaves the bar (or a tab
+  opens, the window resizes, the keyboard closes one), so the next × comes to
+  rest under the pointer. TAB SEARCH: the chevron opens a popup under it — a
+  search field, then every open tab in strip order (Home and the pinned ones
+  too), the shown one marked; typing narrows the list by every word of the
+  query in the title ("No tabs match" when none), ↑/↓ walk it from the field,
+  a row's click or Enter shows that tab and closes the popup, a row's ×
+  closes that tab by the strip's own close (WS-6; none on Home's row), Esc
+  or the chevron's second click closes it and the keyboard returns to the
+  chevron. The strip is one tab stop: the arrows, Home and End walk it, Enter or
+  Space shows the focused tab, Delete closes it (WS-6; nothing on Home), and
+  a close that leaves only Home hands the keyboard to Home's frame. A tab's frame mounts the first time it is
   shown and is kept alive hidden after — still laid out at the stack's size,
   not painted, not hit, inert, its rendering and animation frames paused
   (`visibility` + `content-visibility: hidden`, never `display: none`, PT-15a),
@@ -13488,20 +13629,45 @@ nothing here exists and nothing changes.
   hidden to its polls (`_fusedTabHidden`, `fused:tab-visibility`). After a switch the shown
   frame takes focus. A tab not loaded yet (a reload mounts only the shown one)
   is labelled from the entry's remembered title, else its page's own name.
-- **WS-4 Same page, one tab.** Two urls name the same page when their decoded
-  pathnames match (`/` is `/home`); for a non-SPA page (`/render`) and the
-  explorer's `_panel`/`_tab` routes the query counts too.
-- **WS-5 Opening.** A same-origin page (a sidebar row, a notification, the
-  brand row, a frame's hop forwarded up) opens by these rules, in order: a tab
-  already on that page is activated, and navigated too when the request
-  carries its own query or hash that differs from where the tab is; Shift+click
-  on a sidebar or Settings-menu link opens a new tab at the end; from Home, a
-  new tab at the end; otherwise the active tab goes there, by re-running the
-  navigation call inside its frame (its leave guard asks there). A foreign
-  origin opens outside the app. Cmd/Ctrl-click, a middle click and every
-  "Open in new tab" on an in-app page open a new tab too (WS-51, D1557). "That
-  page": the same path, its query and hash aside — but an explorer view's
-  Git mode is a page of its own (WS-25).
+- **WS-4 Same page, same address.** Two urls name the same page when their
+  decoded pathnames match (`/` is `/home`); for a non-SPA page (`/render`) and
+  the explorer's `_panel`/`_tab` routes the query counts too; an explorer
+  view's Git mode is a page of its own (WS-25). Two urls are the same ADDRESS
+  (D1585) when their decoded paths match and their queries are byte for byte
+  the same, the hash aside: `/x` and `/x?sort=name` are one page, two
+  addresses.
+- **WS-5 Opening** (D1585; owner: "anything that will be opened in left side
+  in tab view should be new tab, unless it is already open in which case we
+  show that as active tab"). Every open of a page on the left — a sidebar or
+  rail row, a favourite, a Settings-menu entry, the + menu's and ⌘K's picks,
+  a notification, a card's Open, a place tag, a page link in the panel, and a
+  tab's hop to ANOTHER page (below) — shows the tab already on EXACTLY that
+  address (navigated only to apply a hash the request carries), else opens a
+  new tab at the end. The tab on screen is never taken over, so nothing is
+  left and its leave guard is never asked; Back over the open closes the new
+  tab (WS-9). Four pages are one tab whatever their query: Home (tab 0,
+  WS-7), the Tasks page and the Bots page (WS-49, WS-50) and a canvas editor
+  (one canvas, one frame, WS-46) — the tab on that page is shown, and
+  navigated when the request carries its own query or hash that differs (the
+  Tasks seed and another bot as WS-49 / WS-50 say). Shift+click on a sidebar
+  or Settings-menu link asks for a new tab and gets the same. A foreign origin
+  opens outside the app. Cmd/Ctrl-click, a middle click and every "Open in new
+  tab" on an in-app page are WS-51's (D1557).
+  *In-page hops stay in their tab* (Chrome's in-site navigation). A hop a
+  tab's own page makes stays in that tab when it is on that page: its own
+  page (a param, a hash, a mode — Listing ⇄ Git too —, an app's `view`, a
+  Preferences section, a Claude Code tab, the Bots page's pages, a `/render`
+  app's own params); a section's own sub-pages (AI Models' tabs, the
+  Community's pages); in the explorer a FOLDER or a FILE — a row, a
+  subfolder, a crumb, the parent, a search's landing, a path typed into the
+  path box, from a folder view, a file view or the explorer's home page
+  (D1591); a hop that
+  replaces its own entry (a deleted canvas going to its catalog, a rename, a
+  redirect); and any pick in an old `/new-tab` page. Anything else is another
+  page and opens by the rule above — an app, a canvas (from the Canvases page
+  too), another settings page, a link to another page — and the asking tab stays where it is. A pinned tab
+  keeps only its very page (WS-7). An in-page hop onto a page another tab
+  already shows shows that tab instead (WS-46).
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
   — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
   wherever the keyboard is in the window; a pinned tab only on a second ask
@@ -13511,8 +13677,9 @@ nothing here exists and nothing changes.
   must not close the window and every tab with it); with Home the only tab,
   ⌘W is the window's own Close.
 - **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's
-  always) never leaves its page: a hop from it to any other page opens that
-  page as a new tab, as does an open while it is the shown tab; a query or
+  always) never leaves its page: a hop from it to any other page — a
+  subfolder and a section's other tab too, which an unpinned tab keeps
+  (WS-5) — opens that page as a new tab; a query or
   mode change on its own page stays in it, as do the Bots page's other bots
   and a `/render` app's own params. A pinned frame found on another page
   anyway (not by Back / Forward) is opened as a tab and put back.
@@ -13530,7 +13697,13 @@ nothing here exists and nothing changes.
   canvas by a bare deep link (no `_tabs`; a plain navigation, not a reload or
   Back / Forward — the ⌥Space launcher's pick, a pasted URL) stamps it opened
   once; a tab opening on, or moving to, another app or canvas stamps it too,
-  never a switch, a close, a reload or Back / Forward (D1575).
+  never a switch, a close, a reload or Back / Forward (D1575). An app's
+  entry page in the explorer counts as the app: opening an `.html` page
+  shown rendered (not its code, chat or another mode) asks the server,
+  which — when the page is its folder's entry — puts the app on the desk if
+  it is not there and stamps it, so it joins Recent (D1595). Until its frame
+  titles itself, a tab on a desk app's entry page wears the app's name and
+  icon.
 - **WS-9 History.** Every open, switch and close is a host history entry
   carrying `{wsActive, wsIds, wsTitles, wsPlaces}`; location syncs replace.
   Back / Forward undo and redo every step: on a traversal the strip becomes
@@ -13550,8 +13723,14 @@ nothing here exists and nothing changes.
   that never expands, top to bottom: the Fused mark (Home, where the Expand
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
-  last open, as many whole icons as fit, at most 7), the first seven
-  favourites as icons (D1577), the setup ring, Settings. No Search and no "+" on it (⌘K and the +
+  last open, as many whole icons as fit, at most 7; an app opens on its entry
+  page in the explorer, its app page only when it has none, and lights only
+  where it opens — D1595), the setup ring,
+  Settings. No favourites on it (D1591; the + menu's Favourites ▸ lists
+  them). There are no pinned
+  bookmarks and no bookmark of Home (D1586): a stored `pinned` is dropped and
+  the row kept in place, a Home bookmark is removed, a new bookmark lands on
+  top of the list. No Search and no "+" on it (⌘K and the +
   menu). Highlights compare against the active tab's own
   URL.
 - **WS-13 The wizard is the whole window.** A hop to `/onboarding` is never a
@@ -13589,8 +13768,9 @@ nothing here exists and nothing changes.
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
-  380 makes it a drawer over the tabs' right part, at 380px or the room
-  there is, the tabs keeping the whole row under it and no seam drawn. Its
+  380 makes it a drawer over the whole row up to the rail (full width,
+  since no seam is drawn there), the tabs keeping the whole row under it —
+  below the tab strip, which stays on screen over it (D1687). Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
@@ -13600,13 +13780,19 @@ nothing here exists and nothing changes.
 - **WS-18 The chat view.** One chat in the page pane's posture (chat only, PR
   chip, recap, hide in its head, place tags as links) — its head names the
   place itself too (the project, the canvas), as a rail card's does, since
-  no page stands for it. Its params are
+  no page stands for it; the tag naming the place the ACTIVE TAB stands on is
+  the rail windows' own-place tag (the outline alone, no fill, no door;
+  D1586), every other a filled link. Its params are
   `_right`'s query, kept by the page URL store's own rules (a push after a
   gesture, the throttle, Back). It is remounted when its file changes or its
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it.
+  tab never resizes the transcript above it. With no session on the active
+  tab's own target, its Recent chats are the rail's two sections: the open
+  file's chats (five, then "See more") then its folder's others, or the
+  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
+  and a whole canvas keep one list (D1682).
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -13622,7 +13808,7 @@ nothing here exists and nothing changes.
   ring opens its chat in the panel (a draft keeps its New task card); the
   mode doors their view; the + the active tab's Claude home (its
   hover card stays the New task form). There is no Tasks view: the Tasks
-  door stands only while the panel is closed, and is a page rail's door
+  door stands only while the panel is closed (a page rail's door, removed D1590),
   there (WS-49). The rail has no Git door
   and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
   pinned before goes at once, and the mode doors keep their own hairline.
@@ -13675,7 +13861,11 @@ nothing here exists and nothing changes.
   Reader, Annotate, Structure and Log Studio, every one that does (a test
   scans the templates) — and stays in the tab's URL while the mode is one of
   them; it leaves on a switch to a mode outside them and, once settled,
-  whenever the mode shown is outside them (a pasted link). A `_mode` whose
+  whenever the mode shown is outside them (a pasted link). On an app's page
+  (an `.html`/`.htm` file, which renders itself, `_render`) `view` is also the
+  app's own `fused.params` state: it is never dropped once settled, stays
+  across app ⇄ Code ⇄ Git, and goes only on a switch that crosses into or
+  out of a mode that reads one (D1579). A `_mode` whose
   drop would land the tab on a page another tab shows named no page of its
   own: that tab is shown (when this one was) and this one closes, as WS-46
   puts back a tab that stood on none.
@@ -13694,13 +13884,11 @@ nothing here exists and nothing changes.
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
   pill (on every rail). CAPPED SECTIONS (Akshil,
-  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
-  Experimental flags › "Rail: capped task sections", drawn only while
-  tabs are on, default off, read once per load through `/api/config` so
-  the switch reloads the window; off, the list is every task of every tab
-  as above): each of the two sections draws at most SIX slots — up to six
+  2026-11-30; always on in a host since D1588, its switch "Rail: capped
+  task sections" and `rail_section_cap_enabled` removed): each of the two
+  sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
-  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  rest ("2" … capped "9+"; "2+" until D1690), faded in the other tabs' section. The slots
   FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
   door): on a rail too short for both sections at their fullest the other
   tabs' section gives up slots first, down to three (two tasks and the
@@ -13717,7 +13905,7 @@ nothing here exists and nothing changes.
   tab on the seed's own address, `/tasks?seed=<folder>…` (never `project=`,
   which is the app page's scoped view); a Tasks tab on another seed or none
   is navigated to it, and an unseeded open of a seeded Tasks tab unseeds it. A
-  page's own rail (no workspace) is not capped. With the flag on, every
+  (A page's own rail outside a workspace no longer exists, D1590.) With the flag on, every
   door of the rail (Tasks, Bots outside a host, +, Git, the mode doors, the count items,
   the bot faces) says its name in the task rings' hover row panel instead
   of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
@@ -13732,21 +13920,15 @@ nothing here exists and nothing changes.
   file — the file in its parent. A published place wins. A faded ring's
   card names its own place; its click opens its chat in the panel and
   never switches the tab. A switch starts the list at its top.
-- **WS-28 Left cards in a host.** With "Left sidebar preview" on, every
-  sidebar entry keeps its hover card, and a press inside one holds it until
-  one press outside. Only a favourite's card has a pin, the left cards' rule
-  everywhere; in a host, only while the sidebar is collapsed (a pinned
-  favourite's icon) or while that card is already held. Every other card has
-  none, and a head drag pins nothing. A click on any other entry loads its
-  page in the tab (WS-5) and puts its card down; its card's Open does the
-  same.
+- **WS-28 No left cards (D1588).** The left sidebar's hover cards ("Left
+  sidebar preview", off for everybody since 2026-11-30) are removed: an
+  entry has its tooltip and its click, nothing else. WS-39 and WS-42's
+  card rules went with them.
 - **WS-29 A favourite's click.** A plain click on a favourite — its icon on
-  the COLLAPSED sidebar and its row in the EXPANDED one alike — loads it in
-  the tab by WS-5 and arms it (Update-bookmark); it shows no card. Shift+click
-  opens a new tab, armed too. Its hover card stays; on the collapsed sidebar
-  that card has a pin (a press inside holds it), in the expanded one none.
-  The card's Open loads it in the tab, Shift+Open in a new tab. A favourite with no card (another site, `/api`)
-  and every favourite with the preview off open on click as before; folder
+  the COLLAPSED sidebar and its row in the EXPANDED one alike — opens it by
+  WS-5 (a new tab, or the tab on exactly its address, D1585) and arms it
+  (Update-bookmark); it shows no card. Shift+click the same, armed too. It
+  has no hover card (WS-28). Folder
   rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
   favourite: its url equals the tab's) opens no card on hover or
@@ -13790,28 +13972,15 @@ nothing here exists and nothing changes.
   one, and a hop the tab's leave guard refuses takes its arm with it. The
   host holds no arm of its own: each tab tells it what it follows, and a
   favourite's row is marked (active, changed `*`) from the tab on screen.
-- **WS-39 Left cards keep their clicks.** In a host every left card that
-  shows a page keeps what is opened in it: a folder, a file or a link opens
-  in the card, and Back (in its head once it has gone somewhere) walks it.
-  Open loads the view the card is on in the tab by WS-5, Shift+Open in a new
-  tab; a card still on the page it came up on uses the entry's own Open (a
-  favourite's arms it). The Search row's card takes the keyboard in its
-  search box when the row's click brings it up.
+- **WS-39 (removed, D1588).** Left cards kept their clicks; there are no
+  left cards (WS-28).
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats; the list it
   was opened from, when it was the Tasks tab, is still on the left. The +
   card has no pin beside the panel, by button or by a drag of its head.
-- **WS-42 Shift on a left card.** While a left card is up in a host,
-  holding Shift turns its Open into "Open in new tab" (letting go, or the window
-  losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
-  project's still) opens the card's view in a new tab instead of acting on
-  the page under it — every card's, a favourite's, a project's, a canvas's,
-  Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
-  card is not a page: Shift leaves its Open as it is. A canvas
-  tab's label drops the page title's "Canvas: " (its glyph says it). The
-  "+ New app" card's starter chips wrap, and the "+ Canvas" card's
-  reference-canvases note sits on its own line: no left card scrolls
-  sideways. A canvas's right-click menu is the same on its collapsed icon as
+- **WS-42 Canvas labels and menus.** (Its Shift rules for left cards went
+  with the cards, D1588.) A canvas
+  tab's label drops the page title's "Canvas: " (its glyph says it). A canvas's right-click menu is the same on its collapsed icon as
   on its expanded row, and its first entry, Open, opens the canvas on
   this page; in a host the second, "Open in new tab", opens it in a new tab;
   it has no "Open in Explorer".
@@ -13845,6 +14014,28 @@ nothing here exists and nothing changes.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  *Opening a comment thread.* `comment=<thread id>` on a canvas page's URL
+  is a one-shot ask like `focus=`: the page takes it off the URL (replace,
+  no history entry) and posts `{type: "fused-embed-open-comment", threadId}`
+  to the workbench frame at its exact origin — on the frame's
+  `fused-embed-hello`, or at once when the frame is already up and the URL
+  changes in place. The workbench opens that thread beside its node or map
+  location when that is on the canvas, else in its comments drawer (canvas comments, the server-side threads of the Fused API; not the
+  `canvas.toml` notes). A workbench without the message ignores it.
+  `canvasPagePath(..., {comment})` builds one. *The agent links to a thread*
+  with it: a session on a canvas clone is told its own page path
+  (`_canvas_comment_link_note`) and writes `[label](/canvases/<env>/<name>?comment=<thread id>)`.
+  The chat renders a `/canvases/<env>/<name>` href as an in-app link
+  (`data-app-route`, no new tab, no file preview, which a bare `/x` href
+  otherwise gets): a click is an in-app hop, so on the canvas's own page it
+  is the page reading its new `comment=` ask; Cmd/Ctrl/middle-click opens
+  the href in a tab. The link names no node, but unlike another hop naming
+  none (a canvas task's door) it keeps the page's node and its chat, and
+  puts `node=` back on the URL (`nodeAfterBareHop`).
+  A tag pressed in a rail card (window A or B, hover or click) keeps that
+  card up across the tab it opens or switches to (D1592): the place change,
+  the host's new path and the new tab's frame taking the keyboard do not
+  close it; any later outside press still does.
   *One git menu in every task head* (D1569; universal — every surface that
   draws the shared task head, tabs on or off: the side panel's and the
   panes' chat head, the Tasks page's panel, the Cards popup, the New task
@@ -13874,8 +14065,8 @@ nothing here exists and nothing changes.
   opens that folder's Git view (`?_mode=git`) by the open rules with
   `newTab` in a host — a tab already on the folder's Git view is switched
   to, else a new tab opens on it; a tab on the folder's listing is another
-  page (WS-25) and is left as it is (D1549) — and off the flag the Git side
-  pane (`?_side=git`). The head's worktree tag and its menu, the worktree
+  page (WS-25) and is left as it is (D1549) (the "off the flag" Git side
+  pane, `?_side=git`, was removed, D1590). The head's worktree tag and its menu, the worktree
   hint chip, the PR tag with its "+N" and the place's own git door are gone
   from every task head (the 2026-11-19 "PR first, then worktree" tag
   priority with them).
@@ -13891,25 +14082,28 @@ nothing here exists and nothing changes.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); while the strip overflows it stays at the bar's
-  right end beside the ›, never scrolled away. A click, or ⌘T with the
+  only, "New tab"); once the tabs fill the bar it stands at the bar's
+  right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
   Search, on every platform: it opens the
   window's in-app search (§57, D1556), and the row's right end wears its
   shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
   `/new-tab` page is never its stand-in (owner: "the new tab thing is
-  gone"). Then "+ New app" (the sidebar's composer in the window's modal),
-  "+ Canvas" (the Canvases page) and, only where web pages open as tabs (§58,
-  BT-2), "+ Browser" (a blank browser tab); a hairline; Apps, Canvases (only where
+  gone"). Then "+ New app" (the sidebar's composer in the window's modal)
+  and "+ Canvas" (the Canvases page); a hairline; Apps, Canvases (only where
   the Canvases section is on), Recent files, Favourites, each an icon, its
-  name and a ›, with a submenu behind it (D1575). No page rows (Home, Tasks,
+  name and a ›, with a submenu behind it (D1575). Where web pages open as
+  tabs (§58, BT-2) the strip's menu ends with "Browser", a row with no list
+  behind it: a blank browser tab. No page rows (Home, Tasks,
   Bots, AI Models and Community are the rail's) and no Settings. A
   submenu's first row is a search field that filters that list, then every
   row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
-  in a NEW TAB by the open rules (a page already in a tab is switched to);
+  in a NEW TAB by the open rules (a page already in a tab is switched to;
+  an app on its entry page in the explorer, its app page only when it has
+  none, D1595);
   an app or canvas is stamped opened by the host's open (WS-8) and a
   favourite is armed, as the sidebar's rows do. Every opening reads the recents and the desk again.
   Moving down the kinds reads as ONE list that shifts and changes its rows
@@ -13979,10 +14173,13 @@ nothing here exists and nothing changes.
   changes.
 - **WS-46 One canvas, one frame, nothing lost** (D1517; Akshil, 2026-11-29:
   no canvas tab may affect another). Three guards.
-  *A tab moving by itself.* A hop a tab's own page makes to a page ANOTHER
-  tab already shows (WS-4; a click on the Canvases page, a link) is an open
-  of that page (WS-5): that tab is shown, the asking tab stays where it is,
-  one history entry. A change on the tab's own page is never such a hop.
+  *A tab moving by itself.* A hop a tab's own page makes to another page is
+  an open of it (WS-5, D1585: the tab on that exact address, else a new tab;
+  a canvas: the tab on that canvas): the asking tab stays where it is, one
+  history entry. An in-page hop (WS-5) onto a page ANOTHER tab already shows
+  (WS-4; a crumb to a folder another tab holds) shows that tab, the asking
+  tab staying where it is. A change on the tab's own page is never such a
+  hop.
   *A tab switching its own mode* (its mode control, Open With, App Doctor's
   "Open in git") onto a page another tab shows — only a switch across the
   Git view can be one (WS-25: Listing or a file's mode ⇄ Git) — asks the
@@ -13997,7 +14194,8 @@ nothing here exists and nothing changes.
   that one ends). Only a tab with no page to ask (not loaded, or no view
   there to answer) is loaded on that mode instead. A hop that only asks a
   tab for another mode (a link to `<p>?_mode=code` while a tab shows `<p>`)
-  switches that tab the same way. No other tab on that page: the switch
+  switches that tab the same way (D1585: only an in-page hop; from another
+  page it is an open of that address, WS-5). No other tab on that page: the switch
   happens in place, asked again after its flush. A
   tab found on such a page anyway (Back / Forward inside it, a plain anchor)
   is put back where it stood — its landing entry rewritten, in place between
@@ -14226,31 +14424,345 @@ nothing here exists and nothing changes.
   "Open Link in New Tab" and does so; a SIZED `window.open` (WebKit reports
   the features, Chromium does not) and a same-origin open that is no page
   (an OAuth start) stay real popups with their opener. The menu-bar Dock's
-  tiles (an app — its app page, not its run window —, a bot), Window → Tasks, a Finder or deep-link
-  open while the app runs, File → Open… and a menu-bar surface's new window
+  tiles (an app — its entry page in the explorer, D1595, not its run window —, a bot), Window → Tasks, a Finder or deep-link
+  open while the app runs, File → Open…, a menu-bar surface's new window and
+  the title-bar Edit (folder) button — which then leaves an app's run window
+  as it is instead of switching it to the explorer, and in a host window on
+  an app page adds the explorer tab beside it —, and a top-level embed
+  window's own way out (a `.fused` install page's "Open in explorer", a bot
+  or expert file's "Open", over `tab:<path>` on `fusedWorkspace`; that
+  window stays, and with no host it loads the page itself) —
   open a tab of the front host window (the key one, else the last used) and
   bring it forward. The native ⌥Space launcher's picks never do (D1571): an
   app opens its own run window, a page / canvas / S3 row / the Bots row a
   window already showing it or a new one, a bot a window showing the Bots
   page or a new one — tabs mode or not; the in-app ⌘K search (§57) is the
-  one that opens tabs. File → New Window (⌘N) and the Dock menu's item read
-  "New Tab" while a host window is open and open its + menu (WS-44). The
+  one that opens tabs. File → New Window (⌘N) and the Dock menu's item
+  always open a new window (D1580); a new tab is ⌘T, the + menu (WS-44). The
   native side hands the host the page's path (never its origin) by an event
   the host takes from boot on, so an open sent while its layout mounts lands
   once it has; one nobody takes is handed back and opens a window. With no
   host window (none open, the flag off, a window still booting) everything
   opens a window as before, and a window opened on a page shows it as its
-  tab (WS-8). Launch and relaunch restores are unchanged, and so are the
-  Linux app's WebKitGTK windows.
+  tab (WS-8). Relaunch restores are unchanged (a launch's session restore is
+  WS-57), and so are the Linux app's WebKitGTK windows.
 - **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
   Right-click a tab: the app's context menu (the left sidebar's) with Pin, or
   Unpin, and Close (any tab, the last too; a pinned one at once). Pinned tabs are
   the strip's first ones, each its icon alone at 36px, its name its tooltip,
   no close (WS-6); a tab pinned joins the end of that group, one unpinned
-  goes to the start of the rest. Home is tab 0, always pinned and never
-  drawn (D1575, superseding "Home may be unpinned"): it never unpins, closes
-  or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
+  goes to the start of the rest. Home is tab 0, always pinned, drawn first
+  (D1586) and fixed (D1575, superseding "Home may be unpinned"): it has no
+  menu, never unpins, closes or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
+  The pins are every window's (WS-58, D1593); a tab is dragged along its
+  own group (WS-59).
+- **WS-57 Continue where you left off** (D1593; owner, 2026-12-05). The
+  desktop app keeps its workspace host windows in
+  `last-session-windows.json` (APP_SUPPORT), each window's host path — its
+  whole strip — and never an origin (the port may change between
+  launches). SAVED AS YOU GO: on every window's address change (debounced
+  1 s, off the hot path) and at once on every window the user closes, and at
+  quit; so a restart, a crash, a force-quit or a SIGKILL brings the last
+  windows back. Written atomically (temp file + rename); read on launch
+  WITHOUT consuming it (the next save overwrites it); a garbage file reopens
+  nothing and the launch opens Home. NEVER WRITTEN EMPTY: closing the last
+  window keeps that window in it, and a quit with no window open leaves it
+  as it was — the next launch brings back the last window closed, not
+  nothing and not a plain Home. A window still booting (its page has not
+  said whether it is a host) counts while its address could be a host's,
+  and nothing is saved before the launch has opened what it opens, so a
+  restoring launch never overwrites the file half done. A restore that does
+  not stand 30 s (the app died) is counted (a marker written before the
+  restore); ONE such death restores again next time (a force-quit or a kill
+  in the first seconds is no crash loop), and only after TWO in a row does a
+  launch skip the restore and open Home, its windows going on the recently
+  closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
+  skipped session is never lost (one the list could not take holds the
+  file, unsaved over, until it can). Each window comes back at its size and
+  place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
+  (WS-60) once it has opened, so Reopen Closed Window never opens it twice
+  and one that failed to open is still there. A plain launch
+  reopens the session in place of Home; a document or deep-link launch
+  reopens it too and opens the link as a tab of the front restored window
+  (a page it already shows is switched to, never a second window; with no
+  session restored, a window as before); a relaunch
+  reopens its predecessor's windows (its own snapshot, unchanged) and
+  `<scheme>://launch` (no window, D128) none. An app's run window and a
+  popup are never part of it. Native windows only: a browser restores no
+  window.
+- **WS-58 One pin list for every window** (D1593). The pins are the
+  `pinned_tabs` pref (`GET /api/prefs`): each a page's same-origin
+  path+query, Home never listed, one per page, at most 50. A window changes
+  it by one OP at a time (`POST /api/prefs/pinned-tabs`: add, remove, order,
+  merge), applied to the stored list atomically, never by writing its copy
+  of the list — so windows changing it at once never undo each other. Every window's
+  strip is Home, then the shared pins in their order, then that window's
+  own tabs. Pin, unpin, a pin moved (WS-59) or a pinned tab closed in ANY
+  window — a browser tab of the app included — changes every open window
+  live (the prefs channel, and a re-read when a window comes back): a pin
+  joins their pins at the same place (a window's own tab already on that
+  page becomes it — one tab per page, WS-5 — never a second; by the open
+  rules, so a tab on another mode of the file, another address, stays the
+  window's own beside the pin); a tab whose page is pinned already, in
+  another of its modes, is not pinned again; an unpinned
+  tab stays in the window that unpinned it, as its own tab, and leaves the
+  others; a pinned tab closed (still the second ⌘W, WS-6) leaves every
+  window. Each window keeps its own shown tab; one whose shown pin went
+  elsewhere shows its right neighbour, else its left, as a close does. A
+  pin switching its own modes is still that pin (WS-7). Only the reader's
+  own close of a pin unpins it; a tab the host closes on its own never does.
+  A pin the server refused stays in its window as that window's own tab. The
+  strip paints with the pins from its first frame (the list is read before
+  the first render). Pins an address names that the list lacks — a restored
+  session, a bookmarked or copied URL's `_pinned` — join the list at its end
+  when the window boots (add-only, so every window a launch restores keeps
+  its own; until the server has answered, a list without them closes none
+  of them), the list's order kept; `_pinned` stays in every
+  window's URL so it describes itself (WS-8). On a traversal an entry's
+  pin the list no longer has comes back as the window's own tab. A pin whose
+  file or canvas is gone shows its own error page.
+- **WS-59 Drag a tab to move it** (D1593; Chrome's rules). A press on a tab
+  that travels 5px lifts it; it follows the pointer 1:1 along its own
+  group (drawn within it and within the strip's visible edge, opaque, above
+  its neighbours) while the others slide aside to show where it lands — a
+  neighbour gives way once the dragged tab's leading edge passes its middle
+  (Chrome's half-overlap), and a tab held against either end of its group
+  takes that end slot whatever the widths — and a press that does not
+  travel is a click, as before. Released anywhere (over a frame, outside
+  the window) a lifted tab drops where its gap is; a press that never
+  lifted ends there, and a later hover lifts nothing. Home never moves and nothing
+  goes before it; a pin moves among the pins (the shared order: every
+  window, WS-58), any other tab among the window's own tabs; a drop past the
+  boundary stops at the edge of the tab's own group — a drag never pins or
+  unpins. On the drop every tab is in its seat in one frame (the dragged one
+  settles from where it was let go); the shown tab stays shown; the URL's
+  `_tabs` follows as a replace, never a history step, and Back / Forward
+  never undo it: a traversal keeps the live order of the tabs the entry
+  shares with the strip (only which tabs, and the shown one, follow the
+  entry). Not to another window or out of the window. The keyboard, the menu and closing are unchanged.
+- **WS-60 Recently closed** (D1593; Chrome's). One list for the app,
+  newest first, at most 25, kept on disk (`recently-closed.json` in the
+  shell's state, `GET /api/workspace/closed`) so it survives a restart;
+  paths only. A tab closed in a strip by its ×, ⌘W, Delete, its menu's
+  Close or the tab search's × goes on it with its page, its strip index,
+  whether it was pinned and the window it came from; a desktop window the
+  user closed (the red button, ⌘W on Home alone, File → Close Window) goes on
+  it with its host path, its whole strip. The app closing its windows to
+  quit, relaunch, switch engines or turn windows off adds nothing, nor does
+  a tab the host closes on its own (a tab yielding to another on its page).
+- **WS-61 Reopen** (D1593). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
+  Tasks) reopens the newest entry, wherever the keyboard is in the window
+  (the host or any tab's frame, read by its physical key — it types "ˇ" on a
+  Mac — a text field's focus included, and taken so nothing is typed): a tab
+  goes back into THIS window's strip at its old index, clamped into its own
+  group — a pin comes back a pin, among the shared pins of every window —
+  and a page the strip already shows is shown instead of opened twice (the
+  open rules; a closed pin found as a window's own tab is pinned again); a
+  window opens a new window on its strip (in a browser, a new browser tab
+  on it). The desktop app's File menu has Reopen Closed Tab (⌥⇧T) and
+  Reopen Closed Window (the newest window entry; tab entries stay), the
+  Dock menu Reopen Closed Window, each greyed with nothing to reopen. A
+  press a page took never reaches the menu, so one press reopens one thing;
+  the menu's own item sends the reopen to the front host window, and with
+  no window open (the menu-bar app) the newest entry opens as a window (a
+  tab's on its page).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default until D1686: always on, no switch).
+  AS OF D1632 and D1633, over what follows: a second preference, "Inbox on
+  the left bar" (`tasks_inbox_enabled`; always on since D1686, no switch), turns
+  the list under the + into an inbox: every task that is blocked, in
+  progress or unread and every bot that is waiting, in error, running or
+  unread, in one list in the + menu's order; an item leaves once it is read
+  and no longer active, and never while its card is open or pinned. Starred
+  tasks keep their section and a bot pinned to the foot its seat. And every
+  open of a task from the left bar shows its place as the active left tab
+  with its chat in the right panel, on the Tasks page too.
+  AS OF D1640, over the inbox above: an unread or blocked item nothing has
+  moved on for a week leaves the bar (one in progress stays); the bar draws
+  five rings at most, tasks and bots together, the rest behind one count
+  item whose list rows them and opens on "Mark all as read" (that list's
+  items only); a list bot's card stands at the list's top; a bot's
+  right-click has Pin / Unpin; "Mark as unread" is offered with the chat on
+  screen too and kept until it closes.
+  AS OF D1661, over the inbox above: the list is every task of the open
+  tabs (archived aside), read or not, until its tab closes, plus every
+  unread or blocked task from anywhere (the week's limit is theirs) and the
+  bots as before, by status and then recency; a task ring's one click shows
+  its place in the left tab and its chat in the right panel, and its hover
+  says its title.
+  AS OF D1673, over the inbox above: a bot pinned to the foot is listed
+  too while it is waiting, in error, running or unread; its foot seat
+  stays. Listed bots stay as tasks do: while a Bots tab is open, read or
+  not, and the Bots tab's bot is listed; read ones go once none is open.
+  A listed bot's click opens its Bots tab (no card).
+  AS OF D1692, over the inbox above: a New task draft's ring and its row in
+  the count item's list open as a task's do: its folder in the left tab and
+  its new chat in the right panel, its words and settings in the composer;
+  its hover says its title. An old unsent chat's draft, and a draft whose
+  card already stands, keep the New task card.
+  AS OF D1690, over the inbox above: every bot the rule calls for reaches
+  the bar, as a ring or a row of the count item's list — a bot that handed
+  its browser to the reader counts as blocked whatever its status word, an
+  expert counts as a bot (at work = in progress; with a Bots tab open it is
+  listed like every bot); hidden bots never. The count item reads the exact
+  number it stands for up to nine ("4") and "9+" past that. Marking bots
+  read — the count list's "Mark all as read", a bot opened on the Bots page
+  — tells every other window at once, so their rings, list and count follow
+  without waiting for their next pulse.
+  AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
+  apart, in a 50px bar; the list has no edge fade; a movable window's border
+  lights only where a press would drag it, with the caption "Click and drag
+  to pin the chat".
+  AS OF D1688: the side panel's chat head, which a drag takes out as a
+  pinned window, shows the same caption on its first row's empty space; a
+  tab's whole title, its × and the strip's + show in the app's instant
+  caption, not the browser's `title`.
+  AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
+  apart; the starred tasks stand at the same measure; the Fused logo fills
+  its seat at 30px.
+  AS OF D1645: what an item of the bar opens (a task's, starred task's or
+  bot's window, the count list, the + menu, the Settings menu) stands 4px
+  off the bar, beside its icon, in its own four edges and a stronger border;
+  no icon wears a tab, the count item's included.
+  AS OF D1668 and D1669: an inbox item that stays because it is red has its
+  way out above its chat's composer: a task whose run broke offers Retry and
+  Mark as archived, a bot in error Retry and Ignore (its status becomes idle
+  on the server). A task on a card, a usage-limited one and a waiting bot
+  offer nothing there: their card or the limit's own Retry now is the way.
+  AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
+  AS OF D1638: the left +'s list holds the experts too, each a row tagged
+  "Expert" that opens it on the Bots page.
+  AS OF D1643: a bot's or expert's row there is a task's row — its name in
+  the folder's pill, its last line where the title is — with no "Bot" or
+  "Expert" tag.
+  AS OF D1649: the Experimental preference "Folder after title in task rows"
+  is removed; every task row (the rail's count list, a ring's hover row, the
+  Tasks page) draws its folder pill before the title.
+  AS OF D1691: a bot's status reads the same on every surface — the Bots
+  page, Home's Bots card, the left bar's faces, cards and menus, the left
+  +'s list, Cmd+K, the native launcher and the Dock. One set of words
+  ("running", "waiting for you", "paused", "error"; idle says nothing) and
+  the one bot dot: in Cmd+K and the launcher an errored or waiting bot wears
+  the red dot, a running one the yellow, never the apps' green "open" dot.
+  Home's Bots card says the status once, in its pill (none when idle), with
+  the bot's detail or its last message under the name — no "Something went
+  wrong", no "Idle". The Dock's and launcher's `running` flag is a running
+  task only.
+  AS OF D1639 (with the preference on or off): every bot icon wears one
+  status dot — blinking yellow in progress, red blocked, green unread, none
+  when done — and the Settings icon wears none.
+  AS OF D1637: the left +'s "New task in <folder>", on a tab that names no
+  folder of its own (Home, Tasks, Bots…), also shows the default folder as
+  the active left tab, the new chat riding on that history step. A canvas,
+  folder or file tab stays as it is.
+  AS OF D1635 and D1636 (both with the preference on or off): a rail window
+  has no pin icon — it is pinned by dragging its head, a pinned window keeps
+  its ×, the Pin button shows only under keyboard focus — a pinned task's
+  ring wears a 1px border, and a movable window's border lights while the
+  pointer rests on its head's first row. The + menu's Search row is a field
+  holding the keyboard as the menu opens; text typed or pasted there opens
+  the window's search on it.
+  AS OF D1648: a read inbox item keeps its seat on the left bar only under
+  the bar's own card for it (or a pinned window), not while its chat merely
+  sits in the right panel.
+  AS OF D1647: the chat's own seen mark counts a reply as finished once the
+  restore has said whether a run is live, not after the whole ~3 s live-run
+  watch, so a short look at a read chat leaves no NEW rule behind.
+  AS OF D1631, over what follows: the left +'s menu has no Search row (the
+  tab bar's + keeps its own). And nothing is marked read automatically
+  unless the reader is here (`platform/lib/reader-here`): the window
+  visible, the app's window focused, the document's tab the shown one. That
+  one rule gates a task's unread (open in the panel, a pinned card, its
+  page), the chat's own NEW mark, and a bot's seen mark; a hover preview
+  moves none of them.
+  AS OF D1630, over what follows: the bar has no Bots door. The left +'s
+  menu reads Search, "+ New task in <folder>", "Open all tasks", "Open bots"
+  (the Bots page in a tab), a hairline, then ONE list of tasks and bots:
+  status first (the Tasks list's rank; a bot running is In progress, waiting
+  is Blocked, in error is Needs attention, else Done), newest first within a
+  status. A bot's row: face, name, "Bot" tag, last message, message count,
+  time; a press opens the bot in a tab. Hidden bots and experts are not rows.
+  AS OF D1629, over what follows: the two + menus hold different rows. The
+  left bar's + is Search, then the Tasks list at the menu's root — "+ New
+  task in <folder>", "Open all tasks", a hairline, the rail's tasks — with
+  no Canvases, Local apps or Files row and no update dot on its door. The
+  tab bar's + is Search, Canvases, Local apps (Community in it) and Files,
+  with no Tasks row.
+  AS OF D1624, over what follows: the bar's column reads the +, the chats,
+  the favourites and the pinned bots, then the Bots door at its foot, over
+  the setup ring and Settings. There is no Tasks door and no New task door
+  (a draft's ring still opens its card). The + menu's Tasks list is headed
+  by "+ New task in <folder>" — the shown tab's canvas or folder, "Fused"
+  for the default workspace and for pages with no place — which opens the
+  panel, closed or open, on that folder's new chat, and by "Open all tasks"
+  (the Tasks page in a tab). Its Files list is headed by the user's
+  directory ("~", the account's name, the folder's path; the explorer on it)
+  and "S3 Buckets" (s3://), each an icon, a name and a path, as the
+  favourites under them. The tab bar ends in a box never narrower than 80px,
+  so its + stops 80px from the panel's seam or the window's edge. The
+  chevron (tab search) is not drawn while the tabs have room; once the bar
+  has shrunk them to 120px each or less (D1680; at that box until then,
+  D1626) it stands between the last tab and the +, and it stays while its
+  list is open. The box holds "Ask AI" under the default agent's mark
+  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  closed (D1626), which opens the panel on the shown tab's new chat; it is
+  greyed, and takes no click, while the open panel already shows that new
+  chat (D1627). The tab bar's + menu and its lists keep over the tabs'
+  column, off the right panel, unless the column is too narrow (D1681).
+  "Tasks on the left" (`tasks_left_enabled`; always on since D1686, no
+  switch; before it, Preferences → Experimental flags). The task rail
+  leaves the window's right edge and rides the left bar's column, which
+  reads, under the Fused mark and with no hairline: a copy of the strip's +
+  (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
+  its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
+  shows its caption "New task" (D1688: its name too, as its menu is
+  the tasks list), so what follows about its preview is history;
+  D1621: a hover previews the menu, a click holds it (D1622:
+  the preview leaves the keyboard where it was, the held menu is not modal,
+  and it and the rail's windows quiet each other's previews), and with
+  the preference on the menu reads Search, Tasks, Canvases, Local apps,
+  Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
+  Community; "Home" and S3) stays in view over the scrolling recent
+  tasks, canvases, apps and favourites, or a line saying there are none; "+ New task" there opens the Tasks page's form over the window, on the Fused workspace (D1623)), Bots, Tasks, the New chat door, then the chats; then the
+  favourites and the pinned bots above the setup ring and Settings. Bots and
+  Tasks there are the rail's own doors (D1620), each with a window A card as
+  the New chat door has: a hover previews the page's card (the Tasks page; the
+  bots' list, a bot's chat on a row's press), a press holds it, the door's
+  press closes a temp card, one window A card at a time. A double-click, a
+  modified press, the card's Open and the right-click's Open are the page in
+  its tab; the door keeps the icon's dot, words and "Mark all as read". The +
+  has no card. Recent,
+  AI Models and Community leave the left bar: "AI models" (D1623) is the Settings
+  menu's first row (the page in a tab of its own, as the icon opened it; a
+  resident model's dot shows on Settings when no update's does) and
+  "Community" is a row of the + menu, in both copies — under "+ New app" in
+  the Local apps list (D1621) — (the Installed page while an update waits,
+  its dot on the row and on the bar's +). The panel keeps the window's right edge, its seam on
+  its left, as it is with the rail on the right; no rail stands after it
+  (`--claude-rail-w` is 0). POPUP FIRST: a rail on the left drives no panel
+  (WS-41's closed rule, whatever the panel does). A ring's hover or press
+  opens its card beside the rail, a favourite's too, with the panel open or
+  closed; a double-click, or the card's Open, takes the chat into the panel.
+  The New chat door is a card's door there: a hover previews the New task
+  card, a press holds it, and a double-click opens the panel on the Claude
+  home; held, it wears the bar's one 28px highlight. A row of the count
+  item's list ("N more tasks") opens that task's card too, where window A
+  stands: the count item is the card's door (lit while it stands, Escape
+  returns to it, its press brings the list back). The bar's + is no door of
+  the rail's windows: a press on it closes a temp card, as a press on the
+  page does, and its menu opens alone. The panel's chat ring wears no tab. Every
+  rule of the rail's windows is the same rule in a mirror: a card stands to
+  the rail's right, the same gap away; its grips are its right edge, its
+  right corners, its top and its bottom, and a drag away from the rail
+  widens it; the width magnet, the push that clears a pin, the first pin's
+  place and the safe cone are turned the same way; ArrowRight steps from a
+  ring into its card and ArrowLeft back out; hints open to the right. A
+  pinned window that floats keeps its place on screen when the switch
+  flips. The switch applies at once in every window and no tab reloads: the
+  row's DOM order (tabs, panel, rail) never changes (TM-5). A Preferences page open in another window follows
+  that write too, so its switch never says one side while the window stands
+  on the other. Under 700px the left bar stays, because it carries the tasks.
+  Off, everything is as it was.
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 
@@ -14269,7 +14781,8 @@ has both.
   from its theme (`--search-*` tokens, the native palette value for value), so
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
-  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
+  dot instead, D1691), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In
@@ -14284,13 +14797,15 @@ has both.
   text in the field (typed ahead of its reply, ↩, a digit or a click do
   nothing; `+0` is always Home); the field is a combobox over the list.
 - **IS-2 Keys.** ↑/↓ select, a pointer move selects, ↩ or a click opens, Esc
-  clears a query and then closes, `<row modifier>+1…9` opens the Nth row and
-  `+0` Home (the launcher's row modifier, ⌥ by default; Alt off a Mac), Tab
+  clears a query and then closes, ⌥1…9 opens the Nth row and ⌥0 Home (Alt off
+  a Mac), Tab
   stays in the field. A press on the scrim closes it; the shortcut again
   toggles it closed. While it is up it holds the overlay lock and a modal
   token (the page's own keys and another surface's Esc stand down), and in
-  the Mac app the launcher's system-wide shortcuts are suspended (as the
-  Preferences recorder suspends them) so ⌥1…9 reach it, then given back.
+  the Mac app the launcher's system-wide ⌥Space is suspended (as the
+  Preferences recorder suspends it), then given back. ⌥Space is the
+  launcher's only system-wide shortcut: the global ⌥1…9 / ⌥0 app shortcuts
+  and their row-modifier setting were removed (2026-12-11).
 - **IS-3 The shortcut.** ⌘K by default (Ctrl+K off a Mac), an in-app key —
   never a system hotkey. Stored as `search_hotkey` (`GET /api/prefs`
   `search: {hotkey}`; `PUT` canonicalises it like `launcher_hotkey` and
@@ -14324,6 +14839,25 @@ has both.
   tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
   the tab shown. In a plain window it is that window's navigation (Home the
   front door, a bot `/bots/<id>`).
+- **IS-7 Pages (Cmd+K only, D1665).** The native panel keeps its rows, its
+  Home row and ⌥0 as they are; none of this reaches it (`view=palette`,
+  `host.palette`). Cmd+K has no shell row ("Fused Render" / "Open the shell"):
+  Home is a page result. A tab strip under the field, "All" and "Pages",
+  switches by click, Tab / Shift+Tab, or the typed `:page ` / `:pages `
+  prefix. The server holds the one page list (`launcher.page_rows`): Home,
+  Tasks, Bots, Canvases (only when canvases are offered), Apps, Community, Installed apps, Skills,
+  Claude Code config, Templates, Preferences (Monitor only when its flag is on), a row for every
+  Preferences group in the settings registry, and every AI Models tab; a test
+  fails when a registry group has no row. Page rows are searched by name, url
+  path (`claude-config`, `ai-models/engines`) and keywords ("settings"; Home also
+  answers to the app's name and "shell"), a keyword ranking just under a name's
+  tiers. The "Fused Bot" row is gone from Cmd+K too: the Bots page is the one
+  row that opens /bots. On All an empty query lists no pages and a typed
+  one ranks at most five (substring and prefix matches only) into the one list,
+  tagged "Page"; the Pages tab lists them all on an empty query and filters
+  them as the user types. A pick opens a settings page (Preferences group,
+  Skills, Claude Code, Templates) as the settings modal on that group, as the
+  settings menu does; any other page opens as a new tab (IS-5).
 - **IS-6 Doors.** The sidebar's Search row — in a host in Home's place
   (WS-31), in a plain window under Home, collapsed and expanded, on every
   platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard
@@ -14332,7 +14866,7 @@ has both.
 
 - **WS-55 The panel's chat marks the page on the left** (D1563, D1566,
   D1569, D1570).
-  Tabs mode only; off the flag, and on every other surface (a page's own
+  Tabs mode only; on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
   The panel's chat — a task's chat or the folder's Claude home — gets
@@ -14341,7 +14875,7 @@ has both.
   *The page tools.* They sit in the panel chat's own head, in its first row
   at the right, immediately before the ⋮ — in a task's chat and on the
   Claude home alike — never in the composer and not in the tab strip (D1569,
-  D1570). They are the chat's own three seats, as a page's Claude pane draws
+  D1570). They are the chat's own three seats, as a page's Claude pane drew
   them: Screenshot · Comment · Annotate (the spoken walkthrough's mic; absent
   where the machine cannot record), in the chat's look and its orange
   accent — no joined button, no menu. They keep their states as icons: the
@@ -14480,14 +15014,13 @@ has both.
 
 ## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
 
-In the macOS app, with tabs on (§56), a web page can be a tab of the window:
-a dev server, a pull request, a doc. Off by default (`browser_tabs_enabled`;
-Settings › Experimental › "Browser tabs", a row drawn only while "Tabs and
-side panel" is on; the window reloads on the switch). It exists only in a
-Chromium window of the desktop app with both switches on: a plain browser, a
-WebKit window, a window with tabs off and Linux are exactly as before — their
-external links go to the default browser (§12), and nothing of this section
-is drawn.
+In the macOS app a web page can be a tab of the window (§56): a dev server, a
+pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
+Experimental › "Browser tabs", a row under "Chromium engine for windows",
+drawn only while that is on; the window reloads on the switch). It exists
+only in a Chromium window of the desktop app with the switch on: a plain
+browser, a WebKit window and Linux are exactly as before — their external
+links go to the default browser (§12), and nothing of this section is drawn.
 
 - **BT-1 What a browser tab is.** An ordinary tab (WS-3) whose frame holds
   the shell page `/browser?url=<the web address>` (`shell/workspace/browser/
@@ -14502,9 +15035,10 @@ is drawn.
   the window — a chat's link, a PR or branch tag, a markdown file's, a
   `window.open` — where it used to leave for the default browser: the host's
   open rule, and under it the native window's own link policy, so a plain
-  anchor in any frame is caught too. (b) The + menu's **+ Browser** row
-  (WS-44), the last of its "+" rows: a blank tab with the keyboard in its
-  address field. (c)
+  anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
+  (WS-44), under Files: a blank tab with the keyboard in its address field;
+  the left bar's copy of the menu (WS-62) has no such row. (c)
+
   A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
   middle click, the right-click menu's "Open Link in New Tab" — one per press
   of the reader's in that page (a key or a mouse button, within 5 s; a

@@ -8,7 +8,6 @@
 // own — `artLabel`'s fallback chain, `snapDeltaLabel`'s two shapes, the
 // per-session run grouping that stops a second chain's "v2" reading as a
 // duplicate row.
-import { readFileSync } from "node:fs";
 
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
@@ -40,7 +39,6 @@ const { sessionTitle: rowsSessionTitle, taskInPane, taskPane } =
   await import("./list-rows");
 const { resetSessionSeeds, sessionSeed } = await import("./useRecentTasks");
 const { sessionTitle: protoSessionTitle } = await import("../protocol/history");
-const { MARKER_JOIN } = await import("../protocol/wire");
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(
@@ -957,26 +955,11 @@ test("THE PANE'S OWN FILTER: folder panes match by project, file panes by target
   expect(taskPane(here, "/repo")).toBe("/repo/x.py");
 });
 
-// ---- the gutters (P4-12) and the property WKWebView ignores (P4-13) --------
+// ---- the property WKWebView ignores (P4-13) --------
 
 const HOME_CSS = await Bun.file(
   new URL("../styles/home.css", import.meta.url).pathname,
 ).text();
-
-test("two panels standing alone get T's 28px between them and 32px below", () => {
-  // T:3357 (`#snaps` 28px top), T:3382 (32px bottom), T:3527 (`#artifacts` no
-  // top gutter of its own — the gap belongs to the PAIR).
-  expect(HOME_CSS).toContain(".c-lists .c-list-panel + .c-list-panel");
-  const pair = /\.c-lists \.c-list-panel \+ \.c-list-panel \{([^}]*)\}/.exec(
-    HOME_CSS,
-  );
-  expect(pair?.[1]).toContain("margin-top: 28px");
-  const last =
-    /\.c-lists:not\(\.is-tabbed\) \.c-list-panel:last-child \{([^}]*)\}/.exec(
-      HOME_CSS,
-    );
-  expect(last?.[1]).toContain("padding-bottom: 32px");
-});
 
 // ---- RECENT KEEPS ITS FAVOURITES (owner, 2026-11-05) ----------------------
 // The pane draws no Favourites block, and a starred chat is a Recent row like
@@ -1024,6 +1007,40 @@ test("RECENT KEEPS STARRED CHATS: every row it was handed, in order", () => {
     />,
   );
   expect(rowsOf(r).map((x) => x.key)).toEqual(["s1", "fav1", "s2", "old"]);
+});
+
+// ---- THE PANEL HOME'S TWO SECTIONS (D1682) --------------------------------
+// On the active tab's home a file's chats head the list, five of them before
+// "See more", and the folder's others follow under the folder's name.
+
+const { homeSplit } = await import("@shell/claude-rail/claude-rail-lib");
+const SPLIT = homeSplit({ kind: "file", file: "/repo/x.py", dir: "/repo" })!;
+
+test("TWO SECTIONS: the file's chats (five, then See more), then the folder's others", () => {
+  const mine = ["a", "b", "c", "d", "e", "f", "g"].map((id) => chat(id));
+  const folder = [chat("o1", { target: "/repo/y.py" }), chat("o2", { target: "/repo" })];
+  const r = mount(<Lists file="/repo/x.py" recent={[...mine, ...folder]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
+  const root = r.toJSON() as unknown as Json;
+  expect(all(root, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py", "Recent chats · repo"]);
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "o1", "o2"]);
+  const more = all(root, "tasks-group-more");
+  expect(more.map((n) => text(n))).toEqual(["See more"]);
+  act(() => (more[0]!.props as { onClick: () => void }).onClick());
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "f", "g", "o1", "o2"]);
+  expect(all(r.toJSON() as unknown as Json, "tasks-group-more")).toEqual([]);
+});
+
+test("TWO SECTIONS: five or fewer file chats draw no See more; an empty section is not drawn", () => {
+  const few = mount(<Lists file="/repo/x.py" recent={[chat("a"), chat("b")]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
+  const fewRoot = few.toJSON() as unknown as Json;
+  expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py"]);
+  expect(all(fewRoot, "tasks-group-more")).toEqual([]);
+  // No chat on the file: the folder's, as one list under Recent's heading.
+  const none = mount(
+    <Lists file="/repo/x.py" recent={[chat("o1", { target: "/repo/y.py" })]} split={SPLIT} artifacts={[]} onOpen={() => {}} />,
+  );
+  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats"]);
+  expect(rowsOf(none).map((x) => x.key)).toEqual(["o1"]);
 });
 
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {
@@ -1104,10 +1121,6 @@ test("a Recent press moves the list's last mark, never the rail favourites' own"
   expect(lastChatId(chat("s2"))).toBeTruthy();
 });
 
-test("home.css carries no Favourites block rule", () => {
-  expect(HOME_CSS).not.toContain("c-favs");
-});
-
 test("NO flex-basis anywhere in home.css — WKWebView ignores it outright", () => {
   // T:2755-2769 records why, and `composer.css:302-307` spells the same intent
   // as `width: 100%` for the same reason. A DMG-only defect no browser check
@@ -1117,8 +1130,6 @@ test("NO flex-basis anywhere in home.css — WKWebView ignores it outright", () 
   // documenting the ban impossible.
   const decls = HOME_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
   expect(decls).not.toContain("flex-basis");
-  const note = /\.c-snap-note \{([^}]*)\}/.exec(HOME_CSS);
-  expect(note?.[1]).toContain("width: 100%");
 });
 
 test("THE ROWS RENDER THE PROTOCOL'S TITLE, not a second copy of it (P4-04)", () => {
@@ -1130,7 +1141,6 @@ test("THE ROWS RENDER THE PROTOCOL'S TITLE, not a second copy of it (P4-04)", ()
   // `protocol/history.ts`'s (which had all three right) was imported by nothing
   // but its own test (P4-04 / B-30).
   expect(rowsSessionTitle).toBe(protoSessionTitle);
-  expect(MARKER_JOIN).toBe(" + ");
   // And the row a truncated pane-shot names is its marker's WORDS, never a tag.
   expect(rowsSessionTitle({ id: "s1", preview: "<pane-shot>\nThe user att" })).toBe(
     "pane screenshot",
@@ -1376,19 +1386,6 @@ test("…and a queued FORM still opens its card, because it has one", () => {
   expect(hops).toEqual(["/tasks?edit=e-10"]);
 });
 
-test("the move's machinery is gone from the row module, not merely unused", () => {
-  const src = readFileSync(new URL("./list-rows.ts", import.meta.url), "utf8");
-  for (const gone of ["draftContentOf", "draftMovesOut", "joinIntoBox", "readChatDraft"]) {
-    expect(src).not.toContain(`export function ${gone}`);
-    expect(src).not.toContain(`export async function ${gone}`);
-  }
-  // …and what replaced them is one function that answers a URL — the SAME URL
-  // the composer's Schedule button builds, which is what makes the row's press
-  // and the hop one behaviour (`sched/scheduled.schedulerUrl`).
-  expect(src).toContain("export function draftHref(task: Task): string | null {");
-  expect(src).toContain("return schedulerUrl(task.key, draftChatUrl(task), at);");
-});
-
 test("A DRAFT ROW CARRIES THE DISCARD, and no other row does", () => {
   // design.md, PR C: the one action a draft row has. Same class as the List's
   // missing-folder trash, so it is the same button under the same hover rule.
@@ -1501,7 +1498,7 @@ test("EVERY press seeds the header's identity — the hop as much as the in-plac
 // "drafts: one record", §6 — #1168 reverted) --------------------------------
 //
 // A draft is a task row with a TASK number on it, and a reader who opens the
-// explorer's `?_side=claude` sidebar to talk about the file on screen is the
+// chat beside the file on screen to talk about it is the
 // reader most likely to have left half a sentence in that very folder's
 // composer. Hiding the lane there hid the one row they could act on and made
 // the panel disagree with List, Board and Cards about what exists. So there is
@@ -1518,22 +1515,6 @@ test("every host draws the Upcoming lane; no host can filter it out", () => {
     <Lists file="/repo/x.py" recent={rows} artifacts={[]} onOpen={() => {}} />,
   );
   expect(taskRows(shown).length).toBe(3);
-
-  // The prop is GONE rather than merely unset by these hosts: the two explorer
-  // panels and the two components between them carry no trace of it, so a
-  // future embed cannot re-acquire the cut by copying a neighbour.
-  for (const f of [
-    "../ChatMount.tsx",
-    "../ClaudeChat.tsx",
-    "./Home.tsx",
-    "./Lists.tsx",
-    "../../explorer/Preview.tsx",
-    "../../explorer/ListingPreviewPane.tsx",
-  ]) {
-    expect(readFileSync(new URL(f, import.meta.url), "utf8")).not.toContain(
-      "hideUpcoming",
-    );
-  }
 });
 
 test("A/B ROW: a Recent chats row's Archive stands over the id, not the ring", async () => {

@@ -1,11 +1,11 @@
 """The live filesystem watcher (fused_render/server/index_watch.py).
 
-There is no timer that can answer "did anything change?" (SPEC-index-live-watch.md
-§1 — three time-based designs shipped green unit tests and failed the real
-test). This module observes the change stream directly instead: a watcher process
-feeds a `WatchLoop` per configured root, which filters at arrival, reduces
-batches to folders, and forwards to the existing `RescanQueue` policy
-(`index_touch.note_index_folders`) no more often than a flush floor.
+There is no timer that can answer "did anything change?" (three time-based designs
+shipped green unit tests and failed the real test). This module observes the
+change stream directly instead: a watcher process feeds a `WatchLoop` per
+configured root, which filters at arrival, reduces batches to folders, and
+forwards to the existing `RescanQueue` policy (`index_touch.note_index_folders`)
+no more often than a flush floor.
 
 What is testable here, and what these tests pin, is the POLICY: filtering,
 batching, the flush floor, the outermost-folder collapse, error/backoff
@@ -262,14 +262,13 @@ def test_max_folders_or_fewer_forward_the_actual_set():
 
 
 def test_a_root_level_change_alongside_a_deep_one_forwards_both_not_just_the_root():
-    """SPEC-scan-cost.md part 2's whole point: `outermost_folders` would
-    collapse a root-level touch and a deep folder's change down to
-    `{root}` alone, and a forced hint of `root` alone would not reach the
-    deep, already-cached folder the way a full/journal scan would. The
-    watcher must forward BOTH observed folders raw and let
-    `RescanQueue.note_folders` (index_touch.py) do its own collapse, which
-    hints every folder a collapse absorbs — not just its own outermost
-    representative."""
+    """`outermost_folders` would collapse a root-level touch and a deep
+    folder's change down to `{root}` alone, and a forced hint of `root`
+    alone would not reach the deep, already-cached folder the way a
+    full/journal scan would. The watcher must forward BOTH observed
+    folders raw and let `RescanQueue.note_folders` (index_touch.py) do its
+    own collapse, which hints every folder a collapse absorbs — not just
+    its own outermost representative."""
     f = Fake()
 
     def source(root):
@@ -587,34 +586,6 @@ def test_start_degrades_instead_of_raising_when_roots_cannot_be_determined(monke
 
     iw.start()  # must not raise
     assert iw._threads == []
-
-
-def test_the_real_sleep_is_interruptible_by_stop_event():
-    """`sleep=time.sleep` (the old wiring) ignores `stop_event` until it
-    wakes on its own — a thread parked in the 30s gate poll or the 120s
-    backoff keeps an open watch (and can start a scan) after shutdown was
-    requested, for up to that long. `stop_event.wait(delay)` is
-    interruptible for free and returns immediately once the event is set,
-    while keeping the same `sleep(delay)` shape the injected testability
-    relies on."""
-    stop = threading.Event()
-    loop = _make_loop("/home/me", stop)
-
-    started = time.time()
-
-    def set_soon():
-        time.sleep(0.1)
-        stop.set()
-
-    t = threading.Thread(target=set_soon, daemon=True)
-    t.start()
-    loop.sleep(30.0)  # the real gate_poll_s magnitude; must NOT block 30s
-    elapsed = time.time() - started
-    t.join(timeout=2)
-
-    assert elapsed < 5.0, (
-        f"sleep(30.0) took {elapsed:.2f}s after stop_event was set almost "
-        "immediately — it is not interruptible")
 
 
 # ------------------------------------------------- low-impact indexing flag

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:14:45.335Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "secondaryTap",
+        "summary": "secondary-tap node \"Right-click for options\" (3 of 3)",
+        "target": {
+          "name": "Right-click for options",
+          "position": {
+            "index": 2,
+            "of": 3
+          }
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Settings…\"",
+        "target": {
+          "role": "button",
+          "name": "Settings…"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"Gamma Scout\" into textbox \"Name\" in \"Settings · Alpha Scout\"",
+        "target": {
+          "role": "textbox",
+          "name": "Name",
+          "placeholder": "e.g. LinkedIn scout",
+          "within": "Settings · Alpha Scout"
+        },
+        "value": "Gamma Scout"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Save\" in \"Settings · Gamma Scout\"",
+        "target": {
+          "role": "button",
+          "name": "Save",
+          "within": "Settings · Gamma Scout"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/bots.e2e.ts::Bots%20page::renaming%20a%20bot%20in%20its%20settings%20shows%20the%20new%20name%20in%20the%20list",
+      "targetId": "chromium",
+      "instructionDigest": "2e8ed702ef60882f509f4bb3827235efae67d610b8ad3313037236401c18a27d",
+      "paramsDigest": "2608cfae9ba12cb26c8d79bb8f3e0a9672c1db84bfe4f564412f3a184667250d",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Alpha Scout's right-click options menu, chose \"Settings…\", changed Name to \"Gamma Scout\" and pressed Save. The dialog closed, and the bot list, chat header and message box now read \"Gamma Scout\". The greeting text still says \"Hi, I'm Alpha Scout\".",
+    "startPath": "/bots/bcdb53c9?_tabs=%2Fhome,.",
+    "endPath": "/bots/bcdb53c9?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "Gamma Scout"
+      },
+      {
+        "role": "combobox",
+        "name": "Message Gamma Scout",
+        "placeholder": "Message Gamma Scout"
+      },
+      {
+        "text": "Gamma Scout's screen"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Alpha Scout"
+      },
+      {
+        "role": "combobox",
+        "name": "Message Alpha Scout",
+        "placeholder": "Message Alpha Scout"
+      },
+      {
+        "text": "Alpha Scout's screen"
+      }
+    ],
+    "endWaitMs": 13334,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

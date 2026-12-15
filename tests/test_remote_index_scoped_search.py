@@ -132,6 +132,23 @@ def test_rank_route_under(store, monkeypatch):
     assert {h["key"] for h in r.json()["hits"]} == {"census/crop_survey.parquet"}
     r = client.get("/api/remote-index/rank", params={"q": "tracts", "under": "s3://fused-asset/"})
     assert {h["key"] for h in r.json()["hits"]} == {"census/tracts.parquet"}
+    # No index there: matched against the live listing's names, one level;
+    # a folder the Fused server will not list is `unsupported_bucket`.
+    from fused_render import remote_buckets
+
+    live = [{"key": "x/crops/", "name": "crops", "is_dir": True, "size": None, "mtime": None},
+            {"key": "x/crop.csv", "name": "crop.csv", "is_dir": False, "size": 3, "mtime": None},
+            {"key": "x/other.csv", "name": "other.csv", "is_dir": False, "size": 4, "mtime": None}]
+    monkeypatch.setattr(remote_buckets, "list_live", lambda b, p: (live, False))
+    r = client.get("/api/remote-index/rank", params={"q": "CROP", "under": "s3://other-bucket/x/"})
+    assert r.status_code == 200
+    assert [h["url"] for h in r.json()["hits"]] == ["s3://other-bucket/x/crops/",
+                                                     "s3://other-bucket/x/crop.csv"]
+
+    def refuse(b, p):
+        raise remote_buckets.GatewayError("no")
+
+    monkeypatch.setattr(remote_buckets, "list_live", refuse)
     r = client.get("/api/remote-index/rank", params={"q": "crop", "under": "s3://other-bucket/"})
     assert r.status_code == 400 and r.json()["code"] == "unsupported_bucket"
     r = client.get("/api/remote-index/rank", params={"q": "crop", "under": "census/"})

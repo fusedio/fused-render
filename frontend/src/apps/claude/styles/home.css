@@ -194,6 +194,12 @@
 .c-lists .c-list-panel + .c-list-panel {
   margin-top: 28px;
 }
+/* THE PANEL HOME'S TWO SECTIONS (D1682; Lists `split`): the open file's or
+   the selected node's chats, then its folder's or canvas's — each under its
+   own heading, the same gutter apart as two lists. */
+.c-lists .c-list-section + .c-list-section {
+  margin-top: 28px;
+}
 .c-lists:not(.is-tabbed) .c-list-panel:last-child {
   padding-bottom: 32px;
 }
@@ -614,4 +620,14 @@
   display: flex;
   justify-content: center;
   margin: -20px 0 20px;
+}
+/* The panel home's place tags (HomeCard `place`): under the path, as the
+   worktree menu is — the menu after them closes up to their row. */
+.c-home-place {
+  display: flex;
+  justify-content: center;
+  margin: -20px 0 20px;
+}
+.c-home-place + .c-home-worktree {
+  margin-top: -12px;
 }

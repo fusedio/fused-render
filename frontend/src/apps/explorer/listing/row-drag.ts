@@ -232,10 +232,6 @@ interface Live {
 
 let live: Live | null = null;
 
-export function isRowDragActive(): boolean {
-  return live !== null && live.active;
-}
-
 // Start tracking a press that the arbiter has ruled a move-drag. Nothing is
 // visible yet — a press that never travels the slop is a click and must cost
 // nothing at all.
@@ -296,8 +292,7 @@ function activate(): void {
   // element instead of the row, and the row's own pointerup is what collapses a
   // multi-selection onto a press that never moved (Listing's onRowPointerUp).
   // Captured from the moment it IS a drag, the gesture survives the pointer
-  // crossing into the preview pane's iframe — the same reason the divider drag
-  // captures (listing/pane.ts). documentElement rather than the pressed row: a
+  // crossing into an iframe. documentElement rather than the pressed row: a
   // spring-loaded navigation unmounts the row mid-drag, and capture on a
   // detached element is capture lost.
   try {

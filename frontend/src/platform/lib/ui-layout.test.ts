@@ -35,6 +35,16 @@ describe("sanitizeUiLayout canvasRailFav", () => {
   });
 });
 
+describe("sanitizeUiLayout wsDetachedChat", () => {
+  it("keeps the panel chat's detached size in the rail cards' shape, clamped", () => {
+    expect(sanitizeUiLayout({ v: 1, wsDetachedChat: { width: 480.4, height: 50 } }).wsDetachedChat).toEqual({
+      width: 480,
+      height: 120,
+    });
+    expect(sanitizeUiLayout({ v: 1, wsDetachedChat: { height: 600 } }).wsDetachedChat).toBeUndefined();
+  });
+});
+
 describe("sanitizeUiLayout chatTextScale", () => {
   it("keeps a step, snaps an off-step number and clamps to 0.8–2", () => {
     expect(sanitizeUiLayout({ v: 1, chatTextScale: 1.25 }).chatTextScale).toBe(1.25);

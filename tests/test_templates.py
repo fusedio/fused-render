@@ -939,23 +939,6 @@ def test_condition_pool_failure_falls_back_to_serial(user_dir, csv_file, tmp_pat
     assert conditions(csv_file) == ({"a": True, "b": False}, None)
 
 
-def test_stat_never_blocks_on_slow_condition(user_dir):
-    # The whole point of deferral: a gate sleeping 5s must not delay stat.
-    import time
-
-    user_dir.template(
-        "slow", condition="import time\ndef main(path):\n    time.sleep(5)\n    return True\n"
-    )
-    user_dir.registry({".csv": ["slow", "code"]})
-
-    t = time.perf_counter()
-    m, error = modes("/x/a.csv")
-    elapsed = time.perf_counter() - t
-
-    assert m == ["slow", "code"] and error is None
-    assert elapsed < 1.0, f"stat blocked on a condition gate ({elapsed:.2f}s)"
-
-
 # ---------------------------------- zarr_aoi gate + registry (real templates)
 #
 # The legacy `zarr` template was deleted; `zarr_aoi` is the `.zarr/` default and

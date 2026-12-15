@@ -52,7 +52,6 @@ import { isSidebarMode } from "@platform/lib/mode-visibility";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import Listing from "@apps/explorer/Listing";
 import Preview, { type RemoteContent } from "@apps/explorer/Preview";
-import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 
 const POLL_MS = 500;
 const SETTINGS_URL = "/preferences?s=canvases";
@@ -164,8 +163,9 @@ export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onR
       detail = error.message;
       break;
     case "unsupported_bucket": {
-      // No index in this bucket for the account (the server's sentence says
-      // so). The buckets that DO open are offered instead.
+      // A FOLDER in a bucket with no index for the account (a file there
+      // opens by its full address; the server's sentence says so). The
+      // buckets that can be browsed are offered instead.
       title = "This bucket is not available";
       detail = error.message;
       buckets = true;
@@ -739,7 +739,6 @@ export function RemoteView({ location, home }: { location: string; home: string 
         <BreadcrumbBar fsPath={location} home={home} renderedTitle={renderedTitle} />
         <div id="content">{content}</div>
       </div>
-      <PreviewSideSlot />
     </div>
   );
 }

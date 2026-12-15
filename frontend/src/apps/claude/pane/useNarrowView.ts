@@ -11,7 +11,7 @@
 // DYNAMIC, which makes a shell-side "filter split modes out of a narrow pane"
 // wrong in both directions — and would make the mode appear and disappear from
 // the switcher mid-drag (T:3725-3737).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ParamsStore } from "../params/store";
 
 /**
@@ -105,8 +105,8 @@ export interface UseNarrowViewOptions {
    */
   boxRef?: { current: HTMLElement | null };
   /**
-   * ALWAYS the narrow CHAT view, whatever the box measures (`noAnnTools`, the
-   * canvas node pane). The pane stays mounted — it is the app-state frame that
+   * ALWAYS the narrow CHAT view, whatever the box measures (`noAnnTools`).
+   * The pane stays mounted — it is the app-state frame that
    * files the chat under its file and answers `has_pane` — but it is never on
    * screen, and with the toggle hidden `paneview` cannot reach it either. Not
    * `chatOnly`: that unmounts the pane and records a folder chat.
@@ -200,7 +200,13 @@ export function useNarrowView(opts: UseNarrowViewOptions): NarrowViewState {
   // `crossView` rule as the media road's — crossing DOWN with no `paneview` set
   // keeps the preview the reader was just looking at on screen — and the same
   // deliberate absence of a param write for it (a resize is not a navigation).
-  useEffect(() => {
+  // MEASURED BEFORE THE MOUNT IS PAINTED (owner, 2026-12-14: the panel's
+  // header "changes in steps" on a tab switch): a new chat mounts with the
+  // window's answer, and as a passive effect this first read landed a frame
+  // later, so a narrow panel's head painted without its "Comment on preview"
+  // and then grew it. In a layout effect the corrected render runs before
+  // that first paint.
+  useLayoutEffect(() => {
     if (!measuresBox) return;
     const el = opts.boxRef?.current;
     if (!el) return;

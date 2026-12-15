@@ -37,7 +37,8 @@
 // every link already sent). A request for a snapshot therefore passes
 // `link: false` and the dialog's link card explains itself instead of acting.
 import { useEffect, useState } from "react";
-import { getJson, postJson, revealPath, saveAppFileToDisk } from "./api";
+import { exportAppFileToDisk, getJson, postJson, revealPath } from "./api";
+import { packedExpertLines, type PackedExperts } from "./experts";
 import { notify } from "./notifications";
 import { navigate } from "./router";
 
@@ -157,7 +158,9 @@ export const removeShare = (path: string) =>
  * Publish (or update) the share. The server reads the folder's own
  * `preview.png` (if any) for the landing page's still above the README.
  */
-export async function publishShare(app: ExportableApp): Promise<SharedAppRecord> {
+export async function publishShare(
+  app: ExportableApp,
+): Promise<{ shared: SharedAppRecord; experts: PackedExperts | null }> {
   const form = new FormData();
   form.set("path", app.path);
   const res = await fetch("/api/share/publish", {
@@ -174,7 +177,8 @@ export async function publishShare(app: ExportableApp): Promise<SharedAppRecord>
     err.code = typeof body?.code === "string" ? body.code : undefined;
     throw err;
   }
-  return body.shared as SharedAppRecord;
+  // `experts`: what the publish packed of the app's own experts (experts/owned.py `pack`), said on the card.
+  return { shared: body.shared as SharedAppRecord, experts: (body.experts as PackedExperts | undefined) ?? null };
 }
 
 // -- the flag-off action ---------------------------------------------------------
@@ -191,9 +195,12 @@ export async function publishShare(app: ExportableApp): Promise<SharedAppRecord>
  */
 export async function exportAppFileOnly(file: ExportableApp): Promise<void> {
   try {
-    const realPath = await saveAppFileToDisk(file.path, file.name);
+    const { path: realPath, experts } = await exportAppFileToDisk(file.path, file.name);
+    // The app's own experts travel in the file: which went, and why one did not.
+    const said = packedExpertLines(experts);
     notify({
       title: "Exported " + file.name + " to " + realPath,
+      ...(said.length ? { detail: said.join(" ") } : {}),
       tone: "info",
       action: {
         label: "Reveal folder",

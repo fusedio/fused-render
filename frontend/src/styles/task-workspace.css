@@ -21,13 +21,41 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sb-thumb) transparent;
   /* overflow-y: auto clips the x axis too, so the per-card checkbox gutter left of
      the cards (.ws-check) lives inside the scroll box: 24px of padding, pulled back
      by margin so the cards do not move. */
   padding-left: 24px;
   margin-left: -24px;
+}
+/* The scroller runs out to the frame's edges (the reason, and `--tasks-column-max`
+   and `--tasks-list-bleed`, are in styles/tasks.css), and its children are held
+   at the column there. The checkbox gutter stays: the left side reaches at least
+   24px out, so a narrow frame's cards still clear the scroll box's clip. */
+.schedule-page .schedule-main > .ws-root > .ws-list {
+  margin-left: calc(-1 * max(var(--tasks-list-bleed, 0px), 24px));
+  padding-left: max(var(--tasks-list-bleed, 0px), 24px);
+  margin-right: calc(-1 * var(--tasks-list-bleed, 0px));
+  /* The classic bar (12px, below) takes its column out of the content box, so the
+     padding gives that much back and the cards stay at the column;
+     `scrollbar-gutter: stable` reserves the column even when the list is too
+     short to scroll. */
+  padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  scrollbar-gutter: stable;
+  /* The bar sits in the page's edge padding, not over cards, so this scroller
+     uses the classic `::-webkit-scrollbar` bar (a wider thumb under the pointer)
+     instead of the overlay one: a standard scrollbar property would make Chromium
+     ignore the webkit rules. */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.schedule-page .schedule-main > .ws-root > .ws-list::-webkit-scrollbar {
+  width: 12px;
+}
+.schedule-page .schedule-main > .ws-root > .ws-list::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
 }
 .ws-list {
   list-style: none;
@@ -94,53 +122,6 @@
   font-size: 12px;
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
-}
-/* The pin button: fixed box in the head's flow (no shift when it appears),
-   ink-less until the card is hovered or the button is keyboard-focused. A
-   pinned card keeps it drawn, in the accent. Selectors are prefixed with
-   .ws-card and button so they outrank the generic .prefs-section button rule
-   (the Tasks page sits inside a .prefs-section), which would otherwise add its
-   own border, background and padding. */
-.ws-card button.ws-pin {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  color: var(--fg-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font: inherit;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.08s ease, background-color 0.08s ease, color 0.08s ease;
-}
-.ws-card button.ws-pin svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-.ws-card:hover button.ws-pin,
-.ws-card:has(button.ws-pin:focus-visible) button.ws-pin,
-.ws-card button.ws-pin.is-pinned {
-  opacity: 1;
-  pointer-events: auto;
-}
-.ws-card button.ws-pin.is-pinned {
-  color: var(--accent);
-}
-.ws-card button.ws-pin:hover {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
-  color: var(--fg);
-}
-.ws-card button.ws-pin.is-pinned:hover {
-  color: var(--accent);
 }
 /* One badge shape for every fact: same height, radius, font and gap. The tone
    is --ws-tone; the wash is a color-mix of that same palette token. */
@@ -734,4 +715,18 @@
 .task-card[data-checked] {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* WHY THE SEARCH KEPT THIS CARD when its title does not say (task-transcript-
+   search `SearchSnippet`): one muted line under the card, in the preview's
+   register. Drawn only while a search is on. */
+.ws-why {
+  display: block;
+  margin-top: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg-muted);
 }

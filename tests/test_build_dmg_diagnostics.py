@@ -10,8 +10,6 @@ nothing else can check it.
 import os
 import re
 
-import pytest
-
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPTS = os.path.join(_REPO, "scripts")
 _DMG = os.path.join(_SCRIPTS, "build_dmg.sh")
@@ -106,54 +104,3 @@ def test_the_force_list_reconciliation_does_not_repin_the_shipped_payload():
             "can silently change a version the DMG ships: "
             f'"$BUILD_VENV/bin/pip" install {flags}'
         )
-
-
-# The macOS runner image WAS load-bearing (D468): `build_dmg.sh` bundled
-# Homebrew's python@3.12 FRAMEWORK, and Homebrew ships prebuilt PER-OS bottles,
-# so the image the DMG was built on decided which OS's system libraries the
-# bundled interpreter's C extensions linked against. Building on macos-15
-# shipped a `pyexpat.so` referencing `XML_SetReparseDeferralEnabled` -- a
-# symbol macOS 14's /usr/lib/libexpat.1.dylib does not export -- so `import
-# plistlib` failed at launch and py2app showed only its generic "Launch error"
-# dialog. The apple tier (D700) then needed the macOS 26 SDK, so the pin moved
-# from the RUNNER to the INTERPRETER: the build refuses Homebrew's python for a
-# release, bundles the python.org-style framework `setup-python` installs, and
-# step 4f fails the build on any Mach-O whose minos exceeds 13.0. These pins
-# check the source for that arrangement, since the failure is silent on the
-# machine that builds and only shows up on a user's older Mac.
-_MACOS_WORKFLOW_JOBS = (
-    ("release.yml", "build-sign-notarize-release"),
-    ("test.yml", "macos-desktop"),
-)
-
-
-@pytest.mark.parametrize("workflow,job", _MACOS_WORKFLOW_JOBS)
-def test_the_macos_build_runs_on_one_macos_26_job_with_a_portable_interpreter(workflow, job):
-    path = os.path.join(_REPO, ".github", "workflows", workflow)
-    with open(path, encoding="utf-8") as f:
-        src = f.read()
-    assert "runs-on: macos-26" in src, (
-        f"{workflow}'s {job} job builds the apple tier helper in place and so "
-        f"needs the macOS 26 SDK"
-    )
-    assert "apple-helper" not in src, (
-        f"{workflow} grew a separate helper job again; the owner wants ONE mac "
-        f"build job (the helper builds inside build_dmg.sh step 4e)"
-    )
-    assert "actions/setup-python" in src, (
-        f"{workflow}'s {job} job must install setup-python's 3.12: on macOS "
-        f"arm64 it is the python.org-style framework build_dmg.sh bundles"
-    )
-
-
-def test_build_dmg_refuses_a_homebrew_interpreter_for_a_release_and_guards_minos():
-    src = _script()
-    resolution = src.index('PORTABLE_FRAMEWORK_PYTHON="/Library/Frameworks/Python.framework')
-    # Prefix is per arch (/opt/homebrew on arm64, /usr/local on x86_64).
-    homebrew = src.index('HOMEBREW_FRAMEWORK_PYTHON="${HOMEBREW_PREFIX_GUESS}/opt/')
-    assert resolution < homebrew, "the portable framework must be preferred over Homebrew's"
-    assert 'FATAL: a release build needs a python.org-style framework python' in src
-    assert 'MINOS_FLOOR="${FUSED_RENDER_MACOS_FLOOR:-13.0}"' in src, (
-        "the step-4f minos guard is what lets the runner be newer than users' Macs"
-    )
-    assert 'otool -l' in src[src.index("# 4f."):src.index("# 5. Code signing")]

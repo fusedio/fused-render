@@ -28,7 +28,7 @@ All scripts are in `scripts/` next to this file.
 | `community` | Tools | `community` | `/marketplace`, 14 s load, eased scroll 520px |
 | `play` | Models | `play` | `/ai-models/playground`, pointer hovers down the model list |
 | `home` | Disk Access | `search` | `/home`, types "parquet" in Search your files, ArrowDown ×4 |
-| `remote` | S3 indexes | `s3` | `/explorer/view/s3%3A`, Open `fused-asset` → `census` |
+| `remote` | S3 indexes | `s3` | `/explorer/view/s3%3A`, click the `fused-asset` row → `census` |
 
 `grep -n 'video=' frontend/src/shell/onboarding/*.tsx` is the source of truth for which step uses which clip. Steps that draw their own right half (`panel=`: Home's `HomePreview`, Updates' `NewsletterPreview`) have no clip.
 
@@ -53,7 +53,7 @@ Then set the prefs. **Every experimental flag on except Spotlight** (owner, 2026
 
 ```bash
 H='-H X-Fused:1 -H Content-Type:application/json'
-curl -s $H -X PUT $ORIGIN/api/prefs -d '{"rail_extras_enabled":true,"workspace_tabs_enabled":true,"rail_section_cap_enabled":true,"experts_enabled":true,"chromium_windows_enabled":true,"spotlight_apps_enabled":false,"canvases_enabled":true,"workbench_env":"unstable","indexing_enabled":true}'
+curl -s $H -X PUT $ORIGIN/api/prefs -d '{"workspace_tabs_enabled":true,"chromium_windows_enabled":true,"spotlight_apps_enabled":false,"canvases_enabled":true,"workbench_env":"unstable","indexing_enabled":true}'
 curl -s $H -X POST $ORIGIN/api/onboarding/complete     # Home renders instead of the wizard
 curl -s $H -X POST $ORIGIN/api/canvases/clone -d '{"name":"H3_LiDAR_Manhattan","env":"prod"}'
 ```

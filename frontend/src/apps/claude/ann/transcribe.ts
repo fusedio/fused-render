@@ -22,7 +22,7 @@ import {
 } from "@platform/lib/api";
 import { fetchJobs, type Job, type JobState } from "@platform/lib/jobs";
 
-// Who is asking (SPEC-model-slot-conflict.md §1): this module's own fixed
+// Who is asking: this module's own fixed
 // identity, the same way the Playground claims `shell:playground` — never
 // the user settling a conflict with their own hands, so a live annotation's
 // warm-up load and transcribe call are told apart from every other caller

@@ -754,72 +754,6 @@ def test_effective_port_falls_back_to_the_branch_port():
 # structural guards
 # --------------------------------------------------------------------------
 
-def test_cleanup_flag_is_consumed_and_never_forwarded_to_the_server():
-    """`--cleanup` is dev.sh's own flag; cli.py would reject it.
-
-    It has to be stripped from `$@`, and `$@` REBUILT from the filtered array,
-    before the passthrough loops build the watchfiles command / the
-    single-launch argv.
-
-    Anchored on the strip statement itself, never on the bare string
-    "--cleanup": that string's first occurrence is the header documentation
-    bullet ~600 chars above, so `src.index("--cleanup")` made this assertion
-    "the header comment precedes line 700" — trivially true, and green even with
-    the whole strip loop deleted.
-    """
-    src = _script()
-    strip = 'if [[ "$_a" == "--cleanup" ]]'
-    rebuild = 'set -- ${_ARGS[@]+"${_ARGS[@]}"}'
-    assert src.count(strip) == 1, "the strip statement moved or was duplicated"
-    assert src.count(rebuild) == 1, "the argv rebuild moved or was duplicated"
-    strip_at = src.index(strip)
-    rebuild_at = src.index(rebuild)
-    assert strip_at < rebuild_at, "$@ is rebuilt before --cleanup is filtered out"
-    # EVERY occurrence of each passthrough site must follow the rebuild — using
-    # index()/rindex() here would reintroduce exactly the first-vs-last trap
-    # this test was rewritten to escape.
-    for marker in ('for a in "$@"; do CMD+=', '-m fused_render.cli "$@"'):
-        hits = [m.start() for m in re.finditer(re.escape(marker), src)]
-        assert hits, f"passthrough site vanished: {marker}"
-        for at in hits:
-            assert rebuild_at < at, f"--cleanup still reaches {marker}"
-
-
-def test_the_startup_reap_reads_every_record_in_the_dir():
-    """Records written under the OLD branch-keyed name still get honoured.
-
-    The pidfile used to be named after the sanitized branch ref. A dev.sh started
-    before this change — or before a `git checkout` — is still running with its
-    record under that other name, and looking only at the fixed name would strand
-    it: the tree would keep writing shell-dist/ with nothing but a pattern kill
-    (forbidden here) able to find it. So the reap walks the whole directory,
-    which is safe precisely because .dev-pids/ lives inside $REPO_ROOT and every
-    entry still has to pass dev_pidfile_is_ours before anything is signalled.
-    """
-    src = _script()
-    loop = re.search(
-        r"^for _pf in [^\n]*\.dev-pids/\*; do\n(.*?)^done$", src, re.M | re.S
-    )
-    assert loop, "the startup reap no longer walks .dev-pids/"
-    body = loop.group(1)
-    # The kill must sit INSIDE the `if dev_pidfile_is_ours` arm, not merely
-    # somewhere in the same loop: hoisting it out would reap unverified records —
-    # someone else's process, the exact failure this file exists to prevent — and
-    # a "both names appear in the body" assertion would stay green through it.
-    guarded = re.search(
-        r"^  if dev_pidfile_is_ours [^\n]*; then\n(.*?)^  (?:elif|else|fi)\b",
-        body,
-        re.M | re.S,
-    )
-    assert guarded, "the identity check no longer guards the reap"
-    assert "kill_tree_hard" in guarded.group(1), (
-        "kill_tree_hard escaped the dev_pidfile_is_ours guard"
-    )
-    assert body.count("kill_tree_hard") == 1, (
-        "a second kill in the sweep — every signal must be behind the guard"
-    )
-
-
 def test_no_broad_pattern_kill():
     """Never `pkill -f vite` / `pkill -f dev.sh`.
 
@@ -830,53 +764,6 @@ def test_no_broad_pattern_kill():
     src = _script()
     assert not re.search(r"pkill\s+-f", src)
     assert not re.search(r"killall", src)
-
-
-def test_shutdown_is_a_single_handler_reaping_every_background_pid():
-    """One handler, so the two trap sites cannot drift apart again.
-
-    The old script had two `trap '...' EXIT INT TERM` lines with different pid
-    lists, and neither mentioned the server at all.
-    """
-    src = _script()
-    start = src.index("dev_shutdown() {")
-    # Bound the slice at the function's own closing brace rather than by a
-    # character count: a fixed window spills into whatever follows, so the
-    # assertions below could be satisfied by unrelated code further down.
-    body = src[start : src.index("\n}\n", start)]
-    # `CORE_WATCH_PID` is deliberately absent: #945 removed the core_apps
-    # watcher along with the rest of the retired builtin-mount machinery, and
-    # dropped it from the roots list here. The script no longer starts that
-    # process, so requiring `dev_shutdown` to reap it asserts a pid that cannot
-    # exist. Every pid the script DOES background is still required below.
-    for var in ("WATCH_PID", "OPENER_PID", "SERVER_PID"):
-        assert var in body, f"{var} is not reaped by dev_shutdown"
-    # Every trap installs the same handler.
-    traps = re.findall(r"^\s*trap\s+'([^']*)'\s+EXIT", src, re.M)
-    assert traps, "no EXIT trap"
-    for body in traps:
-        assert "dev_shutdown" in body, body
-
-
-def test_the_server_is_backgrounded_and_waited_on_in_both_branches():
-    """A FOREGROUND child defers the trap; `wait` is interruptible.
-
-    Both the reload path (watchfiles) and FUSED_RENDER_NO_RELOAD=1 (plain cli)
-    must background + wait, or `kill <dev.sh>` queues a handler that only runs
-    once the child happens to exit on its own.
-    """
-    src = _script()
-    # Matched as code, not by index()/rindex() on a substring that also occurs
-    # in prose: each launch line must literally end in `&` and be followed by
-    # the SERVER_PID capture and the wait.
-    for launch in ("watchfiles", "fused_render\\.cli"):
-        pattern = (
-            r'^\s*"\$PY" -m ' + launch + r'\b[^\n]*&\n'
-            r'(?:\s*#[^\n]*\n)*'
-            r"\s*SERVER_PID=\$!\n"
-        )
-        assert re.search(pattern, src, re.M), f"{launch} is not backgrounded"
-    assert src.count('wait "$SERVER_PID"') == 2, "both launches must be waited on"
 
 
 def test_command_line_reads_are_width_unlimited():

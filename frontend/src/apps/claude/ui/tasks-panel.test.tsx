@@ -586,13 +586,6 @@ describe("agent chip", () => {
     expect(byClass(r.root, "agent-card")[0]!.props.title).toContain("Started in an earlier turn");
   });
 
-  test("the memoized ToolChip body does not subscribe to the task index", async () => {
-    const src = await Bun.file(new URL("./ToolChip.tsx", import.meta.url)).text();
-    const start = src.indexOf("export const ToolChip = memo(");
-    expect(start).toBeGreaterThan(0);
-    expect(src.slice(start)).not.toContain("useTaskIndex");
-    expect(src).not.toContain("ChipTaskInfo");
-  });
 });
 
 describe("working line verbs", () => {

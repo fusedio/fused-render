@@ -2,7 +2,7 @@
 // + menu (NewTabMenu, the host's document) and the `/new-tab` page (NewTab, a
 // tab's document): the stores read into newtab-lib's plain input, a row's
 // glyph, and the desk stamp an opened app or canvas leaves (the host's).
-import { openCurrentApp } from "@platform/lib/api";
+import { openCurrentApp, openCurrentAppEntry } from "@platform/lib/api";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { allBookmarks, isBookmarkMissing } from "@platform/lib/bookmarks";
 import { useBookmarksVersion } from "@platform/lib/hooks";
@@ -10,18 +10,20 @@ import { VIEW_PREFIX } from "@platform/lib/router";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { AppStar } from "@platform/ui/AppStar";
 import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
-import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
+import { FIXED_WORKBENCH_ENVS, canvasNameFromPath, envInfo, isEnvSlug } from "@apps/canvases/api";
+import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { announceDeskChanged, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
-import { appPageUrl } from "@shell/current-apps-lib";
+import { appOpenUrl, appPageUrl } from "@shell/current-apps-lib";
 import { TabIcon } from "./TabStrip";
 import type { NewTabIcon, NewTabInput } from "./newtab-lib";
+import { favouritePageUrl, type DeskStamp } from "./workspace-lib";
 
 /** The environment label of a canvas address, else null. */
 function canvasEnvLabel(url: string): string | null {
   const q = url.search(/[?#]/);
   const c = canvasNameFromPath(q === -1 ? url : url.slice(0, q));
-  return c ? ENV_NAMES[c.env].tag : null;
+  return c ? envInfo(c.env).tag : null;
 }
 
 /** The desk, the favourites and the recent files, as newtab-lib takes them;
@@ -32,27 +34,38 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
   useBookmarksVersion();
   const canvasesOn = useCanvasesFeature();
   const desk = useDeskAppsOrdered(true, deskNonce);
+  // Re-drawn when a status read names the deployments (their labels); read
+  // once only when a row is a named deployment's canvas.
+  useWorkbenchEnvs(desk.some((a) => !!a.canvas && !FIXED_WORKBENCH_ENVS.includes(a.canvas.env)));
   return {
     home,
     canvasesOn,
     desk: desk.map((a) => ({
       path: a.path,
       name: a.name,
-      href: canvasRowHref(a) ?? appPageUrl(a.path),
+      // An app opens ITSELF, its entry page (`appOpenUrl`, D1595); a canvas
+      // its editor, else (an unknown environment) the clone's folder page.
+      href: a.canvas ? (canvasRowHref(a) ?? appPageUrl(a.path)) : appOpenUrl(a),
       iconUrl: a.iconUrl,
       at: a.at ?? null,
       exists: a.exists,
-      canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
+      entry: a.entry,
+      canvas: a.canvas ? { envLabel: isEnvSlug(a.canvas.env) ? envInfo(a.canvas.env).tag : a.canvas.env } : null,
     })),
-    favourites: allBookmarks().map((b) => ({
-      id: b.id,
-      name: b.name,
-      url: b.url,
-      icon: b.icon,
-      fsPath: b.url.startsWith(VIEW_PREFIX) ? recentFsPath(b.url) : null,
-      envLabel: canvasEnvLabel(b.url),
-      missing: isBookmarkMissing(b.id),
-    })),
+    // Each on the page it opens (workspace-lib `favouritePageUrl`): one saved
+    // while a chat was a pane of its page opens the page, not that chat.
+    favourites: allBookmarks().map((b) => {
+      const url = favouritePageUrl(b.url);
+      return {
+        id: b.id,
+        name: b.name,
+        url,
+        icon: b.icon,
+        fsPath: url.startsWith(VIEW_PREFIX) ? recentFsPath(url) : null,
+        envLabel: canvasEnvLabel(url),
+        missing: isBookmarkMissing(b.id),
+      };
+    }),
     recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
   };
 }
@@ -63,13 +76,27 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
  *  (WorkspaceHost, workspace-lib `deskOpenStamp`) — the + menu and the
  *  `/new-tab` page no longer do. Every sidebar hears it: the other
  *  documents' by the storage nudge, THIS document's by the event — the host
- *  is beside the sidebar, where a storage write is never heard. */
-export function stampDeskOpen(deskPath: string): void {
-  void openCurrentApp(deskPath).then(
-    (r) => {
-      announceDeskChanged(r.opened_at);
-      announceCurrentAppsChanged();
-    },
+ *  is beside the sidebar, where a storage write is never heard.
+ *
+ *  An `entry` stamp is a page that may be an app's entry page (D1595): the
+ *  server decides, puts the app on the desk if it is not there and stamps
+ *  it; a page that is no entry changes nothing and is announced to no one. */
+export function stampDeskOpen(stamp: DeskStamp): void {
+  const announce = (at: number) => {
+    announceDeskChanged(at);
+    announceCurrentAppsChanged();
+  };
+  if (stamp.kind === "entry") {
+    void openCurrentAppEntry(stamp.path).then(
+      (r) => {
+        if (r.opened && r.opened_at !== null) announce(r.opened_at);
+      },
+      () => undefined,
+    );
+    return;
+  }
+  void openCurrentApp(stamp.path).then(
+    (r) => announce(r.opened_at),
     () => undefined,
   );
 }

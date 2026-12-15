@@ -106,22 +106,45 @@ export function turnVisible(turnStart: number, nextTurnStart: number | undefined
   return turnStart <= visEnd && (nextTurnStart === undefined || nextTurnStart > visStart);
 }
 
-/** The first user turn whose top is within [scrollTop + 25, scrollTop + clientH],
- *  else the one preceding it; null when there are no turns. */
-export function currentIndex(tops: readonly number[], scrollTop: number, clientH: number): number | null {
-  if (tops.length === 0) return null;
-  const lo = scrollTop + 25;
-  const hi = scrollTop + clientH;
-  let prev: number | null = null;
-  for (let i = 0; i < tops.length; i++) {
-    if (tops[i]! >= lo) return tops[i]! <= hi ? i : prev;
-    prev = i;
-  }
-  return prev;
+/** How far (px) a landing must be from the scroll offset to count as a move:
+ *  sub-pixel layout and WebKit's offset snapping never land exactly. */
+export const NAV_SLACK = 4;
+
+/** Where a jump to a turn whose top is at content offset `top` lands: that top
+ *  TARGET_OFFSET under the port's top, clamped to the scroll range (a turn near
+ *  the end cannot reach the top; its landing is the end). */
+export function landing(top: number, maxScroll: number): number {
+  return Math.max(0, Math.min(top - TARGET_OFFSET, Math.max(0, maxScroll)));
 }
 
-export function atEnd(scrollHeight: number, scrollTop: number, clientH: number): boolean {
-  return scrollHeight - scrollTop - clientH <= 1;
+/** The turn being read at scroll offset `pos`: the last one whose landing is at
+ *  or above it (so a turn just jumped to IS current), else the first; null when
+ *  there are no turns. */
+export function currentIndex(tops: readonly number[], pos: number, maxScroll: number): number | null {
+  if (tops.length === 0) return null;
+  let cur = 0;
+  for (let i = 0; i < tops.length; i++) if (landing(tops[i]!, maxScroll) <= pos + NAV_SLACK) cur = i;
+  return cur;
+}
+
+/** Previous / next turn from scroll offset `pos`: the nearest turn whose landing
+ *  is above / below it by more than NAV_SLACK. So a press always moves the view
+ *  (never re-targets the turn already at the top), "previous" from the middle of
+ *  a long reply goes to the start of that exchange, and at the end there is no
+ *  "next" (every later turn's landing is the end). */
+export function navTargets(
+  tops: readonly number[],
+  pos: number,
+  maxScroll: number,
+): { prev: number | null; next: number | null } {
+  let prev: number | null = null;
+  let next: number | null = null;
+  for (let i = 0; i < tops.length; i++) {
+    const d = landing(tops[i]!, maxScroll);
+    if (d < pos - NAV_SLACK) prev = i;
+    else if (next === null && d > pos + NAV_SLACK) next = i;
+  }
+  return { prev, next };
 }
 
 /** The one condition for the rail drawing ticks (ChatRail and the log's

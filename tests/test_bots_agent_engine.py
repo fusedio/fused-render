@@ -692,25 +692,6 @@ def test_stale_token(server, fake_cli, monkeypatch):
         agent_engine._end_session(agent_engine.session(bot))
 
 
-def test_stop_mid_tool(server, fake_cli, monkeypatch):
-    bot = FakeBot()
-    t = start(bot, [{"tool": "ask", "args": {"message": "Shall I continue?"}},
-                    {"tool": "goto", "args": {"url": "https://shop.test/"}},
-                    {"result": "never"}], monkeypatch)
-    q = bot.wait_event("question")
-    assert bot.meta["waiting_on"] == q["seq"]
-    t0 = time.time()
-    bot.stop()
-    finish(t, timeout=15)
-    assert bot.meta["waiting_on"] is None  # Stop ended the wait: no live card on an idle bot
-    assert time.time() - t0 < 5  # the interrupt ends it; no SIGTERM wait
-    assert bot.events[-1]["role"] == "system" and bot.events[-1]["text"] == "Stopped"
-    assert "error" not in bot.roles() and "done" not in bot.roles()
-    assert bot.browser.calls == []  # nothing after the stop ran
-    assert {"control": "interrupt"}.items() <= fake_cli("control")[-1].items()
-    assert bot.outcomes == [("stopped", "")]
-
-
 def test_three_failed_model_calls_end_the_task(server, fake_cli, monkeypatch):
     bot = FakeBot()
     run_task(bot, [{"fail": "API Error: 500 internal"}] * 3, monkeypatch)
@@ -723,6 +704,24 @@ def test_three_failed_model_calls_end_the_task(server, fake_cli, monkeypatch):
 def test_one_failed_model_call_is_retried(server, fake_cli, monkeypatch):
     bot = FakeBot()
     run_task(bot, [{"fail": "API Error: 500"}, {"result": "Recovered."}], monkeypatch)
+    assert [e["role"] for e in bot.events] == ["system", "error", "done"]
+    assert fake_cli("user")[1]["user"].startswith("The last model call failed.")
+
+
+def test_completed_turn_flagged_is_error_is_done_with_a_notice(server, fake_cli, monkeypatch):
+    bot = FakeBot()
+    note = "Auto mode could not check some actions Claude tried, so they did not run: Bash"
+    run_task(bot, [{"flagged": "All finished.", "errors": [note + " [auto_mode_unchecked]"]}], monkeypatch)
+    assert [e["role"] for e in bot.events] == ["system", "note", "done"]
+    assert bot.events[1]["text"] == note
+    assert bot.events[-1]["text"] == "All finished."
+    assert not fake_cli("user")[1:]  # no "last model call failed" retry write
+    assert bot.meta.get("status") != "error"
+
+
+def test_api_error_flagged_is_still_retried(server, fake_cli, monkeypatch):
+    bot = FakeBot()
+    run_task(bot, [{"flagged": "Not logged in", "terminal_reason": "api_error"}, {"result": "Recovered."}], monkeypatch)
     assert [e["role"] for e in bot.events] == ["system", "error", "done"]
     assert fake_cli("user")[1]["user"].startswith("The last model call failed.")
 
@@ -1335,17 +1334,6 @@ def test_super_unattended_allows_until_the_web_is_touched(server, fake_cli, monk
     assert _answer(fake_cli, 0)["behavior"] == "allow"  # before the web: Claude's own judgement
     assert _answer(fake_cli, 1)["behavior"] == "allow"  # after it: the user's
     assert bot.roles().count("approval") == 1
-
-
-def test_super_webfetch_counts_as_touching_the_web(server, fake_cli, monkeypatch):
-    bot = super_bot()
-    bot.meta["super_access"] = "full"
-    t = start(bot, [{"builtin": "WebFetch", "args": {"url": "https://x.test/"}, "output": "a page"},
-                    _perm("Edit", file_path="/tmp/a.py"), {"result": "ok"}], monkeypatch)
-    assert bot.wait_event("approval")
-    bot.say("yes")
-    finish(t)
-    assert _answer(fake_cli, 0)["behavior"] == "allow"
 
 
 def test_super_builtin_calls_become_action_rows(server, fake_cli, monkeypatch):

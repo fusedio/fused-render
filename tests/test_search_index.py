@@ -440,10 +440,6 @@ def client(tmp_path):
 
 
 def test_the_endpoint_has_no_engine_but_the_index(client, tmp_path, monkeypatch):
-    """Spotlight and the home walk are gone, not merely deprioritized."""
-    for gone in ("_search_mdfind", "_search_walk_home", "_mdfind_query",
-                 "_match_walk_entry", "_stat_entry"):
-        assert not hasattr(search_mod, gone), gone
     cfg = _index(tmp_path, "/r", [("/r/quarterly.csv", 10, 100.0)])
     monkeypatch.setattr(search_mod, "load_config", lambda: cfg)
     res = client.post("/api/search/files", json={"name_terms": ["quarterly"]})

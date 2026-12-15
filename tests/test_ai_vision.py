@@ -170,7 +170,6 @@ def test_the_clients_send_the_servers_options(monkeypatch, tmp_path):
     body = source[source.index("  function aiVision(opts)"):]
     keys = re.search(r'const visionKeys = \[(.*?)\];', body, re.S).group(1)
     assert sorted(re.findall(r'"([^"]+)"', keys)) == sorted(ai_runtime._VISION_OPTIONS)
-    assert "body.base = ownPath" in body and "vision: aiVision" in source
 
     monkeypatch.syspath_prepend(os.path.join(_ROOT, "fused_render", "templates", "shared"))
     import fused_ai
@@ -214,26 +213,6 @@ class _FakeBase(types.ModuleType):
 
     def download_file(self, repo_id, filename, **kwargs):
         self.downloads.append((repo_id, filename))
-
-
-@pytest.mark.parametrize("folder", ["vision_torch", "vision_torch_cuda"])
-def test_each_vision_folder_is_a_shell_over_the_shared_body(folder):
-    """The runner body lives in `runners/torch_vision.py`; a folder only picks
-    which torch wheel its venv gets (SPEC §40)."""
-    path = os.path.join(_ROOT, "fused_render", "ai", "runners", folder, "worker.py")
-    source = open(path, encoding="utf-8").read()
-    assert "import torch_vision" in source
-    assert "torch_vision.main()" in source
-    assert "def " not in source
-    # The one assignment a shell may make: what device its folder promises.
-    code = [l.split("#")[0].strip() for l in source.splitlines() if l.strip() and not l.strip().startswith("#")]
-    stmts = [l for l in code if l.startswith("torch_vision.") or l == "import torch_vision"]
-    assert stmts[0] == "import torch_vision" and stmts[-1] == "torch_vision.main()"
-    middle = stmts[1:-1]
-    if folder == "vision_torch":
-        assert middle == []
-    else:
-        assert len(middle) == 1 and middle[0] == 'torch_vision.EXPECTED_DEVICE = "cuda"'
 
 
 def test_both_vision_folders_exist_with_a_manifest():

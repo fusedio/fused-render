@@ -19,7 +19,7 @@
 // on each route() call (fresh iframes, fresh fetches, dropped local state).
 import { canonFsPath } from "@platform/lib/path-url";
 import { tasksSeedOf } from "@shell/tasks-tab-lib";
-import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useReducer, useState } from "react";
 import { subscribeJobDismissed, type Job } from "@platform/lib/jobs";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import {
@@ -33,19 +33,19 @@ import {
   isPanelPath,
   navHintIsDir,
   navigateUrl,
+  urlForFsPath,
 } from "@platform/lib/router";
+import { firstPanelPane } from "@platform/lib/layout-codec";
 import { installVerdict, useStatIsDir } from "./install-view-lib";
 // Eager, unlike the page it stands in for: it shows while that chunk downloads.
 import PreferencesSkeleton from "@shell/settings/PreferencesSkeleton";
 import { useRecentsTracking } from "@apps/explorer/lib/recents";
-import { setSideTab } from "@apps/explorer/lib/side-tab-store";
 // The route parser, not the barrel: api.ts is already in the main bundle (the
 // sidebar's sign-in probe imports it); the barrel would pull the sub-app in.
-import { ENV_NAMES, canvasNameFromPath } from "@apps/canvases/api";
+import { canvasNameFromPath, envInfo } from "@apps/canvases/api";
 import {
   appIconUrl,
   getAppIcon,
-  botsAvailable,
   terminalAvailable,
   statPath,
   type Config,
@@ -55,13 +55,13 @@ import {
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
 import {
   useNavEpoch,
+  useUrlVersion,
   useDocumentTitle,
   useFavicon,
   useRefreshOnReturn,
 } from "@platform/lib/hooks";
 import { useScheduleEvents } from "@platform/lib/scheduleEvents";
 import { basename } from "@platform/lib/format";
-import { autoStartTourFor, maybeAutoStartTour } from "@platform/lib/tours";
 import { useThemePresetSync, useThemeSync } from "@platform/lib/theme";
 import { installHints } from "@platform/lib/hints";
 import GlobalSidebar from "@shell/GlobalSidebar";
@@ -72,13 +72,9 @@ import UpdateNotifier from "@platform/ui/UpdateNotifier";
 import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
-import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotsPeek } from "@shell/claude-rail/BotsPeek";
-import { GitPeek } from "@shell/claude-rail/GitPeek";
-import { ModePeek } from "@shell/claude-rail/ModePeek";
-import { LeftPeek } from "@shell/left-rail/LeftPeek";
+import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
-import { FallbackRail } from "@shell/claude-rail/FallbackRail";
 import { ShareAppHost } from "@platform/ui/ShareAppModal";
 import { UninstallAppHost } from "@platform/ui/UninstallAppModal";
 import InstallLinkPage from "@shell/InstallLinkPage";
@@ -91,6 +87,7 @@ import { STEP_PARAM as ONBOARDING_STEP_PARAM } from "@shell/onboarding/nav";
 import StatusBar from "@platform/ui/StatusBar";
 import ModelsDock from "@shell/ModelsDock";
 import SystemDock from "@shell/SystemDock";
+import UsageDock from "@shell/UsageDock";
 import UpdatesDock from "@shell/UpdatesDock";
 import { useMonitorFeature } from "@platform/lib/monitor-flag";
 import ActivityDock from "@shell/ActivityDock";
@@ -102,30 +99,33 @@ import TerminalDrawer from "@shell/TerminalDrawer";
 import { pokeOnChatActivity, pokeTasks } from "@shell/tasksPulse";
 import { PEEK_PARAM } from "@shell/task-peek-store";
 import type { TasksScope } from "@shell/Scheduled";
-import { useTaskPeekEnabled } from "@shell/task-peek-flag";
 import { TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
-import { chordMatches, followSearchHotkey, installSearchKey, searchHotkey } from "@platform/lib/search-key";
-import InAppSearch from "@shell/search/InAppSearch";
-import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
+import SettingsModalHost from "@shell/SettingsModalHost";
+import { IS_SETTINGS_FRAME, deferSettingsOpen, deploymentSetupOf } from "@platform/lib/settings-modal";
+import { stashSetupLink } from "@shell/onboarding/setup-link";
+import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
-import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
+import { CanvasBookmarkStar } from "@apps/canvases/CanvasBookmarkStar";
+import { BookmarkOverride, BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
 import EmbedStrip from "@apps/explorer/EmbedStrip";
 import Listing from "@apps/explorer/Listing";
-import Preview from "@apps/explorer/Preview";
-import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
+import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder";
+import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
+import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
+import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
-import Panel from "@apps/explorer/Panel";
 import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
 import WorkspaceHost from "@shell/workspace/WorkspaceHost";
+import { HolidaySnow } from "@platform/ui/HolidaySnow";
 import NewTab from "@shell/workspace/NewTab";
 import { isWorkspaceHost, takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
@@ -134,7 +134,6 @@ import {
   isAiModelsPath,
 } from "@apps/ai_models/routes";
 import { isBotsPath } from "@apps/bots/routes";
-import { useExpertsFlagKnown } from "@platform/lib/experts-flag";
 
 // The boot-time "send a fresh install to the wizard" decision is made once
 // per page load (App's render below), not on every re-render — a user who
@@ -169,11 +168,6 @@ const ExpertFilePage = lazy(() => import("@apps/bots/file/ExpertFilePage"));
 /** Params that belong to a PAGE rather than to a route — see `useNavEpoch`.
  *  Module-level so the array identity is stable across renders. */
 const PAGE_PARAMS: readonly string[] = [PEEK_PARAM];
-/** …and the list when the side peek is off: EMPTY, so a traversal is judged on
- *  the whole URL exactly as it was before the feature existed. Nothing else
- *  pushes a same-path entry today, so the two lists behave identically in
- *  practice — but "in practice" is not the flag's contract. */
-const NO_PAGE_PARAMS: readonly string[] = [];
 /** On the setup wizard's route, its `?step=`: each step the wizard moves to
  *  is a pushed entry so browser Back walks the steps, and the wizard follows
  *  a Back/Forward between them itself (OnboardingWizard). Judged on the whole
@@ -328,11 +322,10 @@ function LoadingScaffold({
           // here just means the hint was wrong; stat will paint the file view.
           // `barChrome` on the scaffold too (same condition as `headerless`):
           // whenever the nav hint already says "directory" this claims the
-          // bar's layout zone from the first paint, so the splits don't flash
-          // in and out across the scaffold→resolved swap. Only a hinted nav
-          // gets that — open a folder URL directly (or reload) and there is no
-          // `history.state` hint, so no Listing mounts here and the splits do
-          // still show for the length of the stat.
+          // bar from the first paint, so its chrome doesn't flash in and out
+          // across the scaffold→resolved swap. Only a hinted nav gets that —
+          // open a folder URL directly (or reload) and there is no
+          // `history.state` hint, so no Listing mounts here.
           <Listing fsPath={fsPath} provisional barChrome={headerless} />
         ) : (
           <div className="preview-resolving">
@@ -372,12 +365,14 @@ function RouteFallback() {
 // community catalog. Every caller is the explorer, so the chrome is
 // unconditional again.
 function StatView({
+  fusedDir,
   fsPath,
   epoch,
   home,
 }: {
   fsPath: string;
   epoch: number;
+  fusedDir: string;
   home: string;
 }) {
   // Bumped by Preview's onReload to re-stat in place.
@@ -429,6 +424,27 @@ function StatView({
   // builder's parallel (tag, name) store went with its route — nothing displays
   // it now that the builder sidebar is gone.
   useRecentsTracking(fsPath, isDir, renderedTitle);
+  useUrlVersion();
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("_mode");
+  const canShowCanvas = !IS_EMBED && isDir && !params.has("_snapshot") &&
+    (!mode || mode === "_listing") && !!canvasCloneOf(fsPath, fusedDir);
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canShowCanvas) {
+      setWorkspace(null);
+      return;
+    }
+    let current = true;
+    const useWorkbench = preferCanvasWorkbench(location.search);
+    void canvasWorkbenchUrl(fsPath).then((url) => {
+      if (!current || !url) return;
+      setWorkspace(url);
+      // Replace the intermediate folder entry so Back returns to its parent.
+      if (useWorkbench) void navigateUrl(url, { stay: true, replace: true });
+    });
+    return () => { current = false; };
+  }, [fsPath, canShowCanvas]);
   let content = null;
   if (stat.status === "loading") {
     // Not a blank screen: paint the scaffold immediately (Fix #1). A directory
@@ -453,7 +469,18 @@ function StatView({
     // empty list only when a `null` binding disables it; the shell still lists
     // it then — a folder must always render something.
     const s = stat.stat;
-    if (s.is_dir && s.templates.length === 0) {
+    if (canShowCanvas && workspace) {
+      content = (
+        <>
+          <TopbarActions>
+            <CanvasModes path={fsPath} listing select={(listing) => {
+              if (!listing) navigateUrl(workspace, { stay: true, replace: true });
+            }} />
+          </TopbarActions>
+          <Listing fsPath={fsPath} barChrome canvasModes />
+        </>
+      );
+    } else if (s.is_dir && s.templates.length === 0) {
       content = <Listing fsPath={fsPath} barChrome />;
     } else {
       content = (
@@ -467,27 +494,12 @@ function StatView({
       );
     }
   }
-  // The PAGE-LEVEL split: this view's own column on the left — its bar and its
-  // content, one above the other — and, when a file preview opens one, the
-  // sidebar's column on the right (Preview's `_side`, apps/explorer/
-  // PreviewSidebar). The wrapper is unconditional so opening the sidebar cannot
-  // restructure the tree above `#content` and remount the view.
-  //
-  // The bar is INSIDE the left column, which is the whole point: it ends at the
-  // divider instead of spanning the window over both columns, so the sidebar's
-  // own header row is the top of the window on its side rather than a bar-height
-  // below the left one. Same shape as the listing and its preview pane over a
-  // folder (.listing-split / .listing-main), for the same reason.
-  //
-  // The slot stands empty on every route that has no sidebar — every folder,
-  // every embed pane — and `display: contents` on an empty
-  // element costs the layout nothing (explorer.css).
+  // The view's row (`.stat-split`, explorer.css): its own column — its bar and
+  // its content, one above the other.
   return (
     <div className="stat-split">
       <div className="stat-main">
-        {/* BreadcrumbBar owns the `#breadcrumb` box itself: over a folder it
-            portals the whole bar down into the listing's left column, so it
-            can't be a wrapper rendered here (Breadcrumb.tsx). */}
+        {/* BreadcrumbBar owns the `#breadcrumb` box itself (Breadcrumb.tsx). */}
         <BreadcrumbBar
           fsPath={fsPath}
           home={home}
@@ -501,7 +513,6 @@ function StatView({
         <EmbedStrip fsPath={fsPath} isDir={isDir} />
         <div id="content">{content}</div>
       </div>
-      <PreviewSideSlot />
     </div>
   );
 }
@@ -595,14 +606,6 @@ function ExpertFileView({ fsPath }: { fsPath: string }) {
   );
 }
 
-function isTopWindow(): boolean {
-  try {
-    return window === window.top;
-  } catch {
-    return false;
-  }
-}
-
 export default function App({ config }: { config: Config }) {
   // A WORKSPACE HOST (D1514, shell/workspace): the page column is a strip of
   // tab frames, not this route. Fixed for the document's life (main.tsx marks
@@ -614,9 +617,6 @@ export default function App({ config }: { config: Config }) {
   // A hop INSIDE the shown tab moves the host's address by a replace, which
   // announces no navigation: this render is what re-reads the terminal's cwd.
   const [, hostPagePath] = useReducer((n: number) => n + 1, 0);
-  // …and only while the feature is on (shell/task-peek-flag.ts): off, the epoch
-  // is judged on the whole URL, which is what it did before any of this.
-  const taskPeekOn = useTaskPeekEnabled();
   // THE TASK PEEK'S PARAM IS NOT A ROUTE (shell/task-peek-store.ts). Opening,
   // swapping and closing the peek each push an entry so Back can undo them —
   // and every one of those entries is the SAME page. Left in the epoch, a Back
@@ -624,7 +624,7 @@ export default function App({ config }: { config: Config }) {
   // is how a reader lost their search text, their filters, their expanded rows
   // and their scroll position by pressing Back once.
   const onWizard = location.pathname === ONBOARDING_PATH;
-  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
+  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : PAGE_PARAMS);
 
   // TERMINAL JOBS, ON THEIR WAY FROM Activity TO Notifications (D586,
   // broadened by D662 to every terminal state — done/error/cancelled, not
@@ -670,15 +670,14 @@ export default function App({ config }: { config: Config }) {
   // not import up.
   useScheduleEvents(pokeTasks);
 
-  // §5's OTHER half: interactive turns and needs-input, diffed off the same
-  // task-status poll rather than a second server channel (SPEC-quiet-
-  // notifications.md §5's "Sources" — /api/tasks already computes
-  // needs_attention/in_progress/blocked/done, this only watches the poll for
-  // the transitions between them). Narrator-gated internally, same as
-  // useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the hook
-  // subscribes to every row of the listing, and a subscription at the app
-  // root re-rendered the whole tree — sidebar, docks, the Tasks page with
-  // its old rows — on every publish, before the page's own transition
+  // The OTHER half: interactive turns and needs-input, diffed off the same
+  // task-status poll rather than a second server channel (/api/tasks already
+  // computes needs_attention/in_progress/blocked/done, this only watches the
+  // poll for the transitions between them). Narrator-gated internally, same
+  // as useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the
+  // hook subscribes to every row of the listing, and a subscription at the
+  // app root re-rendered the whole tree — sidebar, docks, the Tasks page
+  // with its old rows — on every publish, before the page's own transition
   // rendered it again with the new ones. `<TaskStatusNotifier />` below
   // holds the subscription and renders nothing.
 
@@ -770,29 +769,6 @@ export default function App({ config }: { config: Config }) {
     return () => window.removeEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
   }, []);
 
-  // THE IN-APP SEARCH IN A PLAIN WINDOW (SPEC §57): the top shell document of a
-  // window that is no workspace host (a host draws its own, WorkspaceHost, and
-  // its frames hand the key to it) — not an embed or a pane inside a page,
-  // which could only cover itself. The stored shortcut (⌘K) toggles it; it
-  // does not open over a modal or an overlay.
-  const searchHere = !wsHost && !NO_SHELL_CHROME && isTopWindow();
-  useEffect(() => {
-    if (!searchHere) return;
-    followSearchHotkey();
-    return installSearchKey((chord, blocked, from) => {
-      // The setup wizard owns the window (its tree draws no search): the key is not ours, nor consumed.
-      if (location.pathname === ONBOARDING_PATH) return false;
-      if (!chordMatches(chord, searchHotkey())) return false;
-      if (isSearchOpen()) {
-        closeSearch();
-        return true;
-      }
-      if (blocked) return false;
-      openSearch(from);
-      return true;
-    });
-  }, [searchHere]);
-
   // Bare "/" focuses the Claude chat — the one on screen, or the side pane a
   // file/folder view opens for it (lib/chat-focus). Any route.
   // CAPTURE phase: the explorer's type-to-search listens on the same document
@@ -814,30 +790,56 @@ export default function App({ config }: { config: Config }) {
     if (wsHost) history.replaceState(history.state, "", "/home" + location.search);
     else history.replaceState(null, "", "/home");
   }
+  // The SPLIT VIEW is gone (`/view/_panel?_layout=(…)`, and its `/embed/`
+  // twin): an old link, bookmark or restored tab opens its first pane as a
+  // plain view, or the start folder when the layout is unreadable. Same
+  // render-time rewrite; urlForFsPath keeps the page's own prefix. Not on a
+  // workspace host: it only mirrors its active tab's URL, its own query
+  // carries the strip (`_tabs`, `_right`) and its entries' state, and the
+  // tab's frame redirects itself — the host mirrors where it lands.
+  if (!wsHost && isPanelPath(location.pathname)) {
+    const pane = firstPanelPane(location.search);
+    history.replaceState(
+      null,
+      "",
+      pane ? urlForFsPath(pane.path, pane.query) : urlForFsPath(config.start_dir),
+    );
+  }
   // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-44): anywhere
-  // else — a copied address, the flag switched off — it is Home. A host may
+  // else — an embed, the right panel — it is Home. A host may
   // sit on it (it mirrors its active tab) and keeps its query and state.
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
     history.replaceState(null, "", "/home");
   }
+  // PREFERENCES IS ONLY EVER THE MODAL (settings-modal.ts): a window that
+  // loads it (a direct URL, a deep link) shows Home with the modal over it.
+  // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
+  // it is the host's to close (WorkspaceHost `adoptArrival`).
+  // One deep link IS the wizard's business: a workbench's setup link on a
+  // first run (the app opened by "Open in Fused Render"). It goes to the
+  // wizard, which answers the question Yes and opens its Sign in step's Add
+  // dialog on the link (setup-link.ts), rather than Home with Preferences
+  // over it and the wizard skipped. Before both Preferences paths below (a
+  // tab host's and this document's own), so it holds for either.
+  if (location.pathname === "/preferences" && !NO_SHELL_CHROME && !autoShowDecided && shouldAutoShow(config)) {
+    const setup = deploymentSetupOf({ href: location.pathname + location.search });
+    if (setup) {
+      stashSetupLink(setup);
+      history.replaceState(null, "", onboardingUrl(config.onboarding));
+    }
+  }
+  // Not the front door (the wizard's auto-show below): it is a deep link.
+  let settingsDeepLink = false;
+  if (location.pathname === "/preferences" && !wsHost && !NO_SHELL_CHROME) {
+    deferSettingsOpen(location.pathname + location.search + location.hash);
+    history.replaceState(null, "", "/home");
+    settingsDeepLink = true;
+  }
   // The server runs no bots on Windows, but the Bots page still opens there for
   // the experts (task sessions, not bots: docs/experts.md; the page
-  // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`). So a
-  // bookmarked /bots URL goes Home only once the experts flag is KNOWN off
-  // — not on the first render, before the prefs read has answered.
-  const botsOn = botsAvailable(config);
-  const expertsKnown = useExpertsFlagKnown();
-  const botsPageOn = botsOn || expertsKnown !== false;
+  // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`), so a
+  // bookmarked /bots URL always opens it.
   const terminalOn = terminalAvailable(config);
-  // Not in a host: the frame showing the page rewrites itself, and the mirror
-  // follows (a rewrite here would drop `_tabs`). Nor in a workspace TAB (SPEC
-  // §56 WS-50): the host puts a tab that lands on a page another tab shows
-  // back where it stood (WS-46) — Home is always one — so the rewrite would
-  // run again on every return, for ever. The tab keeps its `/bots` address
-  // and says it is unrecognized here; the reader closes it.
-  if (!wsHost && WS_ROLE !== "tab" && !botsPageOn && isBotsPath(location.pathname)) {
-    history.replaceState(null, "", "/home");
-  }
   // A fresh install's first load lands on the setup wizard instead (its own
   // route, shell/onboarding). Once per page load and only from the front
   // door: a deep link (a bookmark, an app URL from the CLI) is honoured, and
@@ -845,9 +847,15 @@ export default function App({ config }: { config: Config }) {
   // "/" above; the flag the rule reads is the server's, so a completed or
   // dismissed wizard stays gone across ports and browsers. The URL names the
   // first step still to do (progress.ts onboardingUrl).
+  // Preferences loaded by a link is a deep link too, though it now reads
+  // /home: the wizard took the window and the modal — which the wizard does
+  // not draw — never opened (2026-12-14: a workbench's "Open in Fused Render"
+  // on a first run landed on the wizard's first screen and the deployment
+  // was silently dropped).
   if (
     !NO_SHELL_CHROME &&
     !autoShowDecided &&
+    !settingsDeepLink &&
     location.pathname === "/home" &&
     shouldAutoShow(config)
   ) {
@@ -874,10 +882,6 @@ export default function App({ config }: { config: Config }) {
   useEffect(() => {
     if (pathname === ONBOARDING_PATH) closeSearch();
   }, [pathname]);
-  // Via the router's predicate, not a second copy of the two spellings: a pane's
-  // Listing asks the SAME question of its host document (IS_PANEL_PANE), and one
-  // route must not be spelled in two places.
-  const isPanel = isPanelPath(pathname);
   const isTabs =
     pathname === "/explorer/view/_tab" || pathname === "/explorer/embed/_tab";
   const isPrefs = pathname === "/preferences";
@@ -914,8 +918,7 @@ export default function App({ config }: { config: Config }) {
   // The AI Models page (apps/ai_models/) — a PREFIX, not one path: its five
   // tabs are sub-paths beneath it (`/ai-models/local`, …), and the bare prefix
   // has already been rewritten to the default tab above. Asked through the
-  // app's own predicate so the route is not spelled twice — the same reason
-  // `isPanelPath` lives in the platform router.
+  // app's own predicate so the route is not spelled twice.
   const isAiModels = isAiModelsPath(pathname);
   // Apps hub = the app home: all detected apps with search + tag filters.
   const isApps = pathname === "/apps";
@@ -928,13 +931,6 @@ export default function App({ config }: { config: Config }) {
   const isBrowser = pathname === "/browser";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
-  // A fresh page from either home starts on the default companion: drop the
-  // remembered sidebar tab (lib/side-tab-store). Open/closed and width are global.
-  // Not in a host: the Home that should clear it is the one in its frame.
-  useEffect(() => {
-    if (wsHost) return;
-    if (isHome || isExplorerHome) setSideTab(null);
-  }, [wsHost, isHome, isExplorerHome]);
   // Canvases: the listing plus the parameterized workspace route. The name is
   // constrained to the CLI's own canvas-name alphabet, so the match below is
   // also the validation.
@@ -943,7 +939,7 @@ export default function App({ config }: { config: Config }) {
   // Preferences pages are sub-paths (apps/bots/routes.ts), asked through the
   // app's own predicate so the route is spelled once. test_shell_routes.py
   // derives this page's paths from that module, as it does for AI Models.
-  const isBots = isBotsPath(pathname) && botsPageOn;
+  const isBots = isBotsPath(pathname);
   // `/canvases/<env>/<name>` (see canvasNameFromPath): the old one-segment
   // `/canvases/<name>` matches nothing and falls to the "Unrecognized URL"
   // branch below, deliberately unredirected.
@@ -966,7 +962,6 @@ export default function App({ config }: { config: Config }) {
   // "missing" banner.
   const appPagePath = appPathFromPath(pathname);
   const isSentinel =
-    isPanel ||
     isTabs ||
     isPrefs ||
     isTemplates ||
@@ -1011,8 +1006,6 @@ export default function App({ config }: { config: Config }) {
   useDocumentTitle(
     wsHost
       ? undefined
-      : isPanel
-      ? "Panel"
       : isTabs
         ? "Tabs"
         : isPrefs
@@ -1056,46 +1049,11 @@ export default function App({ config }: { config: Config }) {
                               : isBots
                                 ? "Bots"
                               : canvasWorkspace
-                                ? `Canvas: ${canvasWorkspace.name} · ${ENV_NAMES[canvasWorkspace.env].label}`
+                                ? `Canvas: ${canvasWorkspace.name} · ${envInfo(canvasWorkspace.env).label}`
                                 : fsPath
                                   ? undefined
                                   : null,
   );
-
-  // First-run onboarding tours: the registry picks the tour this route is
-  // about, and it fires after paint so the route's own chrome is mounted
-  // (maybeAutoStartTour no-ops in embed / if already seen). Keyed on
-  // `pathname`, not mount-once: App never remounts, and every route change is
-  // both a new tour to consider and a retry for one whose chrome wasn't up yet
-  // (a first visit can land on the chrome-free "/"). The ref is the per-tour
-  // version of the old single `tourPending` — it stops the retries for a tour
-  // that has run, so a browser refusing the "seen" write can't restart it on
-  // every navigation, while leaving the other tours still armed.
-  //
-  // Not on the setup wizard's route (shell/onboarding): two first-run moments
-  // must not fire on top of each other. Keyed on pathname already, so the
-  // tour for wherever the wizard lets go fires on that navigation.
-  const firedTours = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    // Not in a host either: the page a tour is about is in a frame, so the
-    // sidebar-only steps would run and the whole tour be marked seen.
-    if (NO_SHELL_CHROME || wsHost || pathname === ONBOARDING_PATH) return;
-    const tour = autoStartTourFor(pathname);
-    if (!tour || firedTours.current.has(tour.id)) return;
-    // Retries IN PLACE, not only on the next route change: a tour can be held
-    // back by content still loading (maybeAutoStartTour returns false while
-    // home's apps strip is skeletons), and the user may just sit on the page.
-    // Bounded so a browser refusing the "seen" write, or a page whose content
-    // never settles, doesn't poll forever.
-    let tries = 10;
-    let id: ReturnType<typeof setTimeout>;
-    const attempt = () => {
-      if (maybeAutoStartTour(tour)) firedTours.current.add(tour.id);
-      else if (--tries > 0) id = setTimeout(attempt, 600);
-    };
-    id = setTimeout(attempt, 600);
-    return () => clearTimeout(id);
-  }, [pathname, wsHost]);
 
   // Route fade (A5). Every route hard-remounts on the nav epoch, so a cross-fade
   // between old and new content is impossible — instead #content plays a short
@@ -1109,18 +1067,7 @@ export default function App({ config }: { config: Config }) {
   // params bumps useUrlVersion, which re-renders chrome without remounting, so
   // param changes never re-trigger the fade.
   let main;
-  if (isPanel) {
-    // No title row: a whole 48px bar that said only "Panel" (plus a ★) is
-    // 48px of the grid the panes actually need. The ★ moved into each pane
-    // bar's left edge (Panel.tsx) — it bookmarks the same `_layout` URL it
-    // always did. Nothing portals into #topbar-mode-slot on this route: the
-    // panes are /embed iframes, and an embed hides its own breadcrumb.
-    main = (
-      <div id="content" key={epoch}>
-        <Panel key={epoch} config={config} />
-      </div>
-    );
-  } else if (isTabs) {
+  if (isTabs) {
     main = (
       <>
         <div id="breadcrumb">
@@ -1132,8 +1079,8 @@ export default function App({ config }: { config: Config }) {
       </>
     );
   } else if (isPrefs) {
-    // Preferences (SPEC §20): a shell settings page — no topbar. Bookmark and
-    // split actions are explorer concepts and never render outside it.
+    // Preferences (SPEC §20): a shell settings page — no topbar. Bookmark
+    // actions are explorer concepts and never render outside it.
     main = (
       <div id="content" key={epoch}>
         <Suspense fallback={<PreferencesSkeleton />}>
@@ -1267,6 +1214,11 @@ export default function App({ config }: { config: Config }) {
             key={`${canvasWorkspace.env}/${canvasWorkspace.name}`}
             env={canvasWorkspace.env}
             name={canvasWorkspace.name}
+            renderBar={(path, sync, url, listing, select) => (
+              <BookmarkOverride.Provider value={<CanvasBookmarkStar env={canvasWorkspace.env} name={canvasWorkspace.name} />}>
+                <CanvasFolder path={path} home={config.home} sync={sync} url={url} listing={listing} select={select} />
+              </BookmarkOverride.Provider>
+            )}
           />
         </Suspense>
       </div>
@@ -1395,6 +1347,7 @@ export default function App({ config }: { config: Config }) {
   } else {
     main = (
       <StatView
+        fusedDir={config.fused_dir}
         key={epoch + ":" + fsPath}
         fsPath={fsPath}
         epoch={epoch}
@@ -1405,8 +1358,8 @@ export default function App({ config }: { config: Config }) {
 
   // ONE sidebar for every route (it replaced the per-context pair: the
   // explorer's on fs routes, the shell app-switcher elsewhere). The shell no
-  // longer picks — GlobalSidebar carries nav, recents, bookmarks and the
-  // bottom Preferences menu itself.
+  // longer picks — GlobalSidebar carries nav, recents and the bottom
+  // Preferences menu itself.
   const sidebar = <GlobalSidebar config={config} />;
 
   // The setup wizard (shell/onboarding) is the whole window: no sidebar, no
@@ -1447,12 +1400,8 @@ export default function App({ config }: { config: Config }) {
       <ModelConflictNotifier />
       {!NO_SHELL_CHROME && sidebar}
       <div id="main">
-        {/* THE SHELL'S FALLBACK RAIL (shell/claude-rail FallbackRail): the
-            favourites' rail on a page that draws no Claude rail of its own.
-            The two wrappers are `display: contents` — the page laid out as
-            ever — until it stands, when they become the page's column and
-            the rail beside it (claude-rail.css). Always in the tree, so the
-            rail coming and going never remounts the page. */}
+        {/* A frame or an embed: the page in two wrappers that are
+            `display: contents` (claude-rail.css) — the page laid out as ever. */}
         {wsHost ? (
           // UNKEYED: a Back across the host's own tab entries bumps the epoch,
           // and a remount here would reload every tab. It reconciles in place.
@@ -1460,7 +1409,6 @@ export default function App({ config }: { config: Config }) {
         ) : (
           <div className="shell-main-row">
             <div className="shell-main-col">{main}</div>
-            {!NO_SHELL_CHROME && <FallbackRail />}
           </div>
         )}
         {/* Three sections, not three surfaces: ModelsDock is the shell's
@@ -1502,6 +1450,7 @@ export default function App({ config }: { config: Config }) {
             updates={<UpdatesDock version={config.version} hasUpdater={config.update != null} />}
             system={monitorOn === true && <SystemDock />}
             models={<ModelsDock />}
+            usage={<UsageDock />}
             /* D586/D662: every terminal job is re-routed from Activity to
                Notifications, and this is the one place both sections are in
                scope. Plain prop wiring on purpose — the alternative was a
@@ -1522,16 +1471,20 @@ export default function App({ config }: { config: Config }) {
           />
         )}
       </div>
+      {/* Snow over the header band, Dec 1 – Jan 7 (D1683). After the band's
+          columns in the tree, so it paints over their ground; a host only —
+          elsewhere there is no band. */}
+      {wsHost && !NO_SHELL_CHROME && <HolidaySnow />}
       <NotificationHost jobPopup={popupJob} onJobPopupGone={() => setPopupJob(null)} />
       {/* No status bar in an app's native window, so no RepoUpdatesDock: its
           repo's auto-sync failures (and pull popup) are drawn here instead. */}
       {IS_EMBED && IS_NATIVE_WINDOW && <NativeAppSyncNotices />}
       {/* The two self-update notifications (Download available / Restart
           ready), plus in-flight restart narration re-notifying the same card
-          — SPEC-update-notifications.md's consolidation of what used to be 5
-          separate surfaces (UpdateBadge, UpdateProgressCard, the restart
-          dialog, ActivityDock's update row, RepoUpdatesDock) into "Activity =
-          progress, Notifications = decisions". Headless — mounted beside
+          — the consolidation of what used to be 5 separate surfaces
+          (UpdateBadge, UpdateProgressCard, the restart dialog, ActivityDock's
+          update row, RepoUpdatesDock) into "Activity = progress,
+          Notifications = decisions". Headless — mounted beside
           `NotificationHost` (both draw through the same notify() store)
           rather than inside it, so `NotificationHost` stays a pure renderer
           of whatever's in the store. Behind `!IS_EMBED`, same as the sidebar
@@ -1550,12 +1503,12 @@ export default function App({ config }: { config: Config }) {
       {/* The open favourite's chat card, beside whichever page's Claude rail
           is up (shell/claude-rail FavouritePeek): mounted once here so a hop
           between pages never remounts it. */}
-      {/* …one card per slot, with free pins on (owner, 2026-11-18; many pins
+      {/* …one card per slot, free pins (owner, 2026-11-18; many pins
           2026-11-24): the favourite's window is its non-pin and one card per
           pin, and a pin's press hands the non-pin's card the pin — so pinning
           never remounts the chat the reader pinned. */}
       {!NO_SHELL_CHROME && <FavouritePeekSlots />}
-      {/* The list's chat card, with free pins on (shell/claude-rail
+      {/* The list's chat card (free pins; shell/claude-rail
           ListCardHost): the rail builds it, the shell draws it, so a pinned
           list task is never remounted by a page hop. */}
       {!NO_SHELL_CHROME && <ListCardHost />}
@@ -1563,28 +1516,13 @@ export default function App({ config }: { config: Config }) {
           TasksPeek): mounted once here for the same reason — its view,
           filters and scroll survive a hop (owner, 2026-11-07). */}
       {!NO_SHELL_CHROME && <TasksPeek />}
+      {/* …and the Bots card off the rail's Bots door (BotsPeek; D1620: back
+          with the rail's Bots door on the left bar). */}
+      {!NO_SHELL_CHROME && <BotsPeek />}
       {/* The +'s New task card (shell/claude-rail PlusCardHost): window A's
           too, drawn here so a hop keeps it — words, open chat and all
           (owner, 2026-11-09). */}
       {!NO_SHELL_CHROME && <PlusCardHost />}
-      {/* The Bots card off the rail's Bots door (shell/claude-rail BotsPeek):
-          window A's too, mounted once here for the same reason — its list's
-          search and scroll survive a hop (owner, 2026-11-09). Not in a
-          workspace host: its rail has no Bots door, and the card goes with
-          the door (SPEC §56 WS-50). */}
-      {!NO_SHELL_CHROME && !wsHost && <BotsPeek />}
-      {/* The Git card off the rail's Git door (shell/claude-rail GitPeek):
-          window A's too, mounted once here for the same reason (owner,
-          2026-11-10: Git moved off the status bar onto the rail). */}
-      {!NO_SHELL_CHROME && <GitPeek />}
-      {/* The mode card off the rail's mode doors (shell/claude-rail ModePeek):
-          window A's too, mounted once here for the same reason (owner,
-          2026-11-20: a file's other modes as doors above Git). */}
-      {!NO_SHELL_CHROME && <ModePeek />}
-      {/* The collapsed left sidebar's hover cards (shell/left-rail LeftPeek;
-          "Left sidebar preview", `left_rail_peek_enabled`, default off): mounted
-          once here so a held card survives a hop, like the cards above. */}
-      {!NO_SHELL_CHROME && <LeftPeek />}
       {/* The pinned bot's card (shell/claude-rail BotCardHost): window B's
           other card, mounted once here for the favourite's reason — a page's
           view switch remounts its rail, and a card that lived there
@@ -1595,7 +1533,9 @@ export default function App({ config }: { config: Config }) {
           one rail — yet it shares the window's pin marks (sessionStorage), so
           a bot pinned on the host's rail stood twice, once per document
           (owner, 2026-11-30: "pin bots in bottom give two window"). */}
-      {WS_ROLE === null && <BotCardHostSlots />}
+      {/* Nor in the settings modal's frame (D1582), for the same reason: no
+          rail of its own, the window's pin marks. */}
+      {WS_ROLE === null && !IS_SETTINGS_FRAME && <BotCardHostSlots />}
       {/* One dialog for every "Share" entry (card chip, card menu, app page,
           explorer kebab): the menu entries cannot own a dialog, so they post
           a request to platform/lib/share-app and this host renders it. */}
@@ -1606,17 +1546,16 @@ export default function App({ config }: { config: Config }) {
       {/* Same shape, for any file the Fused catalog can render rather than
           just a .fused app — platform/lib/share-file's openShareFile store. */}
       <ShareFileHost />
-      {/* And for "Share with bot…" (the explorer's file menus):
+      {/* And for "Send to bot…" (the explorer's file menus):
           platform/lib/share-bot's openShareBot store. */}
       <ShareBotHost />
-      {searchHere && (
-        // A pick is this window's navigation: Home the front door, Bots and a
-        // bot their pages (`row.url`).
-        <InAppSearch home={config.home} onPick={(row) => void navigateUrl(row.url || "/")} />
-      )}
       {shortcutsOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}
+      {/* The Settings menu's settings pages, as a modal over the window
+          (D1582): the workspace host's — a tab's frame climbs to it
+          (platform/lib/settings-modal). */}
+      {!NO_SHELL_CHROME && <SettingsModalHost />}
     </div>
   );
 }

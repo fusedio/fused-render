@@ -533,6 +533,20 @@
 .chat-root .turn.assistant .seg-block:has(> .dot.is-inline) > :is(pre, .codeblock, .card) {
   overflow: hidden;
 }
+/* A REPLY THAT OPENS WITH A LIST OR A QUOTE (Akshil, 2026-12-04: "overlap
+   between claude icon and point"): a list's markers and a quote's rule stand in
+   the block's own left edge, which a float does not push — only the line boxes
+   move — so the disc sat on the first bullet (or number, or rule). The first
+   block of the text the mark leads is its own formatting context then: the
+   whole list stands beside the disc, its markers in one column, and the next
+   block is back at the column edge. `flow-root`, not `overflow`: nothing in
+   an item is clipped. (The mark is always the text's previous sibling — the
+   body's first child before the first text block, or SegmentView's
+   `inlineLead` inside it.) */
+.chat-root .turn.assistant .dot.is-inline + .seg-text > :is(ul, ol, blockquote):first-child,
+.chat-root .turn.assistant .dot.is-inline + .seg-block > .seg-text > :is(ul, ol, blockquote):first-child {
+  display: flow-root;
+}
 /* THE FOLDED EXCHANGE: one muted line, ellipsized; the whole line reopens it. */
 .chat-root .turn.assistant .turn-collapsed {
   display: block;
@@ -2319,19 +2333,21 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
-.chat-root .seg-notice-word {
+/* The status word and clock match the tool row's .row-meta / .row-stamp, so a
+   subagent notice and a "Ran …" row stacked together read at one size. */
+.chat-root .seg-notice-word,
+.chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
+  font-size: calc(12px * var(--c-zoom, 1));
+  font-variant-numeric: tabular-nums;
+  color: var(--c-faint);
 }
 .chat-root .seg-notice-word.is-error {
   color: var(--c-error, currentColor);
 }
 .chat-root .seg-notice-time {
-  margin-left: auto;
-  flex: none;
-  white-space: nowrap;
-  font-size: 0.85em;
-  color: var(--c-faint);
+  margin-left: 4px;
 }
 .chat-root .seg-notice.is-open > .seg-notice-row > .row-chev {
   transform: rotate(90deg);
@@ -3701,7 +3717,9 @@
 .chat-root .chat-rail-tick[data-in-view="true"]::after {
   opacity: 1;
 }
-/* Previous / next turn, revealed on hover or focus. */
+/* Previous / next turn, revealed while the rail (ticks or chevrons) is hovered
+   or holds focus. The 6px gap to the strip is padding, not empty space, so the
+   pointer moving from the ticks to a chevron never leaves the rail. */
 .chat-root .chat-rail-nav {
   position: absolute;
   left: 4px;
@@ -3711,13 +3729,15 @@
   pointer-events: auto;
 }
 .chat-root .chat-rail-nav.is-prev {
-  bottom: calc(100% + 6px);
+  bottom: 100%;
+  padding-bottom: 6px;
 }
 .chat-root .chat-rail-nav.is-next {
-  top: calc(100% + 6px);
+  top: 100%;
+  padding-top: 6px;
 }
-.chat-root .chat-rail-nav:hover,
-.chat-root .chat-rail-nav:focus-within {
+.chat-root .chat-rail:hover .chat-rail-nav,
+.chat-root .chat-rail:focus-within .chat-rail-nav {
   opacity: 1;
 }
 .chat-root .chat-rail-navbtn {
@@ -3730,11 +3750,13 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--c-fg);
+  /* Grey at rest, the text colour under the pointer: no fill (owner, 2026-12-07). */
+  color: color-mix(in srgb, var(--c-fg) 45%, transparent);
   cursor: pointer;
+  transition: color 150ms;
 }
 .chat-root .chat-rail-navbtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-fg);
 }
 .chat-root .chat-rail-navbtn:disabled {
   opacity: 0.35;

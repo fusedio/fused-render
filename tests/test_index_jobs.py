@@ -208,10 +208,9 @@ def test_run_going_done_writes_terminal_state(monkeypatch):
 
 def test_the_row_declares_silent_so_a_finished_scan_pops_no_card(monkeypatch):
     """User: "similarly remove notification for file indexing completion" —
-    same reasoning as the delete-toast reversal (see
-    DECISIONS-toasts-become-notifications.md). SILENT is the tier that skips
-    the pop entirely; TRANSIENT still pops for ~2.5s before leaving nowhere,
-    which is exactly the card the user asked to stop seeing."""
+    same reasoning as the delete-toast reversal. SILENT is the tier that
+    skips the pop entirely; TRANSIENT still pops for ~2.5s before leaving
+    nowhere, which is exactly the card the user asked to stop seeing."""
     _tick(monkeypatch, [_run("r1", running=True)])
     row = jobs.list_jobs()[0]
     assert row["tier"] == jobs.SILENT
@@ -435,22 +434,6 @@ def test_loop_sleeps_the_active_interval_when_a_run_is_live(monkeypatch):
 def test_loop_sleeps_the_idle_interval_when_no_run_is_live(monkeypatch):
     waits = []
     monkeypatch.setattr(index_router, "mirror_index_jobs_once", lambda: False)
-    monkeypatch.setattr(
-        index_router._index_job_wake, "wait", _one_tick_wait_spy(waits))
-    with pytest.raises(_StopLoop):
-        index_router._index_job_loop()
-    assert waits == [index_router.INDEX_JOB_IDLE_S]
-
-
-def test_a_failing_tick_backs_off_to_idle_rather_than_pinning_fast(monkeypatch):
-    """The existing exception protection (a bad tick must not kill the loop)
-    must not also pin the loop to the fast cadence forever."""
-    waits = []
-
-    def _boom():
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(index_router, "mirror_index_jobs_once", _boom)
     monkeypatch.setattr(
         index_router._index_job_wake, "wait", _one_tick_wait_spy(waits))
     with pytest.raises(_StopLoop):

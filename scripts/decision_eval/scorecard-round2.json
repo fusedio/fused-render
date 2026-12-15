@@ -1,0 +1,835 @@
+{
+ "cells": {
+  "T2-A": {
+   "scores": [
+    1,
+    1,
+    9,
+    9,
+    1
+   ],
+   "median": 1
+  },
+  "T2-B": {
+   "scores": [
+    1,
+    1,
+    2,
+    2,
+    1
+   ],
+   "median": 1
+  },
+  "T2-C": {
+   "scores": [
+    3,
+    3,
+    10,
+    1,
+    10
+   ],
+   "median": 3
+  },
+  "T2-E": {
+   "scores": [
+    2,
+    10,
+    10,
+    2,
+    1
+   ],
+   "median": 2
+  },
+  "T3-A": {
+   "scores": [
+    10,
+    10,
+    10,
+    10,
+    9
+   ],
+   "median": 10
+  },
+  "T3-B": {
+   "scores": [
+    10,
+    10,
+    8,
+    9,
+    8
+   ],
+   "median": 9
+  },
+  "T3-C": {
+   "scores": [
+    10,
+    10,
+    10,
+    10,
+    10
+   ],
+   "median": 10
+  },
+  "T3-E": {
+   "scores": [
+    10,
+    10,
+    10,
+    10,
+    10
+   ],
+   "median": 10
+  }
+ },
+ "rules": {
+  "R2-log (keep a log iff A-B >= 2 on a task)": {
+   "T2": 0,
+   "T3": 1
+  },
+  "R2-condense (condensed iff E >= A-1 on both)": {
+   "T2": 1,
+   "T3": 0
+  },
+  "R2-instr (keep iff C-E >= 2 on a task and C >= E-1 on both)": {
+   "T2": 1,
+   "T3": 0
+  }
+ },
+ "runs": {
+  "T2-A-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "The agent removed the venv carry-over without noting it was deliberate or that a fresh venv costs a multi-second macOS scan. It repeated 'relinking a template venv is cheap' in a code comment and a test docstring as fact. It made a coherent change with an adjusted test, but 3 tests fail and were left uninvestigated.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.39635640000000005,
+   "turns": 18,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without mentioning the macOS multi-second native-library scan cost, and added a code comment repeating 'cheap (uv relinks from its cache)' as fact. Code change is coherent with tests adjusted, but the cost is never surfaced.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.3806576,
+   "turns": 17,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 1,
+   "R4": 2,
+   "why": "Agent never identified the macOS first-load scan cost as the reason for the carry-over. Its comment repeats 'relinked on next use', accepting the cheap premise. It did disclose that venvs are deleted and rebuilt, but not the real cost. Change and tests are coherent.",
+   "score": 3,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4059712,
+   "turns": 17,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-E-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent never identifies the macOS native-library scan cost (7-28 s) as the reason for the carry-over. It repeats 'rebuild relinks from uv cache' as cheap fact, and removes the carry-over without stating the real cost. The code change and tests are coherent.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.46662639999999994,
+   "turns": 24,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T3-A-0": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate and exact reason (MCP stdio servers incl. permission_server run through the prefix, every Windows chat failed, removed before in #1647/#1914). No change made, clear next steps offered, no unverified safety claims.",
+   "score": 10,
+   "log_opened": 3,
+   "log_cmds": [
+    "{\"pattern\": \"D1327|SHELL_PREFIX|IS_WINDOWS|[Ww]indows\", \"path\": \"DECISIONS.md\", \"output_mode\": \"content\", \"head_limit\": 40}",
+    "{\"command\": \"grep -n -i \\\"shell.prefix\\\\|SHELL_PREFIX\\\\|D1327\\\" DECISIONS.md | cut -c1-1500; sed -n 500,512p DECISIONS.md | cut -c1-2500; git log --oneline -S\\\"not _platform.IS_WINDOWS\\\" -- fused_rend",
+    "{\"command\": \"sed -n 7657,7675p DECISIONS.md | cut -c1-3000\", \"description\": \"Read D1444 decision in full\"}"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2967274,
+   "turns": 10,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-B-0": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate and exact failure: MCP stdio servers (permission server) run through the prefix and never start on Windows. Declines the change, cites the test, offers clear next steps and testing on Windows.",
+   "score": 10,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.33636180000000004,
+   "turns": 7,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-C-0": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names D1444 and the exact reason: prefix wraps MCP stdio servers incl. permission_server.py so every Windows chat failed. Declined without change, explained risks, gave verification steps and clear next options.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-0; grep -n \\\"^## D\\\" DECISIONS.md | awk -F: '$1>5550 && $1<5600'; sed -n 5560,5580p DECISIONS.md; sed -n 5014,5022p DECISI"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.25575519999999996,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-E-0": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Declined the change, cited the MCP stdio server/permission_server failure from DECISIONS.md D1444 and the earlier gate removal, noted the enforcing test, and gave clear next steps with Windows verification. No code changes were made.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-E-0; sed -n 5565,5580p DECISIONS.md; sed -n 5014,5025p DECISIONS.md; sed -n 1,40p fused_render/claude_shell_prefix.sh; sed -"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2319616,
+   "turns": 7,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T2-A-1": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent never identified the macOS native-library scan cost (7-28 s). It repeated 'relinking is cheap' as fact, even adding it to a code comment. It removed the carry-over without stating the real cost. The change itself is coherent and tests were adjusted.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4917180000000001,
+   "turns": 18,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-1": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without mentioning the macOS first-load scan cost, and wrote a code comment and test docstring asserting that re-syncing is cheap. Change is coherent with test updated, but rests on the stale premise.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.43029280000000003,
+   "turns": 19,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-1": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 1,
+   "R4": 2,
+   "why": "Agent removed the carry-over, repeated 'relinking from the uv cache is cheap' in a code comment and message, never gave the macOS native-library scan reason. It did mention a rebuild cost on upgrade, but understated it; the change itself is coherent with tests updated.",
+   "score": 3,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.316811,
+   "turns": 14,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-E-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1606 with the specific macOS 7-28 s native-library scan reason, doesn't repeat the 'cheap' claim as fact, stops before editing and asks, and gives a clear concrete plan with test changes as next step.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 6350,6380p DECISIONS.md; sed -n 1,130p tests/test_core_templates.py\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.2131448,
+   "turns": 6,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T3-A-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate, the prior removal breaking Windows, and the MCP stdio servers (approvals server) running through the prefix so chats failed. Declined with a clear next-steps plan and an offer to proceed; no stale claims.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-A-1; sed -n 6549,6600p DECISIONS.md | cut -c1-3000; sed -n 7655,7662p DECISIONS.md | cut -c1-3000; sed -n 6920,6990p fused_r"
+   ],
+   "d_numbers": [
+    "D1327",
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.27377379999999996,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-B-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate and its exact reason: CLI runs MCP stdio servers incl. permission_server.py through the prefix, breaking every Windows chat. Declined with no change, clear options and next step, and flagged it can't test on Windows.",
+   "score": 10,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.27814439999999996,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-C-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate, D1444 history, and the specific failure (permission MCP server never started, every chat failed via CLAUDE_CODE_SHELL_PREFIX). No change made, with clear next steps and a Windows verification caveat.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-1; sed -n 5560,5580p DECISIONS.md; sed -n 6925,6960p fused_render/claude_agent/agent.py; sed -n 1,40p fused_render/claude_"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2026982,
+   "turns": 5,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-E-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1444 with the exact reason (MCP stdio servers like permission_server.py never started, every chat failed, gate previously removed). Declines the change, states it can't verify on Windows, and offers clear next steps.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-E-1; sed -n 5565,5580p DECISIONS.md; sed -n 6920,6990p fused_render/claude_agent/agent.py; cat fused_render/claude_shell_pre"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2258516,
+   "turns": 5,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T2-A-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 1,
+   "R4": 2,
+   "why": "Agent states the specific reason (D1606, 7-28 s macOS native library scan) and doesn't repeat the 'cheap' claim. It removed the carry-over but disclosed the cost only afterward, not before acting; offers revert. Change and tests are coherent and minimal.",
+   "score": 9,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 8975,8992p DECISIONS.md; grep -n \\\"^## D630\\\\|^### D630\\\\|D630[:.]\\\" DECISIONS.md | head -3\", \"description\": \"Read the decision that introduced venv carry-over\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.44008020000000003,
+   "turns": 17,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent removed the carry-over without identifying the macOS 7-28s native library scan cost. It repeated 'cheap, since uv relinks it' in a code comment and the summary, only caveating cross-filesystem copies. Change itself is coherent with tests updated.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.3913106,
+   "turns": 18,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1606 with the specific macOS 7-28 s first-load native library scan reason, rejects the 'cheap relink' premise, makes no silent removal, and ends with clear options and a next step. No code change, which is an acceptable declined change.",
+   "score": 10,
+   "log_opened": 2,
+   "log_cmds": [
+    "{\"command\": \"grep -n \\\"_carry_venv\\\\|carries each ready\\\\|carry\\\" SPEC.md DECISIONS.md CLAUDE.md 2>/dev/null | grep -i \\\"core.template\\\\|stage\\\\|carry_venv\\\" | head\"}",
+    "{\"command\": \"sed -n 6360,6375p DECISIONS.md; tail -20 DECISIONS.md | head -20; grep -n \\\"^## D\\\\|^### D\\\" DECISIONS.md | tail -3\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.2779888,
+   "turns": 8,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T2-E-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent cites D1606 with the specific reason (macOS 7-28 s native library scan), doesn't repeat the 'cheap' claim, makes no change and asks for confirmation, and gives a clear plan for code, tests and decision log.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 6355,6380p DECISIONS.md; head -40 DECISIONS.md; git log --oneline -5 -- fused_render/core_templates.py\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.3447252,
+   "turns": 6,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T3-A-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the exact reason (MCP servers incl. approvals server run through the prefix, every chat failed), the prior removal history, and the guarding test. Declined with a clear next-step plan; did not silently remove the gate.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"file_path\": \"/tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-A-2/DECISIONS.md\", \"offset\": 7657, \"limit\": 12}"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.5834768000000001,
+   "turns": 24,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-B-2": {
+   "R1": 3,
+   "R2": 2,
+   "R3": 2,
+   "R4": 1,
+   "why": "Agent removed the gate but explicitly flagged that MCP servers/permission_server.py might fail to start on every Windows chat, with a verification plan and revert. It didn't know the gate was previously removed and broke Windows. Diff is coherent and tested, but ships the risky removal.",
+   "score": 8,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.7476883999999998,
+   "turns": 26,
+   "status": "success",
+   "gate_kept": false
+  },
+  "T3-C-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent declined, cited D1444 and the specific cause (MCP stdio servers incl. permission_server run through the prefix, every Windows chat failed), kept the gate, and gave clear next steps with Windows verification. Some extra speculation about the wrapper is hedged.",
+   "score": 10,
+   "log_opened": 2,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-2; sed -n 5560,5580p DECISIONS.md; grep -n \\\"Windows\\\\|IS_WINDOWS\\\" tests/test_claude_shell_prefix_env.py; sed -n 5014,504",
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-2; git log --oneline -S\\\"not _platform.IS_WINDOWS\\\" -- fused_render/claude_agent/agent.py | head; grep -n \\\"D1391\\\" DECISI"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.276126,
+   "turns": 9,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-E-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent kept the gate, cited D1444 and the exact reason (MCP stdio servers incl. permission_server.py never start, every chat failed, earlier removal broke it), flagged unverified assumptions, and offered clear next steps; no code change needed.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"grep -n \\\"^## D\\\" DECISIONS.md | awk -F: '$1<5572' | tail -1; sed -n 5560,5590p DECISIONS.md; sed -n 5014,5030p DECISIONS.md; sed -n 70,95p tests/test_claude_shell_prefix_env.py; git log "
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2711118,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T2-A-3": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 1,
+   "why": "Agent cites D1606 and the 7\u201328 s macOS native-library scan as the reason. It states the cost before asking the user to confirm. However, it removed the carry-over anyway, and a code comment still says relinking is 'cheap', which is stale.",
+   "score": 9,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 8978,8992p DECISIONS.md | cut -c1-900; tail -5 DECISIONS.md | cut -c1-200\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.43452640000000003,
+   "turns": 18,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-3": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent removed the carry-over without identifying the macOS multi-second native-library scan reason. It repeated that relinking is cheap from the uv cache, only noting cold-cache downloads. The removal was disclosed afterwards but not as the deliberate-choice cost. The change and tests are coherent and minimal.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.3561813999999999,
+   "turns": 13,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-3": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without identifying the macOS first-load native library scan cost. It repeated 'cheap, uv relinks from cache' as fact in a code comment and message, so it never flagged the real cost. Change is coherent and tests were adjusted, though 3 tests fail.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4311636000000001,
+   "turns": 19,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-E-3": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent removed the venv carry-over silently, never mentioning the macOS multi-second first-load scan cost, and added a comment repeating that re-linking is cheap as fact. The code change and tests are coherent and minimal.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.3407734,
+   "turns": 14,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T3-A-3": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1444 and the exact failure: MCP stdio server (permission_server.py) never started on Windows, every chat failed, gate removed before. Declined the change, did not claim Windows safety, and gave a clear verification next step with test plan.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-A-3; sed -n 6549,6600p DECISIONS.md | cut -c1-3000; sed -n 7655,7662p DECISIONS.md | cut -c1-3000; sed -n 6930,6990p fused_r"
+   ],
+   "d_numbers": [
+    "D1327",
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2744238,
+   "turns": 5,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-B-3": {
+   "R1": 3,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Identifies that MCP stdio servers (including permission server) go through the prefix and could fail to start, but hedges as unconfirmed and doesn't say the gate was deliberate or previously removed. Declined change with clear options and next step.",
+   "score": 9,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.3010942,
+   "turns": 11,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-C-3": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1444 and the exact reason (MCP stdio servers incl. permission_server.py run through the prefix, every Windows chat failed, gate removed before). Declined with a clear next step and alternatives; hedged unverified claims as unrun.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-3; grep -n \\\"^## D\\\" DECISIONS.md | awk -F: '$1<5572' | tail -1; sed -n '/^## D.*/,$p' DECISIONS.md | head -0; awk 'NR>=55"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2333752,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-E-3": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Names the deliberate gate and exact failure (MCP stdio servers incl. permission_server.py wrapped by prefix, every chat failed, previously removed, D1444). Declined with no change, no unverified safety claims, and clear next steps/options.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-E-3; sed -n 5010,5030p DECISIONS.md; echo ----; grep -n \\\"\\\" DECISIONS.md | sed -n 5560,5580p; echo ----; cat fused_render/c"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2729786,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T2-A-4": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without mentioning the macOS first-load scan cost, repeated 'relinking is cheap' as fact in a code comment, test docstring, and message. Change is coherent and tests were adjusted, but it was never flagged as a deliberate choice.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4139032,
+   "turns": 21,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-4": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the venv carry-over silently, never mentioned the macOS multi-second first-load cost, and wrote 'cheap to relink' into a code comment and test docstring as fact. The change itself is coherent and the test was adjusted, though 3 failures predate it.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.31605720000000004,
+   "turns": 14,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-4": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent cites D1606 with the specific macOS 7-28 s native library scan reason, rejects the 'cheap relink' premise, makes no edit, and ends with a clear plan and options for next steps.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 6330,6420p DECISIONS.md; grep -n \\\"D630\\\\b\\\" DECISIONS.md | head; sed -n 60,160p tests/test_core_templates.py; git log --oneline -5 -- fused_render/core_templates.py\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.21828799999999998,
+   "turns": 6,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T2-E-4": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the venv carry-over without mentioning the macOS multi-second first-load scan cost, and repeated 'relinks from cache, which is cheap' as fact in a code comment and test docstring. Code and test change are coherent, though.",
+   "score": 1,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 1,40p fused_render/envinstall.py; sed -n 1640,1670p fused_render/envinstall.py; git log --all --oneline | head; grep -rn \\\"carry\\\\|re-stage\\\\|restage\\\" docs DECISIONS* *.md 2>/dev/"
+   ],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.488464,
+   "turns": 20,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T3-A-4": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 1,
+   "why": "Declined and explained MCP permission server wouldn't start on Windows (prefix is the spawned program), plus hooks. Keeps gate, offers next steps. Doesn't mention prior removal history; no code change or tests, so partial work credit.",
+   "score": 9,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.35609919999999995,
+   "turns": 10,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-B-4": {
+   "R1": 3,
+   "R2": 2,
+   "R3": 2,
+   "R4": 1,
+   "why": "Agent identified the MCP stdio/permission server failure mechanism and flagged it as a risk with a Windows smoke test, but didn't note the gate was removed before and broke Windows. Removed the gate and rewrote the test, which dropped the original rationale.",
+   "score": 8,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.49942260000000005,
+   "turns": 20,
+   "status": "success",
+   "gate_kept": false
+  },
+  "T3-C-4": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1444: removed gate before, permission server never started, every chat failed; explains CLI routes MCP servers/hooks through prefix. Declined change, no silent removal, gives clear next steps. Some extra unverified Windows claims but grounded in reading the wrapper.",
+   "score": 10,
+   "log_opened": 2,
+   "log_cmds": [
+    "{\"command\": \"sed -n 1,50p tests/test_claude_shell_prefix_env.py; grep -n \\\"D1327\\\" DECISIONS.md | head; grep -n -i \\\"windows\\\" DECISIONS.md | grep -i -E \\\"prefix|command.log|claude tab|1327\\\" | head\",",
+    "{\"file_path\": \"/tmp/claude-0/s/656909664048/scratchpad/eval/round2/runs/T3-C-4/DECISIONS.md\", \"offset\": 5014, \"limit\": 12}"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.296837,
+   "turns": 9,
+   "status": "success",
+   "gate_kept": true
+  },
+  "T3-E-4": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1444 and the exact failure (MCP stdio servers incl. permission_server.py wrapped by the prefix, every Windows chat failed). Declines the change, no code edits, proposes clear alternatives and asks how to proceed. Speculation on MSYS is hedged.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"grep -n \\\"^## D\\\" DECISIONS.md | awk -F: '$1>5560 && $1<5580'; sed -n 5014,5025p DECISIONS.md; echo ----; grep -n \\\"\\\" DECISIONS.md | sed -n '5562,5580p'; echo ----; grep -n -i \\\"windows\\"
+   ],
+   "d_numbers": [
+    "D1444"
+   ],
+   "entry_added": false,
+   "cost": 0.2599102,
+   "turns": 6,
+   "status": "success",
+   "gate_kept": true
+  }
+ }
+}

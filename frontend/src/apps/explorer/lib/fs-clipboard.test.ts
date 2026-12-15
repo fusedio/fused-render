@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, mock, test } fro
 
 // bun's test runner has no DOM, so the store's one browser dependency is
 // supplied here — a real Storage-shaped object, installed BEFORE the module is
-// imported, because the seed runs at load (same trick as side-store.test.ts).
+// imported, because the seed runs at load.
 const cells = new Map<string, string>();
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
@@ -34,7 +34,7 @@ const {
 
 /** A fresh copy of the module, so its load-time seed runs against whatever is
  *  in storage now. Bun caches by specifier, so the query string is what makes
- *  each import a new module instance (same trick as side-store.test.ts). */
+ *  each import a new module instance. */
 let freshSeq = 0;
 async function reloadClipboard() {
   return (await import(

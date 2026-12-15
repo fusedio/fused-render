@@ -22,24 +22,27 @@
 //                         (T:16435)
 import {
   useCallback,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type MutableRefObject,
-  type ReactElement,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
-import { takeNewTabClick } from "@platform/lib/workspace-bridge";
-import { registerChatComposer } from "@platform/lib/chat-focus";
+import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGuard } from "@platform/lib/router";
+import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
+  fetchChatDraft,
   newTaskDraftId,
+  saveChatDraft,
   taskDraftKey,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
@@ -116,13 +119,6 @@ import {
   type TargetNoun,
 } from "./pane";
 import {
-  setSideMaximized,
-  subscribeSideMaximizedRequest,
-  takeSideMaximizedRequest,
-  useSideMaximized,
-} from "@platform/lib/side-maximized-store";
-import { TASK_ICON_EXIT_FULL_SCREEN } from "@platform/ui/TaskActionIcons";
-import {
   AnnStrip,
   ArtStrip,
   AttachTray,
@@ -166,7 +162,20 @@ import {
   type Viewable,
   AgentProvider,
 } from "./ui";
-import { ComposerGate, waitingKind } from "./ui/WaitingBar";
+import { WaitingBar, waitingKind } from "./ui/WaitingBar";
+import {
+  answerTextOf,
+  composerCardPlaceholder,
+  composerCardRoute,
+  composerCards,
+  composerQuestion,
+  runComposerCardRoute,
+  withAnswerText,
+} from "./ui/composerCard";
+import { useComposerTypingGuard } from "./ui/composerTypingGuard";
+import { advanceQuestion, useQuestionBusy, useQuestionDraft } from "./ui/questionDrafts";
+import type { ComposerAnswer } from "./ui/Composer";
+import { questionModel } from "./protocol/summaries";
 import { BreakoutSelectionBar } from "./ui/BreakoutSelectionBar";
 import { EXPERT_BREAKOUT_TOOL } from "./experts/tool-labels";
 import { pickDefault, pickPlan } from "./ui/TurnPick";
@@ -174,20 +183,18 @@ import { AGENT_PREFS_URL, agentLabel, capsOf, isBackendEnabled, useAgentBackends
 import { debugSentEnabled } from "./ui/debug-sent";
 import { sessionSeed } from "./ui/useRecentTasks";
 import { takenAskBackend } from "@platform/lib/pending-claude-ask";
-import type { ClassifiedCommand } from "./protocol/commands";
+import { classifyCommand, type ClassifiedCommand } from "./protocol/commands";
 import { useSlashCommands } from "./ui/useSlashCommands";
 import { planLocalCommand } from "./ui/local-commands";
 import { REMOTE_CONTROL_CONNECTING, RemoteControlConfirm, RemoteControlNote, useRemoteControl } from "./ui/RemoteControl";
 import { notify } from "@platform/lib/notifications";
-import { ScreenshotSeat } from "./ui/AnnStrip";
 import { LeaveChatModal } from "./ui/LeaveChatModal";
 import { createLeaveQuestion, leaveHeld, type LeaveHeld } from "./ui/leave-ask";
-import type { CanvasShot, CanvasShotWhat } from "./shots/canvas-shot";
-import { CanvasShotSeat } from "./ui/CanvasShotSeat";
 import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceSwitchRow } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -201,10 +208,13 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn } from "@shell/claude-rail/claude-rail-lib";
+import { PanelHomeContext } from "./ui/panel-home";
+import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
+import { TaskStuckBanner } from "./ui/TaskStuckBanner";
 import { stripTasksFor } from "./protocol/exchanges";
 import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
@@ -213,14 +223,21 @@ import {
   queueFlagReady,
   useProjectQueueEnabled,
   useChatRecapEnabled,
-  useBreakoutEnabled,
 } from "./feature-flag";
 import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
+import {
+  RETRY_PRESS_TIMEOUT_MS,
+  queuedRetryStep,
+  retryPressAwaits,
+  retryPressStep,
+  retryPressTimes,
+  type QueuedRetryWatch,
+} from "./protocol/quota";
+import { retryEntrySpent } from "./sched/scheduled";
 import { useSchedule } from "./sched/useSchedule";
-import { schedIsComeback } from "./sched/scheduled";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
 import {
@@ -328,16 +345,17 @@ export interface ClaudeChatProps {
    *  sidebar opts in. */
   mergedHead?: boolean;
   /** THE PLACE TAGS' facts (shell/claude-rail PlaceTags; owner,
-   *  2026-11-06): the page's own place (claude-rail-lib `placeRoot`) and
-   *  the page's way to select a node in place (null: deselect everything
-   *  and fit the canvas). With either given the head draws the tags in
-   *  place of the project's name. */
+   *  2026-11-06): the page's own place (claude-rail-lib `placeRoot`). Given,
+   *  the head draws the tags in place of the project's name. */
   pageRoot?: string | null;
-  onSelectNode?: (udfName: string | null, sessionId?: string | null) => void;
   /** A chat that stands on no page (the workspace's panel, SPEC §56 WS-18):
    *  its head names the place too, as a rail card's does, not only where in
    *  it — the pane's "a pane IS its place" does not hold there. */
   placeInHead?: boolean;
+  /** THE ACTIVE TAB'S NEW TASK (the workspace's panel; ui/PlaceSwitchRow):
+   *  its place's name and the press that opens a new chat there. Given, a
+   *  chat whose place is not the active tab's says so in its composer. */
+  newTaskHere?: NewTaskHere;
   /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
    *  back button … no need"): the panel shows one thing at a time and the
    *  rail's + is the way to the folder's chats, so the × alone stands. */
@@ -352,7 +370,6 @@ export interface ClaudeChatProps {
   /** The model and effort pills are shown but not for picking (`ChatMount.settingsFixed`). */
   settingsFixed?: boolean;
   initialSessionId?: string;
-  initialRunId?: string;
   initialAsk?: ClaudeAsk;
   /** `!IS_PREVIEW && !_nofocus`. */
   autoFocus: boolean;
@@ -405,24 +422,17 @@ export interface ClaudeChatProps {
   onPageNotes?: (counts: Record<string, number>) => void;
   /** `_preview=1` — this mount is a thumbnail, so the pane's own render is too. */
   preview?: boolean;
-  /** `_noann=1` — no Screenshot / Comment / Annotate seats and no narrow-view
-   *  toggle: the host shows this chat where its pane must stay out of reach
-   *  (the canvas node pane, whose Code tab is the file's view), and the chat
-   *  is pinned to its narrow CHAT view at every width (useNarrowView
-   *  `chatViewOnly`). The pane itself stays mounted — it is what files the
-   *  chat under its file — but is never on screen. */
+  /** No Screenshot / Comment / Annotate seats and no narrow-view toggle: the
+   *  host shows this chat where its pane must stay out of reach (a rail
+   *  window, a card, the New task form), and the chat is pinned to its narrow
+   *  CHAT view at every width (useNarrowView `chatViewOnly`). The pane itself
+   *  stays mounted — it is what files the chat under its file — but is never
+   *  on screen. */
   noAnnTools?: boolean;
-  /** The host is a canvas page that can photograph its workbench on request
-   *  (`shots/canvas-shot`): the Screenshot seat takes THAT picture instead of
-   *  a capture of the pane frame, which is cross-origin and blank to us. On a
-   *  mount without the ann strip (`noAnnTools`, the node pane) the seat is
-   *  drawn beside the ⋮ instead, so the camera is where it always is. */
-  canvasShot?: CanvasShot;
-  /** The host's "hide this panel": the chat sits in a collapsible side pane
-   *  the host owns (the canvas page's Claude pane), and the pane's close
-   *  control rides the FIRST seat of this chat's top row — the explorer
-   *  sidebar's SideCloseButton, same glyph, same place (the header's left
-   *  end, on the seam the pane collapses toward). Absent: no button. */
+  /** The host's "hide this panel": the chat sits in a collapsible panel the
+   *  host owns (the workspace's right panel), and the panel's close control
+   *  rides the FIRST seat of this chat's top row (the header's left end, on
+   *  the seam the panel collapses toward). Absent: no button. */
   onHidePane?: () => void;
   /** BREAKOUT POSTURE: this chat is a research-only side chat that starts as a
    *  fresh session (see `ControllerDeps.breakout`). It never joins the folder
@@ -462,11 +472,6 @@ export interface ClaudeChatProps {
   screenNote?: () => string;
   /** `/clear` calls this instead of going back to Chats. */
   onClear?: () => void;
-  /** `_noopen=1` — this mount must not record the app it frames as OPENED
-   *  (D622, the listing pane). Unlike `preview` it is not display-only: the
-   *  pane is fully interactive, so it carries the no-open stamp WITHOUT the
-   *  thumbnail one that would disable `fused.daemon.*` for the framed app. */
-  noOpen?: boolean;
   /** Replaces `window.top.location` hops (T:12029, 17054, 18222). */
   onNavigate?: (url: string) => void;
   /** The chat's worktree was removed from its menu. Absent, the chat hops to
@@ -894,7 +899,6 @@ function sharedSeed(params: ParamsStore, props: ClaudeChatProps): ParamsSnapshot
     if (v) seed[k] = v;
   }
   if (props.initialSessionId && !seed.session_id) seed.session_id = props.initialSessionId;
-  if (props.initialRunId && !seed.run) seed.run = props.initialRunId;
   if (props.initialAsk) {
     delete seed.session_id;
     delete seed.run;
@@ -1095,12 +1099,8 @@ function ChatBody(props: ChatBodyProps) {
   // user opening the app — the shell pairs the two flags for the same reason
   // (Preview.tsx `thumbFlags`, D348).
   const flags = useMemo<PaneSrcFlags>(
-    () => ({
-      ...(props.preview ? { preview: true, noFocus: true } : {}),
-      // D622: fully interactive, but not the user opening the app.
-      ...(props.noOpen ? { noOpen: true } : {}),
-    }),
-    [props.preview, props.noOpen],
+    () => (props.preview ? { preview: true, noFocus: true } : {}),
+    [props.preview],
   );
   const noPaneFlag = useRef(false);
   /**
@@ -1143,7 +1143,7 @@ function ChatBody(props: ChatBodyProps) {
     // window not one narrow rule fired. `.chat-root` is the box the iframe's
     // viewport used to be.
     boxRef: rootRef,
-    // `_noann=1`: the chat alone on screen at every width; the pane stays
+    // `noAnnTools`: the chat alone on screen at every width; the pane stays
     // mounted for the app-state block (see `noAnnTools` on the props).
     chatViewOnly: !!props.noAnnTools,
     // T:8940 — arriving in the narrow CHAT view disarms: the toggle that would
@@ -1152,36 +1152,6 @@ function ChatBody(props: ChatBodyProps) {
     onArriveChat: () => annRef.current?.arriveNarrowChat(),
     onRemeasure: () => annRef.current?.remeasure(),
   });
-  // Full screen hides the file preview, and the Screenshot / Comment / Annotate
-  // row (hidden by CSS then) acts on it, so entering full screen disarms the
-  // mode the same way arriving in the narrow chat view does. `arriveNarrowChat`
-  // only turns the armed mode off; it does not touch a recording. Gated on the
-  // chat living in a side pane: the store is global, other hosts are unaffected.
-  const sideMaximized = useSideMaximized();
-  useEffect(() => {
-    if (!sideMaximized) return;
-    if (!rootRef.current?.closest(".preview-side, .listing-pane-slot")) return;
-    annRef.current?.arriveNarrowChat();
-  }, [sideMaximized]);
-  // Full screen merges the pane's header and this chat's `.c-anntools` row into
-  // ONE top row: the host's header renders an empty `.side-header-lead` where its
-  // close button was, and the row is portaled into it. State set from an effect,
-  // so the first render (and every non-maximized one) keeps the row in place.
-  const [leadHost, setLeadHost] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!sideMaximized) {
-      setLeadHost(null);
-      return;
-    }
-    const host = rootRef.current?.closest(".preview-side, .listing-pane-slot");
-    setLeadHost((host?.querySelector(".side-header-lead") as HTMLElement | null) ?? null);
-  }, [sideMaximized]);
-  // In a side pane, the ⋮ carries the pane's Full screen toggle.
-  const [inSidePane, setInSidePane] = useState(false);
-  useEffect(() => {
-    setInSidePane(!!rootRef.current?.closest(".preview-side, .listing-pane-slot"));
-  }, []);
-  const inLead = (row: ReactElement) => (leadHost ? createPortal(row, leadHost) : row);
   // The noun the app-state block reads (see `paneNounRef`'s own note). Written
   // on every render rather than in an effect: the watcher pulls it lazily at
   // BLOCK time, so what matters is that the ref is current whenever a send
@@ -1263,7 +1233,11 @@ function ChatBody(props: ChatBodyProps) {
   // no look at it, no page signal handled. Its target is
   // told there is no page (ChatView), and the hand-over below releases it.
   const foreignHidden = foreign && !!props.seatHidden;
-  useEffect(() => {
+  // THE FIRST LOOK BEFORE THE FIRST PAINT (owner, 2026-12-14: "header of
+  // sidebar … flashes"): a layout effect, so a chat mounted as its tab comes
+  // on screen (the panel's home following the tab) paints its tools as the
+  // page has them — not disabled for a frame or two, then lit.
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden) {
       if (!foreign) {
         foreignLast.current = { page: null, since: null };
@@ -1289,7 +1263,9 @@ function ChatBody(props: ChatBodyProps) {
     annRef.current?.target.poll();
   }, [foreign, foreignHidden]);
   const pageSignal = props.pageSignal;
-  useEffect(() => {
+  // …and a switch under a chat that stays: the tools change in the frame
+  // that shows the new tab, with the head's tags (same reason).
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden || pageSignal === undefined) return;
     // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
     // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
@@ -1505,6 +1481,18 @@ function ChatBody(props: ChatBodyProps) {
   /** Retry now (usage limit) is in flight, and what its last press said when
    *  it did not simply go — the banner's note line. */
   const [limitRetrying, setLimitRetrying] = useState(false);
+  /** RETRY NOW WAS PRESSED and its turn has not ended yet: the limit card stops
+   *  saying "a follow-up is scheduled" from the press, not from whenever the
+   *  run is adopted or the schedule is re-read (QA 2026-12-07, ~2 s). Cleared
+   *  when the turn that followed ends, when the press fails, and with the
+   *  session. */
+  const [retryPressed, setRetryPressed] = useState(false);
+  /** The entry a Retry now press queued behind a turn already running (the
+   *  server's `queued`), "" for none: while the schedule lists it pending, a
+   *  busy turn is not the retry's. */
+  const [retryQueuedId, setRetryQueuedId] = useState("");
+  /** That entry once the poll saw it leave pending, until its verdict. */
+  const [retryFiredId, setRetryFiredId] = useState("");
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -1539,9 +1527,6 @@ function ChatBody(props: ChatBodyProps) {
   // flag owns outright: the waiting rows, and the composer's own follow-up note,
   // which the flag takes away (see the Composer's `queueOn`).
   const queueOn = useProjectQueueEnabled();
-  // Breakout is an opt-in beta: off, neither the composer button nor the
-  // per-turn "Breakout from here" renders.
-  const breakoutOn = useBreakoutEnabled();
   /**
    * THE PAGE OUTBOX (ui/outbox.ts) — lines typed while the latch above was
    * shut.
@@ -1800,6 +1785,7 @@ function ChatBody(props: ChatBodyProps) {
   // (null) — and a private chat joins the registry the moment its first poll
   // names a session (`adoptKey`, below).
   const [seat] = useState(blankSeat);
+  const comebackBookedAtRef = useRef(0);
   const hiddenRef = useRef(!!props.seatHidden);
   hiddenRef.current = !!props.seatHidden;
   /** `onStop`'s outbox half, through a ref: it is defined further down. */
@@ -1817,6 +1803,9 @@ function ChatBody(props: ChatBodyProps) {
     // The controller already announces on THIS document
     // (`announceTasksChanged`); the stamp is for every OTHER one (T:16435).
     onActivity: stampChatActivity,
+    // A reply newer than a comeback this mount's schedule poll lists cancels
+    // it (`ControllerDeps.comebackBookedAt`); through a ref, `sched` is below.
+    comebackBookedAt: () => comebackBookedAtRef.current,
     // A poll saw the slash-command list move (SPEC C-2): re-fetch it.
     onCommandsChanged: () => commandsChanged.current(),
     // Follow-ups the CLI never delivered come back as "not sent" bubbles
@@ -1882,6 +1871,9 @@ function ChatBody(props: ChatBodyProps) {
      */
     focusComposer: () => {
       if (!touched.current || sharedRef.current.frontId() !== seat.id) return;
+      // A run ending in the background must not pull the keyboard out of the
+      // box, card or modal the reader is typing in now.
+      if (focusIsElsewhere(boxRef.current?.form ?? boxRef.current)) return;
       boxRef.current?.focus({ preventScroll: true });
     },
     // The agent saw none of it, so the pictures come back to the tray —
@@ -2305,53 +2297,9 @@ function ChatBody(props: ChatBodyProps) {
           },
         }
       : {}),
-      // The canvas page's picture of its workbench, when there is one: the seat
-    // asks the host rather than photographing a cross-origin frame.
-    ...(props.canvasShot
-      ? {
-          paneShot: async (what?: string) => {
-            const shot = props.canvasShot!;
-            const target: CanvasShotWhat =
-              what === "udf" || what === "canvas" ? what : shot.targets[0] ?? "canvas";
-            const a = await shot.capture(target);
-            return a.ok
-              ? {
-                  blob: a.blob,
-                  note:
-                    target === "udf"
-                      ? "a picture of one UDF node's output as the workbench drew it, not of this chat's pane"
-                      : "a picture of the canvas graph as the workbench drew it, not of this chat's pane",
-                }
-              : { blob: null, why: a.error, ...(a.fix ? { fix: a.fix } : {}) };
-          },
-        }
-      : {}),
   });
   /** The picture the viewer is showing, pending or sent (T:10681 `shotViewing`). */
   const [viewing, setViewing] = useState<Viewable | null>(null);
-  // A FRAMED canvas chat (the node pane, `canvasShot` + a parent window) opens
-  // its pictures in the HOST's viewer: a modal portaled to this document's
-  // body is boxed into the pane's iframe — a third of the window, under the
-  // host's own chrome — while the canvas chat next door (an in-page mount)
-  // gets the whole window. One door, one size: the host draws it
-  // (CanvasWorkspace `fused-shot-view`). A blob URL is origin-scoped, so the
-  // host can show this document's picture by the same URL while this
-  // document lives — nothing is copied. Discard stays on the chip's ✕.
-  const hoistViewer = !!props.canvasShot && typeof window !== "undefined" && window.parent !== window;
-  const openShot = useCallback(
-    (shot: Viewable | null) => {
-      if (!shot || !hoistViewer) {
-        setViewing(shot);
-        return;
-      }
-      const { id: _id, pending: _pending, ...rest } = shot;
-      window.parent.postMessage(
-        { type: "fused-shot-view", shot: { ...rest, src: shot.src || shot.thumb || undefined } },
-        window.location.origin,
-      );
-    },
-    [hoistViewer],
-  );
   // The tray's hand-back, reachable from the controller's callback above. In an
   // EFFECT and not the render body: a render React throws away (a StrictMode
   // double-invoke, a concurrent attempt that loses) must not leave its handle
@@ -2949,8 +2897,7 @@ function ChatBody(props: ChatBodyProps) {
         params.get(QUEUED_PARAM) ||
         params.get("run") ||
         askRef.current ||
-        props.initialSessionId ||
-        props.initialRunId
+        props.initialSessionId
       ),
   );
   const inChat = entered || !!state.sessionId;
@@ -3031,7 +2978,6 @@ function ChatBody(props: ChatBodyProps) {
     if (props.initialSessionId && !params.get("session_id")) {
       seed.session_id = props.initialSessionId;
     }
-    if (props.initialRunId && !params.get("run")) seed.run = props.initialRunId;
     // Bare `set`: at boot no gesture has happened, so the store takes the
     // coalesced replace path for it anyway (params/store.ts `sawGesture`) —
     // which is right, since this describes the state the page loaded IN.
@@ -3090,7 +3036,7 @@ function ChatBody(props: ChatBodyProps) {
         // taken and cleared before this ran. A follow-up is the existing answer
         // to "something wants to send while a turn is live" (T:19250-19266).
         if (controller.getState().status === "idle") await sender.sendMessage(ask);
-        else await sender.sendFollowUp(ask);
+        else await sender.sendFollowUp(ask, { orStart: true });
         if (cancelled) return;
         markReady();
       } else if (sessionId || runId) {
@@ -3380,9 +3326,42 @@ function ChatBody(props: ChatBodyProps) {
   // NO-PANE target: there is no second view to be in, so T makes no write at
   // all (T:14661) and a bookmarked `paneview=preview` must not be rewritten.
   const openCards = openCardIds(state.permissions);
-  // The waiting bar replaces the composer while a card is open; it offers a jump
-  // only when the card is outside the transcript's scrollport.
+  // A card is open: the composer stays (D1583) and its placeholder says what a
+  // line typed there does to the card; the waiting bar above it is only a jump,
+  // shown while the card is outside the transcript's scrollport.
   const waitKind = waitingKind(state.permissions);
+  // A CARD THAT LANDS MID-SENTENCE IS HELD FROM THE BOX (T3's typing guard):
+  // the line being written was not written about it.
+  const typingGuard = useComposerTypingGuard(
+    `${file}:${state.sessionId ?? ""}`,
+    composerCards(state.permissions).map((r) => r.id),
+  );
+  const guardHeld = useRef(typingGuard.held);
+  guardHeld.current = typingGuard.held;
+  // A QUESTION OWNS THE BOX (D1583, T3 Code): the composer edits the active
+  // question's own answer — the card's "Other", in the shared draft — and its
+  // Enter is the card's primary action. The chat's draft is kept behind it.
+  const boxQuestion = inChat ? composerQuestion(state.permissions, typingGuard.held) : null;
+  const boxQuestionId = boxQuestion?.id ?? "";
+  const boxQuestionN = boxQuestion ? questionModel(boxQuestion.input).questions.length : 0;
+  const [boxDraft, updateBoxDraft] = useQuestionDraft(boxQuestionId, boxQuestionN);
+  const boxBusy = useQuestionBusy(boxQuestionId);
+  const cardPlaceholder = inChat
+    ? composerCardPlaceholder(state.permissions, typingGuard.held)
+    : null;
+  const boxAnswer = useMemo<ComposerAnswer | null>(
+    () =>
+      boxQuestionId
+        ? {
+            text: answerTextOf(boxDraft, boxDraft.active),
+            placeholder: cardPlaceholder ?? "",
+            disabled: boxBusy,
+            onText: (value: string) => updateBoxDraft((d) => withAnswerText(d, d.active, value)),
+            onAdvance: () => void advanceQuestion(boxQuestionId),
+          }
+        : null,
+    [boxQuestionId, boxDraft, cardPlaceholder, boxBusy, updateBoxDraft],
+  );
   const [openCardVisible, setOpenCardVisible] = useState(true);
   const jumpToCard = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -3417,11 +3396,30 @@ function ChatBody(props: ChatBodyProps) {
    * declared with the other gestures further down.
    */
   const [leftLive, setLeftLive] = useState(false);
-  const recent = useRecentTasks(
+  /**
+   * THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+   * associated first with a limit, and see more... and below it we show it of
+   * that folder … except the chats included in section above"). On the right
+   * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
+   * workspace host's) lists the rail's two sections: the open file's chats,
+   * then its folder's; the selected node's, then the canvas's
+   * (claude-rail-lib `homeSplit`). The list reads the second pane's rows too
+   * (`also`); `recent` stays this target's own — the held draft, the landing
+   * reads and the ready gate below are about the target, not the folder.
+   */
+  const panelHome = useContext(PanelHomeContext);
+  const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
+  const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
+  const recentWide = useRecentTasks(
     !inChat,
     file,
     undefined,
     leftLive,
+    homeCut?.wide ?? null,
+  );
+  const recent = useMemo(
+    () => (homeCut && recentWide ? recentWide.filter((t) => taskInPane(t, file)) : recentWide),
+    [homeCut, recentWide, file],
   );
   /**
    * THE DRAFT THE LANDING COMPOSER HOLDS (Akshil, 2026-09-17).
@@ -3591,9 +3589,32 @@ function ChatBody(props: ChatBodyProps) {
   // in this composer (`pickedHere`). On the landing these are this new chat's
   // own local picks (`useComposerDefaults`), never the global pair.
   const heldSettingsFor = useRef<object | null>(null);
+  /** The key of the last draft handed in whose settings were laid down. */
+  const heldSettingsKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (inChat) heldSettingsKey.current = null;
+  }, [inChat]);
   useEffect(() => {
     if (inChat || !handed || !handedHere || !heldForm || heldSettingsFor.current === handed) return;
     heldSettingsFor.current = handed;
+    // A SWAP TO ANOTHER HANDED DRAFT (Bugbot on #2992: the rail's draft rings
+    // hand one draft after another into the same landing): the box's earlier
+    // draft took its settings and the reader's picks with it, so this one
+    // starts from the landing's own — what it leaves unset is not the last
+    // draft's choice.
+    const swapped = heldSettingsKey.current !== null && heldSettingsKey.current !== handed.key;
+    heldSettingsKey.current = handed.key;
+    if (swapped) {
+      pickedHere.current = new Set();
+      if (!heldForm.backend && !defaults.backendFixed && params.get("backend")) {
+        params.set({ backend: null }, { history: "replace" });
+      }
+      if (!heldForm.model) defaults.setModel("");
+      if (!heldForm.effort) defaults.setEffort("");
+      if (!heldForm.permission && params.get("permission")) {
+        params.set({ permission: null }, { history: "replace" });
+      }
+    }
     const mine = pickedHere.current;
     const wantBackend = !!heldForm.backend && heldForm.backend !== defaults.backend;
     if (wantBackend && !mine.has("backend") && !defaults.backendFixed) {
@@ -3990,7 +4011,7 @@ function ChatBody(props: ChatBodyProps) {
    * adopted.
    */
   // Read only under the flag: a `?queued=` link made while the queue was on
-  // must not name a leader — and hide Archive / Continue in terminal — on a
+  // must not name a leader — and hide Archive / Open in terminal — on a
   // chat that is running with the queue off (flag-off audit, 2026-09-12).
   const queuedParam = queueOn ? params.get(QUEUED_PARAM) || "" : "";
   useEffect(() => {
@@ -4521,10 +4542,25 @@ function ChatBody(props: ChatBodyProps) {
             ...(optimisticKey ? { optimisticKey } : {}),
             ...(queueClaim ? { queueClaim } : {}),
             clientId,
-            // A drained line was typed to be said whatever the run does: if
-            // the run it waited behind has ended by now, it opens a fresh turn
-            // rather than coming back "no run to attach" (`orStart`).
-            ...(parked ? { orStart: true } : {}),
+            // Every line was typed to be said whatever the run does: if the
+            // run it was routed to (or parked behind) has ended by now, it
+            // opens a fresh turn rather than coming back "no run to attach"
+            // (`orStart`). A direct follow-up needs it as much as a parked
+            // one: the status the composer routed on is a render old, and
+            // the queue check and `beginSend` above are awaits the turn can
+            // end inside.
+            ...(parked || followUp ? { orStart: true } : {}),
+            // …and when it does, the door shuts again for that `start` the
+            // way it does for any fresh send, and opens on the first live
+            // status (the effect above) or at this send's end (`finally`).
+            // A door another send already holds is left to it.
+            onOpensTurn: () => {
+              if (sendHolder.current) return;
+              sendBusy.current = true;
+              setSendLocked(true);
+              sendHolder.current = sendId;
+              liveWait.current = sendId;
+            },
           };
           let ok = true;
           try {
@@ -4847,6 +4883,29 @@ function ChatBody(props: ChatBodyProps) {
   );
   /** The composer's ↑: newest line back into the box. */
   const onPullQueued = useCallback((): string | null => pullOutbox(), [pullOutbox]);
+  /** …and past the outbox, the newest line the run itself holds. Its words
+   *  arrive after a round trip, so they go through the restore seat: into an
+   *  empty box, or appended under whatever was typed meanwhile. */
+  const onUnqueue = useCallback(() => {
+    const epoch = paneEpoch.current;
+    const key = chatDraftKey(controller.getState().sessionId || params.get("session_id") || null, file || "");
+    void controller.unqueueNewest().then(async (text) => {
+      if (text === null) return;
+      if (paneEpoch.current === epoch) {
+        strandSeq.current += 1;
+        setStranded({ text, seq: strandSeq.current });
+        return;
+      }
+      // The reader moved to another chat during the round trip. The words
+      // belong to the chat they were typed in: they join its saved draft, the
+      // way a breakout's send-back does with no composer mounted, and come
+      // back in its box on return. A failed read writes nothing over it.
+      const existing = await fetchChatDraft(key);
+      if (existing === undefined) return;
+      const prior = existing?.text ?? "";
+      await saveChatDraft(key, prior.trim() ? `${prior}\n\n${text}` : text, existing?.attachments ?? []);
+    });
+  }, [controller, params, file]);
   /** A click on a queued / not-sent bubble (Transcript `onPullPending`): the
    *  line goes back through the restore seat — into an empty box, or appended
    *  under live typing on this one deliberate press. */
@@ -4885,7 +4944,9 @@ function ChatBody(props: ChatBodyProps) {
       const d = (e as CustomEvent<ComposerDraftDetail>).detail;
       if (!d || !d.text) return;
       const sid = controller.getState().sessionId || params.get("session_id") || "";
-      if (!sid || d.sessionId !== sid || d.file !== file) return;
+      // A chat with no session yet takes a draft addressed to none for its own folder (an expert's Overview
+      // question before its first message).
+      if (d.sessionId !== sid || !d.file || d.file !== file) return;
       strandSeq.current += 1;
       setStranded({ text: d.text, seq: strandSeq.current });
       // Handled: the breakout must not also write the persisted draft.
@@ -5056,9 +5117,51 @@ function ChatBody(props: ChatBodyProps) {
     [rcLive, rcSayRaw, attach.items.length, ann, strand],
   );
   const rcConnecting = rc.view.state === "starting";
+  /**
+   * A LINE SENT WHILE AN APPROVAL OR PLAN IS OPEN (D1583, after T3 Code's
+   * `useComposerSend`): `composerCardRoute` says what it does — a plan first in
+   * line takes it as its feedback, any other approval is declined (all of them
+   * on screen) and the line goes on as a message. A question never comes here:
+   * it owns the box, and Enter there is the card's (`boxAnswer`). Null: an
+   * ordinary send. Read at the moment of the send, off the controller, so
+   * every surface of this chat (pane, popover, rail card, panel) routes the
+   * same line the same way; a card the typing guard holds is not on screen to
+   * the box, and is left alone.
+   */
+  const cardRouteFor = useCallback(
+    (text: string) => {
+      if (!inChat) return null;
+      return composerCardRoute(controller.getState().permissions, text, {
+        hasAttachments: attach.items.length > 0 || ann.hasSendable(),
+        isCommand: !!classifyCommand(text.trim()),
+        held: guardHeld.current,
+      });
+    },
+    [inChat, controller, attach.items.length, ann],
+  );
+  /** Carry out `cardRouteFor`'s answer (`runComposerCardRoute`). True when the
+   *  card took the line, and the caller sends nothing itself; `send` is the
+   *  caller's own road, for a decline whose line goes on as a message. */
+  const toOpenCard = useCallback(
+    (text: string, opts: SendOptions): boolean => {
+      const route = cardRouteFor(text);
+      if (!route) return false;
+      const send = (followUp: boolean) =>
+        // `orStart`: the status the route read is the one from before the
+        // decide (only a poll moves it), so the run may have ended on this very
+        // deny — the line then opens a fresh turn instead of coming back "no
+        // run to attach", and nothing typed is lost either way.
+        dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
+      const notice = (title: string) => notify({ title, tone: "error" });
+      void runComposerCardRoute(route, text, { controller, strand, notice, send });
+      return true;
+    },
+    [cardRouteFor, controller, strand, dispatchSend],
+  );
   const onSend = useCallback(
     (text: string, opts: SendOptions) => {
       if (rcSay) return rcSay(text);
+      if (toOpenCard(text, opts)) return;
       // OPTIMISTIC, and synchronously BEFORE the dispatch — exactly where T puts
       // it (`enterChat()` in the landing form's own `onsubmit`, T:17935, one line
       // ahead of its `sendMessage(message)`). `inChat` is `entered ||
@@ -5074,19 +5177,17 @@ function ChatBody(props: ChatBodyProps) {
       setEntered(true);
       dispatchSend(text, opts, false);
     },
-    [dispatchSend, rcSay],
+    [dispatchSend, rcSay, toOpenCard],
   );
   /** A follow-up into the live run. Remote Control takes the words either way. */
   const onFollowUp = useCallback(
     (text: string) => {
       if (rcSay) return rcSay(text);
-      dispatchSend(
-        text,
-        { model: defaults.model, effort: defaults.effort, permission: defaults.permission },
-        true,
-      );
+      const opts = { model: defaults.model, effort: defaults.effort, permission: defaults.permission };
+      if (toOpenCard(text, opts)) return;
+      dispatchSend(text, opts, true);
     },
-    [dispatchSend, defaults.model, defaults.effort, defaults.permission, rcSay],
+    [dispatchSend, defaults.model, defaults.effort, defaults.permission, rcSay, toOpenCard],
   );
   // SEND BACK routes like the composer: a fresh turn when the chat is idle (the
   // card only offers it once the breakout has stopped, so there is no run to
@@ -5108,10 +5209,12 @@ function ChatBody(props: ChatBodyProps) {
    */
   const onSendNow = useCallback(
     (text: string) => {
-      if (!rcSay) sendNowOwed.current = true;
+      // A line an open card takes is an answer, not a send-now: no interrupt
+      // follows it (the card is what the run is waiting on).
+      if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;
       onFollowUp(text);
     },
-    [onFollowUp, rcSay],
+    [onFollowUp, rcSay, cardRouteFor],
   );
   /**
    * STOP MEANS STOP, THE OUTBOX INCLUDED (Akshil's R2-12 rule, kept over Claude
@@ -5869,6 +5972,7 @@ function ChatBody(props: ChatBodyProps) {
   const sched = useSchedule({
     controller,
     file,
+    running,
     sessionId: state.sessionId ?? "",
     leaderId,
     inChat,
@@ -5888,6 +5992,7 @@ function ChatBody(props: ChatBodyProps) {
       return f ? f === seat.id : all[all.length - 1]?.id === seat.id;
     },
   });
+  comebackBookedAtRef.current = sched.comebackBookedAt;
   /** Stable across renders (`useSchedule` memoises it on the watcher), so the
    *  delete below may depend on it by name. */
   const schedRefresh = sched.refresh;
@@ -6088,8 +6193,69 @@ function ChatBody(props: ChatBodyProps) {
   /** The banner over the composer is showing the usage-limit comeback — the
    *  Retry now seat. Without it (cancelled, never booked) the limit card in
    *  the log carries the press instead, so it is on screen exactly once. */
-  const comebackBanner = schedIsComeback(sched.blockers[0]);
+  const comebackBanner = sched.comebackBooked;
   const limitRetryLive = useRef(false);
+  // The press is spent once the RETRY'S turn has run and ended (`sched.busy`
+  // covers one the scheduler runs that this chat has not adopted), or the chat
+  // moved on. A turn seen while the press's answer is out, or while the retry
+  // still waits in the queue behind it, is not the retry's (`retryPressStep`).
+  const retryTurnSeen = useRef(false);
+  const turnBusy = running || sched.busy;
+  // A QUEUED retry holds the press until the schedule poll says it left
+  // pending — not merely until the press's answer (`queuedRetryStep`).
+  const pendingIdsNow = useRef(sched.pendingIds);
+  pendingIdsNow.current = sched.pendingIds;
+  const retryWatch = useRef<QueuedRetryWatch>({ base: null, laps: 0, listed: false });
+  useEffect(() => {
+    if (!retryQueuedId) return;
+    const step = queuedRetryStep(retryWatch.current, retryQueuedId, sched.pendingIds);
+    retryWatch.current = step.watch;
+    if (step.gone) {
+      setRetryFiredId(retryQueuedId);
+      setRetryQueuedId("");
+    }
+  }, [retryQueuedId, sched.pendingIds]);
+  // …and its own verdict spends the press even when its whole turn fell
+  // between two polls — before any lap saw it leave the queue, and with no
+  // busy turn ever seen (`retryEntrySpent`).
+  useEffect(() => {
+    if (!retryPressed || !retryEntrySpent(sched.allRows, retryQueuedId, retryFiredId, turnBusy)) return;
+    setRetryPressed(false);
+    setRetryQueuedId("");
+    setRetryFiredId("");
+  }, [retryPressed, retryQueuedId, retryFiredId, turnBusy, sched.allRows]);
+  const retryHeld = limitRetrying || !!retryQueuedId;
+  useEffect(() => {
+    if (!retryPressed) {
+      retryTurnSeen.current = false;
+      return;
+    }
+    const step = retryPressStep(retryTurnSeen.current, turnBusy, retryHeld);
+    retryTurnSeen.current = step.seen;
+    if (step.spent) {
+      setRetryPressed(false);
+      setRetryQueuedId("");
+      setRetryFiredId("");
+    }
+  }, [retryPressed, turnBusy, retryHeld]);
+  // A PRESS NO TURN EVER ANSWERS is spent after a short wait: its retry ran
+  // where this chat never saw it busy, or never ran (held with the queue off
+  // behind a turn this chat did not see) — and the card's "a follow-up is
+  // scheduled" line must not stay hidden until the session changes.
+  useEffect(() => {
+    if (!retryPressTimes(retryPressed, retryTurnSeen.current, turnBusy, retryHeld)) return;
+    const timer = setTimeout(() => {
+      if (retryTurnSeen.current) return;
+      setRetryPressed(false);
+      setRetryFiredId("");
+    }, RETRY_PRESS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [retryPressed, turnBusy, retryHeld]);
+  useEffect(() => {
+    setRetryPressed(false);
+    setRetryQueuedId("");
+    setRetryFiredId("");
+  }, [state.sessionId]);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
     // One press at a time: the card's button cannot be disabled, so a second
@@ -6097,15 +6263,23 @@ function ChatBody(props: ChatBodyProps) {
     if (!sid || limitRetryLive.current) return;
     limitRetryLive.current = true;
     setLimitRetrying(true);
+    setRetryPressed(true);
     setLimitRetryNote("");
     try {
       const res = await retryAfterLimit(sid);
+      // An answer that started nothing ("already retrying", a lost claim)
+      // leaves no turn of its own to wait for: the press is spent now.
+      if (!retryPressAwaits(res)) setRetryPressed(false);
+      retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
+      setRetryFiredId("");
+      setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
       // not simply go says so in the log, where the card is.
       if (res.note && !comebackBanner) controller.addNote(res.note);
       schedRefresh();
     } catch (err) {
+      setRetryPressed(false);
       const said = "Could not retry: " + (err instanceof Error ? err.message : String(err));
       setLimitRetryNote(said);
       if (!comebackBanner) controller.addNote(said);
@@ -6428,7 +6602,14 @@ function ChatBody(props: ChatBodyProps) {
     }
     await annDone.current();
   }, [recorder]);
+  // BESIDE THE TASKS PAGE (owner, 2026-12-07: "only in tasks page since we
+  // have screenshot and comment disabled, we shouldn't show it [unless that
+  // mode is active, in which case we show it but only to do it done/discard]
+  // … we bring open button next to kebab menu, left side of it"): the seats
+  // step aside for an Open that shows this chat's place in the left tab.
+  const onTasksPage = foreign && !!topWorkspaceHost() && isTasksUrl(currentPageUrl());
   const pageToolsNode =
+    onTasksPage && !roundOn ? null :
     // Only the SHOWN chat draws its tools: a chat kept hidden behind it marks
     // nothing (its host tells it there is no page), and its head is not on
     // screen.
@@ -6441,7 +6622,7 @@ function ChatBody(props: ChatBodyProps) {
         // the armed face on its disabled seat: the round is still on.
         armed={ann.armed || (!!toolsWhy && roundPaused)}
         capturing={attach.capturing}
-        shotFace={{ capturing: attach.capturing, saving: attach.saving }}
+        shotFace={{ capturing: attach.capturing }}
         blocked={sched.blocked}
         disabledWhy={toolsWhy}
         onScreenshot={() => void attach.capture()}
@@ -6527,6 +6708,27 @@ function ChatBody(props: ChatBodyProps) {
     // Read LIVE at the knock: a round that ended a moment ago asks nothing.
     return registerLeaveGuard(() => leaveQuestion.guard(leaveNow.current()));
   }, [leaveGuarded, leaveQuestion]);
+  // A FIRST SEND ON ITS WAY IS A TASK, NOT AN EMPTY CHAT (2026-12-15). The
+  // panel's home follows the active tab only while it is empty ("if there is a
+  // task then don't switch", owner 2026-12-07), and the host reads "empty" off
+  // `_right`, which names no session until `start` answers. Between the send
+  // and that answer the words have left the box (the Home's draft hold, D1663,
+  // went with it) and sit in this chat's bubble: a tab switch then re-pointed
+  // the panel at the other folder's home and this chat, naming nothing yet,
+  // was not kept — the message ran on, out of sight. So this chat holds its
+  // folder the way a draft does while its send is out. Read off the send latch
+  // (`sendLocked`), not `inChat`: a refused start, a chat queued behind a
+  // limit or a Stop before the answer releases the latch, and none of them may
+  // pin the panel to this folder for good. The WHOLE latch, not only until the
+  // session id lands: that id reaches `_right` through the throttled params
+  // store (up to 400 ms later), and the latch lifts only once the run is live.
+  // A follow-up holds too, harmlessly: `_right` already names its session, so
+  // the home-follow never asks.
+  const firstSendOut = foreign && !seatHidden && sendLocked;
+  useEffect(() => {
+    if (!firstSendOut || !file) return;
+    return registerDraftHold(file, () => true);
+  }, [firstSendOut, file]);
   // A question left up when this chat goes or is hidden (the browser's Back
   // took it): the door that asked does nothing.
   useEffect(() => {
@@ -6674,7 +6876,7 @@ function ChatBody(props: ChatBodyProps) {
         <AttachTray
           items={attach.items}
           paneNoun={pane.paneNoun}
-          onOpen={openShot}
+          onOpen={setViewing}
           onRemove={attach.remove}
           notice={attach.refusal}
         >
@@ -6701,6 +6903,7 @@ function ChatBody(props: ChatBodyProps) {
       queuedCount: outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       history: promptHistory,
       onSendNow,
       onSendHeld,
@@ -6796,6 +6999,7 @@ function ChatBody(props: ChatBodyProps) {
       outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       promptHistory,
       onSendNow,
       onSendHeld,
@@ -6986,9 +7190,13 @@ function ChatBody(props: ChatBodyProps) {
   // listing per hook instance, and a cards wall mounts a dozen.
   // …or where a host's head seats it (`headGitHost`): the paused word rides
   // the host's seat there, as it rode the slim line.
-  const limitWord = useLimitWord(
+  const pausedWord = useLimitWord(
     queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : "",
   );
+  // A TURN ON SCREEN IS NOT PAUSED (Akshil, 2026-12-07): the word is the last
+  // listing read's, and a resumed turn (a comeback, Retry now, a typed
+  // "continue") is answering under it until the next read. "running" wins.
+  const limitWord = running ? "" : pausedWord;
   /**
    * THE LISTING'S ROW FOR THE CONVERSATION ON SCREEN, for the header
    * (`ui/Topbar.tsx` draws the task side peek's identity block from it).
@@ -7014,6 +7222,22 @@ function ChatBody(props: ChatBodyProps) {
     inChat && showHead ? (state.sessionId ?? null) : null,
     file,
   );
+  const tasksOpenHref = onTasksPage && inChat && head.task ? placeTabHref(head.task) : null;
+  const tasksOpenNode = tasksOpenHref ? (
+    <a
+      className="task-head-open is-wordy c-head-open"
+      href={tasksOpenHref}
+      aria-label="Open this chat's place in a tab"
+      data-hint="Open this chat's place in a tab"
+      onClick={(e) => {
+        if (e.button !== 0 || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        openInNewTab(tasksOpenHref);
+      }}
+    >
+      <span className="task-head-open-word">Open</span>
+    </a>
+  ) : null;
   // …AND THE ROW A HOST'S HEAD SHOWS, for the git menu's pull requests: the
   // chat portals its git menu into the host's head (`headGitHost`), and only
   // the chat that head names is handed that seat — one listing narrowed, not
@@ -7022,6 +7246,15 @@ function ChatBody(props: ChatBodyProps) {
     inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
     file,
   );
+  // …AND THE ROW THE RED-TASK BANNER READS (D1668), wherever the composer is
+  // drawn: the head's row when there is one, else its own (the same shared
+  // feed, narrowed to this session). A compact tile has no composer and asks
+  // for nothing.
+  const ownRow = useSessionTask(
+    inChat && !compact && !showHead && !props.headGitHost ? (state.sessionId ?? null) : null,
+    file,
+  );
+  const stuckRow = state.sessionId ? (head.task ?? hostHead.task ?? ownRow.task) : null;
   breakoutTitle.current = head.task?.title || undefined;
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
@@ -7053,13 +7286,12 @@ function ChatBody(props: ChatBodyProps) {
   // end, for a host that said where it stands — the same tags the rail's
   // small window wears.
   const placeTag =
-    head.task && (props.pageRoot !== undefined || props.onSelectNode) ? (
+    head.task && props.pageRoot !== undefined ? (
       <PlaceTags
         scope={railScope(head.task, ownPlace(head.task))}
         at={ownPlace(head.task)}
         pageRoot={props.pageRoot ?? null}
         sessionId={head.task.session_id ?? null}
-        {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         // The merged head leaves the folder's own name off: a tag that goes
         // nowhere would put it back (reviewer).
         onlyDoor={!!props.mergedHead}
@@ -7078,7 +7310,6 @@ function ChatBody(props: ChatBodyProps) {
         at={ownPlace(head.task)}
         pageRoot={props.pageRoot ?? null}
         sessionId={head.task.session_id ?? null}
-        {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         // No `onlyDoor` here: that rule keeps the folder's own name off the
         // merged head, and the where-tag never carries it — one with no door
         // is plain text, as on every other head (CodeRabbit on #2287).
@@ -7098,6 +7329,60 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
+  // THE HOME'S PLACE TAGS (owner, 2026-12-07: "these pills have them in
+  // expanded sidebar as well, in new task chat page — folder pills, folder
+  // and file pills"): a chat on no page with no task yet wears the tags its
+  // task will — read off its target (claude-rail-lib `homeTask`).
+  const homeDir = props.placeInHead && props.pageRoot !== undefined && !inChat ? chatWorkdir(file, pane.noun) : null;
+  const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
+  // …in the HEAD's place seat, top left, as a chat's are (owner,
+  // 2026-12-07: "this should be in top left in the chat instead of below it").
+  const homeOwn = homeAt ? ownPlace(homeAt) : null;
+  const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  // THE CHAT IS FOR ANOTHER PLACE THAN THE ACTIVE TAB'S (ui/PlaceSwitchRow;
+  // D1689): the test that makes the head's place tag a door (claude-rail-lib
+  // `standsOn`), so the row and the accent tag come and go together.
+  // …and a new chat's home that kept its folder after the tab moved (a draft
+  // in its box, D1663): its place is its target's (`homeOwn`, below).
+  const switchAt: { at: ReturnType<typeof ownPlace>; scope: ReturnType<typeof railScope>; sessionId: string | null } | null =
+    inChat && head.task
+      ? { at: ownPlace(head.task), scope: railScope(head.task, ownPlace(head.task)), sessionId: head.task.session_id ?? null }
+      : !inChat && homeOwn && homeScope
+        ? { at: homeOwn, scope: homeScope, sessionId: null }
+        : null;
+  const placeSwitch =
+    props.newTaskHere && props.placeInHead && switchAt && props.pageRoot != null && !standsOn(switchAt.at, props.pageRoot) ? (
+      <PlaceSwitchRow
+        place={
+          <PlaceTags
+            scope={switchAt.scope}
+            at={switchAt.at}
+            pageRoot={props.pageRoot ?? null}
+            sessionId={switchAt.sessionId}
+            part="joined"
+          />
+        }
+        placePath={chipPath(switchAt.scope, switchAt.at)}
+        here={props.newTaskHere.word}
+        onNewTask={() => {
+          // THE WORDS GO WITH IT (Akshil, 2026-12-15: "new task should carry
+          // my words"): handed to the new chat's box, and taken out of this
+          // one only once they have landed there.
+          const box = boxRef.current;
+          const words = box?.value.trim() ? box.value : "";
+          props.newTaskHere?.open(words, () => writeBoxText(box, "", "replace"));
+        }}
+      />
+    ) : null;
+  const homePlace = homeScope && homeOwn ? (
+    <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
+  ) : null;
+  // …AND WHERE IN IT, as a chat's head says (Akshil, 2026-12-08: the home's
+  // path pill must be the task page's — `folder › index.html`, one crumb).
+  const homeWhere =
+    homeScope && homeOwn && hasWhereTag(homeScope, homeOwn) ? (
+      <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="where" />
+    ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
   // of the worktree tag, the worktree hint, the PR tag and the place's git
@@ -7177,38 +7462,9 @@ function ChatBody(props: ChatBodyProps) {
           aria-disabled={ann.locked ? "true" : "false"}
           onClick={onBack}
         >
-          ←<span className="c-back-word"> Chats</span>
+          ← Chats
         </button>
   );
-  // A canvas chat whose strip draws no seats — the node pane (`noAnnTools`),
-  // or the canvas chat itself, whose target is the cross-origin workbench
-  // frame and so not annotatable (`ann.capable`) — still has a picture to
-  // take, so the camera sits beside the ⋮: the strip's own seat markup, in
-  // the strip's own `.c-anncta` face, exactly where the strip would put it.
-  const stripSeatsShown = !!annTarget && !props.noAnnTools && ann.capable;
-  const canvasShotSeat = props.canvasShot && !stripSeatsShown ? (
-    <div className="c-anncta">
-      {props.canvasShot.targets.length > 1 ? (
-        <CanvasShotSeat
-          targets={props.canvasShot.targets}
-          inert={sched.blocked}
-          disabled={attach.capturing || sched.blocked}
-          capturing={attach.capturing}
-          saving={attach.saving}
-          onPick={(what) => void attach.capture(what)}
-        />
-      ) : (
-        <ScreenshotSeat
-          label="Screenshot the canvas and attach it to this message"
-          inert={sched.blocked}
-          disabled={attach.capturing || sched.blocked}
-          capturing={attach.capturing}
-          saving={attach.saving}
-          onClick={() => void attach.capture(props.canvasShot!.targets[0])}
-        />
-      )}
-    </div>
-  ) : null;
   // BREAKOUT PICK MODE: the composer-side door toggles it, open while a run is
   // going too (the breakout is its own run). Entering pre-selects the latest
   // exchange that is neither streaming nor pending. Placed by the strip, or as
@@ -7237,7 +7493,7 @@ function ChatBody(props: ChatBodyProps) {
   // The same gate the bar's old button had: the kebab item and the right-click
   // on a message both start a breakout under it.
   const breakoutGate = !!(
-    breakoutOn && props.onBreakout && inChat && chatBackend === "claude" && state.sessionId && file
+    props.onBreakout && inChat && chatBackend === "claude" && state.sessionId && file
   );
   gateRef.current = breakoutGate;
   const togglePickingRef = useRef(togglePicking);
@@ -7265,51 +7521,6 @@ function ChatBody(props: ChatBodyProps) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [picking]);
-  // A FULL SCREEN ASKED FOR BY A RAIL CARD (side-maximized-store): taken here,
-  // once this chat is mounted in a side pane on that session — after the new
-  // page's pane has settled its tab, so its "not the chat tab" guard cannot
-  // undo it. A frame later for the same reason: the pane's own effects run
-  // after this child's. A TAKEN request is spent, so its frame is not
-  // cancelled with this instance: the store is the window's, and the pane on
-  // that session that replaces this one (the hop's remount) is the one it fills.
-  const paneSessionId = state.sessionId ?? "";
-  useEffect(() => {
-    if (!inSidePane || !paneSessionId) return;
-    const take = () => {
-      if (!takeSideMaximizedRequest(paneSessionId)) return;
-      // …unless the pane closed in that frame: a closed pane dropped full
-      // screen on purpose, and the flag must not come back for its reopen.
-      requestAnimationFrame(() => {
-        if (document.querySelector(".preview-side .chat-root, .listing-pane-slot .chat-root")) {
-          setSideMaximized(true);
-        }
-      });
-    };
-    take();
-    return subscribeSideMaximizedRequest(take);
-  }, [inSidePane, paneSessionId]);
-  // The ⋮'s seat in three pieces — the canvas camera, the exit-full-screen
-  // button and the menu itself — because the shared head seats the first two
-  // with the host's tools and the menu at the row's end (`unifiedHead`).
-  const exitFsBtn = (
-    <>
-      {/* EXIT FULL SCREEN, ON THE BAR (Akshil, 2026-11-09: "in full screen on
-          top left have a exit fullscreen button outside kebab menu"): the
-          menu's item stays, this is the one-press way back beside it. Only
-          while this side pane is full screen. */}
-      {inSidePane && sideMaximized ? (
-        <button
-          type="button"
-          className="c-kebabbtn c-exitfs"
-          aria-label="Exit full screen"
-          title="Exit full screen"
-          onClick={() => setSideMaximized(false)}
-        >
-          {TASK_ICON_EXIT_FULL_SCREEN}
-        </button>
-      ) : null}
-    </>
-  );
   const kebabMenu = (
       <Kebab
         {...(breakoutGate ? { breakout: { picking, onToggle: togglePicking } } : {})}
@@ -7356,17 +7567,10 @@ function ChatBody(props: ChatBodyProps) {
         // resume and nothing finished to put away. Delete stays: calling
         // the message off is exactly what a reader wants here.
         queued={queuedChat}
-        fullScreen={
-          inSidePane
-            ? { on: sideMaximized, onToggle: () => setSideMaximized(!sideMaximized) }
-            : undefined
-        }
       />
   );
   const kebabEl = (
     <>
-      {canvasShotSeat}
-      {exitFsBtn}
       {kebabMenu}
     </>
   );
@@ -7375,14 +7579,13 @@ function ChatBody(props: ChatBodyProps) {
    * as ONE row, in every task view's order —
    *
    *   [× hide pane][← Back to chats] │ ring ★ TASK-nnn title [queue][paused]
-   *   [place] │ [worktree · PR][seats: picker · toggle · camera · exit-fs][⋮]
+   *   [place] │ [worktree · PR][seats: picker · toggle · camera][⋮]
    *
    * The lead is the hide-pane × on the landing (when the host gives one) and
    * ← in a chat; a pane that has no other close keeps its × BEFORE the ← there.
    * The identity is the full block — ring, star, number — in the explorer's
-   * pane too (`bare` is the old head's). Every seat is the node the strip
-   * draws, under the strip's own conditions; full screen portals the whole
-   * head into the pane header's `.side-header-lead`, as it did the strip.
+   * pane too. Every seat is the node the strip draws, under the strip's
+   * own conditions.
    */
   const hidePaneBtn = props.onHidePane ? (
     <button
@@ -7463,9 +7666,9 @@ function ChatBody(props: ChatBodyProps) {
             : null
       }
       task={inChat ? head.task : null}
-      // Two lines, the rail window's layout (Akshil, 2026-11-17) — but one row
-      // in full screen, where the head is a seat inside the pane's own header.
-      twoLine={inChat && !leadHost}
+      // Two lines, the rail window's layout (Akshil, 2026-11-17) — and the
+      // home's row 1 (crumb + band) when it names its place (2026-12-08).
+      twoLine={inChat || !!homePlace}
       star
       {...(fallbackTitle ? { title: fallbackTitle } : {})}
       pending={inChat && head.pending && !headLine}
@@ -7476,13 +7679,14 @@ function ChatBody(props: ChatBodyProps) {
         headPlace ??
         (inChat && head.task
           ? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)
-          : null)
+          : homePlace)
       }
-      {...(inChat && whereTag ? { where: whereTag } : {})}
+      {...(inChat && whereTag ? { where: whereTag } : !inChat && homeWhere ? { where: homeWhere } : {})}
       chips={inChat && props.headerExtra ? props.headerExtra : null}
       git={gitMenu}
-      // The page tools, right before the ⋮ — on the home view too.
-      tools={pageToolsNode}
+      // The page tools, right before the ⋮ — on the home view too; beside
+      // the Tasks page, the Open instead (`tasksOpenNode`).
+      tools={onTasksPage && !roundOn ? tasksOpenNode : pageToolsNode}
       seats={
         <>
           <AnnStrip
@@ -7513,9 +7717,7 @@ function ChatBody(props: ChatBodyProps) {
             <LeftModePicker modes={pane.decision?.leftModes ?? []} params={params} leftMode={leftMode} />
           ) : null}
           {narrowView.narrow && !props.noAnnTools ? <ViewToggle narrowView={narrowView} /> : null}
-          {canvasShotSeat}
-          {exitFsBtn}
-        </>
+            </>
       }
       kebab={kebabMenu}
       // The ring's Archive leaves through the ⋮'s door (`onBack`, the
@@ -7602,7 +7804,7 @@ function ChatBody(props: ChatBodyProps) {
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        {unifiedHead ? inLead(unifiedHead) : !compact && !peek && !mergedHeadRow ? inLead(
+        {unifiedHead ? unifiedHead : !compact && !peek && !mergedHeadRow ? (
           // ONE HEADER ROW, WHICH IS WHAT T HAS (T:3934-4010, P2-1). `#anntools`
           // is a real layout row above both views and it carries FIVE things:
           // `← Chats` at its left end, then the picker, the three preview seats,
@@ -7737,7 +7939,6 @@ function ChatBody(props: ChatBodyProps) {
             {headUnified ? null : showHead ? (
               <Topbar
                 slim={peek}
-                {...(inSidePane ? { bare: true } : {})}
                 {...(mergedHeadRow
                   ? { lead: backBtn, tail: kebabEl, noProject: true }
                   : {})}
@@ -7830,8 +8031,15 @@ function ChatBody(props: ChatBodyProps) {
               jumpRef={jumpToCard}
               cwd={chatWorkdir(file, pane.noun)}
               state={transcriptState}
-              comebackPending={sched.blocked}
-              {...(state.sessionId && !comebackBanner ? { onLimitRetry: () => void retryLimitNow() } : {})}
+              /* "A follow-up is scheduled" only for a booked comeback still
+                 pending, and never over a running turn — ours, or one the
+                 server's row says the scheduler fired — nor from the moment
+                 Retry now is pressed: a Retry now's continue carries the same
+                 prompt and is no follow-up (QA 2026-12-07). */
+              comebackPending={!running && !sched.busy && !retryPressed && sched.comebackBookedAt > 0}
+              /* No second Retry now on the limit card over a turn that is
+                 already running (the retry itself, usually). */
+              {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}
               limitRetrying={limitRetrying}
               actions={actions}
               liveMode={state.permissionMode}
@@ -7842,9 +8050,9 @@ function ChatBody(props: ChatBodyProps) {
               {...(debugSent ? { onShowSent: setSent } : {})}
               onPullPending={onPullPending}
               {...(chatBackend === "claude" && !running && !props.breakout ? { onFork } : {})}
-              {...(chatBackend === "claude" && breakoutOn && props.onBreakout && pickProp ? { pick: pickProp } : {})}
+              {...(chatBackend === "claude" && props.onBreakout && pickProp ? { pick: pickProp } : {})}
               {...(breakoutGate ? { onBreakoutContext: onContextTurn } : {})}
-              onOpenShot={openShot}
+              onOpenShot={setViewing}
               paneNoun={pane.paneNoun}
               what={file ? "using the chat on " + file : "using the chat"}
               recap={
@@ -7974,50 +8182,66 @@ function ChatBody(props: ChatBodyProps) {
               compact={compact}
               ready={!state.historyLoading && !state.adopting}
             />
-            {!compact ? (
-              <ComposerGate
+            {/* THE COMPOSER NEVER STEPS ASIDE FOR A CARD (D1583): Stop stays
+                reachable while the run is blocked on one; an open question owns
+                the box (`boxAnswer`), and a line sent over an approval or plan
+                declines it or is its feedback (`toOpenCard`). What is left of
+                the old waiting bar is its jump, only while the card is off
+                screen. */}
+            {!compact && waitKind && !openCardVisible ? (
+              <WaitingBar
                 kind={waitKind}
                 agentName={agentLabel(chatBackend)}
-                showJump={!openCardVisible}
+                showJump
                 onJump={() => jumpToCard.current?.()}
-              >
-                <Composer
-                  {...card}
-                  {...(agentCaps.bg_tasks && stripTasks.length
-                    ? {
-                        tasksChip: (
-                          <TasksChip
-                            tasks={stripTasks}
-                            open={tasksOpen}
-                            onToggle={toggleTasksPanel}
-                            panel={{
-                              runId: state.tasksRunId,
-                              sessionId: state.sessionId ?? null,
-                              parentModel: defaults.model,
-                              // The peek is drawn by the shell's overlay (App's
-                              // `BreakoutCards`), which an embed and the phone page
-                              // do not mount: there the row opens its output inline.
-                              ...(peekAgent ? { onPeekAgent: peekAgent } : {}),
-                            }}
-                          />
-                        ),
-                      }
-                    : {})}
-                  artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
-                />
-              </ComposerGate>
+              />
+            ) : null}
+            {/* A RED TASK'S WAY OUT (D1668): Retry or Mark as archived,
+                directly above the box, never over a turn that is running. */}
+            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
+            {!compact ? (
+              <Composer
+                {...card}
+                {...(placeSwitch ? { lead: placeSwitch } : {})}
+                {...(cardPlaceholder ? { cardPlaceholder } : {})}
+                answer={rcLive ? null : boxAnswer}
+                onBoxActivity={typingGuard.onActivity}
+                {...(agentCaps.bg_tasks && stripTasks.length
+                  ? {
+                      tasksChip: (
+                        <TasksChip
+                          tasks={stripTasks}
+                          open={tasksOpen}
+                          onToggle={toggleTasksPanel}
+                          panel={{
+                            runId: state.tasksRunId,
+                            sessionId: state.sessionId ?? null,
+                            parentModel: defaults.model,
+                            // The peek is drawn by the shell's overlay (App's
+                            // `BreakoutCards`), which an embed and the phone page
+                            // do not mount: there the row opens its output inline.
+                            ...(peekAgent ? { onPeekAgent: peekAgent } : {}),
+                          }}
+                        />
+                      ),
+                    }
+                  : {})}
+                artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
+              />
             ) : agentCaps.artifacts ? (
               <ArtStrip items={art.items} />
             ) : null}
           </>
         ) : (
           <Home
+            {...(placeSwitch ? { lead: placeSwitch } : {})}
             snapInvalidation={snapNonce}
             {...card}
             name={name}
             {...(file ? { path: file } : {})}
             placeholder={homePlaceholderFor(pane.noun, agentLabel(chatBackend))}
             recent={recent}
+            {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
             onOpenSession={onOpenSession}
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
@@ -8026,6 +8250,7 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
+            holdsPanelDraft={foreign && !seatHidden}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat
@@ -8039,7 +8264,7 @@ function ChatBody(props: ChatBodyProps) {
         onClose={() => setSent(null)}
         outgoing={sent?.raw ?? ""}
         paneNoun={pane.paneNoun}
-        onOpenShot={openShot}
+        onOpenShot={setViewing}
       />
       {/* ABOVE the popup (z 90 against 80): a picture opened from inside it must
           land ON TOP or the click looks dead (T:1147-1148). */}

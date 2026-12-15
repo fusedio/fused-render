@@ -380,11 +380,10 @@ export function answerFrom(
       // pattern) via `globMatch` instead: a glob match is not necessarily a
       // substring of the query text at all (`*.csv` matching `report.csv`
       // has no literal `"*.csv"` anywhere in `report.csv`), so
-      // `substringMatch` cannot even be asked here (SPEC-search-space-
-      // wildcard.md §4). A glob hit `globMatch` itself does not confirm
-      // (should not happen for a hit the server already matched) renders
-      // unhighlighted rather than dropped — the same honest-over-lucky
-      // posture the substring branch always had.
+      // `substringMatch` cannot even be asked here. A glob hit `globMatch`
+      // itself does not confirm (should not happen for a hit the server
+      // already matched) renders unhighlighted rather than dropped — the
+      // same honest-over-lucky posture the substring branch always had.
       positions:
         res.mode === "substring"
           ? substringMatch(pattern, h.rel)?.positions ?? []
@@ -442,13 +441,13 @@ export function answerFrom(
  * trimming, collapse whitespace runs to `**`, then wrap the whole (single-
  * segment) query in a leading/trailing `**`. Every multi-word home query
  * hits this path on every keystroke while the user is still typing inside
- * or adding a word — SPEC-search-space-wildcard.md's whole motivating case
- * — so bailing to `[]` here blanked the result list between keystrokes for
- * exactly the queries this feature exists for (code review finding).
- * `globMatch` against the rebuilt pattern is the SAME test `_glob_sql`
- * filtered the held hits with originally, just re-evaluated for `q`, so a
- * held hit that still matches stays a provable subset of what a fresh
- * round trip for `q` would answer.
+ * or adding a word — this feature's whole motivating case — so bailing to
+ * `[]` here blanked the result list between keystrokes for exactly the
+ * queries this feature exists for (code review finding). `globMatch`
+ * against the rebuilt pattern is the SAME test `_glob_sql` filtered the
+ * held hits with originally, just re-evaluated for `q`, so a held hit that
+ * still matches stays a provable subset of what a fresh round trip for `q`
+ * would answer.
  *
  * A literal `*` the user typed themselves has no such guarantee — one more
  * wildcard character can match an entirely different set of paths (`*.csv`

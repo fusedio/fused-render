@@ -478,6 +478,12 @@ def session_io_dir(sid: str) -> str:
         return _engine_of(sid).io
 
 
+def session_scope(sid: str) -> str:
+    """The scope session `sid` was created with. NoSession when unknown."""
+    with _LOCK:
+        return _engine_of(sid).scope
+
+
 def io_path(sid: str) -> str:
     """A fresh path in the engine's `io/` for a body on its way in."""
     with _LOCK:

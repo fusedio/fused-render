@@ -5,8 +5,10 @@ import {
   filterNewTabRows,
   homeRelative,
   moreRowKey,
+  newTabNestMenu,
   newTabMenu,
   newTabOrder,
+  isDefaultFavouriteName,
   newTabSections,
   parentLocation,
   stepNewTab,
@@ -25,6 +27,7 @@ function desk(name: string, o: Partial<NewTabDeskItem> = {}): NewTabDeskItem {
     iconUrl: null,
     at: 100,
     exists: true,
+    entry: `${HOME}/Fused/app/${name}/index.html`,
     canvas: null,
     ...o,
   };
@@ -81,10 +84,10 @@ describe("newTabSections", () => {
     ]);
   });
 
-  test("the + rows: New app is the composer (no page), Canvas the catalog; the other kinds have none", () => {
+  test("the + rows: New app is the Apps page, Canvas the catalog; the other kinds have none", () => {
     const s = newTabSections(input({ favourites: [fav("1")], recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "x" }] }));
     expect(s.map((x) => x.add)).toEqual([
-      { key: addRowKey("projects"), label: "New app", href: null },
+      { key: addRowKey("projects"), label: "New app", href: "/apps" },
       { key: addRowKey("canvases"), label: "Canvas", href: "/canvases" },
       null,
       null,
@@ -136,13 +139,13 @@ describe("newTabSections", () => {
 
   test("a project whose folder is gone is not offered; a canvas row is", () => {
     const s = newTabSections(
-      input({ desk: [desk("gone", { exists: false }), desk("c", { exists: false, canvas: { envLabel: "Fused hosted" } })] }),
+      input({ desk: [desk("gone", { exists: false }), desk("c", { exists: false, canvas: { envLabel: "Fused prod" } })] }),
     );
     expect(s.map((x) => [x.id, x.rows.length])).toEqual([
       ["projects", 0],
       ["canvases", 1],
     ]);
-    expect(s[1].rows[0]).toMatchObject({ name: "c", location: "Fused hosted", icon: { kind: "canvas" } });
+    expect(s[1].rows[0]).toMatchObject({ name: "c", location: "Fused prod", icon: { kind: "canvas" } });
   });
 
   test("canvases off: no Canvases section, and its rows do not fall into Projects", () => {
@@ -151,13 +154,13 @@ describe("newTabSections", () => {
     expect(s[0].rows.map((r) => r.name)).toEqual(["a"]);
   });
 
-  test("favourites: sidebar order, no time, own emoji else the kind icon, missing ones left out", () => {
+  test("favourites: sidebar order, no time, own emoji else the kind icon (a canvas its initials tile), missing ones left out", () => {
     const [, , fav] = newTabSections(
       input({
         favourites: [
           { id: "1", name: "Desktop", url: "/explorer/view/Users/me/Desktop", icon: "🖥️", fsPath: HOME + "/Desktop", envLabel: null, missing: false },
           { id: "2", name: "gone", url: "/explorer/view/Users/me/gone", fsPath: HOME + "/gone", envLabel: null, missing: true },
-          { id: "3", name: "Map", url: "/canvases/prod/map", fsPath: null, envLabel: "Fused hosted", missing: false },
+          { id: "3", name: "Map", url: "/canvases/prod/map", fsPath: null, envLabel: "Fused prod", missing: false },
           { id: "4", name: "notes", url: "/explorer/view/Users/me/a/notes.md?x=1", fsPath: HOME + "/a/notes.md", envLabel: null, missing: false },
         ],
       }),
@@ -165,11 +168,46 @@ describe("newTabSections", () => {
     expect(fav.id).toBe("favourites");
     expect(fav.rows.map((r) => [r.name, r.location, r.at])).toEqual([
       ["Desktop", "~", null],
-      ["Map", "Fused hosted", null],
+      ["Map", "Fused prod", null],
       ["notes", "~/a", null],
     ]);
-    expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null }, { kind: "file", src: null }]);
+    expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null, canvas: "map" }, { kind: "file", src: null }]);
     expect(fav.rows[0].bookmark).toEqual({ id: "1", url: "/explorer/view/Users/me/Desktop" });
+  });
+
+  test("favourites: an app's entry page or app page is the app — its icon, its name over a default one", () => {
+    const entry = HOME + "/Fused/app/reel/index.html";
+    const reel = desk("reel", { iconUrl: "/icon/reel.svg" });
+    const rows = (favourites: NewTabFavourite[]) => newTabSections(input({ desk: [reel], favourites }))[2].rows.map((r) => [r.name, r.icon]);
+    const appIcon = { kind: "app" as const, src: "/icon/reel.svg" };
+    expect(
+      rows([
+        { id: "1", name: "index.html-2", url: "/explorer/view" + entry, fsPath: entry, envLabel: null, missing: false },
+        { id: "2", name: "My reel", url: "/explorer/view" + entry + "?x=1", fsPath: entry, envLabel: null, missing: false },
+        { id: "3", name: "index.html", url: "/explorer/view" + entry, icon: "🎬", fsPath: entry, envLabel: null, missing: false },
+      ]),
+    ).toEqual([
+      ["reel", appIcon],
+      ["My reel", appIcon],
+      ["reel", { emoji: "🎬" }],
+    ]);
+    expect(
+      rows([
+        { id: "4", name: "My app", url: "/apps/Users/me/Fused/app/reel?tab=tasks", fsPath: null, envLabel: null, missing: false },
+        { id: "5", name: "index.html", url: "/explorer/view/Users/me/x/index.html", fsPath: HOME + "/x/index.html", envLabel: null, missing: false },
+      ]),
+    ).toEqual([
+      ["My app", appIcon],
+      ["index.html", { kind: "file", src: null }],
+    ]);
+  });
+
+  test("a favourite's default name is the file's own, or it made unique", () => {
+    expect(isDefaultFavouriteName("index.html", "index.html")).toBe(true);
+    expect(isDefaultFavouriteName("index.html-12", "index.html")).toBe(true);
+    expect(isDefaultFavouriteName("index.html-x", "index.html")).toBe(false);
+    expect(isDefaultFavouriteName("index.html-", "index.html")).toBe(false);
+    expect(isDefaultFavouriteName("Reel", "index.html")).toBe(false);
   });
 
   test("recent files: newest first as given, title over file name, time from the open", () => {
@@ -245,7 +283,7 @@ describe("projects and canvases are recents", () => {
           desk("never", { at: null }),
           desk("new", { at: 30 }),
           desk("c-old", { at: 5, canvas: { envLabel: "Unstable" } }),
-          desk("c-new", { at: 50, canvas: { envLabel: "Fused hosted" } }),
+          desk("c-new", { at: 50, canvas: { envLabel: "Fused prod" } }),
         ],
       }),
     );
@@ -285,10 +323,10 @@ describe("the + menu", () => {
     expect(kinds[3].rows.map((r) => r.name)).toEqual(["f1"]);
   });
 
-  test("the + rows stand at the top level — New app (the composer), then Canvas (the catalog) — and in no kind", () => {
+  test("the + rows stand at the top level — App (the Apps page), then Canvas (the catalog) — and in no kind", () => {
     const menu = newTabMenu(input());
     expect(menu.adds).toEqual([
-      { key: addRowKey("projects"), label: "New app", href: null },
+      { key: addRowKey("projects"), label: "App", href: "/apps" },
       { key: addRowKey("canvases"), label: "Canvas", href: "/canvases" },
     ]);
     for (const k of menu.kinds) expect(Object.keys(k).sort()).toEqual(["id", "rows", "search", "title"]);
@@ -296,7 +334,7 @@ describe("the + menu", () => {
 
   test("canvases off: no + Canvas row and no Canvases kind; an empty kind keeps its place", () => {
     const off = newTabMenu(input({ canvasesOn: false }));
-    expect(off.adds.map((a) => a.label)).toEqual(["New app"]);
+    expect(off.adds.map((a) => a.label)).toEqual(["App"]);
     expect(off.kinds.map((k) => [k.id, k.rows.length])).toEqual([
       ["projects", 0],
       ["recent", 0],
@@ -304,10 +342,23 @@ describe("the + menu", () => {
     ]);
   });
 
+  test("nested (D1621): recent canvases, recent apps and the favourites — canvases null where the feature is off", () => {
+    const i = input({
+      desk: [desk("old", { at: 1 }), desk("new", { at: 9 }), desk("cv", { at: 3, canvas: { envLabel: "Unstable" } })],
+      favourites: [fav("1"), fav("2", { missing: true })],
+      recents: [rec(1)],
+    });
+    const nest = newTabNestMenu(i);
+    expect(nest.apps.map((r) => r.name)).toEqual(["new", "old"]);
+    expect(nest.canvases?.map((r) => r.name)).toEqual(["cv"]);
+    expect(nest.favourites.map((r) => r.name)).toEqual(["f1"]);
+    expect(newTabNestMenu({ ...i, canvasesOn: false }).canvases).toBeNull();
+  });
+
   test("no pages and no Settings: only the + rows and the four kinds", () => {
     const menu = newTabMenu(input());
     const names = [...menu.adds.map((a) => a.label), ...menu.kinds.map((k) => k.title)];
-    expect(names).toEqual(["New app", "Canvas", "Apps", "Canvases", "Recent files", "Favourites"]);
+    expect(names).toEqual(["App", "Canvas", "Apps", "Canvases", "Recent files", "Favourites"]);
     for (const gone of ["Home", "Tasks", "Bots", "AI Models", "Community", "Settings", "Projects"]) expect(names).not.toContain(gone);
   });
 });
@@ -318,7 +369,7 @@ describe("a submenu's search", () => {
       desk: [
         desk("Weather Map", { at: 3 }),
         desk("notes", { at: 2, path: "/Volumes/Work/notes" }),
-        desk("Sales", { at: 1, canvas: { envLabel: "Fused hosted" } }),
+        desk("Sales", { at: 1, canvas: { envLabel: "Fused prod" } }),
       ],
     }),
   );
@@ -338,7 +389,7 @@ describe("a submenu's search", () => {
   test("…or of the place after it: a folder, a canvas's environment", () => {
     expect(filterNewTabRows(apps.rows, "volumes/work").map((r) => r.name)).toEqual(["notes"]);
     expect(filterNewTabRows(apps.rows, "~/fused").map((r) => r.name)).toEqual(["Weather Map"]);
-    expect(filterNewTabRows(canvases.rows, "hosted").map((r) => r.name)).toEqual(["Sales"]);
+    expect(filterNewTabRows(canvases.rows, "prod").map((r) => r.name)).toEqual(["Sales"]);
   });
 
   test("nothing matching: an empty list (the menu draws No matches)", () => {

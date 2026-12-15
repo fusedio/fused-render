@@ -6,10 +6,9 @@
 // unasked, so opting BACK into that is what this flag gates, not the other
 // way around.
 //
-// A CLONE OF `task-peek-flag.ts`, deliberately down to the shape: one
-// shared GET, a generation guard so a publish beats a slower in-flight read,
-// and `null` meaning "not asked yet". See that file's own header for why the
-// tri-state matters — the same reasoning applies here: a premature `true`
+// The shape of the shell's flag modules: one shared GET, a generation guard
+// so a publish beats a slower in-flight read, and `null` meaning "not asked
+// yet". Why the tri-state matters: a premature `true`
 // would notify for a terminal session and then, once the real (off) answer
 // lands, produce nothing for the next one — an inconsistency the reader
 // would read as a bug, not a race.

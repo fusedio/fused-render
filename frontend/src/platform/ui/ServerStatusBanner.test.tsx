@@ -11,7 +11,7 @@
 // restart NOTIFICATION (`UpdateNotifier`, driven off `installed_version`
 // elsewhere) can name the version that is actually waiting rather than a
 // fallback. This component itself draws nothing for the restart case any
-// more (SPEC-update-notifications.md) — these tests assert the probe fires
+// more — these tests assert the probe fires
 // on the right cadence and that the banner stays silent throughout.
 //
 // No fake timers: the whole point is that nothing has to advance. The

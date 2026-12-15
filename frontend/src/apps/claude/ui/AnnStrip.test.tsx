@@ -231,10 +231,10 @@ test("a page it cannot act on (the panel's chat, `disabledWhy`): all three DISAB
   expect(draw({}).comment!.title).toBe(annIdleTitleFor("preview"));
 });
 
-test("a capture under way is drawn on the camera only when asked (`shotFace`): the glyph pulses through Saving… too", () => {
-  const busy = draw({ capturing: false, shotFace: { capturing: false, saving: true } });
+test("a capture under way is drawn on the camera only when asked (`shotFace`)", () => {
+  const busy = draw({ capturing: false, shotFace: { capturing: true } });
   expect(String(busy.camera!.className)).toContain("is-capturing");
-  expect(visibleText(busy.json)).toContain("Saving…");
+  expect(visibleText(busy.json)).toContain("Capturing…");
   // A host that does not ask keeps the seat as it was: inert, its word unchanged.
   const plain = draw({ capturing: true });
   expect(String(plain.camera!.className)).not.toContain("is-capturing");

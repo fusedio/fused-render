@@ -5,8 +5,8 @@
  *
  * ONE EDITOR, MANY READERS (Akshil, 2026-10-28: "from fused-render only
  * settings page should be able to edit global claude code config"). The New
- * task card, the New app composer (Apps page, Home's Build widget, the
- * sidebar's New app dialog, onboarding) and a session-less chat all OPEN on
+ * task card, the New app composer (Apps page, Home's Build widget,
+ * onboarding) and a session-less chat all OPEN on
  * this pair and follow it while untouched, but a pick on any of them is that
  * task's or app's own and is never written back. The New app composer used to
  * write its picks here (#1479), which moved every later Claude run on the

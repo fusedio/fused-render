@@ -140,8 +140,8 @@ CONFLICT_WINDOW_S = 60.0
 
 #: The one `requester` id the shell itself is allowed to send — a human
 #: acting through the shell's own conflict controls (the ModelsDock row, a
-#: notification action) or the AI Models page's own load/unload buttons
-#: (SPEC-model-slot-conflict.md §1). Every other caller — a page, an app, a
+#: notification action) or the AI Models page's own load/unload buttons.
+#: Every other caller — a page, an app, a
 #: background app, Playground, chat, or any request with no `X-Fused-
 #: Requester` header at all — is a non-user requester, never this id. The
 #: header is attribution for contention detection, not authorization: a page
@@ -329,7 +329,7 @@ class Worker:
     capability: str
     runner_code: str
     #: Who asked for THIS worker to be loaded — the `requester` identity
-    #: (SPEC-model-slot-conflict.md §1) carried on the request that started
+    #: carried on the request that started
     #: it, as a stable id plus a human label. `""` for a caller that sent no
     #: `X-Fused-Requester` header (anonymous — never `USER_REQUESTER_ID`).
     #: Remembered here, not just on the moment of eviction, because a LATER
@@ -1246,7 +1246,7 @@ def _report(job: str, **fields) -> None:
     only ever writes a truthy `page`, so a tick that has nothing to say about
     it leaves whatever the opening report already set untouched.
 
-    `source` (`Job.source`, SPEC-quiet-notifications.md bug 1) defaults to
+    `source` (`Job.source`) defaults to
     whatever `page` just resolved to above — correct for every caller here
     except `_start_render`, which passes its own `source` explicitly on every
     tick so a render's raiser never inherits `page`'s output-path fallback.
@@ -1758,13 +1758,12 @@ def _request_path_conflict(capability: str, model: str, current: Worker | None,
     `requester_id`, must be refused without evicting, or `None` to let
     `_start_resident` make its ordinary join-or-evict decision.
 
-    **Identity-based, not alternation-based** (SPEC-model-slot-conflict.md
-    §1): a conflict never depends on which MODELS repeat, only on which
-    REQUESTERS keep taking the slot off each other. One requester alternating
-    its own two models — a router and a generator, say — swaps the resident
-    worker on every call and is never a conflict, however fast: the check
-    below only ever fires when `requester_id` differs from the model's own
-    loader.
+    **Identity-based, not alternation-based**: a conflict never depends on
+    which MODELS repeat, only on which REQUESTERS keep taking the slot off
+    each other. One requester alternating its own two models — a router and a
+    generator, say — swaps the resident worker on every call and is never a
+    conflict, however fast: the check below only ever fires when
+    `requester_id` differs from the model's own loader.
 
     Two reasons to refuse outright: the capability is already held (a live
     conflict, resolved or not — see `ConflictState.held`) and `model` is not
@@ -1910,8 +1909,8 @@ def _start_resident(model: str, capability: str, *,
     `respect_holds` are mutually exclusive; a caller passing neither is the
     explicit, user-settles-it path.
 
-    `requester_id`/`requester_label` are the caller's own identity
-    (SPEC-model-slot-conflict.md §1) — forwarded to `_request_path_conflict`
+    `requester_id`/`requester_label` are the caller's own identity,
+    forwarded to `_request_path_conflict`
     when `request_path` is set, and stamped onto the new `Worker` either way,
     so a LATER request-path eviction of this worker knows who loaded it.
     """
@@ -2116,8 +2115,8 @@ def load(model: str, capability: str, *, weights_only: bool = False,
     `hold`, also forwarded to `_start_resident`, is `resolve_conflict`'s own
     plumbing (see there) — no other caller passes it.
 
-    `requester_id`/`requester_label` are the caller's identity
-    (SPEC-model-slot-conflict.md §1), forwarded to `_start_resident` unchanged
+    `requester_id`/`requester_label` are the caller's identity,
+    forwarded to `_start_resident` unchanged
     — see its docstring. The shell's own controls pass
     `requester_id=USER_REQUESTER_ID`; every other caller passes whatever
     `X-Fused-Requester` named, or leaves both blank for an anonymous one.
@@ -2192,7 +2191,7 @@ def _start_render(capability: str, model: str, request: dict, job: str,
     keeps a truthy `page` already on the row through every later tick that
     does not repeat it, so the two writes never race each other.
 
-    `source` (`Job.source`, SPEC-quiet-notifications.md bug 1) is reported
+    `source` (`Job.source`) is reported
     VERBATIM on all three ticks below — the opening one and BOTH terminal
     ones — and, unlike `page`, NEVER falls back to `out_dir`/`done_page`. That
     is the entire point of the field existing: `page` above is deliberately
@@ -2212,11 +2211,11 @@ def _start_render(capability: str, model: str, request: dict, job: str,
     # check above is: a render that loses a standoff should answer with that
     # standoff before a job row opens, not minutes later as a generic
     # `state="error"` once `generate(...)`'s own miss-handler (`_wait_ready`)
-    # hits the same `ModelSlotConflict` on the thread (SPEC-model-slot-
-    # conflict.md §1). `_check_request_path_conflict` is READ-ONLY — it never
-    # evicts, loads, or runs `_terminate` on this (the HTTP) thread; an
-    # ordinary one-off switch is left for `_wait_ready`'s own `_start_resident`
-    # call, inside the render thread, to actually evict and load.
+    # hits the same `ModelSlotConflict` on the thread.
+    # `_check_request_path_conflict` is READ-ONLY — it never evicts, loads, or
+    # runs `_terminate` on this (the HTTP) thread; an ordinary one-off switch
+    # is left for `_wait_ready`'s own `_start_resident` call, inside the render
+    # thread, to actually evict and load.
     _check_request_path_conflict(model, capability,
                                  requester_id=requester_id, requester_label=requester_label)
 
@@ -2287,7 +2286,7 @@ def start_image(model: str, request: dict, job: str, page: str = "", source: str
     and `_start_render`'s own docstring for why the two are threaded
     separately. `requester_id`/`requester_label` are forwarded to
     `generate_image`'s own miss-handler, same as every other request-path
-    caller (SPEC-model-slot-conflict.md §1).
+    caller.
     """
     _start_render(registry.IMAGE_GENERATION, model, request, job, generate_image,
                   noun="image", thread_name="ai-image", page=page, source=source,
@@ -2659,18 +2658,17 @@ def unload(model: str | None = None, capability: str | None = None,
 
     `requester_id`/`requester_label` identify a non-user caller reaching
     this through `/api/ai/runtime/unload` or `fused.ai.models.unload`
-    (SPEC-model-slot-conflict.md §1, "every non-user path goes through the
-    conflict logic"). Such a caller may remove only a worker it itself
-    loaded — `Worker.requester_id` says who that was — never clears a hold
-    (that is what `explicit=False` already guarantees), and gets a
-    `ModelSlotConflict` instead of a silent no-op when it tries to unload
-    somebody else's model, so an app cannot kick another app's resident
-    model out from under it just by calling unload. `requester_id=""`
-    covers every internal caller above AND the shell's own
-    `USER_REQUESTER_ID` calls equally — the ownership check only applies
-    when a NON-EMPTY, non-user `requester_id` is given, which is exactly
-    the router's signal that this is an app/page acting through the public
-    API rather than the server acting on its own.
+    (every non-user path goes through the conflict logic). Such a caller
+    may remove only a worker it itself loaded — `Worker.requester_id` says
+    who that was — never clears a hold (that is what `explicit=False`
+    already guarantees), and gets a `ModelSlotConflict` instead of a
+    silent no-op when it tries to unload somebody else's model, so an app
+    cannot kick another app's resident model out from under it just by
+    calling unload. `requester_id=""` covers every internal caller above
+    AND the shell's own `USER_REQUESTER_ID` calls equally — the ownership
+    check only applies when a NON-EMPTY, non-user `requester_id` is given,
+    which is exactly the router's signal that this is an app/page acting
+    through the public API rather than the server acting on its own.
 
     `hold` is `resolve_conflict`'s own plumbing for its `keep: null` branch —
     a `ConflictState` to write ATOMICALLY with the eviction, inside
@@ -3442,9 +3440,9 @@ def generate_text(model: str, body: dict, *,
     minutes a cold 8GB load takes either. So the first call fails fast, having
     kicked off exactly the work the caller needed, and the page watches the job.
 
-    `requester_id`/`requester_label` identify who is asking (SPEC-model-
-    slot-conflict.md §1) — forwarded to the miss-handling `load()` below so a
-    contending eviction can be attributed to them.
+    `requester_id`/`requester_label` identify who is asking — forwarded to
+    the miss-handling `load()` below so a contending eviction can be
+    attributed to them.
 
     `body` reaches the worker's `/generate` VERBATIM — so the gateway's
     `tools` (OpenAI function schemas, rendered by the model's own chat

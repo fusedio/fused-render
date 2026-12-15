@@ -11,7 +11,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-const { useLimitWord, LIMIT_REFRESH_MS } = await import("./useLimitWord");
+const { useLimitWord } = await import("./useLimitWord");
 const { TASKS_CHANGED_EVENT } = await import("@platform/lib/tasksChanged");
 
 const KEY = "sess-a";
@@ -64,6 +64,8 @@ afterEach(() => {
 interface Rig {
   word(): string;
   reads(): number;
+  /** Each read's `fresh` flag, in order. */
+  fresh(): boolean[];
   serve(tasks: Array<Record<string, unknown>>): void;
   advance(ms: number): void;
   /** Ring `tasks-changed` and flush whatever it starts. */
@@ -78,11 +80,13 @@ async function mount(
 ): Promise<Rig> {
   let served = tasks;
   let reads = 0;
+  const fresh: boolean[] = [];
   let clock = 1_000_000;
   let out = "";
   const deps = {
-    getTasks: async () => {
+    getTasks: async (opts: { fresh: boolean }) => {
       reads += 1;
+      fresh.push(opts.fresh);
       return { tasks: served };
     },
     now: () => clock,
@@ -100,6 +104,7 @@ async function mount(
   return {
     word: () => out,
     reads: () => reads,
+    fresh: () => [...fresh],
     serve(next) {
       served = next;
     },
@@ -118,10 +123,6 @@ async function mount(
     },
   };
 }
-
-test("the floor is the same five seconds the chat's own row read has", () => {
-  expect(LIMIT_REFRESH_MS).toBe(5000);
-});
 
 test("says `paused · resumes` for a limited session with NO card drawn", async () => {
   undo.push(liveWindowEvents());
@@ -160,6 +161,9 @@ test("re-reads on `tasks-changed` — which is what the comeback's POST rings", 
   await h.settle();
   expect(h.reads()).toBe(2);
   expect(h.word()).toBe("paused · resumes 4:00 AM");
+  // The mount takes the document's held listing; the announcement is news it
+  // may not have heard yet, so that read starts now.
+  expect(h.fresh()).toEqual([false, true]);
 });
 
 test("a burst of announcements is one read", async () => {

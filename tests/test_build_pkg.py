@@ -1,14 +1,13 @@
 """Structural guards on the macOS network installer (scripts/build_pkg.sh,
-scripts/pkg/) and its wiring into release.yml.
+scripts/pkg/).
 
 Like test_build_dmg_diagnostics.py: pkgbuild/productbuild/Installer only
 exist on macOS and the install itself needs a real Mac, so nothing here runs
 the installer. What CAN be checked from anywhere is the contract between the
 pieces — the facts build_pkg.sh writes are the facts the postinstall reads,
 every template placeholder is filled, the hash is checked before the image
-is mounted, the workflow builds the pkg from the stapled DMG under the same
-URL it uploads it to and while the signing keychain still exists — because a
-break in any of those is invisible until a user's install fails.
+is mounted — because a break in any of those is invisible until a user's
+install fails.
 """
 import json
 import os
@@ -23,7 +22,6 @@ _SCRIPTS = os.path.join(_REPO, "scripts")
 _BUILD_PKG = os.path.join(_SCRIPTS, "build_pkg.sh")
 _PKG_DIR = os.path.join(_SCRIPTS, "pkg")
 _POSTINSTALL = os.path.join(_PKG_DIR, "postinstall")
-_WORKFLOW = os.path.join(_REPO, ".github", "workflows", "release.yml")
 _WRITE_MANIFEST = os.path.join(_SCRIPTS, "download_page", "write_manifest.py")
 
 
@@ -131,46 +129,6 @@ def test_distribution_is_well_formed_after_filling(tmp_path):
     assert root.find("choice[@id='io.fused.render.installer']/pkg-ref").get("id") == "io.fused.render.installer"
 
 
-def test_build_pkg_pins_the_file_it_will_download():
-    build = _read(_BUILD_PKG)
-    assert "--nopayload" in build, "a payload would re-enable Installer's bundle relocation"
-    assert 'basename "$DMG_URL")" != "$(basename "$DMG_PATH")' in build, "the URL must name the hashed file"
-    assert "https://*)" in build
-
-
-def test_build_pkg_is_macos_bash32_safe():
-    """macOS's /bin/bash is 3.2: `"${arr[@]}"` on an empty array aborts under
-    set -u there, which is why the keychain option is a scalar."""
-    build = _read(_BUILD_PKG)
-    assert "${KC_OPT[@]}" not in build
-    assert "KC_OPT=()" not in build
-
-
-def test_workflow_builds_the_pkg_from_the_final_dmg_under_the_published_url():
-    wf = _read(_WORKFLOW)
-    render_job = wf[wf.index("  build-sign-notarize-release:"):wf.index("  build-sign-notarize-release-intel:")]
-    intel_job = wf[wf.index("  build-sign-notarize-release-intel:"):wf.index("  build-linux-release:")]
-    for job in (render_job, intel_job):
-        dmg_step = job.index("Build, sign, notarize, staple DMG")
-        pkg_step = job.index("Build, sign, notarize, staple installer pkg")
-        keychain_gone = job.index("Delete ephemeral keychain")
-        upload = job.index("aws s3 cp \"$DMG_PATH\"")
-        # After the DMG is final (stapled), before the keychain that holds the
-        # installer identity + notary profile is deleted, before the upload.
-        assert dmg_step < pkg_step < keychain_gone < upload
-        # The pkg pins the DMG under exactly the key the upload publishes.
-        assert 'build_pkg.sh "$DMG_PATH" "https://${CDN_DOMAIN}/fused-render-dmgs/$(basename "$DMG_PATH")"' in job
-        assert 's3://${S3_BUCKET}/fused-render-dmgs/$(basename "$DMG_PATH")' in job
-        # Only a signed, notarized (stapled) pkg is published.
-        assert 'pkgutil --check-signature "$PKG_PATH" | grep -q "Status: signed"' in job
-        assert 'xcrun stapler validate "$PKG_PATH"' in job
-        # The installer cert is imported before the partition list is set.
-        assert job.index("-T /usr/bin/productbuild") < job.index("set-key-partition-list")
-    # Only the render job feeds the download page.
-    assert "pkg_url: ${{ steps.artifacts.outputs.pkg_url }}" in render_job
-    assert "PKG_URL: ${{ needs.build-sign-notarize-release.outputs.pkg_url }}" in wf
-
-
 def test_write_manifest_carries_pkg_url(tmp_path):
     env = dict(os.environ, VERSION="1.2.3", DMG_URL="https://cdn/x.dmg",
                PKG_URL="https://cdn/x.pkg")
@@ -186,13 +144,3 @@ def test_write_manifest_carries_pkg_url(tmp_path):
     out = subprocess.run([sys.executable, "-I", _WRITE_MANIFEST], env=env,
                          capture_output=True, text=True, check=True).stdout
     assert json.loads(out)["pkg_url"] == "https://cdn/old.pkg"
-
-
-def test_download_page_shows_the_pkg_only_when_the_manifest_has_one():
-    page = _read(os.path.join(_SCRIPTS, "download_page", "index.html"))
-    assert 'id="pkg"' in page and 'id="dl-pkg"' in page
-    assert "pkg: m.pkg_url" in page
-    assert "if (m.pkg_url)" in page
-    # Hidden by default in the markup: nothing to click until a signed one ships.
-    assert re.search(r'<a id="pkg"[^>]*\bhidden\b', page)
-    assert re.search(r'<p class="dl-spec" id="dl-pkg" hidden>', page)

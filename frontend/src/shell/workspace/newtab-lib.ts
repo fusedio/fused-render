@@ -36,18 +36,22 @@ export interface NewTabRow {
   bookmark?: { id: string; url: string };
 }
 
+/** A canvas page's name for its row's initials tile, else nothing (the
+ *  row keeps its kind's glyph). */
+function canvasOf(url: string): { canvas?: string } {
+  const canvas = tabCanvasName(url);
+  return canvas ? { canvas } : {};
+}
+
 export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
 
-/** The canvas catalog: where a canvas is made or cloned (the sidebar's
- *  "+ Canvas" door). */
+export const NEW_TAB_APPS_PAGE = "/apps";
 export const NEW_TAB_CANVASES_PAGE = "/canvases";
 
 export interface NewTabSection {
   id: NewTabSectionId;
   title: string;
-  /** The "+" row heading the rows, as the sidebar's section has one: a page
-   *  to open (`href`), or — `href` null — the New app composer, in a modal. */
-  add: { key: string; label: string; href: string | null } | null;
+  add: { key: string; label: string; href: string } | null;
   rows: NewTabRow[];
   /** "See more" at the section's foot, only while the kind holds more rows
    *  than are drawn: pressed, the rest of the list is shown in place, as the
@@ -65,7 +69,10 @@ export interface NewTabDeskItem {
    *  null. Projects and Canvases are listed newest first on it. */
   at: number | null;
   exists: boolean;
-  /** A canvas clone: its environment's label ("Unstable", "Fused hosted"). */
+  /** The app's entry page (canonical path), or null when it has none — a
+   *  favourite saved on that page is listed as the app. */
+  entry: string | null;
+  /** A canvas clone: its environment's label ("Unstable", "Fused prod"). */
   canvas: { envLabel: string } | null;
 }
 
@@ -135,6 +142,21 @@ export function moreRowKey(id: NewTabSectionId): string {
   return "more:" + id;
 }
 
+/** The app a favourite names: one whose entry page it was saved on, or
+ *  whose app page it is. Null for anything else. */
+function favouriteApp(b: NewTabFavourite, apps: readonly NewTabDeskItem[]): NewTabDeskItem | null {
+  const page = b.url.split(/[?#]/)[0];
+  return apps.find((d) => (b.fsPath !== null && d.entry === b.fsPath) || d.href.split(/[?#]/)[0] === page) ?? null;
+}
+
+/** Is `name` the name a ★ gives a favourite of `file` by default — the file's
+ *  own name, or that name made unique ("index.html-2", bookmarks.ts
+ *  `uniqueNameIn`)? */
+export function isDefaultFavouriteName(name: string, file: string): boolean {
+  if (name === file) return true;
+  return name.startsWith(file + "-") && /^\d+$/.test(name.slice(file.length + 1));
+}
+
 /** Every row of every kind, uncapped, each list in its own order: Projects
  *  and Canvases last used first, Favourites in the sidebar's (a missing one
  *  left out), Recent files newest first. */
@@ -165,17 +187,32 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
           icon: { kind: "canvas", src: null, canvas: tabCanvasName(d.href) },
         }))
     : [];
+  // A favourite saved on an app's entry page (or its app page) is the app:
+  // its glyph is the app's, and so is its name while the favourite still
+  // wears the file's default one ("index.html", "index.html-2") — a name the
+  // user gave it stays (owner, 2026-12-06).
+  const apps = input.desk.filter((d) => d.canvas === null && d.exists);
   const favourites: NewTabRow[] = input.favourites
     .filter((b) => !b.missing)
-    .map((b) => ({
-      key: "favourites:" + b.id,
-      name: b.name,
-      location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
-      href: b.url,
-      at: null,
-      icon: b.icon ? { emoji: b.icon } : { kind: tabKindOf(b.url, null), src: null },
-      bookmark: { id: b.id, url: b.url },
-    }));
+    .map((b) => {
+      const app = favouriteApp(b, apps);
+      const file = b.fsPath ? lastSegment(b.fsPath) : null;
+      return {
+        key: "favourites:" + b.id,
+        name: app && file !== null && isDefaultFavouriteName(b.name, file) ? app.name : b.name,
+        location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
+        href: b.url,
+        at: null,
+        icon: b.icon
+          ? { emoji: b.icon }
+          : app
+            ? { kind: "app", src: app.iconUrl }
+            : // A favourite canvas wears its initials tile, as its tab and
+              // the left rail's row do (owner, 2026-12-08).
+              { kind: tabKindOf(b.url, null), src: null, ...canvasOf(b.url) },
+        bookmark: { id: b.id, url: b.url },
+      };
+    });
   const recent: NewTabRow[] = input.recents.map((r) => ({
     key: "recent:" + r.fsPath,
     name: r.title || lastSegment(r.fsPath),
@@ -188,8 +225,8 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
 }
 
 /** The "+" row a kind is headed by, where it has one. */
-const KIND_ADD: Record<NewTabSectionId, { label: string; href: string | null } | null> = {
-  projects: { label: "New app", href: null },
+const KIND_ADD: Record<NewTabSectionId, { label: string; href: string } | null> = {
+  projects: { label: "App", href: NEW_TAB_APPS_PAGE },
   canvases: { label: "Canvas", href: NEW_TAB_CANVASES_PAGE },
   favourites: null,
   recent: null,
@@ -205,12 +242,10 @@ const KIND_TITLE: Record<NewTabSectionId, string> = {
   recent: "Recent files",
 };
 
-/** One "+" row of the strip's + menu: a page to open (`href`), or — `href`
- *  null — the New app composer, in the window's modal. */
 export interface NewTabMenuAdd {
   key: string;
   label: string;
-  href: string | null;
+  href: string;
 }
 
 /** One kind of the strip's + menu (NewTabMenu): a row, and behind it — its
@@ -225,7 +260,7 @@ export interface NewTabMenuKind {
 
 /** THE + MENU's shape below its Search row. */
 export interface NewTabMenuShape {
-  /** The "+" rows, right under Search: New app, then Canvas where the
+  /** The "+" rows, right under Search: App, then Canvas where the
    *  feature is on. */
   adds: NewTabMenuAdd[];
   /** The kinds, each a row with a submenu. */
@@ -235,7 +270,7 @@ export interface NewTabMenuShape {
 /** THE + MENU (owner, 2026-12-03: "in the + dropdown in tabbar we keep
  *  search, projects nested menu, canvas nested menu and recent files nested
  *  menu and favourites nested menu, remove all other options"): under Search
- *  (the React half's), the kinds' "+" rows at the top level — "+ New app",
+ *  (the React half's), the kinds' "+" rows at the top level — "+ App",
  *  "+ Canvas" ("shifted right below search"; no longer inside their
  *  submenus) — then the kinds in his order: Apps, Canvases, Recent files,
  *  Favourites. The pages (Home, Tasks, Bots, AI Models, Community) and
@@ -264,6 +299,29 @@ export function newTabMenu(input: NewTabInput): NewTabMenuShape {
   };
 }
 
+/** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): the lists behind
+ *  its rows, each in its own order. */
+export interface NewTabNestMenu {
+  /** Recent canvases, last used first; null where the feature is off (no
+   *  Canvases row at all). */
+  canvases: NewTabRow[] | null;
+  /** Recent apps, last used first. */
+  apps: NewTabRow[];
+  /** The favourites, in the sidebar's order — one saved on an app's page
+   *  wears the app's name and glyph (`newTabRows`). */
+  favourites: NewTabRow[];
+}
+
+/** THE + MENU, NESTED (D1621; Akshil, 2026-12-11: "second item tasks …
+ *  third item if canvas, nested dropdown, + canvas then a separator and
+ *  recent canvases … fourth item local apps … fifth item file, first item
+ *  Home, and below favourites list"): the rows the Canvases, Local apps and
+ *  Files lists hold. The Tasks list is the rail's own (rail-menu-tasks). */
+export function newTabNestMenu(input: NewTabInput): NewTabNestMenu {
+  const rows = newTabRows(input);
+  return { canvases: input.canvasesOn ? rows.canvases : null, apps: rows.projects, favourites: rows.favourites };
+}
+
 /** A submenu's search (NewTabMenu): the rows whose name — or place, the dim
  *  text after it (a folder, a canvas's environment) — holds `query`, case
  *  aside, in the list's own order. A blank query (spaces only) keeps every
@@ -289,11 +347,11 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
     id: NewTabSectionId;
     title: string;
     rows: NewTabRow[];
-    add: { label: string; href: string | null } | null;
+    add: { label: string; href: string } | null;
     more: boolean;
     shown: boolean;
   }[] = [
-    { id: "projects", title: KIND_TITLE.projects, rows: projects, add: KIND_ADD.projects, more: true, shown: true },
+    { id: "projects", title: KIND_TITLE.projects, rows: projects, add: { label: "New app", href: NEW_TAB_APPS_PAGE }, more: true, shown: true },
     { id: "canvases", title: KIND_TITLE.canvases, rows: canvases, add: KIND_ADD.canvases, more: true, shown: input.canvasesOn },
     { id: "favourites", title: KIND_TITLE.favourites, rows: favourites, add: null, more: true, shown: favourites.length > 0 },
     { id: "recent", title: KIND_TITLE.recent, rows: recent, add: null, more: false, shown: recent.length > 0 },

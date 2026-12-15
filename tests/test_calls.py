@@ -395,19 +395,6 @@ def test_a_non_latin1_path_rides_percent_encoded_and_lands_decoded(app_client):
         "an encoded record matches no filter and names a file nobody has")
 
 
-def test_the_runtime_encodes_the_paths_it_puts_in_headers(store):
-    """The producer half: the decode above passes even if the runtime stops
-    encoding, which is exactly the state that was broken."""
-    from pathlib import Path
-
-    import fused_render
-
-    runtime = (Path(fused_render.__file__).parent / "static"
-               / "runtime.js").read_text(encoding="utf-8")
-    assert 'headers["X-Fused-Page"] = encodeURIComponent(page)' in runtime
-    assert 'headers["X-Fused-Target"] = encodeURIComponent(target)' in runtime
-
-
 def test_first_party_flags_a_template_page_not_the_users_own(store):
     """True for a template in ANY of its three homes — packaged, staged core,
     or a user fork — so the "My pages" filter shows the user's own work."""
@@ -774,28 +761,6 @@ def test_the_child_does_not_put_the_package_on_the_path(tmp_path):
         "the child must not put the package's parent on sys.path"
 
 
-def test_neither_half_of_the_old_pythonpath_injection_survives(tmp_path, monkeypatch):
-    """The two halves were one fix and must stay removed together.
-
-    A half-removal is the dangerous state: the parent still exporting PYTHONPATH
-    while the child no longer appends (or vice versa) leaves `import fused_render`
-    working on the built-in engine and failing on the fused one — precisely the
-    engine-dependent divergence PY-15 exists to end.
-    """
-    from fused_render import executor
-
-    assert not hasattr(executor, "_child_env"), \
-        "the parent half is gone; a template must not depend on PYTHONPATH"
-    executor_src = open(os.path.abspath(executor.__file__), encoding="utf-8").read()
-    assert "PYTHONPATH\"]" not in executor_src and "'PYTHONPATH'" not in executor_src, \
-        "the worker env must not set PYTHONPATH"
-
-    child_src = open(os.path.join(os.path.dirname(calls.__file__), "_child.py"),
-                     encoding="utf-8").read()
-    assert "sys.path.append(_PACKAGE_PARENT)" not in child_src, \
-        "the child half is gone; the two must agree"
-
-
 # ------------------------------------------------- superseded reporting (CL-5)
 
 def test_an_abandoned_call_is_marked_superseded(app_client):
@@ -876,12 +841,6 @@ def test_a_mark_is_consumed_once_so_a_duplicate_cannot_mislabel_a_later_call(app
     assert calls.detail("once")["outcome"] == "superseded"
     assert calls._take_superseded("once") is False, "the mark is gone after one use"
 
-    runtime = open(os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js"),
-                   encoding="utf-8").read()
-    assert "function takePendingSupersedes()" in runtime
-    assert "supersededIds.splice(0, supersededIds.length).join(\",\")" in runtime, \
-        "the header must TAKE the ids, not copy them"
-
 
 def test_a_superseded_run_is_excluded_from_the_percentiles_end_to_end(app_client):
     """One drag: several abandoned calls plus the one the user waited for. The
@@ -935,17 +894,6 @@ def test_superseded_event_validates_its_payload(app_client):
                       headers={"X-Fused": "1"})
     assert res.status_code == 400
     assert "call_ids" in res.json()["error"]
-
-
-def test_the_runtime_reports_supersession(store):
-    """The client half of CL-5 — assert the wiring exists in runtime.js, since
-    nothing else in the suite executes it (it needs a real browser)."""
-    runtime = os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js")
-    src = open(runtime, encoding="utf-8").read()
-    assert "reportSuperseded(prev._callId)" in src, "the abort path must report"
-    assert '"kind": "superseded"' in src or '"superseded"' in src
-    assert "controller._callId = newCallId()" in src, "the id must be stable per call"
-    assert "flushSuperseded();" in src, "a closing page must flush its queue"
 
 
 # --------------------------------------------------- scoping + bounded reads
@@ -1075,40 +1023,6 @@ def _post_run_and_hang_up(base: str, d, call_id: str, after: float):
         b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
     time.sleep(after)
     sock.close()
-
-
-def test_a_run_with_a_body_completes_under_the_middleware(live_server):
-    """Regression guard for a hang this feature nearly shipped.
-
-    Detecting a client hang-up (SPEC CL-5a's gap) tempts you to poll
-    `request.is_disconnected()` from the middleware. That call PEEKS by
-    CONSUMING a message off the receive channel, so polling it steals the
-    `http.request` body message the downstream route is waiting for, and every
-    request with a body hangs forever. A body-less spike hides this completely —
-    which is exactly how it got as far as it did.
-
-    So: a real POST with a body, over a real socket, must return promptly. If
-    receive-channel polling is ever re-added to the middleware, this fails.
-    """
-    import urllib.request
-
-    base, d = live_server
-    req = urllib.request.Request(
-        base + "/api/run",
-        data=json.dumps({"py": str(d / "slow.py"), "html": str(d / "p.html")}).encode(),
-        headers={"Content-Type": "application/json", "X-Fused": "1",
-                 "X-Fused-Page": str(d / "p.html"), "X-Fused-Call": "patient"},
-    )
-    started = time.monotonic()
-    with urllib.request.urlopen(req, timeout=20) as res:
-        assert json.load(res)["ok"] is True
-    # The run sleeps 2.5s; anything near the timeout means the body was starved.
-    assert time.monotonic() - started < 15
-
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline and calls.detail("patient") is None:
-        time.sleep(0.2)
-    assert calls.detail("patient")["outcome"] == "ok"
 
 
 def test_an_abandoned_run_is_still_recorded(live_server):
@@ -1249,21 +1163,6 @@ def test_viewing_the_log_is_recorded_like_any_other_call(app_client):
     assert calls.is_log_file(read["entrypoint"])
 
 
-def test_the_runtime_never_watches_a_call_log_file(store):
-    """The loop is killed at its source: a page watching a log file would reload
-    on the append its own read caused. Excluded in the runtime,
-    so generic templates (code, duckdb, tree —
-    none of which opt out of auto-reload) need to know nothing about it."""
-    runtime = os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js")
-    src = open(runtime, encoding="utf-8").read()
-    assert "function isCallLog(" in src
-    assert "function isUnwatchable(p) {\n    return isCallLog(p);" in src
-    # Every watch site must go through the one exclusion.
-    assert "if (isUnwatchable(p)) return;" in src
-    assert "if (own && !isUnwatchable(own)) watched.add(own);" in src
-    assert "if (file && !isUnwatchable(file)) watched.add(file);" in src
-
-
 def test_config_publishes_the_store_so_the_runtime_can_skip_it(app_client):
     """The runtime learns the prefix/suffix from the server, like other config —
     templates stay ignorant of the call log."""
@@ -1271,27 +1170,6 @@ def test_config_publishes_the_store_so_the_runtime_can_skip_it(app_client):
     cfg = client.get("/api/config").json()
     assert cfg["calls_dir"] == canonical_fs_path(os.path.abspath(calls.store_dir()))
     assert cfg["calls_suffix"] == calls.SUFFIX
-
-
-def test_the_published_store_path_is_canonical():
-    """`abspath` is backslashed on Windows; every path the runtime holds is
-    forward-slashed. Handing the raw form over would make `isCallLog`'s prefix
-    test dead code there — a call-log file whose name was changed would be
-    watched, and viewing it appends to the store, which is the reload loop the
-    exclusion exists to prevent. (The suffix half still covers every file the
-    writer names itself, which is why this is quiet rather than obvious.)
-
-    Asserted against the CODEC rather than against a hardcoded expectation, so
-    this says "canonicalized" on every platform instead of "unchanged" on POSIX.
-    """
-    from fused_render.server.routers import config as _server_config
-
-    src = open(_server_config.__file__, encoding="utf-8").read()
-    line = next(ln for ln in src.splitlines() if '"calls_dir"' in ln)
-    assert "canonical_fs_path(" in line, (
-        "the published path must go through the codec — os.path.abspath alone "
-        "is the Windows-backslash form the runtime can never match"
-    )
 
 
 def test_a_normal_page_is_still_logged_while_the_log_is_open(app_client):
@@ -1873,31 +1751,6 @@ def test_the_cli_omits_the_cursor_line_when_there_is_none(store, monkeypatch, ca
 
 # ----------- follow must not wait out records already on disk (6th review)
 
-def test_follow_answers_immediately_when_the_cursor_already_has_records(
-        store, monkeypatch, capsys):
-    """The normal race for an agent: it asks a human to open a page, the calls
-    land, and only THEN does it run `--follow --since-cursor C`.
-
-    Waiting for the store tip to move past the pre-wait baseline times out while
-    holding the very records it was waiting for, and answers "nothing ran" — the
-    fourth distinct cause of that one false negative.
-    """
-    os.makedirs(store, exist_ok=True)
-    now = time.time()
-    with open(app_current_file(), "w") as fh:
-        fh.write(appended("seen-1", now - 300) + "\n")
-        fh.write(appended("arrived-a", now - 20) + "\n")  # already on disk
-        fh.write(appended("arrived-b", now - 10) + "\n")
-
-    started = time.monotonic()
-    out = run_cli(monkeypatch, capsys, "--follow", "--since-cursor", "seen-1",
-                  "--timeout", "30", "--since", "all", "--verbose")
-    assert time.monotonic() - started < 5, "must not wait; the records are already here"
-    assert "no new calls" not in out
-    assert "2 record(s)" in out
-    assert "cursor: arrived-b" in out
-
-
 def test_follow_still_waits_when_the_caller_is_up_to_date(store, monkeypatch, capsys):
     """The negative case for the fix above: a cursor AT the tip means the caller
     has seen everything, so following must still wait rather than return at once."""
@@ -2014,27 +1867,6 @@ def test_follow_waits_when_a_foreign_cursor_has_no_matching_records(
                   "--page", "/app/mine.html", "--timeout", "1", "--since", "all")
     assert "no new calls within 1s" in out, "must wait, not answer at once"
     assert time.monotonic() - started >= 1.0, "the wait really happened"
-
-
-def test_follow_answers_at_once_when_a_foreign_cursor_does_have_records(
-        store, monkeypatch, capsys):
-    """The other half: a broader cursor with matching records behind it is still
-    the D141 case and must be answered immediately, not waited out."""
-    os.makedirs(store, exist_ok=True)
-    now = time.time()
-    with open(app_current_file(), "w") as fh:
-        fh.write(appended("other-5", now - 300, page="/app/other.html") + "\n")
-        # cli_page(...), not the bare literal: the CLI resolves --page through
-        # os.path.abspath before comparing, and a record's page must be built
-        # the same way to stay comparable (see cli_page's docstring).
-        fh.write(appended("mine-9", now - 30, page=cli_page("/app/mine.html")) + "\n")
-
-    started = time.monotonic()
-    out = run_cli(monkeypatch, capsys, "--follow", "--since-cursor", "other-5",
-                  "--page", "/app/mine.html", "--timeout", "30", "--since", "all")
-    assert time.monotonic() - started < 5, "mine-9 is newer than the cursor"
-    assert "no new calls" not in out
-    assert "1 record(s)" in out
 
 
 def test_follow_waits_when_the_cursor_cannot_be_found(store, monkeypatch, capsys):

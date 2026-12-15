@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:21.022Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap cell \"journal.md\"",
+        "target": {
+          "role": "cell",
+          "name": "journal.md"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/explorer.e2e.ts::Explorer%20listing::opening%20a%20Markdown%20file%20shows%20it%20in%20the%20Markdown%20view",
+      "targetId": "chromium",
+      "instructionDigest": "b58ba824952f0664cca17d6b7ed747088c72adb0508806a4896a1bf0af530ed3",
+      "paramsDigest": "6a42f9cbc9e58198a6e4ebb6909b96de390fede68fd2f93d52874d746671f96b",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the journal.md cell in the project folder listing. The file opened in a \"journal.md\" tab, with the Markdown view selected. The editor shows \"# Field notes\" and \"Intro text.\"",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/b81b4089-5808-4a5a-b7ad-dfb516be9549/project?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/b81b4089-5808-4a5a-b7ad-dfb516be9549/project/journal.md?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "project"
+      },
+      {
+        "name": "journal.md"
+      },
+      {
+        "text": "Markdown"
+      },
+      {
+        "text": "Code"
+      },
+      {
+        "role": "button",
+        "name": "File actions"
+      },
+      {
+        "text": "Outline"
+      },
+      {
+        "role": "button",
+        "name": "Collapse outline"
+      },
+      {
+        "text": "Field notes"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "project"
+      },
+      {
+        "role": "button",
+        "name": "Folder actions"
+      },
+      {
+        "text": "Name"
+      },
+      {
+        "text": "▲"
+      },
+      {
+        "text": "Size"
+      },
+      {
+        "text": "Modified"
+      },
+      {
+        "text": "agenda.txt"
+      },
+      {
+        "role": "cell",
+        "name": "17 B"
+      }
+    ],
+    "endWaitMs": 13697,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

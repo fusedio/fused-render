@@ -227,11 +227,10 @@ export default function ActivityDock({
   // memoized with `[]` deps and must not re-create on every poll.
   const popupJobsSeenRef = useRef<Set<string>>(new Set());
   const popupFirstTickRef = useRef(true);
-  // D-C's own state (SPEC-quiet-notifications.md §3) — a MULTI-member
-  // group's failure pop-rule tracking, entirely separate from
-  // `popupJobsSeenRef` above (which now excludes multi-member group members
-  // outright; see `popupJobs`'s own doc). Carried the same way, in a ref,
-  // for the same "this callback is memoized with `[]` deps" reason.
+  // A MULTI-member group's failure pop-rule tracking, entirely separate
+  // from `popupJobsSeenRef` above (which now excludes multi-member group
+  // members outright; see `popupJobs`'s own doc). Carried the same way, in
+  // a ref, for the same "this callback is memoized with `[]` deps" reason.
   const groupPopupStateRef = useRef(EMPTY_GROUP_POPUP_STATE);
   const onJobPopupRef = useRef(onJobPopup);
   onJobPopupRef.current = onJobPopup;

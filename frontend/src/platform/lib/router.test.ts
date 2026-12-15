@@ -22,6 +22,7 @@ const {
   spaLinkProps,
   confirmLeave,
   registerLeaveGuard,
+  installNavSink,
   runHostNav,
   rootedFsPath,
   encodeFsPathSegments,
@@ -37,10 +38,8 @@ const setSnapshotAppDir = (appDir: string | null) =>
 // re-read from a boot-time constant), so the shim's search is the whole input.
 //
 // `fromDir` is the PROVENANCE of the page the hop is made from — the `{ fsDir }`
-// hint the navigation that landed here stashed (navHintIsDir). It decides whether
-// `_side` is the current page's to hand on, so a test that carries pane state has
-// to say which kind of page it is standing on; `undefined` is the honest shape of a
-// fresh load or a typed url, where nothing stashed a hint.
+// hint the navigation that landed here stashed (navHintIsDir); `undefined` is the
+// honest shape of a fresh load or a typed url, where nothing stashed a hint.
 function pushedFrom(search: string, run: () => void, fromDir?: boolean): string {
   const loc = globalThis.location as { search: string };
   const hist = globalThis.history as {
@@ -85,67 +84,27 @@ describe("navigate carries the frozen-tree framing", () => {
     expect(url).toBe("/explorer/view/w/snap/a.md?snapshot=1");
   });
 
-  test("it rides alongside the sticky pane state and an explicit mode", () => {
-    const url = pushedFrom(
-      "?snapshot=1&_side=git&sort=size",
-      () => navigate("/w/snap/docs", { isDir: true, mode: "claude" }),
-      true, // standing on a FOLDER, so the pane state is this page's to hand on
-    );
+  test("it rides alongside an explicit mode", () => {
+    const url = pushedFrom("?snapshot=1&sort=size", () => navigate("/w/snap/docs", { isDir: true, mode: "claude" }));
     expect(url).toContain("snapshot=1");
-    expect(url).toContain("_side=git");
     expect(url).toContain("_mode=claude");
     // Ordinary view params are still dropped by a hop.
     expect(url).not.toContain("sort=size");
   });
 
-  // `_side` is the PANE's state, and the pane only exists over a folder — so a
-  // FOLDER-TO-FOLDER hop carries it and opening a file does not. The file view has a
-  // `_side` of its own (Preview's companion sidebar), read the same way since D326
-  // but describing a different column; each surface seeds its own from its own URL.
-  test("the sticky pane state is folder-only", () => {
-    expect(pushedFrom("?_side=git", () => navigate("/w/docs", { isDir: true }), true)).toBe(
-      "/explorer/view/w/docs?_side=git",
-    );
+  // `_side` was the folder pane's state, carried folder to folder. No page
+  // draws a side pane any more, so a hop hands it on from nowhere: an old
+  // link's `_side` ends at the page it was typed on.
+  test("a hop carries no `_side`, whatever page it leaves", () => {
+    for (const fromDir of [true, false, undefined]) {
+      for (const side of ["git", "off", "claude"]) {
+        expect(pushedFrom("?_side=" + side, () => navigate("/w/docs", { isDir: true }), fromDir)).toBe(
+          "/explorer/view/w/docs",
+        );
+      }
+    }
     expect(pushedFrom("?_side=git", () => navigate("/w/a.md", { isDir: false }), true)).toBe(
       "/explorer/view/w/a.md",
-    );
-  });
-
-  // A FILE'S `_side` IS NOT THE FOLDER'S (D326). Both surfaces read the param the
-  // same way now, and a closed sidebar is a value (`_side=off`) rather than an
-  // absent param — so without a provenance check, closing a file's sidebar and then
-  // taking the breadcrumb up landed on a folder with its pane SHUT, for a folder
-  // that was open when you entered the file. The tell that this is a defect and not
-  // just coupling: Back restores the folder's own url and its pane comes back, so
-  // the two ways out of a file disagreed about what the folder looks like.
-  test("a hop out of a FILE hands the folder nothing", () => {
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }), false)).toBe(
-      "/explorer/view/w/docs",
-    );
-    // Not just the shut value — a companion named on a file is equally not the
-    // pane's business.
-    expect(pushedFrom("?_side=claude", () => navigate("/w/docs", { isDir: true }), false)).toBe(
-      "/explorer/view/w/docs",
-    );
-  });
-
-  test("a folder-to-folder hop still keeps the pane as the user left it", () => {
-    // The whole point of the carry (FS-13): walking the tree does not silently
-    // reopen or shut the pane.
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }), true)).toBe(
-      "/explorer/view/w/docs?_side=off",
-    );
-  });
-
-  test("unknown provenance hands nothing on", () => {
-    // A fresh load, a typed url, or a caller that passed no hint: nothing stashed
-    // `{ fsDir }`, so this page cannot claim the param is its own. Guessing wrong
-    // in THIS direction reopens a pane at its documented default (an absent `_side`
-    // means open); guessing the other way shuts a pane the user never shut, which
-    // is the bug above. The cost is narrow and stated: shut the pane, hard-RELOAD,
-    // then hop to a sibling folder, and the pane comes back open.
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }))).toBe(
-      "/explorer/view/w/docs",
     );
   });
 
@@ -287,10 +246,33 @@ test("the Claude Config panel path and the old /claude-code path land on the Cla
   expect(rewriteLegacyUrl("/preferences?tab=claude")).toBe("/claude-config");
   expect(rewriteLegacyUrl("/preferences?tab=claude-mcp")).toBe("/claude-config?tab=mcp");
   expect(rewriteLegacyUrl("/preferences?tab=claude-settings")).toBe("/preferences?tab=claude-cli");
-  expect(rewriteLegacyUrl("/preferences?s=claude-pref:model")).toBe("/preferences?s=claude-pref%3Amodel&tab=claude-cli");
+  expect(rewriteLegacyUrl("/preferences?s=claude-pref:model")).toBe("/preferences?s=claude-pref:model&tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=claude-settings&s=claude-catalog")).toBe("/preferences?tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=claude-cli")).toBe("/preferences?tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=ai")).toBe("/preferences?tab=ai");
+});
+
+// A workspace host sits on its active tab's url with the strip appended:
+// `_tabs` is comma-joined `encodeURIComponent`-ed items, so a rewrite that
+// re-encoded the query (`,` → `%2C`) turned the list into one tab.
+test("a legacy rewrite keeps a workspace host's own params byte for byte", () => {
+  const strip =
+    "_tabs=%2Fhome,%2Fexplorer%2Fview%2Fws%2FFav%2520folder,%2Fexplorer%2Fview%2Fws%2Fa%252Cb.txt,." +
+    "&_pinned=3&_right=claude%3Asession_id%3Dabc%26x%3Dy";
+  // Nothing to rewrite: the url comes back as it was.
+  const plugins = "/claude-config?tab=plugins&" + strip;
+  expect(rewriteLegacyUrl(plugins)).toBe(plugins);
+  expect(rewriteLegacyUrl("/claude-config?" + strip)).toBe("/claude-config?" + strip);
+  // A rule that does rewrite edits its own params only.
+  expect(rewriteLegacyUrl("/claude-md?cctab=marketplaces&" + strip)).toBe("/claude-config?" + strip + "&tab=plugins");
+  expect(rewriteLegacyUrl("/claude-code?tab=memory&" + strip)).toBe("/claude-config?tab=memory&" + strip);
+  expect(rewriteLegacyUrl("/claude-config?tab=skills&" + strip)).toBe("/skills?" + strip);
+  expect(rewriteLegacyUrl("/claude-config?cctab=statusline&" + strip)).toBe("/preferences?" + strip + "&tab=claude-cli");
+  expect(rewriteLegacyUrl("/preferences?tab=claude-mcp&" + strip)).toBe("/claude-config?" + strip + "&tab=mcp");
+  expect(rewriteLegacyUrl("/bots?bot=b1&" + strip + "#h")).toBe("/bots/b1?" + strip + "#h");
+  // Values are still read decoded, as before.
+  expect(rewriteLegacyUrl("/claude-config?cctab=%70lugins")).toBe("/claude-config?tab=plugins");
+  expect(rewriteLegacyUrl("/bots?bot=a%20b")).toBe("/bots/a%20b");
 });
 
 test("legacy settings sentinels map to their plain routes", () => {
@@ -805,5 +787,41 @@ describe("keepQueryEmbed: a framed shell route keeps saying it is embedded", () 
     expect(keepQueryEmbed("/marketplace", false)).toBe("/marketplace");
     expect(keepQueryEmbed("https://x.test/a", true)).toBe("https://x.test/a");
     expect(keepQueryEmbed("//x.test/a", true)).toBe("//x.test/a");
+  });
+});
+
+// A WORKSPACE TAB'S HOP TO ANOTHER PAGE (§56 WS-5, D1585) is the host's: the
+// frame's sink takes it and the host opens it as a new tab (or shows the tab
+// on that address) — this page is not left, so its leave guard is never
+// asked. Only a hop the sink leaves here (on this page) asks it.
+describe("a hop the nav sink takes never asks the leave guard", () => {
+  test("taken: no question, no push; left: asked, then pushed", async () => {
+    const hist = globalThis.history as { pushState: (state: unknown, title: string, url: string) => void };
+    const prevPush = hist.pushState;
+    const pushed: string[] = [];
+    hist.pushState = (_state, _title, url) => void pushed.push(url);
+    let asked = 0;
+    const off = registerLeaveGuard(() => {
+      asked += 1;
+      return true;
+    });
+    const sunk: string[] = [];
+    installNavSink((href) => {
+      sunk.push(href);
+      return href.startsWith("/skills");
+    });
+    try {
+      expect(await navigateUrl("/skills")).toBe(true);
+      expect(asked).toBe(0);
+      expect(pushed).toEqual([]);
+      expect(await navigateUrl("/preferences?tab=ai")).toBe(true);
+      expect(asked).toBe(1);
+      expect(pushed).toEqual(["/preferences?tab=ai"]);
+      expect(sunk).toEqual(["/skills", "/preferences?tab=ai"]);
+    } finally {
+      installNavSink(null);
+      off();
+      hist.pushState = prevPush;
+    }
   });
 });

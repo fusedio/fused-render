@@ -2,12 +2,12 @@
 // one of its frames — reaches the host that owns the tabs. Platform layer and
 // DOM-light so `apps/*` can use it; the host's own code is shell/workspace.
 //
-// A window is a host or not for its whole life: the flag comes from
-// /api/config, which main.tsx awaits before the first render, and the host is
-// marked there — before any frame exists — so a frame's module-init reads
+// A window is a host or not for its whole life: every top-level non-embed
+// window is one, marked by main.tsx before the first render — before any
+// frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
-import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
+import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type NavCall, type WsRole } from "./router";
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
@@ -119,19 +119,27 @@ export interface WorkspaceHostApi {
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
    *  panel for a chat door, else a page by the open rules (the Tasks and the
    *  Bots page each a tab of its own, WS-49, WS-50). */
-  openHref?(url: string, opts?: { newTab?: boolean }): void;
+  openHref?(url: string, opts?: { newTab?: boolean; from?: Window }): void;
   /** Open an IN-APP PAGE as a NEW TAB (§56 WS-51): a chat door in the panel
    *  (WS-15), every other page by the open rules with `newTab`. False when
    *  `url` is no in-app page (another origin, `/api/…`): the caller keeps its
    *  own way of opening it. */
   openInNewTab?(url: string): boolean;
+  /** The PANEL'S NEXT CHANGE rides on the history step a tab open just made
+   *  (a rail chat's place tab, then its chat: claude-rail place-tab): one
+   *  step, so Back takes both — the left tab first, then the panel — never
+   *  the panel alone. Spent by that change, or gone in a moment. */
+  joinNextRight?(): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
   /** A hop a FRAME is about to make: true when the host took it (the right
-   *  panel's, a page another tab already shows — `win`, the frame's own
-   *  window, says which tab asks — or, from the panel, a page for the left);
-   *  false to let the frame push it itself. */
-  takeHop?(url: string, role: WsRole, win?: Window): boolean;
+   *  panel's; a hop to ANOTHER page, opened as a new tab or the tab already
+   *  on that address, D1585; a page another tab already shows — `win`, the
+   *  frame's own window, says which tab asks — or, from the panel, a page for
+   *  the left); false to let the frame push it itself (a hop on its own page:
+   *  a param, a mode, a subfolder). `hint`: what the hop's call says of
+   *  itself (`replace`, `stay`). */
+  takeHop?(url: string, role: WsRole, win?: Window, hint?: { replace?: boolean; stay?: boolean }): boolean;
   /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
    *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
    *  absent `_mode` means there. True when another tab already shows that
@@ -142,10 +150,13 @@ export interface WorkspaceHostApi {
    *  it is another tab's page — the asking tab closes, the other is shown
    *  (shell/workspace mode-switch-host). */
   takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
-  /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
-   *  `_mode=claude`, …): the host opens it on the right when `win` is the
-   *  shown tab, and answers the URL the tab should keep (or null: keep it as
-   *  is) — a `_side=git` kept as `_mode=git`, the page's Git mode. */
+  /** Focus the open canvas catalog and retire the requesting editor tab. */
+  returnToCatalog?(win: Window): boolean;
+  /** A tab frame's arrival URL naming a chat door (`_side=claude`,
+   *  `_mode=claude`, a canvas task's `session_id`): the host opens that chat
+   *  on the right when `win` is the shown tab, and answers the URL the tab
+   *  should keep (or null: keep it as is) — an old link's `_side=git` kept as
+   *  `_mode=git`, the page's Git mode. */
   adoptArrival?(win: Window, url: string): string | null;
   /** The rail a page in a tab would draw (null when it goes). */
   publishPlace?(win: Window, info: WsPublishedPlace | null): void;
@@ -156,8 +167,7 @@ export interface WorkspaceHostApi {
    *  (the host's sidebar, the other tabs' ★) re-reads them now. */
   bookmarksWritten?(from: Window): void;
   /** A tab's own armed bookmark changed (platform/lib/bookmarks, §56 WS-38;
-   *  null: it let go). The host's sidebar marks that bookmark's row while
-   *  this tab is the one on screen. */
+   *  null: it let go), while this tab is the one on screen. */
   tabArmed?(win: Window, arm: { id: string; url: string } | null): void;
   /** A staged ask ("Fix with AI", "Explain with AI"): the panel opens the
    *  Claude home of `file` and hands `prompt` to that one chat mount. */
@@ -175,6 +185,10 @@ export interface WorkspaceHostApi {
    *  does nothing then); false on Home alone, or with no host layout — ⌘W
    *  falls through to the window's own Close. */
   closeShownTab?(): boolean;
+  /** ⌥⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
+   *  a tab back into this window's strip, a window as a new window. True
+   *  when the host took the press (false: no host layout is mounted). */
+  reopenClosed?(): boolean;
   /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
    *  chrome: `chord` is the press as plain data, `blocked` whether the asking
    *  document has a modal or an overlay up. True when it was the search's
@@ -191,13 +205,6 @@ export interface WorkspaceHostApi {
   /** A new tab's new chat: what the rail's + opens — the Claude home, in the
    *  panel, of the active tab's place (a new tab has none: the Fused folder). */
   openClaudeHome?(): void;
-  /** A new tab's "+ New app": the New app composer, in a modal over the
-   *  WHOLE WINDOW — the host's document, where the sidebar opens the same
-   *  one — not inside the tab's frame. True when the host took it.
-   *  `onClosed` is called once the modal is gone without an app made: the
-   *  page takes its keyboard back (the modal held the focus in the host's
-   *  document, and a frame handed the focus back has no focused element). */
-  openNewApp?(onClosed?: () => void): boolean;
   /** Is a card of the window's rail up that a press into a frame closes
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
@@ -232,12 +239,25 @@ export interface WorkspaceHostImpl extends WorkspaceHostApi {
   browserEvent?(e: BrowserNativeEvent): void;
 }
 
+/** On the host's row while the right panel's seam is dragged (WorkspacePanel): every tab frame is resized on every frame. */
+export const WS_SEAM_DRAG_CLASS = "is-seam-drag";
+
+/** Inside a tab frame: whether the host is resizing it by a seam drag right now. Work a page should not repeat per frame of
+ *  a drag (a remote browser's viewport, seconds each) waits until this is false. */
+export function hostSeamDragging(): boolean {
+  try {
+    return !!(window.frameElement as HTMLElement | null)?.closest("." + WS_SEAM_DRAG_CLASS);
+  } catch {
+    return false;
+  }
+}
+
 let hostOn = false;
 let impl: WorkspaceHostImpl | null = null;
 
-/** Should this window be a workspace host? Top level, not an embed, flag on. */
-export function shouldHostWorkspace(config: { workspace_tabs_enabled?: boolean | null }): boolean {
-  if (config.workspace_tabs_enabled !== true || IS_EMBED) return false;
+/** Should this window be a workspace host? Top level and not an embed. */
+export function shouldHostWorkspace(): boolean {
+  if (IS_EMBED) return false;
   try {
     return typeof window !== "undefined" && window === window.top;
   } catch {
@@ -262,8 +282,10 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
     openPage: (url, opts) => (impl ? impl.openPage(url, opts) : fallback(url)),
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openInNewTab: (url) => impl?.openInNewTab?.(url) ?? false,
+    joinNextRight: () => impl?.joinNextRight?.(),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
-    takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
+    takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
+    returnToCatalog: (win) => impl?.returnToCatalog?.(win) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
@@ -275,11 +297,11 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
     openTerminal: (req) => impl?.openTerminal?.(req),
     newTab: () => impl?.newTab?.() ?? false,
     closeShownTab: () => impl?.closeShownTab?.() ?? false,
+    reopenClosed: () => impl?.reopenClosed?.() ?? false,
     searchKey: (chord, blocked, from) => impl?.searchKey?.(chord, blocked, from) ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
-    openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
     panelChat: () => impl?.panelChat?.() ?? null,
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
@@ -380,15 +402,27 @@ function pathOf(url: string): string {
   return cut === -1 ? url : url.slice(0, cut);
 }
 
+/** What a hop's call says of itself, for the host's in-page rule (§56,
+ *  D1585): the hop replaces this page's own entry (`replace`), and the page
+ *  asks to keep it in its tab (`stay`: the canvas card's open transition). */
+export function hopHintOf(call: NavCall | undefined): { replace?: boolean; stay?: boolean } {
+  if (!call) return {};
+  const hint: { replace?: boolean; stay?: boolean } = {};
+  if (call.fn === "navigateUrl" && call.opts?.replace === true) hint.replace = true;
+  if (call.fn === "navigateUrl" && call.opts?.stay === true) hint.stay = true;
+  return hint;
+}
+
 /** In a FRAME: the hops this document must not make itself.
- *   - Home stays Home (§56 WS-7): Home's frame never leaves `/home` — a hop to
- *     any other page opens it as a tab. A query-only change stays here.
+ *   - Another page is a new tab, or the tab already on that address (§56
+ *     WS-5, D1585); only a hop on this page stays here. Home stays Home
+ *     (WS-7): Home's frame never leaves `/home`. A query-only change stays.
  *   - The setup wizard is the whole window, never a tab: the host decides.
  *  Everything else falls through to the ordinary local push. */
 export function installWorkspaceFrameSink(onboardingPath: string): void {
   if (WS_ROLE === null) return;
   const role = WS_ROLE;
-  installNavSink((href) => {
+  installNavSink((href, call) => {
     const host = workspaceHost();
     if (!host) return false;
     const path = pathOf(href);
@@ -400,10 +434,11 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     // a page opens in the panel, never in this tab — and from the panel, a
     // page opens on the left. The Tasks and the Bots page are tabs of their
     // own (WS-49, WS-50), and a page another tab already shows is that tab's
-    // (WS-46). The host decides; false = ours.
-    // (A PINNED tab's hop to another page — Home's, by default — is the
-    // host's too: a new tab, the pinned one left where it is.)
-    if (host.takeHop?.(href, role, window)) return true;
+    // (WS-46). A hop to ANOTHER page is a new tab, or the tab already on that
+    // address (D1585) — this one stays where it is, so its leave guard is
+    // never asked; only a hop on this page (a param, a mode, a subfolder) is
+    // ours. The host decides; false = ours.
+    if (host.takeHop?.(href, role, window, hopHintOf(call))) return true;
     return false;
   });
 }
@@ -413,7 +448,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
  *  each listening for itself as ⌘T does, each handing the press to the host,
  *  which draws the one search over the whole window. A nested frame inside a
  *  tab (a template's page, an app's) is no frame of the host and hears
- *  neither key. Nothing outside a workspace (App installs the plain window's). */
+ *  neither key. Nothing outside a workspace. */
 export function installWorkspaceSearchKey(): void {
   if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
   if (hostOn) followSearchHotkey();
@@ -476,6 +511,33 @@ export function installWorkspaceCloseTabKey(): void {
   );
 }
 
+/** IS THIS PRESS ⌥⇧T (SPEC §56 WS-61; owner, 2026-12-05: Option+Shift+T,
+ *  not ⌘⇧T — that is Window → Tasks)? Read off the PHYSICAL key: on a Mac
+ *  ⌥⇧T types "ˇ", so `key` cannot say. A typed character in a text field
+ *  is no reason to let it through: the owner chose the key knowing it. */
+export function isReopenChord(e: { code: string; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
+  return e.code === "KeyT" && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+}
+
+/** ⌥⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
+ *  workspace — the host's chrome or any frame, each listening for itself, in
+ *  capture, as ⌘W does. Taken (and so never typed, and never the native
+ *  menu's too — a key the page took never reaches the app's menu) only when
+ *  the host took it. Nothing outside a workspace. */
+export function installWorkspaceReopenKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isComposing || e.repeat || !isReopenChord(e)) return;
+      if (workspaceHost()?.reopenClosed?.() !== true) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
+}
+
 /** From a page in a TAB: its mode switch onto `url` (the URL after it), asked
  *  of the host before it is made (`takeModeSwitch`). True: another tab shows
  *  that page and the host showed it — leave this tab exactly as it is.
@@ -489,12 +551,12 @@ export function takeWorkspaceModeSwitch(url: string, defaultMode: string, how?: 
   }
 }
 
-/** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or
- *  bookmark (`?_side=claude&session_id=…`, `?_mode=claude`) names a pane this
- *  page no longer draws in a workspace. The host shows it on the right (when
- *  this tab is the shown one) and the tab keeps its URL without it; a
- *  `?_side=git` becomes the page's own `?_mode=git`. Called once by main.tsx,
- *  before the first render. */
+/** A TAB FRAME BOOTING ON A CHAT DOOR (§56 WS-25): a task's link, a pasted
+ *  address (`?_side=claude&session_id=…`, `?_mode=claude`, a canvas page's
+ *  `?session_id=…`) names a chat this page does not draw in a workspace. The
+ *  host shows it on the right (when this tab is the shown one) and the tab
+ *  keeps its URL without it; an old link's `?_side=git` becomes the page's own
+ *  `?_mode=git`. Called once by main.tsx, before the first render. */
 export function adoptWorkspaceArrival(): void {
   if (WS_ROLE !== "tab") return;
   const host = workspaceHost();
@@ -538,7 +600,7 @@ export function usePanelChat(on: boolean): WsPanelChat | null {
 /** A page in a tab frame: say what its rail would show (null on unmount).
  *  No-op anywhere else. */
 export function publishWorkspacePlace(info: WsPublishedPlace | null): void {
-  if (WS_ROLE !== "tab" && WS_ROLE !== "home") return;
+  if (WS_ROLE !== "tab") return;
   try {
     workspaceHost()?.publishPlace?.(window, info);
   } catch {
@@ -558,7 +620,7 @@ function flushPublishers(): void {
   publishWorkspacePlace(top?.info ?? null);
 }
 export function useWorkspacePlace(info: WsPublishedPlace | null, rank = 0): void {
-  const inTab = WS_ROLE === "tab" || WS_ROLE === "home";
+  const inTab = WS_ROLE === "tab";
   const json = inTab ? JSON.stringify(info) : "";
   const token = useRef({}).current;
   useEffect(() => {
@@ -648,20 +710,20 @@ export function isNewTabShift(e: OpenGesture): boolean {
 }
 
 /** The host a gesture opens a new tab in: `host` for a Shift-new-tab gesture,
- *  else null — no host (flag off, a plain browser) or another gesture — and
+ *  else null — no host (an embed window, the phone page) or another gesture — and
  *  the caller takes its own path, unchanged. Call with `workspaceHost()`. */
 export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): WorkspaceHostApi | null {
   return host && isNewTabShift(e) ? host : null;
 }
 
 /** From a page in a tab: open `href` where the host puts it (a chat door
- *  lands in the right panel; `_side=git`, the page in its Git mode on the
- *  left). False outside a workspace. */
+ *  lands in the right panel; every page on the left). False outside a
+ *  workspace. */
 export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();
   if (!host?.openHref) return false;
-  host.openHref(href);
+  host.openHref(href, { from: window });
   return true;
 }
 
@@ -684,7 +746,7 @@ export function openFileInWorkspaceTab(fsPath: string): boolean {
 /** The workspace host of this window's TOP document, from any depth: the
  *  host's own facade, else the top's — from one of its frames or a document
  *  nested inside one (an embed preview, a page's own iframe). Null when the
- *  top is no host (flag off, a plain page) or not ours to read. A NEW TAB is
+ *  top is no host (an embed window, the phone page) or not ours to read. A NEW TAB is
  *  the window's whichever document asks for it; a page's own hop is not
  *  (`workspaceHost`, the host's direct frames only). */
 export function topWorkspaceHost(): WorkspaceHostApi | null {
@@ -702,7 +764,7 @@ export function topWorkspaceHost(): WorkspaceHostApi | null {
 /** OPEN `url` IN A NEW TAB (§56 WS-51), what every "Open in new tab" and
  *  new-window door asks first: in a workspace, an in-app page opens as a tab
  *  of the host (a chat door in its panel) and the answer is true; anywhere
- *  else — no host (flag off), another origin, `/api/…` — false, and the
+ *  else — no host (an embed window), another origin, `/api/…` — false, and the
  *  caller keeps its own `window.open`. Resolved against THIS document, so a
  *  relative url means what it means here. */
 export function openInNewTab(url: string): boolean {
@@ -749,6 +811,52 @@ export const WS_NATIVE_OPEN_EVENT = "fused:ws-native-open";
 /** The native side's message channel for this (`window.webkit.messageHandlers.<name>`). */
 export const WS_NATIVE_HANDLER = "fusedWorkspace";
 
+/** The event the native shell dispatches on a host window's top document for
+ *  File → Reopen Closed Tab (fused_render `window_policy.host_reopen_script`,
+ *  §56 WS-61). The host marks it handled; unheard, the script hands it back
+ *  (`reopen`) and the native side reopens the newest entry as a window. */
+export const WS_NATIVE_REOPEN_EVENT = "fused:ws-native-reopen";
+
+/** The host's `WS_NATIVE_REOPEN_EVENT` listener (main.tsx, from boot on).
+ *  Taken only once the layout is up; before that it is left unheard, so the
+ *  native side reopens the entry as a window (`host_reopen_script`) instead
+ *  of the press waiting on a layout that may never come. */
+export function onNativeWorkspaceReopen(e: Event): void {
+  const api = impl;
+  if (!api?.reopenClosed) return;
+  e.preventDefault();
+  api.reopenClosed();
+}
+
+function nativeHandler(): { postMessage(m: string): void } | null {
+  if (!IS_NATIVE_WINDOW) return null;
+  try {
+    const w = window as unknown as {
+      webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+    };
+    return w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** REOPEN A CLOSED WINDOW on its host path (its whole strip, WS-61): in the
+ *  desktop app a new native window (`window:<path>`); in a browser a new
+ *  browser tab or window on it. `path` is a same-origin path. */
+export function openClosedWindow(path: string): void {
+  if (!path.startsWith("/") || path.startsWith("//")) return;
+  const handler = nativeHandler();
+  if (handler) {
+    try {
+      handler.postMessage("window:" + path);
+      return;
+    } catch {
+      /* no native channel after all: the browser's way */
+    }
+  }
+  window.open(path, "_blank", "noopener");
+}
+
 /** The host's `WS_NATIVE_OPEN_EVENT` listener (main.tsx, from boot on, so
  *  an open sent while the layout mounts is kept, never a hop of the host's
  *  own address): run now, or once the layout has registered. */
@@ -787,6 +895,33 @@ export function announceWorkspaceRole(host: boolean): void {
   } catch {
     /* not the desktop app */
   }
+}
+
+/** A TOP-LEVEL EMBED LEAVES FOR A PAGE (a `.fused` install page's "Open in
+ *  explorer", a bot file's "Open bot"): the embed prefix is fixed per
+ *  document, so the page is a new document. In one of the desktop app's
+ *  windows the native side decides where (`tab:` on `WS_NATIVE_HANDLER`): a
+ *  tab of the front host window when there is one — this window stays as it
+ *  is, rather than turning into a second tabbed window — else this window
+ *  loads it, as the Edit button does. Anywhere else (a browser tab) this
+ *  document loads it. `href` is a same-origin path. */
+export function leaveTopEmbed(href: string): void {
+  if (IS_NATIVE_WINDOW) {
+    try {
+      const w = window as unknown as {
+        webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+      };
+      const handler = w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER];
+      if (handler) {
+        const u = new URL(href, location.href);
+        handler.postMessage("tab:" + u.pathname + u.search + u.hash);
+        return;
+      }
+    } catch {
+      /* no native channel: load it here */
+    }
+  }
+  location.assign(href);
 }
 
 /** Test seam: forget the host mark `bootWorkspaceHost` set. */

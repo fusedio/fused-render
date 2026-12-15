@@ -25,12 +25,9 @@ reaches the app as ``open_row(kind, key)``: ``kind`` is the row's
 app.py routes a bot to the Bots window and anything else to the app's own
 window. The page posts ``{type: "open", kind, key}``.
 
-Row shortcuts: ``<rowModifier>+1`` … ``+9`` (⌥ by default, ⌥⇧ under Fused
-Bot) are global shortcuts too, opening the Nth row of the launcher's
-empty-query list (`launcher.nth_pinned`) from anywhere; ``+0`` opens the
-shell home. Which row is resolved at press time, so an open or a desk
-change needs no rebind. They are suspended while the panel is up, so the
-same digits mean "the Nth row" there — the same list until the user types.
+Inside the panel, ⌥1…9 open the Nth row shown and ⌥0 the shell home — the
+page's own keys (launcher-view.ts), not global shortcuts: the panel's
+hotkey is the only one bound system-wide.
 
 The shortcut is Carbon's ``RegisterEventHotKey`` (``hotkey.py``), bound
 after the server is up and rebound from ``PUT /api/prefs`` through
@@ -182,7 +179,7 @@ class _LauncherPanel(NSPanel):
 class LauncherController:
     """Owns the panel, its web view and the global shortcuts. Main thread only.
 
-    ``open_row(kind, key)``: what Enter / a click / a row shortcut does —
+    ``open_row(kind, key)``: what Enter / a click / an in-panel ⌥digit does —
     the app-level callback, dispatching on the row's ``kind`` (a bot id to
     the Bots window, an app path to its window); the panel closes first.
     ``show_home``: the last row / <modifier>+0 — raise Home, else open it.
@@ -205,8 +202,6 @@ class LauncherController:
         self._anchor_screen = None
         self._hotkey: hotkey.HotKey | None = None
         self._bound: bool | None = None
-        self._pinned: hotkey.HotKeySet | None = None
-        self._pinned_bound: bool | None = None
         self._build_panel()
 
     # ---- public ------------------------------------------------------------------
@@ -247,7 +242,6 @@ class LauncherController:
                 mask, lambda _e: self.close())
         self._webview.evaluateJavaScript_completionHandler_(
             "window.launcherShown && window.launcherShown();", None)
-        self._suspend_pinned()
 
     def close(self) -> None:
         if self._monitor is not None:
@@ -256,7 +250,6 @@ class LauncherController:
         if self._panel.isVisible():
             self._panel.orderOut_(None)
         self._anchor, self._anchor_screen = None, None
-        self._resume_pinned()
 
     def open_row(self, kind: str, key: str) -> None:
         self.close()
@@ -300,68 +293,15 @@ class LauncherController:
         return self._bound
 
     def suspend_shortcuts(self, on: bool) -> None:
-        """Preferences is recording a new shortcut (``on``): unbind the panel
-        hotkey and the row shortcuts so the combination being pressed reaches
-        the page instead of firing here; ``off`` binds them back (the stored
-        spec — a PUT that landed meanwhile is what gets bound)."""
+        """Preferences is recording a new shortcut, or an in-app search is up
+        (``on``): unbind the panel hotkey so the combination being pressed
+        reaches the page instead of firing here; ``off`` binds it back (the
+        stored spec — a PUT that landed meanwhile is what gets bound)."""
         if on:
             if self._hotkey is not None:
                 self._hotkey.clear()
-            self._suspend_pinned()
         else:
             self.bind_hotkey()
-            self._resume_pinned()
-
-    def push_settings(self) -> None:
-        """Settings changed (the row modifier): re-read it, rebind the row
-        shortcuts and tell the panel's page."""
-        self.bind_pinned()
-        self._push_settings()
-
-    # ---- row shortcuts ------------------------------------------------------------
-
-    def bind_pinned(self) -> bool | None:
-        """(Re)bind ``<rowModifier>+1…9`` and ``+0``. A digit the system
-        refuses is skipped (logged); ``pinned_bound`` is False when any was."""
-        if self._pinned is None:
-            self._pinned = hotkey.HotKeySet()
-        self._pinned.clear()
-        modifier = launcher.get_row_modifier()
-        if self.is_shown():  # bound on close (_resume_pinned)
-            self._pinned_bound = True
-            return True
-        ok = True
-        binds = [(spec, lambda n=n: self._open_pinned(n))
-                 for n, spec in enumerate(launcher.pinned_specs(modifier), start=1)]
-        home = launcher.home_spec(modifier)
-        if home:
-            binds.append((home, self._show_home))
-        for spec, callback in binds:
-            try:
-                self._pinned.bind(spec, callback)
-            except Exception:  # noqa: BLE001
-                logger.exception("row shortcut %s could not be bound", spec)
-                ok = False
-        self._pinned_bound = ok
-        return ok
-
-    def pinned_bound(self) -> bool | None:
-        return self._pinned_bound
-
-    def _open_pinned(self, n: int) -> None:
-        row = launcher.nth_pinned(n)
-        if row and row.get("path"):
-            self._open_row(row.get("kind") or "app", row["path"])
-        else:
-            logger.info("row shortcut %d: no such row", n)
-
-    def _suspend_pinned(self) -> None:
-        if self._pinned is not None:
-            self._pinned.clear()
-
-    def _resume_pinned(self) -> None:
-        if self._pinned is not None and not self._pinned.specs():
-            self.bind_pinned()
 
     def _push_settings(self) -> None:
         js = "window.launcherSettings && window.launcherSettings(%s);" % json.dumps(

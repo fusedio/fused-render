@@ -27,12 +27,14 @@ import { DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS } from "./shell";
 export interface ExpertDialogProps {
   /** Absent: a new one. */
   s?: Expert;
+  /** The section it opens on (the pane's Skills tab opens "skills"). */
+  tab?: "general" | "skills";
   onClose: () => void;
   /** Cancel on a new one: back to the New bot chooser. */
   onBack?: () => void;
 }
 
-export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
+export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDialogProps) {
   const [name, setName] = useState(s?.name || "");
   const [about, setAbout] = useState(s?.about || "");
   const [folder, setFolder] = useState(s?.folder || "");
@@ -84,7 +86,7 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
   };
   // The avatar popover's outside press must not also close the dialog (CreateBot.tsx `busy`).
   const busy = useRef(false);
-  const [tab, setTab] = useState<"general" | "skills">("general");
+  const [tab, setTab] = useState<"general" | "skills">(initialTab ?? "general");
   /** askConfirm with the dialog held open while it is up (the Skills section's delete). */
   const confirm = async (title: string, text: string) => {
     busy.current = true;
@@ -97,7 +99,10 @@ export function ExpertDialog({ s, onClose, onBack }: ExpertDialogProps) {
       <DialogContent showCloseButton={false} className={cn(DIALOG_CLASS, DIALOG_SIZE)}>
         <DialogHeader className={HEADER_CLASS}>
           <DialogTitle>{s ? `${s.name} settings` : "New expert"}</DialogTitle>
-          <DialogDescription>An expert knows one subject, remembers what you teach it in its chat, and helps your tasks with it.</DialogDescription>
+          <DialogDescription>
+            An expert knows one subject, remembers what you teach it in its chat, and helps your tasks with it.
+            {s?.app_name ? ` This one is from ${s.app_name}.` : ""}
+          </DialogDescription>
         </DialogHeader>
         <div className={cn("flex min-h-0 flex-1 px-6 pb-5", s ? "gap-6" : "gap-8")}>
           {s ? (

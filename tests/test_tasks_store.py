@@ -1663,3 +1663,17 @@ def test_favourite_at_is_the_star_stamp_and_never_a_non_finite_number(state_dir)
     assert tasks_store.favourite_at({"n": {"at": float("nan")}}, "n") is None
     assert tasks_store.favourite_at({"i": {"at": float("inf")}}, "i") is None
     assert tasks_store.favourite_at({"s": {"at": "soon"}}, "s") is None
+
+
+def test_read_count_does_not_depend_on_the_order_of_the_read_ids():
+    # T813 (2026-12-10): floor 1, then MSG-004…MSG-029 read and MSG-002/003 not.
+    # The count compared each id with the running tally, so an id met after the
+    # tally had passed it was skipped, and how many were depended on the set's
+    # iteration order: the row said 8 unread while the thread showed none.
+    ids = [f"MSG-{n:03d}" for n in range(4, 30)]
+    for order in (ids, list(reversed(ids)), ids[10:] + ids[:10]):
+        state = {"t": {"read_floor": 1, "read_ids": order}}
+        assert tasks_store.read_count(state, "t", 31) == 1 + 26
+    # Ids past the thread's end and duplicates of the floor count nothing.
+    state = {"t": {"read_floor": 3, "read_ids": ["MSG-002", "MSG-005", "MSG-040"]}}
+    assert tasks_store.read_count(state, "t", 10) == 4

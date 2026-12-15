@@ -2159,6 +2159,12 @@ def _run_job(slug: str, row: dict, plan: dict) -> None:
             result = switch_app(slug, row, plan["path"], report)
         else:
             result = install_app(slug, row, report, overwrite=plan.get("overwrite"))
+        # The app's own experts (experts/owned.py) from the packed files the
+        # release carries: an update or a switch moves the copy without
+        # `appfile_git.install`. Off this thread; never fails the job.
+        from fused_render import appfile
+
+        appfile.apply_experts_later(result["path"])
         message = result.get("message") or {
             "install": f"Installed {name}", "update": f"Updated {name}",
             "switch": f"{name} follows reviewed releases now"}[result["action"]]
@@ -2202,6 +2208,9 @@ def adopt(slug: str) -> dict:
 
     res = market.adopt_legacy(os.path.realpath(copy["path"]), row)
     msg = _engine_answer(res, "Couldn't switch this app right now.")
+    from fused_render import appfile
+
+    appfile.apply_experts_later(copy["path"])  # the reviewed release may carry the app's experts
     _reset_apps_snapshot()
     return {"path": copy["path"].replace(os.sep, "/"), "message": msg, "result": res}
 

@@ -99,6 +99,10 @@ LEGACY_SERVER_NAME = "fused_approvals"
 TOOL_NAME = "approve"
 APP_STATE_TOOL = "app_state"
 CANVAS_SHOT_TOOL = "canvas_screenshot"
+# Renames the canvas this session works in, the way the sidebar's "Rename…"
+# does (server, clone folder, sync state, sessions), queued until the turn
+# is over (`canvases.api_canvases_rename_queue`). Offered in a canvas clone (D1651).
+CANVAS_RENAME_TOOL = "canvas_rename"
 TERMINAL_LIST_TOOL = "terminal_list"
 TERMINAL_READ_TOOL = "terminal_read"
 TERMINAL_SEND_TOOL = "terminal_send"
@@ -106,6 +110,9 @@ TERMINAL_TOOLS = (TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, TERMINAL_SEND_TOOL)
 S3_SEARCH_TOOL = "s3_search"
 S3_READ_TOOL = "s3_read"
 S3_TOOLS = (S3_SEARCH_TOOL, S3_READ_TOOL)
+# The Fused environments a run may name (`fused workbench --env <key>`):
+# listed with the S3 tools, on the same origin and the same Canvases flag.
+ENVS_TOOL = "workbench_envs"
 
 # How long a request may sit unanswered before it denies itself. The chat frame
 # can die (mode switch, reload) while a card is on screen; without a ceiling the
@@ -884,7 +891,7 @@ _BREAKOUT_BUILD_TOOLS = frozenset({
 _BREAKOUT_READ_MCP = frozenset(
     "mcp__%s__%s" % (SERVER_NAME, t)
     for t in (TOOL_NAME, APP_STATE_TOOL, CANVAS_SHOT_TOOL,
-              TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, *S3_TOOLS))
+              TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, *S3_TOOLS, ENVS_TOOL))
 
 
 def _breakout_policy(tool_name, tool_input, handoff_dir=None):
@@ -942,11 +949,18 @@ def _handle_approve(args: dict) -> dict:
                       "message": "Nobody is here to approve this; it is refused."})
     # An expert breakout asks every time: it is how the user opens one, so
     # the chat's "Always approve" never answers for it.
-    # Nor for an expert's new canvas or new task: each one is the user's to approve.
-    if (tool_name not in (EXPERT_BREAKOUT, EXPERT_CANVAS_CREATE, EXPERT_TASK_START)
+    # Nor for an expert's new canvas or new task, or a task's new expert:
+    # each one is the user's to approve.
+    if (tool_name not in (EXPERT_BREAKOUT, EXPERT_CREATE, EXPERT_CANVAS_CREATE,
+                          EXPERT_TASK_START)
             and _chat_allows(tool_name, tool_input)):
         return _text(_permission_result(tool_name, tool_input,
                                         {"decision": "allow", "scope": "once"}))
+    if tool_name == EXPERT_CREATE:
+        # The card names the app the expert will belong to, and the allow
+        # hands the CLI that same input (`updatedInput`), so what runs is
+        # what the user approved.
+        tool_input = _create_input(tool_input)
 
     req_id = _request_id()
     _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
@@ -1003,6 +1017,36 @@ def _canvas_key() -> tuple:
     clone = os.path.normpath(CANVAS_CLONE)
     env_dir = os.path.dirname(os.path.dirname(clone))
     return os.path.basename(env_dir), os.path.basename(clone)
+
+
+def _canvas_rename_offered() -> bool:
+    """A session in a canvas clone, with the app to ask, and not a breakout
+    (read-only, talk-only: `_breakout_policy` would refuse the call, so it is
+    not listed at all). Not pre-allowed (agent.py's allowed tools): a call
+    goes through the chat's ordinary permission check, like any write."""
+    env, name = _canvas_key()
+    return bool(env and name and CANVAS_ORIGIN and not BREAKOUT_HANDOFF_DIR)
+
+
+def _handle_canvas_rename(args: dict) -> dict:
+    env, name = _canvas_key()
+    new = args.get("new_name")
+    if not isinstance(new, str) or not new.strip():
+        return _error_result("give `new_name`: the canvas's new name")
+    try:
+        status, payload = _server_http(CANVAS_ORIGIN, "POST", "/api/canvases/rename/queue",
+                                       {"env": env, "name": name, "new_name": new.strip()})
+    except OSError as exc:
+        return _error_result("could not reach the Fused Render server: %s" % exc)
+    if status != 200 or not isinstance(payload, dict):
+        return _error_result(_http_error_text(status, payload))
+    return _plain(
+        "Queued: canvas %r becomes %r when this turn ends. fused-render renames it on "
+        "the server and moves this folder with it once this session is idle; the "
+        "next message continues in the renamed folder. Until then the canvas and "
+        "this folder keep the name %r: do not rename the folder, edit the `name` in "
+        "canvas.toml, or run `fused workbench canvas rename` yourself. Tell the user "
+        "the rename happens when this turn is over." % (name, payload.get("new_name"), name))
 
 
 def _canvas_nodes() -> list:
@@ -1558,9 +1602,11 @@ _TERMINAL_HANDLERS = {
 
 # ------------------------------------------------------------- S3 files
 #
-# Two tools over fused-render's own /api/remote* routes, for the S3 files
-# fused-render can serve (every bucket indexed for the signed-in account): find paths in
-# the index, read an object whole or a byte range. Every byte goes through the
+# Two tools over fused-render's own /api/remote* routes: find paths in the
+# indexes the signed-in account has (s3_search), and read an object whole or
+# a byte range (s3_read) — in ANY bucket while signed in, so an address a UDF
+# printed reads even where nothing is indexed (the Fused server's signer
+# decides what the account may read). Every byte goes through the
 # server (`fused_render/remote_access.py` is the one module that knows how a
 # bucket is reached, and which buckets are served — another one is the
 # server's `unsupported_bucket`, relayed here), so these tools never name an
@@ -1611,13 +1657,18 @@ _S3_HINTS = {
     "index_not_ready": "Wait a few seconds and call the tool again.",
     "index_not_downloaded": "Calling again will not help: tell the user they can "
                             "download this bucket's index from the s3:// page.",
-    "unsupported_bucket": "fused-render does not serve that bucket; search with "
-                          "s3_search to see what is available.",
+    "unsupported_bucket": "That place has no index and Fused cannot list it, so it "
+                          "cannot be searched or browsed; s3_read still reads a "
+                          "file in it by its full s3:// address.",
     "signed_out": "The user is not signed in to Fused, so no bucket can be "
                   "listed; ask them to sign in (Preferences → Integrations).",
-    "not_found": "Check the path with s3_search (`path` lists a folder).",
+    "not_found": "Check the path: s3_search (`path` lists a folder) where the "
+                 "bucket is indexed, or the address you were given.",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",
+    "not_public": "Fused could not sign a link to that object (the account may "
+                  "not be allowed to read it); tell the user, and do not try to "
+                  "reach it another way.",
     "bad_url": "Use an s3://<bucket>/<key> address (for `path`, a folder), "
                "e.g. one s3_search returned.",
     "no_space": "This machine is short of free disk space; tell the user, or "
@@ -2159,11 +2210,18 @@ S3_SCHEMAS = [
     {
         "name": S3_SEARCH_TOOL,
         "description": (
-            "Find S3 files and folders available through fused-render: every "
-            "bucket indexed for the signed-in Fused account (public datasets "
-            "and the team's own buckets), from fused-render's index. The query "
-            "`s3://` lists those buckets; `<bucket>/<text>` searches one of "
-            "them. Pass exactly one of: `query` — search object "
+            "Find S3 files and folders available through fused-render. `query` "
+            "searches the buckets indexed for the signed-in Fused account "
+            "(public datasets and the team's own buckets), from fused-render's "
+            "index: the query `s3://` lists those buckets; `<bucket>/<text>` "
+            "searches one of them. `path` lists a folder in ANY bucket: from the "
+            "index where one covers it, else live from the Fused server (answer "
+            "has `live: true`; folders then have no size, `files` or `modified`, "
+            "`summary` is refused, and `capped: N` means the folder holds more "
+            "than the first N entries the listing keeps) — this is how to look "
+            "around an address a "
+            "UDF returned. `fd://<path>` (the team's Fused storage) is accepted "
+            "and answered with its s3:// address. Pass exactly one of: `query` — search object "
             "keys and folder names by substring and get the best-ranked folders "
             "and files (at most three hits per file name, and folders whose name "
             "starts with a dot are hidden, so a search never enumerates a "
@@ -2187,7 +2245,7 @@ S3_SCHEMAS = [
                 "query": {"type": "string",
                           "description": "Substring to search object keys and folder names for."},
                 "path": {"type": "string",
-                         "description": "s3://<bucket>/<prefix>/ — list this folder, one level."},
+                         "description": "s3://<bucket>/<prefix>/ or fd://<prefix>/ — list this folder, one level."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                           "description": "Most hits to return (default 20, max 200)."},
                 "cursor": {"type": "string",
@@ -2200,7 +2258,10 @@ S3_SCHEMAS = [
     {
         "name": S3_READ_TOOL,
         "description": (
-            "Read an S3 file available through fused-render (see s3_search). "
+            "Read an S3 file through fused-render: any `s3://<bucket>/<key>` the "
+            "signed-in Fused account can read, in an indexed bucket (find it "
+            "with s3_search) or not (an exact address, e.g. one a UDF returned), "
+            "or `fd://<key>` (the team's Fused storage). "
             "Without `offset`/`length` it downloads the WHOLE object into "
             "fused-render's local cache and returns its read-only local `path` "
             "(open it with your file tools); an object over 100 MiB that is not "
@@ -2231,7 +2292,7 @@ S3_SCHEMAS = [
             "type": "object",
             "properties": {
                 "url": {"type": "string",
-                        "description": "s3://<bucket>/<key> — one object, not a folder (e.g. a url s3_search returned)."},
+                        "description": "s3://<bucket>/<key> or fd://<key> — one object, not a folder (e.g. a url s3_search or a UDF returned)."},
                 "offset": {"type": "integer",
                            "description": "First byte to read; negative counts from the end (-65536 = last 64 KiB)."},
                 "length": {"type": "integer", "minimum": 1,
@@ -2247,16 +2308,62 @@ S3_SCHEMAS = [
 ]
 
 
+# ------------------------------------------------------------ environments
+#
+# `workbench_envs`: the Fused environments this user has turned on, from the
+# server's `GET /api/udf/envs` (`canvases.env_summaries`): the same list a
+# page gets from `fused.workbench.envs()`. Read-only, no URL or token, so it
+# is pre-allowed with the S3 tools and offered on the same signal.
+
+
+def _handle_envs(args: dict) -> dict:
+    try:
+        status, payload = _server_http(_s3_origin(), "GET", "/api/udf/envs",
+                                       timeout=_S3_TIMEOUT)
+    except OSError as exc:
+        return _error_result("could not reach the Fused Render server to list "
+                             "the Fused environments: %s" % exc)
+    if status != 200 or not isinstance(payload, dict):
+        return _s3_error(payload, status, "list the Fused environments")
+    return _text(payload)
+
+
+ENVS_SCHEMA = {
+    "name": ENVS_TOOL,
+    "description": (
+        "List the Fused environments the user has turned on in fused-render, "
+        "so you know which ones exist before running or reading anything in "
+        "Fused. Each entry: `key` (what `fused workbench --env <key>` and a "
+        "page's `env` take), `label`, `kind` (\"hosted\": Fused prod and the "
+        "like; \"deployment\": an on-prem deployment), `host`, `available` "
+        "(a run can use it now), `signed_in` (the user has signed in to it) "
+        "and `default` (the one used when no env is named). Pick an "
+        "environment that is available and signed in; when more than one "
+        "fits and the user has not said which, ask. Never sign in for the "
+        "user. An empty list means Fused Workbench is off. Read-only."),
+    "inputSchema": {"type": "object", "properties": {}},
+}
+
+
 # ------------------------------------------------------------ experts
 #
 # The expert task tools, answered by the server's
 # `/api/experts/tools/<tool>`. Listed only when agent.py stamped
-# `FUSED_RENDER_EXPERT_ORIGIN` (a task run while at least one expert
-# exists). `expert_breakout` has an ask rule, so the user's card comes
-# before it ever runs.
+# `FUSED_RENDER_EXPERT_ORIGIN` (a task run while Experts is on).
+# `expert_breakout` and `expert_create` have an ask rule, so the user's card
+# comes before either ever runs; the three tools that change an app's own
+# expert ask through the ordinary card.
 
-EXPERT_TOOLS = ("expert_pull", "expert_note", "expert_breakout")
+EXPERT_TOOLS = ("expert_pull", "expert_note", "expert_breakout", "expert_create",
+                "expert_edit", "expert_skill_save", "expert_skill_delete")
 EXPERT_BREAKOUT = "mcp__fused_render__expert_breakout"
+#: A new expert for the app the task builds: asks every time, like a breakout.
+EXPERT_CREATE = "mcp__fused_render__expert_create"
+#: The tools whose card this server raises itself when the host asks nothing
+#: (`_server_card`): the two that ask every time and the three edits, which
+#: would otherwise run with no card at all there.
+_EXPERT_CARDED = ("expert_breakout", "expert_create", "expert_edit",
+                  "expert_skill_save", "expert_skill_delete")
 # An expert's own `canvas_create` (experts/show.py), on its session's
 # `expert_canvas` server: it makes a canvas on the user's Fused account.
 EXPERT_CANVAS_CREATE = "mcp__expert_canvas__canvas_create"
@@ -2281,6 +2388,16 @@ def _plain(text: str) -> dict:
 #: What the model reads when the breakout card was denied, or nobody answered.
 EXPERT_BREAKOUT_DECLINED = ("The user did not open a breakout; carry on with the "
                             "problem yourself.")
+#: The same for a new expert, and for a change to one.
+EXPERT_CREATE_DECLINED = ("The user did not allow a new expert; nothing was "
+                          "created. Carry on without it.")
+EXPERT_EDIT_DECLINED = ("The user did not allow this change; the expert is as "
+                        "it was.")
+#: An expert's unattended learning run (`FUSED_EXPERT_UNATTENDED`) never has
+#: these tools (a run has a launch spec or the task tools, never both); this
+#: is the refusal should one ever reach them.
+EXPERT_UNATTENDED = ("Nobody is here to approve this; it is refused. Say so "
+                     "in your answer, and the user can ask for it in a chat.")
 
 
 def _host_allows_all() -> bool:
@@ -2313,24 +2430,47 @@ def _server_card() -> bool:
     return NO_APPROVE and (os.environ.get(EXPERT_CARD_ENV) == "server" or _host_allows_all())
 
 
+def _create_input(args: dict) -> dict:
+    """A create's input with the app it links to filled in (`/where`: the
+    app enclosing the run's target) when the model named none, so the card
+    names the app and the call that runs is the one the user saw. Unchanged
+    when the server cannot say."""
+    if args.get("app") or not _expert_origin():
+        return args
+    try:
+        status, payload = _server_http(_expert_origin(), "POST", "/api/experts/tools/where",
+                                       {"run_id": _run_id()}, timeout=5)
+    except OSError:
+        return args
+    app = payload.get("app") if status == 200 and isinstance(payload, dict) else ""
+    return dict(args, app=app) if isinstance(app, str) and app else args
+
+
 def _handle_expert(name: str, args: dict) -> dict:
-    if name == "expert_breakout" and _server_card():
-        # On Claude the breakout's ask rule raised the user's card before this
-        # call (`_handle_approve`); a host that answers permissions itself
+    if name in _EXPERT_CARDED and os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        return _error_result(EXPERT_UNATTENDED)
+    if name in _EXPERT_CARDED and _server_card():
+        # On Claude the breakout's and create's ask rules (and the ordinary
+        # card for an edit) asked the user before this call
+        # (`_handle_approve`); a host that answers permissions itself
         # (`--no-approve`: Copilot, Cursor) has no ask rule, so the card is
         # raised HERE, the same file the page draws as any card, and the
-        # offer goes to the server only on an allow. Copilot outside Auto
+        # call goes to the server only on an allow. Copilot outside Auto
         # asked for this very call through the host's own card
         # (`_host_allows_all`), and a second card would ask twice; Cursor's
-        # host answers its card for this call itself (`EXPERT_CARD_ENV`).
+        # host answers its card for these calls itself (`EXPERT_CARD_ENV`).
+        if name == "expert_create":
+            args = _create_input(args)
         req_id = _request_id()
         _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
-            "id": req_id, "tool": EXPERT_BREAKOUT, "input": dict(args),
+            "id": req_id, "tool": "mcp__%s__%s" % (SERVER_NAME, name), "input": dict(args),
             "tool_use_id": "", "created_at": time.time()})
         key = _register_inflight(req_id)
         _post_card_raised(req_id)
         if _await_approval(req_id, key).get("decision") != "allow":
-            return _plain(EXPERT_BREAKOUT_DECLINED)
+            return _plain(EXPERT_BREAKOUT_DECLINED if name == "expert_breakout"
+                          else EXPERT_CREATE_DECLINED if name == "expert_create"
+                          else EXPERT_EDIT_DECLINED)
     try:
         status, payload = _server_http(_expert_origin(), "POST",
                                        "/api/experts/tools/" + name.split("_", 1)[1],
@@ -2365,6 +2505,55 @@ EXPERT_SCHEMAS = [
          "reason": {"type": "string", "maxLength": 300,
                     "description": "One sentence the user sees: why this expert, why now."}},
          "required": ["expert", "reason"], "additionalProperties": False}},
+    {"name": "expert_create",
+     "description": ("Make an expert of the app this task builds, when the user "
+                     "asks for one: it knows the app's subject and is the app's "
+                     "own (the app's entry page names it, and publishing the app "
+                     "carries it). The user approves it. Write the app's entry "
+                     "page (with its fused-app meta) first; outside an app it "
+                     "is refused. Calling it again with the name of the "
+                     "app's own expert revises its about, subject and skills."),
+     "inputSchema": {"type": "object", "properties": {
+         "name": {"type": "string", "maxLength": 80, "description": "The expert's name, e.g. \"Budget\"."},
+         "about": {"type": "string", "maxLength": 300,
+                   "description": "What it knows, in one line (its subject)."},
+         "subject": {"type": "string", "maxLength": 8000,
+                     "description": "Optional. A longer account of its subject, for its charter."},
+         "skills": {"type": "array", "maxItems": 20, "description": "Optional. Skills to start with.",
+                    "items": {"type": "object", "properties": {
+                        "title": {"type": "string", "description": "Short name; becomes the skill's folder name."},
+                        "trigger": {"type": "string", "maxLength": 1024,
+                                    "description": "When to use the skill."},
+                        "body": {"type": "string", "description": "The skill's instructions, in markdown."}},
+                        "required": ["title", "trigger", "body"], "additionalProperties": False}},
+         "app": {"type": "string",
+                 "description": "Optional. The app folder; left out, the app this task works in."}},
+         "required": ["name", "about"], "additionalProperties": False}},
+    {"name": "expert_edit",
+     "description": ("Change the name, about line or subject of this app's own "
+                     "expert. Only the app's own expert; any other takes a note."),
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "name": {"type": "string", "maxLength": 80, "description": "Optional. A new name."},
+         "about": {"type": "string", "maxLength": 300, "description": "Optional. A new about line."},
+         "subject": {"type": "string", "maxLength": 8000,
+                     "description": "Optional. The new subject section (replaces it; \"\" clears it)."}},
+         "required": ["expert"], "additionalProperties": False}},
+    {"name": "expert_skill_save",
+     "description": ("Add a skill to this app's own expert, or replace the one "
+                     "with that name."),
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "skill": {"type": "string", "description": "The skill's name (lowercase words and dashes)."},
+         "trigger": {"type": "string", "maxLength": 1024, "description": "When to use the skill."},
+         "body": {"type": "string", "description": "The skill's instructions, in markdown."}},
+         "required": ["expert", "skill", "trigger", "body"], "additionalProperties": False}},
+    {"name": "expert_skill_delete",
+     "description": "Remove one skill of this app's own expert.",
+     "inputSchema": {"type": "object", "properties": {
+         "expert": _EXPERT_ARG,
+         "skill": {"type": "string", "description": "The skill's name."}},
+         "required": ["expert", "skill"], "additionalProperties": False}},
 ]
 
 
@@ -2406,6 +2595,29 @@ APP_STATE_SCHEMA = {
                                "the user in the chat as a one-line note.",
             },
         },
+    },
+}
+
+CANVAS_RENAME_SCHEMA = {
+    "name": CANVAS_RENAME_TOOL,
+    "description": (
+        "Rename this Fused canvas: the one this folder is a clone of. Use it "
+        "whenever the user asks to rename the canvas, and never `fused workbench "
+        "canvas rename` (that renames the server canvas but leaves this folder "
+        "under the old name, which then can no longer publish). The rename is "
+        "queued and done by fused-render when this turn ends: on the server, "
+        "the clone folder, its sync state and this chat all move to the new "
+        "name. Names use letters, digits and underscores. Fails at once if a "
+        "canvas or folder of that name exists."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "new_name": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,128}$",
+                         "description": "The canvas's new name: letters, digits, underscores."},
+        },
+        "required": ["new_name"],
+        "additionalProperties": False,
     },
 }
 
@@ -2477,10 +2689,13 @@ def _dispatch(method: str, params: dict) -> dict:
             tools.append(APP_STATE_SCHEMA)
         if CANVAS_SHOT_DIR:
             tools.append(CANVAS_SHOT_SCHEMA)
+        if _canvas_rename_offered():
+            tools.append(CANVAS_RENAME_SCHEMA)
         if _terminal_origin():
             tools.extend(TERMINAL_SCHEMAS)
         if _s3_origin():
             tools.extend(S3_SCHEMAS)
+            tools.append(ENVS_SCHEMA)
         if _expert_origin():
             tools.extend(EXPERT_SCHEMAS)
         return {"tools": tools}
@@ -2491,10 +2706,12 @@ def _dispatch(method: str, params: dict) -> dict:
             known = known + (APP_STATE_TOOL,)
         if CANVAS_SHOT_DIR:
             known = known + (CANVAS_SHOT_TOOL,)
+        if _canvas_rename_offered():
+            known = known + (CANVAS_RENAME_TOOL,)
         if _terminal_origin():
             known = known + TERMINAL_TOOLS
         if _s3_origin():
-            known = known + S3_TOOLS
+            known = known + S3_TOOLS + (ENVS_TOOL,)
         if _expert_origin():
             known = known + EXPERT_TOOLS
         if name not in known:
@@ -2505,8 +2722,12 @@ def _dispatch(method: str, params: dict) -> dict:
             return _TERMINAL_HANDLERS[name](args)
         if name in _S3_HANDLERS:
             return _S3_HANDLERS[name](args)
+        if name == ENVS_TOOL:
+            return _handle_envs(args)
         if name == CANVAS_SHOT_TOOL:
             return _handle_canvas_shot(args)
+        if name == CANVAS_RENAME_TOOL:
+            return _handle_canvas_rename(args)
         if name in EXPERT_TOOLS:
             return _handle_expert(name, args)
         return _handle_approve(args) if name == TOOL_NAME \
@@ -2523,10 +2744,22 @@ def _serve_request(req_id, method: str, params: dict) -> None:
     except LookupError as exc:
         _send({"jsonrpc": "2.0", "id": req_id,
                "error": {"code": -32601, "message": str(exc)}})
-    except (OSError, TypeError, ValueError) as exc:
-        _send({"jsonrpc": "2.0", "id": req_id,
-               "error": {"code": -32603, "message": "%s: %s"
-                         % (type(exc).__name__, exc)}})
+    except Exception as exc:  # noqa: BLE001
+        # EVERY request gets an answer. A handler runs on its own thread, so
+        # anything uncaught (an ImportError from a lazy import, an
+        # http.client.HTTPException from a cut-off body, an AttributeError)
+        # used to end the thread with no reply, and the CLI then waited out
+        # its whole tool ceiling (~61 min) on a call that had already died.
+        import traceback
+        _log("permission_server.py: %s failed:\n%s" % (
+            (params.get("name") if isinstance(params, dict) else None) or method,
+            traceback.format_exc()))
+        try:
+            _send({"jsonrpc": "2.0", "id": req_id,
+                   "error": {"code": -32603, "message": "%s: %s"
+                             % (type(exc).__name__, exc)}})
+        except Exception:  # noqa: BLE001 — stdout gone: nothing left to tell
+            pass
     finally:
         _RPC.id = None
         _s3_unregister(req_id)

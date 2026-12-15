@@ -149,6 +149,21 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// if any, is called with (nil, nil) once the script was dispatched.
 - (void)evaluateJavaScript:(NSString *)script
          completionHandler:(nullable void (^)(id _Nullable, NSError *_Nullable))handler;
+/// Calls one DevTools protocol method on this view's page (`Runtime.evaluate`,
+/// `Page.captureScreenshot`, …): what `evaluateJavaScript:` cannot do, a value
+/// back. `paramsJSON` is the method's params object as JSON text (nil or "{}"
+/// for none). The handler runs once, on a later turn of the main queue
+/// (never inside the call or a CEF callback), with the method's
+/// result object as JSON text, or with nil and the reason (the protocol's
+/// error object as JSON text, "no browser" before the browser exists or once
+/// it is closing, "browser closed" for a call the close cut short). There is
+/// no timeout: a method the page never answers waits until the browser
+/// closes, so a caller with a deadline enforces it itself (the canvas layout
+/// picture closes the view at its deadline).
+- (void)callDevToolsMethod:(NSString *)method
+                paramsJSON:(nullable NSString *)paramsJSON
+         completionHandler:(void (^)(NSString *_Nullable resultJSON,
+                                     NSString *_Nullable error))handler;
 /// Chromium's print flow (system panel included) for the main frame.
 - (void)printPage;
 - (void)showDevTools;

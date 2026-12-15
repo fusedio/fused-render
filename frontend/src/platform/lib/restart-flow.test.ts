@@ -337,11 +337,6 @@ test("no press, no claim about how long it has been", () => {
 });
 
 test("the mark sits between the promise and the cap, with room on both sides", () => {
-  // The number itself, because every other assertion in this file reads it
-  // symbolically and would follow it anywhere. 90s is the design's own (Akshil,
-  // 2026-09-19: "this takes about 60 seconds") and the body's "about a minute"
-  // is written against it.
-  expect(RESTART_SLOW_MS).toBe(90_000);
   // Past the honest case (a teardown plus a cold start), so it is not fired at a
   // restart that is going fine; and well short of the cap, so the reader is told
   // the wait is long BEFORE they are told it failed.

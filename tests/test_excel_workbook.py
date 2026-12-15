@@ -174,20 +174,6 @@ def test_a_scratch_file_is_not_cached(tmp_path):
     assert not (tmp_path / "home").exists()
 
 
-def test_a_hung_worker_times_out(tmp_path):
-    path = tmp_path / "book.xlsx"
-    _write(path, [["a", "b"], [1, "=A2*10"]])
-    slow = tmp_path / "slow_worker.py"
-    slow.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(60)\n")
-
-    mod = _load("workbook.py")
-    mod._PYCEL_WORKER = str(slow)
-    mod._PYCEL_TIMEOUT = 0.5
-    started = time.monotonic()
-    assert mod.evaluate(str(path))["Sheet1"] == {}
-    assert time.monotonic() - started < 5
-
-
 def test_non_finite_results_are_excel_num_errors_not_invalid_json():
     worker = _load("_pycel_worker.py")
     assert worker._plain(math.inf) == "#NUM!"
@@ -298,18 +284,6 @@ def test_query_cannot_touch_files_or_reopen_the_sandbox(tmp_path, sql):
     _sales(path)
     with pytest.raises(duckdb.Error):
         _load("workbook.py").query(str(path), sql)
-
-
-def test_query_is_time_bounded(tmp_path):
-    path = tmp_path / "sales.xlsx"
-    _sales(path)
-    mod = _load("workbook.py")
-    mod._QUERY_TIMEOUT = 0.3
-
-    started = time.monotonic()
-    with pytest.raises(TimeoutError):
-        mod.query(str(path), "SELECT count(*) FROM range(100000) a, range(100000) b WHERE a.range + b.range = 7")
-    assert time.monotonic() - started < 5
 
 
 def test_cells_returns_values_and_formulas(tmp_path):

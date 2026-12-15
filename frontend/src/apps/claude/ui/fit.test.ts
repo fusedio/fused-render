@@ -177,7 +177,14 @@ test("a zero base font falls back to the first step's size", () => {
  *  `getBoundingClientRect`. Small enough to build by hand, and the alternative
  *  is no coverage of `readRow` at all — this suite has no DOM. */
 function fakeRow(
-  kids: Array<{ display?: string; width: number; ml?: number; mr?: number; cls?: string }>,
+  kids: Array<{
+    display?: string;
+    position?: string;
+    width: number;
+    ml?: number;
+    mr?: number;
+    cls?: string;
+  }>,
   rowBox: { columnGap?: number; paddingLeft?: number; paddingRight?: number } = {},
 ) {
   const styles = new Map<unknown, Record<string, string>>();
@@ -189,6 +196,7 @@ function fakeRow(
       };
       styles.set(el, {
         display: k.display ?? "flex",
+        position: k.position ?? "static",
         marginLeft: String(k.ml ?? 0) + "px",
         marginRight: String(k.mr ?? 0) + "px",
       });
@@ -248,12 +256,42 @@ test("a real child keeps its fractional width and its margins", () => {
   expect(seats[0]!.hidden).toBeUndefined();
 });
 
-test("the spacer is still recognised by its class", () => {
-  const { seats } = fakeRow([{ width: 0, cls: "c-spacer" }]);
-  // Zero-width AND a spacer: `hidden` wins, which is the same answer either
-  // way — a spacer charges a seat but no width, and a hidden child charges
-  // neither. The row it is in has other seats to space.
-  expect(seats[0]!.hidden).toBe(true);
+test("a zero-width spacer still holds a seat — it is zero exactly when the row does not fit", () => {
+  // The spacer is slack: it collapses to nothing whenever the candidate being
+  // priced overflows, which is every measurement whose verdict matters. Read as
+  // `hidden` there it lost its gap, so a too-wide row was priced one gap short
+  // and the ladder kept `full` on a row that spilled Send past the card
+  // (Akshil, 2026-12-10).
+  const { box: b, seats } = fakeRow([{ width: 40 }, { width: 0, cls: "c-spacer" }, { width: 40 }]);
+  expect(seats[1]!.hidden).toBeUndefined();
+  expect(seats[1]!.spacer).toBe(true);
+  // Three seats, TWO gaps — the same need as when the spacer has room to grow.
+  expect(rowNeed(b, seats)).toBe(80 + 12);
+  const roomy = fakeRow([{ width: 40 }, { width: 25, cls: "c-spacer" }, { width: 40 }]);
+  expect(rowNeed(roomy.box, roomy.seats)).toBe(rowNeed(b, seats));
+});
+
+test("an out-of-flow child holds no seat — the chat's pinned Send is paid for by the row's padding", () => {
+  // `.c-composer-chat .c-send` is `position: absolute` and the row reserves
+  // its room as `padding-right: 38px`. Charging it as a seat too priced Send
+  // twice and dropped the paperclip with room to spare.
+  const { box: b, seats } = fakeRow(
+    [{ width: 40 }, { width: 0, cls: "c-spacer" }, { width: 32, position: "absolute" }],
+    { paddingRight: 38 },
+  );
+  expect(seats[2]!.hidden).toBe(true);
+  // One pill, the spacer, ONE gap, and the padding that holds Send's room.
+  expect(rowNeed(b, seats)).toBe(40 + 6 + 38);
+});
+
+test("a display:none spacer is still nothing", () => {
+  const { box: b, seats } = fakeRow([
+    { width: 40 },
+    { width: 0, cls: "c-spacer", display: "none" },
+    { width: 40 },
+  ]);
+  expect(seats[1]!.hidden).toBe(true);
+  expect(rowNeed(b, seats)).toBe(80 + 6);
 });
 
 

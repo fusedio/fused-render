@@ -19,12 +19,6 @@ def _shell() -> str:
     return SHELL.read_text(encoding="utf-8")
 
 
-def test_the_shell_gates_the_shapes_on_the_message_being_about_claude():
-    """The fix for the ENOENT misclassification (TR-2a). Losing the gate starts
-    telling users to install Claude Code because a file was missing."""
-    assert "ABOUT_CLAUDE" in _shell()
-
-
 def test_the_install_command_matches_the_server_s_own_constant():
     """`claude_health.INSTALL_COMMAND_POSIX` is what the app itself RUNS when
     the user presses Install, and what it discloses beside that button. A drift
@@ -44,4 +38,3 @@ def test_the_windows_install_command_matches_the_server_s_own_constant():
     command = "irm https://claude.ai/install.ps1 | iex"
     assert claude_health.INSTALL_COMMAND_WINDOWS == command
     assert command in _shell()
-

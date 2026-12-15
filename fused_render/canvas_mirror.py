@@ -75,8 +75,8 @@ from fastapi.responses import JSONResponse
 
 from fused_render import canvas_layout, canvas_marker, canvases, fixes
 from fused_render.fusedcli import (
-    CUSTOM_WORKBENCH_ENV,
-    WORKBENCH_ENV_CHOICES,
+    is_known_env,
+    workbench_env_choices,
     _installed_fused_version,
     cli_error,
     workbench_env,
@@ -358,11 +358,11 @@ def eligible(env: str, *, scheduled: bool = True) -> tuple[bool, str | None]:
         return False, "no_cli"
     if _is_unsupported(cli):
         return False, "unsupported"
-    if env not in WORKBENCH_ENV_CHOICES:
+    if not is_known_env(env):
         return False, "unknown_env"
     if workbench_env_locked() and env != workbench_env():
         return False, "env_locked"
-    if env == CUSTOM_WORKBENCH_ENV and not canvases.fused_settings_configured():
+    if canvases.env_unusable(env) is not None:
         return False, "not_configured"
     if not canvases._logged_in(env):
         return False, "signed_out"
@@ -376,7 +376,7 @@ def eligible(env: str, *, scheduled: bool = True) -> tuple[bool, str | None]:
 
 def eligible_envs() -> list[str]:
     """The environments a scheduled run would cover right now."""
-    return [env for env in WORKBENCH_ENV_CHOICES if eligible(env)[0]]
+    return [env for env in workbench_env_choices() if eligible(env)[0]]
 
 
 def status(env: str) -> dict:
@@ -933,7 +933,7 @@ def hold(env: str):
 def stop_for_store(store: str) -> None:
     """A sign-out of credentials store `store`: stop the runs using it. The
     folders stay; the next run under whoever signs in prunes them."""
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         try:
             if canvases.credentials_file(env) == store:
                 _cancel(env, "logout")
@@ -944,7 +944,7 @@ def stop_for_store(store: str) -> None:
 def signed_in(store: str) -> None:
     """A sign-in into credentials store `store` completed: mirror the
     environments that read it (only in a process whose mirror was started)."""
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         try:
             if canvases.credentials_file(env) == store:
                 # Whatever the last result's age: it may be the account that
@@ -1084,10 +1084,10 @@ def api_canvases_mirror_status(env: str = ""):
     environment's: `{"envs": {env: status}}`. A local read, like
     /api/canvases/status: no CLI runs."""
     if not env:
-        return {"envs": {e: status(e) for e in WORKBENCH_ENV_CHOICES}}
-    if env not in WORKBENCH_ENV_CHOICES:
+        return {"envs": {e: status(e) for e in workbench_env_choices()}}
+    if not is_known_env(env):
         return JSONResponse(
-            {"error": f"'env' must be one of: {', '.join(WORKBENCH_ENV_CHOICES)}"},
+            {"error": f"'env' must be one of: {', '.join(workbench_env_choices())}"},
             status_code=400)
     return status(env)
 

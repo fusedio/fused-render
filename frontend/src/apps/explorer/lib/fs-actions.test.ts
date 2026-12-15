@@ -21,8 +21,6 @@ afterAll(() => {
 const {
   archiveName,
   buildCompressItems,
-  buildOpenWithItems,
-  claudeTerminalCommand,
   copyToClipboard,
   freeArchivePath,
 } = await import("@apps/explorer/lib/fs-actions");
@@ -129,28 +127,9 @@ test("no submenu entry carries a nested submenu (only one level is rendered)", (
   }
 });
 
-// ---- claudeTerminalCommand ------------------------------------------------
-// This string goes to the CLIPBOARD for the user to paste into a shell, so it
-// has to survive that paste verbatim: a quote in a filename is the case that
-// would otherwise produce a broken — or a differently-valid — command.
-test("claudeTerminalCommand cd's a dir into itself and a file into its parent", () => {
-  expect(claudeTerminalCommand("/Users/a/proj", true, "/Users/a")).toBe("cd '/Users/a/proj' && claude");
-  expect(claudeTerminalCommand("/Users/a/proj/index.html", false, "/Users/a/proj")).toBe(
-    "cd '/Users/a/proj' && claude",
-  );
-  // A file at the filesystem root: normDir's own edge (see the root-parent case
-  // above), and the one input that could emit `cd '' && claude`.
-  expect(claudeTerminalCommand("/index.html", false, "")).toBe("cd '/' && claude");
-});
-
-test("claudeTerminalCommand quotes a path a shell would otherwise split or reinterpret", () => {
-  expect(claudeTerminalCommand("/Users/a/my proj", true, "/Users/a")).toBe("cd '/Users/a/my proj' && claude");
-  expect(claudeTerminalCommand("/Users/a/it's", true, "/Users/a")).toBe(`cd '/Users/a/it'\\''s' && claude`);
-});
-
 // ---- copyToClipboard --------------------------------------------------------
 // Every explorer surface that writes text to the system clipboard (Copy Path,
-// Copy Paths, the Claude session command, Preview's trouble report) goes
+// Copy paths, Preview's trouble report) goes
 // through this one wrapper, precisely so the rule below lives in one place
 // rather than being repeated at each call site.
 function stubNavigatorClipboard(writeText: (text: string) => Promise<void>) {
@@ -218,29 +197,3 @@ test("a slow write does not clobber a newer copy the user made while it was in f
   expect(getClipboard()).toEqual({ paths: ["/c/d.csv"], op: "copy" });
 });
 
-// Open With marks the row that IS the default, so picking it clears `_mode`
-// and any other row writes one. The default is the shared `defaultMode`: on a
-// canvas node file that is the preferred node template (PT-8), never Code —
-// Code must write `_mode=code`, or the click lands back on the node's page.
-test("Open With: on a node file the node template is the default and Code writes _mode", () => {
-  const picked: Array<[string, boolean]> = [];
-  const modes = [
-    { mode: "code", path: "/t/code/template.html", icon: null },
-    { mode: "canvas_udf", path: "/t/canvas_udf/template.html", icon: null, conditional: true, node: true, prefer: true },
-    { mode: "api", path: "/t/api/template.html", icon: null },
-  ];
-  const rows = buildOpenWithItems(modes as never, (m, isDefault) => picked.push([m, isDefault]));
-  for (const row of rows as MenuItem[]) row.onClick?.();
-  expect(picked).toEqual([["code", false], ["canvas_udf", true], ["api", false]]);
-});
-
-test("Open With: without a preferred entry the first unconditional mode is the default", () => {
-  const picked: Array<[string, boolean]> = [];
-  const modes = [
-    { mode: "reader", path: "/t/reader/template.html", icon: null, conditional: true },
-    { mode: "code", path: "/t/code/template.html", icon: null },
-  ];
-  const rows = buildOpenWithItems(modes as never, (m, isDefault) => picked.push([m, isDefault]));
-  for (const row of rows as MenuItem[]) row.onClick?.();
-  expect(picked).toEqual([["reader", false], ["code", true]]);
-});

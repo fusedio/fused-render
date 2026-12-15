@@ -617,22 +617,6 @@
 .chat-root.narrow.view-preview .c-task-head .task-head-lead.is-back {
   display: none;
 }
-/* FULL SCREEN portals the whole head into the pane header's
-   `.side-header-lead` (preview.css), as it did the strip: there it is a bare
-   flex item — no border, no padding, no height of its own — so the header
-   does not grow. */
-.side-header-lead .task-head {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border-bottom: 0;
-  background: none;
-}
-.side-header-lead .task-head-row {
-  min-height: 0;
-}
-
 /* -- the rail's hover / favourite card (shell/claude-rail RailPeek) ----------
    The old head's box stays as a wrapper that lays out as NOTHING, so its
    Escape handler still reaches the shared head inside. The card's count and
@@ -1102,9 +1086,69 @@
   min-width: 0;
   overflow: hidden;
 }
-.task-head-crumb-sep {
+.task-head-crumb-slash {
   flex: 0 0 auto;
-  color: var(--fg-faint);
+  margin: 0 3px;
+  color: var(--fg-muted);
+  opacity: 0.7;
+  font-size: 11px;
+  line-height: 18px;
+}
+/* ONE PILL, `folder/file` (TaskHead; Akshil, 2026-12-15: "instead of Fused >
+   index.html, we make it one single Fused/index.html"): the crumb wears the
+   pill and its tags drop theirs; each half is still its own door. Plain (no
+   outline) on the active tab's own place, as a lone tag is. */
+.task-head .task-head-crumb.is-joined {
+  gap: 0;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+.task-head .task-head-crumb.is-joined:has(a.place-tag.is-door) {
+  border-color: var(--border);
+  background: rgba(var(--tint), 0.08);
+}
+.task-head .task-head-crumb.is-joined .place-tag {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  height: auto;
+}
+.task-head .task-head-crumb.is-joined a.place-tag.is-door {
+  color: var(--fg);
+}
+.task-head .task-head-crumb.is-joined a.place-tag.is-door:is(:hover, :focus-visible) {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* The folder half dim, the file half in full (Akshil, 2026-12-15: "different
+   colors help showing what this is"). */
+.task-head .task-head-crumb.is-joined > .task-head-place {
+  opacity: 0.75;
+}
+.task-head .task-head-crumb.is-joined .place-tag.has-icon {
+  gap: 3px;
+}
+/* THE CHAT'S PLACE IS ANOTHER TAB'S (Akshil, 2026-12-15: "the top left corner
+   grey doesn't grab attention when tabs are different so we do it yellow
+   accent when that becomes clickable button"): the place tag is a door only
+   then (claude-rail-lib `placeTags` `own`), and it wears the accent — alone,
+   or as the whole joined pill. */
+.task-head .task-head-crumb:not(.is-joined) > .task-head-place a.place-tag.is-door,
+.task-head .task-head-crumb.is-joined:has(> .task-head-place a.place-tag.is-door) {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.task-head .task-head-crumb:not(.is-joined) > .task-head-place a.place-tag.is-door:hover,
+.task-head .task-head-crumb.is-joined:has(> .task-head-place a.place-tag.is-door):hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+.task-head .task-head-crumb:has(> .task-head-place a.place-tag.is-door) a.place-tag.is-door {
+  color: var(--accent-soft);
 }
 .task-head-crumb > .task-head-place,
 .task-head-crumb > .task-head-where {
@@ -1232,8 +1276,8 @@
   background: var(--row-bg-hover);
   color: var(--fg);
 }
-/* …the glyph wearing the rail Git door's one status dot (git-dock-lib
-   `gitDoorDot`, the `.sidebar-rail-dot is-*` hues; D1551), sized to the head:
+/* …the glyph wearing one status dot (the `.sidebar-rail-dot is-*` hues;
+   D1551), sized to the head:
    5px with the same 1px ring, on the 14px glyph's top-right corner and inside
    the 20px button, so nothing clips it and the row keeps its height. THE
    WORKTREE HINT outranks it (an alert: the work moved into another
@@ -1287,11 +1331,10 @@
 .task-git-pr .chat-worktree-branch {
   flex: 1 1 auto;
 }
-/* Row 2: the ring, the agent's mark, the number and the title, in the one
-   line's own spacing. */
+/* Row 2: the ring, the number and the title, in the one line's own spacing. */
 .task-head.is-two-line .task-head-titlerow {
   gap: 12px;
-  padding-left: 4px;
+  padding-left: 0;
 }
 
 /* -- THE SAME TWO LINES IN A PANEL OR A PANE (TaskHead `twoLine`; Akshil,
@@ -1444,16 +1487,42 @@
    state — every rail window's head seats that button, so no card has to say
    it twice. The row bleeds to the head's edges: the head's side padding is
    taken back and given to the row. Row 2 (the title) keeps the head's ground.
-   The legacy heads (a bot's card) have their own row box. */
+   The legacy heads (a bot's card) have their own row box.
+   NOW THE STRIP'S BLACK (owner, 2026-12-07: "change the pin header color as
+   well … the first row should be black bg like we have tabbar bg"): the
+   ground the tab strip, the rails' heads and the side panel's row 1 stand on
+   (workspace.css `--ws-strip-bg`), in place of the hover row's grey. */
 .task-head:has(.rail-pin-btn.is-pinned) .task-head-row {
   margin: 0 -10px;
   padding: 0 10px;
-  background: var(--row-bg-hover);
+  background: var(--ws-strip-bg);
 }
 .claude-rail-peek-head:has(.rail-pin-btn.is-pinned) > .claude-rail-peek-row:first-child {
   margin: -4px -8px 0 -6px;
   padding: 4px 8px 0 6px;
-  background: var(--row-bg-hover);
+  background: var(--ws-strip-bg);
+}
+/* …AND THE REST OF IT IS THE SIDE PANEL'S HEAD (owner, 2026-12-08: "when i
+   click and drag i initiate pin behaviour, in that case make another line and
+   make 2nd row bg similar to 2nd row bg we have in expanded sidebar"): the
+   header line's rule under row 1, and row 2 on the panel's ground (the chat
+   column's `--c-panel`, `--bg-alt`), as workspace.css draws the panel's own
+   two-line head. Only a head of two rows: a one-row head's row is all of it. */
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
+  background: var(--bg-alt);
+  --pinned-rule: color-mix(in srgb, var(--fg) 22%, var(--ws-strip-bg));
+}
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row {
+  box-shadow: inset 0 -1px 0 var(--pinned-rule);
+}
+/* …AND ITS RULE IS THE PANEL HEAD'S (owner, 2026-12-08: "pin header and
+   expanded chat header the border css seems diff … make sure css
+   inconsistencies are not there"): the header line's colour (workspace.css
+   "The panel's heads' rule"). Its rows' measure is every two-line head's
+   ("EVERY TWO-LINE HEAD", below). */
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
+  /* The explorer bar's line, every task head's (workspace.css, 2026-12-09). */
+  border-bottom-color: var(--border);
 }
 /* A head of ONE row (the Bots and Git cards, a bot's card): the row is the
    whole head, so the ground runs down to the head's rule — the head's 5px
@@ -1473,18 +1542,43 @@
    are 28px boxes round a 14px glyph and the tags 20–22px, so row 1 is 35px
    with 7px on top (the tag sits 3px inside the button box); row 2 is 33px,
    its 22px archive seat between 4px and 7px (the 16px ring 3px inside the
-   seat). The head is 69px — the rail's windows, the side panel's chat and
-   the Tasks page's panel alike, pinned or not: a pin must not move the chat
-   under it (the pinned ground's own bands give way, below). */
+   seat). Since 2026-12-08 row 1 is the header line's 42px (below), so the
+   tags stand 11px down and the head is 76px — the rail's windows, the side
+   panel's chat and the Tasks page's panel alike, pinned or not: a pin must
+   not move the chat under it. */
 .task-head.task-head.is-two-line .task-head-row {
   box-sizing: border-box;
-  min-height: 35px;
-  padding-top: 7px;
+  /* ROW 1 IS THE HEADER LINE'S HEIGHT, ITS CONTROLS CENTRED (owner,
+     2026-12-08: every window's head the side panel's, so a pin moves
+     nothing and a pinned window reads as the panel): 42px, the band's rule
+     under it — the panel's own (workspace.css "THE PANEL'S TWO-LINE TASK
+     HEAD"). The head is 91px (row 2, below). */
+  min-height: calc(var(--chrome-head-h) - 1px);
+  padding-top: 0;
 }
 .task-head.task-head.is-two-line .task-head-titlerow {
   box-sizing: border-box;
+  /* ROW 2 IS THE PATH BAR'S HEIGHT (owner, 2026-12-09: "2nd row in universal
+     header should be bigger so it matches the path height"): a tab page's
+     own 48px bar (`--topbar-h`). Row 1's rule is drawn over this row's top
+     pixel and the head's own rule falls under it, so the head ends at the
+     strip's 43px plus 48 — the line under the explorer's path bar beside it.
+     The head is 91px. Its marks centre in the row. */
+  min-height: var(--topbar-h, 48px);
+  /* The chat's line height, the side panel's (2026-12-08): a window's head
+     reads as the panel's, and its title does not shift when it is pinned. */
+  line-height: 1.65;
+  /* No left inset: the ring centres under row 1's × (user, 2026-12-07). */
+  padding: 0 4px 0 0;
+}
+/* …BUT A PREVIEW WINDOW KEEPS ITS OWN (owner, 2026-12-09: "for click and
+   hover preview we revert it back to original size … for pin we keep same
+   size when we drag or pin"): a rail window not pinned keeps row 2's 33px,
+   its marks on the drawn ink (4px over, 7px under); pinned or dragged out it
+   takes the panel's 48px above. */
+.task-head.task-head.is-two-line.is-window:not(:has(.rail-pin-btn.is-pinned)) .task-head-titlerow {
   min-height: 33px;
-  padding: 4px 4px 7px;
+  padding: 4px 4px 7px 0;
 }
 /* ONE GAP BETWEEN EVERY MARK, ONE WASH ROUND EACH (Akshil, 2026-11-22/23:
    "uniform spacing … padding inside and outside the Open button and
@@ -1568,16 +1662,19 @@
   margin-left: -28px;
   margin-right: 0;
 }
-/* A pinned window's row 1 ground ends halfway between the tags and the
-   title, so the ground moves nothing: 10px over the tags, 5px under. */
+/* A PINNED WINDOW'S BAND IS THE PANEL'S (owner, 2026-12-08: "make sure css
+   inconsistencies are not there" between a pinned window's head and the side
+   panel's): the rows keep the measure every window's head has (above), so a
+   pin moves nothing; the band's rule stands under row 1, over row 2's first
+   pixel, as the panel's `::before` does (workspace.css). */
 .task-head.task-head.is-two-line:has(.rail-pin-btn.is-pinned) .task-head-row {
-  min-height: 37px;
-  padding-top: 7px;
-  padding-bottom: 2px;
-}
-.task-head.task-head.is-two-line:has(.rail-pin-btn.is-pinned) .task-head-titlerow {
-  min-height: 31px;
-  padding-top: 2px;
+  padding-bottom: 0;
+  /* THE PANEL'S LINE, NOT A BRIGHTER ONE (owner, 2026-12-09: "are we sure
+     1st row of expanded sidebar and popup window border color is same?"):
+     `--chrome-rule` is see-through; the panel's (workspace.css `::before`)
+     lies on the black band, this one fell on row 2's grey and read
+     brighter. Mixed onto the band's black here, it is the panel's pixel. */
+  box-shadow: 0 1px 0 var(--pinned-rule);
 }
 
 /* -- A RAIL WINDOW'S FIRST ROW: THE PLACE STANDS BY THE PIN, THE DOOR HAS
@@ -1619,19 +1716,39 @@
   margin-left: auto;
 }
 
-/* -- THE STAR SITS ON THE TIME (TaskHead `timeStarSlot`; Akshil, 2026-12-02:
-   "move the fav icon on top of the time in the second row on header hover.
-   No layout shifting — when we hover, instead of '56m ago' we show the star
-   icon … a universal header change") ---------------------------------------
+/* -- THE STAR FADES IN OVER THE TIME (TaskHead `timeStarSlot`; Akshil,
+   2026-12-07: "instead of replace we fade bg … so time is also still visible
+   but faded like we do in name and edit button"; superseding 2026-12-02's
+   "instead of '56m ago' we show the star icon") -----------------------------
    Every two-line head (the side panel's chat, the Tasks page's panel, the
-   rail's windows A and B): row 2's time is an a/b slot — THE A/B SLOTS'
-   mechanics above (one grid cell as wide as the wider occupant, `a` faded
-   out and `b` in, touch showing `b`) — the time at rest, the star while the
-   head is pointed at or holds the keyboard, and while a menu of its row is
-   open (the hold, PR #2324). The count beside it and the title never move.
-   A starred task shows its time at rest too. */
+   rail's windows A and B): row 2's time stands; the star fades in over its
+   right end, its right edge on the box's — under the ⋮ — and the time's end
+   fades out under it, the title's own ✎ mask (above). The box keeps the
+   wider of the two, so the count beside it and the title never move. A
+   starred task shows its time at rest too. */
 .task-head-starslot {
-  justify-items: end;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 22px;
+  min-height: 22px;
+}
+.task-head-starslot > .task-head-slot-b {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s ease;
+}
+/* UNDER THE ⋮, RIGHT EDGE ON ITS RIGHT EDGE (Akshil, 2026-12-07: "align it
+   … and kebab menu in 1st row from same right side"): row 2 stops 4px inside
+   the head (`.is-two-line .task-head-titlerow` padding) and row 1's ⋮ steps
+   2px out of it (its `margin-right: -2px`), so the star steps 6px out of its
+   box. It overlays, so nothing moves. */
+.task-head.is-two-line .task-head-starslot > .task-head-slot-b {
+  right: -6px;
 }
 .task-head-starslot :is(.task-star, .claude-rail-peek-star) {
   width: 22px;
@@ -1639,34 +1756,36 @@
   margin: 0;
   border-radius: 5px;
 }
-/* ON THE HEAD, NOT THE CARD: a rail window (and a two-line panel) shows its
-   `b` items while the pointer is anywhere on the window (`.is-hot`), but the
-   star waits for the head itself, as the Archive does (above) — "on header
-   hover". The keyboard anywhere in the head, or an open menu of its row,
-   shows it too. A panel's slot with no time (a draft, a pending row) keeps
-   its star standing (the count slot's rule, "A SLOT WITH NO FACT"); a rail
-   window's no-time slot is an empty box until the head is pointed at. */
-@media (hover: hover) {
-  .task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot:is(:has(> .task-head-slot-a), .is-window *) > .task-head-slot-b {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .task-head.task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot > .task-head-slot-a {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
-  opacity: 0;
-  pointer-events: none;
-}
-.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b {
+/* THE TRIGGERS ARE THE OLD SLOT'S, ALL OF THEM (owner, 2026-12-04: "hover
+   over the whole window or when window is in focus"): the pointer anywhere
+   on the window or on the head, the keyboard anywhere in it (TaskHead
+   `.is-hot`: a rail window, a pinned one, the side panel's chat, the Tasks
+   page's panel), and an open menu of its row (the hold, PR #2324). The
+   Archive still waits for the head. */
+.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b {
   opacity: 1;
   pointer-events: auto;
 }
+.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
+  -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+  mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+}
+/* A SLOT WITH NO TIME (a draft, a pending row): a panel's star stands; a rail
+   window's box is empty until the window is pointed at. */
 .task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b {
   opacity: 1;
   pointer-events: auto;
+}
+/* NO HOVER TO WAIT FOR (touch): the star stands over the faded time. */
+@media (hover: none) {
+  .task-head-starslot > .task-head-slot-b {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
+    -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+    mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+  }
 }
 
 /* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`; Akshil, 2026-12-02) ----------
@@ -1713,4 +1832,21 @@
     border-style: dotted;
     border-top-color: currentColor;
   }
+}
+
+/* NO PIN ICON ON A WINDOW (RailPin `is-quiet`, D1635): a window is pinned by
+   dragging its head. The button is kept for the keyboard, which cannot drag:
+   out of the row and unseen until it holds a visible focus, then the head
+   button it always was. A pinned window's × (`.is-close`) is not a pin and
+   is always drawn. */
+:is(.task-head, .claude-rail-peek-head, .modal-popover) .rail-pin-btn.rail-pin-btn.is-quiet:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
 }

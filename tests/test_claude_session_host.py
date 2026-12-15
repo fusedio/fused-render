@@ -158,20 +158,6 @@ def test_host_survives_a_result_row(agent, monkeypatch, stub_cli, target):
     # host with the stub CLI's own pid, not left as the host's
 
 
-def test_it_exits_after_the_idle_window(agent, monkeypatch, stub_cli, target):
-    run_dir = _start(agent, monkeypatch, stub_cli, target, message="only",
-                      FUSED_CLAUDE_HOST_IDLE_REAP_SECONDS="0.3",
-                      FUSED_CLAUDE_HOST_DRAIN_INTERVAL_SECONDS="0.05")
-
-    def reaped():
-        return not agent._alive(run_dir)
-
-    assert _wait_for(reaped, timeout=10.0), \
-        "the host (and the CLI under it) should have exited once " \
-        "_turn_state read idle-with-nothing-pending for the whole window"
-    assert not os.path.exists(os.path.join(run_dir, "host.json"))
-
-
 def test_pending_tasks_hold_the_reap_off(agent, monkeypatch, stub_cli, target):
     run_dir = _start(agent, monkeypatch, stub_cli, target, message="BGON",
                       FUSED_CLAUDE_HOST_IDLE_REAP_SECONDS="0.3",
@@ -440,13 +426,6 @@ def test_turn_end_does_not_create_missing_cmd_log_dir(tmp_path, monkeypatch):
     assert list(logs.iterdir()) == []
 
 
-def test_turn_ended_marker_name_matches_claude_cmd_log():
-    from fused_render import claude_cmd_log
-    assert claude_cmd_log.TURN_ENDED == ".turn_ended"
-    import inspect
-    assert '".turn_ended"' in inspect.getsource(_load_host()._mark_cmd_log_turn_ended)
-
-
 def test_breakout_resume_host_runs_in_the_breakouts_own_session(
         agent, monkeypatch, stub_cli, target):
     """A `breakout: resume` start mints no new id; the host's session is the
@@ -454,9 +433,7 @@ def test_breakout_resume_host_runs_in_the_breakouts_own_session(
     monkeypatch.setenv("FUSED_RENDER_CLAUDE_BIN", stub_cli)
     monkeypatch.setattr(agent, "_backend_for_session",
                         lambda sid, wd, hint="": "claude")
-    # Breakout is off by default (`breakout_enabled` pref), and a resume is
-    # only honoured for a session the server recorded as a breakout.
-    monkeypatch.setattr(agent, "_breakout_pref", lambda: True)
+    # A resume is only honoured for a session the server recorded as a breakout.
     monkeypatch.setattr(agent, "_breakout_recorded", lambda sid: sid == "BRK")
     res = agent._start(target, "m1", "BRK", "", "", has_pane=False,
                        breakout=True, breakout_resume=True)

@@ -28,44 +28,47 @@ _SRC = os.path.join(_ROOT, "frontend", "src")
 ALLOWED = {
     # ---- platform ---------------------------------------------------------
     "platform/lib/agent-backends.ts": "signal",
-    "platform/lib/bookmarks.ts": "tab",            # armed bookmark (sessionStorage)
     "platform/lib/bots-available.ts": "cache",     # last "server offers Bots" answer, re-read on boot
     "platform/lib/botsPulse.ts": "cache",          # pinned bot rows until the next poll lands
     "platform/lib/claude-defaults.ts": "signal",
+    "platform/lib/holiday-flag.ts": "cache",      # last "Holiday decorations" answer, re-read on boot; its storage event tells the window's other documents (D1683)
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
     "platform/lib/restart-store.ts": "signal",
     "platform/lib/theme.ts": "display",
-    "platform/lib/tours/index.ts": "display",       # one-shot tour seen (per viewer)
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
     "platform/ui/ServerStatusBanner.tsx": "dev",
     "platform/ui/UpdateNotifier.tsx": "tab",
     # ---- shell ------------------------------------------------------------
+    "shell/CanvasFolder.tsx": "tab",               # last canvas view (Workbench or Listing) in this window
     "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
+    "shell/S3Home.tsx": "tab",                      # the dashboard fold left open, in this window (D1672)
     "shell/ScheduleTaskViews.tsx": "tab",           # list memory, board lanes, group folds
     "shell/Scheduled.tsx": "import",
     "shell/TaskCards.tsx": "tab",
     "shell/TaskWorkspace.tsx": "display",           # group collapse state (per viewer)
     "shell/TerminalDrawer.tsx": "cache",            # pty ids re-checked against GET /api/terminal
-    "shell/UpdateCard.tsx": "tab",
-    "shell/claude-rail/rail-extras-flag.ts": "cache",  # flag's last prefs answer, re-read
     "shell/workspace/WorkspaceHost.tsx": "cache",   # the desk's last rows (CurrentAppsSection's memo), read to name a canvas's row for the open stamp; GET /api/current-apps is the truth
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
+    "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
     # ---- apps -------------------------------------------------------------
     "apps/ai_models/local/HubSearchScreen.tsx": "cache",
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
-    "apps/canvases/CanvasWorkspace.tsx": "cache",   # last fused whoami handle per env
+    "platform/lib/canvas-open.ts": "cache",   # last fused whoami handle per env
+    "apps/canvases/canvas-hero.tsx": "tab",         # last workbench frame insets, per tab (sessionStorage)
     "apps/canvases/feature-flag.ts": "cache",       # flag's last prefs answer, re-read (D1572)
     "apps/claude/ClaudeChat.tsx": "signal",
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
+    "apps/claude/ui/PlaceSwitchRow.tsx": "display",  # D1689 trial: which variant of the row shows (per viewer)
+    "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)
     "apps/claude/ui/debug-sent.ts": "dev",
     "apps/claude/ui/outbox.ts": "tab",              # queued lines survive a reload of this tab
     "apps/claude/ui/useRecentTasks.ts": "tab",
@@ -188,9 +191,6 @@ def test_the_functional_keys_are_gone_from_the_shell():
         "fused-render:sidebar",
         "fused-render:bookmarks-collapsed",
         "fused-render:current-apps-collapsed",
-        "fused-render:explorer-side-hidden",
-        "fused-render:explorer-side-width",
-        "fused-render:explorer-side-maximized",
         "fused-render:viewstate",
         "fused-render:scheduled-view",
         "fused-render:scheduled-cal-range",

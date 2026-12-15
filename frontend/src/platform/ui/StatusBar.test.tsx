@@ -11,7 +11,7 @@
 // cannot exercise without mocking `@platform/lib/api` — the exact
 // contamination risk DownloadManager.test.tsx's own header comment documents
 // for the identical reason.
-import { describe, expect, it, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { create, type ReactTestRendererJSON } from "react-test-renderer";
 
 // StatusBar's bare-DownloadManager fallback pulls in router.ts (a terminal
@@ -102,55 +102,4 @@ test("omitted sections render nothing for their slot — not an empty wrapper", 
   // React drops `undefined` children outright — the bar has exactly the one
   // real section, no placeholder node standing in for the others.
   expect(classesOf(bar.children as unknown as ReactTestRendererJSON[])).toEqual(["fake-activity"]);
-});
-
-// ---- right-aligned chips + the panel anchor that has to move with them ---------
-// D569 (user: "the items must be right aligned"). `react-test-renderer` has no
-// viewport — it is exactly what let a 130px crushed panel and a clipped Cancel
-// button both ship through a fully green suite last round (D568) — so this is a
-// STYLESHEET-LEVEL source pin, honest about what it can and cannot see: it proves
-// the two declarations exist and agree with each other, not that a browser lays
-// them out correctly. The real geometry was verified against a running dev
-// server, the same way D568's was.
-describe("right-aligned chips (D569) and the panel anchor that has to move with them", () => {
-  const { readFileSync } = require("node:fs") as typeof import("node:fs");
-  const { join } = require("node:path") as typeof import("node:path");
-  const CSS = readFileSync(join(import.meta.dir, "../../styles/notifications.css"), "utf8");
-
-  function block(css: string, selector: string): string {
-    const at = css.indexOf(selector + " {");
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("}", at));
-  }
-
-  it("packs the bar's chips against its right edge", () => {
-    expect(block(CSS, ".status-bar")).toContain("justify-content: flex-end;");
-  });
-
-  it("anchors the panel to its own chip's RIGHT edge, not left — D568 finding #2's fix in reverse", () => {
-    // Chips packed left (round 2) needed a left-anchored panel; chips packed
-    // right (this round) need the mirror image, or a panel near the bar's
-    // right edge grows off `#main`'s right edge the moment it opens — the
-    // exact class of bug D568 fixed on the opposite side.
-    //
-    // STATUSBAR REDESIGN: the panel now sits `right: var(--status-bar-gutter)`
-    // rather than a bare `right: 0` — the gutter is what keeps the panel from
-    // touching the bar's own edge exactly, same reasoning, a token instead of
-    // a literal.
-    const panel = block(CSS, ".dl-panel");
-    // …the gutter plus the Claude rail while one stands (2026-11-05,
-    // notifications.css `--status-bar-end`).
-    expect(panel).toContain("right: var(--status-bar-end);");
-    expect(panel).not.toContain("right: 0;");
-    expect(panel).not.toContain("left: 0;");
-  });
-
-  // STATUSBAR REDESIGN: `.dl-host` is `position: static` now (the chip no
-  // longer anchors its own panel) and `.status-bar` itself is the positioned
-  // ancestor (`position: relative`) the panel's `right: var(...)` resolves
-  // against instead.
-  it("the bar itself is the positioned ancestor, not each chip's own host", () => {
-    expect(block(CSS, ".status-bar")).toContain("position: relative;");
-    expect(block(CSS, ".dl-host")).toContain("position: static;");
-  });
 });

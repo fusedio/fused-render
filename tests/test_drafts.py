@@ -61,10 +61,8 @@ def state_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _clear_caches():
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
     yield
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
 
 
 @pytest.fixture(autouse=True)

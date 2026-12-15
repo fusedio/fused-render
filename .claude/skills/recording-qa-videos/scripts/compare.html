@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>before / after</title>
+<style>
+  :root { --bg:#0f0f0f; --panel:#191919; --line:#2e2e2e; --fg:#efefef; --dim:#9c9c9c; --before:#1757ac; --after:#519ced; --ok:#37c24c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
+  header { height: 76px; padding: 12px 22px 0; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+  header p { margin: 3px 0 0; color: var(--dim); font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 14px 14px; height: calc(100% - 76px); }
+  section { display: grid; grid-template-rows: 70px 1fr; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); min-width: 0; }
+  .head { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 18px; border-bottom: 1px solid var(--line); }
+  .who { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; }
+  .who i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .who small { display: block; font-weight: 400; color: var(--dim); font-size: 13px; margin-top: 1px; }
+  .clock { font: 600 34px/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .clock small { font-size: 17px; font-weight: 500; color: var(--dim); margin-left: 4px; }
+  .clock.done { color: var(--ok); }
+  .stage { position: relative; background: #111; min-height: 0; }
+  .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .veil { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; background: #111; text-align: center; }
+  .veil b { display: block; color: var(--fg); font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+  .veil.off { display: none; }
+  .state.ok { color: var(--ok); }
+  .state.bad { color: #e5534b; }
+  /* ONE BUILD: a walkthrough of a single server takes the whole frame. */
+  body.single main { grid-template-columns: 1fr; }
+  body.single section.off { display: none; }
+  /* A WALKTHROUGH (a scene with `steps`): no stopwatch unless the scene asks,
+     and the step being shown is written across the foot of the frame. */
+  body.walk:not(.timed) .clock { visibility: hidden; }
+  #caption { display: none; height: 58px; padding: 0 22px; align-items: center; gap: 14px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  #caption .n { flex: 0 0 auto; font: 600 15px ui-monospace, SFMono-Regular, Menlo, monospace; color: #111; background: #ffd43b; border-radius: 6px; padding: 5px 9px; }
+  body.walk #caption { display: flex; }
+  body.walk main { height: calc(100% - 76px - 58px); padding-bottom: 0; }
+  /* THE SYNC MARK: a corner square that goes white once, before the first
+     scene, at a page time the log records (`window.__sync`). runs.py finds that frame in the clip, and
+     with it turns every logged page time into a clip time. 16px at 0,0 is a
+     contract with runs.py. */
+  #sync { position: fixed; left: 0; top: 0; width: 16px; height: 16px; background: var(--bg); }
+  #sync.on { background: #fff; }
+</style></head><body>
+<div id="sync"></div>
+<header>
+  <h1 id="title">&nbsp;</h1>
+  <p id="sub">&nbsp;</p>
+</header>
+<main>
+  <section id="base">
+    <div class="head"><div class="who"><i style="background:var(--before)"></i><div><span class="name"></span> <small class="state">idle</small></div></div><div class="clock">0.0<small>s</small></div></div>
+    <div class="stage"><iframe></iframe><div class="veil"><div></div></div></div>
+  </section>
+  <section id="fix">
+    <div class="head"><div class="who"><i style="background:var(--after)"></i><div><span class="name"></span> <small class="state">idle</small></div></div><div class="clock">0.0<small>s</small></div></div>
+    <div class="stage"><iframe></iframe><div class="veil"><div></div></div></div>
+  </section>
+</main>
+<footer id="caption"><span class="n"></span><span class="t"></span></footer>
+<script>
+// The page that is RECORDED. Two panels (or one, `?single=1`), each over one
+// server's app: a stopwatch for timed runs, a caption and ✓/✗ for walkthroughs.
+//
+//   ?only=base|fix     ONE side per recording. The two clips are cut together
+//                      afterwards (compose.py), so the two servers and the two
+//                      pages never compete for this machine while on camera.
+//   ?base=<origin>&fix=<origin>     e.g. http://main.localhost:18801 and
+//                      http://pr.localhost:18802. Different HOSTNAMES on
+//                      purpose: two ports of 127.0.0.1 are one site, share one
+//                      renderer process, and each page waits on the other's work.
+//   ?baseLabel=&fixLabel=           what the panels are called
+//   ?harness=<absolute path of side.html>   served by each server's /render
+//   ?round=<ms>        the fixed length of one round, so the cuts line up
+//   ?health=<path>     what answers once a server is up (default /api/health)
+//
+// The recorder drives it: `await window.scene({...})` per scene (see SKILL.md),
+// reads `window.__done` and `window.__log`.
+const Q = new URLSearchParams(location.search);
+const ONLY = Q.get("only");
+const HARNESS = Q.get("harness");
+const ROUND_MS = Number(Q.get("round") || 8000);
+const HEALTH = Q.get("health") || "/api/health";
+const SIDES = {
+  base: { origin: Q.get("base"), label: Q.get("baseLabel") || "main", el: document.getElementById("base") },
+  fix: { origin: Q.get("fix"), label: Q.get("fixLabel") || "PR", el: document.getElementById("fix") },
+};
+for (const [name, s] of Object.entries(SIDES)) {
+  s.name = name;
+  s.el.querySelector(".name").textContent = s.label;
+  s.frame = s.el.querySelector("iframe");
+  s.clock = s.el.querySelector(".clock");
+  s.state = s.el.querySelector(".state");
+  s.veil = s.el.querySelector(".veil");
+  s.t0 = null; s.stopped = null; s.ready = false; s.waiters = {};
+}
+// The other panel stays on the page (the frame's geometry must be the same in
+// both clips) but is never driven. `?single=1`: there is no other build; the
+// one panel takes the frame.
+if (Q.get("single")) document.body.classList.add("single");
+for (const name of Object.keys(SIDES)) {
+  if (ONLY && name !== ONLY) { SIDES[name].el.classList.add("off"); delete SIDES[name]; }
+}
+const all = () => Object.values(SIDES);
+const both = (fn) => Promise.all(all().map(fn));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+window.__log = [];
+window.__done = true;
+window.__sync = null;
+// Called by the recorder once the recording is running (the clip's first frame
+// comes about a second after this page's own time starts, so a mark shown on
+// load would be missed).
+window.sync = () => requestAnimationFrame((now) => {
+  const mark = document.getElementById("sync");
+  mark.classList.add("on");
+  window.__sync = now;
+  setTimeout(() => mark.classList.remove("on"), 400);
+});
+
+function paint() {
+  const now = performance.now();
+  for (const s of all()) {
+    if (s.t0 === null) continue;
+    const ms = (s.stopped ?? now) - s.t0;
+    s.clock.firstChild.nodeValue = ms >= 10000 ? (ms / 1000).toFixed(1) : (ms / 1000).toFixed(2);
+    s.clock.classList.toggle("done", s.stopped !== null);
+  }
+  requestAnimationFrame(paint);
+}
+requestAnimationFrame(paint);
+
+addEventListener("message", (e) => {
+  const m = e.data || {};
+  if (m.from !== "side") return;
+  const s = all().find((x) => x.origin === e.origin);
+  if (!s) return;
+  if (m.event === "ready") s.ready = true;
+  // An answer to a command this page has since moved on from (a run that timed
+  // out here first) is not this run's.
+  else if (m.id !== s.cmdId) return;
+  for (const key of [m.event, "*"]) {
+    const w = s.waiters[key];
+    if (w) { delete s.waiters[key]; w(m); }
+  }
+});
+/** The next event from a side's harness (`*`: whichever comes), or null. */
+const next = (s, event, timeout) => new Promise((res) => {
+  s.waiters[event] = res;
+  setTimeout(() => { if (s.waiters[event] === res) { delete s.waiters[event]; res(null); } }, timeout);
+});
+const say = (s, text, verdict) => {
+  s.state.textContent = text;
+  s.state.classList.toggle("ok", verdict === true);
+  s.state.classList.toggle("bad", verdict === false);
+};
+const veil = (s, text) => {
+  if (text === null) return s.veil.classList.add("off");
+  s.veil.classList.remove("off");
+  s.veil.firstElementChild.innerHTML = "";
+  const b = document.createElement("b"); b.textContent = s.label;
+  s.veil.firstElementChild.append(b, text);
+};
+const zero = (s) => { s.t0 = null; s.stopped = null; s.clock.firstChild.nodeValue = "0.0"; s.clock.classList.remove("done"); };
+
+/** A side's harness, loaded once its server answers. */
+async function mount(s) {
+  if (s.ready) return;
+  for (;;) {
+    try { await fetch(s.origin + HEALTH, { mode: "no-cors", cache: "no-store" }); break; } catch { await sleep(80); }
+  }
+  const ready = next(s, "ready", 120000);
+  s.frame.src = `${s.origin}/render?path=${encodeURIComponent(HARNESS)}`;
+  await ready;
+}
+const fill = (cmd, round) => JSON.parse(JSON.stringify(cmd).replaceAll('"$round"', String(round)));
+/** Send a harness command, numbered, with the scene's timeout: the harness
+ *  watches for exactly as long as this page waits. */
+let cmdSeq = 0;
+const send = (s, cmd, round, timeout) => {
+  s.cmdId = ++cmdSeq;
+  s.frame.contentWindow.postMessage({ ...fill(cmd, round), id: s.cmdId, timeout }, "*");
+};
+
+/**
+ * ONE SCENE: a title, then `rounds` timed runs of one action.
+ *
+ *   title, sub     the header's two lines
+ *   rounds         how many timed runs (default 1)
+ *   reset          a harness command sent before each run (e.g. {cmd:"close"}),
+ *                  with `resetText` on the veil while it holds
+ *   action         the harness command that is TIMED: the clock runs from the
+ *                  moment it is sent to the frame its `ready` is painted. An
+ *                  index of "$round" is the round's number (0, 1, 2…)
+ *   fromStart      the clock starts NOW and includes waiting for the server to
+ *                  come up (a cold-start scene: the recorder starts the server
+ *                  just before calling this)
+ *   done           text for the panel when a run lands; `{count}` is how many
+ *                  elements matched
+ *   timeout        ms before a run gives up (default 180000)
+ */
+window.scene = async (sc) => {
+  window.__done = false;
+  document.getElementById("title").textContent = sc.title || "";
+  document.getElementById("sub").textContent = sc.sub || "";
+  document.body.classList.toggle("walk", !!sc.steps);
+  document.body.classList.toggle("timed", !!sc.timed);
+  all().forEach((s) => { zero(s); say(s, "idle"); });
+  if (sc.steps) { await walk(sc); window.__done = true; return; }
+  const rounds = sc.rounds || 1;
+  const timeout = sc.timeout || 180000;
+  const start = performance.now();
+  if (sc.fromStart) all().forEach((s) => { s.ready = false; s.frame.src = "about:blank"; s.t0 = start; say(s, "server starting"); veil(s, "server starting…"); });
+  await both(async (s) => { if (!sc.fromStart) veil(s, "connecting…"); await mount(s); });
+  for (let i = 0; i < rounds; i++) {
+    if (!(sc.fromStart && i === 0)) {
+      await both(async (s) => {
+        zero(s);
+        say(s, rounds > 1 ? `run ${i + 1} of ${rounds}` : "ready");
+        if (sc.reset) { send(s, sc.reset, i, timeout); veil(s, sc.resetText || "closed"); }
+      });
+      await sleep(1200);
+    }
+    const t0 = sc.fromStart && i === 0 ? start : performance.now();
+    await both(async (s) => {
+      s.t0 = t0; veil(s, null);
+      // A little longer than the harness watches, so its own `timeout` is what lands.
+      const landed = next(s, "*", timeout + 2000);
+      send(s, sc.action, i, timeout);
+      const got = await landed;
+      s.stopped = performance.now();
+      const ok = got && got.event === "shown";
+      say(s, ok ? (sc.done || "{count} on screen").replace("{count}", Number(got.count).toLocaleString("en-US")) : got ? got.event : "timed out");
+      // `at`: when the clock started, in this page's own time. runs.py turns it
+      // into the run's place in the clip through the sync mark.
+      window.__log.push({ kind: "run", scene: sc.title, round: i, side: s.name, at: Math.round(t0), ms: Math.round(s.stopped - t0), event: got ? got.event : "timeout", count: got && got.count });
+    });
+    // A fixed round length, so run N starts at the same offset in both clips.
+    await sleep(Math.max(1500, ROUND_MS - (performance.now() - t0)));
+  }
+  window.__done = true;
+};
+
+/**
+ * A WALKTHROUGH: a scene with `steps`. Each step is said across the foot of the
+ * frame, done in the app with the pointer and a labelled box drawn over it, and
+ * (when it has an `expect`) checked: the panel says ✓ or ✗.
+ *
+ *   steps[]:
+ *     say        the caption: what the viewer should notice, in plain words
+ *     cmd, …     a harness command and its fields (open / click / type / mark /
+ *                unmark / scroll / wait); `label` draws the box and its tag
+ *     expect     {ready, notReady}: what must be on screen afterwards
+ *     pass       the panel's words when it is (default: the caption)
+ *     hold       ms the step stays on screen after it lands (default 1800)
+ *     timeout    ms before the step counts as failed (default 15000)
+ *   timed        show the stopwatch over the whole walkthrough
+ *
+ * The log gets one row per side: the scene's place in the clip and every
+ * step's verdict.
+ */
+async function walk(sc) {
+  const cap = document.getElementById("caption");
+  const start = performance.now();
+  await both(async (s) => { veil(s, "connecting…"); await mount(s); veil(s, null); if (sc.timed) s.t0 = start; });
+  const verdicts = Object.fromEntries(all().map((s) => [s.name, []]));
+  for (let k = 0; k < sc.steps.length; k++) {
+    const { say: words, expect, pass, hold, timeout, ...cmd } = sc.steps[k];
+    const wait = timeout || 15000;
+    cap.querySelector(".n").textContent = `${k + 1} / ${sc.steps.length}`;
+    cap.querySelector(".t").textContent = words || "";
+    await both(async (s) => {
+      let got = { event: "shown" };
+      if (cmd.cmd) {
+        const landed = next(s, "*", wait + 2000);
+        send(s, cmd, k, wait);
+        got = await landed;
+      }
+      if (got && got.event === "shown" && expect) {
+        const landed = next(s, "*", wait + 2000);
+        send(s, { cmd: "wait", ...expect }, k, wait);
+        got = await landed;
+      }
+      const ok = !!got && got.event === "shown";
+      // Only a step that CHECKS something earns a tick: an action that merely ran proves nothing.
+      if (expect || !ok) say(s, ok ? `✓ ${pass || words || "as expected"}` : `✗ ${words || "step"}: ${got ? got.event : "timed out"}`, ok);
+      verdicts[s.name].push({ say: words || "", ok, checked: !!expect, event: got ? got.event : "timeout" });
+    });
+    await sleep(hold ?? 1800);
+  }
+  const end = performance.now();
+  for (const s of all()) {
+    if (sc.timed) s.stopped = end;
+    window.__log.push({ kind: "walk", scene: sc.title, side: s.name, at: Math.round(start), ms: Math.round(end - start), steps: verdicts[s.name] });
+  }
+}
+</script>
+</body></html>

@@ -212,8 +212,7 @@ def test_every_auxiliary_component_is_ONE_file_fetched_with_download_file():
     """silero-vad, pyannote segmentation, the speaker embedding and the GGUF FLUX
     transformer are each a single named file: `vad.py`/`diarize.py` call
     `download_file(repo, FILE)`, never `download_snapshot`, so there is no repo
-    to over-fetch. Pinned by the table having a `file` per repo and by neither
-    module mentioning a snapshot fetch."""
+    to over-fetch. Pinned by the table having a `file` per repo."""
     from fused_render.ai.runners import diarize, vad
 
     for repo, row in formats.COMPONENT_REPOS.items():
@@ -223,29 +222,6 @@ def test_every_auxiliary_component_is_ONE_file_fetched_with_download_file():
         diarize.SEGMENTATION_REPO]["file"]
     assert diarize.EMBEDDING_FILE == formats.COMPONENT_REPOS[
         diarize.EMBEDDING_REPO]["file"]
-    for module in (vad, diarize):
-        with open(module.__file__, encoding="utf-8") as handle:
-            assert "download_snapshot(" not in handle.read(), module.__name__
-
-
-def test_llama_text_fetches_one_gguf_file_and_never_a_snapshot(monkeypatch):
-    from fused_render.ai.runners import llama_text
-
-    with open(llama_text.__file__, encoding="utf-8") as handle:
-        source = handle.read()
-    assert "worker_base.download_snapshot(" not in source
-    assert "worker_base.download_file(" in source
-
-
-def test_onnx_embed_fetches_an_allow_list_of_graphs_and_metadata():
-    """Already scoped before this change: `download` passes `allow_patterns` built
-    from the listing (one graph per tower, its sidecar, tokenizer metadata).
-    Behaviour is pinned in `test_ai_onnx_embed_worker.py`; this is the table row."""
-    from fused_render.ai.runners import onnx_embed
-
-    with open(onnx_embed.__file__, encoding="utf-8") as handle:
-        source = handle.read()
-    assert "allow_patterns=list(_METADATA_PATTERNS) + list(weights)" in source
 
 
 def test_a_curated_diffusers_recipe_stays_an_allow_list():

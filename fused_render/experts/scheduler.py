@@ -1,5 +1,5 @@
-"""The daily update's timer: one daemon thread, a tick every ten minutes while the app is open and the flag is on,
-starting each expert's update once it is due (`update.due`)."""
+"""The daily update's timer: one daemon thread, a tick every ten minutes while the app is open, starting each
+expert's update once it is due (`update.due`)."""
 from __future__ import annotations
 
 import logging

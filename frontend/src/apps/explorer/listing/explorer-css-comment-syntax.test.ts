@@ -4,10 +4,7 @@
 // early. Everything after it on the following lines then parsed as CSS
 // declarations, and an apostrophe in ordinary prose ("isn't") opened a
 // string that never closed — a build failure (vite: "Unterminated
-// string") with no test failure, because every CSS test in this directory
-// (search-mode-chip.test.ts, search-completion-width.test.ts,
-// search-count-pin-degrade.test.ts) strips comments with a regex before
-// asserting anything, and `tsc` never parses CSS at all. `bun run build`
+// string") with no test failure, because `tsc` never parses CSS at all. `bun run build`
 // was the only thing that actually caught it.
 //
 // CSS comments do not nest and have no escape mechanism, so the fix is

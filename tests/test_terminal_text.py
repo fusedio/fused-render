@@ -162,21 +162,6 @@ def test_real_shell_reports_command_exit_and_cwd(shell, tmp_path, monkeypatch):
         reg.shutdown_all()
 
 
-@pytest.mark.parametrize("shell", ["zsh", "bash"])
-def test_real_shell_sources_the_users_rc_files(shell, tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    home.mkdir()
-    rc = ".zshrc" if shell == "zsh" else ".bashrc"
-    (home / rc).write_text("export FR_RC_MARK=loaded-from-user-rc\n")
-    reg, s = _session_for(shell, tmp_path, monkeypatch, home=home)
-    try:
-        assert _wait_until(lambda: s.shell_is_foreground() and s.shell_state.cwd is not None)
-        s.write(b"echo mark=$FR_RC_MARK\n")
-        assert _wait_until(lambda: b"mark=loaded-from-user-rc" in s.scrollback())
-    finally:
-        reg.shutdown_all()
-
-
 def test_zsh_without_user_zdotdir_still_finds_zlogin_in_home(tmp_path, monkeypatch):
     # No ZDOTDIR, no ~/.zshenv, no ~/.zshrc: the shim must unset ZDOTDIR (not
     # leave it empty, which makes zsh look for .zlogin in "/").

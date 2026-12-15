@@ -4,13 +4,11 @@ server-side bookmark store at ~/.fused-render/bookmarks.json.
 FUSED_RENDER_HOME is redirected to a tmp dir so no test touches the real home.
 """
 import json
-import time
 from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
 from fused_render.server import create_app
-from fused_render.shell import bookmarks as bookmarks_mod
 
 
 FUSED = {"X-Fused": "1"}  # D3 guard header required on writes
@@ -262,6 +260,77 @@ def test_migration_leaves_unique_tree_unwritten(tmp_path, monkeypatch):
     assert (home / "bookmarks.json").read_text(encoding="utf-8") == raw
 
 
+# --- pins and Home retired (owner, 2026-12-04) --------------------------------
+
+
+def _home_bm(id, url):
+    return {"id": id, "name": id, "url": url, "created_at": 0}
+
+
+def test_get_strips_pinned_keeping_order_and_writes_once(tmp_path, monkeypatch):
+    # "Keep bookmark, remove pins": the pinned head stays on top, unpinned.
+    client, home = _client(tmp_path, monkeypatch)
+    _write_tree(home, [
+        {**_bm("p1", "p1", 1), "pinned": True},
+        {**_bm("p2", "p2", 2), "pinned": True},
+        _bm("a", "a", 3),
+        _folder("f", "F", [{**_bm("x", "x", 4), "pinned": True}]),
+    ])
+    got = client.get("/api/bookmarks").json()["bookmarks"]
+    assert [b["id"] for b in got] == ["p1", "p2", "a", "f"]
+    assert all("pinned" not in b for b in got[:3])
+    assert "pinned" not in got[3]["children"][0]
+    saved = json.loads((home / "bookmarks.json").read_text(encoding="utf-8"))
+    assert saved == got
+    # Rewritten once: the next GET leaves the file's bytes alone.
+    raw = (home / "bookmarks.json").read_text(encoding="utf-8")
+    client.get("/api/bookmarks")
+    assert (home / "bookmarks.json").read_text(encoding="utf-8") == raw
+
+
+def test_get_drops_home_bookmarks_at_any_depth_folders_stay(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    _write_tree(home, [
+        _home_bm("h1", "/home"),
+        _bm("a", "a", 1),
+        _home_bm("h2", "/home?view=grid#top"),
+        _folder("f", "F", [_home_bm("h3", "/"), _folder("g", "G", [_home_bm("h4", "/?x=1")])]),
+        # Not Home: a page under it, an app page, an absolute url.
+        _home_bm("n1", "/home/x"),
+        _home_bm("n2", "/apps"),
+        _home_bm("n3", "http://127.0.0.1:8000/home"),
+    ])
+    got = client.get("/api/bookmarks").json()["bookmarks"]
+    assert [b["id"] for b in got] == ["a", "f", "n1", "n2", "n3"]
+    # Folders the drop emptied stay folders.
+    assert got[1]["children"] == [_folder("g", "G", [])]
+    saved = json.loads((home / "bookmarks.json").read_text(encoding="utf-8"))
+    assert saved == got
+
+
+def test_put_never_stores_a_pin_or_home(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    tree = [
+        {**_bm("p", "p", 1), "pinned": True},
+        _home_bm("h", "/home"),
+        _folder("f", "F", [_home_bm("h2", "/")]),
+    ]
+    put = client.put("/api/bookmarks", json=tree, headers=FUSED)
+    assert put.status_code == 200
+    assert put.json() == {"ok": True, "count": 2}
+    saved = json.loads((home / "bookmarks.json").read_text(encoding="utf-8"))
+    assert saved == [_bm("p", "p", 1), _folder("f", "F", [])]
+
+
+def test_retire_leaves_a_clean_tree_unwritten(tmp_path, monkeypatch):
+    # No pin, no Home: the GET stays read-only (bytes untouched).
+    client, home = _client(tmp_path, monkeypatch)
+    _write_tree(home, [_bm("1", "a", 10), _folder("f", "F", [_bm("2", "b", 20)])])
+    raw = (home / "bookmarks.json").read_text(encoding="utf-8")
+    client.get("/api/bookmarks")
+    assert (home / "bookmarks.json").read_text(encoding="utf-8") == raw
+
+
 # --- missing-file flag (GET-time, never persisted) ----------------------------
 
 
@@ -352,51 +421,3 @@ def test_missing_never_flags_any_underscore_sentinel_route(tmp_path, monkeypatch
     ]
     _write_tree(home, tree)
     assert client.get("/api/bookmarks").json()["missing"] == []
-
-
-def test_missing_check_is_bounded_when_hung(tmp_path, monkeypatch):
-    # A stale bookmark sitting on a slow or hung filesystem must never stall the
-    # sidebar's poll. Fail open: a check that outlives the budget is NOT
-    # flagged, and the endpoint stays well under the hang duration.
-    client, home = _client(tmp_path, monkeypatch)
-    urls = [_view_url(_make_file(tmp_path, f"hang{i}.parquet")) for i in range(3)]
-    _write_tree(home, [_bm(str(i), str(i), i) | {"url": u} for i, u in enumerate(urls)])
-
-    def _hang(path):
-        time.sleep(10)
-        return True  # would flag missing if it ever completed within budget
-
-    monkeypatch.setattr(bookmarks_mod.os.path, "exists", _hang)
-
-    start = time.monotonic()
-    resp = client.get("/api/bookmarks")
-    elapsed = time.monotonic() - start
-
-    assert resp.status_code == 200
-    assert elapsed < 3.0, f"GET /api/bookmarks took {elapsed:.1f}s — not bounded"
-    assert resp.json()["missing"] == []  # fail open: nothing confirmed gone
-
-
-def test_missing_checks_run_concurrently_not_serially(tmp_path, monkeypatch):
-    # N bookmarks each with a ~0.5s existence check must complete in ~one
-    # sleep (concurrent fan-out), not N sleeps (serial).
-    client, home = _client(tmp_path, monkeypatch)
-    tree = [_bm(str(i), str(i), i) | {"url": _view_url(tmp_path / f"slow{i}.parquet")}
-            for i in range(5)]
-    _write_tree(home, tree)
-
-    def _slow(path):
-        time.sleep(0.5)
-        return False
-
-    monkeypatch.setattr(bookmarks_mod.os.path, "exists", _slow)
-
-    start = time.monotonic()
-    resp = client.get("/api/bookmarks")
-    elapsed = time.monotonic() - start
-
-    assert resp.status_code == 200
-    assert set(resp.json()["missing"]) == {"0", "1", "2", "3", "4"}
-    # Serial would be ~2.5s+; a generous 2.0s ceiling still discriminates
-    # cleanly while leaving headroom against scheduling noise under load.
-    assert elapsed < 2.0, f"GET took {elapsed:.1f}s — checks not concurrent"

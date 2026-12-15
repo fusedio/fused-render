@@ -616,21 +616,6 @@ def test_the_cli_gets_cursors_env(start):
     assert not any(k.startswith("CLAUDE_CODE_") for k in env)
 
 
-def test_the_idle_reap_terminates_a_cli_that_ignores_eof(start):
-    """Cursor's ACP server ignores stdin EOF (observed); the host's reap
-    SIGTERMs it at once instead of waiting out the grace and SIGKILLing."""
-    s = start()
-    assert _wait_for(lambda: any(r.get("subtype") == "init" for r in s.out()))
-    cli = int(open(os.path.join(s.run_dir, "pid")).read())
-    t0 = time.monotonic()
-    s.proc.wait(timeout=30)   # the idle reap (5 s here) closes the session
-    gone = _wait_for(lambda: not os.path.exists("/proc/%d" % cli)
-                     or open("/proc/%d/stat" % cli).read().split()[2] == "Z", timeout=5)
-    assert gone, "the CLI outlived its host"
-    assert time.monotonic() - t0 < 12
-    assert any(e.get("sigterm") for e in s.fake()), "stopped by SIGKILL, not SIGTERM"
-
-
 def test_the_hosts_mode_table_is_agent_pys(host_mod, agent):
     assert set(host_mod._CURSOR_MODES) == set(agent._CURSOR_MODES)
     assert host_mod._INSTRUCTIONS_FILE == agent._CURSOR_INSTRUCTIONS

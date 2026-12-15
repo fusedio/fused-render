@@ -12,11 +12,7 @@
 // sanitizing is a security boundary, and these two are about what the reader
 // sees. `renderMd`'s own fallback is covered at the bottom.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-
-
-import { parseMarkdownStage, renderMd, shellRunText, TABLE_WRAP_CLASS } from "./markdown";
+import { parseMarkdownStage, renderMd, shellRunText } from "./markdown";
 
 const md = parseMarkdownStage;
 
@@ -33,14 +29,6 @@ test("`breaks: true` does not break a table: a lone newline is still a <br> (#14
   // first. This is the config that shipped; it is the CSS that was missing.
   expect(md("| a |\n| --- |\n| 1 |\n")).toContain("<table>");
   expect(md("one\ntwo\n")).toContain("<br>");
-});
-
-test("the table scroller's class is the one the stylesheet paints", () => {
-  const css = readFileSync(
-    join(dirname(new URL(import.meta.url).pathname), "../styles/transcript.css"),
-    "utf8",
-  );
-  expect(css).toContain("." + TABLE_WRAP_CLASS);
 });
 
 // ── the raw-HTML rule (#16) ────────────────────────────────────────────────
@@ -176,4 +164,13 @@ test("a prose-labelled link does not get c-link-url", () => {
   const h = parseMarkdownStage("[the docs](https://example.com/docs)");
   expect(h).not.toContain("c-link-url");
   expect(h).toContain("c-link-lead");
+});
+
+test("a link to a canvas comment thread opens in the app, not the file preview or a new tab", () => {
+  const html = md("[the map thread](/canvases/prod/Wildfire?comment=thr_1)\n");
+  expect(html).toContain('href="/canvases/prod/Wildfire?comment=thr_1"');
+  expect(html).toContain('data-app-route="/canvases/prod/Wildfire?comment=thr_1"');
+  expect(html).not.toContain("data-path");
+  expect(html).not.toContain('target="_blank"');
+  expect(html).toContain(">the map thread</a>");
 });

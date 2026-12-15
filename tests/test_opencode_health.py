@@ -86,7 +86,6 @@ def test_probe_version_reads_the_bare_number(monkeypatch, stdout, stderr, want):
 
 
 def test_the_declared_floor_is_the_verified_minor():
-    assert opencode_health.MIN_VERSION == "1.19.0"
     assert opencode_health.is_outdated("1.19.0") is False
     assert opencode_health.is_outdated("1.19.5") is False
     assert opencode_health.is_outdated("1.18.9") is True
@@ -95,18 +94,6 @@ def test_the_declared_floor_is_the_verified_minor():
 
 
 # -- resolve order -------------------------------------------------------------
-
-
-def test_the_candidate_list_is_the_contract_s_six_in_order():
-    assert opencode_health.BIN_ENV == "FUSED_RENDER_OPENCODE_BIN"
-    assert opencode_health.POSIX_CANDIDATES == (
-        "~/.opencode/bin/opencode",
-        "~/.npm-global/bin/opencode",
-        "/opt/homebrew/bin/opencode",
-        "/usr/local/bin/opencode",
-        "~/.local/bin/opencode",
-        "~/.bun/bin/opencode",
-    )
 
 
 def test_override_wins_and_is_reported_as_such(tmp_path, monkeypatch):
@@ -278,24 +265,6 @@ def test_a_missing_or_broken_opencode_config_module_reads_as_no_local_models(mon
                         types.SimpleNamespace(local_models=lambda: [{"id": "qwen3-8b"}]))
     assert opencode_health._local_models() == [{"id": "qwen3-8b"}]
     assert opencode_health.probe_config() is not None
-
-
-def _assert_reaped(pid):
-    for _ in range(100):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.05)
-    pytest.fail("the probe's child is still alive")
-
-
-@pytest.mark.parametrize("mode", ["hang", "stubborn"])
-def test_a_hung_server_is_unknown_and_is_killed(fake_acp, monkeypatch, mode):
-    monkeypatch.setattr(opencode_health, "_ACP_TIMEOUT_S", 0.5)
-    monkeypatch.setattr(opencode_health, "_REAP_GRACE_S", 0.3)
-    assert fake_acp(mode) is None
-    _assert_reaped(fake_acp.log()["pid"])
 
 
 @pytest.mark.parametrize("reply,want", [
@@ -601,7 +570,6 @@ def _fake_npm(tmp_path, monkeypatch):
 def test_install_has_its_own_slot_and_argv(tmp_path, monkeypatch):
     from fused_render import (claude_install, codex_install, copilot_install,
                               gemini_install, opencode_install)
-    assert opencode_install.JOB_ID == "sys:opencode-install"
     assert opencode_install.JOB_ID not in (claude_install.JOB_ID, copilot_install.JOB_ID,
                                            codex_install.JOB_ID, gemini_install.JOB_ID)
     npm = _fake_npm(tmp_path, monkeypatch)

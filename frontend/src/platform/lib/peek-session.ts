@@ -9,16 +9,14 @@
 //
 //   - the Tasks side peek (shell/TaskPeek.tsx) publishes the session its
 //     chat is on (`publishPeekSession`), null while it shows none;
-//   - every URL-backed chat mount — the app page's and the canvas page's
-//     Claude pane, the explorer's sidebar, content pane and folder pane —
-//     announces the URL's `session_id` while it is mounted
+//   - every URL-backed chat mount (a file's `claude` content mode) announces
+//     the URL's `session_id` while it is mounted
 //     (apps/claude/ChatMount `announcePaneSession`).
 //
-// THE PANE ANNOUNCEMENTS CROSS FRAMES (Bugbot, PR #2108): the canvas page's
-// node chat runs in its own same-origin frame (CanvasWorkspace
-// `preview-side-frame`), whose modules are a second copy — an announcement
-// kept in module memory alone never reaches the shell's card, and the card
-// kept its composer beside the node's. So, like platform/lib/last-chat, each
+// THE ANNOUNCEMENTS CROSS FRAMES (Bugbot, PR #2108): a chat in another
+// same-origin frame (a tab's page) runs on a second copy of the modules — an
+// announcement kept in module memory alone never reaches the shell's card, and
+// the card kept its composer beside that chat's. So, like platform/lib/last-chat, each
 // document also writes its own announcements to sessionStorage
 // (`fused-render:pane-sessions`, a JSON array of `{sid, doc}`; `doc` is an id
 // minted per document load) and every document reads the union — its own

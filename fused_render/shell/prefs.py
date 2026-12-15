@@ -28,6 +28,11 @@ offered at all — opt-in, default off; see ``canvases_enabled``),
 Export action — opt-in, default off; see ``app_sharing_enabled``),
 **live_previews_enabled** (whether card thumbnails may render the live app
 in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
+**tasks_left_enabled** and **tasks_inbox_enabled** (legacy, no longer read:
+the task rail on the left and its inbox were Experimental switches until
+2026-12-14 and are always on now, D1686 — ``tasks_left_enabled()`` and
+``tasks_inbox_enabled()`` answer ``True``; a stored key is left alone and
+ignored),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
@@ -87,7 +92,6 @@ locally like shell/bookmarks.py's guard is.
 import logging
 import os
 import re
-import sys
 import threading
 import time
 
@@ -284,31 +288,6 @@ def canvases_enabled() -> bool:
     return read_prefs().get("canvases_enabled") is True
 
 
-def canvases_embed_proxy_enabled() -> bool:
-    """Whether the custom canvas environment's embedded workbench loads
-    through the loopback proxy that attaches the user's own bearer
-    (fused_render/canvas_embed_proxy.py; default off — opt-in). For a custom
-    deployment whose gateway requires a login for the workbench pages: a
-    cross-site iframe never carries that login cookie, so without the proxy
-    the frame is redirected to the identity provider and never renders. A
-    feature flag read by canvases status; the hosted environments ignore it.
-
-    `[render] canvases_embed_proxy_enabled` in the fused settings file, when
-    set, wins over the stored preference (`canvases_embed_proxy_pinned`)."""
-    pinned = canvases_embed_proxy_pinned()
-    if pinned is not None:
-        return pinned
-    return read_prefs().get("canvases_embed_proxy") is True
-
-
-def canvases_embed_proxy_pinned() -> bool | None:
-    # Imported here, not at module top: canvases is the heavier module and
-    # calls.py imports prefs on a hot path.
-    from fused_render.canvases import fused_settings_embed_proxy
-
-    return fused_settings_embed_proxy()
-
-
 def native_windows_enabled() -> bool:
     """Whether the macOS app shows the shell in its own native windows
     (mac_window.py) instead of browser tabs (default ON — opt-out).
@@ -393,6 +372,24 @@ def live_previews_enabled() -> bool:
     return read_prefs().get("live_previews_enabled") is True
 
 
+def tasks_left_enabled() -> bool:
+    """Whether the task rail stands on the LEFT of the window: ALWAYS, since
+    2026-12-14 (D1686). It was an Experimental switch (`tasks_left_enabled` in
+    prefs.json, D1614); the getter stays for readers of the payload's key, and a
+    stored key is ignored. Not consulted by any server route.
+    """
+    return True
+
+
+def tasks_inbox_enabled() -> bool:
+    """Whether the left bar's list under its + is an INBOX: ALWAYS, since
+    2026-12-14 (D1686). It was an Experimental switch (`tasks_inbox_enabled` in
+    prefs.json, D1632); the getter stays for readers of the payload's key, and a
+    stored key is ignored. Not consulted by any server route.
+    """
+    return True
+
+
 def monitor_enabled() -> bool:
     """Whether the process Monitor is offered (default off — opt-in).
 
@@ -443,31 +440,6 @@ def contrib_remix_enabled() -> bool:
     return read_prefs().get("contrib_remix_enabled") is True
 
 
-def task_peek_enabled() -> bool:
-    """Whether the Tasks page opens a task in a SIDE PANEL beside the list
-    instead of navigating to the Explorer — ALWAYS, since 2026-09-20 (Akshil:
-    "remove the flag of ... sidebar peek"). The switch is gone from
-    Preferences and the PUT no longer accepts `task_peek_enabled`; a stored
-    value from an older build is ignored, so nobody is stranded on the
-    navigate-away path with no way back. Kept as a function, and kept in the
-    GET payload as `task_peek.enabled`, because the client's flag module still
-    reads it — a server that sends nothing reads as ON there too.
-    """
-    return True
-
-
-def project_peek_enabled() -> bool:
-    """Whether the APP PAGE's Tasks tab (`/apps/<folder>?_tab=tasks`) opens a
-    task in the same side panel `/tasks` does — ALWAYS, since 2026-09-21
-    (Akshil: the flag came off once the surface settled). The switch is gone
-    from Preferences and the PUT no longer accepts `project_peek_enabled`; a
-    stored value from the flagged build is ignored. Kept as a function, and
-    kept in the GET payload as `task_peek.project`, because the client's type
-    still names it — a server that sends nothing reads as ON there too.
-    """
-    return True
-
-
 def notify_terminal_sessions_enabled() -> bool:
     """Whether a finished-task notification fires for a session started from
     an INTERACTIVE TERMINAL (`claude` typed by hand) rather than only one
@@ -508,6 +480,14 @@ def project_queue_enabled() -> bool:
     return read_prefs().get("project_queue_enabled") is True
 
 
+def holiday_decorations_enabled() -> bool:
+    """Whether the window wears its holiday decorations — a Santa hat on the
+    left rail's Fused mark and light snow across the header band — from Dec 1
+    to Jan 7 (D1683). Default ON: only a stored `false` is off. The season is
+    the page's to decide (local date); this is only the reader's switch."""
+    return read_prefs().get("holiday_decorations_enabled") is not False
+
+
 def chat_recap_enabled() -> bool:
     """Whether the in-chat recap fold ("while you were away" and on open, in the
     chat and the Tasks peek) is shown (default ON — only a stored `false` is
@@ -515,24 +495,6 @@ def chat_recap_enabled() -> bool:
     not affect Tasks titles. The old `task_recap_titles_enabled` key is ignored.
     """
     return read_prefs().get("chat_recap_enabled") is not False
-
-
-def experts_enabled() -> bool:
-    """Whether Experts are on. DEFAULT ON (owner, 2026-12-03: "turn these flags on by default"). Env
-    `FUSED_RENDER_EXPERTS` "1"/"0" wins both ways; else only a stored `false` is off. Off, no Bots rows,
-    no routes, no task tools, no timers."""
-    env = os.environ.get("FUSED_RENDER_EXPERTS")
-    if env in ("1", "0"):
-        return env == "1"
-    return read_prefs().get("experts_enabled") is not False
-
-
-def breakout_enabled() -> bool:
-    """Whether Breakout (research-only side chats seeded from selected messages)
-    is available (default off — opt-in beta). Off, no Breakout buttons render
-    and the agent refuses `breakout` starts. Only a stored `true` is on, or
-    Experts on (an expert's breakout is the plain one)."""
-    return experts_enabled() or read_prefs().get("breakout_enabled") is True
 
 
 def canvas_shot_slow_fallback_enabled() -> bool:
@@ -547,67 +509,12 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
 
 
-def rail_extras_enabled() -> bool:
-    """Whether the Claude rail's extras are on (owner, 2026-11-23; the
-    expandable rail it also held was removed 2026-11-30): a file page's other
-    views (the mode menu's entries, the active one left out) as doors above
-    Git, each previewing the file that way in a rail card; and FREE PINS — a
-    pinned rail window keeps its exact place and size and the rail's column
-    goes to a second, non-pinned window (up to four windows). DEFAULT ON
-    (owner, 2026-12-03: "turn these flags on by default … it is stable
-    enough"): only a stored `false` is off, the `is not False` idiom of
-    `chat_recap_enabled`. The three switches it replaced (file views on the rail, the
-    expandable rail, free rail pins) are ignored if still on disk.
-    """
-    return read_prefs().get("rail_extras_enabled") is not False
-
-
-def left_rail_peek_enabled() -> bool:
-    """Whether the collapsed LEFT sidebar's icons preview their page in a
-    hover card (owner, 2026-11-27: "Left sidebar preview"): Home, Search, AI
-    Models, Community, each project, canvas and favourite get the Claude
-    rail's window A card — hover to preview, a press inside keeps it, its pin
-    holds it — while a click on the icon still navigates. Default off: only a
-    stored `true` was on.
-
-    TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
-    `true` is ignored and Settings no longer draws its row. The code and the
-    PUT key stay so it can come back by restoring the read below.
-    """
-    return False
-
-
-def rail_section_cap_enabled() -> bool:
-    """Whether a workspace's rail caps each of its two sections (the active
-    tab's tasks, the other tabs') at three slots, the third a count item that
-    opens the Tasks page on that section's projects (owner, 2026-11-30;
-    SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
-    is read with it through /api/config, so flipping it reloads the window.
-    DEFAULT ON (owner, 2026-12-03, with `workspace_tabs_enabled`): only a
-    stored `false` is off.
-    """
-    return read_prefs().get("rail_section_cap_enabled") is not False
-
-
 def browser_tabs_enabled() -> bool:
-    """Whether web links open as BROWSER TABS of a workspace window (SPEC
-    §58) instead of the default browser — default off (opt-in). It only
-    does anything in the macOS app's Chromium windows with tabs on
-    (`workspace_tabs_enabled`); everywhere else links open as before.
-    Only a stored ``true`` turns it on."""
+    """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
+    instead of the default browser — default off (opt-in). It only does
+    anything in the macOS app's Chromium windows; everywhere else links open
+    as before. Only a stored ``true`` turns it on."""
     return read_prefs().get("browser_tabs_enabled") is True
-
-
-def workspace_tabs_enabled() -> bool:
-    """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
-    tabs on the left, each a normal page in its own frame; Home is the Fused
-    icon on the left. Read by the shell once per load through /api/config, so
-    flipping it reloads the window. DEFAULT ON (owner, 2026-12-03: "turn
-    these flags on by default for the user … it is stable enough"): only a
-    stored `false` is off, so an install that never touched the switch gets
-    the workspace and one that turned it off keeps its choice.
-    """
-    return read_prefs().get("workspace_tabs_enabled") is not False
 
 
 def task_summary_titles_enabled() -> bool:
@@ -619,6 +526,7 @@ def task_summary_titles_enabled() -> bool:
     "Stable AI titles"; the key predates that name.
     Rows then carry `title_mode: "summary"`; the key is absent when off."""
     return read_prefs().get("task_summary_titles_enabled") is True
+
 # ---- moved off localStorage (D1386) -----------------------------------------
 #
 # The four below were browser localStorage keys until D1386. localStorage is
@@ -633,7 +541,12 @@ def task_summary_titles_enabled() -> bool:
 #: what it does not know, so a newer client's tab survives an older server.
 _TASKS_VIEW_TAB_RE = re.compile(r"^[a-z_]{1,24}$")
 MAX_TASKS_VIEW_TABS = 8
-MAX_PINNED_TASKS = 500
+# The old ``pinned_tasks`` pref is retired: starred tasks form the Favourites group (D1652).
+#: The workspace's shared pinned tabs (SPEC §56 WS-58): one list for every
+#: window, each a page's same-origin path+query.
+MAX_PINNED_TABS = 50
+MAX_PINNED_TAB_URL = 8 * 1024
+_PINNED_TAB_BAD = re.compile(r"[\\\x00-\x1f\x7f]")
 
 
 def bots_autostage() -> bool:
@@ -667,13 +580,31 @@ def tasks_view_tabs() -> list[str]:
     return list(dict.fromkeys(tabs))[:MAX_TASKS_VIEW_TABS]
 
 
-def pinned_tasks() -> list[str]:
-    """Task keys pinned to the top of the Tasks page's Detailed view, in order.
-    ``[]`` when unset or unreadable; never raises."""
-    value = read_prefs().get("pinned_tasks")
+def is_pinned_tab_url(value) -> bool:
+    """A pinned tab's page: a same-origin path+query — one leading ``/``
+    (never ``//``), no backslash or control character (frontend workspace-lib
+    `isPlainPath`), not Home (tab 0 is always pinned and never listed), and
+    not a host's whole ``_tabs`` list read as one item (`isTabsListUrl`:
+    ``/home,/explorer/view/…,.``, stored by an older build's legacy-url
+    rewrite; dropped here, so a stored one leaves the list on load)."""
+    if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
+        return False
+    if len(value) > MAX_PINNED_TAB_URL or _PINNED_TAB_BAD.search(value):
+        return False
+    path = value.split("?", 1)[0].split("#", 1)[0]
+    if path.split(",", 1)[0] in ("/", "/home") and "," in path:
+        return False
+    return path not in ("/", "/home")
+
+
+def pinned_tabs() -> list[str]:
+    """The workspace's pinned tabs, shared by every window, in strip order
+    (Home is not listed: it is always tab 0). ``[]`` when unset or
+    unreadable; never raises."""
+    value = read_prefs().get("pinned_tabs")
     if not isinstance(value, list):
         return []
-    return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
+    return list(dict.fromkeys(t for t in value if is_pinned_tab_url(t)))[:MAX_PINNED_TABS]
 
 
 # ---- S3 bucket indexes kept on this machine (remote_buckets) -----------------
@@ -1256,7 +1187,7 @@ def _workbench_state() -> dict:
     return {
         "env": fusedcli.workbench_env(),
         "locked": fusedcli.workbench_env_locked(),
-        "choices": list(fusedcli.WORKBENCH_ENV_CHOICES),
+        "choices": list(fusedcli.workbench_env_choices()),
         # The environments turned on (PUT `workbench_envs_enabled`): the
         # catalog's picker offers these and the default is one of them.
         "enabled": list(fusedcli.enabled_workbench_envs()),
@@ -1326,11 +1257,7 @@ def _prefs_response() -> dict:
         # Whether the Canvases feature is offered at all — its sidebar row and
         # its Settings menu entry (opt-in, D427). Not a route guard; see
         # `canvases_enabled`.
-        # `embed_proxy_locked`: the fused settings file sets the switch, so
-        # the row shows that value and cannot change it.
-        "canvases": {"enabled": canvases_enabled(),
-                     "embed_proxy": canvases_embed_proxy_enabled(),
-                     "embed_proxy_locked": canvases_embed_proxy_pinned() is not None},
+        "canvases": {"enabled": canvases_enabled()},
         # Whether the unified Share sheet (public link + .fused file) is offered
         # in place of the plain Export / Download action (opt-in, default off).
         # Not a route guard; see `app_sharing_enabled`.
@@ -1339,6 +1266,10 @@ def _prefs_response() -> dict:
         # (opt-in, default off). Off, every thumbnail is a still or a
         # placeholder mark; see `live_previews_enabled`.
         "live_previews": {"enabled": live_previews_enabled()},
+        # The task rail on the left and its inbox are always on (D1686); the
+        # keys stay in the payload for readers that still ask.
+        "tasks_left_enabled": tasks_left_enabled(),
+        "tasks_inbox_enabled": tasks_inbox_enabled(),
         # Whether the process Monitor (status-bar System chip + /monitor page)
         # is offered (opt-in, default off). Not an API guard; see
         # `monitor_enabled`.
@@ -1368,13 +1299,6 @@ def _prefs_response() -> dict:
         # `available` is "this process has native windows on macOS", and
         # `engine` is the download state the page shows next to the toggle.
         "chromium_windows": _chromium_windows_state(),
-        # A task on the Tasks page opens in a side panel beside the list —
-        # always, since 2026-09-20 (`task_peek_enabled`). Still sent, because
-        # the client's flag module reads it.
-        # …and `project`: the APP PAGE's Tasks tab does the same — always,
-        # since 2026-09-21 (`project_peek_enabled`). Still sent, because the
-        # client's type names it.
-        "task_peek": {"enabled": task_peek_enabled(), "project": project_peek_enabled()},
         # Whether a finished-task notification fires for a session that
         # entered from an interactive terminal (default off, opt-in) — see
         # `notify_terminal_sessions_enabled`'s own doc comment for why this
@@ -1390,25 +1314,11 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
-        # Breakout side chats (opt-in beta, `breakout_enabled`).
-        "breakout": {"enabled": breakout_enabled()},
-        # Experts (`experts_enabled`, on by default; env can force it).
-        "experts": {"enabled": experts_enabled()},
+        # The Santa hat and header snow, Dec 1 – Jan 7 (default on, D1683).
+        "holiday_decorations": {"enabled": holiday_decorations_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # The rail's extras — mode doors, free pins
-        # (`rail_extras_enabled`; on by default).
-        "rail_extras": {"enabled": rail_extras_enabled()},
-        # The collapsed left sidebar's hover previews
-        # (`left_rail_peek_enabled`; off by default).
-        "left_rail_peek": {"enabled": left_rail_peek_enabled()},
-        # Tabs on the left, one panel on the right
-        # (`workspace_tabs_enabled`; on by default).
-        "workspace_tabs": {"enabled": workspace_tabs_enabled()},
-        # A workspace rail's three slots a section and its count items
-        # (`rail_section_cap_enabled`; on by default).
-        "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Web links as browser tabs (`browser_tabs_enabled`; off by default).
         "browser_tabs": {"enabled": browser_tabs_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
@@ -1421,7 +1331,8 @@ def _prefs_response() -> dict:
         "bots": {"autostage": bots_autostage(), "sounds": bots_sounds(),
                  "clear_enabled": bots_clear_enabled()},
         "tasks_view_tabs": tasks_view_tabs(),
-        "pinned_tasks": pinned_tasks(),
+        # The workspace's pinned tabs, one list for every window (WS-58).
+        "pinned_tabs": pinned_tabs(),
         # Local-network sharing of ~/Fused/local (lan.py): the STORED switch plus
         # the live listener state (url once it is up, error when it is not), so
         # the Preferences section can show the address a phone types.
@@ -1473,10 +1384,10 @@ def _prefs_response() -> dict:
         # `calls` above, minus a separate `_store()` helper — there is no
         # directory fact to report alongside this one.
         "ai_idle": _ai_idle_state(),
-        # The macOS launcher's shortcuts (fused_render/launcher.py): the panel
-        # hotkey and the row modifier, with display forms, plus whether the
-        # running app could bind them (`bound` / `pinned_bound`: None until
-        # something tried — a `fused-render serve` never does). `available`
+        # The macOS launcher's shortcut (fused_render/launcher.py): the panel
+        # hotkey with its display form, plus whether the running app could
+        # bind it (`bound`: None until something tried — a `fused-render
+        # serve` never does). `available`
         # says whether the panel exists on this platform at all; the
         # Preferences section renders only then.
         "launcher": _launcher_state(),
@@ -1629,19 +1540,25 @@ def _forced_by(env_name: str, override) -> str | None:
     return os.environ.get(env_name) if override is not None else None
 
 
-def _experts_switched() -> None:
-    """On (the env can hold it on whatever was stored): seed the shipped experts and start the daily update;
-    off: stop it. Best-effort: never fails the preference write."""
+def _canvases_on_for_experts() -> None:
+    """Canvases just turned on: seed the shipped experts (they wait for Canvases) and make sure the daily update
+    runs (idempotent; the server's startup already started it). Best-effort: never fails the preference write."""
     try:
-        if experts_enabled():
-            from fused_render.experts import scheduler, seed
+        from fused_render.experts import scheduler, seed
 
-            seed.seed()
-            scheduler.start()
-        elif "fused_render.experts.scheduler" in sys.modules:
-            sys.modules["fused_render.experts.scheduler"].stop()
+        seed.seed()
+        scheduler.start()
     except Exception:  # noqa: BLE001
-        logger.exception("experts: switching on/off failed")
+        logger.exception("experts: seeding after Canvases turned on failed")
+
+
+def _start_canvases_on_for_experts() -> threading.Thread:
+    """`_canvases_on_for_experts` on a daemon thread. A first seed lays out each shipped expert's home with its own
+    git history (an init and a commit each, five git runs per expert), seconds of process spawns on Windows: the
+    Workbench switch waits on this PUT, so the seed never runs inside it."""
+    t = threading.Thread(target=_canvases_on_for_experts, name="experts-seed-canvases-on", daemon=True)
+    t.start()
+    return t
 
 
 @router.get("/api/prefs")
@@ -1787,19 +1704,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
-        if "breakout_enabled" in body:
-            value = body.get("breakout_enabled")
+        if "holiday_decorations_enabled" in body:
+            value = body.get("holiday_decorations_enabled")
             if not isinstance(value, bool):
-                return JSONResponse({"error": "'breakout_enabled' must be a boolean"},
+                return JSONResponse({"error": "'holiday_decorations_enabled' must be a boolean"},
                                     status_code=400)
-            prefs["breakout_enabled"] = value
-            changed = True
-        if "experts_enabled" in body:
-            value = body.get("experts_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'experts_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["experts_enabled"] = value
+            prefs["holiday_decorations_enabled"] = value
             changed = True
         if "canvas_shot_slow_fallback_enabled" in body:
             value = body.get("canvas_shot_slow_fallback_enabled")
@@ -1807,34 +1717,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'canvas_shot_slow_fallback_enabled' must be a boolean"},
                                     status_code=400)
             prefs["canvas_shot_slow_fallback_enabled"] = value
-            changed = True
-        if "rail_extras_enabled" in body:
-            value = body.get("rail_extras_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'rail_extras_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["rail_extras_enabled"] = value
-            changed = True
-        if "left_rail_peek_enabled" in body:
-            value = body.get("left_rail_peek_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'left_rail_peek_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["left_rail_peek_enabled"] = value
-            changed = True
-        if "workspace_tabs_enabled" in body:
-            value = body.get("workspace_tabs_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'workspace_tabs_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["workspace_tabs_enabled"] = value
-            changed = True
-        if "rail_section_cap_enabled" in body:
-            value = body.get("rail_section_cap_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'rail_section_cap_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["rail_section_cap_enabled"] = value
             changed = True
         if "browser_tabs_enabled" in body:
             value = body.get("browser_tabs_enabled")
@@ -1870,15 +1752,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             # Order kept, repeats dropped; [] stores "use the defaults".
             prefs["tasks_view_tabs"] = list(dict.fromkeys(value))
             changed = True
-        if "pinned_tasks" in body:
-            value = body.get("pinned_tasks")
-            if (not isinstance(value, list) or len(value) > MAX_PINNED_TASKS
-                    or not all(isinstance(t, str) and t for t in value)):
+        if "pinned_tabs" in body:
+            value = body.get("pinned_tabs")
+            if (not isinstance(value, list) or len(value) > MAX_PINNED_TABS
+                    or not all(is_pinned_tab_url(t) for t in value)):
                 return JSONResponse(
-                    {"error": "'pinned_tasks' must be a list of at most "
-                              f"{MAX_PINNED_TASKS} non-empty task keys"},
+                    {"error": "'pinned_tabs' must be a list of at most "
+                              f"{MAX_PINNED_TABS} same-origin page paths ('/…', not Home)"},
                     status_code=400)
-            prefs["pinned_tasks"] = list(dict.fromkeys(value))
+            # Order kept, repeats dropped (two windows pinning at once).
+            prefs["pinned_tabs"] = list(dict.fromkeys(value))
             changed = True
         if "claude_strict_mcp_enabled" in body:
             value = body.get("claude_strict_mcp_enabled")
@@ -1895,18 +1778,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                               + ", ".join(repr(v) for v in VALID_CLAUDE_PERMISSIONS)},
                     status_code=400)
             prefs["claude_default_permission"] = value
-            changed = True
-        if "canvases_embed_proxy" in body:
-            value = body.get("canvases_embed_proxy")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'canvases_embed_proxy' must be a boolean"},
-                                    status_code=400)
-            if canvases_embed_proxy_pinned() is not None:
-                return JSONResponse(
-                    {"error": "the embed proxy is set by [render] canvases_embed_proxy_enabled "
-                              "in ~/.fused/settings.toml; remove it there to use the preference"},
-                    status_code=423)
-            prefs["canvases_embed_proxy"] = value
             changed = True
         if "lan_enabled" in body:
             value = body.get("lan_enabled")
@@ -2074,10 +1945,10 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             from fused_render import fusedcli
 
             value = body.get("workbench_env")
-            if value not in fusedcli.WORKBENCH_ENV_CHOICES:
+            if not fusedcli.is_known_env(value):
                 return JSONResponse(
                     {"error": "'workbench_env' must be one of: "
-                              + ", ".join(fusedcli.WORKBENCH_ENV_CHOICES)},
+                              + ", ".join(fusedcli.workbench_env_choices())},
                     status_code=400)
             if fusedcli.workbench_env_locked():
                 return JSONResponse(
@@ -2090,11 +1961,11 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             if not isinstance(prefs.get("workbench_envs_enabled"), list):
                 keep = {*fusedcli._enabled_envs_from(prefs), value}
                 prefs["workbench_envs_enabled"] = [
-                    e for e in fusedcli.USER_WORKBENCH_ENVS if e in keep]
+                    e for e in fusedcli.user_workbench_envs() if e in keep]
             prefs["workbench_env"] = value
             changed = True
         if "workbench_envs_enabled" in body:
-            # Which environments the person turned on (Fused hosted = prod,
+            # Which environments the person turned on (Fused prod = prod,
             # On-prem = custom), and for a Fused employee the internal ones
             # too (unstable, staging) — one list on the wire, two stored keys,
             # since the internal ones have their own default. Anyone else
@@ -2106,29 +1977,37 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
 
             value = body.get("workbench_envs_enabled")
             staff = fusedcli.is_staff(prefs)
-            allowed = fusedcli.USER_WORKBENCH_ENVS + (
+            user_envs = fusedcli.user_workbench_envs()
+            allowed = user_envs + (
                 fusedcli.STAFF_WORKBENCH_ENVS if staff else ())
             if (not isinstance(value, list)
                     or any(v not in allowed for v in value)
-                    or not any(v in fusedcli.USER_WORKBENCH_ENVS for v in value)):
+                    or not any(v in user_envs for v in value)):
                 return JSONResponse(
                     {"error": "'workbench_envs_enabled' must be a list of: "
                               + ", ".join(allowed) + ", with at least one of: "
-                              + ", ".join(fusedcli.USER_WORKBENCH_ENVS)},
+                              + ", ".join(user_envs)},
                     status_code=400)
             if fusedcli.workbench_env_locked():
                 return JSONResponse(
                     {"error": f"the environment is pinned by {fusedcli.WORKBENCH_ENV_VAR}; "
                               "unset it to use the preference"},
                     status_code=423)
+            was_default = fusedcli.default_env_from(prefs)
             prefs["workbench_envs_enabled"] = [
-                e for e in fusedcli.USER_WORKBENCH_ENVS if e in value]
+                e for e in user_envs if e in value]
             if staff:
                 prefs[fusedcli.STAFF_ENVS_PREF_KEY] = [
                     e for e in fusedcli.STAFF_WORKBENCH_ENVS if e in value]
+            # Turning the default off hands it to the next one still on and
+            # STORES that pick, so turning the old one back on later does not
+            # quietly take the default back (owner, 2026-12-11).
+            enabled_now = fusedcli._enabled_envs_from(prefs)
+            if was_default not in enabled_now:
+                prefs["workbench_env"] = fusedcli.next_env_after(
+                    was_default, enabled_now)
             changed = True
         launcher_rebind: str | None = None
-        launcher_changed = False
         if "launcher_hotkey" in body:
             # Canonicalised before storing (`alt+space`, modifiers in display
             # order) and refused whole when malformed — a spec with no modifier
@@ -2141,16 +2020,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": f"'launcher_hotkey': {exc}"}, status_code=400)
             prefs["launcher_hotkey"] = value
             launcher_rebind = value
-            changed = launcher_changed = True
-        if "launcher_row_modifier" in body:
-            from fused_render import hotkey, launcher
-
-            try:
-                value = launcher.canonical_modifiers(body.get("launcher_row_modifier"))
-            except hotkey.SpecError as exc:
-                return JSONResponse({"error": f"'launcher_row_modifier': {exc}"}, status_code=400)
-            prefs["launcher_row_modifier"] = value
-            changed = launcher_changed = True
+            changed = True
         if "search_hotkey" in body:
             # The in-app search's key (SPEC §57): canonicalised like the
             # launcher's, refused whole when malformed or ⇧-only. Nothing to
@@ -2216,16 +2086,15 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "
                           "'project_queue_enabled', "
-                          "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
+                          "'chat_recap_enabled', "
+                          "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
                           "'browser_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
-                          "'tasks_view_tabs', 'pinned_tasks', "
-                          "'lan_enabled', 'lan_remote_enabled', 'canvases_embed_proxy', "
+                          "'tasks_view_tabs', "
+                          "'lan_enabled', 'lan_remote_enabled', "
                           "'claude_enabled', 'copilot_enabled', 'codex_enabled', "
                           "'gemini_enabled', 'opencode_enabled', 'cursor_enabled', "
                           "'default_backend', 'indexing_enabled', 'ranked_search_enabled', "
@@ -2235,24 +2104,15 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
-                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey', "
-                          "'launcher_row_modifier' and/or 'search_hotkey')"},
+                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey' "
+                          "and/or 'search_hotkey')"},
                 status_code=400,
             )
         _store(prefs)
-    if isinstance(body.get("experts_enabled"), bool):
-        # AFTER the write, like `lan_enabled`.
-        _experts_switched()
-    elif body.get("canvases_enabled") is True:
-        _experts_switched()  # the shipped experts wait for Canvases too (experts/seed.py)
-    if body.get("canvases_embed_proxy") is False:
-        # AFTER the write, like `lan_enabled`: stop the listener now rather
-        # than at the next status read. Turning it ON is left to status,
-        # which also knows the current origin to point it at.
-        from fused_render.canvas_embed_proxy import controller
-
-        controller.apply(None, None)
     if body.get("canvases_enabled") is True:
+        # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases
+        # (experts/seed.py), and their first seed runs git in each new home.
+        _start_canvases_on_for_experts()
         # AFTER the write, best-effort: turning the canvas integration on is
         # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one
@@ -2280,7 +2140,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import fusedcli
 
         fusedcli.export_fused_cli_env()
-    if launcher_changed:
+    if launcher_rebind is not None:
         # AFTER the write, like `lan_enabled`: the app rebinds from the
         # stored preference on its main thread a tick later, so the
         # `launcher.bound` in THIS response is the previous state; the page
@@ -2381,3 +2241,85 @@ def post_chromium_reopen_windows(x_fused: str | None = Header(default=None)):
     if reopen is None or not reopen():
         return JSONResponse({"error": "no window host in this process"}, status_code=409)
     return _chromium_windows_state()
+
+
+# ---- the workspace's shared pins, by atomic ops (SPEC §56 WS-58) --------------
+#
+# A window never writes the whole `pinned_tabs` list from its own copy: two
+# windows changing it at once (a pin here, an unpin there; every restored
+# window merging its own URL's pins at a launch) would each write the list
+# they last saw and drop the other's change. Each change is an OP applied to
+# the stored list under the prefs lock instead — exact strings; the client
+# matches its tab to the list's own spelling first.
+
+PIN_OPS = ("add", "remove", "order", "merge")
+
+
+def apply_pin_op(cur: list[str], body) -> list[str] | None:
+    """``cur`` after the op ``body`` (None when ``body`` is no valid op):
+
+    - ``{"op": "add", "url": u, "index": i}`` — ``u`` at ``i`` (clamped), unless
+      it is there already (then nothing moves);
+    - ``{"op": "remove", "urls": [...]}`` — those go;
+    - ``{"op": "order", "urls": [...]}`` — those that are in the list take the
+      seats they hold now, in the given order; the rest stay where they are;
+    - ``{"op": "merge", "urls": [...]}`` — the missing ones join at the end, in
+      order (add-only: a launch's windows each bring their own pins).
+
+    The answer holds pinnable urls only, deduped, at most MAX_PINNED_TABS (an
+    add or a merge past it adds nothing)."""
+    if not isinstance(body, dict) or body.get("op") not in PIN_OPS:
+        return None
+    op = body["op"]
+    # Filtered before the dedupe: a hand-edited list may hold unhashables.
+    out = list(dict.fromkeys(u for u in cur if is_pinned_tab_url(u)))
+    if op == "add":
+        url, index = body.get("url"), body.get("index", len(out))
+        if not is_pinned_tab_url(url) or not isinstance(index, int) or isinstance(index, bool):
+            return None
+        if url not in out and len(out) < MAX_PINNED_TABS:
+            i = max(0, min(index, len(out)))
+            out.insert(i, url)
+        return out
+    urls = body.get("urls")
+    if (not isinstance(urls, list) or len(urls) > MAX_PINNED_TABS
+            or not all(is_pinned_tab_url(u) for u in urls)):
+        return None
+    if op == "remove":
+        gone = set(urls)
+        return [u for u in out if u not in gone]
+    if op == "merge":
+        for u in urls:
+            if u not in out and len(out) < MAX_PINNED_TABS:
+                out.append(u)
+        return out
+    # order
+    wanted = [u for u in dict.fromkeys(urls) if u in out]
+    seats = [i for i, u in enumerate(out) if u in set(wanted)]
+    for seat, u in zip(seats, wanted):
+        out[seat] = u
+    return out
+
+
+@router.post("/api/prefs/pinned-tabs")
+def post_pinned_tabs(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """One change of the shared pins (`apply_pin_op`), atomic against every
+    other prefs write; answers the whole prefs payload, as a PUT does, so the
+    page can tell its other windows (api.ts `postPinOp`)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    with _PREFS_LOCK:
+        prefs = read_prefs()
+        cur = prefs.get("pinned_tabs")
+        nxt = apply_pin_op(cur if isinstance(cur, list) else [], body)
+        if nxt is None:
+            return JSONResponse(
+                {"error": "expected {op: 'add', url, index} or {op: 'remove'|'order'|'merge', "
+                          f"urls: [...]}} with same-origin page paths (not Home), at most "
+                          f"{MAX_PINNED_TABS}"},
+                status_code=400)
+        if nxt != cur:
+            prefs["pinned_tabs"] = nxt
+            _store(prefs)
+    return _prefs_response()

@@ -780,14 +780,14 @@ test("aggregate progress: nothing running draws no line, no totals sweep, else t
 });
 
 // ------------------------------------------------------- presence suppression
-// SPEC-quiet-notifications.md §2b / D-A, reversed 2026-09-17 for the ROW (the
-// "Recent" section is gone — see DECISIONS-quiet-notifications.md): a
-// successful terminal job whose own page the user is already looking at no
-// longer loses its seat in Notifications. Presence-based popup suppression
-// (formerly `isPopupSuppressed`) was itself removed 2026-09-23 (D888): a
-// clean finish never pops a card any more, regardless of presence, so
-// `jobRows` below is exercised only for its ROW behavior (still unaffected
-// by presence) and its now-inert `isOpenAnywhere` parameter.
+// Reversed 2026-09-17 for the ROW (the
+// "Recent" section is gone): a successful terminal job whose own page the
+// user is already looking at no longer loses its seat in Notifications.
+// Presence-based popup suppression (formerly `isPopupSuppressed`) was
+// itself removed 2026-09-23 (D888): a clean finish never pops a card any
+// more, regardless of presence, so `jobRows` below is exercised only for
+// its ROW behavior (still unaffected by presence) and its now-inert
+// `isOpenAnywhere` parameter.
 
 const openHere = (page: string) => (source: string) => source === page;
 const openNowhere = () => false;
@@ -819,7 +819,7 @@ test("jobRows: omitting isOpenAnywhere entirely preserves today's behavior (no s
 // two functions to exercise.
 
 // --------------------------------------------------------------- §3 grouping
-// SPEC-quiet-notifications.md §3: rows are keyed by `(page, group)`, not by
+// Rows are keyed by `(page, group)`, not by
 // id. Every job's `group` defaults, server-side, to its own id when it has
 // no `sys:<name>:` family prefix — so an ungrouped job is a group of one BY
 // CONSTRUCTION, which is what makes "a lone job behaves exactly as today"
@@ -1030,7 +1030,7 @@ test("jobRows: two UNRELATED single-member jobs are never folded into each other
 });
 
 // --------------------------------------------------------- D-C pop rule
-// SPEC-quiet-notifications.md §3: a multi-member group pops on START (no
+// A multi-member group pops on START (no
 // running members to some) and on FAILURE (any member error/cancelled), and
 // on nothing else — never on an ordinary completion, never when the whole
 // group finishes. A single-member group is unaffected: `popupTick`/

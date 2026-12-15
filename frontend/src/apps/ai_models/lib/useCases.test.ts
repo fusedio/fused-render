@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { AiCatalogModel } from "@platform/lib/api";
-import { USE_CASES, groupByUseCase, useCaseOf } from "./useCases";
+import { groupByUseCase, useCaseOf } from "./useCases";
 
 function model(id: string, over: Partial<AiCatalogModel> = {}): AiCatalogModel {
   return {
@@ -16,11 +16,6 @@ function model(id: string, over: Partial<AiCatalogModel> = {}): AiCatalogModel {
     ...over,
   };
 }
-
-test("three use cases, in reading order, each with a label", () => {
-  expect(USE_CASES.map((u) => u.id)).toEqual(["writing", "coding", "reasoning"]);
-  expect(USE_CASES.map((u) => u.label)).toEqual(["Writing & chat", "Coding", "Deep reasoning"]);
-});
 
 test("useCaseOf takes the first known use case and defaults to writing", () => {
   expect(useCaseOf(model("a", { useCases: ["coding"] }))).toBe("coding");

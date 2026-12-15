@@ -42,7 +42,7 @@ export function appCardMenu(app: AppInfo): MenuEntry[] {
     { label: "Open", icon: MenuIcons.open, onClick: () => openApp(app) },
     {
       label: "Open in Explorer",
-      icon: MenuIcons.folder,
+      icon: MenuIcons.open,
       // isDir is the nav hint the explorer uses to paint a listing scaffold
       // before the stat resolves — the folder is known either way: the app's
       // own for a folder-shaped app, the .fused file's parent for an export.
@@ -89,7 +89,7 @@ export function appCardMenu(app: AppInfo): MenuEntry[] {
             },
           ] satisfies MenuEntry[])),
     {
-      label: "Copy Path",
+      label: "Copy path",
       icon: MenuIcons.copyPath,
       // Confirm with a non-error toast; a failed write stays silent, as in the
       // explorer — the path is still reachable through Reveal in Finder.

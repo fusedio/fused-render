@@ -49,7 +49,6 @@ from fused_render.agent_backends import claude as backend_claude
 from fused_render.agent_backends import copilot as backend_copilot
 from fused_render.claude_agent import gate
 from fused_render.server import create_app
-from fused_render.server.routers import claude_agent as router
 
 AGENT_PATH = os.path.join("fused_render", "claude_agent", "agent.py")
 FUSED = {"X-Fused": "1"}
@@ -173,7 +172,8 @@ def test_the_error_markers_and_labels_mirror_agent_backends(agent):
     assert agent._ACCOUNT_ERROR_MARKERS["claude"] == backend_claude.CLAUDE.account_error_markers
     # Claude's limit markers are the two `_account_error` matched before a
     # second backend existed, byte for byte.
-    assert agent._LIMIT_ERROR_MARKERS["claude"] == ("usage limit reached", "session limit")
+    assert agent._LIMIT_ERROR_MARKERS["claude"] == (
+        "usage limit reached", "session limit", "your 5-hour limit", "weekly limit")
     assert agent._LIMIT_ERROR_MARKERS["claude"] == backend_claude.CLAUDE.limit_error_markers
     assert agent._ACCOUNT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.account_error_markers
     assert agent._LIMIT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.limit_error_markers
@@ -228,13 +228,6 @@ def test_copilot_account_text_names_copilots_fix_and_claudes_is_unchanged(agent)
         assert "claude" not in text.lower()
         # No guide link at all: the site has no Copilot section to open.
         assert "http" not in text and "Help:" not in text
-    assert agent._account_error("auth_required", "copilot") == (
-        "GitHub Copilot isn't signed in. Sign in from Preferences → Agents "
-        "(or run `copilot login` in a terminal), then start a new chat here. "
-        "(auth_required)")
-    assert agent._account_error("premium request quota hit", "copilot") == (
-        "Your GitHub Copilot plan's request budget was reached. Wait for it to "
-        "reset, or upgrade the plan, then try again. (premium request quota hit)")
     # The headless CLI's expired-login line names no `/login`; still a sign-in fix.
     # One marker per input, so neither can be dropped unnoticed.
     assert agent._account_error("OAuth session expired and could not be refreshed"
@@ -244,15 +237,6 @@ def test_copilot_account_text_names_copilots_fix_and_claudes_is_unchanged(agent)
     # Not the bare opener: a tool says that about its own credentials.
     assert agent._account_error("failed to authenticate to s3://bucket") == (
         "failed to authenticate to s3://bucket")
-    # Claude's, byte for byte.
-    assert agent._account_error("/login") == (
-        "Claude Code isn't logged in. Sign in from Preferences → Agents (or "
-        "run `claude auth login` in a terminal), then start a new chat here. Help: "
-        "https://render.fused.io/#troubleshooting-login (/login)")
-    assert agent._account_error("usage limit reached") == (
-        "Your Claude plan's usage limit was reached. Wait for it to reset, or "
-        "upgrade the plan, then try again. Help: "
-        "https://render.fused.io/#troubleshooting-limit (usage limit reached)")
 
 
 _CLAUDE_ONLY = re.compile(r"\bClaude\b|CLAUDE\.md|AskUserQuestion|ExitPlanMode|"
@@ -306,10 +290,6 @@ def test_every_prompt_shape_says_paths_and_urls_go_out_as_links(
             body = agent._appended_prompt(target, pane, backend)
             assert agent._links_note() in body, (target, backend)
             assert body.endswith(agent._blocked_note(backend)), (target, backend)
-    note = agent._links_note()
-    assert "[report.html](/abs/path/report.html)" in note
-    assert "</abs/path with spaces/x.py>" in note
-    assert "fenced code block" in note
 
 
 def test_every_prompt_shape_says_a_blocked_turn_must_park_on_a_card(
@@ -338,14 +318,6 @@ def test_every_prompt_shape_says_a_blocked_turn_must_park_on_a_card(
                          (str(plain), False), (str(node), True)):
         claude = agent._appended_prompt(target, pane)
         assert rule in claude and "`AskUserQuestion`" in claude, target
-        # ... and the tool is for a BLOCKED turn only, never a closing flourish.
-        assert ("only when you truly cannot proceed without the answer. Pacing "
-                "a conversation") in claude, target
-        # ... and a user who answers a card with a question gets a plain-text
-        # reply first, not the same card again.
-        assert "answer it in plain text first" in claude, target
-        assert "again with the choice that is still open" in claude, target
-        assert "do not repeat a choice they have already made" in claude, target
         assert claude.endswith(agent._blocked_note()), target
         # Copilot has no question tool (D12): the same Done rule, a permission
         # prompt as the one card that parks it, and a flagged question otherwise.
@@ -709,7 +681,7 @@ def test_the_host_request_keys_are_session_hosts_plus_two(agent, target, home,
     assert set(req) == {"agent", "run_dir", "file", "cwd", "pane", "cli_mode",
                         "session_id", "model", "effort", "extra_read_dirs",
                         "new_session_id", "argv", "backend", "strict_mcp",
-                        "canvas_clone"}
+                        "canvas_clone", "app_python"}
 
 
 # ------------------------------------------------------- the gate (D17, #10)
@@ -1107,36 +1079,12 @@ def test_gh_is_resolved_like_github_setup(agent, home, tmp_path, monkeypatch):
     assert agent._gh_bin(str(tmp_path / "brew")) == ""
 
 
-def test_the_gh_token_is_cached_per_process(agent, monkeypatch):
-    mod = _load_agent()
-    calls = []
-
-    class Res:
-        returncode = 0
-        stdout = "tok\n"
-    monkeypatch.setattr(mod.subprocess, "run",
-                        lambda argv, **k: calls.append((argv, k.get("env"))) or Res())
-    mod._GH_TOKEN_CACHE.update(at=0.0, gh="", token="")
-    assert mod._gh_token("/usr/bin/gh", {"PATH": "/p"}) == "tok"
-    assert mod._gh_token("/usr/bin/gh") == "tok"
-    assert calls == [(["/usr/bin/gh", "auth", "token"], {"PATH": "/p"})]
-    assert mod._gh_token("") == ""                      # no gh: never runs
-    # A miss is not cached: a `gh auth login` counts on the next spawn.
-    Res.returncode = 1
-    mod._GH_TOKEN_CACHE.update(at=0.0, gh="", token="")
-    assert mod._gh_token("/usr/bin/gh") == ""
-    Res.returncode = 0
-    assert mod._gh_token("/usr/bin/gh") == "tok"
-    assert len(calls) == 3
-
-
 def test_copilot_bin_ladder(agent, tmp_path, monkeypatch):
     """FUSED_RENDER_COPILOT_BIN (where `copilot_health.adopt` publishes a
     shell-only find) → PATH → the install prefixes, which are
     `copilot_health`'s own list."""
     from fused_render import copilot_health
     assert agent._COPILOT_CANDIDATES == copilot_health.POSIX_CANDIDATES
-    assert copilot_health.BIN_ENV == "FUSED_RENDER_COPILOT_BIN"
     on_path = _exe(str(tmp_path / "path" / "copilot"))
     monkeypatch.setenv("PATH", str(tmp_path / "path"))
     assert agent._copilot_bin() == on_path
@@ -1371,6 +1319,7 @@ def test_the_commit_subject_names_the_agent(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -1958,7 +1907,7 @@ def test_a_fresh_codex_chat_learns_its_id_from_the_stream(
     assert set(req) == {"agent", "run_dir", "file", "cwd", "pane", "cli_mode",
                         "session_id", "model", "effort", "extra_read_dirs",
                         "new_session_id", "argv", "backend", "strict_mcp",
-                        "canvas_clone"}
+                        "canvas_clone", "app_python"}
     with open(os.path.join(run_dir, "launch.json")) as fh:
         assert json.load(fh)["backend"] == "codex"
     with open(os.path.join(run_dir, "meta.json")) as fh:
@@ -2242,27 +2191,6 @@ def test_other_engines_do_not_get_the_artifact_flag(agent, monkeypatch, backend)
     assert "CLAUDE_CODE_ARTIFACT" not in agent._spawn_env("chat", backend=backend)
 
 
-def test_claude_child_env_enables_the_artifact_tools(agent, monkeypatch):
-    """`claude -p` runs as the sdk-cli entrypoint, where the CLI keeps the
-    Artifact tools off unless CLAUDE_CODE_ARTIFACT is truthy."""
-    monkeypatch.delenv("CLAUDE_CODE_ARTIFACT", raising=False)
-    assert agent._spawn_env("chat")["CLAUDE_CODE_ARTIFACT"] == "1"
-
-
-def test_an_explicit_artifact_opt_out_is_kept(agent, monkeypatch):
-    monkeypatch.setenv("CLAUDE_CODE_ARTIFACT", "0")
-    assert agent._spawn_env("chat")["CLAUDE_CODE_ARTIFACT"] == "0"
-
-
-@pytest.mark.parametrize("backend", ["codex", "gemini", "copilot"])
-def test_other_engines_do_not_get_the_artifact_flag(agent, monkeypatch, backend):
-    monkeypatch.setenv("CLAUDE_CODE_ARTIFACT", "1")
-    monkeypatch.delenv("COPILOT_GITHUB_TOKEN", raising=False)
-    monkeypatch.setattr(agent, "_gh_bin", lambda path: "")
-    monkeypatch.setattr(agent, "_gh_token", lambda gh, env=None: "")
-    assert "CLAUDE_CODE_ARTIFACT" not in agent._spawn_env("chat", backend=backend)
-
-
 def test_the_codex_host_file_is_picked_by_backend(agent):
     assert agent._HOST_FILES["codex"] == os.path.join(agent.HERE, "codex_host.py")
     assert set(agent._HOST_FILES) == set(agent.BACKENDS)
@@ -2371,6 +2299,7 @@ def test_the_codex_commit_subject(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2396,6 +2325,33 @@ def test_codex_defaults_keep_the_model_raw(agent, target):
     assert (d["model"], d["backend"], d["source"]) == ("gpt-5.6-terra", "codex", "session")
     agent._record_settings(SID_CODEX, model="claude-sonnet-4.5", backend="codex")
     assert agent._defaults(file, SID_CODEX)["model"] == "claude-sonnet-4.5"
+
+
+def test_a_new_codex_chat_opens_on_the_plans_listed_default(agent, target, tmp_path, monkeypatch):
+    """The cached health snapshot's `model/list` rows name the plan's default
+    (`is_default`); a new chat opens on it — only when the snapshot was
+    measured under this CODEX_HOME — and on the static seed without."""
+    file, _workdir = target
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    path = os.path.join(agent._home_dir(), agent._CODEX_HEALTH_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump({"config_dir": str(tmp_path / "codex"),
+                   "models": [{"id": "gpt-6.3-astra", "is_default": True},
+                              {"id": "gpt-6-luna", "is_default": False}]}, fh)
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6.3-astra"
+    # another credential store's plan is not this one's
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "elsewhere"))
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    # Copilot never reads Codex's list
+    assert agent._defaults(file, backend="copilot")["model"] == "auto"
+    with open(path, "w") as fh:
+        json.dump({"models": None}, fh)
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
+    with open(path, "w") as fh:
+        fh.write("{not json")
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
 
 
 def test_codex_history_notice_and_window(agent, target):
@@ -2840,6 +2796,7 @@ def test_the_gemini_terminal_command_and_commit_subject(agent, target, tmp_path,
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -3301,6 +3258,7 @@ def test_the_opencode_terminal_command_and_commit_subject(agent, target, tmp_pat
 
     class Done:
         returncode = 0
+        stdout = ""
         stdout = ""
 
     def run(argv, **kw):

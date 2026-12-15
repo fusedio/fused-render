@@ -11,8 +11,6 @@
 //   sorting.ts             sort resolution + entry sorting
 //   search.ts              fuzzy scoring / ranking (pure)
 //   selection.ts           selection model + cross-remount stash (pure)
-//   pane.ts                preview-pane split (usePreviewPane: width + drag)
-//   pane-side.ts           the pane's three modes + the `_side` param (pure)
 //   row-utils.ts           RowCtx batch helpers
 //   bits.tsx               skeleton rows, ClipMark, GitMark, highlight, anchor
 //   useDirListing.ts       /api/fs/list fetch, Load more, dir watch, new-row cue
@@ -36,39 +34,32 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { askInWorkspace, openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import {
-  IS_PANEL_PANE,
-  NO_SIDE_PANE,
   IS_WS_FRAME,
-  viewUrlForFsPath,
   IS_SNAPSHOT,
-  confirmLeave,
   embedUrlForFsPath,
   navigate,
   replaceSearch,
-  navigateUrl,
 } from "@platform/lib/router";
-import { dirname, normDir } from "@apps/explorer/lib/fs-actions";
+import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { OPEN_CHAT_EVENT, armFocusOnRegister } from "@platform/lib/chat-focus";
 import { getAppEntry } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
-import { isMod } from "@platform/lib/platform";
-import { basename, formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
+import { isMac, isMod } from "@platform/lib/platform";
+import { allS3Hop, folderScopeLabel, globalScopeLabel, scopeSwitchOffered } from "@apps/explorer/listing/search-scope";
+import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { folderMenu, splitItems } from "@apps/explorer/lib/bar-menus";
-import { enterPanel } from "@apps/explorer/lib/split-actions";
+import { canvasCloneOf, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
-import ListingPreviewPane from "@apps/explorer/ListingPreviewPane";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
 import { resultCountLabel } from "@apps/explorer/listing/result-cap";
 import { claimFolderChrome } from "@apps/explorer/listing/folder-chrome";
@@ -96,44 +87,14 @@ import {
   GitAheadMark,
   renderHighlightPath,
   measureScrollAnchor,
+  ScopeSwitch,
 } from "@apps/explorer/listing/bits";
 import { gitRowClass } from "@apps/explorer/listing/git-mark";
-import { usePreviewPane } from "@apps/explorer/listing/pane";
-import {
-  activePaneSide,
-  paneKey,
-  paneReopenedByUrl,
-  paneSideList,
-  paneSideParam,
-  parsePaneSide,
-  type PaneSideChoice,
-  type PaneSideState,
-} from "@apps/explorer/listing/pane-side";
-import { getSideHidden, setSideHidden } from "@apps/explorer/lib/side-hidden-store";
-import {
-  setSideMaximized,
-  useSideMaximized,
-  useSideMaximizedEscape,
-} from "@apps/explorer/lib/side-maximized-store";
-import { getSideTab, setSideTab } from "@apps/explorer/lib/side-tab-store";
-import { useDirMode } from "@apps/explorer/lib/dir-mode";
-import { takeClaudeAsk, claudeEntryReady } from "@apps/explorer/lib/claude-ask";
-// The flag module DIRECTLY, not the barrel: the barrel pulls `ChatMount` (and
-// through it the chat's lazy boundary) into this file's graph for one boolean,
-// which is the very thing feature-flag.ts's header says it is separate to avoid.
-import {
-  pendingClaudeAskVersion,
-  subscribePendingClaudeAsk,
-  takePendingClaudeAsk,
-} from "@platform/lib/pending-claude-ask";
-import { SideToggleButton, startSideReopenPull } from "@apps/explorer/SideChrome";
-import { modeTitle } from "@platform/lib/mode-name";
-import { ClaudeRail, RAIL_W, paneHomeHref } from "@shell/claude-rail/ClaudeRail";
-import { useAppActionRows } from "@apps/explorer/EntryActionsMenu";
+import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
+import { useAppShareOffered } from "@platform/lib/share-app-flag";
+import { MenuIcons } from "@platform/ui/MenuIcons";
+import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
-import { McpDialog } from "@apps/explorer/McpDialog";
-import { withNoFocus } from "@platform/lib/frame-focus";
-import { unavailableReason } from "@platform/lib/mode-visibility";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
   INITIAL_SEARCH_SELECT,
@@ -145,11 +106,12 @@ import { useRowDrag } from "@apps/explorer/listing/useRowDrag";
 import { useMarquee } from "@apps/explorer/listing/useMarquee";
 import { statusLine } from "@apps/explorer/listing/status-line";
 import { useDirListing } from "@apps/explorer/listing/useDirListing";
+import { awaitRowEntry, makeEntryCache } from "@apps/explorer/listing/row-kind-wait";
 import { useListingSearch } from "@apps/explorer/listing/useListingSearch";
 import { useIndexStatus } from "@platform/lib/index-status";
 import { searchCaveat } from "@apps/explorer/listing/index-caveat";
 import { useListingSelection } from "@apps/explorer/listing/useListingSelection";
-import { useFileOps } from "@apps/explorer/listing/useFileOps";
+import { useFileOps, type RowKind } from "@apps/explorer/listing/useFileOps";
 import { useListingShortcuts } from "@apps/explorer/listing/useListingShortcuts";
 import { EmptyResultMessage } from "@apps/explorer/listing/empty-result";
 import {
@@ -160,24 +122,21 @@ import {
 
 // (The folder-entry rule is the SERVER's — `app_listing.app_entry`, D301: the
 // first top-level page carrying `<meta name="fused-app">`. A filename tells
-// the client nothing under the marker rule, so the "Open in project" button
-// asks GET /api/apps/entry instead of re-deriving anything from row names.)
+// the client nothing under the marker rule, so the folder menu asks GET
+// /api/apps/entry instead of re-deriving anything from row names.)
 
-// The window global the injected runtime calls to hand this pane a prompt the
-// git companion's "Fix with AI" button built for a failed operation
-// (static/runtime.js `noteAskClaude`, reached from the git template as
-// `window._fusedAskClaude`). Same ancestor-global shape Preview.tsx declares
-// for the file sidebar's copy — this is the folder pane's.
-declare global {
-  interface Window {
-    _fusedClaudeAsk?: (text: unknown) => void;
-  }
-}
+// How long a folder ROW's right-click waits on "is it an app?" before its
+// menu opens as a plain folder's (row-kind-wait.ts: a later answer still
+// upgrades it in place). A local listdir + marker read answers in a few ms;
+// this only bounds a wedged mount.
+const ROW_KIND_WAIT_MS = 300;
 
 export default function Listing({
   fsPath,
   provisional = false,
   barChrome = false,
+  localQuery,
+  canvasModes = false,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -192,12 +151,15 @@ export default function Listing({
   provisional?: boolean;
   // `barChrome`: this Listing IS the explorer's folder view — the one under
   // the crumb bar, whose layout zone it therefore claims (see
-  // listing/folder-chrome.ts). The splits go away and the path `···` renders
-  // in this listing's search row instead of at the far end of the bar. False
-  // for every other host: the learn variant has no crumb bar to claim, and a
-  // panel pane's Listing sits under a pane bar that carries its own splits and
-  // its own `···`.
+  // listing/folder-chrome.ts). The path `···` renders in this listing's search
+  // row instead of at the far end of the bar. False for every other host: the
+  // learn variant has no crumb bar to claim.
   barChrome?: boolean;
+  /** The host owns the URL. Seed its committed search and keep listing state local. */
+  localQuery?: string;
+  /** The bar shows this canvas folder's Canvas | Listing switch: the
+   *  folder's own menus leave out "Open as Canvas" (the switch is it). */
+  canvasModes?: boolean;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -217,9 +179,9 @@ export default function Listing({
   // come from the bucket index (listing/source.ts), so everything about
   // browsing it is this component unchanged. What it gives up is what a
   // read-only bucket with nothing on this disk cannot have — every write
-  // (useFileOps `readOnly`, no move-drag), the side pane and its companions
-  // (Claude, Git, MCP — `paneEnabled`), the app rows and the index-scan
-  // caveat, each gated on this below.
+  // (useFileOps `readOnly`, no move-drag), the app rows (MCP among them) and
+  // the index-scan caveat, each gated on this below.
+  const syncUrl = localQuery === undefined;
   const remote = isRemoteLocation(fsPath);
   const urlVersion = useUrlVersion();
   const { resolvedSnapshot, backToLive } = useSnapshotForFolder(fsPath, urlVersion);
@@ -240,17 +202,16 @@ export default function Listing({
   const [{ sort, order }, setSortState] = useState<{
     sort: SortKey;
     order: SortOrder;
-  }>(() => resolveSort(fsPath));
+  }>(() => resolveSort(fsPath, syncUrl));
   // When the sort was restored from saved state (URL carried none), reflect it
   // in the URL so the address bar, bookmarks, and Back-button history match
   // what's shown — as if the column had been clicked. Only syncs a genuinely
   // saved order; an unsorted folder keeps its clean, param-free URL. replaceState
   // (not navigate) so the view doesn't remount.
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
+    if (!syncUrl || new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
     const s = new URLSearchParams(getViewState(fsPath));
-    // No stored SORT → leave default sort + clean URL. (The stored string may
-    // still carry pane keys — those never ride the URL.)
+    // No stored SORT → leave default sort + clean URL.
     if (!s.get("sort")) return;
     const params = new URLSearchParams(location.search);
     params.set("sort", s.get("sort") || "name");
@@ -263,14 +224,15 @@ export default function Listing({
       sort: key,
       order: key === sort && order === "asc" ? "desc" : "asc",
     };
-    const params = new URLSearchParams(location.search);
-    params.set("sort", next.sort);
-    params.set("order", next.order);
-    replaceSearch(location.pathname + "?" + params.toString());
+    if (syncUrl) {
+      const params = new URLSearchParams(location.search);
+      params.set("sort", next.sort);
+      params.set("order", next.order);
+      replaceSearch(location.pathname + "?" + params.toString());
+    }
     setSortState(next);
     // Remember this folder's choice so returning to it later restores this sort.
     // Only sort/order are persisted — the in-folder search `q` stays transient.
-    // Merged into the saved string so the pane keys (resolvePane) survive.
     const saved = new URLSearchParams(getViewState(fsPath));
     saved.set("sort", next.sort);
     saved.set("order", next.order);
@@ -287,11 +249,11 @@ export default function Listing({
   // until it does.
   const home = useHome();
 
-  // Bumped once the covered-but-empty scan trigger (useListingSearch,
-  // SPEC-empty-search-scan.md) actually asks for a scan — restarts
-  // useIndexStatus's poll below so it looks immediately rather than waiting
-  // out its idle beat, the same `indexNonce`/`onScanRequested` pairing
-  // FilesHome.tsx's own search box already uses (FilesHome.tsx:1455,:1544).
+  // Bumped once the covered-but-empty scan trigger (useListingSearch)
+  // actually asks for a scan — restarts useIndexStatus's poll below so it
+  // looks immediately rather than waiting out its idle beat, the same
+  // `indexNonce`/`onScanRequested` pairing FilesHome.tsx's own search box
+  // already uses (FilesHome.tsx:1455,:1544).
   const [indexNonce, setIndexNonce] = useState(0);
 
   const {
@@ -322,7 +284,9 @@ export default function Listing({
     gateOpen,
     commitSearch,
     rerunQuery,
-  } = useListingSearch(fsPath, home, refresh, true, () => setIndexNonce((n) => n + 1));
+    scopeGlobal,
+    setScopeGlobal,
+  } = useListingSearch(fsPath, home, refresh, syncUrl, () => setIndexNonce((n) => n + 1));
 
   // Decision 5: is the typed query itself a filesystem address? Resolved
   // independently of the ranked search above — Enter checks this first.
@@ -386,251 +350,15 @@ export default function Listing({
     if (broadenOffer !== null) rerunQuery(broadenOffer.pattern);
   };
 
-  // **THESE TWO FLAGS ARE NOW THE WHOLE of whether there is a pane** —
-  // `pane.on` is exactly `paneEnabled` since D282 deleted the width gate, so
-  // "is this a Listing that has a pane" is a question about the SURFACE and
-  // never about pixels.
-  //
-  // There used to be a THIRD flag here, `embedded` — this Listing rendering
-  // INSIDE another view's pane rather than as a top-level surface, the no-
-  // nesting guard for the preview pane's own `_listing` mode. That mode
-  // embedded a real, second `Listing` inside this one's pane so a selected
-  // folder could be peeked at without navigating into it — and D460 deleted
-  // the entire selection-driven pane that mode belonged to (FS-11): the pane
-  // shows the open folder's own companions now, never a selected row's
-  // anything, so there is no longer a second `Listing` anywhere for this one
-  // to be nested inside. The prop had no caller left once that branch was
-  // gone, and is deleted with it rather than kept as a guard against a
-  // nesting that can no longer happen.
-  //
-  // A FROZEN-TREE listing is the first of the two remaining cases: the
-  // browsable snapshot (the `browse` framing of the removed timeline mode,
-  // PT-14) is a whole shell loaded at `/explorer/embed/<tree>?snapshot=1`, so
-  // its Listing is the page's OWN top-level one, inside the framing view's
-  // preview column, where it would otherwise grow a preview pane INSIDE a
-  // preview pane. `?preview=false` used to stop it and was dropped with the
-  // toggle it belonged to, on the reasoning that the width decides — true for
-  // a listing that owns its window, false for one handed a column by a
-  // framer. *That reasoning is doubly dead now: with the width gate deleted
-  // (D282) the framed listing would grow a pane at ANY column width, so this
-  // flag is not a refinement of a measurement but the whole answer.*
-  //
-  // `snapshot=1` and not a second param of its own: the framing flag has
-  // exactly one producer, and that producer is a template framing this listing
-  // in its own column. A flag that could only ever be written beside another
-  // one is the "three places to agree about one bit" the pane's own history
-  // (pane.ts) is a warning about.
-  //
-  // A PANEL PANE is the second, and it is the same shape of blind spot as the
-  // snapshot: a pane is a whole shell at `/explorer/embed/<path>`, so its
-  // Listing is that frame's own top-level one — `barChrome` true, everything
-  // about it says "I own this window". What it does not own is the layout:
-  // the user split it, so a split-right of a folder grew two half-width
-  // listings each with their own preview. Four columns where the user asked
-  // for two — and no width test could ever have objected, because the width
-  // was genuinely there. IS_PANEL_PANE is the host-side question a measurement
-  // cannot answer (see router.ts, including why `IS_EMBED` — which is also
-  // every TAB, where the pane is right and stays — is the wrong flag here).
-  //
-  // Switching it off HERE is the whole feature: `pane.on` IS this predicate
-  // (D282 left nothing else in it), so one flag takes the slot, the divider, the
-  // closing chevron on the pane's header, the reopening Claude rail at the
-  // split's edge (or the search row's SideToggleButton where there is no
-  // Claude companion) and the two `useDirMode` companion probes with it. Nothing about the
-  // ROWS changes: a pane's listing still selects, arrow-keys, and opens on a
-  // single click/Enter — opening a file in a pane replaces that pane's
-  // document, which is the point.
-  // …and an S3 folder (`remote`, above) has no pane at all: every companion
-  // is about a folder on this disk, and a selected bucket object is opened,
-  // never previewed beside the list (it would have to be downloaded first).
-  // …and IN A WORKSPACE FRAME (D1514): Claude lives in the window's right
-  // panel (specified by later clauses), so the folder draws no pane and no
-  // rail and the listing takes the whole width. Stage 2's "open this chat on
-  // the right" hooks in here.
-  // A left sidebar card's page never shows the pane (router `NO_SIDE_PANE`).
-  const paneEnabled = !IS_SNAPSHOT && !IS_PANEL_PANE && !IS_WS_FRAME && !NO_SIDE_PANE && !remote;
-  // The folder's APP ROWS (Share, Open as project, App Doctor, MCP) are not the
-  // pane's: a workspace tab has no pane and still is the folder's own page, so
-  // it keeps them. Off where the pane is off for the page's OWN sake.
-  const appRowsEnabled = !IS_SNAPSHOT && !IS_PANEL_PANE && !remote;
-  // Drag-to-close hands off to the same `_side=off` the pane header's close
-  // button writes (`closeSide`, below) — one vocabulary for "the pane is shut",
-  // whichever gesture said it. A closure, called only from pointer events, so
-  // its later declaration is already initialised by the first possible call.
-  const { pane, splitRef, onDividerPointerDown } = usePreviewPane(
-    paneEnabled,
-    () => closeSide()
-  );
-
-  // --- the pane's THREE modes, and whether it is open at all ------------------
-  // `pane.on` above is the LAYOUT's answer ("is there room for two columns?",
-  // pane.ts) and is not a choice. This is the user's, on top of it: which of the
-  // pane's three modes it is showing, or that they have shut it — recorded as
-  // `_side` on the folder URL, whose semantics (and why an ABSENT one means OPEN
-  // here while it means CLOSED on a file view) are written down in
-  // listing/pane-side.ts.
-  //
-  // The mode is kept here and not in the pane because the pane is keyed on the
-  // previewed row and remounts as the selection moves, while a chosen mode must
-  // not; and because the reopening half of the affordance has to render while
-  // the pane does not exist at all (see the search row below).
-  const [sideState, setSideState] = useState<PaneSideState>(() =>
-    parsePaneSide(
-      paneEnabled ? new URLSearchParams(location.search).get("_side") : null,
-      getSideHidden()
-    )
-  );
-  // The folder half of the same D495 reconciliation Preview.tsx does for the
-  // file view — the pure rule is `paneReopenedByUrl` (listing/pane-side.ts).
-  // `paneEnabled` guards it the same way `setSide` below is guarded: a
-  // snapshot or panel pane never reads the real `_side` param in the first
-  // place (see the `parsePaneSide` call above), so it can never hit the
-  // explicit branch and has nothing to reconcile.
-  useEffect(() => {
-    if (paneEnabled && paneReopenedByUrl(getSideHidden(), sideState)) {
-      setSideHidden(false);
-    }
-    // Mount only: reconciles the flag against what the URL asked for when
-    // this folder opened, not on every render — `setSide` keeps it current
-    // from here on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // Both companions' entries come from the OPEN FOLDER, resolved through the
-  // ordinary stat + condition machinery (lib/dir-mode — which caches per
-  // directory, so this is one probe for the folder rather than one per selection).
-  // `git` because a working tree belongs to the folder; `claude` because the
-  // pane's chat is the FOLDER VIEW's companion, aimed at whichever row is
-  // selected, so which chat template to use is a question about the folder too.
-  //
-  // A folder outside a repository cannot SHOW Git, and one on a mount can show
-  // neither companion (each gate refuses a mount-backed path) — at which point the
-  // pane's switcher lists them disabled, saying why (pane-side's paneSideMenu),
-  // rather than shrinking to a Preview-only pill and hiding itself.
-  const folderClaude = useDirMode(paneEnabled ? fsPath : null, "claude");
-  const folderGit = useDirMode(paneEnabled ? fsPath : null, "git");
-  // `mcp` for the same reason as `git`: the manifest it curates covers the FOLDER
-  // (templates/mcp/condition.py). Not a pane mode — it gates the kebab's "MCP
-  // config" row (below) and the dialog behind it.
-  // …so it is asked wherever the app rows stand (`appRowsEnabled`), a
-  // workspace tab included, not only where the pane does.
-  const folderMcp = useDirMode(appRowsEnabled ? fsPath : null, "mcp");
-  // While the probe is in flight the entries are PLACEHOLDERS with no template
-  // path (lib/dir-mode), which would build a `path=null` iframe URL — so a
-  // pending companion is not SELECTABLE yet. Unlike the file sidebar there is
-  // nothing to protect by treating it as selectable early: the folder's `_side` is
-  // never reconciled away (pane-side's activePaneSide leaves an unavailable
-  // request in the URL on purpose), so a `?_side=git` deep link survives the wait
-  // and lands the moment the verdict does.
-  //
-  // The extra fields ride along for the SWITCHER alone, which has to say more
-  // than "offered": the flags tell "we don't know yet" (spinner) from "not here"
-  // (the disabled reason), and the bindings are where a disabled row gets the
-  // mode's REAL icon — lib/dir-mode keeps a denied entry for exactly that, so the
-  // Git row is the Git glyph dimmed instead of a boxed "G". Nothing else reads
-  // either; what the pane may BE is still `claude`/`git` alone.
-  //
-  // MCP IS NOT A PANE MODE (listing/pane-side's PANE_SIDE_COMPANIONS): the
-  // pane's switcher is a two-tab strip over Claude and Git (SideChrome's
-  // SideTabs), and the MCP companion opens as a dialog off the folder menu
-  // (useAppActionRows → McpDialog, the same arrangement the file preview
-  // has). The `folderMcp` probe above feeds that row alone, through `mcpSrc`.
-  const sideEntries = {
-    claude: folderClaude.pending ? null : folderClaude.entry,
-    git: folderGit.pending ? null : folderGit.entry,
-    claudePending: folderClaude.pending,
-    gitPending: folderGit.pending,
-    claudeBound: folderClaude.bound,
-    gitBound: folderGit.bound,
-  };
-  // The MCP dialog's document — the URL ListingPreviewPane built for the mcp
-  // pane (`_file` is the folder, `_noopen=1` so the render is not recorded as an
-  // app open), or null while the probe is out or where the folder is not an app.
-  const mcpSrc =
-    !folderMcp.pending && folderMcp.entry && folderMcp.entry.path !== null
-      ? withNoFocus(
-          `/render?path=${encodeURIComponent(folderMcp.entry.path)}` +
-            `&_file=${encodeURIComponent(fsPath)}&_noopen=1`
-        )
-      : null;
-  const [mcpOpen, setMcpOpen] = useState(false);
-  useEffect(() => {
-    setMcpOpen(false);
-  }, [fsPath]);
-  const paneOpen = pane.on && sideState.open;
-  // Where the Claude rail stands while the pane is shut (below): this folder.
-  const railPlace = useMemo(() => ({ kind: "folder" as const, dir: fsPath }), [fsPath]);
-  // IN A WORKSPACE TAB the window's one rail stands instead (SPEC §56 WS-20):
-  // this folder says what its rail would show, as data.
-  useWorkspacePlace(
-    IS_WS_FRAME && !remote
-      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
-      : null,
-  );
-  // One writer for both halves of the state, and it writes the URL only where the
-  // listing owns one: a frozen-tree snapshot and a panel pane are each a whole
-  // shell handed a column by something else (`paneEnabled` above), and neither
-  // owns the address bar it happens to be inside of.
-  //
-  // Same gate on the stored hidden flag (`lib/side-hidden-store.ts`): a
-  // snapshot or panel pane is not the addressable folder view either, so a close
-  // inside one must not shut every OTHER open folder/file's sidebar for the rest
-  // of the session.
-  // `tab` is the companion the user EXPLICITLY picked (the switcher), which
-  // `next.mode` cannot say: picking the leading companion normalises to
-  // `mode: null` for the clean URL (`selectSide`). It is recorded in the shared
-  // tab store (`lib/side-tab-store.ts`) only here, i.e. only when the switch is
-  // actually applied (after the Claude confirm), and only on the addressable view.
-  const applySide = (next: PaneSideState, tab?: PaneSideChoice) => {
-    setSideState(next);
-    if (!paneEnabled) return;
-    if (tab) setSideTab(tab);
-    setSideHidden(!next.open);
-    const params = new URLSearchParams(location.search);
-    const v = paneSideParam(next);
-    if (v === null) params.delete("_side");
-    else params.set("_side", v);
-    const qs = params.toString();
-    replaceSearch(location.pathname + (qs ? "?" + qs : ""));
-  };
-  /**
-   * …AND TAKING THE CLAUDE COMPANION OFF SCREEN ASKS FIRST (Bugbot review of
-   * caef75eb1, MED-3) — the pane's ✕ and a switch to another companion both
-   * replace what is showing without a navigation, so the composer inside used to
-   * unmount and have its unsent message saved with nobody told. Preview.tsx
-   * carries the same guard for the file sidebar's copy of this panel; both read
-   * `confirmLeave()`, which is the composer's own dialog.
-   *
-   * THROUGH TWO REFS rather than the values themselves: `paneSides`/`paneSide`
-   * are resolved from the companion gates a few hundred lines below this, and a
-   * closure over a `const` declared later in the same body is the temporal
-   * dead-zone trap `selectSide`'s own comment warns about.
-   */
-  const showingClaude = useRef(false);
-  const wouldShowClaude = useRef<(next: PaneSideState, tab?: PaneSideChoice) => boolean>(
-    () => false
-  );
-  const setSide = (next: PaneSideState, tab?: PaneSideChoice) => {
-    if (!showingClaude.current || wouldShowClaude.current(next, tab)) {
-      applySide(next, tab);
-      return;
-    }
-    void confirmLeave().then((ok) => {
-      if (ok) applySide(next, tab);
-    });
-  };
-  // Reopening keeps the mode the pane was shut on, so closing and reopening is
-  // not a reset. Session-only — see paneSideParam on why the URL records only
-  // "shut".
-  const openSide = () => setSide({ open: true, mode: sideState.mode });
-  // Closing the pane also drops full screen (lib/side-maximized-store), so a
-  // later reopen is not unexpectedly full screen.
-  const closeSide = () => {
-    setSideMaximized(false);
-    setSide({ open: false, mode: sideState.mode });
-  };
-  const paneMaximized = useSideMaximized();
-  useSideMaximizedEscape(paneMaximized && paneOpen);
-
+  // The folder's APP ROWS (Share, Open as project, App Doctor, MCP): the
+  // folder's own page has them. Off on a FROZEN-TREE listing (the browsable
+  // snapshot, a whole shell at `/explorer/embed/<tree>?snapshot=1` framed in
+  // another view's column) and on an S3 folder (`remote`, above), neither of
+  // which is the folder's own addressable page on this disk.
+  const appRowsEnabled = !IS_SNAPSHOT && !remote;
+  // Where the search row's `⋮` stands when this listing does not own the bar:
+  // the same surfaces, less a workspace tab (whose `⋮` rides the bar).
+  const kebabHere = barChrome || (appRowsEnabled && !IS_WS_FRAME);
   const clipboard = useClipboard();
 
   // Search input, so a keystroke anywhere in the listing can focus it — and
@@ -641,6 +369,18 @@ export default function Listing({
   // effect focuses — one ref, so every path to "the search input" agrees on
   // which element that is.
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearch = useRef(localQuery);
+  // Continue typing in the listing after the host hands off a search.
+  useLayoutEffect(() => {
+    const seed = pendingSearch.current;
+    if (!seed) return;
+    if (query !== seed) {
+      rerunQuery(seed);
+      return;
+    }
+    pendingSearch.current = undefined;
+    searchInputRef.current?.focus();
+  }, [query, rerunQuery]);
 
   // Path -> RowCtx for the rendered rows, read by the once-registered keydown
   // handler so Enter can pass the row's is_dir as a nav hint (assigned each
@@ -665,33 +405,24 @@ export default function Listing({
 
   const base = fsPath.replace(/\/$/, "");
 
-  // Claim the crumb bar for as long as this folder view is mounted: the splits
-  // come off it, the path `···` renders in the search row below, and the bar
-  // itself portals into `crumbSlotRef` — the top of THIS column — so the
-  // preview pane beside it runs the full height of the window (see
-  // listing/folder-chrome.ts).
+  // Claim the crumb bar for as long as this folder view is mounted: the path
+  // `···` renders in the search row below (see
+  // listing/folder-chrome.ts). The bar itself stays where a file's stays — at
+  // the top of the page, never moved. That is what lets the folder's Git view
+  // (Preview.tsx, `folderViewWearsBox`) take over the same bar node with no
+  // rebuild: Listing ↔ Git swaps the box's contents and nothing else, so
+  // neither the box nor the mode control nor the `⋮` moves.
   //
-  // A layout effect: the claim moves the bar, and a passive effect would paint
-  // one frame with it still spanning the window before it dropped into place.
-  // Refs are attached before layout effects run, so the slot is there.
-  //
-  // NOT IN A WORKSPACE TAB: there the listing has no pane (`paneEnabled`), so
-  // there is no column to end the bar at, and the bar stays where a file's
-  // stays — at the top of the page, never moved. That is what lets the
-  // folder's Git view (Preview.tsx, `folderViewWearsBox`) take over the same
-  // bar node with no rebuild: Listing ↔ Git swaps the box's contents and
-  // nothing else, so neither the box nor the mode control nor the `⋮` moves.
+  // A layout effect: the claim changes the bar, and a passive effect would
+  // paint one frame of the unclaimed bar.
   const ownsBarChrome = barChrome;
-  const barInColumn = ownsBarChrome && !IS_WS_FRAME;
-  const crumbSlotRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ownsBarChrome) return;
-    return claimFolderChrome(barInColumn ? crumbSlotRef.current : null);
-  }, [ownsBarChrome, barInColumn]);
+    return claimFolderChrome();
+  }, [ownsBarChrome]);
 
   // …and the search row goes UP into that same bar, into the middle column
-  // the path bar holds — one header strip in this column, matching the
-  // pane's one across the divider (search-slot.ts). Non-null only once the
+  // the path bar holds — one header strip (search-slot.ts). Non-null only once the
   // bar has rendered its target, which is only ever over a folder that
   // claimed the chrome; a host with no crumb bar (the app builder) keeps the
   // row in place as its own first strip.
@@ -778,6 +509,7 @@ export default function Listing({
     startNewFolder,
     rowMenu,
     folderGroups,
+    fusedDir,
   } = useFileOps({
     base,
     clipboard,
@@ -898,23 +630,36 @@ export default function Listing({
     }
     return m;
   }, [showsSearchHits, visibleHits, sortedEntries, base, searchBase]);
+
+  // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
+  // §56 WS-20): this folder says what that rail should show, as data.
+  // …AND THE ONE FILE SELECTED IN IT (D1682; Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the right panel's home
+  // lists that file's chats first, then the folder's others. A folder row,
+  // several rows or none: the folder alone. The new chat stays the folder's.
+  const selFile = selectedSet.size <= 1 && selectedPath && rowCtxByPath.get(selectedPath)?.isDir === false ? selectedPath : null;
+  const railPlace = useMemo(
+    () => ({ kind: "folder" as const, dir: fsPath, ...(selFile ? { file: selFile } : {}) }),
+    [fsPath, selFile],
+  );
+  useWorkspacePlace(
+    IS_WS_FRAME && !remote
+      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
+      : null,
+  );
   rowCtxByPathRef.current = rowCtxByPath;
 
   // OPENING A FOLDER SELECTS NOTHING (FS-16, D278). There is no folder
   // auto-select here and there is deliberately no code for one: a freshly opened
-  // folder has an empty selection, and its pane shows the chat about the folder
-  // regardless (FS-11, D460) — the pane no longer reads the selection at all, so
-  // there is no "until the user picks a row" any more: picking a row changes
-  // nothing about what the pane shows.
+  // folder has an empty selection.
   //
   // What used to be here was a one-shot effect that walked the settled rows for
-  // the first page, else the first row, and selected it — so the pane always had
-  // something in it. It went because the guess is a real action taken on the
+  // the first page, else the first row, and selected it. It went because the guess is a real action taken on the
   // user's behalf: it highlights a row they did not choose, mounts a /render
   // iframe (and a template's Python) for a file they may never look at, and
-  // makes the keyboard's target and every row-scoped action — delete, rename,
-  // the pane's expand — point at whatever the sort put first. An empty pane asks
-  // for one click; a wrong selection has to be noticed and undone.
+  // makes the keyboard's target and every row-scoped action — delete, rename —
+  // point at whatever the sort put first. A wrong selection has to be noticed
+  // and undone.
   //
   // Nothing else about the selection changed. A `?sel=` on the URL is still
   // seeded at mount and a click in the pre-stat provisional scaffold still
@@ -924,7 +669,7 @@ export default function Listing({
   // itself a request to look at something, which is exactly what opening a
   // folder is not.
 
-  // Search results land on their TOP HIT, so Enter and the pane act on the
+  // Search results land on their TOP HIT, so Enter acts on the
   // best match without the user having to reach for it first.
   //
   // This is the LAST auto-selection in the listing (the folder one is gone,
@@ -934,9 +679,7 @@ export default function Listing({
   // things.
   //
   // WHEN to ask. Not provisional — a scaffold's selection would be torn down
-  // and re-made by the swap to the resolved listing a beat later. It does NOT
-  // wait for `pane.on`: a selected top hit is worth having for Enter and the
-  // arrow keys whether or not the window is wide enough to preview it.
+  // and re-made by the swap to the resolved listing a beat later.
   //
   // Whose selection it is — and in particular that a user's choice OUTLIVES a
   // query change — is `nextSearchSelection`'s to track, not this effect's. It
@@ -980,23 +723,8 @@ export default function Listing({
   // The lead row, for the single-entry operations (Rename, paste target).
   const leadRow = sel.lead ? rowCtxByPath.get(sel.lead) : undefined;
 
-  // WHICH of the pane's three modes it is on. Resolved here, below the selection
-  // even though it no longer READS the selection (D460) — it stays here because
-  // it is folder-scoped state that lives alongside the other folder-scoped state
-  // this component already holds (sideEntries, folderClaude/folderGit/folderMcp
-  // above).
-  //
-  // **THE PANE'S SUBJECT IS THE OPEN FOLDER, ALWAYS** (D460, superseding
-  // D280/D281/D284/D285's whole arc of "which selection state is the subject").
-  // It used to be a question with an answer that moved: a selected directory row,
-  // else nothing selected (the folder itself, D284), else a selected file (no
-  // subject at all — `null`, which is why the code below used to carry a
-  // `paneSubjectDir === null` branch and `openAppEntry` an `!paneSubjectDir`
-  // guard). All of that read the selection to decide what the pane would show,
-  // which is exactly the coupling D460 deletes: the subject is `base`, the open
-  // folder, full stop — a plain string, never null, and it never changes
-  // without a navigation. The indirection through a `paneSubjectDir` constant
-  // is gone with the question it used to answer; `base` is used directly below.
+  // THE FOLDER MENU'S SUBJECT IS THE OPEN FOLDER (`base`), never a selected row
+  // (D460).
 
   // The subject's entry page comes from the server (GET /api/apps/entry — the
   // one copy of the rule, `app_listing.app_entry`, D301), one request per
@@ -1004,8 +732,7 @@ export default function Listing({
   // once per folder rather than once per selection change the way it used to.
   //
   // Cleared to null before every fetch: the button must never point at the
-  // previous folder's entry while the new one resolves, which is the
-  // "whatever it points at is what the pane says it is about" rule.
+  // previous folder's entry while the new one resolves.
   // Hidden-then-shown is the acceptable shape of that; pointing at the wrong
   // folder is not.
   const [appEntryPath, setAppEntryPath] = useState<string | null>(null);
@@ -1027,298 +754,125 @@ export default function Listing({
     };
   }, [base, remote]);
 
-  // "Open as project" itself — desk add, then `/apps/<folder>` — is
-  // useAppActionRows' row now, in the folder menu, gated on this answer.
-
-  // THE APP ROWS (EntryActionsMenu's hook): App Doctor, Share, Open as project
-  // — gated on the folder having an entry page (`appEntryPath`: it IS an app)
-  // — MCP config, gated on the folder publishing a manifest, and Open in embed.
-  // The entry page is what the rows act on (export's `entry_html`), with
-  // `<folder>/index.html` as a stand-in when there is none so the folder is
-  // still what the rows resolve. The server's answer is os.path.abspath —
-  // backslashes on Windows — and the hook derives the folder with a "/"
-  // split, so it goes through the same drive-letter-only normalisation the
-  // file surface applies before comparing.
+  // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
+  // app and App settings — gated on the folder having an entry page
+  // (`appEntryPath`: it IS an app); a plain folder gets none of them. The
+  // entry page is what the rows act on (export's
+  // `entry_html`), with `<folder>/index.html` as a stand-in when there is none
+  // so the folder is still what the rows resolve. The server's answer is
+  // os.path.abspath — backslashes on Windows — and the hook derives the
+  // folder with a "/" split, so it goes through the same drive-letter-only
+  // normalisation the file surface applies before comparing.
   //
-  // Not on a snapshot or a panel pane (`paneEnabled`), where the companions are
-  // off too: `isEntry` is answered false up front and MCP is left unasked, so
-  // the hook contributes nothing there and the menu is the folder ops alone.
+  // Not on a snapshot (`appRowsEnabled`): `isEntry` is
+  // answered false up front, so the hook contributes no app rows there.
+  const entryFsPath = appEntryPath ? canonFsPath(appEntryPath) : null;
   const appRows = useAppActionRows({
-    fsPath: appEntryPath ? canonFsPath(appEntryPath) : fsPath + "/index.html",
-    isEntry: appRowsEnabled && appEntryPath !== null,
-    mcp: appRowsEnabled
-      ? {
-          available: mcpSrc !== null,
-          pending: folderMcp.pending,
-          reason: unavailableReason("mcp"),
-        }
-      : undefined,
-    onOpenMcp: () => setMcpOpen(true),
-    // G1 (FIXES-round-3.md): App Doctor's "Open in git" opens THIS listing's
-    // own pane on its Git tab, through the same confirm-leave-aware `setSide`
-    // the switcher itself calls — never a navigation to a separate page. Only
-    // where this listing owns its pane (`paneEnabled`): a snapshot or a panel
-    // pane owns no `_side` of its own to write (see `applySide` above), so
-    // there `onOpenGit` is left `undefined` and the row falls back to
-    // navigating instead.
-    onOpenGit: paneEnabled
-      ? () => setSide({ open: true, mode: "git" }, "git")
-      : IS_WS_FRAME
-        ? () => void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=git"))
+    fsPath: entryFsPath ?? fsPath + "/index.html",
+    isEntry: appRowsEnabled && entryFsPath !== null,
+    // Open as App — the entry page under the chrome-free embed prefix, in a
+    // new tab (the hook offers it only on an app). Only where this listing
+    // owns the bar: a snapshot is not a page of its own to open.
+    onOpenEmbed:
+      ownsBarChrome && !remote && entryFsPath
+        ? () => void window.open(embedUrlForFsPath(entryFsPath), "_blank", "noopener")
         : undefined,
-    // Open in embed — this listing under the chrome-free embed prefix, in a new
-    // tab, `_mode=_listing` stamped so the embed shows the LISTING rather than
-    // hopping to the folder's app entry (the same stamp the file preview's row
-    // writes). Only where this listing owns the bar: a panel pane or a snapshot
-    // is not a page of its own to open.
-    onOpenEmbed: ownsBarChrome && !remote
-      ? () => {
-          const search = location.search;
-          const stamped = new URLSearchParams(search).has("_mode")
-            ? search
-            : (search ? search + "&" : "?") + "_mode=_listing";
-          window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
-        }
-      : undefined,
   });
+  // Share… / Download app on a listing ROW that is an app folder (not the
+  // folder on screen, whose rows are the hook's). Flag read at render, used at
+  // click.
+  const appSharing = useAppShareOffered();
+
+  // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
+  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
+  // A canvas folder, by its shape.
+  const folderCanvas = !remote && appRowsEnabled && !!canvasCloneOf(fsPath, fusedDir);
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
-  // right-click, the crumb bar's right-click through `folderMenuRef`). Built
-  // per open, never memoised: Paste's enabled state tracks the clipboard and
-  // the app rows track their probes. The groups and their order are
-  // bar-menus' folderMenu; this only fills them. Splits only where this
-  // listing owns the bar — a panel pane already IS a split.
-  const buildFolderMenu = (): MenuEntry[] => {
-    const own = folderGroups();
-    // An S3 folder: the read-only groups alone — no app rows, no terminal
-    // (there is no directory to open one in), no splits.
-    if (remote) return folderMenu({ folder: own.folder, open: own.open, copy: own.copy });
-    return folderMenu({
-      app: [...appRows.app, ...appRows.doctor],
+  // right-click, the crumb bar's right-click through `folderMenuRef`), and the
+  // same list this folder's ROW shows in its parent (useFileOps.rowMenu).
+  // Built per open, never memoised: Paste's enabled state tracks the clipboard
+  // and the app rows track their probes. The arrangement is bar-menus'
+  // entryMenu for the folder's kind; this only fills the rows.
+  const buildFolderMenu = (surface: "bar" | "background" = "bar"): MenuEntry[] => {
+    const own = folderGroups({ app: appRows.isEntry && !folderCanvas });
+    // An S3 folder: the read-only rows alone — nothing local applies.
+    if (remote) return entryMenu("plain", own);
+    if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
+    // An app or canvas: the kebab, the crumb bar and the background are one
+    // list (owner, 2026-12-09), New Folder… · New File… · Paste included.
+    const rows = {
+      duplicate: own.duplicate,
+      rename: own.rename,
+      reveal: own.reveal,
+      bot: own.bot,
       create: own.create,
-      folder: own.folder,
-      open: [
-        ...(own.open ?? []),
-        ...appRows.terminal,
-        ...(ownsBarChrome ? splitItems((dir) => enterPanel(base, dir)) : []),
-      ],
-      share: own.share,
-      copy: own.copy,
-      embed: appRows.embed,
-    });
+      clipboard: own.clipboard,
+    };
+    if (folderCanvas) {
+      // The full canvas list, its open rows included: the mode switch's
+      // Canvas mode is a view of this folder, not these rows (owner,
+      // 2026-12-14 — one canvas list on every surface).
+      // Where the bar shows the Canvas | Listing switch, the switch is "Open
+      // as Canvas" (owner, 2026-12-14).
+      const { open, share } = canvasMenuRows(normDir(fsPath), home, { here: canvasModes });
+      return entryMenu("canvas", { ...rows, open, share });
+    }
+    return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
-  folderMenuRef.current = buildFolderMenu;
+  folderMenuRef.current = () => buildFolderMenu();
 
-  // The remembered tab is consulted only where this surface OWNS the pane: a
-  // snapshot/panel pane never writes it (`applySide`), so reading it there would
-  // pin the pane to a tab its own clicks cannot change.
-  const rememberedTab = () => (paneEnabled ? getSideTab() : null);
-  // Only where `_side` names no mode does the memory lead, so only there may it
-  // hold the pane undecided while the remembered companion's probe is out.
-  const paneSides = paneSideList(
-    sideEntries,
-    sideState.mode === null ? rememberedTab() : null
-  );
-  // UNDECIDED — this folder's companion probes have not answered yet (pane-side's
-  // paneSideList returns an empty list, and only for that). The pane holds a
-  // skeleton: resolving a side here would put the pill on `preview` while a chat
-  // rendered under it regardless, and would then remount — and respawn
-  // `agent.py` — the moment the probe landed.
-  const paneUndecided = paneSides.length === 0;
-  const paneSide = activePaneSide(paneSides, sideState.mode, rememberedTab());
-  // THE RAIL IS CLAUDE'S (below): it stands only where this folder offers the
-  // Claude companion, and its door opens CLAUDE — not the mode the pane was
-  // shut on, which `openSide` keeps (a git pane reopened from a rail of chat
-  // rings would be a lie). A folder with no Claude companion keeps the search
-  // row's Show button.
-  const railHere = paneSides.includes("claude");
-  const openClaudeSide = () => setSide({ open: true, mode: "claude" });
-  // The rail's Git section opens the git companion where this folder has one.
-  const railGitDoor = paneSides.includes("git") ? () => setSide({ open: true, mode: "git" }, "git") : undefined;
-  // The two facts `setSide`'s guard above needs, written on every render (see
-  // its own comment for why they are refs and not values).
-  showingClaude.current = paneOpen && paneSide === "claude";
-  wouldShowClaude.current = (next, tab) =>
-    next.open && activePaneSide(paneSides, next.mode, tab ?? rememberedTab()) === "claude";
-
-  // Picking the mode that is ALREADY first on offer records NO choice (`mode: null`),
-  // so the leading companion keeps the clean URL (PT-9, D285): a click on Claude
-  // where Claude is what the pane is already showing must not grow `_side=claude` on
-  // every shared listing link. Only a second, deliberate choice is written down.
-  //
-  // Defined HERE, below `paneSides`, and not up with the other `_side` writers: it
-  // reads that list, and a closure over a `const` declared later in the same body is
-  // a temporal-dead-zone trap waiting for the first caller that runs during render.
-  const selectSide = (mode: PaneSideChoice) =>
-    setSide({ open: true, mode: mode === paneSides[0] ? null : mode }, mode);
-
-  // --- the CLAUDE companion's seeded prompt (`window._fusedAskClaude`) -------
-  // The `git` companion's "Fix with AI" button has no chat of its own — it
-  // hands the prompt it built to whichever ancestor owns a Claude sidebar,
-  // through the runtime's ancestor-window hop (static/runtime.js
-  // `noteAskClaude`). This pane is one such ancestor for a FOLDER's own `git`
-  // companion (Preview.tsx installs the file sidebar's copy); guarded on
-  // `paneEnabled` for the same reason its declaration there is guarded on
-  // `splitCapable` — a snapshot or panel pane with no pane at all has nothing
-  // to open this into.
-  //
-  // THIS IS A LEDGER, NOT A PARAM (review #804 round 2) — see Preview.tsx's
-  // copy of this comment for the full argument. In short: a value kept
-  // "one-shot" by a cache keyed on `paneKey(paneSide, fsPath)` still replayed
-  // on any remount that key comparison could not tell apart from a genuinely
-  // new ask — closing and reopening the pane on the SAME folder is a fresh
-  // mount with an unchanged key. So the prompt lives here as plain state, and
-  // the host reads-and-clears it once per ask (lib/claude-ask.ts).
-  //
-  // A REF, not state: it must survive from the moment it arrives to the pull,
-  // and must never itself cause a render — `selectSide` already does that.
-  const claudeSeedRef = useRef<string | null>(null);
-  // A new ask can arrive while the pane is ALREADY showing claude on the SAME
-  // folder — a second "Fix with AI" click without switching companion or
-  // folder first — and `paneKey(paneSide, fsPath)` alone cannot tell that
-  // apart from an unrelated re-render: neither `paneSide` nor `fsPath` changed,
-  // so `ListingPreviewPane`'s key would not either, and nothing would remount
-  // it to take the new text. Bumped on every incoming ask and
-  // folded into the key passed down (below), the same fix Preview.tsx's
-  // `claudeAskInstance` is for the sidebar's copy of this gap.
-  const [claudeAskInstance, setClaudeAskInstance] = useState(0);
-  // WHO PULLS THE ASK (Preview.tsx carries the same pair for the file sidebar):
-  // the host reads-and-clears once per ask — a LEDGER and not a memo, because
-  // the pull IS the clear (lib/claude-ask.ts) — and hands the text down as a
-  // prop.
-  // In a COMMITTED EFFECT, not the render body: the pull is destructive, so a
-  // render React discards would eat the ask. And the pane is keyed on the
-  // DELIVERY rather than on the arrival, because the effect lands after the
-  // render that saw the bumped instance — keying on the arrival remounted the
-  // pane before there was anything to boot it with (Preview.tsx carries the
-  // same pair, with the full argument).
-  const [askDelivery, setAskDelivery] = useState<{ text: string; seq: number } | null>(null);
-  const pulledFor = useRef(-1);
+  // WHAT A RIGHT-CLICKED ROW IS, for its menu (useFileOps.rowMenu's RowKind):
+  // the same kinds as the folder menu, so a folder's row and that folder's own
+  // kebab agree. A canvas clone is known from its path; an app folder only
+  // from the server (GET /api/apps/entry — the one entry rule), asked on the
+  // right-click (row-kind-wait.ts: cached per path, asked from the press, a
+  // late answer upgrading the open menu); the entry page of THIS folder is
+  // known already (`appEntryPath`) and gets the folder's own app rows.
+  // `needsEntry`: the rows whose kind waits on that answer.
+  const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
+  // A folder's app-ness is only as fresh as the listing that shows it: a new
+  // listing (navigation, refresh, a dir-watch update) asks again.
+  // An answer asked of an OLD listing (`listingGen` moved since the press)
+  // is not trusted: the menu opens as a plain folder's, and a late upgrade is
+  // dropped — the folder may have changed since. The menu itself still opens.
+  const listingGen = useRef(0);
   useEffect(() => {
-    if (pulledFor.current === claudeAskInstance) return;
-    pulledFor.current = claudeAskInstance;
-    const text = takeClaudeAsk(claudeSeedRef);
-    if (text) setAskDelivery({ text, seq: claudeAskInstance });
-  }, [claudeAskInstance]);
-  // Handed over exactly once: `closeSide` then reselecting claude remounts
-  // `ListingPreviewPane` at the same key, and a ledger still holding the text
-  // would replay a stale prompt into the new conversation.
-  const deliveredAsk = useRef(-1);
-  useEffect(() => {
-    if (askDelivery) deliveredAsk.current = askDelivery.seq;
-  }, [askDelivery]);
-  const nativeAsk =
-    askDelivery && deliveredAsk.current !== askDelivery.seq ? askDelivery.text : null;
-  // Whether claude is confirmed showable for THIS folder right now — the
-  // exact question `selectSide("claude")` would answer by hand, with
-  // `claudeEntryReady` additionally requiring the gate to have SETTLED, not
-  // merely exist (review #804 round 3 finding 3: a still-PENDING verdict is
-  // not a "no", but promising delivery for it would store a seed nothing is
-  // about to pull — see lib/claude-ask.ts's own header for the full argument,
-  // shared with Preview.tsx's copy of this problem).
-  const claudeReady = claudeEntryReady(sideEntries.claude, !!sideEntries.claudePending);
-  // The action this render would take if an ask arrives, kept in a ref
-  // updated on EVERY render (no dependency array) — review #804 round 3
-  // finding 6. The export installed below is a stable wrapper that only ever
-  // reads `claudeAskActionRef.current` at CALL time, so it never needs
-  // reinstalling to stay current; the ORIGINAL version of this hook
-  // (reinstalled only when `paneEnabled` changed) called a `selectSide`
-  // closed over whatever `paneSides` was at THAT install — a list that
-  // resolves asynchronously from the companion gates and can legitimately
-  // change without `paneEnabled` doing so, which risked exactly the same
-  // "wrong `_side` spelling written on a later reload/bookmark" bug
-  // Preview.tsx's copy of this fix documents in full.
-  const claudeAskActionRef = useRef<(text: string) => boolean>(() => false);
-  useEffect(() => {
-    claudeAskActionRef.current = (text: string) => {
-      // In a tab the folder draws no pane: the window's panel takes it.
-      if (IS_WS_FRAME) return askInWorkspace(fsPath, text);
-      if (!claudeReady) return false;
-      claudeSeedRef.current = text;
-      setClaudeAskInstance((n) => n + 1);
-      // Switches the pane to Claude — REPLACING whatever companion (most often
-      // `git`, the one that just failed) was showing. The error and repo state
-      // the git pane knew are already folded into `text`, so nothing is lost
-      // by the git pane going away.
-      selectSide("claude");
-      return true;
-    };
-  });
-  // Bare "/" with no chat on screen (lib/chat-focus): switch the folder pane
-  // to Claude and let its composer take the caret once it mounts. Only where
-  // the pane has room (`pane.on`) and the folder can offer claude.
-  const openChatRef = useRef<() => boolean>(() => false);
-  useEffect(() => {
-    openChatRef.current = () => {
-      if (!paneEnabled || !pane.on || !claudeReady) return false;
-      // Already on Claude but its composer did not take the key (still
-      // booting): arm the focus for when it registers, and keep the key.
-      armFocusOnRegister();
-      // Not `selectSide`: a keystroke is no explicit pick, so the remembered
-      // tab (lib/side-tab-store) is left alone.
-      // An EXPLICIT "claude" mode even where claude is the folder's first
-      // companion: a null mode would follow the remembered tab, and the key
-      // would open Git (Bugbot, #1479).
-      if (!(paneOpen && paneSide === "claude")) setSide({ open: true, mode: "claude" });
-      return true;
-    };
-  });
-  useEffect(() => {
-    const onOpenChat = (e: Event) => {
-      if (!e.defaultPrevented && openChatRef.current()) e.preventDefault();
-    };
-    document.addEventListener(OPEN_CHAT_EVENT, onOpenChat);
-    return () => document.removeEventListener(OPEN_CHAT_EVENT, onOpenChat);
-  }, []);
-  useEffect(() => {
-    if (!paneEnabled) return;
-    window._fusedClaudeAsk = (text: unknown) => {
-      if (typeof text !== "string" || !text) return false;
-      return claudeAskActionRef.current(text);
-    };
-    return () => {
-      delete window._fusedClaudeAsk;
-    };
-    // The wrapper itself never goes stale just by staying installed — see
-    // `claudeAskActionRef`'s own comment just above.
-  }, [paneEnabled]);
-  // A still-pending ask abandoned by a folder navigation that lands BETWEEN
-  // storing the seed (once `claudeReady` confirmed it was about to be
-  // delivered) and the switch actually completing must not survive into an
-  // unrelated later boot on a DIFFERENT folder.
-  useEffect(() => {
-    claudeSeedRef.current = null;
-  }, [fsPath]);
-
-  // The other side of a "Fix with Claude" staged from OUTSIDE this pane
-  // entirely — a repo-updates row in the activity card (shell/
-  // RepoUpdatesDock.tsx), which stages `{path, prompt}`
-  // (lib/pending-claude-ask.ts) and navigates here rather than calling
-  // `window._fusedClaudeAsk` the way the git companion's OWN button does,
-  // for the same reason Preview.tsx's copy of this hook gives: that export
-  // only exists once a surface for this exact path is already mounted.
-  // Gated on `claudeReady`, not merely mounted — Preview.tsx installs its own
-  // copy of this same pull for the file sidebar; both must fire independently
-  // (the "Lockstep" this pair is, per its own module comment) or a folder
-  // opened one way silently drops the prompt the other way would have shown.
-  //
-  // `askVersion` (finding 17b, code review 2026-08-27) covers the case
-  // `[fsPath, claudeReady]` alone misses: a SECOND stage for the SAME path
-  // while this pane never left it (the common case — the user is usually
-  // already looking at the repo whose card just failed) changes neither dep,
-  // so without it this effect would never re-run and the prompt would sit
-  // unseen until it expires. `pending-claude-ask.ts`'s own header has the
-  // full reasoning.
-  const askVersion = useSyncExternalStore(
-    subscribePendingClaudeAsk,
-    pendingClaudeAskVersion,
-    pendingClaudeAskVersion,
-  );
-  useEffect(() => {
-    if (!claudeReady) return;
-    const prompt = takePendingClaudeAsk(fsPath);
-    if (prompt) claudeAskActionRef.current(prompt);
-  }, [fsPath, claudeReady, askVersion]);
+    entryCacheRef.current.clear();
+    listingGen.current++;
+  }, [fsPath, state, fusedDir]);
+  const needsEntry = (row: { path: string; isDir: boolean }) =>
+    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
+  const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {
+    if (remote || !appRowsEnabled) return undefined;
+    if (!row.isDir) {
+      // A canvas clone's canvas.toml: the canvas's menu, acting on the folder
+      // (as an app's index.html wears the app's).
+      if (folderCanvas && row.path === join(normDir(fsPath), CANVAS_ENTRY)) {
+        const own = folderGroups();
+        return { kind: "canvasFile", ...canvasRows(normDir(fsPath)), app: { reveal: own.reveal, bot: own.bot } };
+      }
+      if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
+      const own = folderGroups({ app: true });
+      return {
+        kind: "appFile",
+        open: [
+          {
+            label: "Open as App",
+            icon: MenuIcons.open,
+            onClick: () => void window.open(embedUrlForFsPath(row.path), "_blank", "noopener"),
+          },
+        ],
+        share: appRows.share,
+        settings: appRows.settings,
+        // The app is this folder: its rename / duplicate / reveal / bot.
+        app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
+      };
+    }
+    if (canvasCloneOf(row.path, fusedDir)) return { kind: "canvas", ...canvasRows(row.path) };
+    if (!entry) return undefined;
+    return { kind: "app", ...appMenuRows({ dir: row.path, name: row.name, entry, sharing: appSharing }) };
+  };
 
   // A HABITUAL DOUBLE-CLICK NOW DOUBLE-OPENS, and this is the guard against it.
   // Single-click-open (D460) means the first press of what a lifetime of
@@ -1429,7 +983,12 @@ export default function Listing({
     action: RowPressAction;
   } | null>(null);
 
-  const onRowPointerDown = (e: React.PointerEvent, path: string) => {
+  const onRowPointerDown = (e: React.PointerEvent, path: string, isDir: boolean) => {
+    // A right-click's press: start asking whether the folder is an app now, so
+    // the answer is usually in before its contextmenu event asks for it.
+    if ((e.button === 2 || (e.button === 0 && e.ctrlKey)) && needsEntry({ path, isDir })) {
+      void entryCacheRef.current.get(path);
+    }
     if (e.button !== 0) return;
     if (Date.now() < suppressPressUntilRef.current) return;
     const action = rowPressAction({
@@ -1597,20 +1156,107 @@ export default function Listing({
   // Right-clicking INSIDE an existing multi-row selection keeps it and acts on
   // the whole thing (Finder/Explorer behaviour); right-clicking anywhere else
   // collapses the selection onto that row first.
+  // The row's kind may take a server answer (rowKindFor); a newer right-click
+  // (or the background's) supersedes one still waiting for it.
+  // Anything a native menu would close on also cancels one still waiting —
+  // Escape, a press or scroll outside an open menu, the window losing focus,
+  // a navigation — or it would pop up after the reader had moved on.
+  const rowMenuSeq = useRef(0);
+  useEffect(() => {
+    rowMenuSeq.current++;
+  }, [fsPath]);
+  // The menu on screen right now, for a late upgrade's "is mine still up?".
+  const menuNowRef = useRef(menu);
+  menuNowRef.current = menu;
+  // ContextMenu's key: bumped by a late upgrade (below).
+  const [menuGen, setMenuGen] = useState(0);
+  useEffect(() => {
+    const cancel = () => rowMenuSeq.current++;
+    // The open menu's own rows (ContextMenu, portaled) are not "elsewhere":
+    // scrolling its submenu or pressing one of its rows must not cancel the
+    // late upgrade of the menu being used.
+    const outside = (e: Event) => !(e.target instanceof Element && e.target.closest(".context-menu"));
+    // Escape, or a shortcut (a modified key) pressed outside the menu — one
+    // that opens a dialog (New Folder…) would otherwise get the late menu
+    // mounted over it.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+      else if (
+        (e.metaKey || e.ctrlKey || e.altKey) &&
+        !["Meta", "Control", "Alt", "Shift"].includes(e.key) &&
+        outside(e)
+      )
+        cancel();
+    };
+    // A right-click anywhere (the crumb bar's, the background's, another
+    // row's) is a newer menu: captured, so it lands before openRowMenu's own
+    // bump. A press is a left one (a secondary press is that right-click's).
+    const onDown = (e: PointerEvent) => {
+      if (e.button === 0 && !e.ctrlKey && outside(e)) cancel();
+    };
+    const onScroll = (e: Event) => {
+      if (outside(e)) cancel();
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("contextmenu", cancel, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", cancel);
+    window.addEventListener("blur", cancel);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("contextmenu", cancel, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", cancel);
+      window.removeEventListener("blur", cancel);
+      rowMenuSeq.current++;
+    };
+  }, []);
   const openRowMenu = (e: React.MouseEvent, row: RowCtx) => {
     e.preventDefault();
     e.stopPropagation(); // don't also open the background menu
     const inSelection = sel.paths.includes(row.path);
     const rows = inSelection && selectedRows.length > 1 ? selectedRows : [row];
     if (!inSelection) selectOnly(row.path);
-    setMenu({ x: e.clientX, y: e.clientY, items: rowMenu(row, rows) });
+    const { clientX: x, clientY: y } = e;
+    const seq = ++rowMenuSeq.current;
+    if (rows.length > 1) {
+      setMenu({ x, y, items: rowMenu(row, rows) });
+      return;
+    }
+    if (!needsEntry(row)) {
+      setMenu({ x, y, items: rowMenu(row, rows, rowKindFor(row, null)) });
+      return;
+    }
+    let shown: { x: number; y: number; items: MenuEntry[] } | null = null;
+    const gen = listingGen.current;
+    awaitRowEntry(
+      entryCacheRef.current.get(row.path),
+      ROW_KIND_WAIT_MS,
+      () => seq === rowMenuSeq.current,
+      (entry, late) => {
+        const stale = gen !== listingGen.current;
+        if (late && stale) return;
+        const items = rowMenu(row, rows, rowKindFor(row, stale ? null : entry));
+        // Late: upgrade THIS menu while it is up — never reopen a closed one
+        // or rewrite another surface's.
+        if (late && (shown === null || menuNowRef.current !== shown)) return;
+        shown = { x, y, items };
+        setMenu(shown);
+        // The upgrade inserts rows, so a flyout the fallback had open would
+        // now sit against another row's index: the menu mounts afresh.
+        if (late) setMenuGen((g) => g + 1);
+      },
+    );
   };
 
   // Fires only for the listing background (rows stopPropagation above). Opens
   // THE folder menu — the same list the kebab and the crumb bar open.
   const openBackgroundMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu() });
+    rowMenuSeq.current++;
+    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu("background") });
   };
 
   // --- table body -----------------------------------------------------------
@@ -1662,7 +1308,7 @@ export default function Listing({
                   (cutSet.has(childPath) ? " cut" : "") +
                   (copiedSet.has(childPath) ? " copied" : "")
                 }
-                onPointerDown={(e) => onRowPointerDown(e, childPath)}
+                onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}
                 onPointerUp={(e) => onRowPointerUp(e, childPath)}
                 onContextMenu={(e) =>
                   openRowMenu(e, {
@@ -1868,7 +1514,7 @@ export default function Listing({
             (cutSet.has(childPath) ? " cut" : "") +
             (copiedSet.has(childPath) ? " copied" : "")
           }
-          onPointerDown={(e) => onRowPointerDown(e, childPath)}
+          onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}
           onPointerUp={(e) => onRowPointerUp(e, childPath)}
           onContextMenu={(e) =>
             openRowMenu(e, {
@@ -1948,7 +1594,7 @@ export default function Listing({
     );
   }
 
-  // SPEC-omnibox-search-affordance.md scope item 5: the banner that used to
+  // The banner that used to
   // sit here — "press Enter to open that folder and search" for an
   // uncommitted path-shaped/escaping query, or the "No such file or
   // folder" refusal for one already committed and missing — is gone. Both
@@ -2091,15 +1737,8 @@ export default function Listing({
 
   return (
     <div className="listing">
-      <div className="listing-split" ref={splitRef}>
+      <div className="listing-split">
         <div className="listing-main">
-          {/* Where the crumb bar lands over a folder (the claim above). It sits
-              INSIDE the left column, as its whole header — the search row
-              portals up into it — so the bar ends at the divider and the pane
-              keeps the whole right-hand column from the top of the window
-              down. `display: contents`, so the bar is a flex item of
-              .listing-main exactly as it was of #main. */}
-          {barInColumn && <div className="listing-crumb-slot" ref={crumbSlotRef} />}
           {/* The one piece of chrome `_snapshot` adds: everywhere else the
               state is invisible by design (the plan's decisions log), but a
               listing has no per-row "as of" heading the way a content pane's
@@ -2131,7 +1770,7 @@ export default function Listing({
                SearchField owns the box's own markup; this Listing supplies
                its OWN search state (this is the folder host — it answers
                the rows below with the same query) and the row's trailing
-               chrome (the pane reopener, the kebab) as children, which a
+               chrome (the kebab) as children, which a
                file host's own SearchField call has none of. */
             <SearchField
               active={ownsBarChrome}
@@ -2156,44 +1795,21 @@ export default function Listing({
               hasPin={hasPin}
               widePin={widePin}
             >
-              {/* THE PANE'S OPENER, and the second half of one affordance: the
-                  closing chevron is a control ON the pane's own header, at the
-                  seam it collapses toward (SideChrome, where the split is written
-                  down), so this button is on screen only while the pane is SHUT.
-
-                  It is not the old pane toggle coming back. That one was an
-                  on/off for a bit the layout could answer itself, and it went when
-                  the split became a measurement of the container's width — a
-                  measurement that is itself gone now (D282): `pane.on` below is
-                  just "this Listing has a pane", and this button does not exist
-                  where it says no. It is a mode control: it says WHICH of the
-                  pane's three would return, wearing that mode's own icon.
-
-                  It also carries more weight than it did. With no width gate, a
-                  NARROW window shows the pane like any other, so `_side=off` — and
-                  this button back from it — is the only way to give a cramped
-                  listing the whole column. That is the trade the flat 30% buys.
-
-                  Here rather than in the crumb bar because over a folder THIS ROW
-                  is the bar (it portals into it — search-slot.ts), and this is the
-                  folder's own chrome, beside the folder's own search box. */}
               {/* THE KEBAB: the folder menu (`buildFolderMenu`, below the hook
                   calls) in a `⋮`. It is the SAME list a right-click on the
-                  listing's background or on the crumb bar opens — one menu,
-                  three ways in. Whether or not the pane is open: this row is the
-                  folder's own chrome, and the pane's strip is the tab strip
-                  alone. A folder that qualifies for no row gets no `⋮` at all
-                  (OverflowMenu renders nothing on an empty list). Not on a
-                  snapshot or a panel pane (`paneEnabled`), where the companions
-                  are off too — those still get the background right-click, with
-                  what they may offer. The App Doctor's dot rides the trigger so
-                  it is seen without a click. */}
+                  crumb bar opens, and the background's (which adds New
+                  Folder… · New File… · Paste on an app or canvas). A folder that qualifies for no row gets no `⋮`
+                  at all (OverflowMenu renders nothing on an empty list). Not on
+                  a snapshot that does not own the bar (`kebabHere`) — those
+                  still get the background right-click,
+                  with what they may offer. The App Doctor's dot rides the
+                  trigger so it is seen without a click. */}
               {/* IN A WORKSPACE TAB the `⋮` is the bar's LAST control, after
                   the mode control (`Listing | Git`, Preview.tsx), as on a file
                   page and on the folder's Git view: portaled into the bar's
                   actions slot, and ordered last there whichever of the two
                   portals mounted first (`.crumb-actions-last`). */}
-              {(paneEnabled || ownsBarChrome) &&
+              {kebabHere &&
                 (ownsBarChrome && IS_WS_FRAME ? (
                   <InBarActionsLast>
                     <OverflowMenu items={buildFolderMenu()} title="Folder actions" badge={appRows.badge} />
@@ -2201,13 +1817,6 @@ export default function Listing({
                 ) : (
                   <OverflowMenu items={buildFolderMenu()} title="Folder actions" badge={appRows.badge} />
                 ))}
-              {/* The pane's Show button, while the pane is shut and no Claude
-                  rail stands (below): where Claude is a ready companion the
-                  rail at the split's right edge carries the opener instead
-                  (shell/claude-rail) — exactly one opener on screen. */}
-              {pane.on && !sideState.open && !paneUndecided && !railHere && (
-                <SideToggleButton what={modeTitle(paneSide)} onClick={openSide} />
-              )}
               {/* The path `···` is not here any more: it rides the crumb strip
                   now (Breadcrumb.tsx), immediately right of the folder name it
                   acts on, which is one home instead of this row's and the
@@ -2279,8 +1888,31 @@ export default function Listing({
                       const baseText = searchBase === home ? "~" : contractHome(searchBase, home);
                       const baseLabel = searchBase ? `Path in ${baseText}` : "";
                       return (
-                        <th className="col-name col-search-base" title={baseLabel || undefined}>
-                          {searchBase ? (
+                        <th className="col-name col-search-base" title={(!scopeGlobal && baseLabel) || undefined}>
+                          {/* D1642: Finder's "This Mac | <folder>" — the same query,
+                              from the folder open or from the home root (the root the
+                              home page's box searches). Rides the header's own
+                              "Path in …" row. Not on home itself. The machine first,
+                              the folder second and the one selected at first; "Path
+                              in …" is the folder scope's alone (owner, 2026-12-13:
+                              "this computer should be first option, and don't show
+                              path in in this case"). In S3 it is "All S3 | <folder>",
+                              and "All S3" opens the S3 home on the same query
+                              (search-scope.ts allS3Hop). */}
+                          {scopeSwitchOffered(fsPath, home) && (
+                            <ScopeSwitch
+                              globalLabel={globalScopeLabel(isMac, remote)}
+                              folder={folderScopeLabel(fsPath)}
+                              global={scopeGlobal}
+                              onPick={(global) => {
+                                if (!remote) return setScopeGlobal(global);
+                                if (!global) return;
+                                const hop = allS3Hop(fsPath, query);
+                                navigate(hop.to, { isDir: hop.isDir, q: hop.q, sel: hop.sel });
+                              }}
+                            />
+                          )}
+                          {scopeGlobal ? null : searchBase ? (
                             <>
                               Path in <span className="col-search-base-path">{baseText}</span>
                             </>
@@ -2329,9 +1961,8 @@ export default function Listing({
               <tbody>{body}</tbody>
             </table>
           </div>
-          {/* Spans the list column only, never the preview pane beside it —
-              it sits INSIDE .listing-main, after the scroller, the same way
-              the crumb slot sits inside it before. statusLine decides the
+          {/* It sits INSIDE .listing-main, after the scroller.
+              statusLine decides the
               string, INCLUDING whether there is one at all (`null` — ITEM
               11 — while search hits are showing and nothing is selected,
               since the box's own pinned chip already reports the match
@@ -2358,104 +1989,11 @@ export default function Listing({
             </footer>
           )}
         </div>
-        {paneOpen && (
-          <>
-            {!paneMaximized && (
-              <div
-                className="listing-divider"
-                onPointerDown={onDividerPointerDown}
-                role="separator"
-                aria-orientation="vertical"
-              />
-            )}
-            <div
-              className={paneMaximized ? "listing-pane-slot maximized" : "listing-pane-slot"}
-              // A PERCENTAGE, not a pixel width: the split is a fraction of
-              // this container (listing/pane.ts), so a window resize keeps the
-              // proportion instead of leaving the pane at one window's
-              // arithmetic. Until it is dragged that fraction is the companion
-              // share — 30%, or 50% in a container of 1000px or less (D283), the
-              // same rule a file's sidebar reads. The pixel floors are the slot's
-              // / the list's CSS min-widths — the pane's is `--side-pane-min`,
-              // shared with the Tasks side peek (platform/lib/pane-metrics.ts)
-              // — and under twice that width they are what the pane actually
-              // gets: half of anything narrower is below the floor, so the two
-              // shares paint identically down there.
-              style={{ flexBasis: `${pane.frac * 100}%` }}
-            >
-              {/* Keyed on WHAT THE PANE IS ABOUT (pane-side's paneKey): the mode
-                  and the OPEN FOLDER, nothing else (D460). Every mode's subject is
-                  this folder now, so the key changes only when the folder or the
-                  mode does — never when the selection moves — which is what stops
-                  arrow-keying down the listing remounting the chat/git/mcp iframe
-                  (a `git status`/`git log` fork, or a second `agent.py` spawn) on
-                  every keystroke.
-
-                  The ask's delivery seq rides along ONLY for `claude` (see
-                  `claudeAskInstance`'s own comment above): a second "Fix with
-                  AI" ask on the same folder changes neither `paneSide` nor
-                  `fsPath`, so without it the key would not change either, and
-                  the new prompt would never reach a fresh chat. */}
-              <ListingPreviewPane
-                key={paneSide === "claude"
-                  ? `${paneKey(paneSide, fsPath)}:${askDelivery ? askDelivery.seq : 0}`
-                  : paneKey(paneSide, fsPath)}
-                undecided={paneUndecided}
-                folder={fsPath}
-                side={paneSide}
-                sideEntries={sideEntries}
-                onSelectSide={selectSide}
-                onClose={closeSide}
-                initialAsk={paneSide === "claude" ? nativeAsk : null}
-              />
-            </div>
-          </>
-        )}
-        {pane.on && railHere && (
-          // THE PANE SHUT, Claude a ready companion (`railHere`): the Claude
-          // rail takes the split's edge
-          // (shell/claude-rail — the canvas page's rail, the same on every
-          // page since 2026-11-01): the way back in (its panel button, the
-          // search row's Show button moved to the column's own edge — exactly
-          // one opener on screen, SideChrome's rule), a + that opens the New
-          // task card on this folder, and one ring per chat IN THIS FOLDER in
-          // the List's order — what the shut pane's Claude mode was showing
-          // (claude-rail-lib `folder`: the pane's own Recent-list rule). Its
-          // inner seam pulls the pane open at the width the pointer takes it
-          // to (startSideReopenPull, measured from this split). With
-          // favourites on it stands past the OPEN pane too, at the split's
-          // right edge (`paneOpen`) — open on CLAUDE only: a pane showing git
-          // or MCP keeps the rail's glyph and seam, its way into the chat.
-          <ClaudeRail
-            paneOpen={paneOpen && paneSide === "claude"}
-            place={railPlace}
-            newTask={{ target: fsPath, waiting: null, on: null }}
-            git={{ path: fsPath, ...(railGitDoor ? { onOpenGit: railGitDoor } : {}) }}
-            activeSessionId={new URLSearchParams(location.search).get("session_id")}
-            onOpen={openClaudeSide}
-            onOpenChat={(href) => navigateUrl(href)}
-            // The + beside the open pane: this folder's chat with no session,
-            // its Recent chats page (already there: nothing to load).
-            onNewChat={() => {
-              const home = paneHomeHref(location.href);
-              if (home) navigateUrl(home);
-            }}
-            onPullStart={(e) =>
-              startSideReopenPull(e, e.currentTarget.closest<HTMLElement>(".listing-split"), openClaudeSide, RAIL_W)
-            }
-          />
-        )}
       </div>
 
-      {/* The MCP companion's dialog, off the kebab (McpDialog). `mcpSrc` is
-          re-read here rather than trusted from the click. */}
-      {mcpOpen && mcpSrc && (
-        <McpDialog src={mcpSrc} folderName={basename(base)} onClose={() => setMcpOpen(false)} />
-      )}
-      {/* The App Doctor's dialog, off the folder menu's row (useAppActionRows). */}
-      {appRows.modal}
       {menu && (
         <ContextMenu
+          key={menuGen}
           x={menu.x}
           y={menu.y}
           items={menu.items}
@@ -2499,8 +2037,9 @@ export default function Listing({
 // control Preview portals there (`.crumb-actions-last` orders it last,
 // whichever portal mounted first). Its own component so the slot's
 // subscription exists only in a workspace tab frame — outside one the listing
-// renders its `⋮` in the search row and never reads the slot.
-function InBarActionsLast({ children }: { children: ReactNode }) {
+// renders its `⋮` in the search row and never reads the slot. The S3 home
+// (shell/S3Home.tsx) puts its `⋮` here too.
+export function InBarActionsLast({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(<div className="crumb-actions-last">{children}</div>, slot) : null;
 }

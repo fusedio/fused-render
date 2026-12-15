@@ -674,6 +674,21 @@ def _home_branch(clone_dir: str, *, kind: str = "github") -> None:
 def install(fused_path: str, target: dict, manifest: dict, *, force: bool,
             kind: str = "github", market: dict | None = None,
             carry_from: str | None = None) -> dict:
+    """`_install`, then the app's own experts (experts/owned.py) from the
+    packed files the clone now holds, off this thread. Every way out of
+    `_install` that moved the copy comes back through here: a fresh clone,
+    a fast-forward, the engine's Bring in, a switch to the link."""
+    from fused_render import appfile
+
+    done = _install(fused_path, target, manifest, force=force, kind=kind, market=market,
+                    carry_from=carry_from)
+    appfile.apply_experts_later(os.path.normpath(target["path"]))
+    return done
+
+
+def _install(fused_path: str, target: dict, manifest: dict, *, force: bool,
+             kind: str = "github", market: dict | None = None,
+             carry_from: str | None = None) -> dict:
     """Install or update the clone ``target`` (appfile.install_target's
     answer for a git-source file) describes. Answers the action taken.
     ``carry_from``: a folder whose `.fused/` moves into a NEW clone

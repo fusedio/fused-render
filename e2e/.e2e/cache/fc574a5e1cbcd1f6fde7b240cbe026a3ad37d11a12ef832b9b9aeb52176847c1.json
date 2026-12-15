@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:41.748Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap tab \"Usage\"",
+        "target": {
+          "role": "tab",
+          "name": "Usage"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/ai-models.e2e.ts::AI%20Models%20page::the%20Usage%20tab%20shows%20its%20own%20content",
+      "targetId": "chromium",
+      "instructionDigest": "f3f0ed1321a8dcd26c8e31ef7ae3c91c1885775a91f2fb2adb304c0f0b64186d",
+      "paramsDigest": "de9ae9ea9b5148616596edd39a36c7a24185cad953a67e1f7a4a514a845bd06b",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the Usage tab in the AI Models page. It is now selected, the URL is /ai-models/usage, and the Usage content is showing (token, speed and failure metrics, time range buttons 5m/15m/60m, \"No output tokens yet.\").",
+    "startPath": "/ai-models/playground?_tabs=%2Fhome,.",
+    "endPath": "/ai-models/usage?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "Tokens, speed and failures through fused.ai since this server started"
+      },
+      {
+        "role": "tab",
+        "name": "Playground"
+      },
+      {
+        "role": "tab",
+        "name": "Usage",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "box",
+        "name": "Before this server started counting"
+      },
+      {
+        "text": "now"
+      },
+      {
+        "text": "No output tokens yet."
+      },
+      {
+        "text": "Every fused.ai.text() call a page makes — and the app's own AI features — is counted here while the server runs."
+      },
+      {
+        "role": "group",
+        "name": "Time range"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "tab",
+        "name": "Playground",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "tab",
+        "name": "Usage"
+      },
+      {
+        "text": "Reading the model catalog…"
+      }
+    ],
+    "endWaitMs": 12786,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

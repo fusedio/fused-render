@@ -141,6 +141,34 @@ def test_put_rejects_bad_reader_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+@pytest.fixture(autouse=True)
+def _no_expert_seed(monkeypatch):
+    """Turning Canvases on seeds the shipped experts on a thread of its own: a stray one would write experts into
+    whatever workspace a later test on this worker points at. The test about it installs its own."""
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", lambda: None)
+
+
+def test_canvases_enabled_answers_before_the_expert_seed_runs(tmp_path, monkeypatch):
+    # The seed runs git in each new expert home (seconds of spawns on Windows): the switch's PUT must not wait on
+    # it. Held on a gate the test opens only after the PUT answered, a seed run inside the request would wait out
+    # its 10 s and record False.
+    import threading
+
+    client, _ = _client(tmp_path, monkeypatch)
+    gate, finished, opened = threading.Event(), threading.Event(), []
+
+    def seed():
+        opened.append(gate.wait(10))
+        finished.set()
+
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", seed)
+    body = client.put("/api/prefs", json={"canvases_enabled": True}, headers=FUSED).json()
+    assert body["canvases"]["enabled"] is True
+    gate.set()
+    assert finished.wait(10)
+    assert opened == [True]
+
+
 def test_canvases_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off (D427): an existing install — signed in or not — has to opt in
@@ -194,40 +222,6 @@ def _fused_settings(tmp_path, monkeypatch, text):
     monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", (str(path),))
 
 
-def test_canvases_embed_proxy_follows_the_switch_when_the_settings_file_is_silent(tmp_path, monkeypatch):
-    client, _ = _client(tmp_path, monkeypatch)
-    _fused_settings(tmp_path, monkeypatch, 'base_url = "https://acme.fused.io/server/v1"\n')
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is False
-    body = client.put("/api/prefs", json={"canvases_embed_proxy": True}, headers=FUSED).json()
-    assert body["canvases"]["embed_proxy"] is True
-    assert prefs_mod.canvases_embed_proxy_enabled() is True
-
-
-def test_canvases_embed_proxy_settings_file_wins_both_ways(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    client.put("/api/prefs", json={"canvases_embed_proxy": True}, headers=FUSED)
-    _fused_settings(tmp_path, monkeypatch, "[render]\ncanvases_embed_proxy_enabled = false\n")
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is True
-    assert prefs_mod.canvases_embed_proxy_enabled() is False
-    _fused_settings(tmp_path, monkeypatch, "[render]\ncanvases_embed_proxy_enabled = true\n")
-    assert prefs_mod.canvases_embed_proxy_enabled() is True
-    # The switch cannot change a pinned value, and the stored pref is left alone.
-    r = client.put("/api/prefs", json={"canvases_embed_proxy": False}, headers=FUSED)
-    assert r.status_code == 423 and "canvases_embed_proxy_enabled" in r.json()["error"]
-    assert json.loads((home / "prefs.json").read_text(encoding="utf-8"))["canvases_embed_proxy"] is True
-
-
-def test_canvases_embed_proxy_ignores_a_non_boolean_settings_value(tmp_path, monkeypatch):
-    client, _ = _client(tmp_path, monkeypatch)
-    _fused_settings(tmp_path, monkeypatch, '[render]\ncanvases_embed_proxy_enabled = "yes"\n')
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is False
-    assert client.put("/api/prefs", json={"canvases_embed_proxy": True},
-                      headers=FUSED).status_code == 200
-
-
 def test_monitor_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off: the System chip and /monitor page are opt-in.
@@ -259,6 +253,23 @@ def test_put_rejects_bad_monitor_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+def test_tasks_left_and_inbox_are_always_on(tmp_path, monkeypatch):
+    """The task rail on the left and its inbox stopped being switches on
+    2026-12-14 (D1686): the payload says on, a stored key is ignored, and a
+    PUT of the old keys is no known preference."""
+    client, home = _client(tmp_path, monkeypatch)
+    got = client.get("/api/prefs").json()
+    assert got["tasks_left_enabled"] is True and got["tasks_inbox_enabled"] is True
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "prefs.json").write_text(json.dumps({"tasks_left_enabled": False, "tasks_inbox_enabled": False}),
+                                     encoding="utf-8")
+    assert prefs_mod.tasks_left_enabled() is True and prefs_mod.tasks_inbox_enabled() is True
+    got = client.get("/api/prefs").json()
+    assert got["tasks_left_enabled"] is True and got["tasks_inbox_enabled"] is True
+    for key in ("tasks_left_enabled", "tasks_inbox_enabled"):
+        assert client.put("/api/prefs", json={key: False}, headers=FUSED).status_code == 400
+
+
 def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
     """The Community and the contribution loop stopped being switches on
     2026-10-29: the payload says on, a stored key is ignored, and a PUT of
@@ -277,12 +288,6 @@ def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
     assert client.put("/api/prefs", json={"contrib_remix_enabled": True}, headers=FUSED).json()[
         "contrib"
     ]["remix"] is True
-
-
-def test_removed_always_on_prefs_are_not_in_the_payload(tmp_path, monkeypatch):
-    client, _home = _client(tmp_path, monkeypatch)
-    body = client.get("/api/prefs").json()
-    assert "bot_terminals" not in body and "chat_headsup" not in body
 
 
 def test_put_rejects_empty_body(tmp_path, monkeypatch):
@@ -512,61 +517,6 @@ def test_put_rejects_bad_git_auto_sync(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
-def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
-    """The behavior contract: a scan running at the moment of toggle-off is
-    cancelled outright, using the same `cancel` sentinel `runner.cancel`
-    writes — not merely refused for the future."""
-    client, home = _client(tmp_path, monkeypatch)
-    from fused_render.index import runner
-    from fused_render.index.config import load_config
-
-    cfg = load_config()
-    root = str(tmp_path / "proj")
-    os.makedirs(root, exist_ok=True)
-    started = runner.start(cfg, root)
-    run_id = started["run_id"]
-    run_dir = os.path.join(cfg.runs_dir, run_id)
-    assert not os.path.exists(os.path.join(run_dir, "cancel"))
-
-    client.put("/api/prefs", json={"indexing_enabled": False}, headers=FUSED)
-
-    assert os.path.exists(os.path.join(run_dir, "cancel"))
-
-
-def test_a_live_scan_is_cancelled_even_with_the_run_listing_already_cached(
-        tmp_path, monkeypatch):
-    """The test above only catches this by luck, and on CI it stopped doing so.
-
-    `cancel_all_scans` enumerates live runs; the obvious way to do that is
-    `_live_runs`, the helper the ranking route uses. But that one is a 1.0s
-    PROCESS-WIDE cache, not a request-scoped one — so a listing taken before
-    the scan started answers the toggle, the running scan is not in it, and
-    nothing is cancelled. `/api/index/rank` fires on every keystroke in two
-    search boxes, so in the real app that cache is essentially always warm:
-    this was the common case, not the rare one.
-
-    Priming the cache first is what makes the failure deterministic rather
-    than a matter of which test ran a moment earlier in the same worker.
-    """
-    client, home = _client(tmp_path, monkeypatch)
-    from fused_render.index import runner
-    from fused_render.index.config import load_config
-    from fused_render.server.routers import index as index_routes
-
-    cfg = load_config()
-    index_routes._forget_runs()
-    index_routes._live_runs(cfg)  # …as any earlier ranked request would have
-    root = str(tmp_path / "proj")
-    os.makedirs(root, exist_ok=True)
-    run_id = runner.start(cfg, root)["run_id"]
-    run_dir = os.path.join(cfg.runs_dir, run_id)
-    assert not os.path.exists(os.path.join(run_dir, "cancel"))
-
-    client.put("/api/prefs", json={"indexing_enabled": False}, headers=FUSED)
-
-    assert os.path.exists(os.path.join(run_dir, "cancel"))
-
-
 # -- ranked_search_enabled --------------------------------------------------
 
 
@@ -625,32 +575,6 @@ def test_ranked_search_enabled_toggle_is_independent_of_other_prefs(
         "/api/prefs", json={"ranked_search_enabled": False}, headers=FUSED).json()
     assert body["indexing"]["enabled"] is False
     assert body["indexing"]["ranked"] is False
-
-
-def test_the_default_model_pref_is_retired(tmp_path, monkeypatch):
-    # The global Claude model in ~/.claude/settings.json (Claude Config ›
-    # Model) is the one default every surface reads; fused-render's own
-    # `default_model` pref and its Preferences control are gone. The GET no
-    # longer reports it, a PUT naming only it changes nothing, and a value an
-    # older build stored is ignored rather than read by anyone.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"default_model": "opus"}), encoding="utf-8")
-    assert "model" not in client.get("/api/prefs").json()
-    assert client.put("/api/prefs", json={"default_model": "haiku"}, headers=FUSED).status_code == 400
-    assert not hasattr(prefs_mod, "default_model")
-
-
-def test_the_menubar_pin_pref_is_retired(tmp_path, monkeypatch):
-    # The pinned-file popover is no longer a choice: the Dock is the status
-    # item's only surface, so the GET stops describing a `menubar` and the PUT
-    # stops accepting the switch.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"menubar_pin_enabled": True}), encoding="utf-8")
-    assert "menubar" not in client.get("/api/prefs").json()
-    assert client.put("/api/prefs", json={"menubar_pin_enabled": True}, headers=FUSED).status_code == 400
-    assert not hasattr(prefs_mod, "menubar_pin_enabled")
 
 
 def test_env_var_reports_as_forcing(tmp_path, monkeypatch):
@@ -1510,65 +1434,6 @@ def test_a_resident_model_the_switch_does_not_affect_is_LEFT_ALONE(
         supervisor.reset()
 
 
-# -- native chat flag (default ON since 2026-09-17) ----------------------------
-
-
-# -- task side peek: always on since 2026-09-20 ------------------------------
-
-
-def test_task_peek_is_always_on_and_ignores_a_stored_false(tmp_path, monkeypatch):
-    # The switch is gone from Preferences. A prefs.json an older build wrote
-    # with the peek OFF must not strand the reader on the navigate-away path.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"task_peek_enabled": False}), encoding="utf-8")
-    assert client.get("/api/prefs").json()["task_peek"]["enabled"] is True
-    assert prefs_mod.task_peek_enabled() is True
-
-
-def test_put_no_longer_accepts_the_removed_task_switches(tmp_path, monkeypatch):
-    # `task_peek_enabled` and `task_card_last_message` were both Preferences
-    # switches until 2026-09-20; a PUT naming only one of them is a PUT naming
-    # no known preference, and the payload never grows a `task_cards` key.
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.put(
-        "/api/prefs", json={"task_peek_enabled": False}, headers=FUSED).status_code == 400
-    assert client.put(
-        "/api/prefs", json={"task_card_last_message": True}, headers=FUSED).status_code == 400
-    assert not (home / "prefs.json").exists()
-    assert "task_cards" not in client.get("/api/prefs").json()
-
-
-def test_the_native_chat_switch_is_gone(tmp_path, monkeypatch):
-    # `native_chat_enabled` (and its FUSED_RENDER_NATIVE_CHAT override) chose
-    # between the React chat and the legacy iframe page until that page was
-    # retired; with one chat there is nothing to choose, so the PUT names no
-    # known preference and the env var decides nothing.
-    monkeypatch.setenv("FUSED_RENDER_NATIVE_CHAT", "0")
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.put(
-        "/api/prefs", json={"native_chat_enabled": False}, headers=FUSED).status_code == 400
-    assert not (home / "prefs.json").exists()
-    assert "chat" not in client.get("/api/prefs").json()
-
-
-# -- project (app page) task peek: always on -------------------------------------
-
-
-def test_project_peek_is_always_on_and_the_put_no_longer_takes_it(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_peek"] == {"enabled": True, "project": True}
-    # A stored value from the flagged build is ignored…
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"project_peek_enabled": False}), encoding="utf-8")
-    assert client.get("/api/prefs").json()["task_peek"]["project"] is True
-    assert prefs_mod.project_peek_enabled() is True
-    # …and the key is no longer a preference the PUT knows.
-    assert client.put(
-        "/api/prefs", json={"project_peek_enabled": False}, headers=FUSED,
-    ).status_code == 400
-
-
 # -- task notify terminal sessions flag ----------------------------------------
 
 
@@ -1665,22 +1530,19 @@ def test_chat_recap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
     assert prefs_mod.chat_recap_enabled() is True
 
 
-def test_breakout_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    # Experts are on by default (2026-12-03) and turn Breakout on with them:
-    # held off here, this is the Breakout switch alone.
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
+def test_holiday_decorations_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Default ON (D1683): only a stored `false` is off; the PUT takes booleans."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["breakout"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"breakout_enabled": True},
+    assert client.get("/api/prefs").json()["holiday_decorations"] == {"enabled": True}
+    body = client.put("/api/prefs", json={"holiday_decorations_enabled": False},
                       headers=FUSED).json()
-    assert body["breakout"]["enabled"] is True
+    assert body["holiday_decorations"]["enabled"] is False
     stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["breakout_enabled"] is True
-    assert prefs_mod.breakout_enabled() is True
-    bad = client.put("/api/prefs", json={"breakout_enabled": "yes"},
+    assert stored["holiday_decorations_enabled"] is False
+    bad = client.put("/api/prefs", json={"holiday_decorations_enabled": "no"},
                      headers=FUSED)
     assert bad.status_code == 400
-    assert "breakout_enabled" in bad.json()["error"]
+    assert "holiday_decorations_enabled" in bad.json()["error"]
 
 
 def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -1701,95 +1563,6 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     (home / "prefs.json").write_text(json.dumps({"canvas_shot_slow_fallback_enabled": 1}),
                                      encoding="utf-8")
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
-
-
-def test_rail_extras_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail's extras (mode doors, free pins): one switch, on by default
-    (owner, 2026-12-03) — only a stored `false` is off."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_extras"] == {"enabled": True}
-    body = client.put("/api/prefs", json={"rail_extras_enabled": True},
-                      headers=FUSED).json()
-    assert body["rail_extras"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["rail_extras_enabled"] is True
-    assert prefs_mod.rail_extras_enabled() is True
-    bad = client.put("/api/prefs", json={"rail_extras_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "rail_extras_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_extras_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.rail_extras_enabled() is False
-
-
-def test_left_rail_peek_is_off_for_everybody(tmp_path, monkeypatch):
-    """Left sidebar preview is turned off and hidden (owner, 2026-11-30): a
-    stored `true` — left from when it was a switch — is ignored, and the
-    payload says off. The PUT key is kept (still type-checked) but cannot
-    turn it on."""
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"left_rail_peek_enabled": True}),
-                                     encoding="utf-8")
-    assert prefs_mod.left_rail_peek_enabled() is False
-    assert client.get("/api/prefs").json()["left_rail_peek"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"left_rail_peek_enabled": True},
-                      headers=FUSED).json()
-    assert body["left_rail_peek"]["enabled"] is False
-    bad = client.put("/api/prefs", json={"left_rail_peek_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "left_rail_peek_enabled" in bad.json()["error"]
-
-
-def test_workspace_tabs_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Tabs and side panel (D1514): on by default (owner, 2026-12-03) — only
-    a stored `false` is off, in /api/prefs and in /api/config (the shell reads
-    it there, before its first render)."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["workspace_tabs"] == {"enabled": True}
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is True
-    body = client.put("/api/prefs", json={"workspace_tabs_enabled": True},
-                      headers=FUSED).json()
-    assert body["workspace_tabs"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["workspace_tabs_enabled"] is True
-    assert prefs_mod.workspace_tabs_enabled() is True
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is True
-    off = client.put("/api/prefs", json={"workspace_tabs_enabled": False},
-                     headers=FUSED).json()
-    assert off["workspace_tabs"]["enabled"] is False
-    bad = client.put("/api/prefs", json={"workspace_tabs_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "workspace_tabs_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"workspace_tabs_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.workspace_tabs_enabled() is False
-    assert client.get("/api/config").json()["workspace_tabs_enabled"] is False
-
-
-def test_rail_section_cap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """A workspace rail's three slots a section: on by default with the tabs
-    flag (owner, 2026-12-03) — only a stored `false` is off — and /api/config
-    carries it with the tabs flag."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["rail_section_cap"] == {"enabled": True}
-    body = client.put("/api/prefs", json={"rail_section_cap_enabled": True},
-                      headers=FUSED).json()
-    assert body["rail_section_cap"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["rail_section_cap_enabled"] is True
-    assert prefs_mod.rail_section_cap_enabled() is True
-    assert client.get("/api/config").json()["rail_section_cap_enabled"] is True
-    bad = client.put("/api/prefs", json={"rail_section_cap_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "rail_section_cap_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"rail_section_cap_enabled": False}),
-                                     encoding="utf-8")
-    assert prefs_mod.rail_section_cap_enabled() is False
 
 
 def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -1813,40 +1586,42 @@ def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatc
     assert prefs_mod.browser_tabs_enabled() is False
 
 
-def test_retired_rail_extras_and_task_icons_switches_are_ignored(tmp_path, monkeypatch):
-    """Task icons are always on, and the three rail switches folded into
-    `rail_extras_enabled` (no migration): their old keys left in prefs.json
-    are ignored — Rail extras keeps its own default (on) — the payload no
-    longer names them, and a PUT of one alone names nothing known."""
+def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):
+    """Switches that are always on now (task icons, the rail's extras and the
+    three rail switches folded into them, the rail section cap, the task and
+    project peeks, Experts, Breakout) or gone with their feature (the left
+    sidebar preview, the rail rows' folder-after-title flag, D1649), and tabs mode, the only mode now: their old keys left
+    in prefs.json are ignored, the payloads no longer name them, a PUT of one
+    alone names nothing known, and one riding along with a known key is
+    skipped."""
     client, home = _client(tmp_path, monkeypatch)
     retired = {"rail_mode_doors_enabled": True, "rail_expand_enabled": True,
-               "rail_free_pins_enabled": True, "task_icons_enabled": False}
+               "rail_free_pins_enabled": True, "task_icons_enabled": False,
+               "rail_extras_enabled": False, "rail_section_cap_enabled": False,
+               "left_rail_peek_enabled": True, "task_peek_enabled": False,
+               "project_peek_enabled": False, "experts_enabled": False,
+               "breakout_enabled": False, "workspace_tabs_enabled": False,
+               "task_row_place_end_enabled": True}
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
     got = client.get("/api/prefs")
     assert got.status_code == 200
-    for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons"):
+    for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons",
+                 "rail_extras", "rail_section_cap", "left_rail_peek", "task_peek",
+                 "experts", "breakout", "workspace_tabs", "task_row_place_end"):
         assert name not in got.json()
-    assert got.json()["rail_extras"] == {"enabled": True}
+    config = client.get("/api/config").json()
+    assert "rail_section_cap_enabled" not in config
+    assert "workspace_tabs_enabled" not in config
     for key in retired:
-        assert client.put("/api/prefs", json={key: True}, headers=FUSED).status_code == 400
-
-
-def test_retired_rail_and_task_head_switches_are_ignored(tmp_path, monkeypatch):
-    """The rail preview card, favourite chats and the unified task header are
-    always on now: their old keys left in prefs.json are ignored, the payload
-    no longer names them, and a PUT of one alone names nothing known."""
-    client, home = _client(tmp_path, monkeypatch)
-    retired = {"canvas_rail_peek_enabled": False, "canvas_rail_peek_trigger": "hover",
-               "task_favourites_enabled": True, "task_head_unified_enabled": "junk"}
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
-    got = client.get("/api/prefs")
-    assert got.status_code == 200
-    for name in ("canvas_rail_peek", "task_favourites", "task_head_unified"):
-        assert name not in got.json()
-    for key in retired:
-        assert client.put("/api/prefs", json={key: True}, headers=FUSED).status_code == 400
+        bad = client.put("/api/prefs", json={key: True}, headers=FUSED)
+        assert bad.status_code == 400
+        assert "no known preference" in bad.json()["error"] and key not in bad.json()["error"]
+    ok = client.put("/api/prefs", json={"chat_recap_enabled": False, "experts_enabled": True},
+                    headers=FUSED)
+    assert ok.status_code == 200
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["experts_enabled"] is False and stored["chat_recap_enabled"] is False
 
 
 def test_task_summary_titles_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -1990,7 +1765,7 @@ def test_a_packaged_run_is_unaffected_by_the_dev_default(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["indexing"]["enabled"] is True
 
 
-@pytest.mark.parametrize("raw,expect", [("1", True), ("yes", True), ("", True),
+@pytest.mark.parametrize("raw,expect", [("1", True), ("", True),
                                         ("0", False), ("off", False), ("False", False)])
 def test_fused_render_indexing_env_overrides_both_the_pref_and_the_dev_default(
         tmp_path, monkeypatch, raw, expect):

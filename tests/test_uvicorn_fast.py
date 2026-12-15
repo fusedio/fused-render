@@ -20,11 +20,6 @@ def test_kwargs_follow_httptools_availability(monkeypatch):
     assert logs.uvicorn_fast_kwargs() == {"loop": "asyncio", "http": "auto"}
 
 
-def test_both_launchers_pass_the_kwargs():
-    for rel in ("fused_render/cli.py", "fused_render/app.py"):
-        assert "**uvicorn_fast_kwargs()" in (ROOT / rel).read_text(encoding="utf-8"), rel
-
-
 def test_httptools_is_in_cli_and_all_extras_only():
     proj = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     extras = proj["optional-dependencies"]

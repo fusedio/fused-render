@@ -1,6 +1,5 @@
-// THE RAIL BESIDE THE OPEN PANE (ClaudeRail `paneOpen`; owner, 2026-11-05),
-// mounted: no panel glyph (the nav doors stand there) and the pull seam only
-// while the pane is shut; the rail stands beside the open pane too.
+// THE WORKSPACE'S RAIL (ClaudeRail, beside the host's right panel), mounted:
+// the panel button and the + at its top, no Tasks / Bots door and no pull seam.
 // Real modules throughout — the flags and the rows are published into their
 // own stores (`mock.module` is process-wide in bun and leaks across files).
 import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
@@ -12,34 +11,29 @@ import type { RailPlace } from "./claude-rail-lib";
 
 const { ClaudeRail } = await import("./ClaudeRail");
 const { RailPeek } = await import("./RailPeek");
+const { default: RailMoreList } = await import("./RailMoreList");
 const { publishTasks, rememberListing, forgetListing, resetListingFeedForTests } = await import("@shell/tasksPulse");
 const { favPeekState, resetFavPeekStoreForTests } = await import("./fav-peek-store");
 const { publishBots, resetBotsPulseForTests } = await import("@platform/lib/botsPulse");
 const { setBotsAvailableForTests, setLauncherAvailableForTests } = await import("@platform/lib/bots-available");
 const { announcePaneSession } = await import("@platform/lib/peek-session");
-const { botOpen, setAPinned, setBotOpen, setFavOpen } = await import("@platform/lib/last-chat");
+const { aPins, dropAPin, setFavOpen } = await import("@platform/lib/last-chat");
+/** Every section A pin let go (the live path, one at a time). */
+const dropAPins = () => {
+  for (const w of aPins()) dropAPin(w);
+};
 const { dropSharedPrefsRead } = await import("@platform/lib/api");
 const { BotPeek, CHAT_LINGER_MS } = await import("./BotPeek");
 const { BotCardHost } = await import("./BotCardHost");
 const { botCardIntent, resetBotCardForTests } = await import("./bot-card-store");
 const { resetRailZoneForTests } = await import("./rail-zone");
-const { railGitCount, railGitOf, resetRailGitStoreForTests } = await import("./rail-git-store");
-const { gitCardRail, gitCardState, gitCardStore, registerGitCard, resetGitCardForTests } = await import("./git-peek-store");
-const { resetRailGitCacheForTests } = await import("./rail-git");
-const { GitPeek, GIT_FOLLOW_MS } = await import("./GitPeek");
-const { modeCardStore, railModesOf, resetModeCardsForTests } = await import("./mode-peek-store");
-const { publishRailExtras, resetRailExtrasFlagForTests } = await import("./rail-extras-flag");
 const { _setUiLayoutForTest } = await import("@platform/lib/ui-layout");
-const { DoorCard } = await import("./DoorCard");
-const { RAIL_COLD_OPEN_MS } = await import("./rail-zone-lib");
-const { botsCardState, registerBotsCard, resetBotsCardForTests } = await import("./bots-peek-store");
-const { registerTasksCard, resetTasksCardForTests, tasksCardState } = await import("./tasks-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
 const { TaskHead: TaskHeadC } = await import("@shell/TaskHead");
-const { aPins } = await import("@platform/lib/last-chat");
 const { resetRailSlotsForTests } = await import("./rail-slots-store");
 const { resetRailMoveForTests, windowPos } = await import("./rail-move-store");
 const { RAIL_HEAD_SELECTOR } = await import("./rail-move-lib");
+const { setRailOnLeft } = await import("@platform/lib/rail-side");
 
 const DIR = "/home/me/apps/demo";
 
@@ -67,6 +61,10 @@ function rect(left: number, top: number, width: number, height: number) {
 /** The row the rail stands in: a wide window, room for the card. */
 const ROW = { getBoundingClientRect: () => rect(0, 0, 1400, 900), parentElement: null };
 
+/** Where the fake column stands: the row's right edge, or — a rail on the
+ *  left (`setRailOnLeft`) — its left one, so a card has its room beside it. */
+let columnLeft = 1352;
+
 /** What a ref sees in the browser, as much of it as the rail touches: every
  *  node a 48px column at the row's right edge (the rail, its rings). */
 function fakeEl(): Record<string, unknown> {
@@ -76,7 +74,7 @@ function fakeEl(): Record<string, unknown> {
     style: { setProperty() {}, removeProperty() {} },
     dataset: {},
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    getBoundingClientRect: () => rect(1352, 100, 48, 32),
+    getBoundingClientRect: () => rect(columnLeft, 100, 48, 32),
     getClientRects: () => [],
     addEventListener() {},
     removeEventListener() {},
@@ -165,8 +163,6 @@ afterEach(() => {
   // for every later suite in the process once a mounted flag has joined it.
   dropSharedPrefsRead();
   resetClaudeFlagsForTests();
-  // Rail extras: its switch.
-  resetRailExtrasFlagForTests();
   for (const [name, was] of saved) {
     if (was === MISSING) delete g[name];
     else g[name] = was;
@@ -174,34 +170,25 @@ afterEach(() => {
   saved.clear();
 });
 
+const NO_PLACES: readonly RailPlace[] = [];
+
 async function mountRail(o: {
-  paneOpen: boolean;
   chats?: Task[];
   onOpenChat?: (href: string) => void;
-  /** The session the page's URL names — beside the open pane, the chat it
-   *  shows; null is the pane's home (2026-11-05, `listHidden`). */
+  /** The session the panel shows; null is its home. */
   activeSessionId?: string | null;
-  /** The page's git (ClaudeRail `git`). */
-  git?: { path: string; onOpenGit?: () => void };
-  /** The file's other modes (ClaudeRail `fileModes`). */
-  fileModes?: { path: string; modes: string[]; onOpen?: (mode: string) => void };
-  /** Rail extras (`rail_extras_enabled`: mode doors,
-   *  free pins); OFF unless said. */
-  extras?: boolean;
   /** Mount the shell's bot card (BotCardHost) beside the rail, as App does. */
   botHost?: boolean;
   /** The rail's place; the demo folder unless said. */
   place?: RailPlace;
   onSelectNode?: (udfName: string | null) => void;
-  /** A workspace's other tabs' places (ClaudeRail `otherPlaces`). */
+  /** A workspace's other tabs' places (ClaudeRail `otherPlaces`); none unless said. */
   otherPlaces?: readonly RailPlace[];
-  /** The three-slot flag (ClaudeRail `sectionCap`); OFF unless said. */
-  sectionCap?: boolean;
-  /** Beside a workspace's right panel (ClaudeRail `panel`): open or closed,
-   *  and what its `openHome` / `hide` do (nothing unless said). */
-  panel?: { open: boolean; openHome?: () => void; hide?: () => void };
-}) {
-  publishRailExtras({ enabled: o.extras ?? false });
+  /** The workspace's right panel (ClaudeRail `panel`): open or closed, and
+   *  what its `openHome` / `hide` do (nothing unless said). CLOSED unless
+   *  said — there every click keeps its card (WS-41). */
+  panel?: { open: boolean; openHome?: () => void; hide?: () => void; openChat?: () => boolean };
+} = {}) {
   const rows = o.chats ?? [];
   rememberListing(rows);
   publishTasks(rows as unknown as TaskPulseTask[]);
@@ -210,39 +197,20 @@ async function mountRail(o: {
     r = create(
       <>
         <ClaudeRail
-          paneOpen={o.paneOpen}
           place={o.place ?? { kind: "folder", dir: DIR }}
           {...(o.onSelectNode ? { onSelectNode: o.onSelectNode } : {})}
-          {...(o.otherPlaces ? { otherPlaces: o.otherPlaces } : {})}
-          {...(o.sectionCap ? { sectionCap: true } : {})}
-          {...(o.panel
-            ? {
-                panel: {
-                  open: o.panel.open,
-                  shows: { kind: "none" as const },
-                  openChat: () => false,
-                  openMode: () => {},
-                  openHome: o.panel.openHome ?? (() => {}),
-                  hide: o.panel.hide ?? (() => {}),
-                },
-              }
-            : {})}
+          otherPlaces={o.otherPlaces ?? NO_PLACES}
+          panel={{
+            open: o.panel?.open ?? false,
+            shows: { kind: "none" as const },
+            openChat: o.panel?.openChat ?? (() => false),
+            openMode: () => {},
+            openHome: o.panel?.openHome ?? (() => {}),
+            hide: o.panel?.hide ?? (() => {}),
+          }}
           newTask={{ target: DIR, waiting: null, on: null }}
           activeSessionId={o.activeSessionId ?? null}
-          onOpen={() => {}}
           onOpenChat={o.onOpenChat ?? (() => {})}
-          onPullStart={() => {}}
-          {...(o.git ? { git: o.git } : {})}
-          {...(o.fileModes
-            ? {
-                fileModes: {
-                  path: o.fileModes.path,
-                  doors: o.fileModes.modes.map((mode) => ({ mode, title: mode[0]!.toUpperCase() + mode.slice(1), icon: null })),
-                  src: (mode: string) => "/explorer/embed" + o.fileModes!.path + "?_mode=" + mode,
-                  onOpen: o.fileModes.onOpen ?? (() => {}),
-                },
-              }
-            : {})}
         />
         {o.botHost !== false && <BotCardHost />}
       </>,
@@ -259,7 +227,6 @@ async function mountRail(o: {
 const aside = (r: ReactTestRenderer) => r.root.findByType("aside");
 const byLabel = (r: ReactTestRenderer, label: string): ReactTestInstance[] =>
   r.root.findAll((n) => typeof n.type === "string" && n.props["aria-label"] === label);
-const glyph = (r: ReactTestRenderer) => byLabel(r, "Show the Claude panel").length;
 const seam = (r: ReactTestRenderer) => byLabel(r, "Drag to show the Claude panel").length;
 // THE NAV DOORS (owner, 2026-11-07, order
 // 2026-11-08; Search moved to the left sidebar 2026-11-26): Bots, Tasks and
@@ -275,116 +242,93 @@ const navOrder = (r: ReactTestRenderer): string[] => {
     .map((n) => String(n.props["aria-label"]));
 };
 
-describe("ClaudeRail beside the pane", () => {
-  test("pane shut: Tasks and Bots doors in place of the glyph, seam, standing even empty, registered", async () => {
-    const r = await mountRail({ paneOpen: false });
-    expect(glyph(r)).toBe(0);
-    expect(doors(r)).toBe(2);
-    expect(seam(r)).toBe(1);
+describe("ClaudeRail beside the workspace's panel", () => {
+  test("nothing to draw: no Tasks or Bots door, no pull seam, standing even empty, registered", async () => {
+    const r = await mountRail();
+    expect(doors(r)).toBe(0);
+    expect(seam(r)).toBe(0);
     expect(aside(r).props.hidden).toBeUndefined();
     expect(favPeekState().rail).not.toBeNull();
   });
 
-  test("a server without Bots (Windows): Tasks stands, no Bots door, no pinned bots (Bugbot, #2175/#2177)", async () => {
+  test("a server without Bots (Windows): no pinned bots (Bugbot, #2175/#2177)", async () => {
     setBotsAvailableForTests(false);
     resetBotsPulseForTests();
     publishBots([{ id: "b1", status: "idle", seq: 1, pinned: true, name: "Helper" }]);
-    const r = await mountRail({ paneOpen: false });
-    expect(byLabel(r, "Tasks").length).toBe(1);
-    expect(byLabel(r, "Bots").length).toBe(0);
+    const r = await mountRail();
     expect(r.root.findAll((n) => n.props?.className === "claude-rail-bots").length).toBe(0);
     resetBotsPulseForTests();
   });
 
-  test("the nav's order: Bots, Tasks, + at the rail's top (Search moved to the left sidebar, owner 2026-11-26); the Bots door is not at the foot", async () => {
+  test("no Tasks or Bots door and no panel button, panel open or closed: the New task door alone, no Search (owner, 2026-12-07)", async () => {
     setLauncherAvailableForTests(true);
     setBotsAvailableForTests(true);
-    const r = await mountRail({ paneOpen: false });
-    expect(navOrder(r)).toEqual(["Bots", "Tasks", "New task"]);
-    expect(byLabel(r, "Search").length).toBe(0);
-    // One Bots door in all: the nav's.
-    expect(byLabel(r, "Bots").length).toBe(1);
-    expect(r.root.findAll((n) => n.props?.className === "sidebar-rail-items")[0]!.findAll((n) => n.props?.["aria-label"] === "Bots").length).toBe(0);
+    const closed = await mountRail({ panel: { open: false } });
+    expect(navOrder(closed)).toEqual(["New task on demo"]);
+    expect(byLabel(closed, "Search").length).toBe(0);
+    const open = await mountRail({ panel: { open: true } });
+    expect(navOrder(open)).toEqual(["New task on demo"]);
+    expect(byLabel(closed, "Show the panel").length + byLabel(open, "Hide the panel").length).toBe(0);
+    expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
+    expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
   });
 
-  test("beside a workspace's panel no Tasks or Bots door, open or closed; the panel button keeps the Tasks seat either way (owner, 2026-12-03)", async () => {
-    setBotsAvailableForTests(true);
-    const closed = await mountRail({ paneOpen: false, panel: { open: false } });
-    expect(navOrder(closed)).toEqual(["Show the panel", "New task"]);
-    const open = await mountRail({ paneOpen: false, panel: { open: true } });
-    // A toggle that never leaves its seat: open, it reads "Hide the panel".
-    expect(navOrder(open)).toEqual(["Hide the panel", "New task"]);
-    expect(byLabel(open, "Hide the panel")[0]!.props["aria-pressed"]).toBe(true);
-    expect(byLabel(closed, "Show the panel")[0]!.props["aria-pressed"]).toBe(false);
-    let hides = 0;
-    let homes = 0;
-    const toggled = await mountRail({ paneOpen: false, panel: { open: true, hide: () => (hides += 1), openHome: () => (homes += 1) } });
-    await act(async () => {
-      byLabel(toggled, "Hide the panel")[0]!.props.onClick();
-    });
-    expect([hides, homes]).toEqual([1, 0]);
-    expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
-    expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
+  test("the New task door: a plain button whose press only OPENS the panel on its home — never a toggle, no card", async () => {
+    for (const open of [false, true]) {
+      let homes = 0;
+      let hides = 0;
+      const r = await mountRail({ panel: { open, openHome: () => (homes += 1), hide: () => (hides += 1) } });
+      const btn = byLabel(r, "New task on demo");
+      expect(btn.length).toBe(1);
+      expect(btn[0]!.type).toBe("button");
+      expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
+      expect(btn[0]!.props.onPointerEnter).toBeUndefined();
+      await act(async () => {
+        btn[0]!.props.onClick();
+      });
+      expect([homes, hides]).toEqual([1, 0]);
+    }
   });
 
-  test("the show-panel button: a plain button whose press opens the panel on its home; never on a page rail", async () => {
-    let homes = 0;
-    const r = await mountRail({ paneOpen: false, panel: { open: false, openHome: () => (homes += 1) } });
-    const btn = byLabel(r, "Show the panel");
-    expect(btn.length).toBe(1);
-    expect(btn[0]!.type).toBe("button");
-    expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
-    expect(btn[0]!.props.onPointerEnter).toBeUndefined();
-    expect(btn[0]!.props.tabIndex === undefined || btn[0]!.props.tabIndex >= 0).toBe(true);
-    await act(async () => {
-      btn[0]!.props.onClick();
-    });
-    expect(homes).toBe(1);
-    const page = await mountRail({ paneOpen: false });
-    expect(byLabel(page, "Show the panel").length).toBe(0);
+  // …AND BESIDE A RAIL ON THE LEFT THERE IS NONE (D1624, superseding D1615's
+  // card door): the bar has no New task door — a new task is the + menu's
+  // "New task in …" and the tab bar's button — and the Bots door stands at
+  // the rail's foot, after the rings' column; no Tasks door is drawn.
+  test("beside a rail on the left: no New task door, no Tasks door, no Bots door (D1630: Open bots is a row of the + menu)", async () => {
+    setRailOnLeft(true);
+    try {
+      for (const open of [false, true]) {
+        const r = await mountRail({ chats: [chat("a")], panel: { open } });
+        expect(byLabel(r, "New task on demo").length).toBe(0);
+        const doors = r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-door"] === "string").map((n) => n.props["data-rail-door"]);
+        expect(doors).toEqual([]);
+        const column = aside(r).children.filter((c): c is ReactTestInstance => typeof c !== "string");
+        expect(column.some((c) => String(c.props.className ?? "").split(" ").includes("claude-rail-nav-foot"))).toBe(false);
+      }
+    } finally {
+      setRailOnLeft(false);
+    }
   });
 
-  test("pane open, favourites off: no glyph, no seam, the nav doors keep it standing, registered", async () => {
-    const r = await mountRail({ paneOpen: true, chats: [chat("a")] });
-    expect(glyph(r)).toBe(0);
-    expect(seam(r)).toBe(0);
-    expect(doors(r)).toBe(2);
-    expect(aside(r).props.hidden).toBeUndefined();
-    expect(favPeekState().rail).not.toBeNull();
-  });
-
-  test("pane open, favourites on, nothing to draw: the nav doors keep it standing", async () => {
-    const r = await mountRail({ paneOpen: true });
-    expect(glyph(r)).toBe(0);
-    expect(seam(r)).toBe(0);
-    expect(doors(r)).toBe(2);
-    expect(aside(r).props.hidden).toBeUndefined();
-    expect(favPeekState().rail).not.toBeNull();
-  });
-
-  test("pane open on its HOME, favourites on, a chat here: the list stands as beside any chat (2026-11-06; it stepped aside until then)", async () => {
-    const r = await mountRail({ paneOpen: true, chats: [chat("a")] });
-    expect(aside(r).props.hidden).toBeUndefined();
-    expect(r.root.findAll((n) => n.type === "a" && typeof n.props["data-task-key"] === "string")).toHaveLength(1);
-    expect(favPeekState().rail).not.toBeNull();
-  });
-
-  test("pane open, favourites on, a chat here: standing and registered, still no glyph or seam", async () => {
-    const r = await mountRail({ paneOpen: true, chats: [chat("a")], activeSessionId: chat("a").session_id });
-    expect(glyph(r)).toBe(0);
-    expect(seam(r)).toBe(0);
-    expect(aside(r).props.hidden).toBeUndefined();
-    expect(favPeekState().rail).not.toBeNull();
+  test("a chat here, the panel on its home or on that chat: the list stands, registered, no seam", async () => {
+    for (const activeSessionId of [null, chat("a").session_id!]) {
+      const r = await mountRail({ chats: [chat("a")], activeSessionId });
+      expect(seam(r)).toBe(0);
+      expect(aside(r).props.hidden).toBeUndefined();
+      expect(r.root.findAll((n) => n.type === "a" && typeof n.props["data-task-key"] === "string")).toHaveLength(1);
+      expect(favPeekState().rail).not.toBeNull();
+    }
   });
 });
 
-describe("ClaudeRail's card beside the pane", () => {
-  /** Press the ring for `key`: the card opens on that chat. */
-  async function press(r: ReactTestRenderer, key: string) {
+describe("ClaudeRail's card beside the closed panel", () => {
+  /** Press the ring for `key`: the card opens on that chat. `detail` is the
+   *  click's count (2: the second click of a double-click). */
+  async function press(r: ReactTestRenderer, key: string, detail = 1) {
     const link = r.root.find((n) => n.type === "a" && typeof n.props["aria-label"] === "string" && n.props["aria-label"].startsWith(key));
     await act(async () => {
-      link.props.onClick({ preventDefault() {}, stopPropagation() {}, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, currentTarget: fakeEl() });
+      link.props.onClick({ preventDefault() {}, stopPropagation() {}, button: 0, detail, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, currentTarget: fakeEl() });
       await new Promise((res) => setTimeout(res, 0));
     });
   }
@@ -403,13 +347,12 @@ describe("ClaudeRail's card beside the pane", () => {
     if (!hadGetById) delete doc.getElementById;
   });
 
-  test("the ring of the chat the pane itself holds: its card pins too, the chat mounted in it (owner, 2026-11-08)", async () => {
+  test("the ring of the chat a pane itself holds: its card pins too, the chat mounted in it (owner, 2026-11-08)", async () => {
     const opened: string[] = [];
     const b = chat("b");
     const release = announcePaneSession(b.session_id!);
     try {
       const r = await mountRail({
-        paneOpen: true,
         chats: [chat("a"), b],
         onOpenChat: (h) => opened.push(h),
         activeSessionId: b.session_id,
@@ -429,10 +372,126 @@ describe("ClaudeRail's card beside the pane", () => {
     }
   });
 
-  test("beside the open pane a ring press pins the card and leaves the pane's chat alone (owner, 2026-11-08)", async () => {
+  // BESIDE A RAIL ON THE LEFT a listed ring is the inbox's (D1686: always on),
+  // and its one click is the panel's (D1661), as on the right rail (WS-21).
+  test("beside the OPEN panel a ring's press is the panel's on both rails, with no card; a double-click is the panel's on both", async () => {
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        let chats = 0;
+        const r = await mountRail({
+          chats: [chat("a"), chat("b")],
+          panel: { open: true, openChat: () => ((chats += 1), true) },
+        });
+        await press(r, "a");
+        const peek = r.root.findAllByType(RailPeek);
+        // WS-21 on the right, D1661 on the left: its chat in the panel, no card.
+        expect(chats).toBe(1);
+        expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
+        // The second click of a double-click takes the chat to the panel
+        // (owner, 2026-12-10), and the ring's own card goes with it.
+        chats = 0;
+        await press(r, "a", 2);
+        expect(chats).toBe(1);
+        expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
+    }
+  });
+
+  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: the panel's on both rails, the
+  // left one's as a listed ring's one click (D1684; the inbox is always on, D1686).
+  test("a row of the more list: the panel's on both rails, with no card (D1684)", async () => {
+    const many = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        let chats = 0;
+        const r = await mountRail({ chats: many, panel: { open: false, openChat: () => ((chats += 1), true) } });
+        const more = r.root.find((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string");
+        await act(async () => {
+          more.props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1, currentTarget: fakeEl() });
+          await new Promise((res) => setTimeout(res, 0));
+        });
+        const list = r.root.findByType(RailMoreList);
+        const hidden = list.props.items[list.props.items.length - 1].key as string;
+        await act(async () => {
+          list.props.onPick(hidden);
+          await new Promise((res) => setTimeout(res, 0));
+        });
+        // The list goes either way.
+        expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
+        const cards = r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null);
+        expect(chats).toBe(1);
+        expect(cards).toHaveLength(0);
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
+    }
+  });
+
+  // …AND A DRAFT'S RING AND ROW (D1692): its new chat in the panel, the
+  // draft in the composer, as a task's; an old unsent-chat draft (`new:<file>`,
+  // which no landing holds) keeps its New task card.
+  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1692)", async () => {
+    const draftRow = (key: string, title: string, over: Partial<Task> = {}) =>
+      chat(key, { kind: "draft", session_id: "", status: "upcoming", title, happened_at: 9_500, last_active: 9_500, ...over } as Partial<Task>);
+    const form = draftRow("draft:f1", "Form draft", { draft_kind: "task", draft_id: "f1" } as Partial<Task>);
+    const unsent = draftRow(`new:${DIR}`, "Unsent words", { draft_kind: "chat", draft_id: "" } as Partial<Task>);
+    const openChat = (asked: string[]) =>
+      ((t: TaskPulseTask) => (asked.push(t.key), true)) as unknown as () => boolean;
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      const r = await mountRail({ chats: [form, unsent], panel: { open: false, openChat: openChat(asked) } });
+      await press(r, "Form draft");
+      expect(asked).toEqual([form.key]);
+      expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      await press(r, "Unsent words");
+      expect(asked).toEqual([form.key]);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
+    }
+    // The count item's list: a draft hidden behind it, then picked.
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      // Drafts rank first (Upcoming): newer ones fill the five rings.
+      const many = [1, 2, 3, 4, 5].map((i) =>
+        draftRow(`draft:m${i}`, `Draft ${i}`, { draft_kind: "task", draft_id: `m${i}`, happened_at: 9_000 - i, last_active: 9_000 - i } as Partial<Task>),
+      );
+      const late = draftRow("draft:f2", "Late draft", { draft_kind: "task", draft_id: "f2", happened_at: 1, last_active: 1 } as Partial<Task>);
+      const r = await mountRail({ chats: [...many, late], panel: { open: false, openChat: openChat(asked) } });
+      const more = r.root.find((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string");
+      await act(async () => {
+        more.props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1, currentTarget: fakeEl() });
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      const list = r.root.findByType(RailMoreList);
+      expect(list.props.items.some((it: { key: string }) => it.key === late.key)).toBe(true);
+      await act(async () => {
+        list.props.onPick(late.key);
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      expect(asked).toEqual([late.key]);
+      expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
+    }
+  });
+
+  test("a ring press pins the card and opens no door (owner, 2026-11-08)", async () => {
     const opened: string[] = [];
     const r = await mountRail({
-      paneOpen: true,
       chats: [chat("a"), chat("b")],
       onOpenChat: (h) => opened.push(h),
       activeSessionId: chat("b").session_id,
@@ -450,7 +509,7 @@ describe("ClaudeRail's card beside the pane", () => {
   // every task view draws — its own rename row gone, TaskPeekWho's in its place.
   const cls = (n: ReactTestInstance) => String(n.props?.className ?? "").split(" ");
   test("the card wears the shared head — the pin, the identity, the ⋮ — and no title row of its own", async () => {
-    const r = await mountRail({ paneOpen: true, chats: [chat("a"), chat("b")], activeSessionId: chat("b").session_id });
+    const r = await mountRail({ chats: [chat("a"), chat("b")], activeSessionId: chat("b").session_id });
     await press(r, "a");
     const peek = r.root.findByType(RailPeek);
     expect(peek.findAll((n) => typeof n.type === "string" && cls(n).includes("task-head"))).toHaveLength(1);
@@ -517,21 +576,8 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     });
   };
 
-  test("a reload on the Bots page pins the window's open bot again too (CodeRabbit on #2201)", async () => {
-    setBotOpen("b1");
-    loc.pathname = "/bots/b1";
-    const r = await mountRail({ paneOpen: false });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown?.id).toBe("b1");
-    expect(botOpen()).toBe("b1");
-    setBotOpen(null);
-  });
-
   test("a rail leaving lets go of a bot hover it held, and never of a pinned card (CodeRabbit on #2201)", async () => {
-    const r = await mountRail({ paneOpen: false, botHost: false });
+    const r = await mountRail({ botHost: false });
     await act(async () => {
       publishBots([BOT]);
     });
@@ -549,34 +595,8 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     intent.leaveRing = leave;
   });
 
-  test("a reload pins the window's open bot again, once the pulse lists it", async () => {
-    setBotOpen("b1");
-    const r = await mountRail({ paneOpen: false });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown?.id).toBe("b1");
-    expect(r.root.findByType(BotPeek).props.pinned).toBe(true);
-    setBotOpen(null);
-  });
-
-  test("the window's open bot is forgotten where the rail cannot show it: a favourite's card holds window B", async () => {
-    setBotOpen("b1");
-    const fav = { ...chat("f"), starred: true } as Task;
-    setFavOpen(fav.key);
-    const r = await mountRail({ paneOpen: false, chats: [fav] });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown).toBeNull();
-    expect(botOpen()).toBeNull();
-    setFavOpen(null);
-  });
-
   test("a pinned bot's ring opens its card: a dialog's door, and the press shows the card on that bot", async () => {
-    const r = await mountRail({ paneOpen: false });
+    const r = await mountRail();
     await act(async () => {
       publishBots([BOT]);
     });
@@ -611,7 +631,7 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
 
   test("on the Bots page the ring is still the card's (2026-11-06): a popup, the card its caption; Open is the door", async () => {
     loc.pathname = "/bots/b1";
-    const r = await mountRail({ paneOpen: false });
+    const r = await mountRail();
     await act(async () => {
       publishBots([BOT]);
     });
@@ -620,9 +640,9 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     expect(ring(r).props.href).toBe("/bots/b1");
   });
 
-  test("beside a workspace's panel, open or closed, the pinned bot's ring is as on a page: its card's, Open the door (WS-50)", async () => {
+  test("panel open or closed, the pinned bot's ring is its card's, Open the door (WS-50)", async () => {
     for (const open of [false, true]) {
-      const r = await mountRail({ paneOpen: false, panel: { open } });
+      const r = await mountRail({ panel: { open } });
       await act(async () => {
         publishBots([BOT]);
       });
@@ -631,535 +651,6 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
       expect(byLabel(r, "Bots").length).toBe(0);
     }
   });
-});
-
-describe("ClaudeRail's Bots door and its card (BotsPeek; owner, 2026-11-09)", () => {
-  beforeEach(() => {
-    resetBotsCardForTests();
-    resetTasksCardForTests();
-  });
-  afterEach(() => {
-    resetBotsCardForTests();
-    resetTasksCardForTests();
-  });
-  const door = (r: ReactTestRenderer, label: string) => byLabel(r, label)[0]!;
-  const press = (r: ReactTestRenderer, label: string) =>
-    act(() => {
-      door(r, label).props.onClick({ preventDefault() {}, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, detail: 1 });
-    });
-
-  test("no card mounted (an embed): the Bots door is the plain link, no popup", async () => {
-    const r = await mountRail({ paneOpen: false });
-    expect(door(r, "Bots").props["aria-haspopup"]).toBeUndefined();
-    expect(door(r, "Bots").props.href).toBe("/bots");
-  });
-
-  test("a card mounted: the door is a dialog's; a press pins the card, a second press closes it (the Tasks door's toggle)", async () => {
-    const off = registerBotsCard();
-    const r = await mountRail({ paneOpen: false });
-    expect(door(r, "Bots").props["aria-haspopup"]).toBe("dialog");
-    expect(door(r, "Bots").props["aria-expanded"]).toBe(false);
-    await press(r, "Bots");
-    expect(botsCardState()).toMatchObject({ up: true, pinned: true });
-    expect(door(r, "Bots").props["aria-expanded"]).toBe(true);
-    await press(r, "Bots");
-    expect(botsCardState().up).toBe(false);
-    off();
-  });
-
-  test("one window A card at a time: the Tasks door's press puts the Bots card down, and the Bots door's the Tasks card", async () => {
-    const offB = registerBotsCard();
-    const offT = registerTasksCard();
-    const r = await mountRail({ paneOpen: false });
-    await press(r, "Bots");
-    expect(botsCardState().up).toBe(true);
-    await press(r, "Tasks");
-    expect(tasksCardState().up).toBe(true);
-    expect(botsCardState().up).toBe(false);
-    await press(r, "Bots");
-    expect(botsCardState().up).toBe(true);
-    expect(tasksCardState().up).toBe(false);
-    offB();
-    offT();
-  });
-});
-
-// THE FILE'S OTHER MODES AS DOORS (owner, 2026-11-20, the rail flag): above
-// the Git door and in its group, one door per mode the page hands, each with
-// its own window A card (mode-peek-store, ModePeek) — the Git door's rules.
-describe("ClaudeRail's mode doors (owner, 2026-11-20)", () => {
-  // Behind Rail extras: on here unless a test says otherwise.
-  const mountDoors = (o: Parameters<typeof mountRail>[0]) => mountRail({ extras: true, ...o });
-  const FILE = DIR + "/index.html";
-  const REPO = {
-    root: DIR,
-    branch: "main",
-    has_remote: false,
-    default_branch: "main",
-    ahead: 0,
-    behind: 0,
-    upstream: null,
-    commits: [],
-  };
-  let repo: unknown = null;
-  const reset = () => {
-    resetModeCardsForTests();
-    resetRailExtrasFlagForTests();
-    resetRailGitCacheForTests();
-    resetRailGitStoreForTests();
-    resetGitCardForTests();
-    resetBotsCardForTests();
-    resetTasksCardForTests();
-  };
-  beforeEach(() => {
-    repo = null;
-    reset();
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail")
-        ? Promise.resolve(new Response(JSON.stringify({ ok: true, repo }), { status: 200 }))
-        : new Promise<Response>(() => {});
-  });
-  afterEach(reset);
-  const settle = () =>
-    act(async () => {
-      await new Promise((res) => setTimeout(res, 0));
-    });
-  const doors = (r: ReactTestRenderer) => r.root.findAll((n) => n.type === "button" && n.props["data-rail-door"] === "mode");
-  const items = (r: ReactTestRenderer): string[] =>
-    r.root
-      .find((n) => n.props?.className === "sidebar-rail-items")
-      .children.filter((c): c is ReactTestInstance => typeof c !== "string")
-      .map((c) => String(c.props.className ?? ""));
-  const press = (r: ReactTestRenderer, mode: string) =>
-    act(() => {
-      doors(r)
-        .find((d) => d.props["data-rail-mode"] === mode)!
-        .props.onClick({ preventDefault() {}, button: 0, detail: 1 });
-    });
-
-  test("one door per mode, in the page's order, past one hairline; the facts by rail", async () => {
-    const r = await mountDoors({ paneOpen: false, fileModes: { path: FILE, modes: ["code", "reader"] } });
-    await settle();
-    expect(doors(r).map((d) => [d.props["data-rail-mode"], d.props["aria-label"], d.props["data-hint"]])).toEqual([
-      ["code", "Code", "Code"],
-      ["reader", "Reader", "Reader"],
-    ]);
-    expect(items(r).slice(0, 2)).toEqual(["sidebar-rail-sep is-tight", "claude-rail-nav claude-rail-mode-doors"]);
-    const facts = railModesOf(favPeekState().rail);
-    expect(facts?.path).toBe(FILE);
-    expect(facts?.src("code")).toBe("/explorer/embed" + FILE + "?_mode=code");
-    act(() => r.unmount());
-    mounted.splice(mounted.indexOf(r), 1);
-    expect(railModesOf(favPeekState().rail)).toBeNull();
-  });
-
-  test("with Git: the mode doors, then the Git door, one hairline for the group", async () => {
-    repo = REPO;
-    const r = await mountDoors({
-      paneOpen: false,
-      git: { path: FILE },
-      fileModes: { path: FILE, modes: ["code"] },
-    });
-    await settle();
-    expect(items(r).slice(0, 3)).toEqual([
-      "sidebar-rail-sep is-tight",
-      "claude-rail-nav claude-rail-mode-doors",
-      "claude-rail-nav claude-rail-git-door",
-    ]);
-  });
-
-  test("Rail extras off: no door, no hairline, nothing published", async () => {
-    const r = await mountDoors({
-      paneOpen: false,
-      extras: false,
-      fileModes: { path: FILE, modes: ["code", "reader"] },
-    });
-    await settle();
-    expect(doors(r)).toHaveLength(0);
-    expect(items(r)).not.toContain("sidebar-rail-sep is-tight");
-    expect(railModesOf(favPeekState().rail)).toBeNull();
-  });
-
-  test("no modes: no door, no hairline, nothing published", async () => {
-    const none = await mountDoors({ paneOpen: false, fileModes: { path: FILE, modes: [] } });
-    await settle();
-    expect(doors(none)).toHaveLength(0);
-    expect(items(none)).not.toContain("sidebar-rail-sep is-tight");
-    expect(railModesOf(favPeekState().rail)).toBeNull();
-  });
-
-  test("no card behind the doors: a press is the page's own switch", async () => {
-    const opened: string[] = [];
-    const r = await mountDoors({
-      paneOpen: false,
-      fileModes: { path: FILE, modes: ["code", "reader"], onOpen: (m) => opened.push(m) },
-    });
-    await settle();
-    press(r, "reader");
-    expect(opened).toEqual(["reader"]);
-    expect(modeCardStore("reader").state().up).toBe(false);
-  });
-
-  const up = (mode: string) => modeCardStore(mode).state().up;
-
-  test("a card behind each: a press pins that mode's, the same door's next press closes it", async () => {
-    const offs = [modeCardStore("code").registerCard(), modeCardStore("reader").registerCard()];
-    const r = await mountDoors({ paneOpen: false, fileModes: { path: FILE, modes: ["code", "reader"] } });
-    await settle();
-    press(r, "code");
-    expect(modeCardStore("code").state()).toMatchObject({ up: true, pinned: true });
-    expect(doors(r).map((d) => String(d.props.className).includes("is-open"))).toEqual([true, false]);
-    expect(doors(r).map((d) => d.props["aria-controls"])).toEqual(["claude-rail-mode-peek-code", "claude-rail-mode-peek-reader"]);
-    press(r, "code");
-    expect(up("code")).toBe(false);
-    for (const off of offs) off();
-  });
-
-  test("another mode's door opens ITS card and puts the first one down (one non-pinned window A card)", async () => {
-    const offs = [modeCardStore("code").registerCard(), modeCardStore("reader").registerCard()];
-    const r = await mountDoors({ paneOpen: false, fileModes: { path: FILE, modes: ["code", "reader"] } });
-    await settle();
-    press(r, "code");
-    press(r, "reader");
-    expect([up("code"), up("reader")]).toEqual([false, true]);
-    expect(doors(r).map((d) => String(d.props.className).includes("is-open"))).toEqual([false, true]);
-    for (const off of offs) off();
-  });
-
-  test("another window A card coming puts it down, and it puts that one down", async () => {
-    repo = REPO;
-    const offMode = modeCardStore("code").registerCard();
-    const offGit = registerGitCard();
-    const r = await mountDoors({
-      paneOpen: false,
-      git: { path: FILE },
-      fileModes: { path: FILE, modes: ["code"] },
-    });
-    await settle();
-    press(r, "code");
-    expect(up("code")).toBe(true);
-    const git = r.root.find((n) => n.type === "button" && n.props["data-rail-door"] === "git");
-    act(() => {
-      git.props.onClick({ preventDefault() {}, button: 0, detail: 1 });
-    });
-    expect(gitCardState().up).toBe(true);
-    expect(up("code")).toBe(false);
-    press(r, "code");
-    expect(up("code")).toBe(true);
-    expect(gitCardState().up).toBe(false);
-    offMode();
-    offGit();
-  });
-});
-
-// THE GIT SECTION BECOMES A DOOR (owner, 2026-11-10, the rail flag): under
-// the rings, a hairline and one Git door seat; the page's repository goes to
-// the shell's Git card by rail (rail-git-store.ts, GitPeek). Flag off, the
-// rail's Git section of before.
-describe("ClaudeRail's Git door (owner, 2026-11-10)", () => {
-  const REPO = {
-    root: DIR,
-    branch: "feature",
-    has_remote: true,
-    default_branch: "main",
-    ahead: 0,
-    behind: 2,
-    upstream: { ahead: 1, behind: 0 },
-    commits: ["a", "b", "c", "d", "e"].map((k) => ({ sha: `${k}234def`, short: `${k}234`, subject: `Fix ${k}`, author: "me", when: 1_000 })),
-  };
-  let answer: unknown = REPO;
-  beforeEach(() => {
-    answer = REPO;
-    resetRailGitCacheForTests();
-    resetRailGitStoreForTests();
-    resetGitCardForTests();
-    resetBotsCardForTests();
-    resetTasksCardForTests();
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail")
-        ? Promise.resolve(new Response(JSON.stringify({ ok: true, repo: answer }), { status: 200 }))
-        : new Promise<Response>(() => {});
-  });
-  afterEach(() => {
-    resetRailGitStoreForTests();
-    resetGitCardForTests();
-    resetBotsCardForTests();
-    resetTasksCardForTests();
-    // A pinned card's window mark (last-chat `aPinned`) would pin it back on
-    // the next test's rail.
-    setAPinned(null);
-  });
-  const settle = () =>
-    act(async () => {
-      await new Promise((res) => setTimeout(res, 0));
-    });
-  const gitGroup = (r: ReactTestRenderer) =>
-    r.root.findAll((n) => typeof n.type === "string" && n.props.role === "group" && n.props["aria-label"] === "Git");
-  const gitDoor = (r: ReactTestRenderer) =>
-    r.root.findAll((n) => n.type === "button" && typeof n.props["aria-label"] === "string" && n.props["aria-label"].startsWith("Git, on "));
-  /** The items column's children, by class: where the hairline and the door stand. */
-  const items = (r: ReactTestRenderer): string[] =>
-    r.root
-      .find((n) => n.props?.className === "sidebar-rail-items")
-      .children.filter((c): c is ReactTestInstance => typeof c !== "string")
-      .map((c) => String(c.props.className ?? ""));
-  const pressGit = (r: ReactTestRenderer) =>
-    act(() => {
-      gitDoor(r)[0]!.props.onClick({ preventDefault() {}, button: 0, detail: 1 });
-    });
-
-  test("no rings: the hairline then the Git door; its words, dots and facts by rail", async () => {
-    let opened = 0;
-    const r = await mountRail({ paneOpen: false, git: { path: DIR, onOpenGit: () => opened++ } });
-    await settle();
-    expect(gitGroup(r)).toHaveLength(0);
-    expect(items(r).slice(0, 2)).toEqual(["sidebar-rail-sep is-tight", "claude-rail-nav claude-rail-git-door"]);
-    const door = gitDoor(r)[0]!;
-    // The app's instant caption beside the door, not the browser's `title`
-    // (owner, 2026-11-18). No card host here, so the hover brings no card
-    // up and the door says its words.
-    expect(door.props.title).toBeUndefined();
-    expect(door.props["data-hint-side"]).toBe("left");
-    expect(door.props["data-hint"]).toBe("Git — on feature · 0 ahead · 2 behind main · 1 to push · 2 to pull");
-    expect(door.props["aria-label"]).toBe("Git, on feature, 1 to push, 2 to pull");
-    // One dot (owner, 2026-11-24): push (yellow) outranks pull (green).
-    const dots = door.findAll((n) => typeof n.props?.className === "string" && n.props.className.startsWith("sidebar-rail-dot"));
-    expect(dots.map((d) => d.props.className)).toEqual(["sidebar-rail-dot is-push"]);
-    const facts = railGitOf(favPeekState().rail);
-    expect(facts?.repo.branch).toBe("feature");
-    facts?.onOpenGit?.();
-    expect(opened).toBe(1);
-    act(() => r.unmount());
-    mounted.splice(mounted.indexOf(r), 1);
-    expect(railGitCount()).toBe(0);
-  });
-
-  test("with rings: the hairline and the door stand under the list", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a")], git: { path: DIR } });
-    await settle();
-    const at = items(r);
-    const list = at.indexOf("claude-rail-chats");
-    expect(list).toBeGreaterThanOrEqual(0);
-    expect(at.slice(list + 1, list + 3)).toEqual(["sidebar-rail-sep is-tight", "claude-rail-nav claude-rail-git-door"]);
-  });
-
-  test("no repository, or no git on the page: no door, no hairline, nothing published", async () => {
-    answer = null;
-    const r = await mountRail({ paneOpen: false, git: { path: DIR } });
-    await settle();
-    expect(gitDoor(r)).toHaveLength(0);
-    expect(items(r)).not.toContain("sidebar-rail-sep is-tight");
-    expect(railGitCount()).toBe(0);
-    act(() => r.unmount());
-    mounted.splice(mounted.indexOf(r), 1);
-    const bare = await mountRail({ paneOpen: false });
-    await settle();
-    expect(gitDoor(bare)).toHaveLength(0);
-  });
-
-  test("no card to stand: the press opens the page's Git panel; a card mounted: pin, then the second press closes", async () => {
-    let opened = 0;
-    const r = await mountRail({ paneOpen: false, git: { path: DIR, onOpenGit: () => opened++ } });
-    await settle();
-    expect(gitDoor(r)[0]!.props["aria-haspopup"]).toBeUndefined();
-    await pressGit(r);
-    expect(opened).toBe(1);
-    expect(gitCardState().up).toBe(false);
-    let off = () => {};
-    act(() => {
-      off = registerGitCard();
-    });
-    expect(gitDoor(r)[0]!.props["aria-haspopup"]).toBe("dialog");
-    await pressGit(r);
-    expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-    expect(gitDoor(r)[0]!.props["aria-expanded"]).toBe(true);
-    expect(gitDoor(r)[0]!.props.className).toContain("is-open is-pinned");
-    await pressGit(r);
-    expect(gitCardState().up).toBe(false);
-    expect(opened).toBe(1);
-    act(() => off());
-  });
-
-  test("one window A card at a time: Git and Bots put each other down", async () => {
-    const offG = registerGitCard();
-    const offB = registerBotsCard();
-    const r = await mountRail({ paneOpen: false, git: { path: DIR } });
-    await settle();
-    await pressGit(r);
-    expect(gitCardState().up).toBe(true);
-    await act(() => {
-      byLabel(r, "Bots")[0]!.props.onClick({ preventDefault() {}, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, detail: 1 });
-    });
-    expect(botsCardState().up).toBe(true);
-    expect(gitCardState().up).toBe(false);
-    await pressGit(r);
-    expect(gitCardState().up).toBe(true);
-    expect(botsCardState().up).toBe(false);
-    act(() => {
-      offG();
-      offB();
-    });
-  });
-
-  test("an explorer split: the press records ITS rail, whose facts the card reads; that rail going forgets it (owner, 2026-11-10)", async () => {
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail")
-        ? Promise.resolve(
-            new Response(JSON.stringify({ ok: true, repo: { ...REPO, branch: String(url).includes("left") ? "left" : "right" } }), { status: 200 }),
-          )
-        : new Promise<Response>(() => {});
-    let off = () => {};
-    act(() => {
-      off = registerGitCard();
-    });
-    const left = await mountRail({ paneOpen: false, git: { path: `${DIR}/left` } });
-    const right = await mountRail({ paneOpen: false, git: { path: `${DIR}/right` } });
-    await settle();
-    expect(railGitCount()).toBe(2);
-    // The top rail is the right one; the press is on the left one's door.
-    expect(railGitOf(favPeekState().rail)?.repo.branch).toBe("right");
-    await pressGit(left);
-    // Pinned: the press, then its pin (a press alone is a temp card).
-    act(() => gitCardStore.setHeld(true));
-    expect(gitCardState()).toMatchObject({ up: true, pinned: true, held: true });
-    expect(railGitOf(gitCardRail())?.repo.branch).toBe("left");
-    // The left rail goes: the pinned card stays, beside the top rail now.
-    act(() => left.unmount());
-    mounted.splice(mounted.indexOf(left), 1);
-    expect(gitCardRail()).toBeNull();
-    expect(gitCardState().up).toBe(true);
-    expect(gitDoor(right)).toHaveLength(1);
-    act(() => off());
-  });
-
-  test("a same-repo hop mounts a NEW rail in one commit: the door never goes, and the pinned card follows (QA, 2026-11-10)", async () => {
-    installPortalContainer();
-    const doc = (globalThis as unknown as { document: Record<string, unknown> }).document;
-    (doc.body as { createNodeMock: unknown }).createNodeMock = () => fakeEl();
-    const hadGetById = "getElementById" in doc;
-    doc.getElementById ??= () => null;
-    const FILE = `${DIR}/f.py`;
-    // The file's own read never answers: the first frame is the cache's.
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail") && !String(url).includes("f.py")
-        ? Promise.resolve(new Response(JSON.stringify({ ok: true, repo: REPO }), { status: 200 }))
-        : new Promise<Response>(() => {});
-    try {
-      const Hop = ({ at }: { at: string }) => (
-        <>
-          <ClaudeRail
-            key={at}
-            paneOpen={false}
-            place={{ kind: "folder", dir: DIR }}
-            newTask={{ target: DIR, waiting: null, on: null }}
-            activeSessionId={null}
-            onOpen={() => {}}
-            onOpenChat={() => {}}
-            onPullStart={() => {}}
-            git={{ path: at, onOpenGit: () => {} }}
-          />
-          <GitPeek />
-        </>
-      );
-      let r!: ReactTestRenderer;
-      await act(async () => {
-        r = create(<Hop at={DIR} />, { createNodeMock: () => fakeEl() });
-      });
-      mounted.push(r);
-      await settle();
-      expect(gitCardState().ready).toBe(true);
-      await pressGit(r);
-      // Pinned: the press, then its pin (a press alone is a temp card).
-      act(() => gitCardStore.setHeld(true));
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true, held: true });
-      // The hop: rail A unmounts, rail B mounts, one commit.
-      act(() => r.update(<Hop at={FILE} />));
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(items(r)).toContain("sidebar-rail-sep is-tight");
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      await settle();
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      // Beside the new rail, on its (seeded) repository.
-      const card = r.root.findByType(DoorCard);
-      expect(card.props.rail).toBe(favPeekState().rail);
-      expect(railGitOf(card.props.rail)?.repo.branch).toBe("feature");
-      // …and still there once the follow window is over.
-      await act(async () => {
-        await new Promise((res) => setTimeout(res, GIT_FOLLOW_MS + 50));
-      });
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-    } finally {
-      for (const m of mounted.splice(0)) act(() => m.unmount());
-      removePortalContainer();
-      if (!hadGetById) delete doc.getElementById;
-    }
-  });
-
-  test("a split whose TOP rail has no repository: the other rail's door still previews and pins, the card on its repo (Bugbot on #2236)", async () => {
-    installPortalContainer();
-    const doc = (globalThis as unknown as { document: Record<string, unknown> }).document;
-    (doc.body as { createNodeMock: unknown }).createNodeMock = () => fakeEl();
-    const hadGetById = "getElementById" in doc;
-    doc.getElementById ??= () => null;
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail")
-        ? Promise.resolve(
-            new Response(JSON.stringify({ ok: true, repo: String(url).includes("left") ? { ...REPO, branch: "left" } : null }), { status: 200 }),
-          )
-        : new Promise<Response>(() => {});
-    try {
-      const rail = (at: string) => (
-        <ClaudeRail
-          key={at}
-          paneOpen={false}
-          place={{ kind: "folder", dir: DIR }}
-          newTask={{ target: DIR, waiting: null, on: null }}
-          activeSessionId={null}
-          onOpen={() => {}}
-          onOpenChat={() => {}}
-          onPullStart={() => {}}
-          git={{ path: at }}
-        />
-      );
-      let r!: ReactTestRenderer;
-      await act(async () => {
-        r = create(
-          <>
-            {rail(`${DIR}/left`)}
-            {rail(`${DIR}/right`)}
-            <GitPeek />
-          </>,
-          { createNodeMock: () => fakeEl() },
-        );
-      });
-      mounted.push(r);
-      await settle();
-      // The top rail (the right, mounted last) has no repository; the left has.
-      expect(railGitOf(favPeekState().rail)).toBeNull();
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(gitCardState().ready).toBe(true);
-      expect(gitDoor(r)[0]!.props["aria-haspopup"]).toBe("dialog");
-      // A hover previews (a cold rail's wait: the pointer came from outside)…
-      await act(async () => {
-        gitDoor(r)[0]!.props.onPointerEnter({ pointerType: "mouse", buttons: 0 });
-        await new Promise((res) => setTimeout(res, RAIL_COLD_OPEN_MS + 20));
-      });
-      expect(gitCardState()).toMatchObject({ up: true, pinned: false });
-      // …and a press pins it, beside the left rail, on its repository.
-      await pressGit(r);
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      const card = r.root.findByType(DoorCard);
-      expect(card.props.rail).toBe(gitCardRail());
-      expect(railGitOf(card.props.rail)?.repo.branch).toBe("left");
-      expect(card.findAll((n) => n.props?.className === "git-panel-branch-name")[0]!.children).toEqual(["left"]);
-    } finally {
-      for (const m of mounted.splice(0)) act(() => m.unmount());
-      removePortalContainer();
-      if (!hadGetById) delete doc.getElementById;
-    }
-  });
-
 });
 
 describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () => {
@@ -1174,18 +665,21 @@ describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () =
       .map((n) => [n.findAll((c) => typeof c.props?.["data-task-key"] === "string")[0]!.props["data-task-key"], n.props.className]);
   const seps = (r: ReactTestRenderer) => r.root.findAll((n) => n.props?.className === "claude-rail-node-sep").length;
 
-  test("every canvas chat stays — the node's first, a hairline, the rest faded — and no way-back seat", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: { ...CANVAS, file: "n.py" }, onSelectNode: () => {} });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["other", "claude-rail-seat is-off"],
-    ]);
-    expect(seps(r)).toBe(1);
+  // ONE LIST (owner, 2026-12-07: "remove the faded out thing and line
+  // between sessions, rather they should be sorted by status and recency"):
+  // the node no longer sorts its chats up, nothing is faded.
+  test("every canvas chat stays in the List's order, nothing faded, no hairline — and no way-back seat", async () => {
+    const r = await mountRail({ chats, place: { ...CANVAS, file: "n.py" }, onSelectNode: () => {} });
+    // The same order as the canvas with no node selected (below).
+    const bare = await mountRail({ chats, place: CANVAS, onSelectNode: () => {} });
+    expect(seatKeys(r)).toEqual(seatKeys(bare));
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat"]);
+    expect(seps(r)).toBe(0);
     expect(r.root.findAll((n) => typeof n.props?.className === "string" && n.props.className.includes("claude-rail-all")).length).toBe(0);
   });
 
   test("no node: the List's order, nothing faded, no hairline", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: CANVAS, onSelectNode: () => {} });
+    const r = await mountRail({ chats, place: CANVAS, onSelectNode: () => {} });
     expect(seatKeys(r)).toEqual([
       ["other", "claude-rail-seat"],
       ["mine", "claude-rail-seat"],
@@ -1193,9 +687,9 @@ describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () =
     expect(seps(r)).toBe(0);
   });
 
-  test("a node with no chat of its own: every chat faded, no hairline above them", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: { ...CANVAS, file: "x.py" }, onSelectNode: () => {} });
-    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat is-off", "claude-rail-seat is-off"]);
+  test("a node with no chat of its own: every chat drawn plain, no hairline above them", async () => {
+    const r = await mountRail({ chats, place: { ...CANVAS, file: "x.py" }, onSelectNode: () => {} });
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat"]);
     expect(seps(r)).toBe(0);
   });
 });
@@ -1213,43 +707,33 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
       .map((n) => [n.findAll((c) => typeof c.props?.["data-task-key"] === "string")[0]!.props["data-task-key"], n.props.className]);
   const seps = (r: ReactTestRenderer) => r.root.findAll((n) => n.props?.className === "claude-rail-node-sep").length;
 
-  test("the folder's chats stay — the file's first, a hairline, the rest faded", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: { kind: "file", file: FILE, dir: DIR } });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["folder", "claude-rail-seat is-off"],
-      ["other", "claude-rail-seat is-off"],
-    ]);
-    expect(seps(r)).toBe(1);
+  test("the folder's chats stay in the List's order, nothing faded, no hairline", async () => {
+    const r = await mountRail({ chats, place: { kind: "file", file: FILE, dir: DIR } });
+    // The folder page's own order (below): the file sorts nothing up.
+    const folder = await mountRail({ chats, place: { kind: "folder", dir: DIR } });
+    expect(seatKeys(r)).toEqual(seatKeys(folder));
+    expect(seps(r)).toBe(0);
   });
 
-  test("in a workspace the hairline is the tabs': none under the file's chats, one above the other tabs'", async () => {
+  test("every tab's chats are ONE list in the List's order: no hairline, the inactive tabs' faded", async () => {
     const OTHER = "/home/me/elsewhere";
     const theirs = chat("theirs", { target: OTHER, project: OTHER, happened_at: 500, last_active: 500 });
     const place = { kind: "file", file: FILE, dir: DIR } as const;
-    const alone = await mountRail({ paneOpen: false, chats, place, otherPlaces: [] });
-    expect(seatKeys(alone).map(([k]) => k)).toEqual(["mine", "folder", "other"]);
-    expect(seps(alone)).toBe(0);
-    const r = await mountRail({ paneOpen: false, chats: [...chats, theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["folder", "claude-rail-seat is-off"],
-      ["other", "claude-rail-seat is-off"],
-      ["theirs", "claude-rail-seat is-off"],
-    ]);
-    expect(seps(r)).toBe(1);
-    // …standing right above the first other tab's seat.
-    const sep = r.root.findAll((n) => n.props?.className === "claude-rail-node-sep")[0]!;
-    const kids = sep.parent!.findAll((n) => typeof n.type === "string" && (n.props.role === "listitem" || n.props.className === "claude-rail-node-sep"));
-    expect(kids.map((n) => n.props.className).indexOf("claude-rail-node-sep")).toBe(3);
-    // An active tab with no task of its own: the hairline still stands,
-    // above every other tab's seat (2026-11-30).
-    const none = await mountRail({ paneOpen: false, chats: [theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    const r = await mountRail({ chats: [...chats, theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    // Four rows in three unmeasured slots: two rings and one count item —
+    // the other tab's row ranked with the rest (and faded: hidden here).
+    const items = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem");
+    expect(items.map((n) => n.props.className)).toEqual(["claude-rail-seat", "claude-rail-seat", "claude-rail-seat"]);
+    expect(r.root.findAll((n) => typeof n.type === "string" && n.props["data-rail-more"] === "active").length).toBe(1);
+    expect(seps(r)).toBe(0);
+    // An active tab with no task of its own: just the other tabs' rows.
+    // An active tab with no task of its own: the other tab's row, faded.
+    const none = await mountRail({ chats: [theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
     expect(seatKeys(none)).toEqual([["theirs", "claude-rail-seat is-off"]]);
-    expect(seps(none)).toBe(1);
+    expect(seps(none)).toBe(0);
   });
 
-  test("a workspace rail draws three slots a section: two tasks and a count item past three", async () => {
+  test("the one list draws three slots unmeasured: two tasks and one count item for the rest", async () => {
     const OTHER = "/home/me/elsewhere";
     const here = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
     const there = [1, 2, 3].map((i) => chat(`t${i}`, { target: OTHER, project: OTHER, happened_at: 500 - i, last_active: 500 - i }));
@@ -1258,24 +742,16 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
       r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string").map((n) => [n.props["data-rail-more"], textOf(n.findByProps({ className: "claude-rail-more-count" }))]);
     const textOf = (n: { children: unknown[] }): string =>
       n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
-    // Off a workspace: the whole list, no count item.
-    const page = await mountRail({ paneOpen: false, chats: [...here, ...there], place });
-    expect(seatKeys(page).length).toBe(5);
-    expect(mores(page)).toEqual([]);
-    // A workspace with the flag off: every task of every tab, no count item.
-    const plain = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    expect(seatKeys(plain).length).toBe(8);
-    expect(mores(plain)).toEqual([]);
-    const r = await mountRail({ paneOpen: false, chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }], sectionCap: true });
-    // Five here: two rings and "3+"; three there: all three, no count.
-    expect(mores(r)).toEqual([["active", "3+"]]);
+    const r = await mountRail({ chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
+    // Eight in one list: two rings and "6" — the exact count, no plus (D1690).
+    expect(mores(r)).toEqual([["active", "6"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
-    expect(slots.length).toBe(6);
-    expect(seps(r)).toBe(1);
+    expect(slots.length).toBe(3);
+    expect(seps(r)).toBe(0);
   });
 
   test("the folder page itself: the List's order, nothing faded, no hairline", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: { kind: "folder", dir: DIR } });
+    const r = await mountRail({ chats, place: { kind: "folder", dir: DIR } });
     expect(seatKeys(r)).toEqual([
       ["folder", "claude-rail-seat"],
       ["other", "claude-rail-seat"],
@@ -1284,9 +760,9 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     expect(seps(r)).toBe(0);
   });
 
-  test("a file with no chat of its own: the folder's chats faded, no hairline above them", async () => {
-    const r = await mountRail({ paneOpen: false, chats, place: { kind: "file", file: `${DIR}/x.py`, dir: DIR } });
-    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat is-off", "claude-rail-seat is-off", "claude-rail-seat is-off"]);
+  test("a file with no chat of its own: the folder's chats drawn plain, no hairline above them", async () => {
+    const r = await mountRail({ chats, place: { kind: "file", file: `${DIR}/x.py`, dir: DIR } });
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat", "claude-rail-seat"]);
     expect(seps(r)).toBe(0);
   });
 });
@@ -1306,7 +782,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
   const GONE_ATTRS = ["data-hint-id", "data-hint-width", "data-hint-width-of"];
 
   test("a list ring carries the title, count, time and window A's width — no number; the rail names the edge", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [row] });
+    const r = await mountRail({ chats: [row] });
     const [ring] = ringsOf(r, "a");
     expect(ring).toBeDefined();
     // Opted into the row form (platform/lib/hints `renderRowHint`)…
@@ -1329,7 +805,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
 
   test("a favourite's ring names window B, the list's ring window A — and neither asks for a width", async () => {
     const fav = { ...row, starred: true } as Task;
-    const r = await mountRail({ paneOpen: false, chats: [fav] });
+    const r = await mountRail({ chats: [fav] });
     const rings = ringsOf(r, "a");
     const foot = rings.filter(inFoot);
     const list = rings.filter((n) => !inFoot(n));
@@ -1349,7 +825,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
     const other = { ...chat("b", { task_id: "TASK-043", title: "Another favourite" }), starred: true } as Task;
     setFavOpen(open.key);
     try {
-      const r = await mountRail({ paneOpen: false, chats: [open, other] });
+      const r = await mountRail({ chats: [open, other] });
       const mine = ringsOf(r, open.key).find(inFoot);
       const theirs = ringsOf(r, other.key).find(inFoot);
       expect(mine).toBeDefined();
@@ -1364,7 +840,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
   });
 
   test("a chat with no count prints none — the seat is left out, not zeroed", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a", { message_count: 0 })] });
+    const r = await mountRail({ chats: [chat("a", { message_count: 0 })] });
     const [ring] = ringsOf(r, "a");
     expect(ring!.props["data-hint-row"]).toBe("");
     expect(ring!.props["data-hint-count"]).toBe("");
@@ -1373,7 +849,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
 });
 
 // NO EXPANDABLE RAIL (owner, 2026-11-30: "the right rail need not be
-// expandable"): with Rail extras off or on, the rail is the 48px column — no
+// expandable"): the rail is the 48px column — no
 // expand button, no titled rows, no resize seam — and says that width to the
 // document (`railUp`).
 describe("ClaudeRail: the rail never expands", () => {
@@ -1401,18 +877,16 @@ describe("ClaudeRail: the rail never expands", () => {
     else delete doc.documentElement;
   });
 
-  for (const extras of [false, true]) {
-    test(`Rail extras ${extras ? "on" : "off"}: no expand button, the seam is the pull, 48px said`, async () => {
-      const r = await mountRail({ paneOpen: false, chats: [chat("a")], extras });
-      expect(byLabel(r, "Expand rail").length + byLabel(r, "Collapse rail").length).toBe(0);
-      expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
-      expect(String(aside(r).props.className)).not.toContain("is-expanded");
-      expect(aside(r).props.style).toBeUndefined();
-      expect(navOrder(r)).toEqual(["Bots", "Tasks", "New task"]);
-      expect(seam(r)).toBe(1);
-      expect(said.get("--claude-rail-w")).toBe("48px");
-    });
-  }
+  test("no expand button, no seam, 48px said", async () => {
+    const r = await mountRail({ chats: [chat("a")] });
+    expect(byLabel(r, "Expand rail").length + byLabel(r, "Collapse rail").length).toBe(0);
+    expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
+    expect(String(aside(r).props.className)).not.toContain("is-expanded");
+    expect(aside(r).props.style).toBeUndefined();
+    expect(navOrder(r)).toEqual(["New task on demo"]);
+    expect(seam(r)).toBe(0);
+    expect(said.get("--claude-rail-w")).toBe("48px");
+  });
 });
 
 // MANY PINS (rail-slots-lib "FREE PINS"; owner, 2026-11-24: "we should allow
@@ -1435,10 +909,10 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
     doc.getElementById ??= () => null;
     resetRailSlotsForTests();
     resetRailMoveForTests();
-    setAPinned(null);
+    dropAPins();
   });
   afterEach(async () => {
-    setAPinned(null);
+    dropAPins();
     // The marks' own settle (a 0ms timer) runs here, not in the next suite —
     // before the body goes, as the cards it re-renders portal into it.
     await act(async () => {
@@ -1462,7 +936,7 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
   };
 
   test("two list tasks pinned at once: each pin's press keeps its card mounted, and neither closes the other", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b"), chat("c")], extras: true });
+    const r = await mountRail({ chats: [chat("a"), chat("b"), chat("c")] });
     await press(r, "a");
     const freeA = peekOn(r, "a")!;
     expect(freeA.props.id).toBe("claude-rail-peek");
@@ -1516,7 +990,7 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
   });
 
   test("a non-pin's head drag pins it — the same card — and the drag goes on as that pin's own", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b")], extras: true });
+    const r = await mountRail({ chats: [chat("a"), chat("b")] });
     await press(r, "a");
     const free = peekOn(r, "a")!;
     const box = free.find((n) => typeof n.type === "string" && n.props.role === "dialog");

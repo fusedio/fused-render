@@ -435,15 +435,10 @@ def _observe(stages: dict, track: str | None = None) -> None:
 
 def _user_envs() -> list[str]:
     """The environments a person can sign in to that are usable here: Fused
-    hosted always, On-prem once the settings file names a deployment (before
-    that its credentials path is hosted's own — canvases.py
-    `fused_settings_configured`)."""
+    hosted and every usable named deployment."""
     from fused_render import canvases, fusedcli
 
-    return [
-        e for e in fusedcli.USER_WORKBENCH_ENVS
-        if e != fusedcli.CUSTOM_WORKBENCH_ENV or canvases.fused_settings_configured()
-    ]
+    return [e for e in fusedcli.user_workbench_envs() if canvases.env_unusable(e) is None]
 
 
 def _workspace_has_canvas(fused_ws: str) -> bool:

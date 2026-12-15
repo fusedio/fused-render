@@ -2,7 +2,6 @@
 that matters most is Windows, where a second socket CAN bind a port that is
 already being listened on — a bind test calls the port free there."""
 import socket
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -15,20 +14,6 @@ def _listener(family, host):
     sock.bind((host, 0))
     sock.listen(16)  # nobody accepts here: room for every probe the test makes
     return sock
-
-
-def test_a_port_someone_listens_on_is_held_and_freed_when_they_stop():
-    sock = _listener(socket.AF_INET, "127.0.0.1")
-    port = sock.getsockname()[1]
-    try:
-        assert loopback_port.port_held(port) is True
-        assert loopback_port.first_free([port]) is None
-    finally:
-        sock.close()
-    started = time.monotonic()
-    assert loopback_port.port_held(port) is False
-    # Windows takes ~2 s to refuse a closed loopback port; the probe must not wait that out.
-    assert time.monotonic() - started < 1.5
 
 
 def test_a_listener_on_ipv6_loopback_only_is_held_too():

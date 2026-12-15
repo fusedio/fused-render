@@ -747,14 +747,6 @@ def test_refresh_requires_the_fused_header(monkeypatch):
     assert ok.status_code == 200 and called == [1]
 
 
-def test_the_health_endpoint_is_not_on_api_config():
-    """/api/config is read on every page load and by the status-banner poll;
-    these facts are backed by process spawns and must stay off it."""
-    src = open(os.path.join(os.path.dirname(__file__), "..", "fused_render",
-                            "server", "routers", "config.py")).read()
-    assert "claude_health" not in src
-
-
 # -- doctor, the install method, and whether an update can work ----------------
 #
 # Three questions the module never used to ask. The first two are how "the

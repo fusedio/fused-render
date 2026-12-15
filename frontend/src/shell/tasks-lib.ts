@@ -41,6 +41,17 @@ import type { Task, TaskBackgroundJobs, TaskMessage, TaskPulseTask } from "@plat
 import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { labelForSource } from "@platform/lib/format";
+import {
+  asksServer,
+  EMPTY_QUERY,
+  fieldFind,
+  fold,
+  idNumber,
+  parseSearch,
+  type SearchQuery,
+  type SearchToken,
+} from "@platform/lib/search-query";
+import { shortTaskId as shortId } from "@platform/lib/task-id";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -66,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -1967,6 +1978,14 @@ export function messageHref(task: Task, m: TaskMessage): string | null {
   return `${base}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(m.anchor)}`;
 }
 
+/** The task's chat landed on one turn (`msg=<anchor>`), for a search match
+ *  line (D1608); the thread itself when there is no anchor. */
+export function turnHref(task: Task, anchor: string): string | null {
+  const base = taskHref(task);
+  if (!base) return null;
+  return anchor ? `${base}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : base;
+}
+
 /**
  * Where a click on a message ROW goes, or null when it has nowhere to go — the
  * form every view that lists messages should ask in, because the calendar's
@@ -2462,6 +2481,46 @@ export function isFailedTask(task: Pick<Task, "status" | "kind" | "failed">): bo
 }
 
 /**
+ * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1668; owner,
+ * 2026-12-14: "task in red >> have retry or mark as archive when task is
+ * red".) Every task in the Blocked lane, the usage-limited one included
+ * (owner, 2026-12-14: "all blocked should have retry mark as archived
+ * banner"; its own Retry now in the chat stays as it is). A run parked on a
+ * card is `needs_attention` (the card is its way out), and a Done task whose
+ * ring is red (`failed`) has already been moved on from, and is not in the
+ * inbox.
+ */
+export function showsStuckBanner(task: Pick<Task, "status" | "kind" | "blocked_reason">): boolean {
+  return taskColumn(task) === "blocked";
+}
+
+/** The banner's line: the row carries no failure text of its own (the
+ *  transcript above shows the error), so one plain sentence. */
+export const STUCK_TASK_LINE = "This task stopped with an error.";
+
+/** The line for a task the plan's usage limit stopped: not an error. */
+export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
+
+/** Which of the two lines a blocked task's banner reads. */
+export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
+  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+}
+
+/** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
+ *  message, or re-run the one whose run broke. */
+export type RetryAction = Extract<DropAction, { kind: "run" | "resend" | "resay" }>;
+
+/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1668):
+ *  exactly `dropAction(task, "in_progress")` — a message already waiting on the
+ *  task is fired (`run`, `runNowTarget`), else the broken one is sent again
+ *  (`rerunAction`) — offered exactly when that drop would be, and null (no
+ *  Retry) when it would not. */
+export function stuckRetryAction(task: Task): RetryAction | null {
+  const a = dropAction(task, "in_progress");
+  return a && (a.kind === "run" || a.kind === "resend" || a.kind === "resay") ? a : null;
+}
+
+/**
  * Whether this task is waiting on the READER — a permission or question card
  * raised by its live run that nobody has answered (server: tasks.py
  * `_parked_runs`).
@@ -2550,7 +2609,7 @@ export function needsYouCaption(
  *  needsAttention's rule, for needsAttention's reason: the positions and the
  *  ahead-id are what the row SAYS, never what decides it, and an older server
  *  sends none of them. */
-export function isQueued(task: { status: string }): boolean {
+function isQueued(task: { status: string }): boolean {
   // `statusColumn`, not `taskColumn`: this is asked of a pulse row as well as of
   // a listing row, and the union a bundle was compiled against is a snapshot of
   // what the server said LAST time (see taskColumn's own note).
@@ -3584,9 +3643,9 @@ export function projectOptions(tasks: Task[]): string[] {
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
  * being wrong rather than as a wider search (Akshil, 2026-09-18: "in project
  * filter instead of name + path let's only do name"). No fuzzy matching and no
- * glob — that is the INDEX's language (`fused_render/index/query.py`,
- * DECISIONS-one-search-language.md), for searching a disk this page is not
- * touching.
+ * glob — that is the INDEX's language
+ * (`fused_render/index/query.py`), for searching a disk this page is
+ * not touching.
  *
  * An empty query is not a filter: every folder answers it.
  */
@@ -3597,9 +3656,29 @@ export function projectMatches(path: string, query: string): boolean {
 }
 
 
+/** The transcript search's answer: task key → the token texts its
+ *  conversation holds (`useTranscriptSearch`). `answered`: the token texts
+ *  the server LOOKED UP (it caps how many); null when it did not say (an
+ *  older server: every one asked). */
+export type TranscriptHits = {
+  get(key: string): ReadonlySet<string> | undefined;
+  answered?: ReadonlySet<string> | null;
+};
+
 // TODO: follow the Explorer's search ORDERING here too — a title match and a
 // path-only match rank the same today, and the Explorer ranks the name first.
-export function taskMatches(task: Task, filters: TaskFilters): boolean {
+//
+// `transcriptHits` is the server's answer for the same search (`GET
+// /api/tasks/search`, Scheduled's `useTranscriptSearch`): per task, which of
+// the tokens its CONVERSATION holds, deeper than the three newest messages
+// this row carries. A token is satisfied by the row's fields OR by that answer
+// (so one word can be in the title and the next only in the thread); every
+// token must be. The Status, Project and Draft facets still apply first.
+export function taskMatches(
+  task: Task,
+  filters: TaskFilters,
+  transcriptHits?: TranscriptHits | null,
+): boolean {
   // By LANE (schedule-lib.laneOf): the Status menu offers the Board's lanes,
   // and a Blocked tick means everything the Blocked lane holds — the run that
   // broke and the run parked on a card (`needs_attention`). Lanes on BOTH
@@ -3616,29 +3695,148 @@ export function taskMatches(task: Task, filters: TaskFilters): boolean {
   // nothing at all about a row, ON keeps only the rows carrying unsent words of
   // any of the three sorts (`hasDraft`; design.md, Round 2).
   if (filters.draft && !hasDraft(task)) return false;
-  const q = filters.search.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    task.title.toLowerCase().includes(q) ||
-    // TASK-002 is a designed, printed identifier — searching it is how a
-    // person uses it.
-    task.task_id.toLowerCase().includes(q) ||
-    task.project.toLowerCase().includes(q) ||
-    task.target.toLowerCase().includes(q) ||
-    // The bodies we hold. A thread the user has not expanded is only searched
-    // as far as its three newest, which is the same window the row shows.
-    (task.messages ?? []).some((m) => m.body.toLowerCase().includes(q)) ||
-    // A session uuid is never PRINTED (it reads as a second, competing ID
-    // scheme beside TASK-n) but stays findable: someone holding one from a log
-    // or a URL can paste it in and land on the row.
-    task.session_id.toLowerCase().includes(q)
-  );
+  const q = parsedSearch(filters.search);
+  if (q.tokens.length === 0) return true;
+  const said = transcriptHits?.get(task.key);
+  // A token the server did NOT look up (past its cap: `MAX_TOKENS`) is
+  // unknown, never a non-match: it may be deep in the conversation, which
+  // only the server reads (review, #2924).
+  const answered = transcriptHits?.answered;
+  const unknown = (t: SearchToken) => !!answered && !answered.has(t.text);
+  // Only a token the index was ASKED can be satisfied by its answer: a PR
+  // token shares its text with a quoted twin that was (review, PR #2797).
+  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && (!!said?.has(t.text) || unknown(t))));
+}
+
+/** `parseSearch`, remembered for the last string: the filter asks it once per
+ *  row per keystroke, with the same words every time. */
+let lastSearch = "";
+let lastParsed: SearchQuery = EMPTY_QUERY;
+export function parsedSearch(search: string): SearchQuery {
+  if (search !== lastSearch) {
+    lastSearch = search;
+    lastParsed = parseSearch(search);
+  }
+  return lastParsed;
+}
+
+/**
+ * WHERE A SEARCH CAN FIND A TASK — only text a view PRINTS (owner, 2026-12-09:
+ * "when they match it should show up highlighted"; every kept row must show
+ * why). Each field is named, so a view can tell which of them it draws and
+ * name the rest on the result's reason line (shell/task-transcript-search
+ * `matchReason`).
+ *
+ *   id        the printed id, `T001` (and its number, for id-shaped tokens)
+ *   title     the row's title line (`cardTitleLine`: the title, else the
+ *             newest message that stands in for it)
+ *   preview   the newest message's first line (the Detailed card's preview)
+ *   reply     the italic reply after the title (List)
+ *   folder    the folder chip's name
+ *   caption   what a waiting, usage-limited or job-holding row prints —
+ *             computed LIVE, never cached: a limit's "resumes 4:00" moves
+ *   draftchip the Draft chip's word
+ *   message   each held message's `MSG-n` and first line (the opened thread)
+ *   draft     the unsent draft's first line
+ *   branch    the branches the Detailed card names (`task.branches`)
+ *   pr        each PR chip's `#n`
+ *   session   the session id — never printed, matched only by a token that
+ *             looks like a pasted uuid (8+ hex characters and dashes)
+ *
+ * Not the status or lane words, the agent's name, PR repos, the full folder
+ * path, the canvas or the model: nothing prints them on a row.
+ */
+export type SearchField =
+  | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
+  | "message" | "draft" | "branch" | "pr" | "session";
+
+export interface FieldText {
+  field: SearchField;
+  /** As printed. */
+  text: string;
+  /** `fold(text)`. */
+  folded: string;
+}
+
+const STATIC_FIELDS = new WeakMap<Task, FieldText[]>();
+const HEXISH = /^[0-9a-f][0-9a-f-]{7,}$/;
+
+function fieldText(field: SearchField, text: string | null | undefined): FieldText | null {
+  return text ? { field, text, folded: fold(text) } : null;
+}
+
+/** Every searchable field of a task, as printed. The static ones are built
+ *  once per task object; the captions are asked live every time. */
+export function searchFields(task: Task): FieldText[] {
+  let fixed = STATIC_FIELDS.get(task);
+  if (!fixed) {
+    fixed = [
+      fieldText("id", shortId(task.task_id)),
+      fieldText("title", cardTitleLine(task).text),
+      fieldText("preview", firstLine(task.last_message?.text ?? "")),
+      fieldText("reply", task.last_reply),
+      fieldText("folder", basename(task.project)),
+      draftTag(task) !== null ? fieldText("draftchip", DRAFT_CHIP) : null,
+      ...(task.messages ?? []).map((m) => fieldText("message", `${m.message_id} ${firstLine(m.body)}`.trim())),
+      fieldText("draft", firstLine(task.draft?.preview ?? "")),
+      ...(task.branches ?? []).map((b) => fieldText("branch", b)),
+      ...prRefsOf(task).map((r) => fieldText("pr", `#${r.number}`)),
+      fieldText("session", task.session_id),
+    ].filter((f): f is FieldText => f !== null);
+    STATIC_FIELDS.set(task, fixed);
+  }
+  const captions = [attentionCaption(task), usageLimitCaption(task), jobBadge(task)?.text]
+    .map((c) => fieldText("caption", c))
+    .filter((f): f is FieldText => f !== null);
+  return captions.length ? [...fixed, ...captions] : fixed;
+}
+
+/** Does `token` find `f`? An id-shaped token names the id, a message or a PR
+ *  by number; text by the one shared `fieldFind` (word starts for short
+ *  tokens); the session id only for a pasted-uuid token. */
+export function fieldMatches(f: FieldText, token: SearchToken): boolean {
+  if (f.field === "session") return HEXISH.test(token.text) && f.folded.includes(token.text);
+  if (token.id) {
+    const n = token.id.n;
+    // The printed id answers an id-shaped token by NUMBER only: "t1" names
+    // T001, never T1001 by the prefix of its text.
+    if (token.id.kind === "task" && f.field === "id") return idNumber(f.text) === n;
+    if (token.id.kind === "message" && f.field === "message") {
+      if (idNumber(f.text.split(" ")[0]) === n) return true;
+      // A mismatched id is never a substring match ("msg-0" in "MSG-001"):
+      // only the message's own words may still say the token (review, PR #2797).
+      const body = f.folded.indexOf(" ");
+      return body >= 0 && fieldFind(f.folded.slice(body + 1), token) >= 0;
+    }
+    if (token.id.kind === "pr") return f.field === "pr" && idNumber(f.text) === n;
+  }
+  return fieldFind(f.folded, token) >= 0;
+}
+
+/** Does one search token find this task in anything it prints? */
+export function tokenOnTask(task: Task, token: SearchToken): boolean {
+  return searchFields(task).some((f) => fieldMatches(f, token));
+}
+
+/**
+ * THE ROW'S OWN HALF OF THE SEARCH: does every token of `query` find this task
+ * in what it prints (`tokenOnTask`)? The transcript is the other half
+ * (`taskMatches`).
+ */
+// Only text the view prints matches, so every kept row can show why (D1608).
+export function taskTextMatches(task: Task, query: string | SearchQuery): boolean {
+  const q = typeof query === "string" ? parseSearch(query) : query;
+  return q.tokens.every((t) => tokenOnTask(task, t));
 }
 
 /** Filter without reordering. The server sorted this list, newest task first,
  * and re-sorting it here is how two views start disagreeing about "newest". */
-export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
-  return tasks.filter((t) => taskMatches(t, filters));
+export function filterTasks(
+  tasks: Task[],
+  filters: TaskFilters,
+  transcriptHits?: TranscriptHits | null,
+): Task[] {
+  return tasks.filter((t) => taskMatches(t, filters, transcriptHits));
 }
 
 // ---- per-lane order (the Board's one exception) -------------------------------
@@ -4013,15 +4211,21 @@ export function taskWhen(task: Task, now: number = Date.now()): TaskWhen {
   const nextFirst = LANE_SORTS[taskColumn(task)].key === "next-run";
   const next = nextRunAt(task);
   const last = lastRunAt(task);
-  const runs: [TaskWhenKind, number | null][] = nextFirst
-    ? [["next", next], ["last", last]]
-    : [["last", last], ["next", next]];
-  // `|| null` on the third: `last_active` is a float that is 0.0 for "never", and
-  // 0 must fall through to `none` rather than be formatted as 1970.
-  const order: [TaskWhenKind, number | null][] = [
-    ...runs,
-    ["active", task.last_active || null],
-  ];
+  // `|| null`: `last_active` is a float that is 0.0 for "never", and 0 must fall
+  // through to `none` rather than be formatted as 1970. And only when it is
+  // PAST: the server dates a purely future task by its due time, which is the
+  // run ahead, not activity.
+  const activeAt = task.last_active || null;
+  const active = activeAt !== null && activeAt <= now / 1000 + ACTIVITY_SLACK_SEC ? activeAt : null;
+  // THE PAST OUTRANKS THE FUTURE outside Upcoming (Akshil, 2026-12-07). A Done
+  // session whose three-message window held only a pending and a cancelled
+  // "Continue after usage limit" has no last run there, and fell through to
+  // the comeback's due time: "in 24d", filed among the future work. Anything
+  // that happened — a run in the window, else the session's own clock — is
+  // printed before a scheduled message ever is.
+  const order: [TaskWhenKind, number | null][] = nextFirst
+    ? [["next", next], ["last", last], ["active", activeAt]]
+    : [["last", last], ["active", active], ["next", next], ["active", activeAt]];
   const WORD: Record<TaskWhenKind, string> = {
     next: "Next run",
     last: "Last run",
@@ -4038,7 +4242,11 @@ export function taskWhen(task: Task, now: number = Date.now()): TaskWhen {
     return {
       at,
       kind,
-      text: relativeWhen(at, now),
+      // A PAST EVENT NEVER READS AS FUTURE (QA 2026-12-07: a reply seconds
+      // old printed "in <1m" until the next minute tick — the server's stamp
+      // a little ahead of the page's `now`). Clamped for the phrasing only,
+      // as the draft arm does; `at` itself is what the row sorts on.
+      text: relativeWhen(kind === "next" ? at : Math.min(at, now / 1000), now),
       title: `${WORD[kind]} ${messageStamp(at)}`,
     };
   }
@@ -4084,6 +4292,17 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  *    slot that means something. Among themselves those cards keep the server's
  *    order, by rule 1.
  *
+ *    …IN A SETTLED LANE (Done, Blocked), "NO USABLE TIME" MEANS NO CLOCK AT ALL
+ *    (Akshil, 2026-11-29 and 2026-12-07). The last run is read off a three-
+ *    message window, and a window can hold no run without the task being old:
+ *    pending and called-off usage-limit comebacks fill it, a session whose only
+ *    prompt is a slash command leaves it empty. Each of those rows PRINTS a
+ *    time (`taskWhen`: the session's clock first), so it is ordered by the time
+ *    it prints (`printedTime`) among the rows around it — never sent to the
+ *    bottom of the List. Only the em-dash row still goes last. NOT the lanes in
+ *    flight: `last_active` climbs on every write of a running session, and a
+ *    card ordered by it would trade places between polls.
+ *
  * And one rule that is about WHAT the lane is for rather than about the poll:
  *
  * 3. PAST DUE COMES FIRST, on the lane that asks for it (LaneSort.overdueFirst).
@@ -4100,6 +4319,14 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  * now sends what the order promised. Against an older server the window is the
  * fallback and the old bound is what remains: late, never early.
  */
+/** The time a settled row with no last run in its window still PRINTS
+ *  (`taskWhen`: the session's clock, else the run ahead). Null for the row that
+ *  prints the em dash. sortLane, rule 2. */
+function printedTime(task: Task, now: number): number | null {
+  const w = taskWhen(task, now);
+  return w.kind === "none" || !w.at ? null : w.at;
+}
+
 export function sortLane(
   tasks: Task[],
   lane: BoardColumn,
@@ -4128,9 +4355,10 @@ export function sortLane(
     );
     return rows.map((r) => r.task);
   }
-  const { dir, overdueFirst } = LANE_SORTS[lane];
+  const { dir, overdueFirst, key } = LANE_SORTS[lane];
+  const settled = key === "last-run" && !inFlight(lane);
   const rows = tasks.map((task, index) => {
-    const when = laneTime(task, lane);
+    const when = laneTime(task, lane) ?? (settled ? printedTime(task, now) : null);
     return { task, index, when, late: overdueFirst === true && isPastDue(when, now) };
   });
   rows.sort((a, b) => {
@@ -5617,7 +5845,7 @@ export function attentionLabel(n: number): string {
  * `platform/lib/queue.waitingLabel` so the chat's own card, the lane header
  * and this rail cannot spell it three ways.
  */
-export function queuedLabel(n: number): string {
+function queuedLabel(n: number): string {
   return waitingLabel(n);
 }
 

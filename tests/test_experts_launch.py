@@ -45,13 +45,11 @@ def test_a_learning_run_has_the_chat_s_tools_and_nobody_to_ask():
     assert launch.spec(f"{s.id}:main", tree)["reason"] == "wrong_folder"
 
 
-def test_refusals(monkeypatch, tmp_path):
+def test_refusals(tmp_path):
     s = make_expert()
     assert launch.spec(f"{s.id}:main", str(tmp_path))["reason"] == "wrong_folder"
     assert launch.spec(f"{s.id}:other", s.home)["reason"] == "bad_key"
     assert launch.spec("nope:main", s.home)["reason"] == "no_expert"
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    assert launch.spec(f"{s.id}:main", s.home)["reason"] == "experts_disabled"
 
 
 @needs_git

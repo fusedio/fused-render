@@ -310,9 +310,12 @@ def reveal(path: str) -> bool:
             return True
         except OSError:
             return False
-    cmd = ["open"] if sys.platform == "darwin" else ["xdg-open"]
+    from fused_render import reveal as _reveal
+    cmd = _reveal.argv(path, open_dir=True)
+    if not cmd:
+        return False
     try:
-        subprocess.run([*cmd, path], capture_output=True, timeout=10, **SUBPROCESS_KWARGS)
+        subprocess.run(cmd, capture_output=True, timeout=10, **SUBPROCESS_KWARGS)
         return True
     except (OSError, subprocess.SubprocessError):
         return False

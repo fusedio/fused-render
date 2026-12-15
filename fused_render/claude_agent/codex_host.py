@@ -1777,15 +1777,21 @@ class _Host:
                 if hold:
                     held += 1
                     continue
-                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
-            elif row.get("type") == "control_request":
-                self._handle_control(row)
+            # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
+            # entry. `_unqueue` removes an undrained one from `inbox/`; if that
+            # wins, the rename fails here and the line is never sent.
             if not os.path.isdir(done):
                 _private_dirs(done)
             try:
                 os.replace(src, os.path.join(done, name))
+            except FileNotFoundError:
+                continue
             except OSError:
                 pass
+            if row.get("type") == "user":
+                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
+            elif row.get("type") == "control_request":
+                self._handle_control(row)
         return held
 
     @staticmethod
@@ -2158,6 +2164,7 @@ def main() -> None:
         sys.stderr.write("codex_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Codex's env, not Claude's (§3): the `CLAUDE_CODE_*` switches stripped,
     # `CODEX_HOME` left exactly as found (it is where the credential lives),

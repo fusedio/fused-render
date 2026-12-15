@@ -19,16 +19,13 @@ def _doc():
     return {
         "v": 1,
         "sidebar": {"width": 240, "collapsed": False},
-        "bookmarksCollapsed": True,
-        "currentAppsCollapsed": False,
-        "canvasesCollapsed": True,
-        "explorerSide": {"hidden": False, "width": None, "maximized": True},
         "viewState": {"/Users/me/Fused": "?view=grid", "/tmp": ""},
         "tasks": {"view": "board", "calRange": "week"},
         "recentPaths": ["/Users/me/Fused/local/foo"],
         "rememberLastFolder": True,
         "canvasRailPeek": {"width": 520, "height": 720},
         "canvasRailFav": {"width": 400, "height": 480},
+        "wsDetachedChat": {"width": 480, "height": 700},
         "chatTextScale": 1.25,
         "chatSeen": {"sess-1": "uuid-1"},
     }
@@ -56,6 +53,7 @@ def test_put_roundtrips_and_drops_unknown_keys(tmp_path, monkeypatch):
         "v": 1,
         "canvasRailPeek": doc["canvasRailPeek"],
         "canvasRailFav": doc["canvasRailFav"],
+        "wsDetachedChat": doc["wsDetachedChat"],
         "chatTextScale": doc["chatTextScale"],
         "chatSeen": doc["chatSeen"],
     }
@@ -79,9 +77,35 @@ def test_put_without_canvas_rail_peek_keeps_the_stored_size(tmp_path, monkeypatc
     assert client.get("/api/ui-layout").json()["layout"]["canvasRailPeek"] == {"width": 600, "height": 500}
 
 
+def test_a_retired_explorer_side_is_accepted_and_dropped(tmp_path, monkeypatch):
+    """`explorerSide` (the pages' side pane, gone 2026-12-04) is an unknown key
+    now: an older window's PUT naming it is a 200 whatever it holds, and a
+    stored document carrying it still reads — neither keeps the key."""
+    client = _client(tmp_path, monkeypatch)
+    doc = _doc()
+    for side in ({"hidden": False, "width": None, "maximized": True}, {"width": -1}, "nonsense"):
+        resp = client.put("/api/ui-layout", headers=FUSED, json={**doc, "explorerSide": side})
+        assert resp.status_code == 200
+        assert client.get("/api/ui-layout").json() == {"exists": True, "layout": doc}
+    path = os.path.join(storage.home_dir(), "ui_layout.json")
+    with open(path, "w") as f:
+        json.dump({**doc, "explorerSide": {"hidden": True, "width": 420}}, f)
+    assert client.get("/api/ui-layout").json() == {"exists": True, "layout": doc}
+
+
 def test_put_requires_fused_header(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     assert client.put("/api/ui-layout", json=_doc()).status_code == 403
+
+
+def test_retired_sidebar_fold_keys_are_accepted_and_dropped(tmp_path, monkeypatch):
+    """The expanded sidebar's section folds: an older bundle still PUTs them
+    (and an older file still holds them). Never a 400, never stored."""
+    client = _client(tmp_path, monkeypatch)
+    old = {**_doc(), "bookmarksCollapsed": True, "currentAppsCollapsed": False,
+           "canvasesCollapsed": "yes"}
+    assert client.put("/api/ui-layout", headers=FUSED, json=old).status_code == 200
+    assert client.get("/api/ui-layout").json()["layout"] == _doc()
 
 
 def test_put_invalid_is_400(tmp_path, monkeypatch):
@@ -95,9 +119,6 @@ def test_put_invalid_is_400(tmp_path, monkeypatch):
         {**base, "sidebar": {"width": 401, "collapsed": False}},
         {**base, "sidebar": {"width": 240.5, "collapsed": False}},
         {**base, "sidebar": {"width": 240, "collapsed": 0}},
-        {**base, "bookmarksCollapsed": "yes"},
-        {**base, "explorerSide": {"width": -1}},
-        {**base, "explorerSide": {"hidden": 1}},
         {**base, "viewState": {"/a": "view=grid"}},
         {**base, "viewState": {"/a": "?" + "x" * 512}},
         {**base, "viewState": {f"/p{i}": "" for i in range(501)}},

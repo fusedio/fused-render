@@ -1,4 +1,5 @@
-"""Answer a `fused workbench canvas push` / `pull` of a CANVAS CLONE itself.
+"""Answer a `fused workbench canvas push` / `pull` of a CANVAS CLONE itself
+(and refuse a `canvas rename` of a canvas that has one: `_RENAME_REFUSAL`).
 
 Since the revision spine (2026-11-11, owner Q7) a Claude session in a clone
 has NO sync verbs: the folder publishes itself (the session's turn end — the
@@ -89,7 +90,18 @@ _DEFAULT_FUSED_DIR = "~/Fused"
 # (`~/Fused/canvas/<env>/user/<name>`): fusedcli.WORKBENCH_ENV_CHOICES,
 # duplicated for the same no-heavy-imports reason. Anything else in that
 # position is not a clone of ours.
-_ENVS = ("unstable", "staging", "prod", "custom")
+_ENVS = ("unstable", "staging", "prod")
+
+
+def _is_env_segment(segment: str) -> bool:
+    """A built-in env, or a named deployment's key from the settings file
+    (fused_envs.py: stdlib-only, imported lazily so a plain `fused` run that
+    is nowhere near a clone never reads the file)."""
+    if segment in _ENVS:
+        return True
+    from fused_render import fused_envs
+
+    return fused_envs.valid_key(segment) and segment in fused_envs.all_keys()
 # The scope folders under an environment (D1476; canvas_marker.SCOPES, and a
 # test pins the copies together). Clones live in `user/` and nowhere else;
 # `team/` and `public/` hold read-only reference copies written by `fused
@@ -97,10 +109,6 @@ _ENVS = ("unstable", "staging", "prod", "custom")
 _CLONES_SCOPE = "user"
 _REFERENCE_SCOPES = ("team", "public")
 _SCOPES = (_CLONES_SCOPE, *_REFERENCE_SCOPES)
-# fusedcli.CUSTOM_WORKBENCH_ENV, duplicated likewise: the env whose runs leave
-# FUSED_ENV unset, so the CLI keeps `~/.fused/settings.toml`'s endpoint.
-_CUSTOM_ENV = "custom"
-
 # The server's own bound origin, published by server/app.py:set_server_origin_env
 # before it serves, so every spawned session inherits it. Absent means "no
 # fused-render server around" — never a guessed port: the baseline 1777 is wrong
@@ -217,7 +225,7 @@ def _locate(path: str) -> dict | None:
     except ValueError:  # another drive on Windows
         return None
     parts = rel.split(os.sep)
-    if parts[0] not in _ENVS:
+    if not _is_env_segment(parts[0]):
         return None
     if len(parts) == 1:
         # The environment folder itself: every clone, scope folder and
@@ -379,6 +387,102 @@ def parse_pull(args: list[str]) -> dict | None:
     return {"canvas_ref": positionals[0] if positionals else None, "output": output}
 
 
+def parse_rename(args: list[str]) -> dict | None:
+    """`{"ref", "new", "by_id", "env"}` for a `workbench canvas rename REF
+    NEW [--id]`, else None. `env` is the workbench group's `--env`, or None.
+    Any option other than `--id` (`--help`, one this has never heard of)
+    falls through: the real CLI is the authority on it."""
+    skipped = _skip_global_options(args)
+    if skipped[:1] != ["workbench"]:
+        return None
+    workbench_opts: dict[str, str] = {}
+    skipped = _skip_global_options(skipped[1:], _WORKBENCH_VALUE_OPTS, workbench_opts)
+    if skipped[:2] != ["canvas", "rename"]:
+        return None
+    by_id = False
+    positionals: list[str] = []
+    rest = skipped[2:]
+    for i, token in enumerate(rest):
+        if token == "--":
+            positionals.extend(rest[i + 1:])
+            break
+        if token == "--id":
+            by_id = True
+        elif token.startswith("-"):
+            return None
+        else:
+            positionals.append(token)
+    if len(positionals) != 2:
+        return None
+    return {"ref": positionals[0], "new": positionals[1], "by_id": by_id,
+            "env": workbench_opts.get("--env")}
+
+
+def _live_clone_for(ref: str, by_id: bool, env: str | None) -> str | None:
+    """The folder of a live clone on this computer of the canvas `ref` names
+    (a name, or a collection id with `by_id`), or None. Looked for in the
+    run's environment `env` when that is a folder of the canvases tree, and
+    in every environment's otherwise (FUSED_ENV may spell it differently,
+    `stg` for `staging`; a refusal only sends the user to the in-app rename,
+    which works for any of them). A reference copy is no clone: renaming its
+    canvas only makes the next mirror run write it under the new name."""
+    base = os.path.realpath(canvases_base())
+    if env and os.sep not in env and os.path.isdir(os.path.join(base, env)):
+        envs = [env]
+    else:
+        try:
+            envs = sorted(os.listdir(base))
+        except OSError:
+            return None
+    for each in envs:
+        users = os.path.join(base, each, _CLONES_SCOPE)
+        if by_id:
+            try:
+                names = sorted(os.listdir(users))
+            except OSError:
+                continue
+        else:
+            if not ref or os.sep in ref or ref in (os.curdir, os.pardir):
+                return None
+            names = [ref]
+        for name in names:
+            folder = os.path.join(users, name)
+            if not os.path.isfile(os.path.join(folder, "canvas.toml")):
+                continue
+            found = _locate(folder)
+            if found is None or found["kind"] != "clone":
+                continue
+            if by_id and _marker_id(folder) != ref:
+                continue
+            return folder
+    return None
+
+
+def _marker_id(folder: str) -> str | None:
+    try:
+        with open(os.path.join(folder, ".fused-canvas.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    cid = data.get("id") if isinstance(data, dict) else None
+    return cid if isinstance(cid, str) else None
+
+
+# The canvas_233 incident (2026-12-14): a session renamed the canvas of the
+# clone it worked in with the raw CLI. The server rename took, the clone kept
+# its old name, and its next publish (by name: the CLI creates a missing
+# canvas) made an empty canvas under the old name, merged it as the server's
+# move and trashed the clone's files. The rename that moves the clone too is
+# fused-render's own: the session's `canvas_rename` tool, or the sidebar (D1651).
+_RENAME_REFUSAL = (
+    "canvas %r is synced to a folder on this computer (%s). Renaming it with the "
+    "fused CLI would leave that folder behind under the old name, and it could "
+    "no longer publish. Rename it through fused-render instead: in a Claude "
+    "session working in that folder, the `canvas_rename` tool; otherwise "
+    "\"Rename…\" on the canvas in fused-render's sidebar. Both rename it on the "
+    "server and move its folder too.\n")
+
+
 def _clone_of(path: str) -> tuple[str, str] | None:
     """`(name, env)` when `path` is a clone root or anywhere inside one."""
     found = _locate(path)
@@ -515,30 +619,15 @@ def _fall_through(name: str, env: str, err, cli_env: str | None = None) -> int |
     beats both. For a clone of the other environment that is one Fused's
     files into the other's same-named canvas: not inert, so refuse.
 
-    The custom env is the one targeted by an UNSET FUSED_ENV (the CLI then
-    keeps `~/.fused/settings.toml`'s endpoint), so a custom clone refuses any
-    set FUSED_ENV. A prod/unstable clone under an unset one (a custom default
-    outside the clone, or a bare shell) gets FUSED_ENV bound to its own env
-    before falling through: unset would otherwise send the raw push to
-    `~/.fused/settings.toml`'s endpoint, over a same-named canvas there. The
-    shim imports and runs the CLI in this same process right after
-    (`_fused_cli.py`), and click reads the variable at parse time.
+    A clone under an unset FUSED_ENV (a bare shell) gets FUSED_ENV bound to
+    its own env before falling through. The shim imports and runs the CLI in
+    this same process right after (`_fused_cli.py`), and click reads the
+    variable at parse time.
 
     `cli_env` is the command's own `workbench --env`, which beats FUSED_ENV
     exactly as it does in the CLI (click: an option over its envvar)."""
     target_env = cli_env or os.environ.get("FUSED_ENV")
     source = "--env" if cli_env else "FUSED_ENV"
-    if env == _CUSTOM_ENV:
-        if target_env:
-            err.write(
-                "fused-render: canvas clone %r belongs to the custom environment "
-                "(~/.fused/settings.toml), but this `fused` run targets %s "
-                "(%s).\n"
-                "Pushing it there would overwrite a different canvas. Run the push "
-                "from inside the clone folder, with no --env and FUSED_ENV unset.\n"
-                % (name, target_env, source))
-            return 1
-        return None
     if target_env and target_env != env:
         err.write(
             "fused-render: canvas clone %r belongs to the %s environment, but this "
@@ -575,6 +664,14 @@ def maybe_intercept(args: list[str], out, err) -> int | None:
         # would refuse the very sync this module defers to — see
         # INTERNAL_ENV. Checked before anything else, including the argv match.
         return None
+    renamed = parse_rename(args)
+    if renamed is not None:
+        folder = _live_clone_for(renamed["ref"], renamed["by_id"],
+                                 renamed["env"] or os.environ.get("FUSED_ENV"))
+        if folder is None:
+            return None
+        err.write("fused-render: " + _RENAME_REFUSAL % (renamed["ref"], folder))
+        return 1
     pulled = parse_pull(args)
     if pulled is not None:
         target = pulled["output"]

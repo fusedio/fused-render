@@ -18,9 +18,8 @@
   padding: 32px 28px 64px;
 }
 
-/* One row: the title with its environment menu, then search and New canvas
-   at the right edge — the grid's right edge. Wraps under the title in a
-   narrow window rather than squeezing the search. */
+/* One row: the title with its environment menu, then upload and New canvas
+   at the right edge — the grid's right edge. Search sits on the tabs row. */
 .canvases-head {
   display: flex;
   flex-wrap: wrap;
@@ -117,6 +116,70 @@
   gap: 8px;
   min-height: 28px;
   margin: 28px 0 12px;
+}
+
+/* Your canvases / Team / Public (apps/canvases/Canvases.tsx): the App page's
+   line tabs — muted labels, the open one in the foreground over a 2px
+   underline sitting on the row's hairline. Drawn
+   only when Team or Public holds a canvas; the caption then sits closer.
+   The row (.canvases-bar) carries the hairline and ends in the search. */
+.canvases-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+.canvases-bar.has-tabs {
+  border-bottom: 1px solid var(--border);
+}
+
+.canvases-tabs {
+  display: flex;
+  align-self: flex-end;
+  gap: 18px;
+}
+
+.canvases-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 1px 10px;
+  border: none;
+  background: none;
+  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.canvases-tab:hover,
+.canvases-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+  color: var(--fg);
+}
+
+.canvases-tab:is([aria-selected="true"], [aria-pressed="true"])::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+
+.canvases-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.canvases-bar.has-tabs ~ .canvases-caption {
+  margin-top: 16px;
 }
 .canvases-status {
   display: flex;
@@ -275,19 +338,26 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* Filled, not outlined: it reads as an input without adding a box to the
-   row. A fixed width, so typing never reflows the title. */
+   row. A fixed width at the tabs row's right end, so typing never reflows it;
+   shrinks before the tabs do in a narrow window. */
 .canvases-search {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 260px;
-  max-width: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-left: auto;
   height: 32px;
   padding: 0 8px 0 10px;
   border-radius: 8px;
   background: var(--bg-alt);
   color: var(--fg-faint);
   cursor: text;
+}
+/* Off the hairline, while the tabs sit on it. */
+.canvases-bar.has-tabs .canvases-search {
+  margin-bottom: 6px;
 }
 .canvases-search:focus-within {
   background: var(--bg);
@@ -361,7 +431,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .canvases-env.is-locked .canvases-env-select {
   cursor: default;
 }
-.canvases-env:has(.canvases-env-select:focus-visible) {
+.canvases-env:has(.canvases-env-select:focus-visible),
+.canvases-env:has(.canvases-env-trigger:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -433,6 +504,69 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+/* An environment's chip (EnvChip.tsx): 1–2 letters. Fused's own keep the
+   outlined look; a named deployment wears its own hue
+   (inline style), so two deployments' same-named canvases never look alike. */
+.env-chip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* The catalog's environment menu: chip, name, host on the right. */
+.canvases-env-trigger {
+  gap: 6px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.canvases-env-trigger:disabled {
+  cursor: default;
+}
+.canvases-env-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.canvases-env-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvases-env-item-host {
+  flex: none;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* A deployment's problem or the outdated-CLI notice in place of a listing. */
+.canvases-env-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 /* Card grid ---------------------------------------------------------------- */
 /* The hosted workbench home's recents card (CanvasCard.tsx says which client
    component, and which of its props), value for value: 280px cards, 16px
@@ -461,12 +595,35 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   background: var(--bg-alt);
   color: var(--fg);
   transform: translateY(0);
+  /* THE HOVER IS COMPOSITOR-ONLY: every property it changes is a transform
+     or an opacity on a layer of its own (`will-change`), so a hover is no
+     JS, no layout and no repaint — the card, its drawing and its text are
+     rasterised once and only moved or faded. (The one exception: a node's
+     hover inside the drawing, below — it repaints that drawing.) */
+  will-change: transform;
+  transition: transform 0.15s ease;
 }
 
-.canvas-card.is-hovered:not(.is-inert) {
-  border-color: var(--fg);
-  transform: translateY(-2px);
+/* The hover's ring and shadow, faded in over the resting border. */
+.canvas-card::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--fg);
+  border-radius: 10px;
   box-shadow: 0 4px 16px var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+  transition: opacity 0.15s ease;
+}
+
+.canvas-card:hover:not(.is-inert) {
+  transform: translateY(-2px);
+}
+
+.canvas-card:hover:not(.is-inert)::after {
+  opacity: 1;
 }
 
 .canvas-card.is-inert {
@@ -493,9 +650,18 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   outline-offset: 2px;
 }
 
+/* Over the card's link (z 1), so its actions and the drawing's nodes take
+   the pointer; everywhere else it falls through to the link. Its paint
+   containment makes it a stacking context: without this z-index the actions'
+   own z-index stays inside it and the link covers them. */
 .canvas-card-thumb {
   position: relative;
+  z-index: 2;
+  pointer-events: none;
   aspect-ratio: 16 / 9;
+  /* Clips the drawing's hover zoom to the thumb's own corners. */
+  border-radius: 4px;
+  contain: layout paint;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -534,6 +700,91 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   border-radius: 4px;
 }
 
+/* The workbench's typeface, as the canvas page ships it (no network): the
+   card's canvas drawing (CanvasSketch) sets its titles and folder names in it. */
+@font-face {
+  font-family: "Canvas Work Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/template-assets/work-sans-latin-var.woff2") format("woff2");
+}
+
+/* A cloned canvas drawn as the canvas page draws it (CanvasSketch): the
+   page's dark ground in both themes (`--canvas-sketch-bg`, in both palettes
+   in tokens.css); every colour inside comes from the page's own rules. */
+.canvas-card-sketch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 4px;
+  background: var(--canvas-sketch-bg);
+  /* The card's hover: the drawing zooms in a touch. Its own layer from the
+     start, so the zoom never re-rasterises the SVG. */
+  will-change: transform;
+  transition: transform 0.25s ease;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-sketch {
+  transform: scale(1.04);
+}
+
+/* The drawing's link (CanvasCard): the drawing's box, a click on a node. */
+.canvas-card-sketch-link {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: pointer;
+}
+
+.canvas-card.is-inert .canvas-card-sketch-link {
+  cursor: default;
+}
+
+/* A node's hover, all CSS: the node under the pointer grows a touch and the
+   rest step back. Only nodes take the pointer (notes,
+   edges, folders and pills inherit the thumb's none), so the drawing is `:hover`
+   only while a node is. SVG children get no layers of their own: the move
+   repaints this one drawing for its 0.18 s — no JS, no layout. A grown node
+   stays at its own depth (SVG has no z-index), hence the small step. */
+@media (hover: hover) {
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n {
+    pointer-events: all;
+    opacity: var(--sk-o);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+  }
+
+  .canvas-card:not(.is-inert) .canvas-card-sketch:hover .sk-n:not(:hover) {
+    opacity: calc(var(--sk-o) * 0.55);
+  }
+
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n:hover {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+/* A node's tip (CanvasSketch): its name and kind icon on a pill, over the
+   whole drawing. Hidden here; the card's own `<style>` shows the hovered
+   node's tip (`#node:hover ~ #tip`). No transition: it appears at once. It
+   keeps the thumb's `pointer-events: none`, so it never steals the hover. */
+.canvas-card-sketch .sk-tip {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card,
+  .canvas-card::after,
+  .canvas-card-sketch,
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n {
+    transition: none;
+  }
+}
+
 /* Only a canvas with zero UDFs lands here — there is nothing to tile. */
 .canvas-card-noshot {
   position: absolute;
@@ -569,6 +820,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* baseui's mini secondary button, as the hosted card overrides it: a frosted
    plate of the page colour that inverts on hover. */
 .canvas-card-action {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -596,6 +848,11 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg-muted);
 }
 
+/* "Make a copy" on a team or public card: glyph and words. */
+.canvas-card-action.is-labelled {
+  gap: 5px;
+}
+
 .canvas-card-action.is-starred {
   color: var(--accent);
 }
@@ -613,18 +870,16 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 /* Focus anywhere in the card shows them too: `visibility: hidden` takes a
    button out of the tab order, so a keyboard user tabbing onto the card's
    link must already see (and be able to reach) its actions. */
-.canvas-card.is-hovered:not(.is-inert) .canvas-card-action.is-hover-only,
+.canvas-card:hover:not(.is-inert) .canvas-card-action.is-hover-only,
 .canvas-card:focus-within:not(.is-inert) .canvas-card-action.is-hover-only {
   opacity: 1;
   visibility: visible;
 }
 
-/* Title left, UDF count right (hover only). */
+/* Title across the line; the UDF count fades in over its right end on hover
+   (CardTitle). Nothing here moves on a hover: the count is always laid out. */
 .canvas-card-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-  align-items: center;
+  position: relative;
   min-width: 0;
 }
 
@@ -640,25 +895,78 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg);
 }
 
-.canvas-card-name-run {
-  display: inline-block;
-  white-space: nowrap;
+.canvas-card-name-fit {
+  display: block;
+  overflow: hidden;
 }
 
-/* Measured, never seen: the middle-truncated copy below stands in at rest. */
-.canvas-card-name-run.is-measure {
+/* The full name: measured always, seen only while a long one slides. */
+.canvas-card-name-run {
   position: absolute;
   left: 0;
   top: 0;
-  visibility: hidden;
+  display: inline-block;
+  white-space: nowrap;
+  opacity: 0;
   pointer-events: none;
 }
 
+.canvas-card-name.is-long .canvas-card-name-run,
+.canvas-card-name.is-long .canvas-card-name-fit {
+  will-change: opacity, transform;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-name.is-long .canvas-card-name-run {
+  opacity: 1;
+  animation: canvas-card-marquee var(--marquee-cycle, 6s) linear infinite;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-name.is-long .canvas-card-name-fit {
+  opacity: 0;
+}
+
+/* A pause at the start, then to the end and back (CardTitle's
+   MARQUEE_SLIDE_SHARE is the 84 %). */
+@keyframes canvas-card-marquee {
+  0%,
+  16% {
+    transform: translateX(0);
+  }
+  58% {
+    transform: translateX(var(--marquee-shift, 0));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 .canvas-card-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding-left: 16px;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 20px;
   white-space: nowrap;
   color: var(--fg-faint);
+  background: linear-gradient(to right, transparent, var(--bg-alt) 12px);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.canvas-card:hover:not(.is-inert) .canvas-card-count {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card:hover .canvas-card-name.is-long .canvas-card-name-run {
+    opacity: 0;
+    animation: none;
+  }
+  .canvas-card:hover .canvas-card-name.is-long .canvas-card-name-fit {
+    opacity: 1;
+  }
 }
 
 /* The last list check added this canvas: an accent border, a ring that fades,
@@ -758,9 +1066,21 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   cursor: wait;
+}
+
+/* What the scrim is doing, under the spinner ("Copying…", "Opening …"). */
+.canvas-card-scrim-label {
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .canvas-card-spinner {
@@ -774,55 +1094,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   padding: 32px 0;
 }
 
-/* The sidebar's Canvases section (shell/CurrentAppsSection.tsx, section="canvases"): Projects' rows
-   with a canvas glyph, and the environment as a chip at the row's right edge
-   when both hold clones. The chip goes last (order 1) and `margin-left: auto`
-   pins it right, so chips line up in one column; the running/unread dot and a
-   "· N queued" count (order 0) stay after the name, as on a Projects row. No
-   slot is reserved on the chip's right for the hover ✕: .bookmark-actions is
-   absolutely positioned and its fade covers the chip on hover. */
-.canvas-row-glyph {
-  cursor: default;
-}
-.canvas-row-env {
-  order: 1;
-  flex: none;
-  margin-left: auto;
-  font-size: 10px;
-  line-height: 14px;
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--fg-muted);
-}
-.canvas-row-env-initial {
-  display: none;
-}
-/* Narrow sidebar: the chip shrinks to its initial so the name keeps the room.
-   The query is on the fold's inner box, the rows' common parent, so every row
-   flips at once and the chips stay one column. 200px of row ≈ the point where
-   "Production" leaves a name about eight characters. */
-.sidebar-canvases .sidebar-fold-inner {
-  container-type: inline-size;
-}
-@container (max-width: 200px) {
-  /* The initial ("P", "U", "C") is a round badge: a min-width equal to the
-     chip's height (14px line + 2px border) makes a one-letter pill a circle. */
-  .canvas-row-env {
-    min-width: 16px;
-    padding: 0 3px;
-    text-align: center;
-  }
-  .canvas-row-env-full {
-    display: none;
-  }
-  .canvas-row-env-initial {
-    display: inline;
-  }
-}
-
-/* Custom environment with no settings.toml: the prompt that stands where the
-   sign-in button would, and the editor modal it opens. */
 /* Signed out: the page's one job is the sign-in, so it gets an empty state
    of its own (a dashed panel, centred) instead of a bare button under the
    title. */
@@ -870,11 +1141,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   gap: 12px;
 }
 
-.canvases-signin-actions .canvases-sub {
-  margin: 0;
-  flex-basis: 100%;
-}
-
 .canvases-settings-prompt {
   display: flex;
   align-items: center;
@@ -916,19 +1182,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   font-size: 12px;
   color: var(--error);
   white-space: pre-wrap;
-}
-
-/* THE CANVAS'S CLAUDE PANE COLUMN (CanvasWorkspace): the chat's floor is the
-   explorer sidebar's (PANE_MIN_W 380); on a row too narrow for both floors the
-   pane yields the rest, so the workbench keeps its 320px (CANVAS_MIN_W). With
-   the Claude rail standing past the open pane (favourites on, ClaudeRail
-   `paneOpen`) the rail's 48px comes off that rest too — app-page.css's
-   `.app-page-claude` rule, for the same row shape. */
-.canvas-workspace-pane {
-  min-width: min(380px, calc(100% - 320px));
-}
-.canvas-workspace-pane:has(~ .claude-rail:not([hidden])) {
-  min-width: min(380px, calc(100% - 320px - var(--claude-rail-w, 48px)));
 }
 
 /* THE SCRIM OVER THE WORKBENCH WHILE A PICTURE IS TAKEN (CanvasWorkspace,
@@ -1083,8 +1336,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   background: var(--accent);
 }
 
-/* A NARROW CATALOG (the sidebar's "+ Canvas" card, shell/left-rail: this page
-   in a frame ~360–420px wide — and any window that narrow): the head wraps,
+/* A NARROW CATALOG (any window ~360–420px wide): the head wraps,
    its controls take their own line, the search shrinks, one card per line. */
 @media (max-width: 520px) {
   .canvases-inner {
@@ -1098,13 +1350,14 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
     flex-wrap: wrap;
     width: 100%;
   }
-  .canvases-search {
-    width: auto;
-    flex: 1 1 140px;
-    min-width: 0;
-  }
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .canvases-tabs {
+    gap: 14px;
+  }
+  .canvases-bar {
+    margin-top: 16px;
   }
   /* The reference-canvases chip on a line of its own: floated, it squeezed
      the subtitle into a two-word column beside it. */
@@ -1253,4 +1506,69 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   from {
     opacity: 0;
   }
+}
+
+/* Add deployment dialog (DeploymentDialog.tsx): its quiet text actions and
+   segmented control. Plain CSS, not utilities, because the modal's generic
+   `.deploy-body button` skin is unlayered and would win over Tailwind.
+   .dd-inline: the same form drawn in Preferences (no modal body). */
+:is(.deploy-body, .dd-inline) button.dd-link {
+  align-self: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+:is(.deploy-body, .dd-inline) button.dd-link:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+:is(.deploy-body, .dd-inline) button.dd-seg {
+  align-self: auto;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+:is(.deploy-body, .dd-inline) button.dd-seg:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+:is(.deploy-body, .dd-inline) button.dd-seg[aria-checked="true"],
+:is(.deploy-body, .dd-inline) button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--bg-popover, var(--bg));
+  color: var(--fg);
+  box-shadow: 0 1px 2px var(--shadow-ink);
+}
+:is(.deploy-body, .dd-inline) button.dd-icon {
+  align-self: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0;
+  color: var(--fg-muted);
+}
+:is(.deploy-body, .dd-inline) button.dd-icon:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-color: transparent;
+  color: var(--fg);
+}
+:is(.deploy-body, .dd-inline) button.dd-link:focus-visible,
+:is(.deploy-body, .dd-inline) button.dd-seg:focus-visible,
+:is(.deploy-body, .dd-inline) button.dd-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

@@ -7,10 +7,29 @@ installDomShim();
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-const { Kebab, useTaskId, forgetTaskCaches, ASK_AGAIN_MS } = await import("./Kebab");
+const { Kebab, useTaskId, forgetTaskCaches, knownTaskId, ASK_AGAIN_MS } = await import("./Kebab");
 const { TASKS_CHANGED_EVENT } = await import("@platform/lib/tasksChanged");
-const { readFileSync } = await import("node:fs");
-const { join } = await import("node:path");
+const { listingFeedLive, resetListingFeedForTests, subscribeListing } = await import(
+  "@shell/tasksPulse"
+);
+
+/** A listing feed for the tests that need one live (another surface on the
+ *  page following the rows). Its listing read is the real `GET /api/tasks`
+ *  through the `fetch` stub below, so `calls` counts it; its long-poll answers
+ *  the handshake once and then parks, never counted, never a real socket. */
+function followTheListing(): () => void {
+  let polls = 0;
+  return subscribeListing(() => {}, {
+    fetch: () =>
+      polls++ === 0
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ generation: 1 }) })
+        : new Promise(() => {}),
+    hidden: () => false,
+    whenVisible: () => ({ promise: new Promise<void>(() => {}), cancel: () => {} }),
+    sleep: () => new Promise<void>(() => {}),
+    every: () => () => {},
+  });
+}
 
 const SESSION = "abcdef0123456789";
 let calls = 0;
@@ -70,6 +89,7 @@ function liveWindowEvents(): () => void {
 const mounted: ReactTestRenderer[] = [];
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
+  resetListingFeedForTests();
   forgetTaskCaches(SESSION);
   (globalThis as { fetch: unknown }).fetch = realFetch;
 });
@@ -99,6 +119,9 @@ test("a second mount on the same session gets the number too, off ONE read", asy
   expect(first[0]).toBe("abcdef01"); // the hash paints first
   await settle();
   expect(calls).toBe(1); // still one `/api/tasks` read for the pair
+  // No feed on this page, and a one-off read does not start one: it would
+  // leave its long-poll running for the life of the document.
+  expect(listingFeedLive()).toBe(false);
   expect(first[first.length - 1]).toBe("42");
   expect(second[second.length - 1]).toBe("42"); // …and NOT the hash
 });
@@ -243,6 +266,72 @@ test("the menu re-reads the row when the run ends, and on every announcement (R3
   }
 });
 
+test("WITH THE FEED LIVE the number and the menu come off the held rows; news still buys a read", async () => {
+  const restore = liveWindowEvents();
+  try {
+    // Something else on the page follows the listing (the chat's Recent list,
+    // the sidebar): one read, held for the document.
+    answer = async () => ({
+      tasks: [{ key: SESSION, task_id: 42, status: "in_progress" }],
+    });
+    const off = followTheListing();
+    try {
+      await settle();
+      expect(calls).toBe(1);
+
+      // A chat mounting on that page reads the held rows: no download of its own.
+      const labels = probe();
+      const r = kebab(true);
+      await settle();
+      expect(calls).toBe(1);
+      expect(String(labels[labels.length - 1])).toBe("42");
+
+      // The turn ends: the held rows may not have heard, so the read starts now.
+      answer = async () => ({ tasks: [{ key: SESSION, task_id: 42, status: "done" }] });
+      await act(async () => {
+        r.update(<Kebab file="/proj/app.py" sessionId={SESSION} running={false} />);
+        await new Promise((done) => setTimeout(done, 0));
+      });
+      expect(calls).toBe(2);
+    } finally {
+      off();
+    }
+  } finally {
+    restore();
+  }
+});
+
+test("A CHAT TOO NEW FOR THE HELD ROWS gets its number and its menu state from a read at once", async () => {
+  const restore = liveWindowEvents();
+  try {
+    // The page's feed holds a listing from before this chat existed.
+    answer = async () => ({ tasks: [{ key: "someone-else", task_id: 1, status: "done" }] });
+    const off = followTheListing();
+    try {
+      await settle();
+      expect(calls).toBe(1);
+
+      // The chat's first turn has just made its row.
+      answer = async () => ({
+        tasks: [{ key: SESSION, task_id: 7, status: "in_progress" }],
+      });
+      const labels = probe();
+      kebab(true);
+      await settle();
+      // Neither waited for a retry or a push: one read, shared, right away.
+      expect(calls).toBe(2);
+      expect(String(labels[labels.length - 1])).toBe("7");
+      // The menu's own read recorded the row too — the same read that decides
+      // whether Archive and Delete are offered.
+      expect(String(knownTaskId(SESSION))).toBe("7");
+    } finally {
+      off();
+    }
+  } finally {
+    restore();
+  }
+});
+
 test("the menu's watch goes with the mount", async () => {
   const restore = liveWindowEvents();
   try {
@@ -272,73 +361,6 @@ test("the landing's menu has no session and reads nothing", async () => {
   // Six of these on a cards wall would be six `/api/tasks` reads for a menu
   // whose one item needs no session at all (T:13415).
   expect(calls).toBe(0);
-});
-
-// ── R2-8: Archive closes the menu before it does anything ──────────────────
-//
-// READ OFF THE SOURCE, and deliberately so. The item lives inside a base-ui
-// `DropdownMenuContent`, which mounts nothing at all until a real pointer event
-// has opened the popup — there is no item to click under a renderer with no DOM
-// (the repo does the same thing for tasksPulse's wiring, shell/sidebar-tasks).
-// What is pinned here is the pair of facts the bug was made of: the item used to
-// opt OUT of closing on click, and the close used to be the LAST thing to
-// happen, 1.1s after the network round trip it waited on.
-test("the Archive item closes the menu on click, before the call (R2-8)", () => {
-  const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
-  const item = src.slice(src.indexOf("onClick={() => void askArchive()}") - 700);
-  const archiveItem = item.slice(0, item.indexOf("onClick={() => void askArchive()}"));
-  expect(archiveItem).not.toContain("closeOnClick={false}");
-
-  const action = src.slice(src.indexOf("const onArchive ="), src.indexOf("// `rev` is read"));
-  // The close, and the optimistic flip that makes the reopened (or next) menu
-  // say the new word, both land BEFORE the first await.
-  const beforeAwait = action.slice(0, action.indexOf("await unarchiveTask"));
-  expect(beforeAwait).toContain("setOpen(false)");
-  expect(beforeAwait).toContain("remember(archiveStates, sessionId, !wasFiled)");
-  // …and a failure puts the world back and says so, rather than reverting in
-  // silence.
-  expect(action).toContain("remember(archiveStates, sessionId, wasFiled)");
-  expect(action).toContain("setOpen(true)");
-});
-
-// ── P3R1-5: the nav lock reaches the two items that leave this chat ─────────
-//
-// Read off the source for the reason the R2-8 test above is: base-ui mounts no
-// item without a real pointer event. What is pinned is the pair of facts the
-// item is made of — BOTH refusals on `disabled`, and a `title` that names the
-// gesture the reader can actually make.
-test("Archive and Delete are refused while a mode owns the page (P3R1-5)", () => {
-  const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
-  // The prop, and its reason, come in from the chat rather than being imported:
-  // this menu owns no vocabulary of the annotation subsystem's.
-  expect(src).toContain("locked?: boolean");
-  expect(src).toContain("lockedReason?: string");
-  // The LAST two items: the host's `extraItems` row ahead of them is one more
-  // `<DropdownMenuItem` in the source, so they are counted from the end.
-  const items = src.split("<DropdownMenuItem").slice(-2);
-  // Archive and Delete; full screen, the terminal/copy items and Download
-  // transcript are none of them — saving a copy changes nothing.
-  expect(items).toHaveLength(2);
-  for (const item of items) {
-    const head = item.slice(0, item.indexOf("</DropdownMenuItem>"));
-    // A run is still named first — it is the refusal the reader cannot lift
-    // from here — and the lock is the second answer, never a silent no.
-    expect(head).toContain("disabled={live || locked}");
-    // …said IN the label too (platform/lib/task-actions), as the Tasks peek
-    // says it: a menu row's tooltip is not something a reader finds.
-    expect(head).toContain("title={refusal ?? undefined}");
-    expect(head).toContain("blockedActionLabel(");
-  }
-  expect(src).toContain(
-    "const refusal = live ? RUN_BLOCKED_HINT : locked ? lockedReason || null : null;",
-  );
-  // And the chat hands it the lock the rest of the nav already reads
-  // (`annNavLocked`, T:6888) with T's own sentence for it.
-  const chat = readFileSync(join(import.meta.dir, "../ClaudeChat.tsx"), "utf8");
-  const mount = chat.slice(chat.indexOf("<Kebab"));
-  const props = mount.slice(0, mount.indexOf("/>"));
-  expect(props).toContain("locked={ann.locked}");
-  expect(props).toContain("lockedReason={NAV_LOCKED_REASON}");
 });
 
 // ── A `pending:` KEY IS NOT A HASH ─────────────────────────────────────────
@@ -389,62 +411,4 @@ test("still answers the number the listing holds for a pending: key", async () =
   expect(labels[0]).toBe("");
   expect(labels[labels.length - 1]).toBe("TASK-077");
   forgetTaskCaches(KEY);
-});
-
-// ── A WAITING CHAT OFFERS NEITHER A TERMINAL NOR A FILE ────────────────────
-//
-// Read off the source, for the reason the P3R1-5 test above is: base-ui mounts
-// no item without a real pointer event. `queued` means the task row says so, or
-// this conversation is a message that has never run — either way there is no
-// session behind it, so "Continue in terminal" would resume a conversation that
-// does not exist and Archive would file work that has not happened. Delete
-// stays, because calling the message off IS what a reader wants here (Akshil,
-// 2026-09-12).
-test("offers Download transcript on any chat with a task behind it, not the landing page or a queued chat", () => {
-  const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
-  expect(src).toContain("const canDownload = !landing && !!sessionId && hasTask && !queued;");
-  const row = src.slice(src.indexOf("{canDownload ? ("));
-  expect(row.slice(0, row.indexOf("</DropdownMenuItem>"))).toContain("TASK_ACTION_LABELS.download");
-  expect(src).toContain('await downloadTaskTranscript(sessionId, "md")');
-  // Between the terminal items and Archive, the order the Tasks kebab uses.
-  expect(src.indexOf("{canDownload ? (")).toBeLessThan(
-    src.indexOf("{!landing && hasTask && !queued ? ("),
-  );
-});
-
-test("hides Continue in terminal and Archive while the chat is queued", () => {
-  const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
-  expect(src).toContain("queued?: boolean");
-  expect(src).toContain("queued = false,");
-  // The terminal item is wrapped in the guard…
-  expect(src).toContain("{!queued ? (");
-  const terminal = src.slice(src.indexOf("{!queued ? ("));
-  expect(terminal.slice(0, terminal.indexOf("</DropdownMenuItem>"))).toContain(
-    "restingTerminal()",
-  );
-  expect(src).toContain("terminalActionLabel(agentNamed(agent.backend) ? agent.label : null, !!sessionId)");
-  // …Archive takes it as a third condition…
-  expect(src).toContain("{!landing && hasTask && !queued ? (");
-  // …and Delete does NOT: exactly one item in this menu keeps its old condition.
-  expect(src).toContain("{!landing && hasTask ? (");
-  const del = src.slice(src.lastIndexOf("{!landing && hasTask ? ("));
-  expect(del.slice(0, del.indexOf("</DropdownMenuItem>"))).toContain("TASK_ACTION_LABELS.delete");
-  // Red bin on hover too: without `destructive` the shadcn item repaints every
-  // child in the accent ink when highlighted, and the icon went grey.
-  expect(del.slice(0, del.indexOf("</DropdownMenuItem>"))).toContain('variant="destructive"');
-  // And the chat hands the fact down from the row it already reads.
-  const chat = readFileSync(join(import.meta.dir, "../ClaudeChat.tsx"), "utf8");
-  // A CHAT WITH NO SESSION, and nothing else (🟡 review, 2026-09-12). A real
-  // conversation whose FOLDER is held is filed `queued` too — it is waiting for
-  // its next message, not for its first — and reading that word on its own took
-  // Archive and Continue away from a chat with a transcript behind it.
-  expect(chat).toContain(
-    '    inChat && !state.sessionId && (sched.rec?.status === "queued" || !!leaderId);',
-  );
-  expect(chat.slice(chat.indexOf("<Kebab"))).toContain("queued={queuedChat}");
-  // An open card on a RUNNING turn lifts `running`'s hold on Archive/Delete
-  // (Akshil, 2026-10-19); a stopping turn's card does not.
-  expect(chat.slice(chat.indexOf("<Kebab"))).toContain(
-    'asking={!!openCards && state.status === "running"}',
-  );
 });

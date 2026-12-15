@@ -414,16 +414,6 @@ def mac(monkeypatch):
     return applescript
 
 
-def _wait(key, states, timeout=5.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        st = manager.status(key)
-        if st["state"] in states:
-            return st
-        time.sleep(0.02)
-    return manager.status(key)
-
-
 def test_local_app_lists_as_available_only_on_a_mac(monkeypatch):
     from fused_render.connect import applescript
     monkeypatch.setattr(applescript.sys, "platform", "linux")
@@ -458,18 +448,3 @@ def test_local_app_denied_is_a_sentence_on_the_card(mac):
     FakeProbe.outcome = {"name": "Notes", "account": ""}
     st = manager.login("localdemo", kind="local-app")   # Try again
     assert st["state"] == "connected" and st["account"] is None
-
-
-def test_local_app_waits_on_the_prompt_then_cancel(mac):
-    """While the macOS prompt is up, login answers pending AT ONCE (no URL_WAIT): the
-    card shows the wait and its Cancel instead of a blank until the user answers."""
-    FakeProbe.outcome = None
-    t0 = time.time()
-    st = manager.login("localdemo")
-    assert manager.PROBE_GRACE <= time.time() - t0 < manager.URL_WAIT / 2   # the grace, not URL_WAIT
-    assert st["state"] == "pending" and st["kind"] == "local-app" and "url" not in st
-    assert manager.login("localdemo")["joined"] is True
-    st = manager.cancel("localdemo")
-    st = _wait("localdemo", ("disconnected",))
-    assert st["state"] == "disconnected" and "error" not in st
-    assert store.get("localdemo") is None

@@ -109,7 +109,7 @@ export function runAgent<K extends Action>(
 /** The agent's `terminal_command` action, which already returns a full
  *  `cd '<dir>' && claude ...` line — the one fetch every "continue this
  *  session in a terminal" caller shares (`apps/claude/ui/Kebab.tsx`'s
- *  "Continue in terminal", `shell/TaskPeek.tsx`'s own), so neither re-derives
+ *  "Open in terminal", `shell/TaskPeek.tsx`'s own), so neither re-derives
  *  it and there is exactly one `cd` in the string either ends up sending. */
 export async function fetchTerminalCommand(file: string, sessionId: string, backend = ""): Promise<string> {
   // `backend` names the CLI for a FRESH session only; a named session is

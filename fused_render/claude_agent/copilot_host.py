@@ -1469,15 +1469,21 @@ class _Host:
                 if hold:
                     held += 1
                     continue
-                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
-            elif row.get("type") == "control_request":
-                self._handle_control(row)
+            # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
+            # entry. `_unqueue` removes an undrained one from `inbox/`; if that
+            # wins, the rename fails here and the line is never sent.
             if not os.path.isdir(done):
                 _private_dirs(done)
             try:
                 os.replace(src, os.path.join(done, name))
+            except FileNotFoundError:
+                continue
             except OSError:
                 pass
+            if row.get("type") == "user":
+                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
+            elif row.get("type") == "control_request":
+                self._handle_control(row)
         return held
 
     @staticmethod
@@ -1739,9 +1745,24 @@ class _Host:
         rpc.result = {"stopReason": "cancelled"}
         self._on_prompt_reply(rpc)
         try:
-            self.cli.kill()
+            self._kill_cli()
         except OSError:
             pass
+
+    def _kill_cli(self) -> None:
+        """Kill the CLI — on Windows, its whole tree. There an npm install's
+        `copilot` is `copilot.cmd`: `self.cli` is cmd.exe, the ACP server is
+        node's child copilot.exe, and `kill()` (TerminateProcess) would end
+        cmd.exe alone and leave the CLI running with our pipes open.
+        `taskkill /T /F` walks the tree from the still-live root, so it runs
+        INSTEAD of `kill()`, never after it. POSIX keeps the plain kill, as
+        before; a Stop from the page reaches the group through
+        `agent._kill_tree` anyway."""
+        platform = getattr(self.agent, "_platform", None)
+        if platform is not None and platform.IS_WINDOWS \
+                and platform.kill_tree(self.cli.pid):
+            return
+        self.cli.kill()
 
     def _remove_host_json(self) -> None:
         try:
@@ -1785,7 +1806,7 @@ class _Host:
             self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             try:
-                self.cli.kill()
+                self._kill_cli()
                 self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
             except (OSError, subprocess.TimeoutExpired):
                 pass
@@ -1831,6 +1852,7 @@ def main() -> None:
         sys.stderr.write("copilot_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Copilot's env, not Claude's: the `CLAUDE_CODE_*` switches stripped and
     # `COPILOT_GITHUB_TOKEN` from `gh auth token` (D10). No chat id: there is

@@ -148,7 +148,7 @@ def _query_read_concurrency() -> asyncio.Semaphore:
     return _lane(_query_lane_loops, QUERY_LANE_WIDTH)
 
 
-# --- Dedicated thread pool for index reads (SPEC-index-search-wedge.md item 3) ---
+# --- Dedicated thread pool for index reads ---
 #
 # `asyncio.to_thread` dispatches onto the process-wide DEFAULT executor, which
 # every other `asyncio.to_thread` caller in the app shares. `asyncio.to_thread`
@@ -612,7 +612,7 @@ def _rank_body(cfg: IndexConfig, root: str, q: str, limit: int = RANK_LIMIT,
     `base`, not the box's own `root`, since a `~`/`/`-escaping query can leave
     the box's root far behind.
 
-    `pattern` (SPEC-search-space-wildcard.md §4) is what a glob hit's `rel`
+    `pattern` is what a glob hit's `rel`
     was actually full-matched against — NOT the raw `q` the client typed.
     `resolve_query` may have peeled a base off `q` (so `pattern` is only the
     tail) and/or expanded whitespace into wildcards; the client cannot
@@ -634,7 +634,7 @@ def _rank_body(cfg: IndexConfig, root: str, q: str, limit: int = RANK_LIMIT,
     "glob": glob hits are never scored (see `search_ranked`'s own
     docstring).
 
-    A `MountGuard` (SPEC-index-search-wedge.md item 1) is built here and
+    A `MountGuard` is built here and
     handed to `resolve_query`, so its filesystem walk refuses a candidate
     path under a fused-render home BEFORE `os.path.isdir` would otherwise stat
     it — the guard is built fresh each call. That construction is the only
@@ -652,7 +652,7 @@ def _rank_body(cfg: IndexConfig, root: str, q: str, limit: int = RANK_LIMIT,
     that replace this whole function with a fake (`tests/test_index_search.py`).
 
     `resolve_query` may stop its walk one segment short of a blocked home
-    (SPEC-index-search-wedge.md item C): `base` then lands on the last
+   : `base` then lands on the last
     UNBLOCKED ancestor, never on the mount itself, so a caller checking `base`
     alone for a blocked home would miss it and silently answer as if the
     corpus simply doesn't cover that folder. The blocked candidate — a plain
@@ -692,7 +692,7 @@ def _rank_worker(cfg: IndexConfig, root: str, q: str, limit: int,
     `_rank_reason` already computed.
 
     `out.pop("blocked_query_path", ...)` below removes `_rank_body`'s
-    internal side channel (SPEC-index-search-wedge.md item C) once
+    internal side channel once
     `_rank_reason` has had a chance to read it — it exists only to let this
     function answer "mount" correctly and must never reach the wire."""
     out = _rank_body(cfg, root, q, limit, token, ranked)
@@ -797,7 +797,7 @@ def _rank_reason(cfg: IndexConfig, root: str, out: dict,
     to block the server — the realpath one of them pays is never free of a
     syscall, only ever backstopped by that timeout.
 
-    `out.get("blocked_query_path")` (SPEC-index-search-wedge.md item C) is
+    `out.get("blocked_query_path")` is
     checked FIRST and is free — a plain string `_rank_body`'s walk already
     refused, no syscall at all — and it is what keeps this answer "mount" (the wire reason) for
     a typed path that never made it into `base`: the walk stops one segment
@@ -1088,11 +1088,11 @@ def _job_fields_common() -> dict:
         "unit": "files",
         "cancellable": True,
         # SILENT, not TRANSIENT (user: "similarly remove notification for
-        # file indexing completion" -- see DECISIONS-toasts-become-notifications.md):
-        # a scan finishing carries nothing the user needs to be told, and
-        # SILENT is the one tier that skips the pop entirely. `effective_tier`
-        # promotes an error/cancelled row to `attention` from `job.state`, so a
-        # failed scan still pops and is kept until dismissed.
+        # file indexing completion"): a scan finishing carries nothing the user
+        # needs to be told, and SILENT is the one tier that skips the pop
+        # entirely. `effective_tier` promotes an error/cancelled row to
+        # `attention` from `job.state`, so a failed scan still pops and is kept
+        # until dismissed.
         "tier": jobs.SILENT,
         # This row is the Explorer's own indexing scan, never anything a
         # different feature raises against the same id.
@@ -1810,7 +1810,7 @@ async def api_index_stats(request: Request, root: str = Query(default=""),
             if _index_pool_exhausted():
                 return _pool_exhausted_response("stats", "", root)
             worker_t0 = time.monotonic()
-            # Item 3 (SPEC-index-search-wedge.md): the dedicated index-read
+            # Item 3: the dedicated index-read
             # pool, not the process-wide default executor `asyncio.to_thread`
             # would otherwise use. Bounded/abandoned the same way rank is
             # (review finding D): `breakdown=true`'s unbounded GROUP BY is
@@ -1896,14 +1896,13 @@ async def api_index_rank(request: Request, root: str = Query(default=""),
     triple (`resolve_query`, index/query.py) before ever touching the index —
     `~` and a leading `/` can walk `base` away from `root` entirely, `mode`
     ("substring" or "glob") picks which SQL runs, and whitespace in `q` may
-    have been expanded into wildcards (`expand_whitespace_query`,
-    SPEC-search-space-wildcard.md). All three come back on the response:
-    `base` is what the client captions the search with, `mode` says whether
-    a hit carries a highlight-worthy substring position or is a glob match,
-    and `pattern` is what a glob hit's `rel` was actually matched against —
-    the client needs it (not the raw `q`) to locate a glob hit's own literal
-    pieces for highlighting, since it cannot redo `resolve_query`'s
-    filesystem-dependent base walk itself.
+    have been expanded into wildcards (`expand_whitespace_query`). All three
+    come back on the response: `base` is what the client captions the search
+    with, `mode` says whether a hit carries a highlight-worthy substring
+    position or is a glob match, and `pattern` is what a glob hit's `rel`
+    was actually matched against — the client needs it (not the raw `q`) to
+    locate a glob hit's own literal pieces for highlighting, since it cannot
+    redo `resolve_query`'s filesystem-dependent base walk itself.
 
     A miss is `{covered: false, hits: []}` with a 200, exactly as for the
     corpus: "no index yet", "not covered" and "a scan is running" are one

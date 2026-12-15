@@ -12,7 +12,6 @@ import { isLanHost } from "@platform/lib/host";
 import { api, apiHooks, isWorkspaceBusy, markBotSeen, type Bot, type BotEvent, type Face, type ImessageState, type SlowCall, type StatusReply, type UsageSummary, ApiError } from "../lib/api";
 import { readBotsMissing } from "@platform/lib/bots-available";
 import { listExperts, type Expert } from "@platform/lib/experts";
-import { readExpertsFlag, expertsEnabledNow } from "@platform/lib/experts-flag";
 import { SEEN_KEY, newMarkFor, parseSeenMap, unreadOf, unviewedOf } from "../lib/unread";
 import { landingBot } from "../lib/landing";
 import { botHasUnread } from "@platform/lib/botsPulse";
@@ -21,10 +20,11 @@ import { lastUserTs, noBrowser, sentByYou } from "../lib/derive";
 import { chime, notifyEvents, notifyHandover, updateTitle } from "../lib/notify";
 import type { NewBotPick } from "../lib/presets";
 import { botsMounted } from "../lib/root";
-import { expertPulseRow, publishBots } from "@platform/lib/botsPulse";
+import { announceBotsChanged, expertPulseRow, publishBots } from "@platform/lib/botsPulse";
 import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { isPageHidden, isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
+import { appFocused, readerHere } from "@platform/lib/reader-here";
 
 export { SLOW_MS, STALL_MS } from "../lib/api";
 
@@ -307,10 +307,22 @@ function maxMerge(a: Record<string, number>, b: Record<string, number>): Record<
 // One POST in flight per bot; marks made meanwhile (a running bot you are watching moves seq every poll) collapse into
 // one follow-up carrying the latest.
 const seenInFlight = new Set<string>(), seenNext = new Map<string, number>();
+// A MARK THAT CLEARED A BOT'S DOT IS NEWS TO EVERY OTHER DOCUMENT (D1690): the shell's left bar around this page and
+// every other window read the pulse on their own 30 s clock, so until then they still counted the bot unread — its
+// ring, its row behind the count item and the count itself disagreed between two windows. Once the POST lands the
+// signal goes out (botsPulse `announceBotsChanged`) and each asks the server. Only for a mark that read news: one that
+// merely follows a running bot's seq would make every document re-poll on every tick. Keyed to the clearing mark's
+// seq: a POST still in flight from an earlier mark lands before the clearing one is on the server, so only the POST
+// that carries that seq (or a later one) announces — else the other documents re-ask too soon and still read the
+// bot unread (Bugbot, #2996).
+const seenAnnounce = new Map<string, number>();
 function pushSeen(id: string, seq: number): void {
   if (seenInFlight.has(id)) { seenNext.set(id, Math.max(seq, seenNext.get(id) ?? seq)); return; }
   seenInFlight.add(id);
-  void markBotSeen(id, seq).catch(() => { /* the mark holds in this document; the bot's next seq sends again */ }).finally(() => {
+  void markBotSeen(id, seq).then(() => {
+    const at = seenAnnounce.get(id);
+    if (at !== undefined && seq >= at) { seenAnnounce.delete(id); announceBotsChanged(); }
+  }, () => { /* the mark holds in this document; the bot's next seq sends again */ }).finally(() => {
     seenInFlight.delete(id);
     const next = seenNext.get(id); seenNext.delete(id);
     if (next !== undefined && next > seq) pushSeen(id, next);
@@ -319,6 +331,8 @@ function pushSeen(id: string, seq: number): void {
 export function markSeen(id: string | null | undefined, seq: number): void {
   // An expert has no read mark: the bots backend does not know it.
   if (!id || S.seen[id] >= seq || botById(id)?.expert) return;
+  const b = botById(id);
+  if (b && botHasUnread({ seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[id] }) && seq >= (b.news_seq ?? b.seq)) seenAnnounce.set(id, Math.max(seq, seenAnnounce.get(id) ?? seq));
   pushSeen(id, seq);
   commit({ seen: { ...S.seen, [id]: seq } });
   // The sidebar's chip counts this bot until it hears the mark moved; the next poll is up to 3 s away (CodeRabbit, #1796).
@@ -337,6 +351,11 @@ function publishPulse(): void {
   publishBots(S.bots.map((b) => b.expert ? expertPulseRow(b.expert) : ({
     id: b.id, status: b.status, seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[b.id], hidden: b.hidden, pinned: b.pinned,
     name: b.name, face: b.face, last_user_ts: lastUserTs(eventsOf(b.id)) || b.last_user_ts || 0, created: b.created,
+    // …and what was last said: the left +'s bot rows read it off these rows (D1630), and a publish without it
+    // blanked them while this page was the feeder (Bugbot and CodeRabbit on #2899).
+    msgs: b.msgs, last_text: b.last_text, last_ts: b.last_ts,
+    // …and the browser hand-over, so every bot icon's dot reads blocked while this page feeds too (D1639).
+    ...(needsYou(b) ? { needs_you: true } : {}),
   })));
 }
 export const unreadCount = (b: Bot): number => unreadOf(S.seen[b.id], eventsOf(b.id), b);
@@ -403,6 +422,9 @@ let markHeld = false;
 /** THE TAB SHOWS THE SELECTED BOT'S CHAT AGAIN (lib/notify, on the host's "shown"): its held "New" rule first, from
  *  the read mark it had while unseen, then the bot marked read. */
 export function markShown(b: Bot): void {
+  // …and only with the reader here (reader-here, D1631): a tab shown in a window behind another app is seen by nobody,
+  // and the mark stays held for the window's return (lib/notify hears it).
+  if (!readerHere()) return;
   if (markHeld && b.id === S.sel) { markHeld = false; setNewMark(b); }
   markSeen(b.id, b.seq);
 }
@@ -413,6 +435,8 @@ export function markShown(b: Bot): void {
  *  rule never showed. `markShown` places the rule and marks the bot read itself. */
 export function markSeenAtEnd(id: string, seq: number): void {
   if (markHeld && id === S.sel) return;
+  // The reader away (reader-here, D1631: hidden, or the app behind another window): nothing is read.
+  if (!readerHere()) return;
   markSeen(id, seq);
 }
 
@@ -481,7 +505,8 @@ function applySel(id: string | null): void {
   // In a workspace tab nobody is looking at (SPEC §56 WS-50; the selected bot deleted meanwhile, the poll's
   // replacement pick) the mark waits for the tab to be seen (`markShown`): marking read here cleared unread nobody saw.
   const b = cur();
-  if (b && isTabHidden()) markHeld = true;
+  // …and so does a pick made with the app behind another window (reader-here, D1631): held for the reader's return.
+  if (b && (isTabHidden() || !appFocused())) markHeld = true;
   else if (b) { markHeld = false; setNewMark(b); markSeen(b.id, b.seq); }
   // A bot waiting for you in its browser opens Stage the moment you pick it.
   if (b && stageable(b)) requestStage(b.id);
@@ -540,7 +565,7 @@ function syncFromUrl() {
     if (id !== S.sel && (!S.bots.length || S.bots.some((b) => b.id === id))) batch(() => applySel(id));
     // The tab was shown on the bot's Tasks or Apps (nothing placed: its chat was off screen) and the reader now goes
     // to the chat: that is the tab first showing the bot (SPEC §56 WS-50).
-    else if (id === S.sel && markHeld && !isPageHidden()) { const b = cur(); if (b) markShown(b); }
+    else if (id === S.sel && markHeld && readerHere()) { const b = cur(); if (b) markShown(b); }
     return;
   }
   if (isBotsPath(location.pathname) && parseBotsPath(location.pathname).kind === "list" && (S.bots.length || S.sel)) landOnBare();
@@ -569,8 +594,7 @@ export const setBuildsChip = (patch: Partial<BuildsChip>): void => commit({ buil
 // The page lists experts (docs/experts.md) as rows of their own kind: read from /api/experts at most
 // every EXPERTS_MS and right after an expert action, on the page and for the rail's Bots card (the quiet feed), never on
 // the phone. The bots backend
-// does not know them. With the switch off nothing is asked; the first poll waits for the switch, so a fresh load of
-// /bots/<expert> finds its row.
+// does not know them.
 const EXPERTS_MS = 10_000;
 let specRows: Bot[] = [], specAt = 0;
 const asBot = (s: Expert): Bot => ({
@@ -579,8 +603,6 @@ const asBot = (s: Expert): Bot => ({
 });
 async function expertBots(): Promise<Bot[]> {
   if (isLanHost()) return [];
-  await readExpertsFlag();
-  if (!expertsEnabledNow()) { specAt = 0; return []; }
   if (Date.now() - specAt < EXPERTS_MS) return specRows;
   specAt = Date.now();
   // A failed refresh keeps the rows it had: emptying them would also throw the user out of an open expert chat.
@@ -626,9 +648,8 @@ export async function pollOnce(): Promise<void> {
     const botsOff = page && await readBotsMissing();
     const [r, spec] = await Promise.all([
       botsOff ? NO_BOTS : api.status({ cursors: S.cursors, shot_for: page ? S.sel || "" : "", fast: page && S.fast }),
-      // Off the page too, for the rail's Bots card (it lists them and opens their chats, BotChat) — once the shell
-      // knows the switch is on (the rail reads it): this poll never starts the prefs read itself off the page.
-      page || expertsEnabledNow() ? expertBots() : [],
+      // Off the page too, for the rail's Bots card (it lists them and opens their chats, BotChat).
+      expertBots(),
     ]);
     // What landing picks from: the bots, or with none on this server the experts (on a Mac an expert is never
     // landed on by itself, as before).
@@ -709,8 +730,8 @@ export async function pollOnce(): Promise<void> {
       // …and in a workspace tab nobody is looking at, held for the tab's showing (`markHeld`, SPEC §56 WS-50): this is
       // the only poll that places it.
       const firstMark = (first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && !!S.sel;
-      if (firstMark && !isPageHidden()) { const c = cur(); if (c) { markHeld = false; setNewMark(c); markSeen(c.id, c.seq); } }
-      else if (firstMark && isTabHidden()) markHeld = true;
+      if (firstMark && readerHere()) { const c = cur(); if (c) { markHeld = false; setNewMark(c); markSeen(c.id, c.seq); } }
+      else if (firstMark && (isTabHidden() || !appFocused())) markHeld = true;
       pageFirstPoll = false;
       // A remount landed on stale rows (startStore): a bot that started waiting, or got a reply, while you were on
       // another page is only known now. After the mark above, so a switch places its own "New" rule. Not while

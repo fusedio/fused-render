@@ -70,7 +70,6 @@ def test_resolve_no_git_detection(monkeypatch):
     monkeypatch.delenv("FUSED_RENDER_BRANCH", raising=False)
     monkeypatch.setattr(_branch, "_baked_ref", lambda: "")
     assert _branch._resolve_ref() == ""
-    assert not hasattr(_branch, "_git_ref")
 
 
 def test_resolve_baked_main_is_baseline(monkeypatch):

@@ -21,6 +21,9 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
+import { splitAnchor } from "@platform/lib/msg-anchor";
+import { readerHere, subscribeReaderHere } from "@platform/lib/reader-here";
+import { clearMarks, markExchange, SEARCH_CLEARED } from "./search-marks";
 import {
   Fragment,
   memo,
@@ -65,6 +68,7 @@ import {
   newsBefore,
   newsIndex,
   seenMarkOf,
+  seenSettled,
   setChatSeen,
 } from "./chatSeen";
 import { ChatRail } from "./ChatRail";
@@ -502,14 +506,43 @@ export const Transcript = memo(function Transcript({
   // in the frame the turn was painted in.
   const lastTurnKey = state.turns.length ? state.turns[state.turns.length - 1].key : "";
   const userTurns = state.turns.filter((t) => t.role === "user").length;
+  // The newest bubble THIS page sent (a live send's key is `u:<seq>`, or it
+  // carries its `clientId`; a re-read history turn has neither), "" for none.
+  let lastSent = "";
+  for (let i = state.turns.length - 1; i >= 0; i--) {
+    const t = state.turns[i]!;
+    if (t.role !== "user") continue;
+    if (t.clientId || t.key.startsWith("u:")) lastSent = t.key;
+    break;
+  }
+  // Every send key this log has shown, and the user-turn count last seen
+  // (null: not yet mounted). A re-read RELABELS a send (`u:N` → its uuid →
+  // ""), and a dropped optimistic bubble brings an older `u:M` back: neither
+  // is a send, and neither may re-arm the follow on a reader who scrolled up
+  // (review, PR #2797) — only a count that changed (the follow's one trigger
+  // before PR #2797) or a key never shown before does.
+  const sentSeen = useRef(new Set(lastSent ? [lastSent] : []));
+  const turnsSeen = useRef<number | null>(null);
   useLayoutEffect(() => {
+    const sent = lastSent !== "" && !sentSeen.current.has(lastSent);
+    if (lastSent) sentSeen.current.add(lastSent);
+    const counted = turnsSeen.current !== userTurns;
+    turnsSeen.current = userTurns;
+    if (!sent && !counted) return;
+    // A chat landed on a search match stays there (until the reader scrolls):
+    // a live history re-read changes the user-turn count without anyone
+    // sending. A SEND is the reader asking for the tail (review, PR #2797):
+    // the composer sits outside the log, so its keys never reached the
+    // landing's own `forget` — the landing ends here and the follow re-arms.
+    if (landed.current && !sent) return;
+    landed.current = null;
     followTail.current = true;
     // …and the gesture that turned it off is spent (CodeRabbit, PR #1748): a
     // send inside a flick's window would otherwise see this write's own scroll
     // event, read it as the flick, and drop the follow of the reply just asked for.
     clearGesture.current?.();
     if (port.current) port.current.scrollTop = port.current.scrollHeight;
-  }, [userTurns]);
+  }, [userTurns, lastSent]);
   useLayoutEffect(() => {
     // Everything the reader did NOT ask for goes through the flag.
     if (followTail.current && port.current) port.current.scrollTop = port.current.scrollHeight;
@@ -740,8 +773,49 @@ export const Transcript = memo(function Transcript({
   // by the host, and re-running this effect for it tore down the flare's own
   // timer while `anchorSpent` blocked ever rescheduling it — so the halo never
   // faded.
+  const anchorSeek = useRef<(() => void) | null>(null);
+  /** This transcript's own entry in the search marks (search-marks.ts). */
+  const marksOwner = useRef({});
+  /** The search landing this chat last made, while the reader has not
+   *  scrolled away: what a reload lands on again and a re-render re-marks. */
+  const landed = useRef<{ anchor: string; session: string | null | undefined; uuid: string; marks: string[] } | null>(null);
+  const [reland, setReland] = useState<string | null>(null);
+  const exchangeOfRef = useRef<Map<string, string>>(new Map());
   const spend = useRef(onAnchorSpent);
   spend.current = onAnchorSpent;
+  // THE MARKS GO with the conversation they were drawn on, and when the page
+  // that searched clears its box (it says so on its window and the top one).
+  // …EXCEPT A RELOAD OF THE SAME CONVERSATION (a live chat's history is
+  // re-read, a card's chat remounts its log): the words are found and marked
+  // again, unless the reader has scrolled away since (`landed`).
+  useEffect(() => {
+    const marker = marksOwner.current;
+    clearMarks(marker);
+    const was = landed.current;
+    if (was && was.session === state.sessionId) {
+      anchorSpent.current = null;
+      setReland(was.anchor);
+    } else landed.current = null;
+    const off = () => {
+      // The landing's delayed re-marks (400 / 1200 ms) and its retries go
+      // with it (review, PR #2797): left running they drew the marks back.
+      anchorSeek.current?.();
+      anchorSeek.current = null;
+      landed.current = null;
+      clearMarks(marker);
+    };
+    const wins = new Set<Window>([window]);
+    try {
+      if (window.top) wins.add(window.top);
+    } catch {
+      // a foreign top: only this window's own search can clear
+    }
+    for (const w of wins) w.addEventListener(SEARCH_CLEARED, off);
+    return () => {
+      for (const w of wins) w.removeEventListener(SEARCH_CLEARED, off);
+      clearMarks(marker);
+    };
+  }, [state.transcriptGen]);
   useEffect(() => {
     // AN EMPTY LOG THAT HAS NOT LOADED YET IS NOT A TRANSCRIPT TO SPEND ON.
     // `transcriptGen === 0` with no turns is the first render, before the
@@ -749,9 +823,10 @@ export const Transcript = memo(function Transcript({
     // landed it on an empty log every time a task page opened from a message
     // link (owner E2E R1, F2). A conversation started with Send never bumps
     // the generation but HAS turns, so it is not held back (Bugbot #1099).
+    const anchor = msgAnchor || reland;
     if (
-      !msgAnchor ||
-      anchorSpent.current === msgAnchor ||
+      !anchor ||
+      anchorSpent.current === anchor ||
       state.historyLoading ||
       (state.transcriptGen === 0 && state.turns.length === 0)
     )
@@ -759,11 +834,31 @@ export const Transcript = memo(function Transcript({
     // Spent on the first transcript it is offered, landed or not: left armed, a
     // uuid that matched nothing here would flare whichever turn of a DIFFERENT
     // conversation happened to carry that id.
-    anchorSpent.current = msgAnchor;
+    anchorSpent.current = anchor;
+    const again = !msgAnchor;
+    if (again) setReland(null);
+    // A NEW ANCHOR ON THE CHAT ALREADY OPEN (a second match line of the same
+    // task) takes over: the last one's retries must not land on its words.
+    anchorSeek.current?.();
+    anchorSeek.current = null;
     const wrap = port.current;
-    const el = findTurn(log.current, msgAnchor);
-    spend.current?.();
-    if (!el || !wrap) return;
+    // An anchor may name the WORDS to land on after its uuid (the Tasks
+    // search's match lines, platform/lib/msg-anchor): the turn is found by its
+    // uuid, then the first place in that exchange that says the words is the
+    // target — Claude's matching text can sit far down a long reply, and the
+    // turn's top was the "unrelated content" a match line used to land on.
+    const { uuid, words, marks } = splitAnchor(anchor);
+    const search = marks.length > 0;
+    const marker = marksOwner.current;
+    clearMarks(marker);
+    const turnEl = findTurn(log.current, uuid);
+    if (!again) spend.current?.();
+    if (!turnEl || !wrap) {
+      // A turn that is not drawn YET (a live chat's history arrives in steps)
+      // keeps the anchor armed: it lands when the turn shows up.
+      if (!turnEl && search) anchorSpent.current = null;
+      return;
+    }
     // AND THE FOLLOW GOES OFF. The reader has asked to be somewhere that is not
     // the tail, and the flag's other writer is a ResizeObserver — a picture
     // loading above the anchor would otherwise pull them straight back down,
@@ -771,10 +866,65 @@ export const Transcript = memo(function Transcript({
     followTail.current = false;
     const still =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    scrollToAnchor(el, still);
-    stopSettle.current = settleAnchor(wrap, el, still);
-    setFlare(msgAnchor);
-  }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
+    const land = (el: HTMLElement) => {
+      scrollToAnchor(el, still);
+      stopSettle.current?.();
+      stopSettle.current = settleAnchor(wrap, el, still);
+    };
+    land(turnEl);
+    setFlare(uuid);
+    if (!words) return;
+    // THE WORDS OFTEN LIVE IN THE EXCHANGE'S "WORKED FOR" FOLD: a long run's
+    // intermediate replies are hidden behind it, not rendered, so nothing
+    // there could be found or measured — the misses deep in long replies.
+    // Look first; open that one fold only when the words are not on screen
+    // already, then look again once it has drawn (a few short retries while
+    // markdown settles), and centre THEM: the settle timers then hold the
+    // words, never the turn's top.
+    const ex = exchangeOfRef.current.get(uuid);
+    let tries = 0;
+    let timer = 0;
+    const seek = () => {
+      const turn = findTurn(log.current, uuid);
+      // The exchange alone first: a fold just opened may not have drawn yet,
+      // and a later mention below it must not win the race.
+      const hit = turn ? findWords(turn, words, tries >= 6) : null;
+      if (hit && turn) {
+        land(hit);
+        // …AND THE SEARCH'S WORDS MARKED in that exchange (search-marks.ts),
+        // drawn again as it settles: a late markdown pass replaces the text
+        // the first ranges sat on.
+        if (marks.length === 0) return;
+        // Remembered, so a reload of this conversation lands again and a
+        // re-render marks again — until the reader takes the wheel.
+        landed.current = { anchor, session: state.sessionId, uuid, marks };
+        const forget = () => {
+          landed.current = null;
+          for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) wrap.removeEventListener(ev, forget);
+        };
+        for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"])
+          wrap.addEventListener(ev, forget, { passive: true });
+        const mark = () => {
+          const at = findTurn(log.current, uuid);
+          if (at) markExchange(marker, at, marks);
+        };
+        mark();
+        for (const ms of [400, 1200]) remark.push(window.setTimeout(mark, ms));
+        return;
+      }
+      if (tries === 0 && ex && !openFolds.current.has(ex)) {
+        openFolds.current.add(ex);
+        bumpFold((n) => n + 1);
+      }
+      if (++tries < 12) timer = window.setTimeout(seek, 120);
+    };
+    const remark: number[] = [];
+    seek();
+    anchorSeek.current = () => {
+      window.clearTimeout(timer);
+      for (const t of remark) window.clearTimeout(t);
+    };
+  }, [msgAnchor, reland, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.
   useEffect(() => {
@@ -782,7 +932,10 @@ export const Transcript = memo(function Transcript({
     const off = window.setTimeout(() => setFlare(null), ANCHOR_FLARE_MS);
     return () => window.clearTimeout(off);
   }, [flare]);
-  useEffect(() => () => stopSettle.current?.(), []);
+  useEffect(() => () => {
+    stopSettle.current?.();
+    anchorSeek.current?.();
+  }, []);
 
 
   const onStop = useCallback(() => void actions.stopRun(), [actions]);
@@ -868,6 +1021,17 @@ export const Transcript = memo(function Transcript({
   // (`transcriptGen`: this component is not remounted between conversations).
   const openFolds = useRef(new Set<string>());
   const [foldGen, bumpFold] = useState(0);
+  // A RE-RENDER THAT REBUILT THE TEXT (a live reply growing, a fold drawn)
+  // leaves the marks on dead ranges: drawn again on the next frame.
+  useEffect(() => {
+    const at = landed.current;
+    if (!at) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const turn = findTurn(log.current, at.uuid);
+      if (turn && landed.current === at) markExchange(marksOwner.current, turn, at.marks);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [state.turns, foldGen]);
   const foldsGen = useRef(state.transcriptGen);
   // THE READER'S WHOLE-EXCHANGE FOLDS (avatar / message click), the same shape
   // and the same lifetime as `openFolds`. Empty by default and only ever
@@ -951,6 +1115,8 @@ export const Transcript = memo(function Transcript({
     }
     return m;
   }, [state.turns]);
+  // The anchor effect (above) reads it after render.
+  exchangeOfRef.current = exchangeOf;
   const onToggleFold = useCallback((exchange: string) => {
     const set = openFolds.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -968,20 +1134,36 @@ export const Transcript = memo(function Transcript({
     followTail.current = false;
   }, []));
 
+  // ONE JUMP AT A TIME: a second click (or a double-click) takes over from
+  // wherever the first one has got to.
+  const jumpAnim = useRef<(() => void) | null>(null);
   // A rail jump asks to be somewhere that is not the tail: same rule as the
-  // fold row, or the next resize snaps the smooth scroll back to the end.
+  // fold row, or the next resize snaps the smooth scroll back to the end. The
+  // gesture window goes too: ↓ near the tail is a rail key now, and its window
+  // would re-arm the follow on the jump's own scroll events.
   const dropFollow = useCallback(() => {
+    // One scroll writer at a time: a jump pill still gliding gives way.
+    jumpAnim.current?.();
+    clearGesture.current?.();
     followTail.current = false;
+  }, []);
+  // …and a rail jump whose turn could not reach the top (it landed ON the
+  // end) re-arms the follow, so a reply streaming there is followed. Only on
+  // the end itself, not within END_GAP_PX of it: a turn that landed 40px short
+  // was snapped to the tail by the next resize (a chat still settling after it
+  // opened), which read as the press doing nothing.
+  const railLanded = useCallback(() => {
+    const wrap = port.current;
+    if (wrap && wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight <= 2) followTail.current = true;
   }, []);
 
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
   // Where each pill goes, read at the click (a turn index, or the NEW rule).
   const jumpTargets = useRef<{ up: JumpTarget | null; down: JumpTarget | null }>({ up: null, down: null });
-  // SETTLED = the reply to your last message is finished: not running, nothing
-  // streaming, and not a restored chat whose live run is still being looked
-  // for (`adoptingRun` reads `idle` for a live run in that gap).
-  const settledNow =
-    state.status === "idle" && !state.adoptingRun && !state.turns.some((t) => (t as { streaming?: boolean }).streaming);
+  // SETTLED = the reply to your last message is finished (chatSeen
+  // `seenSettled`: not while the restore has yet to say whether a run is live,
+  // but not for the adoption watch's whole ~3 s either).
+  const settledNow = seenSettled(state);
   const jumpLive = useRef({ turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt });
   jumpLive.current = { turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt };
   const measureJump = useCallback(() => {
@@ -1011,7 +1193,12 @@ export const Transcript = memo(function Transcript({
         // Not mid-fork: the log is cut at the fork point under the ORIGINAL
         // session's id until the new one is minted, and a mark written from it
         // would put NEW above replies already read there.
-        if (!forking && (typeof document === "undefined" || !document.hidden)) {
+        // …and only with the reader HERE (reader-here, D1631: the window in
+        // front, not merely not hidden) and the chat OPEN, not a hover preview
+        // of it (`data-chat-preview` on the rail card): the same two things a
+        // task's unread dot waits for (shell/task-open-read), so the dot on
+        // the task and this mark move together.
+        if (!forking && readerHere() && !wrap.closest("[data-chat-preview]")) {
           setChatSeen(sessionId, seenMarkOf(turns, done));
         }
       } else if (total > Math.max(u.viewed, u.base)) {
@@ -1109,6 +1296,9 @@ export const Transcript = memo(function Transcript({
     wrap.addEventListener("scroll", scheduleJump, { passive: true });
     const doc = typeof document === "undefined" ? null : document;
     doc?.addEventListener("visibilitychange", scheduleJump);
+    // The reader coming back to the window (reader-here): what sat at the end
+    // while they were away is seen now.
+    const offReader = subscribeReaderHere(scheduleJump);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleJump);
     ro?.observe(wrap);
     // …and the log: a picture or a chip growing moves your message without a
@@ -1117,14 +1307,12 @@ export const Transcript = memo(function Transcript({
     return () => {
       wrap.removeEventListener("scroll", scheduleJump);
       doc?.removeEventListener("visibilitychange", scheduleJump);
+      offReader();
       ro?.disconnect();
       if (jumpFrame.current && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(jumpFrame.current);
       jumpFrame.current = 0;
     };
   }, [scheduleJump]);
-  // ONE JUMP AT A TIME: a second click (or a double-click) takes over from
-  // wherever the first one has got to.
-  const jumpAnim = useRef<(() => void) | null>(null);
   useEffect(() => () => jumpAnim.current?.(), []);
   const onJump = useCallback((to: "msg" | "end" | "new-up" | "new-down") => {
     const wrap = port.current;
@@ -1198,7 +1386,7 @@ export const Transcript = memo(function Transcript({
   return (
     <RunControlsContext.Provider value={runControls}>
     <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
-      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} onLand={railLanded} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
@@ -1581,6 +1769,71 @@ function findTurn(log: HTMLElement | null, uuid: string): HTMLElement | null {
   for (const el of log.querySelectorAll<HTMLElement>(".turn[data-msg]"))
     if (el.dataset.msg === uuid) return el;
   return null;
+}
+
+/** The element in `turn`'s exchange — the turn and the turns after it, up to
+ *  the next anchored (user) turn — that holds the first place `words` are
+ *  said. Matched over the exchange's text as ONE string, whitespace collapsed
+ *  and case folded, so words that rendered markdown split across elements
+ *  (a code span, bold) still match; mapped back to the text node it starts
+ *  in. Then the rest of the log below it (an anchor indexed before a bubble
+ *  the chat draws between them still names the right words), then the first
+ *  word alone in the exchange — those two only when `wide`, once the opened
+ *  fold has had its time to draw. Null when nothing says them. */
+function findWords(turn: HTMLElement, words: string, wide: boolean): HTMLElement | null {
+  const want = words.toLowerCase().replace(/\s+/g, " ").trim();
+  const exchange = flatText(turn, true);
+  const tries: [() => ReturnType<typeof flatText>, string][] = [[() => exchange, want]];
+  if (wide) tries.push([() => flatText(turn, false), want], [() => exchange, want.split(" ")[0] ?? ""]);
+  for (const [text, w] of tries) {
+    if (w.length < 2) continue;
+    const { flat, at } = text();
+    const i = flat.indexOf(w);
+    if (i >= 0) return at(i)?.parentElement ?? null;
+  }
+  return null;
+}
+
+/** The longest stretch the wide pass folds (characters): past it, a huge
+ *  log's tail is not worth a frame. */
+const WIDE_SCAN_CAP = 400_000;
+
+/** The text from `turn` on — to the next anchored turn when `exchange`, else
+ *  to the end of the log (at most `WIDE_SCAN_CAP` characters) — as one folded
+ *  string (whitespace runs collapsed, case folded), and where each text node
+ *  starts in it. One pass per node, joined once: no per-character work. */
+function flatText(turn: HTMLElement, exchange: boolean): { flat: string; at: (i: number) => Text | null } {
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  const parts: string[] = [];
+  let len = 0;
+  let space = true;
+  for (let el: Element | null = turn; el && (exchange || len < WIDE_SCAN_CAP); el = el.nextElementSibling) {
+    if (exchange && el !== turn && el.matches(".turn[data-msg]")) break;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      let t = (n.nodeValue ?? "").toLowerCase().replace(/\s+/g, " ");
+      if (space && t.startsWith(" ")) t = t.slice(1);
+      if (!t) continue;
+      nodes.push(n as Text);
+      starts.push(len);
+      parts.push(t);
+      len += t.length;
+      space = t.endsWith(" ");
+    }
+  }
+  const flat = parts.join("");
+  const at = (i: number): Text | null => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid]! <= i) lo = mid;
+      else hi = mid - 1;
+    }
+    return nodes[lo] ?? null;
+  };
+  return { flat, at };
 }
 
 function scrollToAnchor(el: HTMLElement, still: boolean): void {

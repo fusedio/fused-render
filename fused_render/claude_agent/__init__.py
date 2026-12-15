@@ -76,4 +76,5 @@ def agent_module() -> ModuleType:
         with _LOCK:
             if _MOD is None:
                 _MOD = importlib.import_module("fused_render.claude_agent.agent")
+                _MOD.warm_host_runtime()
     return _MOD

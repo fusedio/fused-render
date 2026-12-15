@@ -77,9 +77,12 @@
 // THE STAR SITS ON THE TIME (Akshil, 2026-12-02: "move the fav icon on top of
 // the time in the second row on header hover … no layout shifting"): in every
 // two-line head the time is an a/b slot — the time at rest, the star while
-// the head is pointed at or holds the keyboard — in a box as wide as the
-// wider of the two. Row 1 keeps Open and the ⋮ where they were. (A one-row
-// head keeps its count ↔ star slot below.)
+// the WINDOW is pointed at or holds the keyboard (owner, 2026-12-04: "hover
+// over the whole window or when window is in focus", no longer the head
+// alone; `hot` below) — in a box as wide as the wider of the two. Row 1
+// keeps Open and the ⋮ where they were. (A one-row head keeps its count ↔
+// star slot below.) Since 2026-12-07 the star FADES IN over the time's end
+// instead of replacing it, the time still showing, faded (`timeStarSlot`).
 //
 // Row 1 is where the task lives (the place, a chevron, where in it) and its
 // facts; row 2 is the task. The three slots trade as everywhere, and nothing
@@ -96,12 +99,16 @@
 // what it does on Archive and Delete (advance to the next task, go back to the
 // list, close the dialog) is the host's business; the head only seats it. The
 // same for `chips`, `seats`, `tools` and `git`.
+import { isMac } from "@platform/lib/platform";
+import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
 import { TaskStar } from "@platform/ui/TaskStar";
 import { IdentityChip } from "./ScheduleTaskViews";
+import { SearchQueryContext } from "./search-highlight";
+import { EMPTY_QUERY } from "@platform/lib/search-query";
 import { QueuedCaption, TaskPeekWho } from "./TaskPeekWho";
 import { TaskFileSeat, type FiledKind } from "./TaskFileSeat";
 import { basename, taskColumn, taskWhen } from "./tasks-lib";
@@ -154,6 +161,11 @@ export interface TaskHeadOpen {
    *  panel hung over the head it was pressed in. The rail's windows. The
    *  accessible name stays (`label`). */
   quiet?: boolean;
+  /** ⌘-CLICK IS THE PLAIN CLICK (a rail window's Open; owner, 2026-12-07:
+   *  "cmd + click is weird when we click on open in window … it should open
+   *  left side as well"): the modified press calls `onOpen` too, rather than
+   *  leaving the link to the browser. */
+  modSame?: boolean;
   onOpen(href: string): void | boolean | Promise<boolean | void>;
 }
 
@@ -325,7 +337,21 @@ const DROPS_NO_STACK: readonly string[] = TASK_HEAD_DROPS.slice(0, TASK_HEAD_DRO
 /** A two-line panel's own order: the tools' words first, then the tags. */
 const DROPS_PANEL: readonly string[] = TASK_HEAD_PANEL_DROPS;
 
-export function TaskHead({
+/**
+ * A TASK'S HEAD NEVER WEARS THE TASKS SEARCH'S MARKS. It is drawn inside the
+ * Tasks page in places (the Cards wall's popup), where the page's
+ * `SearchQueryContext` would reach its chips; a head names the task, it is not
+ * a search result, so the marks stop here.
+ */
+export function TaskHead(props: Parameters<typeof TaskHeadBody>[0]) {
+  return (
+    <SearchQueryContext.Provider value={EMPTY_QUERY}>
+      <TaskHeadBody {...props} />
+    </SearchQueryContext.Provider>
+  );
+}
+
+function TaskHeadBody({
   lead,
   nav,
   task,
@@ -390,7 +416,11 @@ export function TaskHead({
   // A PANEL OR A PANE THAT ASKS (`twoLine`, 2026-11-17) wears the same two
   // lines — and keeps them for a chat with no task row yet (the fallback
   // title, the skeleton), so the head does not grow a row when the task lands.
-  const twoLine = isWindow ? !!task : twoLineAsked && !!(task || title || pending);
+  // A HEAD WITH NO TASK THAT NAMES ITS PLACE (the panel's Claude home; Akshil,
+  // 2026-12-08: "why is the path pill … not the same as we have in normal
+  // task page") wears row 1 too: the same `folder › file` crumb, folding
+  // on the same ladder, on the same black band — and no row 2, since it has no task to show.
+  const twoLine = isWindow ? !!task : twoLineAsked && !!(task || title || pending || place || where);
   // …and folds in its own order (row-fit `TASK_HEAD_PANEL_DROPS`): the tools'
   // words, then the tags, then the time, then the tools.
   const panelLadder = twoLine && !isWindow;
@@ -562,7 +592,7 @@ export function TaskHead({
     </>
   ) : null;
 
-  // THE MARKS HALF: status, agent mark, folder, id slot. Always on row 1.
+  // THE MARKS HALF: status, folder, id slot. Always on row 1.
   const marks = who ? (
     <TaskPeekWho
       // Keyed on the task, under its own name: in a two-line head this half
@@ -673,7 +703,8 @@ export function TaskHead({
       aria-label={open.label}
       {...(open.quiet ? {} : { "data-hint": who && whenFact?.title ? `${open.label} · ${whenFact.title}` : open.label })}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        const mod = open.modSame && isNewTabModClick(e, isMac);
+        if (!mod && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
         e.preventDefault();
         void open.onOpen(open.href);
       }}
@@ -747,9 +778,16 @@ export function TaskHead({
   // the slot with its `b` alone: the count slot's rule for a missing count
   // (task-head.css "A SLOT WITH NO FACT") — an empty box at rest in a rail
   // window, the star standing in a panel.
+  //
+  // THE STAR FADES IN OVER THE TIME, IT NO LONGER REPLACES IT (Akshil,
+  // 2026-12-07: "instead of replace we fade bg … so time is also still
+  // visible but faded like we do in name and edit button"): not an a/b slot
+  // any more — the time stands, the star fades in at its right end, right
+  // edge under the ⋮, and the time's end fades out under it (task-head.css
+  // "THE STAR FADES IN OVER THE TIME"). Same triggers.
   const timeStarSlot =
     starEl ? (
-      <span className="task-head-slot task-head-starslot">
+      <span className="task-head-starslot">
         {timeEl("task-head-slot-a")}
         <span className="task-head-slot-b">{starEl}</span>
       </span>
@@ -899,10 +937,15 @@ export function TaskHead({
           // stands where the first would.
           <>
             {placeEl || where ? (
-              <span className="task-head-crumb">
+              // ONE PILL, `folder/file` (D1689; Akshil, 2026-12-15: "instead of
+              // Fused > index.html, we make it one single Fused/index.html"):
+              // each half keeps its own door inside it.
+              <span className={"task-head-crumb" + (placeEl && where ? " is-joined" : "")}>
                 {placeEl}
                 {placeEl && where ? (
-                  <ChevronRight className="task-head-crumb-sep" size={11} aria-hidden="true" data-fit-skip="" />
+                  <span className="task-head-crumb-slash" aria-hidden="true" data-fit-skip="">
+                    /
+                  </span>
                 ) : null}
                 {where ? <span className="task-head-where">{where}</span> : null}
               </span>
@@ -929,9 +972,12 @@ export function TaskHead({
           )
         ) : (
           <>
+            {/* A HEAD WITH NO TASK keeps its place on row 1's LEFT, where a
+                chat's stands (owner, 2026-12-07, of the panel's Claude home:
+                "this should be in top left in the chat"), the spacer after. */}
+            {who ? null : placeAndGit}
             {identity ?? (who ? null : <span className="task-head-idle" aria-hidden />)}
             {trail}
-            {who ? null : placeAndGit}
           </>
         )}
         <div className="task-head-marks">

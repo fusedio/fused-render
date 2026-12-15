@@ -47,15 +47,10 @@ export interface PreviewSnapshotState {
   /** Re-attempt resolving the URL's current `sha`. A no-op while `sha` is
    *  null. */
   retry(): void;
-  /** Clear the resolution: drops `_snapshot` from the URL, the shared
-   *  singleton, AND tells the git sidebar (`clearShellSnapshot` — round 3,
-   *  findings 2 and 7), not just this pane's own state. */
+  /** Clear the resolution: drops `_snapshot` from the URL and the shared
+   *  singleton (`clearShellSnapshot` — round 3, finding 2), not just this
+   *  pane's own state. */
   backToLive(): void;
-  /** Record a resolution this pane's OWN picker (`window._fusedSnapshotSelected`)
-   *  already fetched and already wrote the singleton/URL for — this hook
-   *  does not duplicate that fetch, only the local bookkeeping a caller
-   *  would otherwise have to keep in step with it by hand. */
-  applySelected(snap: ResolvedSnapshot): void;
 }
 
 /** `fsPath`'s own resolution of the URL's `_snapshot` sha, re-derived
@@ -85,9 +80,8 @@ export function usePreviewSnapshot(
       // Round 4 finding: this used to only clear THIS pane's own
       // `snapshotSha`, leaving `resolvedSnapshotState` — and the shared
       // singleton behind it — holding a stale `ResolvedSnapshot` after the
-      // pane has already gone visually live, with the git sidebar none the
-      // wiser. `clearShellSnapshot` clears the singleton and hops the
-      // sidebar too (the URL write itself is a no-op here, since the URL
+      // pane has already gone visually live. `clearShellSnapshot` clears the
+      // singleton (the URL write itself is a no-op here, since the URL
       // already lacks the param — that part is fine).
       clearShellSnapshot();
       setSnapshotSha(null);
@@ -152,9 +146,9 @@ export function usePreviewSnapshot(
           return;
         }
         // Round 3, finding 2: this used to clear the singleton/URL by hand
-        // (never telling the git sidebar) instead of going through the same
-        // `backToLive` this hook's own callers use — `clearShellSnapshot`
-        // is that one shared implementation now.
+        // instead of going through the same `backToLive` this hook's own
+        // callers use — `clearShellSnapshot` is that one shared
+        // implementation now.
         clearShellSnapshot();
         setSnapshotSha(null);
         setResolvedSnapshotState(null);
@@ -182,12 +176,6 @@ export function usePreviewSnapshot(
     setError(false);
   }, []);
 
-  const applySelected = useCallback((s: ResolvedSnapshot) => {
-    setResolvedSnapshotState(s);
-    setSnapshotSha(s.sha);
-    setError(false);
-  }, []);
-
   const retry = useCallback(() => {
     // A no-op while `sha` is null: nothing to retry, and bumping the token
     // would just wake the effect for no reason.
@@ -201,6 +189,5 @@ export function usePreviewSnapshot(
     error,
     retry,
     backToLive,
-    applySelected,
   };
 }

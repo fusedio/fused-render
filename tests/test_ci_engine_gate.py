@@ -63,16 +63,3 @@ def test_the_zero_skip_gate_provisions_what_its_files_need():
             "any skip into a job failure — but the job never installs node, so it "
             "passes only while the runner image happens to ship one"
         )
-
-
-def test_the_gate_still_says_what_it_polices():
-    """The premise is a comment, and a comment that has gone false is the bug.
-
-    Pinned so the claim cannot drift back to "nothing in them has another reason
-    to skip" while a node-dependent skip sits in one of the files.
-    """
-    job = _fused_engine_job(_workflow())
-    assert "Nothing in them has another reason to skip" not in job, (
-        "that claim is false while a policed file skips on `shutil.which(\"node\")`; "
-        "say what the job provisions instead"
-    )

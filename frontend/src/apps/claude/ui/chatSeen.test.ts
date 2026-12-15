@@ -6,6 +6,7 @@ import {
   firstNewIndex,
   getChatSeen,
   seenMarkOf,
+  seenSettled,
   setChatSeen,
   newsBefore,
   newsIndex,
@@ -27,6 +28,25 @@ describe("the seen mark (k:d:r)", () => {
     expect(seenMarkOf([u(), a(), u(), live()], false)).toBe("2:0:1");
     expect(seenMarkOf([u(), a(), interrupt(), pending()], true)).toBe("1:1:1");
     expect(seenMarkOf([], true)).toBe("0:1:0");
+  });
+});
+
+describe("the mark's settled flag (d)", () => {
+  // A restored, finished chat: the history has said nothing runs (`adopting`
+  // down) while the adoption watch still laps for a run that might start
+  // later (`adoptingRun` up, ~3 s). A favourite's window remounts its chat and
+  // runs that watch on every open, so a mark written then must say settled —
+  // "left mid-reply" put NEW over the reply already read on the next open.
+  const restored = [u(), a(), u(), a()];
+  test("the adoption watch's later laps do not make a finished chat unsettled", () => {
+    const watching = { status: "idle", adopting: false, adoptingRun: true, turns: restored };
+    expect(seenSettled(watching)).toBe(true);
+    expect(firstNewIndex(restored, seenMarkOf(restored, seenSettled(watching)))).toBe(-1);
+  });
+  test("unsettled while the restore has yet to say, a run goes on, or a reply streams", () => {
+    expect(seenSettled({ status: "idle", adopting: true, turns: restored })).toBe(false);
+    expect(seenSettled({ status: "running", adopting: false, turns: restored })).toBe(false);
+    expect(seenSettled({ status: "idle", adopting: false, turns: [u(), a(), u(), live()] })).toBe(false);
   });
 });
 

@@ -410,8 +410,18 @@
   max-height: 32px;
   overflow: hidden;
 }
+/* THE COLUMN IS THE CARD'S WIDTH, NEVER THE ROW'S (Akshil, 2026-12-10: the
+   mic past the card's edge and no Send in a min-width side panel). An implicit
+   grid column is `auto`, whose floor is its item's min-content — and a
+   `nowrap` row's min-content is every seat laid end to end. So below the full
+   row's width the track grew to hold it, the row overflowed the card, and its
+   `clientWidth` (the fit ladder's box) came out exactly the full row's need:
+   `full` always "fit" and no rung ever dropped a seat. `minmax(0, 1fr)` takes
+   that floor away, the row is the card's width, and the ladder measures the
+   room there really is. */
 .c-composer-tools {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition: grid-template-rows 0.24s cubic-bezier(0.2, 0, 0, 1);
 }
@@ -2427,28 +2437,39 @@ select.c-pill {
   color: var(--c-fg);
 }
 
-/* ── the waiting bar: stands in for the composer while a card is open ──────
-   The composer stays mounted inside `.composer-gate`, which is layout-neutral
-   while shown and removed from layout while hidden. Margins are spelled out:
-   Tailwind runs without preflight here. */
-.chat-root .composer-gate {
-  display: contents;
+/* THE RED TASK'S BANNER (platform/ui StuckBanner, D1668) in this seat: the
+   waiting bar's measure below, so it lines up with the card under it, and
+   the chat's zoom. */
+.chat-root .stuck-banner {
+  box-sizing: border-box;
+  width: calc(100% - 40px);
+  max-width: 680px;
+  margin: 0 auto 6px;
+  font-size: calc(12px * var(--c-zoom, 1));
+  line-height: calc(16px * var(--c-zoom, 1));
 }
-.chat-root .composer-gate[hidden] {
-  display: none;
-}
+
+/* ── the waiting bar: a jump back to an open card that is off screen ──────
+   It sits ABOVE the composer and never replaces it (D1583): the composer and
+   its Stop stay while a card is open. The fork notice's skin, like every other
+   strip in this seat. Margins are spelled out: Tailwind runs without preflight
+   here. */
 .chat-root .waiting-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  min-height: 52px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--c-border);
-  background: var(--c-bg);
+  /* The composer column's seat (`.c-composer-chat`: 720px max, 20px gutters),
+     so the strip lines up with the card below it, not the pane's edges. */
+  width: calc(100% - 40px);
+  max-width: 680px;
+  margin: 0 auto 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface);
   color: var(--c-dim);
-  font-size: calc(13px * var(--c-zoom, 1));
+  font-size: calc(12px * var(--c-zoom, 1));
 }
 .chat-root .waiting-bar-dot {
   flex: none;
@@ -2469,9 +2490,9 @@ select.c-pill {
 .chat-root .waiting-bar-jump {
   flex: none;
   margin: 0;
-  padding: 5px 12px;
+  padding: 2px 8px;
   border: 1px solid var(--c-border-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: transparent;
   color: var(--c-fg);
   font: inherit;
@@ -2493,16 +2514,6 @@ select.c-pill {
   color: var(--c-dim, var(--fg-muted));
   overflow-wrap: anywhere;
 }
-/* Exit full screen beside the ⋮ (ClaudeChat `kebabEl`): the ⋮'s own chassis,
-   a glyph instead of the dots. */
-.c-exitfs {
-  width: 26px;
-}
-.c-exitfs svg {
-  width: 14px;
-  height: 14px;
-}
-
 /* ANOTHER PAGE'S NOTE: its chip leads with that page's name, small and dim,
    inside the same door (ann/AnnChips). */
 .chat-root .c-annchip .c-annchip-page {
@@ -2515,3 +2526,208 @@ select.c-pill {
   color: var(--c-dim);
   font-size: calc(11px * var(--c-zoom, 1));
 }
+
+/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; D1689) ------------
+   The card's first row, above the box: "This task is for [folder/file].
+   Create + New Task in <tab's place>". A warning band the card's full width
+   (it bleeds through the card's padding to its border), a full-width line
+   under it; warning words, the place pill in the accent, the action accent
+   text only (Akshil, 2026-12-15). ONE LINE, never two: the pill and the
+   tab's name give width (ellipsis), the words never wrap. The card grows
+   from the top; the box and the tool row keep their seats. When the row
+   shows is a trial, picked with a right-click on it (`is-<variant>`). */
+.c-place-switch {
+  margin: -12px -14px 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid rgba(var(--warning-rgb), 0.35);
+  border-radius: 19px 19px 0 0;
+  background: rgba(var(--warning-rgb), 0.12);
+  color: var(--warning-soft);
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.c-place-switch-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.c-place-switch-icon {
+  display: none;
+  flex: 0 0 auto;
+  line-height: 0;
+  color: var(--warning);
+  cursor: help;
+}
+.c-place-switch-words.is-short {
+  display: none;
+}
+.c-place-switch-in {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+}
+.c-place-switch-words {
+  flex: 0 0 auto;
+}
+.c-place-switch-seat {
+  display: inline-flex;
+  align-items: center;
+  /* The chat's place matters most: it gives width last, and never below
+     ~8 letters; whole up to a cap while the sentence stands. */
+  flex: 0 1 auto;
+  gap: 1px;
+  /* A short name is never cut (and leaves no empty seat behind it); a long
+     one keeps ~8 letters, cut in its middle. */
+  min-width: max-content;
+  /* Cut in the middle at 240px while the sentence stands, so a long name is
+     cut before the words go; free once the sentence is down to the pill. */
+  max-width: 240px;
+}
+.c-place-switch-seat:has(.mid-name-head) {
+  min-width: 76px;
+}
+/* …but not for a folder half rung 3 hides: then only the file counts. */
+.c-place-switch[data-rung="3"] .c-place-switch-seat:has(.place-tag-leaf):not(:has(.place-tag-leaf .mid-name-head)) {
+  min-width: max-content;
+}
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
+  max-width: none;
+}
+.c-place-switch-in {
+  flex-shrink: 4;
+}
+.c-place-switch-here {
+  display: inline-flex;
+  min-width: 48px;
+  max-width: 160px;
+  font-weight: 600;
+}
+/* THE LADDER (PlaceSwitchRow `RUNGS`, measured): 1 drops "This task is" and
+   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⚠ mark;
+   3 keeps the pill's file alone. */
+.c-place-switch[data-rung="1"] .c-place-switch-words:is(.is-long, .is-create),
+.c-place-switch[data-rung="2"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
+.c-place-switch[data-rung="3"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-in {
+  display: none;
+}
+.c-place-switch[data-rung="1"] .c-place-switch-words.is-short {
+  display: inline;
+}
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-icon {
+  display: inline-flex;
+}
+.c-place-switch[data-rung="3"] .place-tag.is-joined:has(.place-tag-leaf) :is(.place-tag-dir, .place-tag-slash) {
+  display: none;
+}
+/* While a rung is tried, nothing gives width (the caps above hold). */
+.c-place-switch.is-measuring .c-place-switch-line > * {
+  flex-shrink: 0;
+}
+/* …and the pill is tried at its cap on every rung: past it, the folder half
+   goes before the file is cut to nothing. */
+.c-place-switch.is-measuring .c-place-switch-seat {
+  max-width: 240px;
+}
+.c-place-switch .place-tags {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.c-place-switch .place-tags .place-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent-soft);
+  font-size: 12px;
+  line-height: 18px;
+  text-decoration: none;
+}
+.c-place-switch .place-tags a.place-tag.is-door:hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+.c-place-switch-new {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-soft);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.c-place-switch-new:hover {
+  color: var(--accent);
+}
+.c-place-switch-new:focus-visible,
+.c-place-switch .place-tags a.place-tag:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.6);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+/* Show while typing: the row is gone unless the keyboard is in the card. */
+.c-composer:not(:focus-within) .c-place-switch.is-composer {
+  display: none;
+}
+/* Show while the side panel has focus. */
+.ws-panel:not(:focus-within) .c-place-switch.is-panel {
+  display: none;
+}
+/* Always there, but grey until the side panel has focus. */
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet {
+  border-bottom-color: var(--border);
+  background: rgba(var(--tint), 0.05);
+  color: var(--fg-muted);
+}
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .place-tags .place-tag {
+  border-color: var(--border);
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg-muted);
+}
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-new {
+  color: var(--fg-muted);
+}
+
+/* ONE `folder/file` PILL (PlaceTags `joined`; the row above, and — by the
+   same classes — any head that asks for it): the folder dim, the slash
+   spaced, the file in full; the folder gives width first. */
+.place-tag.is-joined .place-tag-dir {
+  display: inline-flex;
+  flex: 0 3 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  opacity: 0.75;
+}
+.place-tag.is-joined .place-tag-slash {
+  flex: 0 0 auto;
+  margin: 0 3px;
+  opacity: 0.6;
+}
+.place-tag.is-joined .place-tag-leaf {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 6ch;
+  overflow: hidden;
+}
+.place-tag.is-joined > svg {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  margin-right: 3px;
+}
+

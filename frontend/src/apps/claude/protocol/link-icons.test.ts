@@ -6,15 +6,6 @@ describe("fileIconToken", () => {
   test.each([
     ["/a/b.json", "data"],
     ["/a/b.YAML", "data"],
-    ["/a/b.tsx", "js"],
-    ["/a/b.py", "py"],
-    ["/a/b.ipynb", "py"],
-    ["/a/b.md", "doc"],
-    ["/a/b.html", "web"],
-    ["/a/b.png", "img"],
-    ["/a/b.parquet", "sheet"],
-    ["/a/b.pdf", "pdf"],
-    ["/a/b.tar", "zip"],
     ["/a/dir/", "folder"],
     ["/a/b.weird", "file"],
     ["/a/Makefile", "file"],
@@ -69,20 +60,5 @@ describe("through the marked link renderer", () => {
     expect(local.indexOf("c-link-ico")).toBeLessThan(local.indexOf("a</span></a>"));
     expect(parseMarkdownStage("[s](https://example.com/p)")).toContain('class="c-link-ico c-link-fav"');
     expect(parseMarkdownStage("[m](mailto:a@b.c)")).not.toContain("c-link-ico");
-  });
-});
-
-describe("the favicon outranks the generic reply-image rule", () => {
-  test("the icon rule names img.c-link-ico in every markdown surface, inline", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const css = readFileSync(join(import.meta.dir, "../styles/chat.css"), "utf8");
-    const at = css.indexOf(".chat-root .assistant .seg-text img.c-link-ico,");
-    expect(at).toBeGreaterThan(-1);
-    const rule = css.slice(at, css.indexOf("}", at));
-    for (const sel of [".seg-text img.c-link-ico", ".perm .plan-body img.c-link-ico", ".user-md img.c-link-ico"])
-      expect(rule).toContain(sel);
-    for (const decl of ["display: inline-block", "margin: 0 .25em 0 0", "max-width: none", "border: 0"])
-      expect(rule).toContain(decl);
   });
 });

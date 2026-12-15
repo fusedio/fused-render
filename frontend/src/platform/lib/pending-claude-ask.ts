@@ -7,14 +7,14 @@
 // `claudeAskActionRef` mechanism a click inside that surface's own git
 // companion would use (claude-ask.ts).
 //
-// Lives in `platform/lib` (moved from `apps/explorer/lib`,
-// SPEC-doctor-git-ai-errors.md Part A) rather than under the one app whose
-// own surfaces happen to consume it: `platform/lib/explain-with-ai.ts`
-// reuses this exact mechanism for the ErrorBanner "explain with AI" action,
-// and that helper is called from OTHER apps (e.g. `apps/ai_models`) that
-// the import-boundary check (`scripts/check-boundaries.mjs`) forbids from
-// reaching into `apps/explorer` directly. This module has no dependencies
-// of its own — a plain module-level store — so the move costs nothing.
+// Lives in `platform/lib` (moved from `apps/explorer/lib`) rather than
+// under the one app whose own surfaces happen to consume it:
+// `platform/lib/explain-with-ai.ts` reuses this exact mechanism for the
+// ErrorBanner "explain with AI" action, and that helper is called from
+// OTHER apps (e.g. `apps/ai_models`) that the import-boundary check
+// (`scripts/check-boundaries.mjs`) forbids from reaching into
+// `apps/explorer` directly. This module has no dependencies of its own — a
+// plain module-level store — so the move costs nothing.
 //
 // This is deliberately a SEPARATE store from that file's `takeClaudeAsk`,
 // not a second caller of it: `takeClaudeAsk` reads a per-COMPONENT-INSTANCE
@@ -83,10 +83,9 @@ function hydrate(): Pending | null {
 }
 
 // A stage NOTIFIES, on top of writing `pending` (Bugbot finding 17b, code
-// review 2026-08-27). Both consumers of this module — Listing.tsx and
-// Preview.tsx — used to pull the staged prompt from an effect keyed only on
-// `[fsPath, claudeReady]` (or Preview's `[fsPath, claudeAskRoute,
-// suppressForListing]`). That misses the COMMON case: the user is usually
+// review 2026-08-27). The consumer of this module (Preview.tsx) used to pull
+// the staged prompt from an effect keyed only on `[fsPath, claudeReady]`.
+// That misses the COMMON case: the user is usually
 // looking at the very repo whose card just failed, so the explorer is
 // already sitting on `path` with Claude already ready when the second stage
 // lands. `navigate(path)` is then a no-op — neither dep changes — so the

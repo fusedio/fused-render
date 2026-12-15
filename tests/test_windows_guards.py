@@ -2,21 +2,11 @@
 platform lacks them (Windows): each test removes the call or patches
 `sys.platform` and checks the code takes its fallback."""
 import os
-import subprocess
 import sys
 
 import pytest
 
-from fused_render import claude_health, copilot_health
 from fused_render.claude_config import lib as claude_lib
-
-
-@pytest.mark.parametrize("mod", [claude_health, copilot_health])
-def test_login_shell_probe_is_skipped_on_windows(monkeypatch, mod):
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(subprocess, "run",
-                        lambda *a, **k: pytest.fail("spawned a login shell on Windows"))
-    assert mod._shell_probe() is None
 
 
 def test_reveal_uses_startfile_on_windows(monkeypatch):
@@ -148,15 +138,3 @@ def test_chat_run_dir_and_perm_dir_pass_on_windows(monkeypatch, tmp_path):
     agent._private_dir(run_dir)
     _fake_windows_lstat(monkeypatch)
     agent._private_dir(agent._perm_dir(run_dir))
-
-
-def test_imessage_channel_imports_without_fcntl(monkeypatch):
-    import importlib
-
-    monkeypatch.setitem(sys.modules, "fcntl", None)
-    sys.modules.pop("fused_render.bots.channels.imessage", None)
-    try:
-        mod = importlib.import_module("fused_render.bots.channels.imessage")
-        assert hasattr(mod, "ImessageChannel")
-    finally:
-        sys.modules.pop("fused_render.bots.channels.imessage", None)

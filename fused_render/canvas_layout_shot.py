@@ -27,6 +27,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -135,6 +136,19 @@ def png_size(png: bytes) -> tuple:
 
 class _Failed(Exception):
     """A picture that could not be taken; the message is the sentence."""
+
+
+def _in_app():
+    """The in-app renderer (`canvas_layout_shot_mac`) when this server runs
+    inside the macOS desktop app, else None: the headless Chrome then draws
+    the picture. In the app a headless Chrome is never started, because
+    macOS shows every one in the Dock (and keeps it among the recent apps)
+    (D1613)."""
+    if sys.platform != "darwin":
+        return None
+    from fused_render import canvas_layout_shot_mac
+
+    return canvas_layout_shot_mac if canvas_layout_shot_mac.usable() else None
 
 
 def _find_chrome():
@@ -265,8 +279,9 @@ def shot(toml_path: str, origin: str, template: str, focus: str = "",
     if focus and focus not in names:
         return {"error": 'nothing on this canvas is named "%s" — names: %s'
                          % (focus, ", ".join(names[:60]) or "(none)")}
-    chrome = _find_chrome()
-    if not chrome:
+    in_app = _in_app()
+    chrome = None if in_app else _find_chrome()
+    if not in_app and not chrome:
         return {"error": NO_BROWSER, "no_browser": True}
     canvas = doc.get("canvas") if isinstance(doc.get("canvas"), dict) else {}
     nodes = canvas.get("nodes")
@@ -280,7 +295,8 @@ def shot(toml_path: str, origin: str, template: str, focus: str = "",
     if not _SLOTS.acquire(timeout=max(0.0, timeout - MIN_DRAW_S)):
         return {"error": "two other layout pictures are being drawn; try again in a moment"}
     try:
-        png = _render(chrome, view_url(origin, template, toml_path, focus), deadline)
+        url = view_url(origin, template, toml_path, focus)
+        png = in_app.render(url, SIZE, deadline) if in_app else _render(chrome, url, deadline)
     except _Failed as exc:
         return {"error": str(exc)}
     finally:

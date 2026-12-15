@@ -1,17 +1,20 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import type { CurrentAppEntry } from "@platform/lib/api";
 import {
   APP_PAGE_TABS,
   appPageTabFromSearch,
   appPageUrl,
+  appOpenUrl,
   appPathFromPath,
   currentApps,
   DESK_MEMO_MAX,
+  deskAppOfEntryUrl,
   deskMemoText,
+  isAppHere,
   isUnderDir,
   lastUsed,
   parseDeskMemo,
+  viewFsPathFromPath,
 } from "./current-apps-lib";
 
 function entry(path: string, kind: CurrentAppEntry["kind"] = "workspace"): CurrentAppEntry {
@@ -30,30 +33,10 @@ const B = "/Users/me/Fused/showcase/b";
 const L = "/Users/me/elsewhere/linked";
 
 describe("currentApps", () => {
-  it("keeps the store's order and marks running by containment", () => {
-    const out = currentApps([entry(A), entry(B), entry(L, "linked")], [B + "/sub"]);
+  it("keeps the store's order and each row's kind", () => {
+    const out = currentApps([entry(A), entry(B), entry(L, "linked")]);
     expect(out.map((a) => a.path)).toEqual([A, B, L]);
-    expect(out.map((a) => a.running)).toEqual([false, true, false]);
     expect(out[2].kind).toBe("linked");
-  });
-
-  it("counts the tasks WAITING on each folder, and defaults to none", () => {
-    // "· 2 queued" on the sidebar row (the project queue). A COUNT and not a
-    // flag, because the row prints the number — two tasks waiting on one folder
-    // is the ordinary case the moment the queue is on.
-    const out = currentApps(
-      [entry(A), entry(B)],
-      [A],
-      new Set(),
-      [B + "/sub", B + "/other", A + "/x"],
-    );
-    expect(out.map((a) => a.queued)).toEqual([1, 2]);
-    // Containment is the same test the running dot uses: a task on a subfolder
-    // belongs to the app.
-    expect(out[1].running).toBe(false);
-    // A caller that predates the queue — and every suite — still answers 0
-    // rather than being rewritten to say so.
-    expect(currentApps([entry(A)], []).map((a) => a.queued)).toEqual([0]);
   });
 });
 
@@ -61,46 +44,8 @@ describe("the displayed order", () => {
   it("is the server's array, drawn as it arrives (by recency, server-sorted)", () => {
     // No client numbering: whatever order GET /api/current-apps answers in is
     // the order on screen — the server sorts by newest task activity.
-    const out = currentApps([entry(L, "linked"), entry(B), entry(A)], []);
+    const out = currentApps([entry(L, "linked"), entry(B), entry(A)]);
     expect(out.map((a) => a.path)).toEqual([L, B, A]);
-  });
-});
-
-describe("CurrentAppsSection's half of the order", () => {
-  const SECTION = readFileSync(
-    new URL("./CurrentAppsSection.tsx", import.meta.url),
-    "utf8",
-  );
-
-  it("keeps no order of its own — nothing sorts, numbers, drags or imports one", () => {
-    // Recency is the server's (owner, 2026-10-23: no user order, no dragging).
-    for (const gone of [
-      "assignSequences", "bySequence", "reorderTo", "orderedSlugs", "appOrder",
-      "setCurrentAppsOrder", "moveSlug", "parseSavedOrder", "LEGACY_ORDER_KEY",
-      "onDragStart", "onDrop", "draggable",
-    ]) {
-      expect(SECTION).not.toContain(gone);
-    }
-  });
-
-  it("keeps the cross: the row's ✕ hides the app and archives its tasks", () => {
-    expect(SECTION).toContain("current-app-archive");
-    expect(SECTION).toContain("await removeCurrentApp(app.path);");
-  });
-
-  it("keeps the fold in the ui-layout doc, not in localStorage", () => {
-    // The accordion store (platform/ui/sidebar/sidebar-accordion.ts) owns the
-    // doc's `currentAppsCollapsed` flag; the section only asks it.
-    expect(SECTION).toContain('const collapsed = !useSidebarSectionOpen(sectionKey);');
-    expect(SECTION).toContain("setSidebarSectionOpen(sectionKey, collapsed)");
-    // The old key's import is ui-layout.ts's, with the rest of the layout.
-    expect(SECTION).not.toContain("fused-render:current-apps-collapsed");
-  });
-
-  it("reads the desk from its own endpoint, not from the pulse", () => {
-    expect(SECTION).toContain("getCurrentApps()");
-    expect(SECTION).toContain("removeCurrentApp(app.path)");
-    expect(SECTION).not.toContain("archiveTask(");
   });
 });
 
@@ -165,9 +110,11 @@ describe("app page codec", () => {
     expect(appPageTabFromSearch("")).toBe("overview");
   });
 
-  it("the Git tab is gone: APP_PAGE_TABS never offers it, and a stale ?_tab=git deep link falls back to the overview like any other unknown tab", () => {
-    expect(APP_PAGE_TABS).not.toContain("git");
-    expect(appPageTabFromSearch("?_tab=git")).toBe("overview");
+  it("MCP and Git are tabs: ?_tab=mcp and ?_tab=git name them", () => {
+    expect(APP_PAGE_TABS).toContain("mcp");
+    expect(APP_PAGE_TABS).toContain("git");
+    expect(appPageTabFromSearch("?_tab=mcp")).toBe("mcp");
+    expect(appPageTabFromSearch("?_tab=git")).toBe("git");
   });
 
   it("Community replaced Proposals: ?_tab=proposals names the community tab", () => {
@@ -178,21 +125,56 @@ describe("app page codec", () => {
   });
 });
 
-// bugbot, PR #969: Current Apps read a project as live off `status ===
-// "in_progress"` alone, while tasksPulse already counts a needs_attention row
-// (a run parked on a card) as running too — the Tasks rail could say work was
-// in flight while the same project's Current Apps row sat idle. Source-text
-// checked, like the order describe above, since the reading lives
-// inline in the component rather than in a pure export.
-describe("CurrentAppsSection's running projects", () => {
-  const SECTION = readFileSync(
-    new URL("./CurrentAppsSection.tsx", import.meta.url),
-    "utf8",
-  );
-
-  it("counts needs_attention as live, via the same inFlight helper tasks-lib uses", () => {
-    expect(SECTION).toContain("inFlight(statusColumn(r.status))");
-    expect(SECTION).not.toContain('r.status === "in_progress"');
+// D1595: a quick link opens THE APP — its entry page in the explorer, the
+// app page's own Open button's address — and its page only when there is
+// nothing to run.
+describe("where an app row opens (appOpenUrl)", () => {
+  const app = { path: "/Users/me/Fused/local/my app", entry: "/Users/me/Fused/local/my app/index.html", exists: true };
+  it("an app with an entry page opens it in the explorer", () => {
+    expect(appOpenUrl(app)).toBe("/explorer/view/Users/me/Fused/local/my%20app/index.html");
+  });
+  it("no entry page, or a folder that is gone: the app page as before", () => {
+    expect(appOpenUrl({ ...app, entry: null })).toBe("/apps/Users/me/Fused/local/my%20app");
+    expect(appOpenUrl({ ...app, exists: false })).toBe("/apps/Users/me/Fused/local/my%20app");
+  });
+  it("a Windows drive path rides as C:/… exactly as the explorer's codec has it", () => {
+    expect(appOpenUrl({ path: "C:/Apps/x", entry: "C:/Apps/x/page.html", exists: true })).toBe(
+      "/explorer/view/C%3A/Apps/x/page.html",
+    );
+  });
+  it("an entry the view address cannot carry back (a UNC path) opens the app page", () => {
+    expect(appOpenUrl({ path: "\\\\srv\\share\\x", entry: "\\\\srv\\share\\x\\index.html", exists: true })).toBe(
+      appPageUrl("\\\\srv\\share\\x"),
+    );
+  });
+  it("the entry page's address decodes back to the entry (viewFsPathFromPath)", () => {
+    expect(viewFsPathFromPath(appOpenUrl(app))).toBe(app.entry);
+    expect(viewFsPathFromPath("/explorer/view/C%3A/Apps/x/page.html")).toBe("C:/Apps/x/page.html");
+    expect(viewFsPathFromPath("/apps/Users/me/a")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/s3%3A/bucket/index.html")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/Users/%E0%A4%A/x.html")).toBeNull();
+  });
+  it("the row lights only where its click lands: the entry page, else (no entry) the app page", () => {
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html", app)).toBe(true);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?day=1&_mode=_render", app)).toBe(true);
+    // Its code / Git view is the file's, not the app: not lit.
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=code", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=git", app)).toBe(false);
+    // The app page is not where the click lands: lit there, a click would open a second tab.
+    expect(isAppHere("/apps/Users/me/Fused/local/my%20app", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/other.html", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app", app)).toBe(false);
+    const bare = { ...app, entry: null };
+    expect(isAppHere("/apps/Users/me/Fused/local/my%20app", bare)).toBe(true);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html", bare)).toBe(false);
+  });
+  it("a tab on a desk app's entry page is that app while its frame has said nothing (deskAppOfEntryUrl)", () => {
+    const apps = [{ ...app, canvas: null }, { path: "/c", entry: "/c/index.html", exists: true, canvas: { env: "prod", name: "c" } }];
+    expect(deskAppOfEntryUrl("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=code", apps)).toBe(apps[0]);
+    expect(deskAppOfEntryUrl("/explorer/view/Users/me/Fused/local/my%20app/other.html", apps)).toBeNull();
+    expect(deskAppOfEntryUrl("/explorer/view/c/index.html", apps)).toBeNull();
+    expect(deskAppOfEntryUrl("/apps/Users/me/Fused/local/my%20app", apps)).toBeNull();
   });
 });
 
@@ -268,7 +250,7 @@ describe("the desk memo (first paint after a reload)", () => {
     // nothing thrown, and the row that lost its icon has none to draw.
     let rows: ReturnType<typeof currentApps> = [];
     expect(() => {
-      rows = currentApps(back, []);
+      rows = currentApps(back);
     }).not.toThrow();
     expect(rows.map((r) => r.path)).toEqual([A, B]);
     expect(rows[0].iconUrl ?? null).toBeNull();

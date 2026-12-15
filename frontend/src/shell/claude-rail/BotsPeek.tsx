@@ -42,7 +42,8 @@ import { ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { Face } from "@apps/bots/components/Face";
 import { botHref } from "@apps/bots/routes";
-import { useBotsSelector } from "@apps/bots/state/store";
+import { needsYou, unreadCount, useBotsSelector } from "@apps/bots/state/store";
+import { BotDot } from "@platform/ui/BotDot";
 import { botStatusWords } from "./claude-rail-lib";
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
@@ -87,6 +88,12 @@ export function BotsPeek() {
     if (!up) setChat(null);
   }, [up]);
   const bot = useBotsSelector((s) => (chat ? s.bots.find((b) => b.id === chat) : undefined));
+  // Unread by the store's own read mark, which moves at once on an open or a
+  // send — the server's `seen_seq` on the row lags a poll (Bugbot on #2907).
+  const headUnread = useBotsSelector((s) => {
+    const b = chat ? s.bots.find((x) => x.id === chat) : undefined;
+    return b ? unreadCount(b) > 0 : false;
+  });
   // The list inert under an open chat.
   useLayoutEffect(() => {
     listRef.current?.toggleAttribute("inert", !!chat);
@@ -111,8 +118,10 @@ export function BotsPeek() {
   const pick = useCallback((id: string) => setChat(id), []);
   const title = chat ? name || "Bot" : "Bots";
 
+  // Only where the server offers Bots: no card, so the door is the page's link.
+  if (!offered) return null;
   return (
-    <DoorCard store={botsCardStore} href="/bots" className="claude-rail-bots-peek" ariaLabel={chat ? `${title} — chat` : "Bots"} enabled={offered} subOpen={!!chat}>
+    <DoorCard store={botsCardStore} href="/bots" className="claude-rail-bots-peek" ariaLabel={chat ? `${title} — chat` : "Bots"} subOpen={!!chat}>
       {(api) => (
         <>
           <div className="claude-rail-peek-head">
@@ -139,13 +148,16 @@ export function BotsPeek() {
                 {bot && (
                   <span className="claude-rail-peek-botface" aria-hidden="true">
                     <Face b={bot} />
+                    {/* The one bot dot (D1639), by the list row's own facts: the
+                        local read mark (`unreadCount`) and the browser hand-over. */}
+                    <BotDot status={bot.status} unread={headUnread} blocked={needsYou(bot)} />
                   </span>
                 )}
                 <span className="claude-rail-peek-botname" data-hint={title}>
                   {title}
                 </span>
                 <span className="claude-rail-peek-gap" aria-hidden="true" />
-                {bot && <span className={"claude-rail-peek-words" + (bot.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
+                {bot && words && <span className={"claude-rail-peek-words" + (bot.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
                 <button type="button" className="btn claude-rail-peek-open" onClick={() => api.openPage(botHref(chat))}>
                   Open
                 </button>

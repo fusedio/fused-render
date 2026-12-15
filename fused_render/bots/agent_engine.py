@@ -718,8 +718,24 @@ def _login_fix(err: str) -> dict:
 
 
 def _result_error(ev: dict) -> str:
-    """A failed `result` event's own words: the result text, else its errors list, else the subtype."""
-    return str(ev.get("result") or "").strip() or ", ".join(map(str, ev.get("errors") or [])) or str(ev.get("subtype") or "error")
+    """A failed `result` event's own words: the result text, else its errors list, else the subtype.
+
+    A turn the model finished (`terminal_reason: "completed"`) can still be
+    flagged `is_error` (auto mode left some tool calls unchecked). Its `result`
+    is the model's reply, not the failure, so the `errors` list leads, each
+    entry's trailing `[tag]` dropped (D1607)."""
+    errors = [str(e) for e in ev.get("errors") or []]
+    if ev.get("terminal_reason") == "completed":
+        notes = [n for n in (re.sub(r"\s*\[[a-z_]+\]\s*$", "", e).strip() for e in errors) if n]
+        if notes:
+            return "\n".join(notes)
+    return str(ev.get("result") or "").strip() or ", ".join(errors) or str(ev.get("subtype") or "error")
+
+
+def _finished_turn(ev: dict) -> bool:
+    """Whether a `result` event is a turn the model finished: a success, even
+    one flagged `is_error` because auto mode left some tool calls unchecked."""
+    return ev.get("subtype") == "success" and (not ev.get("is_error") or ev.get("terminal_reason") == "completed")
 
 
 def _usage(bot, sess: Turn, ev: dict, ok: bool) -> None:
@@ -860,7 +876,7 @@ def _drive(bot, sess: Turn, proc) -> tuple:
             _builtin_results(bot, sess, ev)
             _doing(bot, "thinking")
         elif t == "result":
-            ok = ev.get("subtype") == "success" and not ev.get("is_error")
+            ok = _finished_turn(ev)
             _usage(bot, sess, ev, ok)
             if bot.stop_flag.is_set() or sess.stopping:
                 _doing(bot, "")
@@ -884,6 +900,8 @@ def _drive(bot, sess: Turn, proc) -> tuple:
                     raise RuntimeError("Claude Code stopped accepting input")
                 continue
             strikes = 0
+            if ev.get("is_error"):
+                bot.emit("note", _result_error(ev)[:500])
             final = str(ev.get("result") or "").strip() or pending or ""
             pending = None
             # A message that landed after the model's last tool call never
@@ -1099,8 +1117,11 @@ def run(bot, task: str, label: str | None = None) -> None:
         if bot.meta.get("waiting_on") is not None:
             # A wait that ended by Stop / error never reached its "running"
             # reset; a stale card seq on an idle bot would keep a card live.
+            # Read and write under the bot's lock: an "Ignore" (ignore_error) landing between them
+            # would otherwise be undone by re-writing the `error` read before it (D1669).
             try:
-                bot.set_status(bot.meta.get("status") or "idle", waiting_on=None)
+                with bot.lock:
+                    bot.set_status(bot.meta.get("status") or "idle", waiting_on=None)
             except Exception:  # noqa: BLE001
                 pass
         if isinstance(conv, dict) and sess is not None:

@@ -114,6 +114,8 @@ So what you share is what you tested, matches what you pushed, and matches what 
 
 **Fix.** Delete them, move them under `.fused/` (where an app's machine-local state belongs), or `.gitignore` what will just regenerate. Paths git already ignores (any `.gitignore`, `.git/info/exclude`) are not reported.
 
+Not generated: `expert-<id>.fusedexpert` at the app root is the app's own expert, packed on export, share or publish. It travels with the app; never delete or `.gitignore` it. Uncommitted, it fails the `git` row: commit it.
+
 ## `preview` — has a preview.png thumbnail
 
 **fact** — `preview.png` exists at the app root and is non-empty. It is what a card shows in a grid.
@@ -132,6 +134,7 @@ No row above judges whether a real `fused.*` call is correct. Read what the app 
 | `fused.fileIndex` | `fused-render-index` |
 | `fused.capture` | `fused-render-capture` |
 | `fused.daemon`, `[tool.fused-render.app]` (Python alive after the page closes) | `fused-render-background-apps` |
+| `fused.bots`, `fused.experts`, a `fused-app-expert` meta line or an `expert-*.fusedexpert` file | `fused-render-bots` |
 | stale or missing `fused-api-version` | `fused-render-api-migration` |
 | an `icon.svg` / `icon.png` that exists and fails to parse | `fused-render-app-icon` |
 

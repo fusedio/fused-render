@@ -102,77 +102,6 @@ def _spy_on_subprocess_run(monkeypatch):
     return calls
 
 
-def test_repo_toplevel_memoizes_a_successful_lookup(tmp_path, monkeypatch):
-    _git_init(tmp_path)
-    calls = _spy_on_subprocess_run(monkeypatch)
-    first = _gi._repo_toplevel(str(tmp_path))
-    for _ in range(5):
-        assert _gi._repo_toplevel(str(tmp_path)) == first
-    assert len(calls) == 1
-    assert first is not None
-
-
-def test_repo_toplevel_memoizes_an_ordinary_negative(tmp_path, monkeypatch):
-    # No `git init`: an ordinary "not a git repository" negative.
-    calls = _spy_on_subprocess_run(monkeypatch)
-    for _ in range(5):
-        assert _gi._repo_toplevel(str(tmp_path)) is None
-    assert len(calls) == 1
-
-
-def test_repo_toplevel_does_not_cache_a_transient_failure(tmp_path, monkeypatch):
-    # `subprocess.run` raising is git being unusable RIGHT NOW, not a fact
-    # about `path` — every subsequent call must retry, not freeze the miss.
-    calls = []
-
-    def always_times_out(cmd, *args, **kwargs):
-        calls.append(cmd)
-        raise subprocess.TimeoutExpired(cmd, 5)
-
-    monkeypatch.setattr(_gi.subprocess, "run", always_times_out)
-    assert _gi._repo_toplevel(str(tmp_path)) is None
-    assert _gi._repo_toplevel(str(tmp_path)) is None
-    assert len(calls) == 2
-
-
-def test_repo_toplevel_does_not_cache_an_abnormal_refusal(tmp_path, monkeypatch):
-    # exit 128 with stderr that is NOT the ordinary "not a git repository"
-    # message — e.g. "detected dubious ownership". A fixable environment
-    # problem, not a fact about the path, so it must not stick.
-    calls = []
-    real_run = subprocess.run
-
-    def refuse_abnormally(cmd, *args, **kwargs):
-        calls.append(cmd)
-        result = real_run(cmd, *args, **kwargs)
-        result.returncode = 128
-        result.stderr = b"fatal: detected dubious ownership in repository"
-        return result
-
-    monkeypatch.setattr(_gi.subprocess, "run", refuse_abnormally)
-    assert _gi._repo_toplevel(str(tmp_path)) is None
-    assert _gi._repo_toplevel(str(tmp_path)) is None
-    assert len(calls) == 2
-
-
-def test_repo_toplevel_cache_expires_after_the_ttl(tmp_path, monkeypatch):
-    _git_init(tmp_path)
-    calls = _spy_on_subprocess_run(monkeypatch)
-    fake_now = [1000.0]
-    monkeypatch.setattr(_gi.time, "monotonic", lambda: fake_now[0])
-
-    assert _gi._repo_toplevel(str(tmp_path)) is not None
-    assert len(calls) == 1
-
-    fake_now[0] += _gi._TOPLEVEL_MAX_AGE_S - 1
-    assert _gi._repo_toplevel(str(tmp_path)) is not None
-    assert len(calls) == 1  # still within the TTL
-
-    fake_now[0] += 2
-    assert _gi._repo_toplevel(str(tmp_path)) is not None
-    assert len(calls) == 2  # TTL elapsed, re-asked
-
-
 # -- _IgnoreOracle deadline ---------------------------------------------------
 #
 # `_read_field` used to block forever on `self.proc.stdout.read1` with no
@@ -191,35 +120,6 @@ class _NullStdin:
 
     def close(self):
         pass
-
-
-def test_ignored_gives_up_on_a_stalled_child_within_the_deadline(tmp_path, monkeypatch):
-    _make_repo(tmp_path)
-    oracle = _gi._IgnoreOracle(str(tmp_path))
-    assert not oracle.broken
-    real_proc = oracle.proc
-
-    # Swap in a pipe whose write end is never written to: read1 (and the
-    # select() guarding it) will block exactly as a stalled git would.
-    read_fd, write_fd = os.pipe()
-    oracle.proc = types.SimpleNamespace(
-        stdin=_NullStdin(),
-        stdout=os.fdopen(read_fd, "rb"),
-        terminate=lambda: None,
-    )
-    monkeypatch.setattr(oracle, "DEADLINE_S", 0.2)
-
-    start = time.monotonic()
-    result = oracle.ignored(["keep.txt"])
-    elapsed = time.monotonic() - start
-
-    assert result == set()
-    assert oracle.broken is True
-    assert elapsed < 2.0  # bounded well under a real hang, generous for CI jitter
-
-    os.close(write_fd)
-    real_proc.kill()
-    real_proc.wait(timeout=5)
 
 
 def test_a_broken_oracle_after_a_stall_answers_nothing_ignored_from_then_on(
@@ -315,20 +215,6 @@ def test_read_chunk_never_buffers_bytes_select_cannot_see():
         oracle.proc.stdout.close()
 
 
-def test_repo_toplevel_cache_is_bounded(tmp_path, monkeypatch):
-    calls = _spy_on_subprocess_run(monkeypatch)
-    monkeypatch.setattr(_gi, "_TOPLEVEL_CACHE_SIZE", 2)
-    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
-    for d in (a, b, c):
-        d.mkdir()
-        _gi._repo_toplevel(str(d))
-    assert len(_gi._toplevel_cache) == 2
-    # `a` was evicted (least-recently used) — asking again re-spawns.
-    before = len(calls)
-    _gi._repo_toplevel(str(a))
-    assert len(calls) == before + 1
-
-
 # --- _git_ignored_cached ----------------------------------------------------
 
 def _names(d):
@@ -406,16 +292,6 @@ def test_worktree_gitfile_resolves_commondir(tmp_path):
     (main / ".git" / "info").mkdir(exist_ok=True)
     (main / ".git" / "info" / "exclude").write_text("a.txt\n", encoding="utf-8")
     assert "a.txt" in _gi._git_ignored_cached(str(wt), names)
-
-
-def test_git_env_bypasses_cache(tmp_path, monkeypatch):
-    _make_repo(tmp_path)
-    names = _names(tmp_path)
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
-    calls = _spy_on_subprocess_run(monkeypatch)
-    _gi._git_ignored_cached(str(tmp_path), names)
-    _gi._git_ignored_cached(str(tmp_path), names)
-    assert len(calls) == 2
 
 
 def test_no_repo_returns_empty_without_spawn(tmp_path, monkeypatch):

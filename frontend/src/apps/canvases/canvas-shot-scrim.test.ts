@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { CANVAS_SHOT_SCRIM_HINT, canvasShotScrimLabel } from "./canvas-shot-scrim";
+import { canvasShotScrimLabel } from "./canvas-shot-scrim";
 
 test("the user's own capture is a plain progress line, per target", () => {
   expect(
@@ -27,8 +27,4 @@ test("before the workbench's first hello the line says it is waiting, not captur
   expect(
     canvasShotScrimLabel({ what: "canvas", by: "agent", udf: null, waitingForFrame: true }),
   ).toBe("Waiting for the workbench…");
-});
-
-test("the hint tells the user why the canvas is not answering", () => {
-  expect(CANVAS_SHOT_SCRIM_HINT).toMatch(/hold still/i);
 });

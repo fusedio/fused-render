@@ -3,7 +3,7 @@
 // (Listing.tsx's `searchBoxRef`) gets portaled into the crumb bar once a
 // folder claims it (search-slot.ts), and a portal swap REBUILDS the subtree:
 // the inline node is torn down and a new one is created inside the portal
-// target (see node-slot.ts's own comment on exactly this failure mode — "a
+// target (see node-slot.ts's own comment on exactly this failure mode — "A
 // reference captured at mount would then point at a detached div"). An
 // object ref read once inside a `useLayoutEffect(..., [])` measures whichever
 // node existed at that first commit and never looks again: if the swap

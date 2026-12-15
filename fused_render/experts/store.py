@@ -71,10 +71,12 @@ class Expert:
     #: message): fixed here, so the user never re-picks them per turn. `effort` "" is the agent's own default.
     model: str = DEFAULT_MODEL
     effort: str = DEFAULT_EFFORT
+    #: The `fused-app-id` of the app that owns it (experts/owned.py), "" for an expert of the user's own.
+    app: str = ""
 
     def manifest(self) -> dict:
         return {"id": self.id, "name": self.name, "about": self.about, "folder": self.folder, "face": self.face,
-                "backend": self.backend, "model": self.model, "effort": self.effort}
+                "backend": self.backend, "model": self.model, "effort": self.effort, "app": self.app}
 
 
 class Invalid(ValueError):
@@ -97,7 +99,7 @@ def _load(folder: str) -> Expert | None:
     effort = m.get("effort") if isinstance(m.get("effort"), str) and len(m["effort"]) <= 16 else default_effort(backend)
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
                       folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend,
-                      model=model, effort=effort)
+                      model=model, effort=effort, app=m.get("app") if isinstance(m.get("app"), str) else "")
 
 
 def all() -> list[Expert]:  # noqa: A001
@@ -174,19 +176,29 @@ def _clean(fields: dict, own_id: str = "", backend: str = "claude") -> dict:
             if effort and effort not in registry.get(backend).efforts:
                 raise Invalid(f"{effort!r} is not an effort {registry.get(backend).label} offers")
             out["effort"] = effort
+    if "app" in fields:
+        # The owning app's `fused-app-id` (experts/owned.py). Set by `owned.link` / `owned.apply` only, never from a
+        # package or a form: an id that is not one is refused rather than stored, since `owned.local` matches on it.
+        from fused_render import app_id
+
+        app = str(fields["app"] or "").strip()
+        if app and not app_id.is_valid(app):
+            raise Invalid(f"{app!r} is not an app id")
+        out["app"] = app
     return out
 
 
 def create(name: str, about: str, folder: str = "", face: dict | None = None, *, subject: str = "",
            skills: dict[str, str] | None = None, backend: str = "claude", model: str = "",
-           effort: str | None = None) -> Expert:
+           effort: str | None = None, app: str = "") -> Expert:
     """A new home with its first commit. `subject` (a charter section) and `skills` (`{name: SKILL.md text}`) are
     the shipped Canvas expert's content. `model` "" and `effort` None are the agent's defaults (`default_model`,
-    `default_effort`)."""
+    `default_effort`). `app` is the owning app's id, in the first manifest already when an app's packed file
+    installs it (`owned.apply`), so no window exists in which the new expert is nobody's."""
     with _LOCK:
         f = _clean({"name": name, "about": about, "folder": folder, "face": face, "backend": backend,
                     "model": model or default_model(backend),
-                    "effort": default_effort(backend) if effort is None else effort})
+                    "effort": default_effort(backend) if effort is None else effort, "app": app})
         slug = re.sub(r"[^a-z0-9]+", "-", f["name"].lower()).strip("-")[:48] or "expert"
         home, n = os.path.join(paths.root(), slug), 2
         while os.path.exists(home):
@@ -251,11 +263,24 @@ def live_runs(home: str) -> list[dict]:
     return list(agent_module()._live_runs_in(home))
 
 
-def delete(spec_id: str) -> None:
-    """End every session in the home, then move it to `<root>/.state/trash/<id>-<ts>/` (recoverable by hand)."""
+def delete(spec_id: str, *, tombstone: bool = True) -> None:
+    """End every session in the home, then move it to `<root>/.state/trash/<id>-<ts>/` (recoverable by hand).
+
+    An expert an app owns leaves a tombstone (`owned.remember_deleted`), so the app's packed file does not
+    install it again on the next open, and when it is the app's SOURCE (the author's), its home folder stops
+    carrying it (`owned.unship_deleted`, given the home `owned.remember_deleted` read before the move).
+    `tombstone=False` is for the deletes that must not: an app's uninstall (`owned.forget_app`) and the rollback of
+    an install that went wrong."""
     s = get(spec_id)
     if s is None:
         raise KeyError(spec_id)
+    owned = None
+    home = None
+    if tombstone and s.app:
+        from fused_render.experts import owned
+
+        # Before the home moves: it reads the home's lineage and the app folder it belongs to (its origin.json).
+        home = owned.remember_deleted(s)
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
@@ -268,3 +293,7 @@ def delete(spec_id: str) -> None:
     os.makedirs(trash, exist_ok=True)
     shutil.move(s.home, os.path.join(trash, f"{s.id}-{int(time.time())}"))
     paths._reset()
+    if owned is not None:
+        # After the move: a pack racing this finds no expert and writes nothing. The source of an app's expert
+        # stops travelling with the app (its meta line and packed file go); never raises.
+        owned.unship_deleted(s, home)

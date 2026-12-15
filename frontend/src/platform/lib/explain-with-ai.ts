@@ -1,10 +1,10 @@
 // The "explain with AI" hand-off every system/runtime ErrorBanner (see
 // ErrorBanner.tsx's `onExplain` prop) uses to open a Claude chat seeded with
-// the error — SPEC-doctor-git-ai-errors.md Part A. Deliberately narrow:
-// this ONLY explains, it never fixes. Unlike RepoUpdatesDock.tsx's
-// `repoFixPrompt` (repo-updates-lib.ts), whose prompt tells Claude to
-// "explain... then fix it", a click on this action must not start edits —
-// the prompt below explicitly tells Claude to stop after explaining.
+// the error. Deliberately narrow: this ONLY explains, it never fixes. Unlike
+// RepoUpdatesDock.tsx's `repoFixPrompt` (repo-updates-lib.ts), whose prompt
+// tells Claude to "explain... then fix it", a click on this action must not
+// start edits — the prompt below explicitly tells Claude to stop after
+// explaining.
 import { getConfig } from "@platform/lib/api";
 import { stageClaudeAsk } from "@platform/lib/pending-claude-ask";
 import { navigate } from "@platform/lib/router";
@@ -46,8 +46,8 @@ function fetchDefaultFolder(): Promise<string | undefined> {
     })
     .catch(() => undefined)
     .finally(() => {
-      // B5 (FIXES-round-1.md): clear on EVERY settlement, not just the
-      // failure path. If `fused_dir` ever resolves empty/falsy,
+      // Clear on EVERY settlement, not just the failure path. If
+      // `fused_dir` ever resolves empty/falsy,
       // `cachedDefaultFolder !== undefined` stays false above (`undefined`
       // reads as "unresolved"), so `resolveDefaultFolder` re-enters this
       // function on the next call — and without this, it would get handed

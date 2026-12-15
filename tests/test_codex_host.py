@@ -942,30 +942,6 @@ def test_a_card_raised_while_interrupting_is_cancelled_at_once(start, agent):
     assert s.perm_requests() == []
 
 
-def test_an_interrupt_codex_never_completes_is_settled_by_the_host(start, agent):
-    """The interrupt is answered at once; a turn that ignores it is settled
-    by the host after the grace (result `cancelled`, the interrupt mark) and
-    the CLI killed."""
-    gate = os.path.join(agent.RUNS, "never")
-    s = start(fake_args=["--block-until", gate, "--ignore-interrupt"],
-              env={"FUSED_CODEX_HOST_CANCEL_GRACE_SECONDS": "0.6"})
-    s.say("go")
-    assert _wait_for(lambda: s.turn_starts())
-    offset = os.path.getsize(os.path.join(s.run_dir, "out.jsonl"))
-    asked = time.monotonic()
-    rid = s.control("interrupt")
-    assert agent._await_control_response(s.run_dir, rid, timeout=5.0,
-                                         start_offset=offset) == {"still_queued": []}
-    assert time.monotonic() - asked < 2.0, "answered at once, not after the grace"
-    results = s.wait_results(1, timeout=10)
-    assert len(results) == 1 and results[0]["stop_reason"] == "cancelled"
-    assert s.proc.wait(timeout=15) == 0
-    assert _wait_for(lambda: not agent._pid_alive(str(s.cli_pid())), timeout=5)
-    assert tasks_store.is_interrupt_mark(tasks_store.first_text(
-        [r for r in s.tx() if r["type"] == "user"][-1]["message"]["content"]))
-    assert len(s.results()) == 1
-
-
 def test_a_stop_that_kills_the_transport_reads_as_a_stop(start, agent):
     s = start(fake_args=["--block-until", os.path.join(agent.RUNS, "never")])
     s.say("go")

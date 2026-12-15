@@ -1,7 +1,7 @@
-// §5 (SPEC-quiet-notifications.md) "interactive turns and needs-input" — the
-// decision table, split from the hook that drives it (useTaskStatusNotify.ts)
-// the same way schedule-toast.ts/scheduleEvents.ts split rules from polling —
-// so the rules can be tested without a DOM.
+// "Interactive turns and needs-input" — the decision table, split from the
+// hook that drives it (useTaskStatusNotify.ts) the same way
+// schedule-toast.ts/scheduleEvents.ts split rules from polling — so the rules
+// can be tested without a DOM.
 //
 // Derives from the EXISTING task-status poll (tasksPulse.ts's
 // useTasksPulseRows) rather than adding a server channel, per the spec's own
@@ -30,8 +30,8 @@
 //
 // `in_progress -> blocked` ("Task failed") has no pre-existing row anywhere
 // in the Notifications panel, so it keeps the ordinary `tone: "error"` shape
-// (pop + retain, with a `page` so the row is clickable, per
-// SPEC-actionable-notifications.md's "every row goes somewhere").
+// (pop + retain, with a `page` so the row is clickable, since every row goes
+// somewhere).
 //
 // `in_progress -> done` ("Task finished") IS RETAINED AND CLICKABLE — a
 // REVERSAL of this file's own earlier position (until 2026-09-16 this
@@ -55,9 +55,8 @@
 // it's done" the way it does for an in-progress job's own page. Dropping
 // `source` here means a finished task always pops, same as `in_progress ->
 // blocked` already does. This also drops the `recent: true` flag from the
-// now-removed "Recent" section (SPEC-quiet-notifications.md §4, reversed the
-// same day — see DECISIONS-quiet-notifications.md): the row simply lands as
-// an ordinary retained row in the one unified list.
+// now-removed "Recent" section (reversed the same day): the row simply
+// lands as an ordinary retained row in the one unified list.
 import type { TaskPulseTask } from "@platform/lib/api";
 import type { NotificationInput } from "@platform/lib/notifications";
 import { labelForSource } from "@platform/lib/format";
@@ -153,11 +152,10 @@ function titleWithoutCaption(title: string, caption: string): string {
  * already show it, and treating a page load as a wave of transitions would
  * flood a fresh tab with popups for every row already on screen. But a run
  * that STARTS and FINISHES between two polls is ALSO a first sighting of its
- * key (the pulse is keyed on `session_id`, one row per run — see
- * SPEC-quiet-notifications.md's tasksPulse.ts note), and treating every first
- * sighting as silent is exactly why "a finished task usually raises no
- * notification at all" was reported as a bug: the 10s/30s poll routinely
- * never sees a short run `in_progress` at all.
+ * key (the pulse is keyed on `session_id`, one row per run), and treating
+ * every first sighting as silent is exactly why "a finished task usually
+ * raises no notification at all" was reported as a bug: the 10s/30s poll
+ * routinely never sees a short run `in_progress` at all.
  *
  * `watchStartS` (unix seconds — same unit as `happened_at`) is the moment
  * THIS document started watching, fixed once by the caller (the hook) at its
@@ -264,20 +262,19 @@ export function notificationForTransition(
     // anything-but-sdk-cli as interactive would silence sessions this
     // signal was never confident about in the first place.
     if (task.entrypoint === "cli" && !notifyTerminalSessions) return null;
-    // THIRD REVERSAL, 2026-09-17 — the code-review-round fix (see
-    // DECISIONS-quiet-notifications.md's "notification card regression"
-    // entry) restoring what the SECOND reversal above accidentally deleted.
-    // Dropping `source` (rightly — see the header comment above) also
-    // silently dropped the ONLY thing that fed the card's caption, because
-    // `notifications.ts`'s `toStored` computed the caption from `source`
-    // alone: no `source`, no caption, no matter how good `origin`
-    // resolved. The card the user actually saw was a single bold line —
-    // "why do you always want to make the notification smaller? ... I don't
-    // want a single line of text" — with no creator context at all.
-    // `notifications.ts` now has a separate `origin` field for exactly this:
-    // "caption this row" without "suppress it when its page is open" (the
-    // two `source` used to conflate). Set `origin` here, never `source` —
-    // the whole point of the second reversal above stands.
+    // THIRD REVERSAL, 2026-09-17 — the code-review-round fix (the
+    // "notification card regression") restoring what the SECOND reversal
+    // above accidentally deleted. Dropping `source` (rightly — see the
+    // header comment above) also silently dropped the ONLY thing that fed
+    // the card's caption, because `notifications.ts`'s `toStored` computed
+    // the caption from `source` alone: no `source`, no caption, no matter
+    // how good `origin` resolved. The card the user actually saw was a
+    // single bold line — "why do you always want to make the notification
+    // smaller? ... I don't want a single line of text" — with no creator
+    // context at all. `notifications.ts` now has a separate `origin` field
+    // for exactly this: "caption this row" without "suppress it when its
+    // page is open" (the two `source` used to conflate). Set `origin` here,
+    // never `source` — the whole point of the second reversal above stands.
     const caption = taskCaption(task);
     const destination = taskDestination(task);
     const normalizedDestination = normalizeDestination(destination);

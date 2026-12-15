@@ -1,5 +1,4 @@
-"""Directory-enumeration invariants of the netcdf/zarr grid reader (_zarr_core)
-+ grid daemon.
+"""Directory-enumeration invariants of the netcdf/zarr grid reader (_zarr_core).
 
 A flat zarr array can hold millions of chunk files, so enumerating an array's
 chunk directory (os.walk / os.scandir / os.listdir) must never be the way
@@ -7,7 +6,6 @@ metadata is discovered. Reading a file by its EXACT path is a single read.
 
   * _load_meta's non-consolidated fallback discovers arrays WITHOUT ever
     scandir-ing an array/chunk directory (the live, daemon-reachable path).
-  * the grid daemon's /meta does not walk a directory store at all.
 
 Pure-python only (os/json); no numpy/zarr needed, so they run in any repo venv.
 """
@@ -138,21 +136,3 @@ def test_chunk_stats_local_still_counts(tmp_path):
     present, total = Z._chunk_stats(store, "temperature", za)
     assert present == 5
     assert total == 100
-
-
-# --------------------------------------------------------------------------
-# regression guards on the source: no live kernel walk survives a refactor
-# --------------------------------------------------------------------------
-def test_zarr_core_source_has_no_oswalk():
-    with open(os.path.join(NETCDF_DIR, "_zarr_core.py")) as f:
-        src = f.read()
-    # os.walk must survive only in comments (the INVARIANT explanations), never
-    # as the metadata-discovery mechanism.
-    assert "for dirpath, _, files in os.walk(store)" not in src
-
-
-def test_grid_daemon_source_has_no_directory_walk():
-    with open(os.path.join(NETCDF_DIR, "grid_tile_server.py")) as f:
-        src = f.read()
-    assert "for dp, _, fs in os.walk(path)" not in src
-    assert "dir_sizes" not in src        # cache for the removed walk is gone

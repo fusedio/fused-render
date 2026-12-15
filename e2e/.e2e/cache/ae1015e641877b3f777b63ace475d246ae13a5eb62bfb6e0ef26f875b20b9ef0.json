@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:30.974Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Folder actions\"",
+        "target": {
+          "role": "button",
+          "name": "Folder actions"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap menuitem \"New Folder…\"",
+        "target": {
+          "role": "menuitem",
+          "name": "New Folder…"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"reports\" into textbox in \"New Folder\" (1 of 1)",
+        "target": {
+          "role": "textbox",
+          "within": "New Folder",
+          "position": {
+            "index": 0,
+            "of": 1
+          }
+        },
+        "value": "reports"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Create\" in \"New Folder\"",
+        "target": {
+          "role": "button",
+          "name": "Create",
+          "within": "New Folder"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/explorer.e2e.ts::Explorer%20listing::New%20Folder%20from%20the%20folder%20actions%20adds%20the%20folder%20to%20the%20listing",
+      "targetId": "chromium",
+      "instructionDigest": "360bc03edc129a27f011b06c0d7377f9103a3224c11d23999f2ab23b9e69b0c6",
+      "paramsDigest": "d370b43c5e06d849c43f76874d8a6eb96213dcf34f0365e8313883075d75340f",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Folder actions, chose \"New Folder…\", entered \"reports\" and tapped Create. The dialog closed, a \"reports\" row appeared in the folder listing, and the footer now reads \"2 items\".",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/f917015b-ac23-4869-9cc4-a6dfaed55f0a/project?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/f917015b-ac23-4869-9cc4-a6dfaed55f0a/project?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "reports"
+      },
+      {
+        "role": "contentinfo",
+        "name": "2 items"
+      },
+      {
+        "role": "cell",
+        "name": "reports"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "contentinfo",
+        "name": "1 item"
+      }
+    ],
+    "endWaitMs": 13611,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -240,7 +240,31 @@ export function Dropdown({
     // (the modal's scale-in, a sidebar mid-fold) still counts as a move.
     let last = where();
     let raf = 0;
+    // The boxes that clip the chip (scrolling ancestors). The panel is fixed,
+    // so it is clipped by none of them: once the chip has scrolled out of one
+    // (under the settings modal's fixed search bar, off a page's top) the menu
+    // closes rather than float over whatever is there (owner, 2026-12-05).
+    const clips: HTMLElement[] = [];
+    for (let n = btnRef.current?.parentElement ?? null; n && n !== document.body; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === "auto" || oy === "scroll" || oy === "hidden") clips.push(n);
+    }
+    const hidden = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return false;
+      // Half out is out: past its middle the chip is mostly under whatever
+      // covers that edge, and a panel hung from it would sit over that.
+      const mid = (r.top + r.bottom) / 2;
+      return clips.some((c) => {
+        const b = c.getBoundingClientRect();
+        return mid < b.top || mid > b.bottom;
+      });
+    };
     const tick = () => {
+      if (hidden()) {
+        setOpen(false);
+        return;
+      }
       const at = where();
       if (at !== last) replace((n) => n + 1);
       last = at;

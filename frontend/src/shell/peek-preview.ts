@@ -286,7 +286,7 @@ export function ensureApps(): Promise<void> {
     .then(({ apps }) => {
       // A door-time adopt (`ensureAppFor`) that landed while this read was in
       // flight is the NEWER table; an older read must not write over it.
-      appsCache = appsCache ?? currentApps(apps, []);
+      appsCache = appsCache ?? currentApps(apps);
     })
     .catch(() => {
       // No desk, no preview. A failed read is "there is no app here" rather
@@ -361,7 +361,7 @@ export function ensureAppFor(project: string): Promise<boolean> {
         // Announce FIRST: the module-level listener above drops the cache on
         // the event, and the fresh table must survive it.
         announceCurrentAppsChanged();
-        appsCache = currentApps(apps, []);
+        appsCache = currentApps(apps);
         adoptedGen = gen;
         return true;
       }

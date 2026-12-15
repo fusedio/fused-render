@@ -288,9 +288,9 @@ export function failingCount(checks: AppCheck[]): number {
  *  header dot and `severityDotLabel` agree): the count excludes them, and a
  *  report whose only failing rows are info reads "Fix N suggestion(s)". */
 export function fixButtonLabel(checks: AppCheck[]): string {
-  // A contrib `git` row is not Claude's to fix (`isContribRow`): it never
-  // counts toward "Fix N issues".
-  const failing = checks.filter((c) => c.state === "fail" && !isContribRow(c));
+  // A contrib `git` row and the `preview` row are not Claude's to fix
+  // (`isClaudeFixable`): neither counts toward "Fix N issues".
+  const failing = checks.filter((c) => c.state === "fail" && isClaudeFixable(c));
   if (failing.length === 0) return "Nothing to fix";
   const issues = failing.filter((c) => effectiveSeverity(c) !== "info").length;
   if (issues > 0) return `Fix ${issues} ${issues === 1 ? "issue" : "issues"}`;
@@ -313,17 +313,17 @@ export function fixButtonLabel(checks: AppCheck[]): string {
  *  `failing_bits` list rather than three separate rows. */
 
 /** Origin is ahead of the local branch by a confirmed, nonzero count AND a
- *  Pull would actually succeed — the only condition worth a "Pull" button
- *  (B1, FIXES-round-1.md). `behind` is `null`/`undefined` until the async
- *  fetch resolves (or forever, with no remote to compare against), and `0`
- *  reads as confirmed up to date — neither shows Pull. Even a confirmed
- *  `behind > 0` is not enough on its own: `git_upstream.update_repo`'s
- *  preflight hard-refuses off the default branch (`not-default`) or over a
- *  dirty tree (`dirty`), so this also requires `onDefault`/`clean` to both
- *  be confirmed `true` — matching `RepoUpdatesDock`'s `on_default` gate for
- *  its own Update action. When Pull isn't offered for either reason, the
- *  row's own `detail` text says why (server-side `_repo_health_advice`) —
- *  this function only decides whether the BUTTON renders, not whether the
+ *  Pull would actually succeed — the only condition worth a "Pull" button.
+ *  `behind` is `null`/`undefined` until the async fetch resolves (or
+ *  forever, with no remote to compare against), and `0` reads as confirmed
+ *  up to date — neither shows Pull. Even a confirmed `behind > 0` is not
+ *  enough on its own: `git_upstream.update_repo`'s preflight hard-refuses
+ *  off the default branch (`not-default`) or over a dirty tree (`dirty`),
+ *  so this also requires `onDefault`/`clean` to both be confirmed `true` —
+ *  matching `RepoUpdatesDock`'s `on_default` gate for its own Update
+ *  action. When Pull isn't offered for either reason, the row's own
+ *  `detail` text says why (server-side `_repo_health_advice`) — this
+ *  function only decides whether the BUTTON renders, not whether the
  *  user finds out. */
 export function showsPullAction(check: AppCheck): boolean {
   return (
@@ -354,6 +354,12 @@ export function showsOpenInGitAction(check: AppCheck): boolean {
  *  (no git words for these copies). */
 export function isContribRow(check: AppCheck): boolean {
   return check.id === "git" && check.contrib === true;
+}
+
+/** A failing row a Claude fix session may take: not a contrib row (the app
+ *  page settles it) and not `preview` (the Doctor's Set preview screenshot). */
+export function isClaudeFixable(check: AppCheck): boolean {
+  return !isContribRow(check) && check.id !== "preview";
 }
 
 /** The app page's Overview — where a contrib row's decision waits. Spelled

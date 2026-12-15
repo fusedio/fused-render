@@ -1,6 +1,6 @@
 // Regression coverage for the retention-narrowing reversal (user: "don't
 // keep this in the list. just show popup. anything non actionable or error
-// doesn't belong in the list" — see DECISIONS-toasts-become-notifications.md).
+// doesn't belong in the list").
 //
 // useFileOps.ts's undo/redo confirmation dropped its `tier: "trail"`
 // override on the success branch (relocationToast's "Undid/Redid the

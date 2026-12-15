@@ -153,14 +153,18 @@ _INPUT_KEYS = {"execute": ("command", "cmd"),
                "read": ("file_path", "path", "filePath", "file"),
                "fetch": ("url",), "search": ("pattern", "query", "searchTerm")}
 _MCP_SERVER = "fused_render"
-#: A task's breakout offer (permission_server `EXPERT_BREAKOUT`), whose card
-#: the permission server raises itself for this host (`server_asks`).
-_EXPERT_BREAKOUT = "mcp__fused_render__expert_breakout"
+#: A task's expert tools whose card the permission server raises itself for
+#: this host (`server_asks`, permission_server `_EXPERT_CARDED`): the
+#: breakout offer, a new expert for the app, and the three edits of the
+#: app's own expert.
+_EXPERT_CARDED = tuple("mcp__fused_render__expert_" + t for t in (
+    "breakout", "create", "edit", "skill_save", "skill_delete"))
 #: How Cursor titles an MCP call's permission card: `<server>: <tool>`.
 _MCP_TITLE = re.compile(r"^(?P<server>[A-Za-z0-9_.-]+): (?P<tool>[A-Za-z0-9_.-]+)$")
 #: fused's own pane-server tools (permission_server.py).
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
-                          "terminal_read", "terminal_send", "s3_search", "s3_read"})
+                          "terminal_read", "terminal_send", "s3_search", "s3_read",
+                          "workbench_envs"})
 # `session/load` answers only AFTER its replay has streamed (Cursor awaits
 # `replayConversationHistory` before replying), so the quiet wait is short;
 # kept, bounded, for an update that trails the reply.
@@ -878,7 +882,8 @@ class _Host:
         # through (D4); its MCP servers' tools are respelled to Claude's
         # names (`_map_tool`'s `servers`), as the pane tool already is; and
         # the tools its spec says ask every time (`ask`: a new canvas, a new
-        # task), like a task's `expert_breakout` (agent.py `_EXPERTS_FILE`),
+        # task), like a task's breakout, create and edits (agent.py
+        # `_EXPERTS_FILE`),
         # get their card from the SERVER whatever the mode (experts/launch.py
         # `ask_card`, permission_server `_handle_expert`), so Cursor's own
         # card for such a call is answered allow here without a card: one
@@ -887,7 +892,7 @@ class _Host:
         self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
         self.server_asks = frozenset(
             [str(t) for t in (spec.get("ask") or []) if isinstance(t, str)]
-            + ([_EXPERT_BREAKOUT] if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
+            + (list(_EXPERT_CARDED) if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
         self.mcp_servers = tuple(sorted(
             (_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {},
             key=len, reverse=True))
@@ -1855,15 +1860,21 @@ class _Host:
                 if hold:
                     held += 1
                     continue
-                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
-            elif row.get("type") == "control_request":
-                self._handle_control(row)
+            # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
+            # entry. `_unqueue` removes an undrained one from `inbox/`; if that
+            # wins, the rename fails here and the line is never sent.
             if not os.path.isdir(done):
                 _private_dirs(done)
             try:
                 os.replace(src, os.path.join(done, name))
+            except FileNotFoundError:
+                continue
             except OSError:
                 pass
+            if row.get("type") == "user":
+                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
+            elif row.get("type") == "control_request":
+                self._handle_control(row)
         return held
 
     @staticmethod
@@ -2430,6 +2441,7 @@ def _run_spare(req: dict) -> None:
             _kill_cli(cli)
     if not adopted:
         return
+    agent._APP_PYTHON = real.get("app_python", "")
     run_dir = real["run_dir"]
     if os.path.exists(os.path.join(run_dir, "cancelled")):
         sys.stderr.write("cursor_host: run cancelled before the spare was adopted\n")
@@ -2476,6 +2488,7 @@ def main() -> None:
         sys.stderr.write("cursor_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Cursor's env, not Claude's: the `CLAUDE_CODE_*` switches stripped,
     # `CURSOR_API_KEY` as found, and `NO_OPEN_BROWSER=1` (§3). No chat id:

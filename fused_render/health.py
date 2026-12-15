@@ -12,7 +12,8 @@ Three small things the diagnostics bundle joins on:
   uvicorn thread dying) — to `<log home>/outages.jsonl`.
 * **Resource trail.** `ResourceTrail` appends one line every `INTERVAL_S`
   to `<log home>/resources.jsonl`: this process's RSS, child RSS by kind,
-  host memory, swap, load. Bounded to roughly a day (`MAX_LINES`). It uses
+  host memory, swap, load; it warns once when the child count runs away
+  (`CHILD_WARN`). Bounded to roughly a day (`MAX_LINES`). It uses
   the sysmon backend's process walk but runs regardless of the Monitor pref,
   which only governs the UI (D8).
 """
@@ -136,6 +137,10 @@ def record_event(kind: str, **fields) -> dict:
 INTERVAL_S = 20.0
 MAX_LINES = 4400  # ~24 h at 20 s
 _RING_CHECK_EVERY = 50
+# A server normally has a handful of children (tens with many chats open). Past this it is leaking them: one
+# run reached 32k, used up the per-user process limit and made every new thread fail. Warn, never kill:
+# which of them are safe to kill is not something this module can know.
+CHILD_WARN = 500
 
 
 def resources_path() -> str:
@@ -194,6 +199,7 @@ class ResourceTrail:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._count = 0
+        self._child_alarm = False
         if backend is None:
             try:
                 from fused_render import sysmon
@@ -301,6 +307,7 @@ class ResourceTrail:
 
     def sample_once(self) -> dict:
         row = self.sample()
+        self._watch_children(row.get("children"))
         path = self.path
         with self._lock:
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -310,6 +317,17 @@ class ResourceTrail:
             if self._count % _RING_CHECK_EVERY == 0:
                 self._trim(path)
         return row
+
+    def _watch_children(self, kinds) -> None:
+        """One warning (log + outage record) when the child count passes CHILD_WARN, re-armed once it falls
+        below half of it. A runaway child tree is otherwise invisible until threads stop starting."""
+        total = sum(k.get("n", 0) for k in (kinds or {}).values())
+        if total > CHILD_WARN and not self._child_alarm:
+            self._child_alarm = True
+            logger.warning("runaway child processes: %d under pid %d (%s)", total, os.getpid(), kinds)
+            record_event("runaway-children", count=total, children=kinds)
+        elif total < CHILD_WARN // 2:
+            self._child_alarm = False
 
     @staticmethod
     def _trim(path: str) -> None:

@@ -7,12 +7,7 @@
 // navigation. Each flag module's header says why its reader caches.
 import {
   putAppSharingEnabled,
-  putCanvasesEmbedProxy,
   putCanvasesEnabled,
-  putRailExtrasEnabled,
-  putLeftRailPeekEnabled,
-  putWorkspaceTabsEnabled,
-  putRailSectionCapEnabled,
   putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -21,8 +16,6 @@ import {
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
-  putBreakoutEnabled,
-  putExpertsEnabled,
   putTaskSummaryTitlesEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
@@ -30,20 +23,18 @@ import {
 } from "@platform/lib/api";
 import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
-import { publishRailExtras } from "../claude-rail/rail-extras-flag";
-import { publishLeftRailPeek } from "../left-rail/left-rail-peek-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
-import { publishExpertsEnabled } from "@platform/lib/experts-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
   publishChatRecapEnabled,
-  publishBreakoutEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { navigateUrl } from "@platform/lib/router";
+import { ArrowRight } from "lucide-react";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -65,33 +56,6 @@ export function ProjectQueueControl({ prefs, onChange }: PrefControlProps) {
       // refreshed by a mount; a composer already on screen would keep
       // admitting (or not) by the old answer until a navigation.
       after={(next) => publishProjectQueueEnabled(next.queue?.enabled === true)}
-      onChange={onChange}
-    />
-  );
-}
-
-// Breakout side chats: research-only side chats seeded with messages from a conversation. Opt-in beta.
-export function BreakoutControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="breakout"
-      checked={prefs.breakout?.enabled === true}
-      put={putBreakoutEnabled}
-      after={(next) => publishBreakoutEnabled(next.breakout?.enabled === true)}
-      onChange={onChange}
-    />
-  );
-}
-
-// Experts (docs/experts.md): their Bots rows, the task tools and the
-// breakout's "With". Published so an open page shows or drops them at once.
-export function ExpertsControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="experts"
-      checked={prefs.experts?.enabled === true}
-      put={putExpertsEnabled}
-      after={(next) => publishExpertsEnabled(next.experts?.enabled === true)}
       onChange={onChange}
     />
   );
@@ -249,11 +213,24 @@ export function ContribRemixControl({ prefs, onChange }: PrefControlProps) {
 // "Enable Fused Workbench" (Preferences > Integrations > Fused Workbench; owner, 2026-11-26):
 // the old Canvases flag under a new name and page — turning Workbench on is
 // turning Canvases on, so there is one switch and one pref.
+//
+// "Open canvases →" beside the switch while it is on (owner, 2026-12-15): turn
+// it on and go straight to the catalog — the page the + tab's "+ Canvas"
+// opens. Settings is a frame; a hop to /canvases closes it and runs in the
+// window (settings-modal.ts).
 export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow
       id="canvases"
       checked={prefs.canvases.enabled}
+      controlLead={
+        prefs.canvases.enabled && (
+          <button type="button" className="wb-open" onClick={() => void navigateUrl("/canvases")}>
+            Open canvases
+            <ArrowRight aria-hidden="true" />
+          </button>
+        )
+      }
       put={putCanvasesEnabled}
       // The sidebar beside this page reads the flag from its own store; the
       // row and the Settings-menu entry appear (or go) with the switch.
@@ -263,115 +240,9 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-// No publish: the proxy follows the pref on the next canvas status read, which
-// every page that frames a canvas makes before it frames it. Off stops it at
-// once (shell/prefs.py). The settings file can pin it, like the env var that
-// pins the default environment.
-export function CanvasesEmbedProxyControl({ prefs, onChange }: PrefControlProps) {
-  const locked = prefs.canvases.embed_proxy_locked === true;
-  const on = prefs.canvases.embed_proxy === true;
-  return (
-    <PrefToggleRow
-      id="canvases-embed-proxy"
-      checked={on}
-      put={putCanvasesEmbedProxy}
-      disabled={locked}
-      status={
-        locked ? (
-          <>
-            Pinned {on ? "on" : "off"} by <code>[render] canvases_embed_proxy_enabled</code> in{" "}
-            <code>~/.fused/settings.toml</code>.
-          </>
-        ) : undefined
-      }
-      onChange={onChange}
-    />
-  );
-}
-
-// RAIL EXTRAS (owner, 2026-11-23): one switch for the rail's mode doors and
-// free pins.
-export function RailExtrasControl({ prefs, onChange }: PrefControlProps) {
-  const on = prefs.rail_extras?.enabled === true;
-  return (
-    <PrefToggleRow
-      id="rail-extras"
-      checked={on}
-      put={putRailExtrasEnabled}
-      after={(next) => publishRailExtras(next.rail_extras)}
-      onChange={onChange}
-    />
-  );
-}
-
-// SIDEBAR PREVIEWS (owner, 2026-11-27): the collapsed left sidebar's hover
-// cards (shell/left-rail).
-export function LeftRailPeekControl({ prefs, onChange }: PrefControlProps) {
-  const on = prefs.left_rail_peek?.enabled === true;
-  return (
-    <PrefToggleRow
-      id="left-rail-peek"
-      checked={on}
-      put={putLeftRailPeekEnabled}
-      after={(next) => publishLeftRailPeek(next.left_rail_peek)}
-      onChange={onChange}
-    />
-  );
-}
-
-// TABS AND SIDE PANEL (D1514): a window is a workspace host or not for its
-// whole life (the shell reads the flag from /api/config before its first
-// render), so a saved change reloads the TOP window — this page may itself be
-// a tab inside one.
-export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="workspace-tabs"
-      checked={prefs.workspace_tabs?.enabled === true}
-      put={putWorkspaceTabsEnabled}
-      after={(next) => {
-        try {
-          const top = window.top ?? window;
-          // SWITCHED OFF FROM INSIDE A TAB: the window comes back as the plain
-          // shell on THIS page, not on the host's address — that one still
-          // carries `_tabs` / `_right`, which mean nothing there.
-          if (next.workspace_tabs?.enabled !== true && top !== window) {
-            top.location.replace(location.pathname + location.search);
-          } else top.location.reload();
-        } catch {
-          // A cross-origin top (an external page framing this one): reload
-          // what we can reach.
-          window.location.reload();
-        }
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
-// RAIL: THREE TASKS PER SECTION (owner, 2026-11-30): the workspace host
-// reads it from /api/config with the tabs flag, once — so a saved change
-// reloads the top window, as its parent's does.
-export function RailSectionCapControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="rail-section-cap"
-      checked={prefs.rail_section_cap?.enabled === true}
-      put={putRailSectionCapEnabled}
-      after={() => {
-        try {
-          (window.top ?? window).location.reload();
-        } catch {
-          window.location.reload();
-        }
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
-// BROWSER TABS (SPEC §58): read from /api/config with the tabs flag, once —
-// so a saved change reloads the top window, as its parent's does.
+// BROWSER TABS (SPEC §58, D1578): the shell reads it from /api/config once,
+// before its first render — so a saved change reloads the TOP window (this
+// page is itself a tab inside it).
 export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow

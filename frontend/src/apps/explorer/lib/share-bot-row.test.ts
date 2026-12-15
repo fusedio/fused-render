@@ -6,7 +6,7 @@ describe("shareBotRow", () => {
     for (const isDir of [false, true]) {
       const rows = shareBotRow({ botsAvailable: true, isDir, onClick: () => {} });
       expect(rows.length).toBe(1);
-      expect((rows[0] as { label: string }).label).toBe("Share with bot…");
+      expect((rows[0] as { label: string }).label).toBe("Send to bot…");
     }
   });
   test("absent where there are no bots", () => {

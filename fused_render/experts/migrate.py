@@ -13,15 +13,12 @@ git history and the root's `.state/` (tokens, the seeded list, trash). The owner
   and the transcript paths kept in `state.json` and in the inbox pointer files are repointed. The server's own
   stores that name a folder (recents, bookmarks, the desk) are re-rooted by `app_state_move.rewrite_stores`.
 
-The stored switch moves with it: `specialists_enabled` in prefs.json becomes `experts_enabled`.
-
-Runs once per machine, before the shipped experts are seeded, whether the switch is on or off. The stamp
+Runs once per machine, before the shipped experts are seeded. The stamp
 (`<home>/experts_migration.json`) is written even when there was nothing to move, so an old build that later
 recreates `<workspace>/specialists` can never cause the delete above to run against experts in use; and since the
 stamp is per app home while a workspace can be shared by two, the moved root also carries a marker
-(`.state/migrated-from-specialists`) that stops any later run from deleting it. An `experts_enabled` already stored
-when this runs belongs to the expert bots removed in #2426 and is dropped. A move that
-raised is not stamped and is tried again on the next start. Never raises past `run_once`.
+(`.state/migrated-from-specialists`) that stops any later run from deleting it. A move that raised is not stamped
+and is tried again on the next start. Never raises past `run_once`.
 """
 from __future__ import annotations
 
@@ -38,7 +35,6 @@ _STAMP_NAME = "experts_migration.json"
 OLD_ROOT = "specialists"
 OLD_MANIFEST = "specialist.json"
 OLD_APP_DIR = ".specialist"
-OLD_PREF = "specialists_enabled"
 #: Written into the root's `.state/` as it moves: an experts root that has it is never deleted by a later run.
 MARKER = "migrated-from-specialists"
 
@@ -51,21 +47,6 @@ def _stamp_path() -> str:
 
 def _old_root() -> str:
     return os.path.join(os.path.dirname(paths.root()), OLD_ROOT)
-
-
-def _move_pref() -> None:
-    from fused_render.shell import prefs
-
-    with prefs._PREFS_LOCK:
-        data = prefs.read_prefs()
-        if OLD_PREF in data:
-            data["experts_enabled"] = data.pop(OLD_PREF)
-        elif "experts_enabled" in data:
-            # Stored before this ran, so it is the switch of the expert bots removed in #2426, not this one.
-            data.pop("experts_enabled")
-        else:
-            return
-        prefs._store(data)
 
 
 def _rename(folder: str, old: str, new: str) -> None:
@@ -158,7 +139,6 @@ def run_once() -> None:
     try:
         if hm.read_json(stamp, {}).get("done"):
             return
-        _move_pref()
         moved = migrate()
         hm.write_json(stamp, {"done": True, "moved": moved})
     except Exception:  # noqa: BLE001 — the server still starts; the next start tries again

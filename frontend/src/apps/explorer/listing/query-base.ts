@@ -31,7 +31,7 @@ export function escapesBase(query: string): boolean {
   return query.split("/").includes("..");
 }
 
-// SPEC-omnibox-search-affordance.md correction (2026-09-10): `escapesBase`
+// `escapesBase`
 // above answers "could this query's base be anywhere other than the box's
 // own root" from SHAPE alone, with no `fsPath` — exactly what
 // `isPathShapedQuery` (path-shaped-query.ts) needs, and it stays exactly as

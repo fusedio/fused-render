@@ -920,6 +920,34 @@ def test_live_task_notification_carries_ids_and_source(agent, tmp_path):
         ("a1", "toolu_7", "task")
 
 
+def test_a_background_subagents_own_jobs_draw_no_notice(agent, tmp_path):
+    """A background subagent's shells land top-level in out.jsonl; only their
+    `task_started` says `owned_by_subagent`. Each finished one used to draw a
+    main-chat notice, dozens of them under one subagent card."""
+    owned = _wake_row(summary="Poll runs")
+    owned.update(task_id="b1", tool_use_id="toolu_sub")
+    mine = _wake_row()
+    mine.update(task_id="b2", tool_use_id="toolu_main")
+    data = _poll_rows(agent, tmp_path, [
+        {"type": "system", "subtype": "task_started", "task_id": "b1",
+         "tool_use_id": "toolu_sub", "owned_by_subagent": True},
+        owned,
+        {"type": "system", "subtype": "task_started", "task_id": "b2",
+         "tool_use_id": "toolu_main"},
+        mine,
+    ])
+    assert [s.get("task_id") for s in data["segments"]] == ["b2"]
+
+
+def test_a_subagent_job_started_before_the_rows_draws_no_notice(agent):
+    """The poll window can begin after the job's `task_started`: the run-wide
+    owned ids (`_subagent_task_ids`) name it instead."""
+    row = _wake_row(summary="Poll runs")
+    row.update(task_id="b1")
+    assert agent._segments_from_rows([row], sub_jobs=frozenset({"b1"})) == []
+    assert [s["kind"] for s in agent._segments_from_rows([row])] == ["notice"]
+
+
 # ----- run-end wakes: peer messages, scheduled wake-ups, silent wakes, `wake`
 
 _PEER_BODY = "SECRET-PEER-BODY please summarise the findings"
@@ -1189,16 +1217,6 @@ def test_a_transcript_that_does_not_exist_yet_still_answers_a_watermark(
     # ...and a refused id names no file at all rather than one it did not check.
     bad = agent._history(str(target), "../escape")
     assert bad["turns"] == [] and bad["transcript"]["path"] == ""
-
-
-def test_the_watermark_is_stat_ed_before_the_rows_are_read(agent):
-    """Order is the guarantee: a stat taken AFTER the read would describe rows
-    the payload does not contain — a turn silently swallowed for good. Taken
-    first, a write that lands mid-read costs one redundant re-render."""
-    src = open(os.path.join(AGENT_DIR, "agent.py"), encoding="utf-8").read()
-    body = src[src.index("def _history(file: str, session_id: str, app_reads: bool = False,"):]
-    body = body[:body.index("\ndef ")]
-    assert body.index("_transcript_stat(path)") < body.index("for line in open(path")
 
 
 # ----------------------------------------------- the context-window reading
@@ -1478,23 +1496,6 @@ def test_history_context_follows_a_compaction(agent, tmp_path, monkeypatch):
         rows[0], {"type": "system", "subtype": "compact_boundary"},
     ])
     assert out["context"] is None
-
-
-def test_poll_reports_the_context_reading_mid_turn():
-    """The CLI updates its statusline after every API RESPONSE, and one turn
-    that calls six tools is seven responses — so the poll carries the same
-    reading history does, off `message_start` (the earliest the input counts
-    exist) and off the finished `assistant` rows.
-
-    A source read rather than a run: `_poll` wants a live run dir and a live
-    CLI, and what is worth pinning is that both seats exist and that both go
-    through the one filter."""
-    src = open(os.path.join(AGENT_DIR, "agent.py"), encoding="utf-8").read()
-    body = src[src.index("def _poll(run_id: str"):]
-    body = body[:body.index("\ndef ")]
-    assert body.count("_context_usage(") == 2
-    assert 'ev.get("message")' in body
-    assert '"context": context,' in body
 
 
 def _app_state_rows(agent):

@@ -5,6 +5,7 @@ import {
   buildDiagnostics,
   clearUdfSaved,
   fetchDiagnosticsPlan,
+  fetchDiagnosticsStatus,
   fetchUdfSavedStats,
   fetchServerHealth,
   putCallsEnabled,
@@ -15,6 +16,7 @@ import {
   type CallsParamsMode,
   type DiagnosticsPlan,
   type DiagnosticsResult,
+  type HttpError,
   type UdfSavedStats,
 } from "@platform/lib/api";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
@@ -351,6 +353,8 @@ function diagnosticsSince(win: DiagnosticsWindow, startedAt: number | null): num
 // the bottom Activity dock shows it (its row links back here). Module state,
 // not component state, so coming back mid-build shows "Collecting…" and a
 // finished build's path instead of an idle button that could start a second.
+// Closing the page drops the module too, so the server holds the run as well:
+// a fresh page asks `/api/diagnostics/status` and, mid-build, polls it.
 type DiagnosticsRun = {
   busy: boolean;
   /** Whether the run in flight reads the system log — its status line. */
@@ -370,13 +374,56 @@ function subscribeDiagRun(l: () => void) {
     diagListeners.delete(l);
   };
 }
+// True while this page's own POST is out: it reports the outcome itself, and
+// a follow poll that raced it must not paint its run idle or stale.
+let diagOwnPost = false;
 async function startDiagnostics(opts: { since_s?: number; system_log: boolean }) {
   if (diagRun.busy) return;
+  diagOwnPost = true;
   setDiagRun({ busy: true, systemLog: opts.system_log, result: null, error: null });
   try {
     setDiagRun({ busy: false, result: await buildDiagnostics(opts) });
   } catch (e) {
+    // Another page (or one closed since) started a build first: follow it.
+    if ((e as HttpError).status === 409) {
+      diagOwnPost = false;
+      void followDiagnostics();
+      return;
+    }
     setDiagRun({ busy: false, error: (e as Error).message });
+  } finally {
+    diagOwnPost = false;
+  }
+}
+
+const DIAG_POLL_MS = 1000;
+let diagFollowing = false;
+/** Mirror the server's run into `diagRun` until it is no longer running.
+ *  Only when this page did not start it — its own POST already reports. */
+async function followDiagnostics() {
+  if (diagFollowing) return;
+  diagFollowing = true;
+  try {
+    for (;;) {
+      let s;
+      try {
+        s = await fetchDiagnosticsStatus();
+      } catch {
+        // Server unreachable: drop back to idle rather than spin "Collecting…".
+        if (diagRun.busy && !diagOwnPost) setDiagRun({ busy: false });
+        return;
+      }
+      if (diagOwnPost) return;
+      if (!s.running) {
+        setDiagRun({ busy: false, systemLog: s.system_log, result: s.result, error: s.error });
+        return;
+      }
+      if (!diagRun.busy || diagRun.systemLog !== s.system_log)
+        setDiagRun({ busy: true, systemLog: s.system_log, result: null, error: null });
+      await new Promise((r) => setTimeout(r, DIAG_POLL_MS));
+    }
+  } finally {
+    diagFollowing = false;
   }
 }
 
@@ -459,6 +506,12 @@ export function DiagnosticsControl() {
   const [systemLog, setSystemLog] = useState(() => diagRun.busy && diagRun.systemLog);
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
+  // A page opened mid-build (or after one finished while it was closed)
+  // learns of it here; a build this page started is already in `diagRun`.
+  useEffect(() => {
+    if (!diagRun.busy && !diagRun.result && !diagRun.error) void followDiagnostics();
+  }, []);
+
   useEffect(() => {
     let alive = true;
     fetchServerHealth()
@@ -522,7 +575,7 @@ export function DiagnosticsControl() {
       {isMac && (
         <label className="settings-inline-switch">
           <Switch
-            checked={systemLog}
+            checked={busy ? run.systemLog : systemLog}
             disabled={busy}
             onCheckedChange={(c) => setSystemLog(!!c)}
             className="settings-switch"

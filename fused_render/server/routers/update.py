@@ -52,3 +52,34 @@ def api_update_install(body: InstallRequest | None = None,
     if (error := _require_fused(x_fused)) is not None:
         return error
     return _manager().install(expected_version=body.expected_version if body else None)
+
+
+# -- rollback (update/rollback.py) --------------------------------------------
+
+
+@router.get("/api/update/rollback")
+def api_update_rollback_options():
+    """The releases the Settings "Roll back" row offers, each with the data
+    changes it predates. A network read of the release index, so only when
+    the row is opened."""
+    return _manager().rollback_options()
+
+
+class RollbackRequest(BaseModel):
+    version: str
+
+
+@router.post("/api/update/rollback")
+def api_update_rollback(body: RollbackRequest,
+                        x_fused: str | None = Header(default=None)):
+    if (error := _require_fused(x_fused)) is not None:
+        return error
+    return _manager().start_rollback(body.version)
+
+
+@router.post("/api/update/resume")
+def api_update_resume(x_fused: str | None = Header(default=None)):
+    """End the hold a rollback set, and check for a release."""
+    if (error := _require_fused(x_fused)) is not None:
+        return error
+    return _manager().resume_updates()

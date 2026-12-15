@@ -4,6 +4,7 @@
 // and interception of the file chooser and of drags (a bot's own file input or drag must reach Chrome untouched).
 // Everything here is per CDP session: re-applied on every socket (onOpen) and forgotten with it (onReset).
 import { pickFile } from "@platform/lib/api";
+import { hostSeamDragging } from "@platform/lib/workspace-bridge";
 import { askAuth, askConfirm, askPrompt } from "../dialogs/ask";
 import { cur, showToast } from "../state/store";
 import { api } from "./api";
@@ -20,12 +21,16 @@ const authSeen = new Set<string>();
 // addresses elements by ref and scales its screenshots, so any size suits it). Sent while the live view is open, whoever
 // drives, so the frame fills the stage; the size sticks for the bot afterwards. Per bot: the last size sent is remembered
 // so a poll or a store change does not repeat it. Not mid-drag: each resize takes Chrome seconds, and a pointer that pauses on the
-// gutter would send one per pause; root.dragging (lib/layout.ts) holds it until the drag ends (onDragEnd, App.installStage).
+// gutter would send one per pause; root.dragging (lib/layout.ts) holds it until the drag ends (onDragEnd, App.installStage), and
+// the workspace panel's seam drag (hostSeamDragging) until it is let go.
 let fitted: { id: string; size: string } | null = null;
 let fitting = false, refit = false;  // one resize in flight at a time (each takes Chrome up to seconds on a heavy page); the newest size follows
 export function fitViewport(): void {
   const b = cur(); const stage = document.getElementById("stage");
   if (!b || !stage || !inFull() || !stage.clientWidth || !stage.clientHeight || botsRoot().classList.contains("dragging")) return;
+  // The workspace panel's seam drag resizes this whole frame (root.dragging is only the page's own gutters): look again
+  // after the debounce until it is let go, then fit once.
+  if (hostSeamDragging()) { fitViewportSoon(); return; }
   const size = `${Math.round(stage.clientWidth)}x${Math.round(stage.clientHeight)}`;
   if (fitted && fitted.id === b.id && fitted.size === size) return;
   if (fitting) { refit = true; return; }

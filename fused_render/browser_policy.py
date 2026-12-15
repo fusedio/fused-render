@@ -1,7 +1,7 @@
 """Browser tabs (SPEC §58): the pure half of the native side.
 
-With tabs on (SPEC §56) and the ``browser_tabs_enabled`` preference, a
-workspace host window of the macOS app shows WEB PAGES as tabs. A browser tab
+With the ``browser_tabs_enabled`` preference on, a workspace host window
+(SPEC §56) of the macOS app shows WEB PAGES as tabs. A browser tab
 is an ordinary tab frame on the shell page ``/browser?url=…``; that page draws
 a toolbar and an empty box, and the native side lays a second Chromium view
 exactly over the box (`browser_views.py`). An iframe cannot do this job: most

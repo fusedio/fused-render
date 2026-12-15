@@ -273,11 +273,11 @@ def test_note_folders_never_queues_the_filesystem_root():
 
 
 # --------------------------------------------------------- hint wiring
-# (SPEC-scan-cost.md part 2: a folder noted through `note_folders` — the
-# watcher already observed it change, in process — is scanned with a
-# `forced` hint instead of an unhinted (journal-replaying, or full) scan. A
-# folder noted through `note()` (an app mutation) never is: a rename needs a
-# real recursive walk of the new name's subtree, which nothing "hints" at.
+# A folder noted through `note_folders` — the watcher already observed it
+# change, in process — is scanned with a `forced` hint instead of an
+# unhinted (journal-replaying, or full) scan. A folder noted through
+# `note()` (an app mutation) never is: a rename needs a real recursive walk
+# of the new name's subtree, which nothing "hints" at.
 
 def test_a_single_watcher_folder_is_started_with_itself_as_the_hint():
     f = Fake()
@@ -592,7 +592,7 @@ def test_note_index_folders_queues_normally_while_indexing_is_on(monkeypatch,
 
 def test_note_index_folders_passes_hinted_through(monkeypatch, tmp_path):
     """The watcher's burst-overflow and periodic-backstop forwards pass
-    `hinted=False` (SPEC-scan-cost.md part 2) — this is the one seam that has
+    `hinted=False` — this is the one seam that has
     to carry it from `note_index_folders` down to `RescanQueue.note_folders`,
     since `_queue` is a module-level singleton neither caller constructs."""
     import fused_render.shell.prefs as prefs_mod

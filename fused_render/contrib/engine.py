@@ -810,6 +810,13 @@ def _after_in(root, fol, done, *, move, backup, pulled, text) -> dict:
     your change…" in ONE store update. A settle that cannot run now (Claude
     working) leaves both for the next sync. Otherwise the move's own line."""
     _note_head(root)
+    if move:
+        # New files landed: the app's own experts (experts/owned.py) follow
+        # the packed files they carry, off this thread. Every Bring in and
+        # every automatic update passes here.
+        from fused_render import appfile
+
+        appfile.apply_experts_later(root)
     rec = store.get(root) or {}
     who = _who(rec)
     p = _proposal(rec)

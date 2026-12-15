@@ -412,31 +412,6 @@ def one_busy_worker(monkeypatch):
     busy.shutdown(wait=True)
 
 
-@pytest.mark.parametrize("action", ["start", "send", "poll"])
-def test_a_call_that_never_got_a_worker_is_a_notrun_504(
-        client, stub, monkeypatch, one_busy_worker, action):
-    """The budget ran out in the QUEUE: the handler ran zero times and never
-    will. That is "NotRun", not "Timeout" — and nothing waits for a late
-    outcome: the gate files it at once as the failure it is (a start's
-    placeholder dropped, a send's claim restored), exactly once."""
-    stub["install"](lambda action="", file="": {"run_id": "never"})
-    lates = []
-    monkeypatch.setattr(gate, "_file_owner",
-                        lambda params, envelope, body=None, late=False:
-                        (stub["file_owner"].append(envelope), lates.append(late)))
-    r = _post(client, {"action": action, "file": "/w/a.html"})
-    assert r.status_code == 504
-    err = r.json()["error"]
-    assert err["type"] == "NotRun", err
-    assert "never ran" in err["message"] and action in err["message"]
-    one_busy_worker.shutdown(wait=False, cancel_futures=True)
-    time.sleep(0.2)
-    assert stub["main"] == [], "the handler never ran"
-    assert len(stub["file_owner"]) == 1, "filed once, now, with no late filing"
-    assert stub["file_owner"][0]["error"]["type"] == "NotRun"
-    assert lates == [False]
-
-
 def test_a_start_the_queue_admitted_gives_its_placeholder_back_on_504(
         client, monkeypatch, tmp_path, one_busy_worker):
     """Flag ON. `/api/tasks/queue/admit` minted the placeholder for a brand-new

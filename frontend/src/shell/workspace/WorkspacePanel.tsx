@@ -5,9 +5,8 @@
 // (owner, 2026-12-01): the Tasks and the Bots page are tabs on the left
 // (WS-49, WS-50), and the chats the Tasks page opens are this panel's.
 //
-// ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
-// a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
-// and the stored width goes back to the floor (useAppPageClaudePane's gesture).
+// ITS LEFT EDGE IS A SEAM: a drag resizes it; let go more than CLOSE_UNDER
+// past the floor, it closes and the stored width goes back to the floor.
 // The width is the viewer's (panel-width.ts), clamped by CSS against the row:
 // the tabs keep 320px and the rail its own.
 //
@@ -25,9 +24,16 @@
 // kept seat of its own — the one shown, the rest hidden and inert — drawn in
 // the order they were made, so the shown one changing moves nothing.
 //
+// ITS CHAT'S HEAD DRAGS OUT (owner, 2026-12-07: "drag the sidebar header to
+// get into a pinned floating window, remember size"; panel-detach.ts): a
+// press on an empty part of the shown chat's head that travels past the
+// rail cards' threshold closes the panel, and the chat floats on as a pinned
+// window A card under the pointer.
+//
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
+import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
@@ -36,10 +42,17 @@ import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
+import { onDragLost } from "@platform/lib/dragEnd";
+import { WS_SEAM_DRAG_CLASS } from "@platform/lib/workspace-bridge";
+import { usePanelDetach } from "./panel-detach";
+import { detachTaskKey, PANEL_HEAD_SELECTOR } from "./panel-detach-lib";
+import { DRAG_TO_PIN_HINT, MOVE_CONTROL_SELECTOR } from "@shell/claude-rail/rail-move-lib";
+import { useTasksPulseRows } from "@shell/tasksPulse";
+import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 
-/** How far under the floor a drag shuts the panel (the canvas page's number). */
+/** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
-/** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
+/** The tabs' floor. */
 const LEFT_MIN_W = 320;
 
 /** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */
@@ -62,6 +75,10 @@ export interface WorkspacePanelProps {
   /** A drag past the floor: close — true once it closed (a chat's leave
    *  guard may say no). */
   onDragClose: () => Promise<boolean>;
+  /** The chat's head dragged out (panel-detach.ts): null closes the panel
+   *  (true once it closed — a chat's leave guard may say no), a view opens
+   *  it again (an Escape mid-drag). Neither adds a history entry. */
+  onDetachView: (view: RightView | null) => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
   /** The active tab's page, for the chat's Screenshot / Comment / Annotate
@@ -81,6 +98,13 @@ export interface WorkspacePanelProps {
   /** A chat mount's unsent notes per page key, when they change, shown or
    *  hidden; `{}` on unmount (workspace-lib `reportSeatNotes`). */
   onPageNotes: (mount: string, counts: Record<string, number>) => void;
+  /** The active tab's place (claude-rail-lib `placeRoot` of the rail's
+   *  place), or null: a chat head's tag naming it reads as the rail windows'
+   *  does (ChatView `pageRoot`; owner, 2026-12-04). */
+  pageRoot: string | null;
+  /** The active tab's place by name and the new chat there (ChatView
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
+  newTaskHere: NewTaskHere;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -115,6 +139,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   // BESIDE THE TABS OR OVER THEM (workspace-lib `panelLayout`): the row and
   // the rail measured, never the frames, so a drag reflows nothing extra.
   const [layout, setLayout] = useState<{ overlay: boolean; width: number; right: number }>({ overlay: false, width: PANEL_MIN_W, right: 0 });
+  const tasksLeft = useTasksLeft();
   useLayoutEffect(() => {
     const row = boxRef.current?.parentElement;
     if (!drawn || !row) return;
@@ -129,7 +154,9 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     ro.observe(row);
     if (rail) ro.observe(rail);
     return () => ro.disconnect();
-  }, [drawn]);
+    // `tasksLeft`: the rail leaves the row (or comes back) when the
+    // preference flips, so the rail measured is looked up again.
+  }, [drawn, tasksLeft]);
   const overlay = layout.overlay;
 
   // A DRAG WHOSE SEAM WENT AWAY (the panel closed or went over the tabs under
@@ -144,6 +171,43 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     }
   });
   useLayoutEffect(() => () => dragStop.current?.(), []);
+  // …AND A DRAG WHOSE RAIL LEFT THE ROW under the hand (the "Tasks on the
+  // left" switch, flipped in another window): the panel's right edge — what
+  // the gesture read at its press — moved by the rail's width without the row
+  // changing size, so it is over (CodeRabbit, #2856).
+  useLayoutEffect(() => {
+    if (!dragStop.current) return;
+    dragStop.current();
+    setDragging(false);
+  }, [tasksLeft]);
+
+  // THE HEAD'S DRAG-OUT (header): the shown chat, read at the press.
+  const live = useRef(p);
+  live.current = p;
+  const onHeadDown = usePanelDetach({
+    box: boxRef,
+    chat: () => {
+      const { view, chats } = live.current;
+      if (view?.kind !== "chat") return null;
+      const seat = chats.seats.find((s) => s.id === chats.shown);
+      if (!seat) return null;
+      const q = new URLSearchParams(seat.query);
+      return { sessionId: q.get("session_id") || null, queued: q.get("queued") || null, file: seat.file, view };
+    },
+    setView: (view) => live.current.onDetachView(view),
+  });
+
+  // …AND ITS GRAB CURSOR (owner, 2026-12-08: "there is no grab icon? make
+  // sure experience is nearly same"): a chat with a session that has run —
+  // the folder's home and a queued chat have nothing to drag out.
+  const shownSeat = v?.kind === "chat" ? p.chats.seats.find((s) => s.id === p.chats.shown) : undefined;
+  const shownQ = shownSeat ? new URLSearchParams(shownSeat.query) : null;
+  // …nor an archived task, nor one the pulse has no row for yet (owner,
+  // 2026-12-08: "for archived tasks let's not show the grab icon"): the drag's
+  // own test (panel-detach-lib `detachTaskKey`).
+  const shownSession = shownQ?.get("session_id") || null;
+  const pulseRows = useTasksPulseRows(shownSession !== null);
+  const detachable = detachTaskKey(shownSession, shownQ?.get("queued") || null, pulseRows) !== null;
 
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -162,7 +226,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     // swallows a captured pointer stream). A class on the row, set here: as
     // `.ws-row:has(.ws-panel.is-dragging)` it restyled the whole row — every
     // chat row, the rail — at each end of every drag.
-    row.classList.add("is-seam-drag");
+    row.classList.add(WS_SEAM_DRAG_CLASS);
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
     // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
@@ -218,7 +282,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       rowWatch?.disconnect();
-      row.classList.remove("is-seam-drag");
+      detachLost();
+      row.classList.remove(WS_SEAM_DRAG_CLASS);
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);
       seam.removeEventListener("pointercancel", end);
@@ -228,13 +293,17 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         /* never captured */
       }
     };
-    const end = () => {
+    const end = (lost?: unknown) => {
       // The last position counts, frame or no frame.
       const flush = frame !== 0;
       stop();
       if (flush) apply();
       setDragging(false);
-      if (last === -1) {
+      // A release we never saw (`onDragLost`: the window lost focus, the
+      // button came up outside) does not close the panel: it goes back to
+      // the width it had.
+      if (last === -1 && lost === true) setPanelWidth(startW);
+      else if (last === -1) {
         // Dragged shut: the next opening is at the floor — once it shut. A
         // chat's leave guard saying no keeps the panel AND its width as they
         // were before the drag.
@@ -245,6 +314,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       } else if (last !== null) setPanelWidth(last, true);
     };
     dragStop.current = stop;
+    // A release outside the window sends no pointerup: end it anyway.
+    const detachLost = onDragLost(seam, e.pointerId, () => end(true));
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", end);
     seam.addEventListener("pointercancel", end);
@@ -267,8 +338,12 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-label="Side panel"
       aria-hidden={closed ? true : undefined}
       role="complementary"
+      // Nothing it covers captions a point on it (platform/lib/hints
+      // `data-hint-box`): over the tabs (`overlay`), its empty space and its
+      // head's away-from-grab parts showed the covered tab's title (D1688).
+      data-hint-box=""
     >
-      {/* Over the tabs it does not resize (it stands at its floor). */}
+      {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div
         ref={seamRef}
         className={"preview-side-divider" + (dragging ? " dragging" : "")}
@@ -278,7 +353,17 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className="ws-panel-col">
+      <div
+        className={"ws-panel-col" + (detachable ? " is-detachable" : "")}
+        onPointerDown={onHeadDown}
+        // …AND ITS CAPTION (D1688; owner: a hint for "click and drag to pin"
+        // on the expanded window): where the grab cursor shows, the rail
+        // windows' own words (useCardMove `grabHint`) — on the head row only,
+        // never on its controls (platform/lib/hints `data-hint-grab`).
+        {...(detachable
+          ? { "data-hint": DRAG_TO_PIN_HINT, "data-hint-grab": PANEL_HEAD_SELECTOR, "data-hint-grab-not": MOVE_CONTROL_SELECTOR }
+          : {})}
+      >
         {drawOrder(p.chats).map((seat) => {
           const shown = v?.kind === "chat" && seat.id === p.chats.shown;
           const q = new URLSearchParams(seat.query);
@@ -301,6 +386,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 pageBarHost={p.pageBarHost}
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
+                pageRoot={p.pageRoot}
+                newTaskHere={p.newTaskHere}
               />
             </Keep>
           );

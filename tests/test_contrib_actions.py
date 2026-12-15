@@ -533,13 +533,9 @@ def test_round2_new_files():
     assert out["panel"]["untracked"] == ["new.csv"]
 
 
-def test_v2_ids_and_facts_are_gone():
-    """§17: Keep mine / Use theirs and the `return` purpose are deleted;
-    `taken_back` (kept False for one release) no longer changes a word or a
-    button."""
-    assert not {"keep-mine", "use-theirs"} & set(actions.IDS)
-    assert {"match", "keep-working"} <= set(actions.IDS)
-    assert actions.CHOICE_PURPOSES["github"] == ("update", "proposal")
+def test_taken_back_changes_nothing():
+    """§17: `taken_back` (kept False for one release) no longer changes a word
+    or a button."""
     for f in (gh("changes", behind=1, **CH), gh("merged"), gh("merged", **CH)):
         plain = actions.decide(f)
         stale = actions.decide({**f, "copy": {**f["copy"], "taken_back": True}})

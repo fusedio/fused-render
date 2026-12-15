@@ -5,6 +5,8 @@
 // re-rendering yesterday's turns.
 import { describe, expect, test } from "bun:test";
 import {
+  schedEntryFinished,
+  retryEntrySpent,
   createScheduleWatcher,
   NOTE_OURS,
   SB_STATES,
@@ -89,26 +91,27 @@ describe("what blocks this chat", () => {
       "Blocked — a repeating message runs in this chat.",
     );
     expect(schedWhyLine([])).toBe("");
-    // The chat's own comeback says the rescue and when. It is known by the
-    // ENTRY's fixed title, or its fixed prompt when the listing spelled no
-    // title — never by the conversation's task row, which keeps the comeback's
-    // name for every later message a person schedules into it (Bugbot, #1292).
+    // The chat's own comeback says the rescue and when. It is known by BOTH
+    // the ENTRY's fixed title and its fixed prompt (schedule.py `is_comeback`)
+    // — never by the conversation's task row, which keeps the comeback's name
+    // for every later message a person schedules into it (Bugbot, #1292).
     const at = new Date(2099, 0, 1, 9, 0);
     const now = new Date(2098, 11, 31, 9, 0);
     const line = "Paused on your usage limit — this chat picks up again by itself 09:00 tomorrow.";
-    expect(schedWhyLine([entry({ title: "Continue after usage limit", due: at.toISOString() })], now)).toBe(line);
+    const prompt =
+      "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.";
+    const blocked = "Blocked — a scheduled message runs in this chat.";
     expect(
-      schedWhyLine(
-        [
-          entry({
-            due: at.toISOString(),
-            message:
-              "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.",
-          }),
-        ],
-        now,
-      ),
+      schedWhyLine([entry({ title: "Continue after usage limit", message: prompt, due: at.toISOString() })], now),
     ).toBe(line);
+    // A Retry now's continue: the prompt, no title, `retry_of` — the rescue too.
+    expect(schedWhyLine([entry({ message: prompt, retry_of: "", due: at.toISOString() })], now)).toBe(line);
+    // One mark alone is not the comeback: a person's own message under the
+    // title, or the prompt typed with no title.
+    expect(
+      schedWhyLine([entry({ title: "Continue after usage limit", message: "carry on", due: at.toISOString() })], now),
+    ).toBe(blocked);
+    expect(schedWhyLine([entry({ message: prompt, due: at.toISOString() })], now)).toBe(blocked);
     expect(schedWhyLine([entry({ due: at.toISOString(), message: "Nightly tidy" })], now)).toBe(
       "Blocked — a scheduled message runs in this chat.",
     );
@@ -650,5 +653,40 @@ describe("the poll's two rates (FIX-D)", () => {
     // behind a slow poll.
     expect(schedImminent([entry({ due: "not a date" })], T0)).toBe(true);
     expect(schedImminent([entry({})], T0)).toBe(true);
+  });
+});
+
+describe("schedEntryFinished", () => {
+  test("a turn verdict or a dead state is finished; pending, running and unlisted are not", () => {
+    const rows = [
+      { id: "ok", state: "sent", turn: "ok" },
+      { id: "run", state: "sent" },
+      { id: "wait", state: "pending" },
+      { id: "gone", state: "cancelled" },
+    ];
+    expect(schedEntryFinished(rows, "ok")).toBe(true);
+    expect(schedEntryFinished(rows, "gone")).toBe(true);
+    expect(schedEntryFinished(rows, "run")).toBe(false);
+    expect(schedEntryFinished(rows, "wait")).toBe(false);
+    expect(schedEntryFinished(rows, "nope")).toBe(false);
+    expect(schedEntryFinished(null, "ok")).toBe(false);
+  });
+});
+
+describe("retryEntrySpent", () => {
+  const rows = [
+    { id: "q", state: "sent", turn: "error" },
+    { id: "f", state: "sent", turn: "ok" },
+    { id: "wait", state: "pending" },
+  ];
+  test("a queued retry that ran and ended between two laps spends the press on its own verdict", () => {
+    // Still recorded as QUEUED (no lap saw it leave pending), no busy turn seen.
+    expect(retryEntrySpent(rows, "q", "", false)).toBe(true);
+    expect(retryEntrySpent(rows, "", "f", false)).toBe(true);
+  });
+  test("not while it waits, not while a turn is busy, not with no entry", () => {
+    expect(retryEntrySpent(rows, "wait", "", false)).toBe(false);
+    expect(retryEntrySpent(rows, "q", "", true)).toBe(false);
+    expect(retryEntrySpent(rows, "", "", false)).toBe(false);
   });
 });

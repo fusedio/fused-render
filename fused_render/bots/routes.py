@@ -348,6 +348,14 @@ def bots_pulse():
                    "hidden": bool(m.get("hidden")), "pinned": bool(m.get("pinned")),
                    "name": str(m.get("name") or b.id), "face": m.get("face") if isinstance(m.get("face"), dict) else None,
                    "last_user_ts": b.last_user_ts() or 0, "created": m.get("created") or 0}
+            # `msgs`, `last_text`, `last_ts` (D1630): the left +'s list rows a bot among the tasks — its last
+            # message, how many there are and when — and must not fetch `/api/bots` and its events for them.
+            msgs, last_text, last_ts = b.last_message(n)
+            row.update({"msgs": msgs, "last_text": last_text, "last_ts": last_ts})
+            # `needs_you` (D1639): the bot handed its browser to the reader (control_by "bot"), which no status
+            # says — a popped-out sign-in reads `paused` — so every bot icon's dot can show it blocked, not done.
+            if m.get("control") and m.get("control_by") == "bot":
+                row["needs_you"] = True
             if isinstance(m.get("seen_seq"), int):
                 row["seen_seq"] = m["seen_seq"]
             out.append(row)
@@ -746,19 +754,20 @@ def bot_package_write(bid: str, body: dict = Body(default=None), x_fused: str | 
 
 _CONTROL = {"pause": "pause", "resume": "resume", "stop": "stop", "takeover": "takeover",
             "giveback": "giveback", "popout": "popout", "dock": "dock", "wake": "wake_browser", "open": "opened",
-            "clear": "clear_context"}
+            "clear": "clear_context", "ignore": "ignore_error"}
 # The control ops that save the bot or append to its chat with no task thread behind them (`_ws`). pause / resume /
 # stop (and the app door's app_stop) act only on a live task thread, none of which runs without the claim; `dock`
 # and `open` stay open by design. The `_POSTS` helpers gate themselves, so the phone's door (which calls them
 # directly) is gated too.
-_WS_OPS = frozenset({"takeover", "giveback", "popout", "wake", "clear"})
+_WS_OPS = frozenset({"takeover", "giveback", "popout", "wake", "clear", "ignore"})
 
 
 @router.post("/api/bots/{bid}/{op}")
 @_handled
 def bot_control(bid: str, op: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None),
                 x_fused_page: str | None = Header(default=None)):
-    """pause | resume | stop | takeover | giveback | popout | dock | wake | clear (Clear context) | open (the user clicked the bot open: Super Bot's
+    """pause | resume | stop | takeover | giveback | popout | dock | wake | clear (Clear context) | ignore (an error
+    the reader dismissed, D1669) | open (the user clicked the bot open: Super Bot's
     first task, docs §5), and the rest of the
     one-segment POSTs (goto, nav, tab, attach, react, flag, settings,
     profile, clone, routines, skills, reveal, tool, seen)."""
@@ -1154,10 +1163,10 @@ def bots_roster():
 
 def _expert_rows():
     """The experts, as rows of kind `expert` (docs/experts.md §18): the bots backend does not know them, so the
-    roster asks. None while the Experts switch is off; a page then sends to one through `/api/experts/<id>/app_*`."""
+    roster asks."""
     try:
-        from fused_render.experts import appdoor, flag  # lazy, like the rest of the bot layer (module docstring)
-        return appdoor.roster() if flag.on() else []
+        from fused_render.experts import appdoor  # lazy, like the rest of the bot layer (module docstring)
+        return appdoor.roster()
     except Exception:  # noqa: BLE001 — the experts must not blank the bots
         return []
 

@@ -61,7 +61,7 @@ export function Dialogs() {
   }
   // An expert (PresetPicker's card, or Settings… on one): its own form.
   else if (req?.kind === "expert") dialog = <ExpertDialog key={key} onClose={closeDialog} onBack={() => openDialog({ kind: "newBot" })} />;
-  else if (b?.expert && req?.kind === "settings") dialog = <ExpertDialog key={key} s={b.expert} onClose={closeDialog} />;
+  else if (b?.expert && req?.kind === "settings") dialog = <ExpertDialog key={key} s={b.expert} tab={req.tab === "skills" ? "skills" : undefined} onClose={closeDialog} />;
   else if (b && !needDetail && req?.kind === "settings") {
     const bid = b.id, tab = typeof req.tab === "string" ? req.tab : undefined;
     dialog = <BotSettings key={key} bot={b} tab={tab} onClose={(v) => { closeDialog(); if (v) void saveSettings(bid, v); }} />;

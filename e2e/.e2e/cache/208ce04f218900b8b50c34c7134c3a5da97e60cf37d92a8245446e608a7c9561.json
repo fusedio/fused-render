@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:50.119Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Evening survey\"",
+        "target": {
+          "role": "button",
+          "name": "Evening survey"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/file-views.e2e.ts::Markdown%20view::picking%20a%20heading%20in%20the%20outline%20scrolls%20to%20its%20section",
+      "targetId": "chromium",
+      "instructionDigest": "f7d563c54ac1a65f12461d0ad8fdd217643897969a0e40517ae6f5f37669fdff",
+      "paramsDigest": "4384025233e159987ef09611402eb8dd43f0253804b0e5aeaac6146b027c23a1",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped \"Evening survey\" in the outline. The document scrolled to the end, and the \"Evening survey\" heading and \"The evening was calm.\" are now visible. The outline's active marker still sits on \"Morning survey\", probably because the page is scrolled to its end.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/08e4d2f9-3e4a-440c-a86d-e66f12fa5c20/project/journal.md?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/08e4d2f9-3e4a-440c-a86d-e66f12fa5c20/project/journal.md?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "# Field notes"
+      },
+      {
+        "text": "Morning line 52."
+      },
+      {
+        "text": "Morning line 53."
+      },
+      {
+        "text": "Morning line 54."
+      },
+      {
+        "text": "Morning line 55."
+      },
+      {
+        "text": "Morning line 56."
+      },
+      {
+        "text": "Morning line 57."
+      },
+      {
+        "text": "Morning line 58."
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "#"
+      },
+      {
+        "text": "Intro text."
+      },
+      {
+        "text": "Morning line 1."
+      },
+      {
+        "text": "Morning line 2."
+      },
+      {
+        "text": "Morning line 3."
+      },
+      {
+        "text": "Morning line 4."
+      },
+      {
+        "text": "Morning line 5."
+      },
+      {
+        "text": "Morning line 6."
+      }
+    ],
+    "endWaitMs": 18168,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

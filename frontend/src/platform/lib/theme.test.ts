@@ -59,6 +59,18 @@ test("load falls back to default for absent or unknown values", () => {
   expect(theme.loadThemePreset()).toBe("midnight");
 });
 
+test("appearance defaults to dark when nothing (or junk) is saved", () => {
+  expect(theme.DEFAULT_THEME_PREF).toBe("dark");
+  expect(theme.loadThemePref()).toBe("dark");
+  expect(theme.resolveTheme(theme.loadThemePref())).toBe("dark");
+  store.set(theme.THEME_KEY, "bogus");
+  expect(theme.loadThemePref()).toBe("dark");
+  store.set(theme.THEME_KEY, "system");
+  expect(theme.loadThemePref()).toBe("system");
+  store.set(theme.THEME_KEY, "light");
+  expect(theme.loadThemePref()).toBe("light");
+});
+
 test("setThemePreset persists, applies data-theme-name, leaves data-theme alone", () => {
   attrs.set("data-theme", "light");
   theme.setThemePreset("midnight");

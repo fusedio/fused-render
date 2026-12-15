@@ -130,6 +130,9 @@ EXPECTED_STARTUP = [
     # Added 2026-11-13 (D1476): moves canvas clones from before the scoped
     # layout into `<env>/user/`, on a daemon thread.
     "_startup_canvas_layout",
+    # Added 2026-12-07: the legacy top-level `custom` moves into
+    # `[envs.custom]` before the first request (canvases.start_name_custom).
+    "_startup_name_custom",
     # Added 2026-11-13 (D1477): arms the reference canvases' timer
     # (canvas_mirror.start); nothing spawns before its first tick.
     "_startup_canvas_mirror",
@@ -781,26 +784,6 @@ def test_startup_prewarm_ai_defers_the_spawn(tmp_path, monkeypatch):
     handler, run = _grab_startup_handler(tmp_path, monkeypatch, "_startup_prewarm_ai")
     run(handler())
     assert seen["delay"] == 5.0
-
-
-def test_no_artifacts_warm_at_boot_and_first_request_lists(tmp_path, monkeypatch):
-    """The boot warm is gone: no hook, no thread; the first request scans."""
-    import threading
-
-    from fused_render import claude_artifacts
-
-    calls = []
-    monkeypatch.setattr(claude_artifacts, "list_artifacts",
-                        lambda: calls.append(1) or [])
-    app = create_app(start_dir=str(tmp_path))
-    assert "_startup_artifacts_warm" not in [f.__name__ for f in app.state.startup_handlers]
-    from fastapi.testclient import TestClient
-
-    with TestClient(app) as client:
-        assert not any(t.name == "artifacts-warm" for t in threading.enumerate())
-        assert calls == []
-        assert client.get("/api/claude-artifacts").json() == {"artifacts": []}
-        assert calls == [1]
 
 
 @pytest.mark.parametrize("enabled", [True, False])

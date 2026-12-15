@@ -19,6 +19,8 @@ import type { SchedEntry, SchedTask } from "./scheduled";
 import type { ChatController } from "../protocol/controller-api";
 
 const { useSchedule } = await import("./useSchedule");
+const { COMEBACK_PLACEHOLDER } = await import("./scheduled");
+const { CONTINUE_PROMPT, CONTINUE_TITLE } = await import("../protocol/quota");
 // The caption builder itself, so "the header's row carries the link's fields" is
 // asserted as the sentence a reader actually gets rather than as a field name.
 const { queueCaption } = await import("@platform/lib/queue");
@@ -70,11 +72,15 @@ afterEach(() => {
 
 interface Harness {
   state(): State;
+  /** How many times the schedule has been fetched. */
+  reads(): number;
   /** Re-render with a different session on screen — no tick, no fetch. The
    *  leader moves with it when one is given (the adoption clears it). */
   setSession(id: string, leaderId?: string): Promise<void>;
   /** Run the poll's interval callback and flush it. */
   poll(): Promise<void>;
+  /** Re-render with the chat's turn running (or not). */
+  setRunning(on: boolean): Promise<void>;
   /** What `/api/schedule` answers next. */
   serve(entries: Entry[]): void;
   /** Wedge `/api/schedule` open, so the confirming tick a cancel fires in its
@@ -85,6 +91,9 @@ interface Harness {
   nextCancel(d: { promise: Promise<unknown> }): void;
   /** How many full `/api/tasks` listings this mount has paid for. */
   tasksReads(): number;
+  /** Each listing read's `fresh` flag, in order: a read that must start now
+   *  rather than take the document's held rows. */
+  tasksFresh(): boolean[];
   /** What `/api/tasks` answers next. */
   serveTasks(tasks: SchedTask[]): void;
   /** Wedge `/api/tasks` open, so the single-flight guard is observable. */
@@ -117,17 +126,21 @@ async function mount(
   let served = initial;
   let servedTasks: SchedTask[] = tasks;
   let tasksReads = 0;
+  const tasksFresh: boolean[] = [];
+  let scheduleReads = 0;
   let taskGate: { promise: Promise<void>; open(): void } | null = null;
   const cancels: string[] = [];
   let pendingCancel: { promise: Promise<unknown> } | null = null;
   let held: Promise<never> | null = null;
   const api: Api = {
     getSchedule: async () => {
+      scheduleReads += 1;
       if (held) await held;
       return { entries: served };
     },
-    getTasks: async () => {
+    getTasks: async (opts) => {
       tasksReads += 1;
+      tasksFresh.push(!!opts?.fresh);
       if (taskGate) await taskGate.promise;
       return { tasks: servedTasks };
     },
@@ -163,8 +176,9 @@ async function mount(
   };
 
   let out: State | null = null;
-  function Probe(props: { sessionId: string; leaderId: string }) {
+  function Probe(props: { sessionId: string; leaderId: string; running?: boolean }) {
     out = useSchedule({
+      running: !!props.running,
       controller,
       file: "/w/app",
       sessionId: props.sessionId,
@@ -186,6 +200,7 @@ async function mount(
   let renderer!: ReactTestRenderer;
   let session_ = session;
   let leader_ = leader;
+  let running_ = false;
   await act(async () => {
     renderer = create(createElement(Probe, { sessionId: session_, leaderId: leader_ }));
   });
@@ -200,7 +215,13 @@ async function mount(
       session_ = id;
       if (leaderId !== undefined) leader_ = leaderId;
       await act(async () => {
-        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_ }));
+        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_, running: running_ }));
+      });
+    },
+    async setRunning(on: boolean) {
+      running_ = on;
+      await act(async () => {
+        renderer.update(createElement(Probe, { sessionId: session_, leaderId: leader_, running: running_ }));
       });
     },
     async poll() {
@@ -211,6 +232,7 @@ async function mount(
     serve(entries: Entry[]) {
       served = entries;
     },
+    reads: () => scheduleReads,
     holdSchedule() {
       held = new Promise<never>(() => {});
     },
@@ -228,6 +250,7 @@ async function mount(
     },
     feeding: () => feeds.length > 0,
     tasksReads: () => tasksReads,
+    tasksFresh: () => [...tasksFresh],
     serveTasks(tasks: SchedTask[]) {
       servedTasks = tasks;
     },
@@ -454,6 +477,9 @@ test("the row is re-read on a CLOCK under the queue, because its fields move", a
   expect(h.state().rec?.queue_priority).toBe(true);
   // …and the generation moves with it, which is what retires an optimistic claim.
   expect(h.state().recGen).toBeGreaterThan(gen);
+  // The message's first read starts now; the floor's re-reads take the held
+  // rows, which the document's listing feed keeps current.
+  expect(h.tasksFresh()).toEqual([true, ...Array(h.tasksReads() - 1).fill(false)]);
 });
 
 test("a listing SLOWER than the floor does not put the row read in a loop", async () => {
@@ -503,6 +529,8 @@ test("…and exactly once per entry with the flag off, as it always was", async 
   await h.poll();
   await h.poll();
   expect(h.tasksReads()).toBe(reads);
+  // That one read is a fresh one, as the old standalone `GET` was.
+  expect(h.tasksFresh()).toEqual([true]);
 });
 
 test("a chat with no session gets its card and its row, keyed on the leader", async () => {
@@ -819,6 +847,126 @@ test("flag OFF, the block is main's byte for byte", async () => {
   expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
   expect(h.state().blocked).toBe(true);
   expect(h.state().schedDisabled).toBe(true);
+});
+
+// ── a running chat is not paused on the limit (2026-12-04) ──────────────────
+
+test("a comeback steps aside while a turn runs, and is back when it stops", async () => {
+  // Retry now runs a turn with the comeback still booked: the chat must not
+  // say "Paused on your usage limit" over the turn that is answering.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const h = await mount([comeback], "s1", [], false);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().placeholder).toBe(COMEBACK_PLACEHOLDER);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().schedDisabled).toBe(false);
+  expect(h.state().reason).toBe("");
+  expect(h.state().blockers).toEqual([]);
+  // The turn hit the limit again: the comeback is the chat's state once more.
+  await h.setRunning(false);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
+});
+
+test("a comeback due FIRST does not open a box a calendar message shuts", async () => {
+  const comeback = pending("cb", "2026-09-09T13:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const cal = pending("a", "2026-09-09T14:00:00+00:00");
+  const h = await mount([comeback, cal], "s1", [], false);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().placeholder).not.toBe(COMEBACK_PLACEHOLDER);
+  expect(h.state().reason).not.toContain("usage limit");
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
+  expect(h.state().comebackBooked).toBe(true);
+  // Stop speaks about the entry on screen, never the hidden comeback (Bugbot).
+  await act(async () => {
+    h.state().onStop();
+  });
+  await h.poll();
+  expect(h.cancels).toEqual(["a"]);
+});
+
+test("after the turn the comeback stays held until the schedule is re-read", async () => {
+  // The server retires the comeback on the reply; the chat's copy must not
+  // flash "Paused" back for a lap before it hears so.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const h = await mount([comeback], "s1", [], false);
+  await h.setRunning(true);
+  // The re-read is still out: the stale copy holds the comeback, held anyway.
+  h.holdSchedule();
+  await h.setRunning(false);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().blockers).toEqual([]);
+  expect(h.state().placeholder).not.toBe(COMEBACK_PLACEHOLDER);
+});
+
+test("…and a turn that hit the limit again shows the pause once it is re-read", async () => {
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const h = await mount([comeback], "s1", [], false);
+  await h.setRunning(true);
+  await h.setRunning(false);
+  await h.poll();
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["cb"]);
+});
+
+test("a turn the SCHEDULER runs (the chat never adopted it) holds the comeback too", async () => {
+  // Retry now inside the limit turn's liveness window is run by the
+  // scheduler, not this chat: only the conversation's own row says so.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const h = await mount([comeback], "s1", [], false);
+  expect(h.state().blocked).toBe(true);
+  await h.feed([{ key: "s1", status: "in_progress" } as SchedTask]);
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().blockers).toEqual([]);
+  // The reply landed and the server retired the comeback.
+  h.serve([]);
+  await h.feed([{ key: "s1", status: "done" } as SchedTask]);
+  await h.poll();
+  expect(h.state().blocked).toBe(false);
+  expect(h.state().comebackBooked).toBe(false);
+});
+
+test("busy: the server's in-progress row while a comeback is listed, and the schedule is asked at once", async () => {
+  // A comeback the scheduler just fired: the chat has not adopted it yet, but
+  // the card must stop saying "a follow-up is scheduled" (QA 2026-12-07), and
+  // the schedule is read now so the run is adopted without waiting a lap.
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
+  const h = await mount([comeback], "s1", [], false);
+  expect(h.state().busy).toBe(false);
+  const reads = h.reads();
+  await h.feed([{ key: "s1", status: "in_progress" } as SchedTask]);
+  expect(h.state().busy).toBe(true);
+  expect(h.reads()).toBeGreaterThan(reads);
+});
+
+test("comebackBookedAt: the newest booked comeback pending here, queue on or off, held or not", async () => {
+  // What a NEWER reply cancels (`ControllerDeps.comebackBookedAt`, 2026-12-07):
+  // read off the poll's own rows, so the queue's empty `blockers` and a
+  // calendar message due first cannot hide it — and a Retry now's continue,
+  // the same prompt, is not one.
+  const created = "2026-09-09T10:00:00+00:00";
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT, created });
+  const retry = pending("rt", "2026-09-09T13:30:00+00:00", { message: CONTINUE_PROMPT, retry_of: "cb", created: "2026-09-09T10:05:00+00:00" });
+  const cal = pending("a", "2026-09-09T13:00:00+00:00");
+  const off = await mount([cal, comeback, retry], "s1", [], false);
+  expect(off.state().comebackBooked).toBe(false);
+  expect(off.state().comebackBookedAt).toBe(Date.parse(created));
+  await off.setRunning(true);
+  expect(off.state().comebackBookedAt).toBe(Date.parse(created));
+  off.serve([cal, retry]);
+  await off.poll();
+  expect(off.state().comebackBookedAt).toBe(0);
+  const on = await mount([comeback], "s1", [], true);
+  expect(on.state().comebackBookedAt).toBe(Date.parse(created));
+});
+
+test("a calendar message still shuts the box while a turn runs", async () => {
+  const h = await mount([pending("a", "2026-09-09T14:00:00+00:00")], "s1", [], false);
+  await h.setRunning(true);
+  expect(h.state().blocked).toBe(true);
+  expect(h.state().blockers.map((e) => e.id)).toEqual(["a"]);
 });
 
 test("refresh() asks the schedule NOW, rather than at the end of the lap", async () => {

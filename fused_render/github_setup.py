@@ -979,12 +979,16 @@ def _spawn_gh_repo_create(cmd: list):
     )
 
 
-def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
+def _run_publish(path: str, root: str, name: str, visibility: str,
+                 app_dir: str | None = None) -> None:
     """The worker body: one `gh repo create --source --push`, its stderr
     kept verbatim on failure. Never raises out of the thread — every exit
-    is a `_set_publish` call, same discipline as `_run_install`."""
+    is a `_set_publish` call, same discipline as `_run_install`. `app_dir`
+    is the folder the page has open (the app, which may be a subfolder of
+    the repository `root`); its experts are packed before the push."""
     cmd = [path, "repo", "create", name, "--source", root, "--remote", "origin",
           "--push", _VISIBILITY_FLAGS[visibility]]
+    _pack_experts(root, app_dir or root)
     try:
         res = _spawn_gh_repo_create(cmd)
     except subprocess.TimeoutExpired:
@@ -1013,6 +1017,20 @@ def _run_publish(path: str, root: str, name: str, visibility: str) -> None:
             url = line  # the repo URL is the command's last line of output
     _after_publish(root)
     _set_publish(state="done", finished_at=time.time(), detail=url, error=None)
+
+
+def _pack_experts(root: str, app_dir: str) -> None:
+    """The app's own experts (experts/owned.py) packed into the APP folder
+    `app_dir` and committed in the repository `root` before the first push
+    (`ownsync.pack_experts`): the repository is what a GitHub link installs,
+    so the packed files must be in its commits, not beside them. Never
+    raises into the publish."""
+    try:
+        from fused_render.contrib import ownsync
+
+        ownsync.pack_experts(root, app_dir=app_dir)
+    except Exception:  # noqa: BLE001 - an expert must never fail a publish
+        logger.exception("could not pack the experts of %s before publishing", root)
 
 
 def _after_publish(root: str) -> None:
@@ -1063,6 +1081,9 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
         raise PublishError(str(exc), fix=fixes.GIT) from None
 
     real_root = _resolve_repo_root(root)
+    # The folder the page has open is the app; the repository may be an
+    # ancestor of it. Its experts are packed there (`_pack_experts`).
+    app_dir = os.path.realpath(root)
     if visibility not in _VISIBILITY_FLAGS:
         raise PublishError("a repository visibility (private or public) is required")
     repo_name = _validate_repo_name(name)
@@ -1091,7 +1112,7 @@ def publish_start(root: str, name: str, visibility: str) -> dict:
     # leave the record `running` forever and refuse every later publish.
     def _guarded() -> None:
         try:
-            _run_publish(path, real_root, repo_name, visibility)
+            _run_publish(path, real_root, repo_name, visibility, app_dir=app_dir)
         except BaseException as exc:  # noqa: BLE001 - a stuck record is worse
             logger.exception("the gh publish worker died")
             _set_publish(state="error", finished_at=time.time(),

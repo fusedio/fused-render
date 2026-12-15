@@ -102,6 +102,10 @@ export const GROUPS: readonly SettingsGroup[] = [
 /** The Integrations section drawn as a grid of cards, not as rows. */
 export const CONNECTORS_SECTION = "Connectors";
 
+/** The Integrations section drawn as environment cards and pages
+ *  (settings/workbench.tsx), not as rows; its entries are what search finds. */
+export const WORKBENCH_SECTION = "Fused Workbench";
+
 export interface SettingEntry {
   id: string;
   group: GroupId;
@@ -123,6 +127,9 @@ export interface SettingEntry {
   /** Drawn indented under the row above it — a setting that only means
    *  something while its parent is on. */
   child?: true;
+  /** A heading inside a section: small caps, the rows under it its
+   *  children. It may still carry a control (On-prem's Add deployment). */
+  heading?: true;
   /** The setting this one needs on. While it is off the row is left out of
    *  its group, but search still finds it — drawn inert, saying which
    *  setting to turn on (see `parentOff`). */
@@ -176,6 +183,15 @@ const ENTRIES = [
     keywords: "theme palette contrast high-contrast midnight color accessibility",
   },
   {
+    // D1683: on by default; the decorations show only Dec 1 – Jan 7.
+    id: "holiday-decorations",
+    group: "general",
+    section: "Appearance",
+    label: "Holiday decorations",
+    description: "Snow and a Santa hat, Dec 1 – Jan 7.",
+    keywords: "holiday christmas xmas snow santa hat festive season decorations winter",
+  },
+  {
     id: "native-windows",
     needs: "native_windows",
     group: "general",
@@ -191,7 +207,7 @@ const ENTRIES = [
     group: "general",
     section: "Keyboard",
     label: "Open search",
-    description: "Search apps, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
+    description: "Search apps, tasks, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
     keywords: "hotkey shortcut keyboard search apps bots files command k palette",
   },
   {
@@ -205,16 +221,6 @@ const ENTRIES = [
     available: ({ prefs }) => !!prefs.launcher?.available,
   },
   {
-    id: "launcher-row",
-    group: "general",
-    section: "Keyboard",
-    label: "Open the Nth app",
-    description: "Hold this and press 1–9 to open a recent app from anywhere. 0 opens the home window.",
-    keywords: "shortcut modifier number recent hotkey keyboard digit",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.launcher?.available,
-  },
-  {
     id: "auto-update",
     needs: "update",
     group: "general",
@@ -222,6 +228,15 @@ const ENTRIES = [
     label: "Download updates automatically",
     description: "In the background. You still choose when to restart.",
     keywords: "update upgrade version download install auto release check now",
+  },
+  {
+    id: "rollback",
+    needs: "update",
+    group: "general",
+    section: "Windows & updates",
+    label: "Roll back",
+    description: "Go back to one of the last three releases. Updates pause until a newer release ships.",
+    keywords: "rollback roll back downgrade previous older version revert undo release",
   },
 
   // ── Coding agents ────────────────────────────────────────────────────────
@@ -365,15 +380,6 @@ const ENTRIES = [
     keywords: "approvals permission mode default auto plan ask accept edits",
   },
   {
-    id: "breakout",
-    group: "tasks",
-    section: "Running",
-    label: "Breakout side chats",
-    description: "A research-only side chat forked from any point of a conversation. It can read and search but not run commands or edit files, except Markdown notes in the chat's handoff folder. Drafts come back into the composer.",
-    keywords: "breakout fork side chat research read-only",
-    badge: "Beta",
-  },
-  {
     id: "claude-max-sessions",
     group: "tasks",
     section: "Running",
@@ -480,81 +486,6 @@ const ENTRIES = [
     description: "Re-index picks up changes. Full scan starts over. Delete removes the index; search walks folders until the next scan.",
     keywords: "reindex rescan delete rebuild reset full scan",
   },
-
-  // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // RAIL EXTRAS (shell/claude-rail/rail-extras-flag; owner, 2026-11-23): one
-  // switch for the rail's extra features — a file's other views as doors above
-  // Git, and free (exact place and size) pinned windows. With
-  // the rail's other switches gone it is no section of its own (a section of
-  // one row is never drawn): the flags are one untitled card.
-  {
-    id: "rail-extras",
-    group: "features",
-    section: "Other",
-    label: "Rail extras",
-    description: "Two rail additions: a file's other views (Code, Reader and so on) show as icons above Git, hover to preview, click to keep open; a pinned rail window keeps its exact place and size while other chats open in a second window, up to four at once.",
-    keywords: "rail extras mode view preview code reader door icon file git pin pinned window float move four windows",
-  },
-  // SIDEBAR PREVIEWS (shell/left-rail; owner, 2026-11-27): the collapsed
-  // left sidebar's icons get the Claude rail's hover card. A switch of its
-  // own, beside Rail extras. TURNED OFF AND HIDDEN (owner, 2026-11-30): the
-  // server reads it off for everybody and the row is never drawn; drop
-  // `available` (and restore `left_rail_peek_enabled()`) to bring it back.
-  {
-    id: "left-rail-peek",
-    group: "features",
-    section: "Other",
-    available: () => false,
-    label: "Left sidebar preview",
-    description: "With the left sidebar collapsed, hovering one of its icons previews that page in a card beside it: Home, Search, AI Models, Community, your projects, canvases and favourites. A click still opens the page; a press inside the card keeps it open, and its pin holds it.",
-    keywords: "sidebar left rail collapsed preview hover card peek icon home search models community project canvas favourite pin",
-  },
-  // WORKSPACE (D1514): pages as tabs on the left, one panel on the right.
-  // Read once per window load, so the switch reloads the window.
-  {
-    id: "workspace-tabs",
-    group: "features",
-    section: "Other",
-    label: "Tabs and side panel",
-    description: "Pages open as tabs on the left, Home is the Fused icon on the left, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
-    keywords: "tabs tab strip workspace panel side right left pages split window",
-  },
-  // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs
-  // rail's cap and its count items. Means something only with tabs on, so
-  // the row is drawn only then; read once per window load like its parent.
-  {
-    id: "rail-section-cap",
-    group: "features",
-    section: "Other",
-    label: "Rail: capped task sections",
-    description: "With tabs on, the right rail shows up to five tasks for the active tab and five for the other tabs, as its height allows, then a count that opens Tasks filtered to those projects. On a short rail the other tabs shrink first, then the active tab, down to two tasks and the count each. The window reloads when you switch it.",
-    keywords: "rail tabs tasks three five cap count more section project filter side panel height",
-    child: true,
-    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
-  },
-  {
-    id: "browser-tabs",
-    group: "features",
-    section: "Other",
-    label: "Browser tabs",
-    description:
-      "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. Desktop app only. The window reloads when you switch it.",
-    keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
-    macOnly: true,
-    child: true,
-    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
-  },
-  // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
-  // the task tools and the breakout's "With". Off by default; off, nothing of
-  // it exists.
-  {
-    id: "experts",
-    group: "features",
-    section: "Other",
-    label: "Expert bots",
-    description: "A kind of bot on the Bots page that knows one subject and keeps its own memory and skills. Tasks get its guidance, send it notes, and can open a breakout with it. Once a day it updates its memory from what they did.",
-    keywords: "expert bot memory skills breakout notes update learn",
-  },
   {
     id: "monitor",
     group: "general",
@@ -571,6 +502,7 @@ const ENTRIES = [
     description: "Reads text files and PDFs aloud.",
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
+  // ── Experimental flags ─────────────────────────────────────────────────────────────
   {
     id: "chromium-windows",
     group: "features",
@@ -581,8 +513,26 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
   },
+  // BROWSER TABS (SPEC §58, D1578): web links as tabs of the window, each
+  // drawn by a second Chromium view. It lives in the desktop app's Chromium
+  // windows only, so the row exists where that engine does and is drawn
+  // while it is on. Off by default; read once per window load, so the switch
+  // reloads the window.
+  {
+    id: "browser-tabs",
+    group: "features",
+    section: "Other",
+    label: "Browser tabs",
+    description: "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. The window reloads when you switch it.",
+    keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: { id: "chromium-windows", on: (prefs) => prefs.chromium_windows?.enabled === true },
+  },
   {
     id: "spotlight-apps",
+
     group: "features",
     section: "Other",
     label: "Show apps in Spotlight",
@@ -629,45 +579,38 @@ const ENTRIES = [
     description: "Adds Canvases to the sidebar — your Fused Workbench canvases, opened locally with the live workbench embedded — and the environments below to sign in to.",
     keywords: "fused workbench canvas canvases udf enable turn on integration sidebar",
   },
-  // One row per environment a person can turn on (settings/accounts.tsx): the
-  // switch turns it on, and an environment that is on carries its own sign-in
-  // underneath. The internal ones (Unstable, Staging) come after On-prem's
-  // rows and exist — for the page and for search — only for a Fused employee
-  // signed in to Fused hosted (fusedcli.is_staff).
+  // DRAWN AS CARDS (owner, 2026-12-11): settings/workbench.tsx draws this
+  // section — a card per environment and a page per environment — so the
+  // rows below are what search finds and what `?s=` links name (an
+  // environment's opens its page). The hierarchy they describe still holds.
+  // HIERARCHY (owner, 2026-12-07): under the switch, two headings — Fused
+  // (its own cloud: prod, then the internal Unstable and Staging, which exist
+  // for the page and for search only for a fused.io sign-in, fusedcli.is_staff)
+  // and On-prem (every `[envs.<key>]` deployment, drawn at runtime by
+  // settings/accounts.tsx `WorkbenchDeploymentsControl`). Each
+  // environment row is a child of its heading: the switch turns it on, and
+  // an environment that is on carries its own sign-in underneath.
+  {
+    id: "workbench-hosted",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Fused",
+    description: "Fused's own cloud. Unstable and Staging are internal and shown only when you are signed in with a fused.io account.",
+    keywords: "fused hosted cloud prod production unstable staging environments",
+    heading: true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
   {
     id: "workbench-prod",
     needs: "fused",
     group: "integrations",
     section: "Fused Workbench",
-    label: "Fused hosted",
+    label: "Fused prod",
     description: "Fused at fused.io. Used by Share and Canvases. Signing in opens fused.io in your browser.",
     keywords: "fused login sign in log out account workbench environment hosted prod production fused.io cloud canvases env default",
-    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "workbench-custom",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "On-prem",
-    description: "Your own Fused deployment, read from ~/.fused/settings.toml. Add its config first, then sign in.",
-    keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom deployment settings.toml base_url config env",
-    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "canvases-embed-proxy",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "Sign in to the workbench through a local proxy",
-    description: "For an on-prem deployment whose workbench needs a browser login: it loads through a local proxy that adds your Fused token. Fused hosted is unaffected. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
-    keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
     child: true,
-    // Only means something for On-prem, and only while it is on.
-    parent: {
-      id: "workbench-custom",
-      on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),
-    },
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
   {
     id: "workbench-unstable",
@@ -675,8 +618,9 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Unstable",
-    description: "Internal, Fused employees only. Fused at unstable.fused.io, on your Fused hosted sign-in.",
+    description: "Internal, Fused employees only. Fused at unstable.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment unstable internal staff env canvases",
+    child: true,
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
@@ -686,9 +630,21 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Staging",
-    description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused hosted sign-in.",
+    description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment staging stg internal staff env canvases",
+    child: true,
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  {
+    id: "workbench-deployments",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "On-prem",
+    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit settings.toml opens it.",
+    keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
+    heading: true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
   // THE DEFAULT IS A SETTING (owner, 2026-12-01): picking an environment in

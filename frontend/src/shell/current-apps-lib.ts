@@ -21,8 +21,8 @@ export interface CurrentApp {
   /** The folder name — the row's label. */
   name: string;
   /** The page to run (canonical path), or null when the folder has none —
-   *  the context menu's "Open app", the same target as the app page's own
-   *  "Open app" button. */
+   *  where the row opens (`appOpenUrl`, D1595), the same target as the app
+   *  page's own "Open" button. */
   entry: string | null;
   /** `linked` for a registry folder outside the workspace, else `workspace`. */
   kind: "workspace" | "linked";
@@ -34,18 +34,9 @@ export interface CurrentApp {
   /** The folder is still on disk. A missing one still lists — removing it is
    *  the user's gesture, not the table's. */
   exists: boolean;
-  /** Something is running under it right now — the row wears the running dot.
-   *  Read from the task pulse, which the sidebar already subscribes to. */
-  running: boolean;
-  /** How many tasks under it are WAITING on the folder (the project queue). A
-   *  count and not a flag, because that is what the row says — "· 2 queued" —
-   *  where `running` only ever draws a dot. 0 whenever the queue is off, since
-   *  the status is then never sent. */
-  queued: number;
-  /** A task under it finished since the user last opened this app — the row
-   *  wears the green dot (unless running: yellow outranks green, the Tasks
-   *  row's own rule). The server's flag (the unread section below), the app's
-   *  OWN state: reading the task elsewhere does not clear it, opening the app does. */
+  /** A task under it finished since the user last opened this app. The
+   *  server's flag (the unread section below), the app's OWN state: reading
+   *  the task elsewhere does not clear it, opening the app does. */
   unread: boolean;
   /** The app's optional icon (`icon.svg`, else `icon.png`), as a drawable
    *  URL (api.appIconUrl), or null — the glyph slot falls back to the generic
@@ -87,8 +78,7 @@ export function isUnderDir(project: string, dir: string): boolean {
 // client-side cuts that derived it here from the pulse's `last_active` both
 // broke on the same fact: `last_active` keeps a scheduled message's DUE time
 // for sorting, so it is not a clock an open can be compared against (Bugbot
-// ×2, 2026-09-07). The only client-side input is `clearedHere`: the rows the
-// user opened in THIS window ahead of the refetch, so the dot dies on the click.
+// ×2, 2026-09-07).
 
 /** When a desk row was last used: its last open or its newest task activity,
  *  whichever is later; a row with neither falls back to when it was added. */
@@ -97,21 +87,9 @@ export function lastUsed(e: Pick<CurrentAppEntry, "opened_at" | "active_at" | "a
   return used > 0 ? used : (e.added_at ?? null);
 }
 
-/** The store's rows as sidebar rows, in the order the server answers (by
- *  recency — see below), with the running dot read off the projects of the tasks currently
- *  in progress, the queued count off the projects of the tasks waiting on their
- *  folder, and the unread dot the server's flag, minus the rows opened here
- *  since the last fetch. */
-export function currentApps(
-  entries: CurrentAppEntry[],
-  runningProjects: Iterable<string>,
-  clearedHere: ReadonlySet<string> = new Set(),
-  queuedProjects: Iterable<string> = [],
-): CurrentApp[] {
-  const live = [...runningProjects];
-  // Defaulted rather than required, so every caller that predates the queue —
-  // and every suite — keeps answering 0 without being rewritten to say so.
-  const waiting = [...queuedProjects];
+/** The store's rows as desk rows, in the order the server answers (by
+ *  recency), the unread flag the server's. */
+export function currentApps(entries: CurrentAppEntry[]): CurrentApp[] {
   return entries.map((e) => ({
     path: e.path,
     name: e.name,
@@ -119,11 +97,7 @@ export function currentApps(
     kind: e.kind,
     canvas: e.canvas ?? null,
     exists: e.exists,
-    running: live.some((p) => isUnderDir(p, e.path)),
-    // COUNTED, not `some`: the row prints the number, and two tasks waiting on
-    // one folder is the ordinary case the moment the queue is on.
-    queued: waiting.filter((p) => isUnderDir(p, e.path)).length,
-    unread: Boolean(e.unread) && !clearedHere.has(e.path),
+    unread: Boolean(e.unread),
     iconUrl: e.icon ? iconUrlFor(e.icon, e.icon_mtime) : null,
     at: lastUsed(e),
     openedAt: e.opened_at ?? null,
@@ -161,24 +135,21 @@ export const APP_PAGE_PREFIX = "/apps/";
 /** Tab-strip order; the first is the default. THE list: the type below is
  *  derived from it, and AppPage.tsx's `TAB_DEFS` is a `Record` over that type,
  *  so adding a tab is one string here plus one entry there — the compiler
- *  refuses the second being forgotten. Every tab here is offered on every
- *  folder — there used to be a sixth, conditional `git` tab (shown only
- *  inside a work tree); it is GONE
- *  (docs/app-page-version-dropdown-plan.html), replaced by a page-wide
- *  version picker (AppVersionPicker.tsx) that is read-only about git and
- *  never hides a tab. A stale `?_tab=git` deep link falls back to the
- *  default tab (appPageTabFromSearch's own silent-fallback rule below), the
- *  same as any other unknown tab.
+ *  refuses the second being forgotten.
  *
- *  ONE EXCEPTION to "every tab on every folder": `community`, the
- *  contribution loop's tab (shell/contrib/CommunityTab.tsx, CONTRIB_LOOP.md
- *  §19.4), is offered only on an app the user owns or a classified copy of
- *  someone else's — AppPage decides from `/api/contrib/ladder` and
- *  `/api/contrib/app`, and a `?_tab=community` link on any other folder
- *  falls back to the default the same silent way. It is LAST so its arrival
- *  after those reads never shifts the tabs the page opened with. It replaced
- *  the `proposals` tab: a `?_tab=proposals` link names it still. */
-export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "community"] as const;
+ *  THREE CONDITIONAL TABS, all after the ones every folder has, so their
+ *  arrival after a read never shifts the tabs the page opened with:
+ *  `mcp` and `git` (2026-12-08, the folder kebab's MCP config dialog and Git
+ *  view moved onto the page) are offered when the folder offers that
+ *  template mode (explorer lib/dir-mode, the same probe the menu rows used),
+ *  and `community`, the contribution loop's tab (shell/contrib/CommunityTab.tsx,
+ *  CONTRIB_LOOP.md §19.4), only on an app the user owns or a classified copy
+ *  of someone else's — AppPage decides from `/api/contrib/ladder` and
+ *  `/api/contrib/app`. A `?_tab=` link to a tab the folder does not offer
+ *  falls back to the default the same silent way an unknown tab does.
+ *  Community replaced the `proposals` tab: a `?_tab=proposals` link names it
+ *  still. */
+export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "mcp", "git", "community"] as const;
 export type AppPageTab = (typeof APP_PAGE_TABS)[number];
 export const DEFAULT_APP_PAGE_TAB: AppPageTab = APP_PAGE_TABS[0];
 
@@ -229,6 +200,91 @@ export function appPathFromPath(pathname: string): string | null {
     if (!seg || seg === "." || seg === ".." || seg.includes("\\")) return null;
   }
   return rootedFsPath(segments.join("/"));
+}
+
+// ---- where an app row OPENS (D1595) -----------------------------------------
+//
+// A quick link to an app — the rail's Recent icon, the + menu's Apps ▸ row,
+// the `/new-tab` page's desk row, ⌘K's app row (launcher.py `_folder_row`) —
+// opens THE APP: its entry page in the explorer, the same destination as the
+// app page's own Open button (AppPage `urlForFsPath(entry)`). It opened the
+// app's PAGE (`/apps/<folder>`) until 2026-12-06 (owner: "opening a project
+// from quick links must open the app directly, its index.html, not the
+// project view"). An app with no entry page, or whose folder is gone, has
+// nothing to run and keeps its page. The page itself is still one gesture
+// away (the explorer's "Open as project"), and its own links (`?_tab=…`)
+// are unchanged.
+
+/** The explorer view prefix (router.ts `VIEW_PREFIX`), restated: that module
+ *  is not importable here for the same DOM-free reason as the codec above. */
+const EXPLORER_VIEW_PREFIX = "/explorer/view/";
+
+/** Where an app row opens: its entry page in the explorer, else (no entry,
+ *  a folder that is gone, or an entry the view address cannot carry back —
+ *  a UNC `\\server\share` path) its app page. The round-trip test keeps the
+ *  row's stamp (workspace-lib `deskOpenStamp`) and its lit state
+ *  (`isAppHere`) reading the same file the click opens. */
+export function appOpenUrl(app: Pick<CurrentApp, "path" | "entry" | "exists">): string {
+  if (app.entry && app.exists) {
+    const url = EXPLORER_VIEW_PREFIX + encodeFsPathSegments(app.entry);
+    if (viewFsPathFromPath(url) === app.entry) return url;
+  }
+  return appPageUrl(app.path);
+}
+
+/** The path an `/explorer/view/<…>` pathname names (canonical, forward
+ *  slash), or null for any other pathname or a remote (`s3://`) one — the
+ *  same decode-then-validate rule as `appPathFromPath`. A folder decodes too
+ *  (the URL cannot tell them apart); callers compare it against a file. */
+export function viewFsPathFromPath(pathname: string): string | null {
+  if (!pathname.startsWith(EXPLORER_VIEW_PREFIX)) return null;
+  const raw = pathname
+    .slice(EXPLORER_VIEW_PREFIX.length)
+    .split("/")
+    .filter((s) => s.length > 0);
+  if (!raw.length) return null;
+  let segments: string[];
+  try {
+    segments = raw.map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === ".." || seg.includes("\\")) return null;
+  }
+  const fsPath = rootedFsPath(segments.join("/"));
+  return fsPath.startsWith("s3://") ? null : fsPath;
+}
+
+/** Is `url` (a page's path + query) where this app's row lands (`appOpenUrl`) — its
+ *  entry page, or its app page for a row with none? What lights the rail's
+ *  Recent icon: only where its click lands, so a click on a lit icon is a
+ *  switch to that tab, never a second tab (the app page of an app with an
+ *  entry page does not light it). */
+export function isAppHere(url: string, app: Pick<CurrentApp, "path" | "entry" | "exists">): boolean {
+  const [pathname, query = ""] = url.split("#", 1)[0].split("?", 2);
+  const target = appOpenUrl(app);
+  if (target.startsWith(EXPLORER_VIEW_PREFIX)) {
+    // The entry page SHOWN AS THE APP (no `_mode`, or `_render`) — its code,
+    // Git or chat view is the file's, not the app, and a click on the lit
+    // icon must land on the tab it lights (Bugbot, PR #2723).
+    const mode = new URLSearchParams(query).get("_mode") ?? "";
+    return (mode === "" || mode === "_render") && viewFsPathFromPath(pathname) === app.entry;
+  }
+  return appPathFromPath(pathname) === app.path;
+}
+
+/** The desk app whose entry page `url` (an explorer view, query ignored) is
+ *  — what a tab on that page wears while its frame has not said its own
+ *  title and icon yet (the host's strip), so it never reads "index.html"
+ *  first. Null for any other URL, a canvas row or an app with no entry. */
+export function deskAppOfEntryUrl<T extends Pick<CurrentApp, "path" | "entry" | "exists" | "canvas">>(
+  url: string,
+  apps: readonly T[],
+): T | null {
+  const file = viewFsPathFromPath(url.split(/[?#]/, 1)[0]);
+  if (file === null) return null;
+  return apps.find((a) => !a.canvas && a.exists && a.entry === file) ?? null;
 }
 
 /** The tab a query names. Missing or unknown falls back to the default

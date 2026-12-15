@@ -31,6 +31,7 @@ import {
 } from "react";
 import type { Task } from "@platform/lib/api";
 import { shortTaskId } from "@platform/lib/task-id";
+import { onDragLost } from "@platform/lib/dragEnd";
 import { archiveTask, downloadTaskTranscript, unarchiveTask } from "@platform/lib/api";
 import { copyPendingText } from "@platform/lib/clipboard";
 import { notify } from "@platform/lib/notifications";
@@ -138,7 +139,6 @@ import { TaskHead } from "./TaskHead";
 import { TaskGitMenu } from "./TaskGitMenu";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 
 /** How long an EMPTY task list is given to turn out to be a list that has not
  *  arrived yet, before a `?peek=` naming nothing is treated as naming nothing
@@ -165,9 +165,8 @@ function sidebarStamp(): number {
  *  favourite's card) coming and going with no resize: the store's viewport
  *  ends at the host's right edge (task-peek-store `viewportWidth`).
  *
- *  `enabled` is the flag's, and it reaches all the way down to the listener: a
- *  reader who has opted out of the side peek is not paying for a resize handler
- *  on the Tasks page (shell/task-peek-flag.ts). */
+ *  `enabled` reaches all the way down to the listener: a page that hosts no
+ *  peek pays for no resize handler. */
 function useViewportWidth(enabled: boolean): number {
   const [w, setW] = useState(() => (typeof window === "undefined" ? 0 : window.innerWidth));
   useEffect(() => {
@@ -841,16 +840,19 @@ export function TaskPeek({
       applyResize();
     };
     const onUp = () => {
+      detachLost();
       seam.classList.remove("dragging");
       document.body.classList.remove("tasks-peek-dragging");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", onUp);
       seam.removeEventListener("pointercancel", onUp);
       // Only a drag that MOVED records a width — a bare click on the seam
-      // leaves the panel exactly where it was (usePreviewPane's own rule).
+      // leaves the panel exactly where it was.
       if (settled) setPeekWidth(settled);
       applyResize();
     };
+    // A release outside the window sends no pointerup: end it anyway.
+    const detachLost = onDragLost(seam, e.pointerId, onUp);
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", onUp);
     seam.addEventListener("pointercancel", onUp);
@@ -915,12 +917,14 @@ export function TaskPeek({
       setPreviewHeight(previewBox(layout.width, bodyHeight, ev.clientY - top).height);
     };
     const onUp = () => {
+      detachLost();
       seam.classList.remove("dragging");
       document.body.classList.remove("tasks-peek-dragging");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", onUp);
       seam.removeEventListener("pointercancel", onUp);
     };
+    const detachLost = onDragLost(seam, e.pointerId, onUp);
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", onUp);
     seam.addEventListener("pointercancel", onUp);
@@ -1142,8 +1146,7 @@ export function TaskPeek({
    * Tasks card gives it, so the panel's menu reads exactly as every other task
    * menu does (design.md: "⋮ is always Kebab"). What is this panel's own rides
    * in `extraItems`: the folded Open door, and the door greyed with why when
-   * the folder is gone. Full screen is the hop to the page, then the Claude
-   * panel filling the window — new here (Decisions, 4).
+   * the folder is gone.
    *
    * A TASK WITH NO SESSION (a message not sent yet) has no `Kebab` — there is
    * nothing for it to read — and keeps this panel's own menu, so Delete of a
@@ -1169,7 +1172,6 @@ export function TaskPeek({
       );
     }
     const sid = t.session_id;
-    const fsHref = gone ? null : taskHref(t);
     const column = taskColumn(t);
     return (
       <AgentProvider backend={t.backend ?? ""}>
@@ -1195,23 +1197,6 @@ export function TaskPeek({
             onReload?.();
             if (getPeekState().key === t.key) advancePast(t.key, lastOrderWithKey.current);
           }}
-          // Not on the phone page: there is no side pane to fill, and the
-          // hop landed on the Apps grid.
-          {...(fsHref && opensInSidePane(fsHref) && !isLanHost()
-            ? {
-                fullScreen: {
-                  on: false,
-                  onToggle: () => {
-                    // The request is keyed to the page the side-pane chat
-                    // mounts on, so it is made once the hop has landed.
-                    closePeek({ push: false });
-                    void navigateUrl(fsHref).then((went) => {
-                      if (went !== false) requestSideMaximized(sid);
-                    });
-                  },
-                },
-              }
-            : {})}
           {...(breakoutCtl?.available
             ? { breakout: { picking: breakoutCtl.picking, onToggle: breakoutCtl.toggle } }
             : {})}

@@ -25,6 +25,11 @@ const handlers = new Set<Handler>();
 let inFlight: Promise<Prefs> | null = null;
 let installed = false;
 
+/** Re-read now, as a window coming back would (the settings modal's page wrote prefs). */
+export function rereadPrefsNow(): void {
+  reread();
+}
+
 function reread() {
   if (handlers.size === 0) return;
   if (!inFlight) {

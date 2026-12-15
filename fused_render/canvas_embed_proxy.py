@@ -1,9 +1,9 @@
-"""A loopback proxy that frames a custom deployment's workbench with a bearer.
+"""A loopback proxy that frames a deployment's workbench with a bearer.
 
 The canvas workspace embeds the hosted workbench in an iframe
 (``<base>/workbench/<handle>/<name>?fused_embed_auth=1``). The hosted
 environments serve that page without a login cookie and let the frame ask
-its parent for a bearer over postMessage. A custom deployment (D1411) may
+its parent for a bearer over postMessage. A named deployment (D1411) may
 sit behind a gateway that requires a browser login for the SPA itself: a
 cross-site iframe never carries that cookie, so the frame is redirected to
 the identity provider, which refuses to render in a frame, and the embed
@@ -12,10 +12,9 @@ never loads.
 Such a gateway can instead admit requests carrying ``Authorization: Bearer``
 with a token its own tenant issued. Browsers never send that header on an
 iframe navigation or an asset load, so this module does: when the
-``canvases_embed_proxy`` preference is on, the custom environment's embed
-loads from a SECOND loopback listener, ``http://127.0.0.1:<port>``, which
-forwards every request to the deployment's workbench origin with the custom
-env's own ``fused login`` token (``canvases.access_token``, D1412) attached.
+deployment's ``embed_proxy`` is on, its embed loads from a SECOND loopback
+listener, ``http://127.0.0.1:<port>``, which forwards every request to the
+deployment's workbench origin with that env's own ``fused login`` token (``canvases.access_token``, D1412) attached.
 The workspace frames that origin and posts its messages to it; the
 workbench inside runs in embed mode exactly as it does against the hosted
 environments, and its relative ``/server``, ``/_next`` and ``/api`` paths
@@ -51,12 +50,24 @@ upstream domain would not be accepted here anyway. A 401 from upstream
 forgets the cached token so the next request fetches a refreshed one; the
 embed's own refresh ping to the parent (``fused-embed-auth-refresh``) still
 works as before.
+
+Page props name the upstream origin too: a deployment's server-rendered
+props carry absolute URLs such as ``fusedReaderUrl``
+(``https://<deployment>/reader``, which the data-catalog, H3 and map widgets
+call). Fetched from the frame, such a URL skips this listener, goes
+cross-origin without the gateway's cookie, and its CORS preflight is
+redirected to the identity provider, so the widget never loads. So the
+pages themselves (HTML, and the ``/_next/data/`` JSON a client-side
+navigation reads its props from) have the upstream origin rewritten to this
+one, like ``Location``: those calls then land here and go upstream with the
+bearer. API answers are relayed untouched.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -83,7 +94,11 @@ _HOP_BY_HOP = {
 #: Cookie: a browser scopes cookies to the host, not the port, so this
 #: origin is sent every cookie set on 127.0.0.1 (the app's own, any other
 #: local server's), none of which is the deployment's to see.
-_DROP_REQUEST = _HOP_BY_HOP | {b"host", b"authorization", b"content-length", b"cookie"}
+#: Accept-Encoding: the client sends its own, naming only the encodings it
+#: can decode, so a page it rewrites (module doc) never arrives as brotli or
+#: zstd it cannot read.
+_DROP_REQUEST = _HOP_BY_HOP | {b"host", b"authorization", b"content-length", b"cookie",
+                               b"accept-encoding"}
 #: Response headers never relayed: Set-Cookie (see module doc), HSTS (this
 #: origin is plain http on loopback) and the framing policies a deployment
 #: may set for its own origin, which would stop the workspace framing us.
@@ -276,6 +291,7 @@ class ProxyApp:
                 # next request fetches a refreshed one, and relay the 401 (the
                 # embed's own refresh handling fires on it).
                 self._tokens.forget()
+            rewrite = self._is_page(path, response)
             relay = []
             for k, v in _strip_headers(response.headers.raw, _DROP_RESPONSE):
                 lk = k.lower()
@@ -283,7 +299,16 @@ class ProxyApp:
                     continue    # see the module doc: no CORS grant leaves here
                 if lk == b"location":
                     v = self._rewrite_location(v)
+                if rewrite and lk == b"content-encoding":
+                    continue    # the rewritten body is sent decoded
                 relay.append((lk, v))
+            if rewrite:
+                page = await response.aread()   # decoded (gzip/br) by httpx
+                await send({"type": "http.response.start", "status": response.status_code,
+                            "headers": relay})
+                await send({"type": "http.response.body", "body": self._rewrite_page(page),
+                            "more_body": False})
+                return
             await send({"type": "http.response.start", "status": response.status_code,
                         "headers": relay})
             async for chunk in response.aiter_raw():
@@ -292,6 +317,21 @@ class ProxyApp:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
         finally:
             await response.aclose()
+
+    def _is_page(self, path: bytes, response) -> bool:
+        """A page whose body names the upstream origin (module doc): HTML, or
+        the `/_next/data/` JSON a client-side navigation reads. Both are held
+        whole to rewrite; the workbench's pages are kilobytes."""
+        ctype = response.headers.get("content-type", "").lower()
+        return ctype.startswith("text/html") or (
+            path.startswith(b"/_next/data/") and "json" in ctype)
+
+    def _rewrite_page(self, body: bytes) -> bytes:
+        """`body` with every `<upstream>` origin (followed by a path, a quote,
+        whitespace or the end, not a longer host name) made this listener's."""
+        origin = re.escape(self.upstream.encode("latin-1"))
+        return re.sub(origin + rb"(?=[/\\\"'?#\s]|$)",
+                      self._own_origin().encode("latin-1"), body)
 
     def _rewrite_location(self, value: bytes) -> bytes:
         text = value.decode("latin-1")
@@ -402,4 +442,18 @@ class Controller:
         return False
 
 
+
+# One proxy per named deployment, created on first use (`controller` is the
+# module's original singleton, kept as the `custom` one). Each holds only ITS env's token
+# source, so no deployment's token can reach another's origin.
 controller = Controller()
+controllers: dict[str, Controller] = {"custom": controller}
+_controllers_lock = threading.Lock()
+
+
+def controller_for(env: str) -> Controller:
+    with _controllers_lock:
+        ctl = controllers.get(env)
+        if ctl is None:
+            ctl = controllers[env] = Controller()
+        return ctl

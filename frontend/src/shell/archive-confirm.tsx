@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 import { TasksConfirmDialog } from "@shell/tasks-tab";
 import { archiveNeedsConfirm, confirmText } from "@shell/task-selection";
 import type { ArchiveFacts } from "@shell/task-selection";
+// The predicate and its facts, for an app that decides before asking (Kebab).
+export { archiveNeedsConfirm, type ArchiveFacts } from "@shell/task-selection";
 
 export function useArchiveConfirm(): {
   /** Run `go` now, or after the reader agrees when `task` is running. */

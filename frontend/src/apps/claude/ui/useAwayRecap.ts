@@ -55,11 +55,10 @@ export const POLL_CAP_MS = 900_000;
  * ONE RECAP PER RETURN, PER PAGE — the gate no per-mount check can be.
  *
  * Every other gate in this hook is about THIS chat; this one is about the page.
- * A shell can hold more than one primary chat at once (the explorer's content
- * pane and its `?_side=claude` sidebar are two mounts of the same conversation
- * shape), and every mounted hook hears the same window `focus`. Two hooks
- * answering one return is two ~12s model calls for one reader, and the reader
- * only ever looks at one of them.
+ * A document can hold more than one primary chat at once (two mounts of the
+ * same conversation shape), and every mounted hook hears the same window
+ * `focus`. Two hooks answering one return is two ~12s model calls for one
+ * reader, and the reader only ever looks at one of them.
  *
  * So the fire is stamped MODULE-WIDE and the second hook inside the window
  * stands down. Deliberately short: this is a burst guard for a single `focus`,

@@ -117,7 +117,7 @@ def api_env_install(body: dict = Body(...), x_fused: str | None = Header(default
     # real defenders nothing. No cheap narrowing here actually holds against
     # an attacker who controls both the manifest and the request; a real fix
     # needs the unforgeable-prompt work the plan already defers (a native
-    # dialog in the supervisor — see DECISIONS-install-consent.md).
+    # dialog in the supervisor).
     allow_build = bool(body.get("allow_build"))
 
     try:

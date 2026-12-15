@@ -279,8 +279,8 @@ test("a chat that is not on screen is not a chat anyone can read a fold in", asy
 });
 
 test("two chats on one page, one return, ONE model call", async () => {
-  // The split: the explorer's content pane and its `?_side=claude` sidebar are
-  // both primary and both visible. One reader came back, so one recap is
+  // Two mounts of one conversation shape in one document, both primary and
+  // both visible. One reader came back, so one recap is
   // fetched and the other hook stands down (SAME_RETURN_MS).
   const h = harness({}, 2);
   await h.away();

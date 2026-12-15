@@ -901,6 +901,12 @@ def _ai_result_payload(data: dict, requested_model: str):
     except (LookupError, TypeError):
         return None, "claude CLI returned an unexpected response shape"
     if data.get("is_error") or data.get("subtype") not in (None, "success"):
+        if data.get("terminal_reason") == "completed" and data.get("errors"):
+            # A finished turn flagged is_error: `result` is the reply, the
+            # failure is in `errors` (each entry ends in the CLI's own `[tag]`;
+            # D1607).
+            text = "; ".join(re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
+                             for e in data["errors"])
         return None, f"claude CLI reported an error: {str(text)[:500]}"
     # The requested model may be an alias (haiku/sonnet/opus); modelUsage is
     # keyed by the full id the CLI actually ran, so prefer that for the echo.
@@ -1509,7 +1515,7 @@ async def _ai_relay(body: dict, session: "_AiSession | None" = None, page: str =
     where that model is configured.
 
     `requester_id`/`requester_label` are `X-Fused-Requester`/
-    `X-Fused-Requester-Label` (SPEC-model-slot-conflict.md §1) — only the
+    `X-Fused-Requester-Label` — only the
     local tier ever reaches the supervisor's one shared resident slot, so
     only `_local_relay` forwards them on; a direct module-level call or a
     test that leaves both blank is an anonymous requester, same as a page
@@ -2901,10 +2907,10 @@ async def api_ai(request: Request, body: dict = Body(...),
         return guard
     session = getattr(request.app.state, "ai_session", None)
     page = unquote(x_fused_page) if x_fused_page else ""
-    # `X-Fused-Requester`/`X-Fused-Requester-Label` (SPEC-model-slot-
-    # conflict.md §1) — attribution for contention detection, not
-    # authorization: a missing header is simply an anonymous requester, the
-    # same as every other caller this route never trusted further than that.
+    # `X-Fused-Requester`/`X-Fused-Requester-Label` — attribution for
+    # contention detection, not authorization: a missing header is simply an
+    # anonymous requester, the same as every other caller this route never
+    # trusted further than that.
     requester_id = unquote(x_fused_requester) if x_fused_requester else ""
     requester_label = unquote(x_fused_requester_label) if x_fused_requester_label else ""
     return await _ai_relay(body, session=session, page=page,

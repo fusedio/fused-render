@@ -50,14 +50,14 @@ export function rewriteLegacyUrl(url: string): string {
   if (p.startsWith("/view/") || p.startsWith("/embed/")) return "/explorer" + p + q;
   // `/claude-code` was this page's earlier path; the query rides along.
   // It goes through claudeConfigUrl so `?tab=skills` still reaches /skills.
-  if (p === "/claude-code") return claudeConfigUrl(new URLSearchParams(q.startsWith("?") ? q.slice(1) : q));
+  if (p === "/claude-code") return claudeConfigUrl(new RawQuery(q));
   // The retired /claude-md page folded into /claude-config, and the panel's
   // `?cctab=<section>` becomes
   // `?tab=<tab>`. Kept for good: the server's jobs and notifications
   // (claude_install.py, server/ai.py) name this page, and a running older
   // build keeps writing it.
   if (p === "/claude-config" || p === "/claude-md") {
-    const params = new URLSearchParams(q.startsWith("?") ? q.slice(1) : q);
+    const params = new RawQuery(q);
     const tab = claudeConfigTab(params.get("cctab"));
     params.delete("cctab");
     if (tab === "settings") return claudeCliUrl(params);
@@ -67,7 +67,7 @@ export function rewriteLegacyUrl(url: string): string {
   // `/preferences?tab=claude…` and `?s=claude-…` named the Claude groups
   // Preferences used to hold.
   if (p === "/preferences" && q) {
-    const params = new URLSearchParams(q.slice(1));
+    const params = new RawQuery(q);
     const tabParam = params.get("tab") ?? "";
     const s = params.get("s") ?? "";
     // `?tab=claude-cli` is the Claude Code group, which lives here.
@@ -91,7 +91,7 @@ export function rewriteLegacyUrl(url: string): string {
   // as-is; the page's own parser decides whether it names a bot.
   if (p === "/bots" && q) {
     const hash = q.indexOf("#");
-    const params = new URLSearchParams(hash === -1 ? q.slice(1) : q.slice(1, hash));
+    const params = new RawQuery(hash === -1 ? q : q.slice(0, hash));
     const id = params.get("bot");
     if (id) {
       params.delete("bot");
@@ -102,9 +102,55 @@ export function rewriteLegacyUrl(url: string): string {
   return url;
 }
 
+// A legacy url's query, edited TEXTUALLY, segment by segment: the segments a
+// rule does not touch come back byte for byte. A URLSearchParams round trip
+// re-encodes every one of them (`,` becomes `%2C`, `%20` becomes `+`), and a
+// workspace host's own `_tabs` / `_pinned` / `_right` ride on this URL: its
+// comma-joined `_tabs` list would come back as one item (workspace-lib
+// `parseHostUrl`). Names and values are read decoded, as URLSearchParams
+// reads them; a segment a rule sets is written `encodeURIComponent`-ed.
+class RawQuery {
+  private segs: string[];
+  constructor(query: string) {
+    const q = query.startsWith("?") ? query.slice(1) : query;
+    this.segs = q.split("&").filter((seg) => seg.length > 0);
+  }
+  private static part(seg: string, value: boolean): string {
+    const eq = seg.indexOf("=");
+    const raw = value ? (eq === -1 ? "" : seg.slice(eq + 1)) : eq === -1 ? seg : seg.slice(0, eq);
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, " "));
+    } catch {
+      return raw;
+    }
+  }
+  get(name: string): string | null {
+    const seg = this.segs.find((s) => RawQuery.part(s, false) === name);
+    return seg === undefined ? null : RawQuery.part(seg, true);
+  }
+  delete(name: string): void {
+    this.segs = this.segs.filter((s) => RawQuery.part(s, false) !== name);
+  }
+  // The first segment of that name takes the value in its place, the others
+  // go; with none, it is appended.
+  set(name: string, value: string): void {
+    const seg = encodeURIComponent(name) + "=" + encodeURIComponent(value);
+    const at = this.segs.findIndex((s) => RawQuery.part(s, false) === name);
+    if (at === -1) {
+      this.segs.push(seg);
+      return;
+    }
+    this.segs = this.segs.filter((s, i) => i <= at || RawQuery.part(s, false) !== name);
+    this.segs[at] = seg;
+  }
+  toString(): string {
+    return this.segs.join("&");
+  }
+}
+
 // Skills left the Claude Code page for `/skills`; `?skill=` and the rest of
 // the query ride along, `?tab=` has no meaning there.
-function claudeConfigUrl(params: URLSearchParams): string {
+function claudeConfigUrl(params: RawQuery): string {
   if (params.get("tab") === "skills") {
     params.delete("tab");
     const sq = params.toString();
@@ -116,7 +162,7 @@ function claudeConfigUrl(params: URLSearchParams): string {
 
 // The settings.json rows live in Preferences' Claude Code group; a row id
 // (`s=claude-pref:<key>`) is kept, the dead ids of the old Settings group are not.
-function claudeCliUrl(params: URLSearchParams): string {
+function claudeCliUrl(params: RawQuery): string {
   params.set("tab", "claude-cli");
   if (!(params.get("s") ?? "").startsWith("claude-pref:")) params.delete("s");
   return "/preferences?" + params.toString();
@@ -177,7 +223,7 @@ const boot: { pathname: string; search: string } =
 // task UI. Same fixed-at-load contract as the prefix — the pages that honour it
 // carry it across their own replaceState writes (Scheduled's `?view=`, the peek
 // store's `?peek=`), so a refresh stays embedded.
-export const EMBED_PARAM = "embed";
+const EMBED_PARAM = "embed";
 
 // The query spelling alone — a framed shell route (`/tasks?embed=1`), never an
 // explorer pane/tab. Lets such a route keep its outbound explorer links on the
@@ -206,31 +252,52 @@ export const IS_EMBED =
   IS_QUERY_EMBED;
 
 // AM I A FRAME OF A WORKSPACE HOST? (D1514, shell/workspace) — and which one:
-// Home (tab 0), another tab, or the right panel. The host sets `data-ws-role`
+// a tab (Home included), or the right panel. The host sets `data-ws-role`
 // on the iframe ELEMENT before it sets `src`, so the answer is on the frame,
 // not in its URL: a URL marker would be dropped by the first in-app hop
 // (navigate() starts a fresh query). Null at top level, under bun (no window),
 // and when the parent is cross-origin. Read once — a document cannot be
 // re-parented.
-export type WsRole = "home" | "tab" | "panel";
+export type WsRole = "tab" | "panel";
 export const WS_ROLE: WsRole | null = (function wsRole(): WsRole | null {
   try {
     if (typeof window === "undefined") return null;
     const el = window.frameElement as HTMLElement | null | undefined;
     const role = el?.dataset?.wsRole;
-    return role === "home" || role === "tab" || role === "panel" ? role : null;
+    return role === "tab" || role === "panel" ? role : null;
   } catch {
     return null;
   }
 })();
 export const IS_WS_FRAME = WS_ROLE !== null;
+// A page in a tab (Home included) of a workspace host carries `ws-framed` on
+// <html>: CSS reads it to give the row under the strip the active tab's colour
+// (base.css `--chrome-toolbar-bg`). Not the panel: it has its own heads.
+if (WS_ROLE === "tab" && typeof document !== "undefined") {
+  document.documentElement.classList.add("ws-framed");
+}
 
-// NO SHELL CHROME HERE: no sidebar, status bar, terminal drawer, fallback rail,
-// card hosts or notifiers. An embed draws none (its host owns them), and
-// neither does a workspace frame — it is a whole normal PAGE, with its page
-// chrome (breadcrumb, top bar, mode menu), but the window's chrome is the
-// host's. Page-level decisions keep asking IS_EMBED.
-export const NO_SHELL_CHROME = IS_EMBED || IS_WS_FRAME;
+// THE TOP DOCUMENT OF ITS WINDOW? A shell page loaded in a frame that is
+// neither an embed nor a workspace frame (nothing in the app frames one; a
+// frame that navigated itself onto a shell route could) is not the window's
+// chrome either. True with no DOM (bun) and wherever `window.top` is absent;
+// false if asking throws.
+const IS_TOP_DOCUMENT: boolean = (function isTopDocument(): boolean {
+  try {
+    return typeof window === "undefined" || !window.top || window === window.top;
+  } catch {
+    return false;
+  }
+})();
+
+// NO SHELL CHROME HERE: no sidebar, status bar, terminal drawer, card hosts or
+// notifiers. An embed draws none (its host owns them), and neither does a
+// workspace frame — it is a whole normal PAGE, with its page chrome
+// (breadcrumb, top bar, mode menu), but the window's chrome is the host's —
+// nor any other document that is not the top of its window. A top-level
+// non-embed document is the workspace host (main.tsx). Page-level decisions
+// keep asking IS_EMBED.
+export const NO_SHELL_CHROME = IS_EMBED || IS_WS_FRAME || !IS_TOP_DOCUMENT;
 
 // Is `win` a workspace host? Its pathname only MIRRORS its active tab, so the
 // ancestor climbs below must stop there rather than read it as a route.
@@ -246,13 +313,13 @@ function isWorkspaceHostWin(win: Window): boolean {
 // LivePreview), and the flag GET /render takes to skip open recording (D301).
 // One name end to end: the card marks the embed shell, the shell forwards it
 // onto every /render URL it builds (Preview.tsx), the server skips the record.
-export const PREVIEW_PARAM = "_preview";
+const PREVIEW_PARAM = "_preview";
 
 // A same-origin ancestor frame carrying the thumbnail stamp. Inheritance is
-// the point: a PREVIEWED page may itself embed other apps (the tutorial
-// example iframes the sine app via /embed/ and the full shell via /view/),
-// and those nested shells load with no flag of their own — so a card peek at
-// the tutorial recorded opens of the apps INSIDE it. Any ancestor being a
+// the point: a PREVIEWED page may itself embed other apps (an app page that
+// iframes another app via /explorer/embed/), and those nested shells load
+// with no flag of their own — so a card peek at such a page recorded opens of
+// the apps INSIDE it. Any ancestor being a
 // thumbnail makes this whole subtree a thumbnail, whatever prefix it loaded
 // under. Cross-origin ancestors (or no DOM at all, in tests) read as "no".
 function ancestorIsPreview(): boolean {
@@ -344,7 +411,7 @@ export const IS_SNAPSHOT =
 // explorer or the Clone button (D397). EmbedStrip (apps/explorer/EmbedStrip)
 // renders exactly there.
 //
-// `IS_EMBED` alone is far too wide — it is every panel pane, tab, bookmark
+// `IS_EMBED` alone is far too wide — it is every tab, bookmark
 // card peek and foreign-page component, all of which have a host that owns
 // their chrome and none of which want a strip. `window === window.top` is the
 // whole test for "no host"; a thumbnail/snapshot can never be top-level in
@@ -363,103 +430,18 @@ export const IS_NATIVE_WINDOW =
   window === window.top && /\bFused(?:Render|Bot)\/\S+/.test(navigator.userAgent) &&
   !/\bLauncher\b/.test(navigator.userAgent);
 
-// Is this pathname panel mode's sentinel route? Both prefixes, because panel
-// mode lives under the page's own one (Panel.tsx's PANEL_PATH) so that
-// entering/refreshing/exiting stays in the active mode — which means the shell
-// has to recognise either spelling. Exported so the two readers (App's route
-// dispatch, and IS_PANEL_PANE below, which asks it of a HOST document) cannot
-// drift into two spellings of one route.
+// Is this pathname the retired split view's (panel mode) sentinel route? Both
+// prefixes: the split lived under the page's own one. The feature is gone; App
+// recognises the route only to send an old link or bookmark to its first pane.
 export function isPanelPath(pathname: string): boolean {
   return pathname === VIEW_PREFIX + "_panel" || pathname === EMBED_PREFIX + "_panel";
 }
 
-// AM I A PANE OF A SPLIT? — the third framing flag, and the only one that is
-// not a fact about this document's own URL.
+// AM I AN EMBED FRAMED BY A NON-EXPLORER PAGE? — ask the host, climb the whole
+// chain, read once at module init (a document cannot be re-parented).
 //
-// A panel pane is a whole shell loaded at `/explorer/embed/<path>`, so from the
-// inside it looks exactly like a top-level window: it owns its bar chrome
-// (`barChrome && !embedded` is true in there), it reflects sort/`_side` into its
-// own address bar, it registers document-level keys. That is all deliberate —
-// a pane IS a browsing context, and everything in it should behave. The one
-// thing it must not do is grow the listing's own preview pane: the user already
-// answered the layout question by splitting, and half of a window is not two
-// readable columns. Exactly the argument Preview.tsx makes for the FILE
-// sidebar's `splitCapable`.
-//
-// So why not `IS_EMBED`, which is what `splitCapable` uses? Because it is too
-// coarse for THIS surface: it is also every TAB (Tabs.tsx frames the same
-// /embed shells), and a tab is full-window — there is no split, nothing was
-// answered, and its folder listing should keep the pane it has always had. It
-// is also bookmark cards and any external embed. `splitCapable` can afford the
-// looseness (a tab's file view genuinely doesn't want a second split either);
-// a folder listing cannot.
-//
-// And the panes themselves carry NOTHING to tell the two apart: Panel and Tabs
-// both build their iframe src through layout-codec's `embedSrc`, byte for byte
-// identical. A marker param would be the obvious fix and is a trap — `navigate`
-// deliberately drops the query on every hop (see there), so `?_pane=1` would
-// survive exactly until the user clicked a folder inside the pane, and keeping
-// it would mean adding a second exception beside `snapshot=1` to carry a bit
-// the host already knows.
-//
-// So ASK THE HOST. Climbing to an ancestor's URL is the shell's existing
-// same-origin idiom, not a new one: the template runtime reads its params off
-// ancestor URLs the same way (D3/D4/D46), and panel/tab shells already reach
-// down the other direction (readEmbedLoc reads a pane iframe's live location).
-// The host's pathname is the route sentinel itself, so there is no flag for
-// anyone to write, forget to write, or write inconsistently — one producer, and
-// it is the route.
-//
-// Climbs the whole chain rather than checking `parent` alone: a listing can sit
-// two frames deep inside a split (a pane showing the bookmarks page, whose
-// cards are embeds of their own), and being three levels down in a pane is
-// still being in a pane. `top` terminates it; the try/catch is for a
-// cross-origin ancestor (an external embed), where the answer is "not a pane" —
-// the same safe direction the flag's other cases point.
-//
-// Read ONCE at module init, like the two above, and for a stronger reason than
-// theirs: a document cannot be re-parented into or out of a frame, so the fact
-// physically cannot change without a fresh load of this document.
-// A FRAME THAT NEVER SHOWS A SIDE PANE (owner, 2026-11-29: "in this small
-// popup window when i navigate through folder, the claude sidebar should never
-// pop up"): the page framed in a left sidebar card (shell/left-rail LeftPeek),
-// whose param boundary (claude-rail/peek-frame `PeekFrame` `noSide`) wears
-// `_fusedNoSidePane`. A mark on an ANCESTOR window, not a URL param — the
-// card's `_side=off` is dropped by the first hop inside the frame (navigate()
-// starts a fresh query). Read once: a document cannot be re-parented.
-export const NO_SIDE_PANE = (function inNoSideFrame(): boolean {
-  try {
-    let win: Window = window;
-    while (win !== win.parent) {
-      win = win.parent;
-      if ((win as Window & { _fusedNoSidePane?: boolean })._fusedNoSidePane === true) return true;
-    }
-  } catch {
-    // Cross-origin ancestor: not our card.
-  }
-  return false;
-})();
-
-export const IS_PANEL_PANE = (function inPanelHost(): boolean {
-  try {
-    let win: Window = window;
-    while (win !== win.parent) {
-      win = win.parent;
-      if (isWorkspaceHostWin(win)) break;
-      if (isPanelPath(win.location.pathname)) return true;
-    }
-  } catch {
-    // Cross-origin ancestor: not our panel.
-  }
-  return false;
-})();
-
-// AM I AN EMBED FRAMED BY A NON-EXPLORER PAGE? — the fourth framing flag,
-// same idiom as IS_PANEL_PANE above (ask the host, climb the whole chain,
-// read once at module init — a document cannot be re-parented).
-//
-// An embed's host is either one of the explorer's own surfaces (a panel pane,
-// a tab, a bookmark card peek — every ancestor pathname under /explorer) or a
+// An embed's host is either one of the explorer's own surfaces (a tab, a
+// bookmark card peek — every ancestor pathname under /explorer) or a
 // FOREIGN page that borrowed the embed as a component (the canvases workspace
 // framing a clone folder's chat). The distinction matters to exactly one
 // control so far: the "Browse contents" chip, whose in-place `_mode` switch is
@@ -550,7 +532,7 @@ function notifyNavigate(): void {
 // always did; only a registered guard makes a hop asynchronous.
 //
 // `replaceSearch` is deliberately NOT guarded: it is the in-place param sync
-// (sort, search, `_mode`, `_side`), which is not leaving the page and would
+// (sort, search, `_mode`), which is not leaving the page and would
 // put the question in front of a reader who only changed a sort order.
 export type LeaveGuard = () => boolean | Promise<boolean>;
 
@@ -572,6 +554,48 @@ export function registerLeaveGuard(guard: LeaveGuard): () => void {
   return () => {
     leaveGuards.delete(guard);
   };
+}
+
+/** Would the next `confirmLeave` ask? A guard is registered only while its
+ *  chat holds something (`ClaudeChat`), so a door that must not put a
+ *  question up (the panel's home following the active tab) skips instead. */
+export function leaveWouldAsk(): boolean {
+  return leaveGuards.size > 0;
+}
+
+/**
+ * THE PANEL'S EMPTY CHAT HOLDS A DRAFT (D1663; Akshil, 2026-12-14: "i am in
+ * folder a i attached some file photos comments or typed something and i
+ * switch tabs then it shouldn't switch the folder a to folder b in sidebar
+ * because i am still on draft"): its composer registers a live read of what
+ * it holds — words or files — and the host's home-follows-tab asks it before
+ * it re-points the panel to the new tab's folder.
+ */
+interface DraftHold {
+  file: string;
+  held: () => boolean;
+}
+const draftHolds = new Set<DraftHold>();
+export function registerDraftHold(file: string, held: () => boolean): () => void {
+  const hold: DraftHold = { file, held };
+  draftHolds.add(hold);
+  return () => {
+    draftHolds.delete(hold);
+  };
+}
+/** Does the composer of `file`'s empty chat hold words or files right now?
+ *  Only that file's: a box of another chat (a mount mid-swap) never pins
+ *  this one. A read that throws holds nothing. */
+export function draftWouldHold(file: string): boolean {
+  for (const hold of draftHolds) {
+    if (hold.file !== file) continue;
+    try {
+      if (hold.held()) return true;
+    } catch {
+      // a broken read never pins the panel
+    }
+  }
+  return false;
 }
 
 /**
@@ -678,7 +702,7 @@ export function viewUrlForFsPath(fsPath: string, search?: string): string {
 
 // The `?_mode=`/`?sel=`/`?q=` triple, serialized the one way navigate() and
 // spaLinkProps both need to agree on: navigate() appends these onto whatever
-// snapshot/`_side` carry-over it already decided, and spaLinkProps's href has
+// snapshot carry-over it already decided, and spaLinkProps's href has
 // no page state to carry, so this is the whole of its query string. One
 // function rather than two independently-written encodings is what makes a
 // caller's href and its own click destination the same URL by construction —
@@ -702,7 +726,7 @@ function destOptsQuery(opts?: { mode?: string; sel?: string | null; q?: string }
 // handles only some URLs (Home stays Home) and leaves the rest alone.
 //
 // THE CALL, NOT THE RESULT, is what reaches a tab: what navigate() derives from
-// "the page you are leaving" (the `_side` carry, `snapshot`, the history-state
+// "the page you are leaving" (the `snapshot` carry, the history-state
 // hints) is about the TAB's page, so the same function runs again in there. Its
 // leave guard asks there too — the composer whose words a hop could lose lives
 // inside the tab.
@@ -712,7 +736,7 @@ export type NavCall =
       fsPath: string;
       opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string };
     }
-  | { fn: "navigateUrl"; url: string; opts?: { isDir?: boolean; replace?: boolean } };
+  | { fn: "navigateUrl"; url: string; opts?: { isDir?: boolean; replace?: boolean; stay?: boolean } };
 
 export type NavSink = (href: string, call: NavCall) => boolean;
 
@@ -727,6 +751,14 @@ let navSink: NavSink | null = null;
 
 export function installNavSink(sink: NavSink | null): void {
   navSink = sink;
+}
+
+/** Takes a hop to a page that is only ever a modal (Preferences,
+ *  settings-modal.ts): true when it opened the modal instead. */
+let settingsOpener: ((href: string) => boolean) | null = null;
+
+export function installSettingsOpener(open: ((href: string) => boolean) | null): void {
+  settingsOpener = open;
 }
 
 /** The event a host dispatches on a frame's window to navigate it. */
@@ -747,47 +779,29 @@ export function navigate(
 
 // `navigate` itself, answering whether the hop went (false: the leave guard
 // refused it) — what `runHostNav` reports for a hop a host numbered.
-function navigateAsk(
+export function navigateAsk(
   fsPath: string,
   opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string },
 ): Promise<boolean> {
-  // Navigating between files/dirs drops old view params (fresh query string) —
-  // EXCEPT the preview pane's own state (`_side`: which of its three modes it is
-  // showing, or that it is shut — listing/pane-side.ts), which is sticky FROM ONE
-  // FOLDER TO ANOTHER: such a hop keeps the pane as the user left it, open on
-  // the same companion or closed. Folder to folder and nothing else — a hop OUT OF
-  // A FILE hands it on no more than a hop INTO one does, see the carry itself
-  // below. Reserved (`_`-prefixed) name, so no
-  // template-param shadowing concern, and directory-only for the same reason its
-  // predecessor was: a file view hosts a template iframe whose ancestor-climb
-  // (runtime.js D72 globals) reads every shell-URL param.
-  //
-  // It replaces `_panelMode`, which named which of the SELECTED ROW's templates
-  // the pane was previewing. That switcher is gone (pane-side.ts records the
-  // trade), so nothing writes the param and nothing would read one carried here.
-  //
-  // Its companion `preview` (the pane's on/off) is GONE, not merely unlisted:
-  // the split is decided by the container's width now (listing/pane.ts), so
-  // there is no visibility to carry between folders and nothing a stale param
-  // could contradict. The `?sel=` selection param is likewise not CARRIED —
-  // a name from the folder you LEFT names nothing in the folder you arrive in
-  // (see useListingSelection) — but a caller may SET one for the destination
-  // via `opts.sel`, which is how an upward hop lands with the folder you came
-  // out of highlighted (listing/selection.ts cameFromSelParam). Relative to
-  // the destination, exactly like the value the listing writes back.
+  // Navigating between files/dirs drops old view params (fresh query string).
+  // The `?sel=` selection param is not CARRIED either — a name from the folder
+  // you LEFT names nothing in the folder you arrive in (see
+  // useListingSelection) — but a caller may SET one for the destination via
+  // `opts.sel`, which is how an upward hop lands with the folder you came out
+  // of highlighted (listing/selection.ts cameFromSelParam). Relative to the
+  // destination, exactly like the value the listing writes back.
   //
   // `snapshot=1` is the FIRST exception to the fresh-query-string rule, and it
-  // is a different KIND of param from the two below: it says what this PAGE
+  // is a different KIND of param from the one below: it says what this PAGE
   // is — a frozen tree framed in some view's column (see IS_SNAPSHOT) — not
   // how the destination should be viewed. Every hop the framed listing makes is
   // still inside that snapshot, so dropping it would make the url describe a
   // page that does not exist. IS_SNAPSHOT is read once at boot, so the live
   // session survives the drop; a RELOAD or a copied link is where it bites,
   // bringing back the breadcrumb walking up into the snapshot cache's
-  // internals and the preview pane inside the preview pane. Carried on FILE
-  // hops as well as folder ones, unlike `_side`: the framed listing opens
-  // files too, and the chrome the flag suppresses is the same chrome on a
-  // file view.
+  // internals and the full chrome inside the column. Carried on FILE
+  // hops as well as folder ones: the framed listing opens files too, and the
+  // chrome the flag suppresses is the same chrome on a file view.
   //
   // `_snapshot=<sha>` is the SECOND exception, and unlike `snapshot=1` it is
   // BOUNDED rather than unconditional: it names a commit, and a commit from
@@ -807,34 +821,9 @@ function navigateAsk(
   if (snapshotSha && snapshotCarries(getSnapshotAppDir(), fsPath)) {
     parts.push("_snapshot=" + encodeURIComponent(snapshotSha));
   }
-  // FOLDER TO FOLDER ONLY — both ends, and the SOURCE end is the half added in
-  // D326. `_side` is one param name on two surfaces (the file preview's companion
-  // sidebar and this pane), read the same way since that decision but describing
-  // different columns, so it may only be handed from a page that owns the pane to a
-  // page that has one. The destination half was always here (`opts.isDir`); the
-  // source half became necessary when a shut sidebar started saying `_side=off`
-  // instead of deleting the param: closing a file's sidebar and then taking the
-  // BREADCRUMB up landed on a folder with its pane shut, for a folder that was open
-  // when the user went into the file. Back restores that folder's own url and its
-  // pane with it, so the two ways out of a file disagreed — which is what makes it
-  // a defect rather than the coupling one could argue for.
-  //
-  // Provenance comes from the `{ fsDir }` hint the navigation that landed HERE
-  // stashed (navHintIsDir). UNKNOWN counts as "not mine to hand on": a fresh load, a
-  // typed url or a caller that passed no hint cannot claim the param. The two ways
-  // to be wrong are not symmetric — guessing "carry" shuts a pane the user never
-  // shut, guessing "drop" reopens one at its documented default (an absent `_side`
-  // means open) — so the fallback goes the harmless way. The stated cost: shut a
-  // folder's pane, hard-RELOAD, then hop to a sibling, and the pane comes back open.
-  if (opts?.isDir === true && navHintIsDir() === true) {
-    const side = current.get("_side");
-    if (side !== null) parts.push("_side=" + encodeURIComponent(side));
-  }
   // `opts.mode` picks the destination's template mode (`_mode`) — a caller
   // that wants the destination opened in a specific view rather than its own
-  // default (the preview pane's expand button carries the mode it is showing).
-  // Its other producer, the explorer's "Open as app", is gone with the app
-  // concept (D264).
+  // default (Open With → Claude, the Git doctor's repo link, a model card).
   // `opts.q` carries a query straight onto the destination folder's own box —
   // the file view's merged field pushes here once its query is already
   // committed (typed, or gate-open by itself for a non-escaping pattern), and
@@ -950,7 +939,7 @@ export function spaLinkProps(
   };
 }
 
-export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boolean }): Promise<boolean> {
+export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boolean; stay?: boolean }): Promise<boolean> {
   // Like navigate(), but preserves the full url (incl. query string) — used
   // when opening a bookmark, whose url carries saved view params. Callers
   // that know the target's kind (e.g. Home's post-create hop into the app
@@ -958,6 +947,9 @@ export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boo
   // destination paints the right scaffold instead of the file one.
   // `replace` swaps the current history entry instead of adding one (in-page
   // tab switches, where Back should leave the page); the nav event still fires.
+  // `stay`: in a workspace tab, this hop stays in the tab even though it goes
+  // to another page (the canvas card's open transition grows the card into
+  // the canvas here, workspace-lib `hopStaysInTab`); outside one it is moot.
   // Resolves `true` once pushed (the nav event already dispatched), `false`
   // when the leave guard refused the hop (`guarded`).
   const state = opts && typeof opts.isDir === "boolean" ? { fsDir: opts.isDir } : null;
@@ -965,6 +957,7 @@ export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boo
   // /explorer prefix rename; an in-app push skips the module-init rewrite, so
   // map here or the dispatcher won't recognize the path.
   const href = rewriteLegacyUrl(url);
+  if (settingsOpener?.(href)) return Promise.resolve(true);
   if (navSink && navSink(href, { fn: "navigateUrl", url, opts })) return Promise.resolve(true);
   return guarded(() => {
     if (opts?.replace) history.replaceState(state ?? history.state, "", href);

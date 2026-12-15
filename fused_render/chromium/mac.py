@@ -23,7 +23,9 @@ What differs, by design:
   is not WebKit's, so the shell's state (sidebar, bookmarks cache) is per
   engine; the server-side state is shared as always;
 * `evaluateJavaScript:` cannot return a value (CEF has no synchronous eval
-  outside DevTools) — every caller in this app passes no completion;
+  outside DevTools) — every caller in this app passes no completion; what
+  needs a value calls `callDevToolsMethod:paramsJSON:completionHandler:`
+  (the canvas layout picture, `canvas_layout_shot_mac`);
 * `window.print()` and the print panel are Chromium's own (it prints the
   calling frame itself), and "Inspect Element" opens Chromium's DevTools.
 
@@ -455,3 +457,15 @@ class _ChromiumDelegate(NSObject):
 
     def windowDidBecomeKey_(self, notification):
         self._manager._touch(self._window)
+
+    # A window's size and place are in the session (SPEC §56 WS-57): a move
+    # or a resize notes the frame and saves it (`mac_window.frame_moved`).
+    def windowDidMove_(self, notification):
+        from fused_render.mac_window import frame_moved
+
+        frame_moved(self._manager, self._window)
+
+    def windowDidResize_(self, notification):
+        from fused_render.mac_window import frame_moved
+
+        frame_moved(self._manager, self._window)

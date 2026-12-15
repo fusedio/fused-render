@@ -574,7 +574,14 @@ describe("start → poll → done", () => {
       poll: () => poll({ done: true, text: "ok", segments: [text("ok")] }),
     });
     const key = controller.postOptimisticUser("parked line", "queued");
-    await controller.sendFollowUp("parked line", { optimisticKey: key, orStart: true });
+    // The page hears it before the `start` goes, so it can shut its send latch.
+    const opened: number[] = [];
+    await controller.sendFollowUp("parked line", {
+      optimisticKey: key,
+      orStart: true,
+      onOpensTurn: () => opened.push(agent.of("start").length),
+    });
+    expect(opened).toEqual([0]);
     expect(agent.of("start")).toHaveLength(1);
     expect(agent.of("start")[0]!.fields).toMatchObject({ message: "parked line" });
     expect(users(controller).map((t) => t.text)).toEqual(["parked line"]);
@@ -622,6 +629,50 @@ describe("start → poll → done", () => {
     expect(users(controller).map((t) => t.text)).toEqual(["A", "B"]);
     expect(returned).toEqual([]);
     expect(stranded).toEqual([]);
+  });
+
+  test("an `orStart` follow-up behind a SLOW start keeps waiting, then follows it in", async () => {
+    // A cold CLI spawn outlasts the old fixed 3 s (15 laps × 200 ms): the
+    // second line gave up and came back "no run to attach" while the turn it
+    // was waiting for was still coming up. It waits as long as the gate is held.
+    let openStart!: () => void;
+    const held = new Promise<void>((resolve) => {
+      openStart = resolve;
+    });
+    let laps = 0;
+    const agent = fakeAgent({
+      start: async () => {
+        await held;
+        return { run_id: "r2", session_id: "s2" };
+      },
+      send: () => ({ sent: true as const }),
+      // Live until B has been sent into it, so the run cannot end before the
+      // waiting line sees it.
+      poll: () =>
+        agent.of("send").length
+          ? poll({ done: true, text: "ok", segments: [text("ok")] })
+          : poll({ segments: [text("ok")] }),
+    });
+    const controller = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: agent.run,
+      // Forty sleeps: both lines' first 15-lap waits (30), then ten more of B's
+      // alone, past where the old road gave up. The start answers then.
+      sleep: () => {
+        if (++laps === 40) openStart();
+        return Promise.resolve();
+      },
+      now: () => 1_000,
+      wallClock: () => 1_000,
+      hasPane: () => true,
+    });
+    const a = controller.sendFollowUp("A", { orStart: true });
+    const b = controller.sendFollowUp("B", { orStart: true });
+    await Promise.all([a, b]);
+    expect(agent.of("start").map((c) => c.fields.message)).toEqual(["A"]);
+    expect(agent.of("send").map((c) => c.fields.message)).toEqual(["B"]);
+    expect(controller.getState().trouble).toBeNull();
   });
 
   test("a dead host, a refusal or a respawn all fall through to `start`", async () => {
@@ -3161,6 +3212,53 @@ const permRow = (over: Partial<PermissionRow> = {}): PermissionRow => ({
   ...over,
 });
 
+describe("Stop settles the open card (D1583)", () => {
+  test("a card open on the stopped run reads as stopped, even when no poll brings the deny", async () => {
+    let controller!: ChatController;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      cancel: () => ({ cancelled: "r1", still_queued: [] }),
+      poll: async (_f, n) => {
+        if (n === 0) return poll({ permissions: [permRow({ tool: "AskUserQuestion", input: { questions: [] } })] });
+        if (n === 1) {
+          await controller.stopRun();
+          // The poll raced the stop: it still reports the request as open.
+          return poll({ done: true, permissions: [permRow({ tool: "AskUserQuestion", input: { questions: [] } })] });
+        }
+        return poll({ done: true });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    const row = controller.getState().permissions[0];
+    expect(row.decision).toBe("deny");
+    expect(row.reason).toBe("cancelled");
+    expect(row.placement).toBe("parked");
+    // Nothing is left open, so nothing says "waiting for your answer".
+    expect(controller.getState().permissions.filter((p) => !p.decision)).toEqual([]);
+    expect(made.agent.of("decide")).toEqual([]);
+  });
+
+  test("a card already answered, or another run's, is left as it was", async () => {
+    let controller!: ChatController;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      cancel: () => ({ cancelled: "r1", still_queued: [] }),
+      poll: async (_f, n) => {
+        const rows = [permRow({ id: "a", decision: "allow", scope: "once" })];
+        if (n === 0) return poll({ permissions: rows });
+        if (n === 1) await controller.stopRun();
+        return poll({ done: true, permissions: rows });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    const row = controller.getState().permissions[0];
+    expect(row.decision).toBe("allow");
+    expect(row.reason).toBeUndefined();
+  });
+});
+
 describe("permission cards: pinned open, parked once answered (T:14665-14775)", () => {
   test("an open card is pinned LAST; a resolved one parks into the live turn", async () => {
     const { controller } = makeController({
@@ -4182,18 +4280,6 @@ describe("openSession / resumeRun / newChat", () => {
     // Only those two: the picker is not a per-transcript record.
     expect(params.get("permission")).toBe("auto");
     expect(controller.getState()).toMatchObject({ turns: [], permissions: [], sessionId: null });
-  });
-});
-
-describe("escape has no claim on a run (Akshil, 2026-09-03)", () => {
-  test("the contract offers Escape no protocol-level hook at all", () => {
-    const { controller } = makeController({ start: () => ({ run_id: "r1" }) });
-    // The rule is enforced by ABSENCE now, not by a stub that always answers
-    // "none": Escape's claimants are every one of them UI-owned and stop the
-    // event themselves (T:15947-15978), so a controller method would be a
-    // contract the run loop cannot keep. A future claimant that genuinely needs
-    // one adds it WITH the state it reads.
-    expect("escapeAction" in controller).toBe(false);
   });
 });
 
@@ -6297,6 +6383,70 @@ describe("queued lines follow the server's inbox", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(said).toBe(true);
+  });
+
+  test("↑ takes the newest held line back: its bubble and queue entry go", async () => {
+    let controller!: ChatController;
+    let back = null as string | null;
+    let twice = "unset" as string | null;
+    let after = null as { queued: number; bubble: boolean; inbox: number } | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: true, text: "later typed" }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("first", { clientId: "u1" });
+          await controller.sendFollowUp("later", { clientId: "u2" });
+          await settle();
+          // A second ↑ while the first is still asking does nothing: it would
+          // otherwise take "first" too once "later" is gone.
+          [back, twice] = await Promise.all([controller.unqueueNewest(), controller.unqueueNewest()]);
+          const s = controller.getState();
+          after = {
+            queued: s.queued.length,
+            bubble: s.turns.some((t) => t.role === "user" && t.text === "later"),
+            inbox: s.inbox.length,
+          };
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(made.agent.of("unqueue")[0]?.fields).toMatchObject({ run_id: "r1", client_uuid: "u2" });
+    expect(made.agent.of("unqueue")).toHaveLength(1);
+    expect(back).toBe("later");
+    expect(twice).toBeNull();
+    expect(after).toEqual({ queued: 1, bubble: false, inbox: 0 });
+    controller.dispose();
+  });
+
+  test("a line the run already read stays queued", async () => {
+    let controller!: ChatController;
+    let back = "unset" as string | null;
+    let kept = null as string[] | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: false }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("later", { clientId: "u1" });
+          await settle();
+          back = await controller.unqueueNewest();
+          // Captured here, asserted below: a throw inside the poll handler
+          // becomes controller error state, not a failed test.
+          kept = [...controller.getState().queued];
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(back).toBeNull();
+    expect(kept).toEqual(["later"]);
+    controller.dispose();
   });
 });
 

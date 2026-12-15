@@ -8,6 +8,12 @@
 // would rather overlap the rail than be unusable); the top slides up when the
 // card is taller than the room under the anchor. Pure, so it is tested without
 // a DOM.
+//
+// BESIDE A RAIL ON THE LEFT (platform/lib rail-side; the "Tasks on the left"
+// preference) the card stands to the RIGHT of `beside`'s right edge, and its
+// grips are the mirror's. Neither rule is written twice: each is asked in the
+// mirror and its answer turned back.
+import { flipBox, railOnLeft } from "@platform/lib/rail-side";
 
 export interface PopoverBox {
   left: number;
@@ -21,6 +27,8 @@ export interface PopoverBox {
 interface Rect {
   left: number;
   top: number;
+  /** Read for `beside` when the rail is on the left (its right edge). */
+  width?: number;
 }
 
 export const POPOVER_GAP = 8;
@@ -38,6 +46,18 @@ export function popoverPlacement(
   viewport: { width: number; height: number },
   sized = false,
 ): PopoverBox {
+  if (!railOnLeft()) return popoverPlacementRight(anchor, beside, want, viewport, sized);
+  const turned = { left: viewport.width - beside.left - (beside.width ?? 0), top: beside.top };
+  return flipBox(popoverPlacementRight(anchor, turned, want, viewport, sized), viewport.width);
+}
+
+function popoverPlacementRight(
+  anchor: Rect,
+  beside: Rect,
+  want: { width: number; height: number },
+  viewport: { width: number; height: number },
+  sized: boolean,
+): PopoverBox {
   const room = beside.left - POPOVER_GAP - POPOVER_INSET;
   const width = Math.max(0, Math.min(want.width, viewport.width - 2 * POPOVER_INSET, Math.max(room, MIN_WIDTH)));
   const leftWanted = beside.left - POPOVER_GAP - width;
@@ -53,7 +73,9 @@ export function popoverPlacement(
  *  owner, 2026-11-08: the +'s card "is supposed to be window A, but resize is
  *  not working for that modal"): the card's two LEFT corners, or its left, top
  *  or bottom edge — the rail's card's own grips (claude-rail's RailPeek). The
- *  right edge stands against the rail: no grip there. */
+ *  right edge stands against the rail: no grip there. Named as beside a rail
+ *  on the right whatever the side: `l` is the edge away from the rail
+ *  (claude-rail rail-move-lib `dockEdge` names a held grip this way). */
 export type PopoverEdge = "tl" | "bl" | "l" | "t" | "b";
 
 /** …and the RIGHT edge and corners, for a card the caller has let go of its
@@ -94,6 +116,22 @@ export function popoverDrag(
   /** The box the card must stay inside (the rail's workspace row, which the
    *  sidebar and the header inset from the viewport); the viewport if
    *  absent. CodeRabbit on #2189. */
+  bounds?: { left: number; top: number; width: number; height: number },
+): PopoverBox & { height: number } {
+  if (!railOnLeft()) return popoverDragRight(edge, start, dx, dy, viewport, limits, maxBottom, bounds);
+  // In the mirror the pointer's travel runs the other way.
+  const vw = viewport.width;
+  return flipBox(popoverDragRight(edge, flipBox(start, vw), -dx, dy, viewport, limits, maxBottom, bounds && flipBox(bounds, vw)), vw);
+}
+
+function popoverDragRight(
+  edge: PopoverEdge,
+  start: PopoverBox & { height: number },
+  dx: number,
+  dy: number,
+  viewport: { width: number; height: number },
+  limits: PopoverLimits,
+  maxBottom?: number,
   bounds?: { left: number; top: number; width: number; height: number },
 ): PopoverBox & { height: number } {
   const clamp = (want: number, min: number, max: number) => Math.round(Math.min(Math.max(want, Math.min(min, max)), max));

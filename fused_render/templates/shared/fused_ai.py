@@ -152,7 +152,7 @@ class AiError(Exception):
     the same way `fused.ai`'s own JS reader does.
 
     `capability`/`models`/`resident`/`held` are set only for
-    `type == "model_slot_conflict"` (SPEC-model-slot-conflict.md): two
+    `type == "model_slot_conflict"`: two
     different models are fighting over one capability's resident slot and
     the server has stopped auto-evicting between them. UNLIKE
     `"model_loading"`, this is TERMINAL — no load is in flight to watch, so a
@@ -180,7 +180,7 @@ class AiError(Exception):
 
 class ModelSlotConflict(AiError):
     """`AiError` specifically for `type == "model_slot_conflict"`
-    (SPEC-model-slot-conflict.md §3) — a distinct type, not just the four
+    — a distinct type, not just the four
     extra fields `AiError` carries for it, so a caller that only means to
     handle THIS terminal case can write `except ModelSlotConflict` instead
     of catching every `AiError` and checking `.type` by hand. Raised in
@@ -293,7 +293,7 @@ def _read_json_body(raw: bytes) -> object:
 
 
 def _requester_headers() -> dict:
-    """Who is asking (SPEC-model-slot-conflict.md §1): `FUSED_RENDER_PAGE`,
+    """Who is asking: `FUSED_RENDER_PAGE`,
     the same env var `_child.py` sets for a page's own subprocess and
     `engine.py`'s generated wrapper sets for a background app — this module
     never runs anywhere else, so it is always this caller's own identity, the

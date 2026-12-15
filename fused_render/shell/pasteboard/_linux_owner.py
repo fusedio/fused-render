@@ -48,12 +48,12 @@ def path_to_uri(path: str) -> str:
 def build_payloads(paths: list[str]) -> dict[str, bytes]:
     """The four mime payloads this owner offers simultaneously.
 
-    Byte-exact per the table measured on the target machine (see
-    SPEC-linux-multitarget-clipboard.md): the two file-manager formats carry
-    `file://` URIs, while both `text/plain` flavors carry the bare paths
-    themselves — the same newline-joined form macOS puts in
-    `NSPasteboardTypeString` — so a paste into a plain text field yields
-    something a human or a shell can use directly, not an encoded URI.
+    Byte-exact per the table measured on the target machine: the two
+    file-manager formats carry `file://` URIs, while both `text/plain`
+    flavors carry the bare paths themselves — the same newline-joined form
+    macOS puts in `NSPasteboardTypeString` — so a paste into a plain text
+    field yields something a human or a shell can use directly, not an
+    encoded URI.
     """
     uris = [path_to_uri(p) for p in paths]
     plain = "\n".join(paths).encode("utf-8")

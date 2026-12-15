@@ -89,8 +89,8 @@ def api_config(
         "native_dir_picker": dirpicker.available(),
         # Whether the Bots feature exists here. The server never runs bots on
         # Windows (server/app.py: no election, `/api/bots/*` answers 503), so the
-        # shell drops the pulse poll off this, and the sidebar entry and the page
-        # too unless Experts are on: those are task sessions, not bots
+        # shell drops the pulse poll off this, but keeps the sidebar entry and
+        # the page for the experts: those are task sessions, not bots
         # (docs/experts.md), and the page then lists them alone.
         "bots_available": not _platform.IS_WINDOWS,
         # Whether THIS process has the launcher panel (the ⌥Space search over
@@ -103,14 +103,9 @@ def api_config(
         # and on Windows only with pywinpty (the `[cli]` extra) installed. The
         # shell hides the terminal button and `fused.terminal` refuses off this.
         "terminal_available": pty_session.terminal_available(),
-        # Is this window a workspace (tabs on the left, D1514)? Here and not
-        # only in /api/prefs because the shell must know before its first
-        # render whether it is a tab host; prefs are read after it.
-        "workspace_tabs_enabled": shell_prefs.workspace_tabs_enabled(),
-        # …and, in one, does its rail cap each section at three slots with a
-        # count item (owner, 2026-11-30)? Read with the flag above, once.
-        "rail_section_cap_enabled": shell_prefs.rail_section_cap_enabled(),
-        # …and do web links open as browser tabs (SPEC §58)? Same read.
+        # Do web links open as browser tabs (SPEC §58)? Here and not only in
+        # /api/prefs because the shell decides before its first render,
+        # and prefs are read after it.
         "browser_tabs_enabled": shell_prefs.browser_tabs_enabled(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when

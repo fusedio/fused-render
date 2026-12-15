@@ -115,6 +115,17 @@
      `padding-right` and nothing else — never touches it. Update together with
      `.prefs-page`'s padding if that ever changes. */
   --tasks-page-gutter: 44px;
+  /* How far the grouped list's scroller reaches out past the section to the
+     frame's edges (styles/tasks.css): ONE side of the live padding, so it
+     follows every rule that changes that padding. */
+  --tasks-list-bleed: 22px;
+}
+
+/* `.prefs-page`'s compact padding (styles/preferences.css). */
+@media (max-width: 560px) {
+  .schedule-page {
+    --tasks-list-bleed: 14px;
+  }
 }
 
 /* FRAMED (`/tasks?embed=1`, an app page's iframe; main.tsx stamps body.embed):
@@ -126,6 +137,7 @@
 body.embed .schedule-page {
   padding-inline: 0;
   --tasks-page-gutter: 16px;
+  --tasks-list-bleed: 0px;
 }
 
 .schedule-page > .schedule-header h1 {
@@ -3188,6 +3200,17 @@ input.schedule-when-field {
   min-width: 0;
 }
 
+/* THE CONVERSATION SEARCH'S FIELD (D1608). */
+.schedule-tv-search {
+  /* Never the 90 px sliver a crowded toolbar (the Cards wall's) squeezed it
+     to: 180, or the whole row when the row is narrower than that. The fit
+     ladder's own floor (`--fit-natural`, below) wins where it applies. */
+  min-width: min(180px, 100%);
+  /* A size container everywhere, so the trailing count can leave a narrow
+     field (below); the ladder's rule names the same container. */
+  container: tasks-search / inline-size;
+}
+
 .schedule-tv-search-icon {
   position: absolute;
   left: 9px;
@@ -3203,6 +3226,104 @@ input.schedule-when-field {
   min-width: 0;
   padding-left: 28px;
   font-size: 12px;
+}
+
+/* THE SEARCH'S STATUS, pinned inside the field's right edge like the
+   Explorer's match count (`.listing-search-count`): "12 tasks", and a spinner
+   while conversations are still being searched. The field makes room only
+   while there is something to show, so a resting toolbar is unchanged. The
+   native cancel × is hidden (it would sit under the count); Esc clears. */
+.schedule-tv-search .schedule-tv-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.schedule-tv-search.has-status .schedule-tv-search-input {
+  padding-right: var(--search-status-w, 30px);
+}
+/* ONE FLEX ROW IN THE FIELD'S RIGHT EDGE — spinner, count, clear — so the
+   three can never overlap each other, and its measured width is the input's
+   right padding (ScheduleTaskViews `TaskFilterControls`), so they never
+   overlap the words either. */
+.schedule-tv-search-trail {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.schedule-tv-search-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+
+.schedule-tv-search-clear {
+  pointer-events: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+/* Sized outright, like the magnifier (ICON_SEARCH, 13px): a button's svg in a
+   flex box otherwise computed to 0 wide and drew an empty rounded box. */
+.schedule-tv-search-clear svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.schedule-tv-search-clear:hover,
+.schedule-tv-search-clear:focus-visible {
+  color: var(--fg);
+  background: var(--row-bg-hover);
+}
+.schedule-tv-search-spin {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  animation: schedule-search-spin 0.9s linear infinite;
+}
+.schedule-tv-search-spin svg {
+  width: 12px;
+  height: 12px;
+}
+@keyframes schedule-search-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .schedule-tv-search-spin { animation: none; }
+}
+
+/* The empty sentence's one press: clear the search. A quiet text button in
+   the sentence's own register. */
+.schedule-tv-empty-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.schedule-tv-empty-clear:hover,
+.schedule-tv-empty-clear:focus-visible {
+  color: var(--accent-soft, var(--fg));
 }
 
 .schedule-tv-pop-wrap {
@@ -3473,6 +3594,13 @@ input.schedule-when-field {
   padding: 0 12px 8px 56px;
   font-size: 11px;
   color: var(--error);
+}
+
+/* The calendar's "no match in these days" line (D1608): the empty voice, one
+   short line between the bar and the grid rather than a page-sized gap. */
+.schedule-tv-empty.schedule-cal-nomatch {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .schedule-tv-empty {
@@ -4164,17 +4292,15 @@ input.schedule-when-field {
    grid that is actually working looked exactly like the ones that finished
    hours ago.
 
-   THE SIDEBAR'S SHIMMER, not a treatment of the calendar's own (Akshil,
-   2026-08-19). The first cut swept a low-alpha highlight ACROSS the whole chip —
-   a loading-skeleton read — while the sidebar's "N running" was already saying
-   the same fact a different way: the ink itself in the In Progress yellow
-   (--status-progress), with a brighter band travelling through the letters
-   (sidebar.css `.sidebar-running`). One fact, one treatment; the chip's TITLE
-   now wears exactly that. The gradient, its 300% width, the in-range 100% → 0%
-   travel and the repeat are all load-bearing for the same reasons documented at
-   length on `.sidebar-running`: the band is only ever BRIGHTER than the resting
-   yellow (the words never fade), and no reachable frame leaves a letter
-   unpainted (the travel never takes the gradient off the box).
+   A SHIMMER IN THE INK, not a sweep across the chip (Akshil, 2026-08-19). The
+   first cut swept a low-alpha highlight ACROSS the whole chip — a
+   loading-skeleton read. The chip's TITLE wears the ink itself in the In
+   Progress yellow (--status-progress), with a brighter band travelling
+   through the letters (the old sidebar's "N running" treatment). The gradient,
+   its 300% width, the in-range 100% → 0% travel and the repeat are all
+   load-bearing: the band is only ever BRIGHTER than the resting yellow (the
+   words never fade), and no reachable frame leaves a letter unpainted (the
+   travel never takes the gradient off the box).
 
    It also spends nothing the chip needs elsewhere: the fill stays the PROJECT
    hue (--task-c0…7), the dashes stay "projected", the fade stays "past" — only
@@ -4197,8 +4323,7 @@ input.schedule-when-field {
 }
 
 /* Shared by the chip title above and the popover pill below — same band, same
-   pace as sidebar.css's sidebar-running-shimmer, so every "running" in the app
-   moves as one. In-range travel: with a 300%-wide image, every position from
+   pace, so every "running" in the app moves as one. In-range travel: with a 300%-wide image, every position from
    100% to 0% still covers the whole box. */
 @keyframes schedule-running-shimmer {
   from { background-position: 100% 0; }
@@ -4235,10 +4360,9 @@ input.schedule-when-field {
 
 /* A person who has asked for less motion still has to be able to see which run
    is going, so the fallback is not "nothing" — it is the same statement, held
-   still: the flat In Progress yellow the moving version rests on (the exact arm
-   `.sidebar-running` takes, and for the same reason: the blanket reduced-motion
-   rule would run the sweep once and park the gradient wherever 0.01ms leaves
-   it). The pill keeps its wash through its ordinary background rules. */
+   still: the flat In Progress yellow the moving version rests on (the blanket
+   reduced-motion rule would run the sweep once and park the gradient wherever
+   0.01ms leaves it). The pill keeps its wash through its ordinary background rules. */
 @media (prefers-reduced-motion: reduce) {
   .schedule-cal .schedule-cal-chip.is-running .schedule-cal-chip-text {
     animation: none;
@@ -4286,10 +4410,8 @@ input.schedule-when-field {
 }
 /* -- The toolbar folds its words before it clips them ------------------------
    EVERY SELECTOR HERE IS SCOPED TO `[data-fit]`, the attribute shell/row-fit.ts
-   writes and which exists only while `task_peek_enabled` is on
-   (shell/task-peek-flag.ts). That is the flag's contract: a reader who has
-   opted out of the side peek gets the toolbar this page has always had, down to
-   how it shrinks. Unscoped, these rules changed it for them — the search
+   writes. A toolbar without it gets the toolbar this page has always had, down
+   to how it shrinks. Unscoped, these rules changed it — the search
    floored at 72px where it used to collapse to nothing, the row stopped
    shrinking, and the filter group's minimum moved.
 
@@ -4388,6 +4510,12 @@ input.schedule-when-field {
   /* A SIZE CONTAINER, so the rule below can ask how wide this field actually
      ended up — see it for what the question is for. */
   container: tasks-search / inline-size;
+}
+
+/* The Cards wall's toolbar is the fullest, and squeezed the field to 168px:
+   there its floor is 180, which the ladder reads like any other. */
+.schedule-toolbar[data-fit][data-view="cards"] .schedule-tv-search {
+  --fit-natural: 180px;
 }
 
 /* THE PLACEHOLDER IS WHOLE OR IT IS GONE — never "Sea".
@@ -4496,8 +4624,23 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-search:not(.schedule-tv-pop-search) {
+  .schedule-tv-search:not(.schedule-tv-pop-search):not(.has-text) {
   display: none;
+}
+
+/* …A FIELD HOLDING WORDS STAYS (the search is on, and the reader must see
+   it, and be able to clear it), counted by the ladder as present
+   (`useToolbarFit`'s reset key), so the controls fold around it. At the last
+   rungs, where only List, + and the overflow are left, it gives up its
+   140px floor rather than push the row past its edge. */
+.schedule-toolbar:is(
+    [data-fit="8"],
+    [data-fit="9"],
+    [data-fit="10"]
+  )
+  .schedule-tv-search.has-text {
+  --fit-natural: 96px;
+  flex-basis: 96px;
 }
 
 /* …BUT NOT THE ONE INSIDE THE PROJECT MENU. The facet's "Find a folder…" box
@@ -4543,7 +4686,7 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-filters {
+  .schedule-tv-filters:not(:has(> .schedule-tv-search.has-text)) {
   display: none;
 }
 

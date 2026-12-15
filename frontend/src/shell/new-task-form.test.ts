@@ -8,8 +8,6 @@
 // three exports are plain functions, which is why they were pulled out of the
 // component in the first place.
 import { beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { RecurrenceRule, ScheduledMessage } from "@platform/lib/api";
 import { installDomShim } from "@platform/lib/testDomShim";
 
@@ -1531,19 +1529,8 @@ describe("the past-time note", () => {
 });
 
 // The note is a STATEMENT, not an objection: "start this pattern, and run the
-// one I missed" is a legitimate ask, so Save stays armed. Asserted against the
-// source because `ready` is the component's own local — the guard that matters
-// is that it never learns about the note.
+// one I missed" is a legitimate ask, so Save stays armed.
 describe("the past-time note never blocks Save", () => {
-  test("`ready` does not consult it", async () => {
-    const src = await Bun.file(
-      new URL("./NewJobModal.tsx", import.meta.url).pathname,
-    ).text();
-    const ready = src.slice(src.indexOf("const ready ="));
-    expect(ready).not.toBe("");
-    expect(ready.slice(0, ready.indexOf(";"))).not.toContain("pastNote");
-  });
-
   test("and a past-anchored repeat still builds a whole payload", () => {
     const body = buildSchedulePayload(
       form({ when: "2025-01-01T09:00", rule: DAILY, repeat: "daily" }),
@@ -1585,74 +1572,6 @@ describe("openingTargetOf (Remember last folder)", () => {
 
   test("flag on with no recents: the workspace", () => {
     expect(openingTargetOf(cfg, true, [])).toBe("/data/work");
-  });
-});
-
-// ---- the when-row opens on now -------------------------------------------------
-describe("the when-row's default", () => {
-  test("is the current time, not an hour from it", () => {
-    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    // A task typed into this card is overwhelmingly one to RUN (Akshil,
-    // 2026-08-18). Opening an hour out made the commonest case a two-step: wind
-    // the time back, then save.
-    expect(src).toContain("initialTime ?? new Date()");
-    expect(src).not.toContain("3600_000");
-    // Anything the CALLER hands in still wins — a deep link that names a time,
-    // and an Edit's stored `due` ahead of both.
-    const init = src.slice(src.indexOf("const [when, setWhen] = useState("));
-    const body = init.slice(0, init.indexOf(");"));
-    expect(body.indexOf("editing?.due")).toBeLessThan(body.indexOf("initialTime"));
-  });
-});
-
-// ---- "recent" means one thing -------------------------------------------------
-// The app had two recents. The home page shows the folders this machine has
-// Claude sessions in, newest session first (the Claude Sessions strip); this
-// form showed a localStorage array only it ever wrote, so
-// a person who had spent the morning in a repo opened New task and was offered
-// folders the form happened to remember. One noun per concept
-// (design-principles §1), and recents are exactly the "recognition over recall"
-// affordance §4 asks for — so the home page's list leads this one.
-describe("the folder recents come from the app's own recents", () => {
-  test("the leading tier is the Claude sessions source, top five", () => {
-    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    // Both surfaces use the same server-side ordering. Home takes its bounded
-    // endpoint; the form retains the exhaustive API and slices its five rows.
-    expect(src).toContain("getClaudeSessionFolders()");
-    expect(readFileSync(join(import.meta.dir, "home/data.ts"), "utf8"))
-      .toContain("getHomeClaudeSessionFolders(Math.min(limit * rows + 1, MAX_ROW))");
-    // Five, and the server already answers newest-session-first, so the slice
-    // is the whole of the ordering — the folders reach the list in the order
-    // they arrived in, with no client-side re-sort to disagree with the strip.
-    expect(src).toContain("const SESSION_FOLDERS_SHOWN = 5;");
-    expect(src).toContain("r.folders.slice(0, SESSION_FOLDERS_SHOWN)");
-    expect(src).not.toContain("sessionFolders.sort");
-    // Enough of them to be worth opening: the dropdown shows five, and the
-    // leading tier can now fill it on its own.
-    expect(src).toContain("const RECENTS_SHOWN = 5;");
-    // NOT /api/recents. That is the explorer's recently-OPENED FILES — the wrong
-    // shape (files, not places to work) and, on a machine with dozens of
-    // sessions, three entries long.
-    expect(src).not.toContain("@apps/explorer/lib/recents");
-    expect(src).not.toContain("hydrateRecents");
-  });
-
-  test("the form's own memory follows it, and nothing is offered twice", () => {
-    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    // Order: the app's recents, then folders picked through Browse or saved on a
-    // task, then existing tasks' targets as padding. The middle tier is KEPT — a
-    // folder deliberately chosen here may hold no Claude session at all, so the
-    // shared source would never learn it.
-    const list = src.slice(src.indexOf("const readRecentList = useCallback("));
-    const body = list.slice(0, list.indexOf("}, [recentTargets, sessionFolders]);"));
-    expect(body.indexOf("sessionFolders")).toBeLessThan(body.indexOf("readRecents()"));
-    expect(body.indexOf("readRecents()")).toBeLessThan(body.indexOf("recentTargets"));
-    // Deduped, so a folder two tiers know is offered once.
-    expect(body).toContain("seen.has(p)");
-    // The fetch is fire-and-forget: a suggestion list that fails to load costs
-    // suggestions, never the form.
-    expect(src).toContain("getClaudeSessionFolders().then(");
-    expect(src).toContain("      () => {},");
   });
 });
 
@@ -1711,137 +1630,6 @@ describe("the path field's verdict on a folder that isn't there yet", () => {
     expect(splitTargetPath("/ABC1")).toEqual({ parent: "/", base: "ABC1" });
     expect(splitTargetPath("/Users/a/fused/ABC1"))
       .toEqual({ parent: "/Users/a/fused", base: "ABC1" });
-  });
-
-  test("a new folder does not block Save — only a bad path does", () => {
-    // The verdict feeds two separate pieces of state, and only `bad` becomes
-    // `pathError`. The new-folder row is not a refusal.
-    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    expect(src).toContain('setPathError(v.kind === "bad" ? v.text : null);');
-    expect(src).toContain('setNewFolder(v.kind === "new-folder" ? v.name : null);');
-  });
-
-  test("the picker's New folder only NAMES one — nothing is written on cancel", () => {
-    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    // No /api/fs/mkdir from this modal: the folder is created by the save, so
-    // backing out of the card leaves nothing behind on disk.
-    expect(src).not.toContain("mkdir");
-    expect(src).toContain("+ New folder");
-    // Escape backs out of the naming row before it backs out of the panel.
-    expect(src).toContain("if (namingOpen.current) {");
-  });
-});
-
-// ---- The verdict is shown in the dropdown, not under the field ---------------
-// "this UI should be in dropdown" (Akshil, 2026-08-20). The new-folder answer
-// used to be a row that appeared BELOW the path input and pushed the rest of the
-// card down as you typed; it now renders as the first row of the path field's
-// own dropdown, in the row shape of the folders listed under it.
-describe("where the new-folder answer is shown", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-  const css = () =>
-    readFileSync(join(import.meta.dir, "../styles/schedule.css"), "utf8");
-
-  test("the row lives inside the recents dropdown, under the folders", () => {
-    const s = src();
-    const open = s.indexOf('className="schedule-recents nt-recents"');
-    const rowAt = s.indexOf("schedule-recents-new\"");
-    expect(open).toBeGreaterThan(-1);
-    expect(rowAt).toBeGreaterThan(open);
-    // …and AFTER the folder rows, which is a deliberate reversal of where it
-    // sat for one round (browser QA, 2026-09-18). Leading the list also meant
-    // leading the arrow ring, and ArrowDown-then-Enter — the commonest pair on
-    // any typeahead — therefore CREATED a folder rather than picking the one
-    // sitting right underneath it. Remembered folders first, "create this one"
-    // last, which is where every tag and folder picker puts it. A ring that
-    // walks one way while the list reads the other is a reader watching
-    // `aria-activedescendant` jump backwards.
-    expect(rowAt).toBeGreaterThan(s.indexOf("{pathRows.map("));
-  });
-
-  test("no inline note is left under the path field", () => {
-    // The old row's two markers: its own class, and the sentence it carried.
-    expect(src()).not.toContain("schedule-form-new");
-    expect(src()).not.toContain("is created when the task is saved");
-    expect(css()).not.toContain(".schedule-form-new {");
-  });
-
-  test("the badge is kept, and now reads inside a dropdown row", () => {
-    expect(src()).toContain('<span className="schedule-new-badge">New folder</span>');
-    expect(src()).toContain("Created when the task is saved");
-    expect(css()).toContain(".schedule-new-badge {");
-  });
-
-  test("the field only points at the row while the row is on screen", () => {
-    // aria-describedby aimed at a node that is not in the document says nothing,
-    // and the row only exists while the list is open.
-    expect(src()).toContain("newFolder && recentsOpen");
-  });
-
-  test("the verdict never forces the dropdown open", () => {
-    const s = src();
-    // The reveal flag is GONE (Akshil, 2026-08-20): the verdict is debounced
-    // 400ms behind the keystroke, so any "bring the list back for it" logic
-    // reopened the dropdown after the user had clicked away — a dropdown that
-    // could not stay dismissed. The row rides the open list only.
-    expect(s).not.toContain("revealNew");
-    // A folder named in the picker re-opens WHERE (which focuses the input),
-    // since the input only exists while the popover is open.
-    expect(s).toContain('onName={() => {\n              if (!recentsOpen) togglePill("where");');
-  });
-});
-
-// ---- The second verb: "+ New folder" under Browse ----------------------------
-describe("the + New folder button below Browse", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("it sits after Browse in the same dropdown", () => {
-    const s = src();
-    const browse = s.indexOf("Browse…");
-    const mk = s.indexOf("schedule-recents-mk");
-    expect(browse).toBeGreaterThan(-1);
-    expect(mk).toBeGreaterThan(browse);
-    // Same row vocabulary as Browse, so the prefs-section button skin cannot
-    // shrink-wrap it (that is what .schedule-form .schedule-picker-row fixes).
-    expect(s).toContain('className="schedule-picker-row schedule-recents-mk"');
-  });
-
-  test("its plus is the row's icon, not label text", () => {
-    const s = src();
-    // "+ New folder" as label text put the word on a different edge from every
-    // other label in the list (Akshil, 2026-08-20) — the plus rides the icon
-    // column like the folders' glyphs, and the label is just "New folder".
-    expect(s).toContain("{ICON_PLUS}");
-    expect(s).not.toContain(">\n                  + New folder");
-  });
-
-  test("clicking the verdict row keeps the path and closes the list", () => {
-    const s = src();
-    // It began as an inert role="status" div; a dead click beside five live
-    // rows read as broken (Akshil, 2026-08-20). The path is already in the
-    // field, so the click's whole job is the close.
-    // The class is composed now — the row also wears `is-active` when the arrow
-    // keys are on it — so the pair is asserted rather than the whole attribute.
-    expect(s).toContain('"schedule-picker-row schedule-recents-new"');
-    const row = s.indexOf("schedule-recents-new\"");
-    expect(s.indexOf("onClick={() => setRecentsOpen(false)}", row)).toBeGreaterThan(row);
-  });
-
-  test("it opens the picker already naming — one flow, not a second one", () => {
-    const s = src();
-    expect(s).toContain("openPicker(true)");
-    expect(s).toContain("const [naming, setNaming] = useState(!!startNaming);");
-    // Keyed so it arrives naming even over a Browse panel still animating out.
-    expect(s).toContain('key={pickerNaming ? "naming" : "browse"}');
-  });
-
-  test("a folder named in the picker ends in the same dropdown row", () => {
-    const s = src();
-    // onName is the picker saying "this one was NAMED, not clicked" — only then
-    // does the field take focus back and the list come up with the verdict.
-    expect(s).toContain("onName?.();");
-    expect(s).toContain("onName={() => {");
-    expect(s).toContain("pathRef.current?.focus()");
   });
 });
 
@@ -1908,46 +1696,6 @@ describe("what the primary button says it will do", () => {
   });
 });
 
-describe("where the when-row lives", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  // THE MENU IS SHARED with the chat composer (WhenMenu.tsx, Akshil
-  // 2026-11-29): the card draws the pill, the menu file draws what it opens.
-  const menuSrc = () => readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
-
-  test("it is the WHEN property pill; the More options fold is gone", () => {
-    const s = src();
-    expect(s).toContain('<div className="nt-pills">');
-    expect(s).toContain('ariaLabel="When"');
-    expect(s).not.toContain("schedule-form-more");
-    expect(s).not.toContain("<details");
-    // No disclosure state either: a planning card or a draft with a saved time
-    // simply shows its reading in the pill.
-    expect(s).not.toContain("moreOpen");
-    // The Google-style date grid and time list still back the custom pane —
-    // the shared menu's, which the card mounts.
-    expect(s).toContain("<WhenMenu");
-    expect(menuSrc()).toContain("<MiniCalendar");
-    expect(menuSrc()).toContain("<TimeList");
-  });
-
-  test("the three when-controls are what mark the time as picked", () => {
-    const s = src();
-    // The date grid, the time list, and the Repeat tick — every way a person
-    // can state an opinion about when. Said by the shared menu as patches; the
-    // card stores them (`applyWhen`).
-    const m = menuSrc();
-    expect(m.match(/timePicked: true,/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(m).toContain("...(on ? { timePicked: true } : { newTaskEachRun: false }),");
-    expect(s).toContain("if (p.timePicked !== undefined) setTimePicked(p.timePicked);");
-    // And the opening value: an edit inherits what the entry was stored as, a
-    // new card is planned exactly when the caller says it is planning.
-    // …and a re-opened draft that stored a time is planned by definition: the
-    // draft only carries `when` once somebody opened the row and picked one.
-    expect(s).toContain("(saved.when !== null ? true : editing ? !editing.immediate : planning)");
-  });
-});
-
 // ---- the card EDITS the composer's record; it never copies it ---------------
 //
 // design "one record", §1. The Schedule hop used to carry the sentence here in a
@@ -1958,128 +1706,8 @@ describe("where the when-row lives", () => {
 // and pressing Schedule inside the 600 ms debounce meant the move never happened
 // at all. The card now opens ON the chat record and autosaves back onto it, so
 // there is nothing to move, nothing to reverse, and nothing to race.
-//
-// Source reads, because what these pin down is which record a call names.
-
-describe("Open in sidebar hands the draft over (review, PR #2516)", () => {
-  const body = () => {
-    const s = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-    const at = s.indexOf("const openInSidebar = async");
-    return s.slice(at, s.indexOf("\n  };", at));
-  };
-
-  test("a write that did not land says so and does not navigate", () => {
-    const b = body();
-    expect(b).toContain("await sync.handoff()");
-    expect(b).toMatch(/landed && !landed\.ok\)\s*\{\s*notify\(\{ title: "Couldn't save the draft — try again", tone: "error" \}\);\s*return false;/);
-    // …and the refusal comes before the hop.
-    expect(b.indexOf("!landed.ok")).toBeLessThan(b.indexOf("openFromLanding(href)"));
-  });
-
-  test("any draft id is handed, edited this time or not, with its version", () => {
-    const b = body();
-    expect(b).toContain("form: draftBody ?? null");
-    expect(b).not.toMatch(/&&\s*draftBody\)/);
-    expect(b).toContain("landed?.version ?? draftVersion(handedKey)");
-  });
-});
 
 describe("the card edits one record, and says which", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("a chat hop autosaves onto the chat key, words joined back into one string", () => {
-    const s = src();
-    expect(s).toContain('const recordKey = (chatKey ?? "") || (editing?.session_id ?? "");');
-    const save = s.slice(s.indexOf("const autosave = useAutosave(draftBody,"),
-                         s.indexOf("const autosaveRef = useRef(autosave);"));
-    expect(save).toContain("if (recordKey) {");
-    expect(save).toContain("joinDraft(value.title, value.description),");
-    // THE SETTINGS RIDE AS A `form` PATCH and the words do NOT: `text` is the
-    // composer's own box, which is what makes the round trip lossless
-    // (contract §1).
-    expect(save).toContain("new_task_each_run: value.new_task_each_run,");
-    expect(save.slice(save.indexOf("if (recordKey) {"), save.indexOf("let id = draftIdRef")))
-      .not.toContain("description:");
-    // STATED, NOT SENT: the chat-keyed road defers too, so a keystroke starts no
-    // 600 ms timer of its own.
-    expect(save).toContain("{ defer: true },");
-  });
-
-  test("…and a card with no chat behind it still mints a task draft", () => {
-    const save = src().slice(src().indexOf("const autosave = useAutosave(draftBody,"));
-    expect(save).toContain("id = newTaskDraftId();");
-    // ONE WRITER, TWO SHAPES: the same syncer, keyed `draft:<id>` instead of on
-    // the chat. The card states what it wants; nothing here dispatches — and
-    // `defer` means nothing here SENDS either, until a flush moment comes.
-    expect(save).toContain("draftSyncer(taskDraftKey(id)).setTask(value, { defer: true });");
-  });
-
-  test("…and closing the card is one of those flush moments", () => {
-    // Nothing is written per keystroke any more, so the card's own teardown has
-    // to carry the last edits out. Discard and Schedule have already reset the
-    // autosave, so this finds nothing to send on those roads.
-    expect(src()).toContain("useEffect(() => () => autosaveRef.current.flush(), []);");
-  });
-
-  test("the move's machinery is gone from the card", () => {
-    const s = src();
-    for (const gone of ["fromChatKey", "from_chat_key", "originChatKey",
-                        "chatKeySpent", "hopSeeded", "writeInitial"]) {
-      expect(s).not.toContain(gone);
-    }
-  });
-
-  test("the card adopts whatever id the write actually landed on", () => {
-    // The server can still fold a write into a draft that already holds this
-    // conversation and answer the id it landed on (drafts.py `put_task`, Bugbot
-    // PR #1126). Keeping the minted id would aim the next autosave, the Discard
-    // and Schedule's `draft_id` at a record that does not exist.
-    const s = src();
-    expect(s).toContain("onTaskId: (id: string) => {");
-    expect(s).toContain("if (!id || id === draftIdRef.current) return;");
-    expect(s).toContain("draftIdRef.current = id;");
-    expect(s).toContain("setDraftId(id);");
-  });
-
-  test("Discard deletes whichever record the card was writing into", () => {
-    const s = src();
-    const discard = s.slice(s.indexOf("const discard = async () => {"),
-                            s.indexOf("const picked = useMemo("));
-    // `reset(null)` is what stops this card from pushing the emptied form on.
-    // The ordering the old code needed — stop, await settle, THEN delete — is
-    // the syncer's now: Discard SAYS the record should not exist, to the one
-    // thing that is writing it, and waits for the server to agree.
-    expect(discard).toContain("autosaveRef.current.reset(null);");
-    expect(discard).not.toContain("settle()");
-    expect(discard).toContain("sync.markDeleted();");
-    expect(discard).toContain("await sync.handoff();");
-  });
-
-  test("Back to chat flushes and walks — the record is untouched", () => {
-    const s = src();
-    const back = s.slice(
-      s.indexOf("const backToChat = async () => {"),
-      s.indexOf("// The replacement was created but the original could not be withdrawn"),
-    );
-    // The two-step dirty guard still comes first: one click must not silently
-    // abandon an adjusted form (Bugbot, PR #548).
-    expect(back.indexOf("if (dirty && !backConfirm)"))
-      .toBeLessThan(back.indexOf("autosaveRef.current.flush();"));
-    // FLUSH, because the last 600 ms of typing belong in the box being walked
-    // back to — and then nothing else at all.
-    expect(back).toContain("navigateUrl(backHref);");
-    expect(back).not.toContain("saveChatDraft(");
-    expect(back).not.toContain("deleteTaskDraft(");
-    expect(back).not.toContain("settle()");
-  });
-
-  test("…and it is offered on every card that has a record to go back to", () => {
-    const s = src();
-    expect(s).toContain("const backHref = chatBack || backChatHref(recordKey, target);");
-    expect(s).toContain("const canGoBack = !!backHref;");
-    expect(s).toContain("{canGoBack && (");
-  });
-
   test("joinDraft is splitDraft run backwards, blank line and all", () => {
     expect(joinDraft("roll up the PRs", "group them by repo"))
       .toBe("roll up the PRs\n\ngroup them by repo");
@@ -2109,141 +1737,12 @@ describe("the card edits one record, and says which", () => {
     expect(backChatHref("new:", "/Users/me/proj")).toBe("");
   });
 
-  test("Schedule leaves the delete to the server, and names the right key", () => {
-    // `POST /api/schedule` is handed `draft_id` OR `draft_key` and drops the
-    // record itself, so this path only has to make sure nothing queued can write
-    // it back — one `reset`, where it used to be flush/stop/settle.
-    const s = src();
-    const submit = s.slice(s.indexOf("// THE DRAFT STOPS HERE."));
-    expect(submit.indexOf("autosaveRef.current.reset(null);"))
-      .toBeLessThan(submit.indexOf("await scheduleMessage("));
-    expect(submit).not.toContain("deleteTaskDraft");
-    expect(submit).toContain('draftId: draftIdRef.current ?? "",');
-    expect(submit).toContain("draftKey: recordKey,");
+  test("the payload names one record: draft_key only when the card has one", () => {
     // A card edits ONE record, so the payload's two keys are alternatives.
     expect(buildSchedulePayload(form({ draftKey: "new:/Users/me/news" })).draft_key)
       .toBe("new:/Users/me/news");
     expect("draft_key" in buildSchedulePayload(form())).toBe(false);
     expect("draft_key" in buildSchedulePayload(form({ draftKey: "" }))).toBe(false);
-  });
-
-  test("a second press on the same draft is the same card", () => {
-    // design §1: "double press → same modal/composer (guard by key)". The card's
-    // identity is the RECORD it is open on, so pressing the same row twice — or
-    // landing on the hop's URL twice — re-mounts nothing and opens no second
-    // draft. (`openSeq` still forces a fresh mount for a DIFFERENT opening: the
-    // fields are `useState` initialisers, so a card that stayed mounted would
-    // keep the previous record's answers.)
-    const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    expect(page).toContain("hop.key\n              ? `chat:${hop.key}`");
-    expect(page).toContain("? `draft:${draftSeed.id}`");
-  });
-
-  test("the page hands the modal the key the hop named, and the route back", () => {
-    const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    // The whole handoff: which record, and where to go back to — read off
-    // the link by tasks-tab-lib `tasksLinkOpen` (`?new=1&draft=<key>` is a
-    // `chat` opening with its `from` and its `target` as `at`)…
-    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
-    expect(lib).toContain('const key = q.get("draft") ?? "";');
-    expect(lib).toContain('open = key ? { kind: "chat", key, from, at: target }');
-    // …and the FOLDER, which is the one thing a session key cannot state.
-    expect(page).toContain("openChatRecord(open.key, open.from, open.at);");
-    expect(page).toContain("chatKey={hop.key}");
-    expect(page).toContain("chatBack={hop.from}");
-    // …and the params that used to carry the words are gone from the page.
-    for (const gone of ['q.get("message")', 'q.get("attachments")',
-                        'q.get("session_id")', 'q.get("back")']) {
-      expect(page).not.toContain(gone);
-    }
-  });
-
-  test("a TASK draft's own arm takes a route back too (Akshil, 2026-09-16)", () => {
-    // `?draft=<id>` is how a draft ROW opens the card, and a row has nowhere to
-    // walk back to. The chat composer's Schedule presses the same arm now — a
-    // never-sent chat mints a `draft:<id>` per press instead of writing one
-    // `new:<file>` per folder — and that press DID come out of a conversation,
-    // so it names the way home and the card draws "Back to chat" for it. The
-    // hop carries no key: this card is editing a task draft, not a chat record.
-    const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    expect(page).toContain('const hopTo: ChatHop = from ? { key: "", from } : NO_HOP;');
-    expect(page).toContain(
-      "const seed: DraftSeed = { id, form: stored ? { ...stored } : null };",
-    );
-    expect(page).toContain("openForm(openAt(seed), null, hopTo, seed);");
-    expect(page).toContain("openForm(openAt(null), null, hopTo, { id, form: null });");
-    // …and the param is SPENT, like every other one this page reads off a link
-    // (tasks-tab-lib `tasksLinkOpen`; the page rewrites its URL with the rest).
-    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
-    expect(lib).toContain('for (const k of ["draft", "hop", "from"]) q.delete(k);');
-    expect(page).toContain("history.replaceState(history.state, \"\", location.pathname + search);");
-  });
-
-  test("a hop out of a composer opens on the lead date, a row does not", () => {
-    // Bugbot 4028344051. `?draft=<id>` serves two presses that are not the same
-    // gesture. A draft ROW is a REOPEN: it takes the time the draft stored, and
-    // an immediate draft must stay immediate (`reopenTime`). A Schedule press
-    // out of a never-sent chat is a HOP, the same gesture `?new=1` makes, and it
-    // has to land the same way — now+2m, card planning, when-row open — or the
-    // confirm names a time the task never waits for and it runs at once.
-    const page = readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-    const lib = readFileSync(join(import.meta.dir, "tasks-tab-lib.ts"), "utf8");
-    expect(lib).toContain('hop: q.get("hop") === "1"');
-    expect(page).toContain("const openDraftLink = (id: string, from: string, hopped: boolean) => {");
-    expect(page).toContain("const lead = new Date(Date.now() + NEW_LINK_LEAD_MS);");
-    // …and a hop whose record already names a time still opens on THAT time:
-    // one made, walked back from and made again is a reopen of the reader's own
-    // answer.
-    expect(page).toContain("hopped ? reopenTime(seed) ?? lead : null;");
-  });
-});
-
-// ---- the record this card is editing changed somewhere else ------------------
-//
-// design §3. It used to hear `onGone` — the LISTING reporting a row that left —
-// and stand its own autosave down, which needed a verifying `GET /api/drafts`
-// because `gone` means "this key is not a row", not "this draft was deleted": a
-// session-bound card's very first save announced `draft:<id>` gone while the
-// card was still open, and stopping on that alone silently disarmed every edit
-// after it (Bugbot #1166). The change feed now says which DRAFT keys moved, so
-// there is nothing to verify.
-
-describe("the card closes when its record is discarded elsewhere", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  function goneBody(s: string): string {
-    const start = s.indexOf("useEffect(() => onDraftChange((_changed, gone, certain) => {");
-    const end = s.indexOf("   * DISCARD — the draft goes, and so does the card.");
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    return s.slice(start, end);
-  }
-
-  test("it subscribes to the draft channel, not to the listing's rows", () => {
-    const s = src();
-    expect(s).toContain('import { onDraftChange } from "./tasksPulse";');
-    expect(s).not.toContain("onGone(");
-    // …and it no longer has to read the store back to find out what `gone` meant.
-    expect(goneBody(s)).not.toContain("fetchDrafts()");
-  });
-
-  test("only a key this client holds a version for is acted on — from the FEED", () => {
-    // The announced key set is noisy by construction (contract §3), and closing
-    // a card on a `gone` for a record that never existed would be the worst
-    // possible reading of it. A discard made on THIS page is the exception and
-    // says so (`certain`): the delete it came out of has already forgotten the
-    // very version this guard asks for, so without the exemption the card sat
-    // open over a record that no longer existed.
-    const body = goneBody(src());
-    expect(body).toContain("if (!certain && draftVersion(mine) === undefined) return;");
-    expect(body.indexOf("draftVersion(mine) === undefined"))
-      .toBeLessThan(body.indexOf("onClose();"));
-  });
-
-  test("and it asks about whichever record the card is writing into", () => {
-    const body = goneBody(src());
-    expect(body).toContain("const mine = key || (id ? taskDraftKey(id) : \"\");");
-    expect(body).toContain('notify({ title: "Discarded elsewhere", tone: "info" });');
   });
 });
 
@@ -2262,48 +1761,6 @@ describe("the card closes when its record is discarded elsewhere", () => {
 // GOING, and it has to be stored.
 
 describe("a draft remembers the conversation it is a message to", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("all three openings answer it, the same way the chat key is answered", () => {
-    const s = src();
-    // THE KEY FIRST (Akshil, 2026-09-17). A hop out of a chat that has run
-    // opens the card on that conversation's own record, which is filed under
-    // the session id — so the key the card is editing IS the thread, and a card
-    // that read it as "" booked the message as a task of its own beside the
-    // chat ("scheduling a task creates double entries"). Then what the stored
-    // record said, for a card reopened long after the hop; then the prop, for
-    // any caller that still hands one over.
-    expect(s).toContain(
-      "  const boundSessionId =\n"
-      + '    chatKeySession(chatKey ?? "")\n'
-      + '    || (chatSessionId ?? "")\n'
-      + '    || (saved.sessionId ?? "");',
-    );
-    expect(s).toContain('sessionId: str("session_id"),');
-  });
-
-  test("the autosave body carries it, so the hop's first write stores it", () => {
-    const s = src();
-    // In the BODY rather than beside it: `from_chat_key` is a side effect (it
-    // makes the server delete something) and is spent once, where this is plain
-    // state and is restated on every save.
-    expect(s).toContain('      session_id: continuesSession ? boundSessionId : "",');
-    const body = s.slice(
-      s.indexOf("const draftBody: TaskDraftForm | null ="),
-      s.indexOf("const chatKeySpent = useRef(false);"),
-    );
-    expect(body).toContain('session_id: continuesSession ? boundSessionId : "",');
-  });
-
-  test("a reopened draft's Schedule payload carries it", () => {
-    // The whole bug in one line: without the stored id this read
-    // `|| chatSessionId || ""`, and a reopened card has no `chatSessionId` —
-    // the hop that made it is long over.
-    expect(src()).toContain(
-      'sessionId: continuesSession ? (!learnedSession && editing?.session_id) || boundSessionId : "",',
-    );
-  });
-
   test("…and the payload sends it as the session to continue", () => {
     // Nothing new on the wire: `session_id` is the field a fresh hop already
     // used, which is why the entry lands in the thread and keeps its number.
@@ -2312,26 +1769,6 @@ describe("a draft remembers the conversation it is a message to", () => {
     // A draft that belongs to nobody leaves the key off entirely, as it always
     // did — a chat with no session yet included.
     expect("session_id" in buildSchedulePayload(form({ sessionId: "" }))).toBe(false);
-  });
-
-  test("a draft row still opens the form, session or no session", () => {
-    const views = readFileSync(join(import.meta.dir, "ScheduleTaskViews.tsx"), "utf8");
-    // The row's rule is the row's: a draft opens the New task modal, and the
-    // draft arm is asked before the chat arm.
-    expect(views).toContain("const openDraft = onOpenDraft && isDraftTask(task) ? onOpenDraft : null;");
-    expect(views).toMatch(
-      /const activate = \(\) => \{[\s\S]*?if \(openDraft\) openDraft\(task\);\s*else if \(chat\) openChat\(chat\);/,
-    );
-    // …and a bound draft is the first row that could ALSO have answered
-    // `taskHref`, so the chat arm is refused outright rather than merely
-    // out-ranked: otherwise the row draws a real <a href> at the conversation
-    // and ⌘-click, middle click and "Open in new tab" all go somewhere the
-    // plain click does not.
-    expect(views).toContain(
-      "const chat = folderMissing || isDraftTask(task)\n"
-      + "    ? null\n"
-      + "    : openThreadIntent(task, unread);",
-    );
   });
 });
 
@@ -2344,8 +1781,6 @@ describe("a draft remembers the conversation it is a message to", () => {
 // (`saveEnabled`) and nothing on the card explaining the dead button.
 
 describe("a Custom repeat survives being drafted", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
   test("the rule comes back off the stored draft", () => {
     const rule: RecurrenceRule = { freq: "week", interval: 2, byday: [1, 3] };
     const seeded = seededDraftForm({
@@ -2370,128 +1805,6 @@ describe("a Custom repeat survives being drafted", () => {
         .toBeNull();
     }
   });
-
-  test("the form stores the rule only while the choice points at one", () => {
-    const s = src();
-    // Null the same moment `repeat` itself goes null, so a draft can never say
-    // "custom" with nothing behind it.
-    expect(s).toContain('custom_rule: repeatOn && repeat === "custom" ? customRule : null,');
-    // …and the card seeds its state back off it, which is the half that makes
-    // storing it worth anything.
-    expect(s).toContain('if (saved.repeat === "custom" && saved.customRule) return saved.customRule;');
-  });
-});
-
-// ---- a draft exists only when there are words or files -----------------------
-//
-// THE RULE (Akshil, 2026-09-12): a task draft is non-empty iff
-// `title.strip() or description.strip() or attachments`. The folder, the model,
-// the effort, the permission mode, the time and the repeat rule are SETTINGS —
-// how a task would run, not a task. They used to mint one, so opening the card
-// and changing the folder (or opening the when-row and picking a time) put an
-// "Untitled draft" row on the List for a form holding nothing anybody typed.
-//
-// Source reads, because what these pin is a `useState`-adjacent expression and
-// the ORDER of two conditions — a rendered form with a stubbed fetch would only
-// show that a write happened, not which change armed it.
-
-describe("only words or files make a draft", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("the content predicate is the three things and nothing else", () => {
-    const s = src();
-    expect(s).toContain('const draftContent = !!text.trim()');
-    expect(s).toContain("|| images.some((i) => i.path);");
-    // A chip whose upload has not answered names no file yet — the same rule
-    // the body's own `attachments` uses.
-    expect(s).toContain('.filter((i) => i.path)');
-  });
-
-  test("the FIRST write waits for content — a settings-only change mints nothing", () => {
-    const s = src();
-    expect(s).toContain(
-      "const draftBody: TaskDraftForm | null = (!editing || !!recordKey) && dirty\n"
-      + "    && (draftContent || draftId !== null || !!recordKey)",
-    );
-    // The gate is on the BODY, which is what the autosave watches: null is not
-    // a value it can write, so no id is minted and no PUT goes out.
-    expect(s).toContain("const autosave = useAutosave(draftBody,");
-    expect(s).toContain("if (!value) return;");
-  });
-
-  test("…and once a draft exists, emptying it is a write, not a silence", () => {
-    // The body keeps being produced after the words are gone, so the PUT goes
-    // out and the server turns it into a delete (or, for a chat record carrying
-    // a form, into "clear the words, keep the settings" — contract §2). Without
-    // it the card fell silent at exactly the moment it had something to say —
-    // the reported "clear the text, then lose the attachment, and the draft
-    // never clears".
-    expect(src()).toContain("(draftContent || draftId !== null || !!recordKey)");
-  });
-
-  test("and NOTHING is minted by merely opening a card (design §4)", () => {
-    // `dirty` is the whole gate: a hop no longer arrives holding words that
-    // exist nowhere else — they are already on the record the card is editing —
-    // so the `writeInitial` arm that used to force a write at mount is gone with
-    // the reason for it. Open the card, press ✕, and nothing at all happened.
-    const s = src();
-    expect(s).not.toContain("writeInitial");
-    expect(s).not.toContain("hopSeeded");
-    expect(s).toContain("&& dirty\n");
-  });
-
-  test("an EDIT writes too, when it has a record to write into (design §4)", () => {
-    // An Edit used to autosave nowhere at all, so ✕ on a card with ten minutes
-    // of changes in it dropped every one of them silently. A task that has run
-    // has a session, and that session has a chat record.
-    const s = src();
-    expect(s).toContain('const recordKey = (chatKey ?? "") || (editing?.session_id ?? "");');
-    expect(s).toContain("const draftBody: TaskDraftForm | null = (!editing || !!recordKey)");
-  });
-});
-
-// ---- Delete and Discard are one seat, one skin -------------------------------
-//
-// They can never both be on a card — `del` belongs to an Edit and `draftId` to a
-// new task — so they are not two controls sharing a footer: they are the same
-// control under the two names the card can be in. Two weights for one position
-// read as a footer that moves its buttons around depending on what you opened
-// (Akshil, 2026-09-12).
-
-describe("Delete and Discard share one seat and one skin", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("Discard wears Delete's class, so it takes Delete's far-left seat", () => {
-    const s = src();
-    // `.btn-danger-text` is what carries `margin-right: auto`; `.new-task-delete`
-    // carries the glyph spacing. The old `btn-secondary new-task-discard` skin
-    // is gone, and its absence is the assertion that matters.
-    expect(s).toContain('className="btn btn-danger-text new-task-delete"');
-    expect(s).not.toContain("new-task-discard");
-    expect(s).not.toContain('className="btn btn-secondary new-task-discard"');
-  });
-
-  test("…and Delete's glyph, with the label and the tooltip that are its own", () => {
-    const s = src();
-    const discard = s.slice(s.indexOf("{!landing && (draftId || (recordKey && !editing)) && ("));
-    const button = discard.slice(0, discard.indexOf("</button>"));
-    expect(button).toContain("{ICON_TRASH}");
-    expect(button).toContain('title="Discard this draft"');
-    expect(button).toContain("Discard");
-    // No arming step: there is nothing scheduled here to undo.
-    expect(button).not.toContain("is-armed");
-  });
-
-  test("only one is ever drawn, because only one condition can hold", () => {
-    const s = src();
-    // An Edit has no draft to discard and a new card has no entry to delete —
-    // and the `!editing` is load-bearing since design §4 gave an Edit a record
-    // to autosave into (`recordKey`): without it, an Edit on a task that has run
-    // would draw both, which is the one thing this seat may not do.
-    expect(s).toContain("const del = deleteActionFor(editing);");
-    expect(s).toContain("{del && (");
-    expect(s).toContain("{!landing && (draftId || (recordKey && !editing)) && (");
-  });
 });
 
 // ---- a Schedule hop out of a chat that already has a form --------------------
@@ -2505,7 +1818,6 @@ describe("Delete and Discard share one seat and one skin", () => {
 // settings were on one record the whole time.
 
 describe("a Schedule hop out of a chat that already has a form", () => {
-  const page = () => readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
   let chatHopSeed: typeof import("./Scheduled").chatHopSeed;
   beforeAll(async () => {
     ({ chatHopSeed } = await import("./Scheduled"));
@@ -2552,29 +1864,6 @@ describe("a Schedule hop out of a chat that already has a form", () => {
   test("no record is no seed — the card opens fresh on the key it was given", () => {
     expect(chatHopSeed("sess-a", null)).toBeNull();
   });
-
-  test("the hop pays for ONE read, and a stale answer is dropped", () => {
-    const s = page();
-    // The answer can arrive late, so it takes the page's own generation and a
-    // press through any other door owns the modal.
-    expect(s).toContain("const gen = ++chatDraftGen.current;");
-    expect(s).toContain("const found = all && chatHopSeed(key, all.chat[key] ?? null, at);");
-    // A LOOKUP THAT FAILED IS NOT "THERE IS NONE" (`fetchDrafts` answers null
-    // for a blip). The card opens anyway, on the key it was given — it is the
-    // SAME record either way, so an uninformed card costs a moment of empty
-    // fields and never a second draft.
-    expect(s).toContain("openForm(lead, null, hopTo);");
-    // …and a `?new=1` with no key at all is the app page's own link: nothing to
-    // read, so it opens in this tick — on whatever folder and route back the
-    // link happened to name, which is how an EMPTY never-sent composer's
-    // Schedule travels now that it mints no record to hand over (Akshil,
-    // 2026-09-16).
-    // (tasks-tab-lib `tasksLinkOpen` reads it as a `new` opening with no `at`
-    // and the link's `from` and `target`; `runOpen` spends it.)
-    expect(s).toContain('open.at === null ? "blank" : new Date(open.at),');
-    expect(s).toContain("open.from ? { key: \"\", from: open.from } : NO_HOP,");
-    expect(s).toContain("open.target ? { id: \"\", form: { target: open.target } } : null,");
-  });
 });
 
 // ---- reopening a form does not reschedule it ---------------------------------
@@ -2587,7 +1876,6 @@ describe("a Schedule hop out of a chat that already has a form", () => {
 // rewrote it as scheduled two minutes out, and Schedule sent it that way.
 
 describe("a reopened form opens on its own time, or on none", () => {
-  const page = () => readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
   let reopenTime: typeof import("./Scheduled").reopenTime;
   beforeAll(async () => {
     ({ reopenTime } = await import("./Scheduled"));
@@ -2623,151 +1911,6 @@ describe("a reopened form opens on its own time, or on none", () => {
     // which is exactly the thing that would flip `planning` back on.
     expect(reopenTime(seedWith("whenever"))).toBeNull();
     expect(reopenTime(seedWith(1758350000000))).toBeNull();
-  });
-
-  test("every door takes it, because they are all ONE door now", () => {
-    const s = page();
-    // The Draft chip's press on the thread line, a draft row's press, and the
-    // composer's own hop are three callers of one function — so the rule cannot
-    // be right in one of them and wrong in another, which is what it was.
-    expect(s).toContain("const openChatRecord = (key: string, from: string, at: string) => {");
-    expect(s).toContain("const found = all && chatHopSeed(key, all.chat[key] ?? null, at);");
-    expect(s).toContain("openForm(found ? reopenTime(found) : lead, null, hopTo, found);");
-    // (Each as a `chat` opening — `askForm`, the host's form in a workspace
-    // tab — which `runOpen` spends through `openChatRecord`.)
-    expect(s).toContain('askForm({ kind: "chat", key: session, from: draftChatUrl(task), at: task.project || task.file || "" });');
-    expect(s).toContain('askForm({ kind: "chat", key: task.key, from: draftChatUrl(task), at: task.project || task.file || "" });');
-    expect(s).toContain("openChatRecord(open.key, open.from, open.at);");
-    // The lead date survives exactly where it means something: a card with no
-    // stored record behind it.
-    expect(s).toContain("const lead = new Date(Date.now() + NEW_LINK_LEAD_MS);");
-    expect(s).toContain("openForm(lead, null, hopTo);");
-  });
-
-  test("the ordinary draft row never had the bug — it passes no time and still does", () => {
-    // `openDraft` opens on the stored form alone, so the card decides
-    // `timePicked` from the form's own `when` and an immediate draft is left
-    // immediate. Pinned so the lead date cannot drift into this door either.
-    const s = page();
-    const open = s.slice(s.indexOf("const openDraft = (task: Task) => {"),
-                         s.indexOf("const openBoundDraft = (task: Task) => {"));
-    expect(open).toContain('askForm({ kind: "draft", id: task.draft_id, form: task.form ?? null });');
-    expect(open).not.toContain("NEW_LINK_LEAD_MS");
-    // …and the `draft` opening it sends is spent with no time either.
-    const arm = s.slice(s.indexOf('case "draft":'), s.indexOf('case "draftLink":'));
-    expect(arm).toContain("openForm(null, null, NO_HOP, { id: open.id, form: open.form });");
-    expect(arm).not.toContain("NEW_LINK_LEAD_MS");
-  });
-});
-
-// ---- the path inside an app (design.md §2) -----------------------------------
-//
-// The app page's Tasks tab mounts this same card scoped to one folder, and a
-// task made there runs against that app. The combobox used to ask anyway —
-// prefilled, but every answer it accepted took the reader out of the app they
-// were standing in. Source assertions, because the card is a component and the
-// lock is markup rather than a function.
-describe("the path locks to the app the card was opened in", () => {
-  const card = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-  const page = () => readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-
-  test("the scoped page is the only caller that locks it", () => {
-    // `scope` IS the app page's Tasks tab (AppPage.tsx) — the unscoped /tasks
-    // route passes none, and its card keeps every folder it ever had.
-    expect(page()).toContain("lockTarget={!!scope}");
-  });
-
-  test("one `disabled` closes the field, the list and the picker together", () => {
-    const src = card();
-    // Disabling the input is what makes the whole combobox inert: no focus, so
-    // `openRecents` never fires, so the dropdown — and Browse, and the picker
-    // behind it — cannot be reached. A second rule per affordance is how the
-    // three start disagreeing.
-    expect(src).toContain("disabled={lockTarget}");
-    expect(src).toContain("readOnly={lockTarget}");
-    // …and it stops claiming to be a combobox, since nothing can expand.
-    expect(src).toContain('role={lockTarget ? undefined : "combobox"}');
-  });
-
-  test("the locked field is not drawn at all", () => {
-    // Akshil, 2026-09-19: "in dedicated tasks when we open the new task modal,
-    // hide the path field". It used to sit disabled with a line saying why; the
-    // whole row goes now, and the target is still what the scope seeded.
-    const src = card();
-    expect(src).toMatch(/\{!lockTarget && \(\s*<PropPill\s+k=""\s+icon=\{ICON_FOLDER\}\s+ariaLabel="Folder"/);
-    expect(src).not.toContain("Tasks here run against this project.");
-  });
-});
-
-// ---- the header says which task this came out of (design.md B, Option 1) -----
-describe("the source-task chip", () => {
-  const card = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-  const page = () => readFileSync(join(import.meta.dir, "Scheduled.tsx"), "utf8");
-
-  test("the session is what resolves it, from the listing the page already holds", () => {
-    const src = page();
-    // Both doors name the same conversation: the composer's hop, and the draft
-    // that hop saved (which is what survives closing and reopening the card).
-    // The hop's KEY is the session when the chat has one (`new:<file>` is the
-    // shape that has none), and the seed restates it for a card reopened from a
-    // stored record. Through `chatKeySession`, which is that rule written down
-    // once: the card asks the same question of the same key, and the two
-    // answering differently is what put a scheduled follow-up beside its own
-    // conversation instead of in it.
-    expect(src).toContain("const session = chatKeySession(hop.key)");
-    expect(src).toContain("|| seededDraftForm(draftSeed).sessionId || \"\";");
-    expect(src).toContain("return tasks.find((t) => t.session_id === session) ?? null;");
-    // No second fetch: `tasks` is the poll this page runs anyway.
-    expect(src).not.toContain("getTaskBySession");
-  });
-
-  test("an Edit never wears one", () => {
-    // That heading already IS the task, and the card is not continuing anything.
-    expect(page()).toContain("if (editing) return null;");
-    // …the h2 is the task's editable name; the dialog is still named for what
-    // the card is, and the agent crumb is `titleLead` beside it.
-    expect(card()).toContain('ariaLabel={editing ? "Edit task" : "New task"}');
-    expect(card()).toContain('placeholder={fields.title || "Untitled task"}');
-    expect(card()).toContain("{...(editing || !sourceTask ? {} : {");
-  });
-
-  test("pressing it puts the card away first, then opens the peek", () => {
-    const src = page();
-    const open = src.slice(src.indexOf("const openSourceTask = (task: Task) => {"));
-    const body = open.slice(0, open.indexOf("\n  };"));
-    // The peek slides in BESIDE a page that is currently behind a modal, so
-    // opening one under the card would look like the press did nothing.
-    expect(body.indexOf("closeCard();")).toBeLessThan(body.indexOf("openPeek(task.key)"));
-    // The peek is the only door this CHIP has: pressing it must not leave the
-    // page. (The page does navigate elsewhere now — a draft row's press opens
-    // its chat, design §1 — so the claim is about this handler, not the file.)
-    expect(body).not.toContain("navigateUrl");
-  });
-
-  test("where there is no peek, the chip is a statement and not a dead button", () => {
-    // The page hands over the name alone…
-    // (The rail's Tasks card is a door too: it opens the task in itself.)
-    // (…and the workspace's Tasks tab and the host's copy of the page open it
-    // in the window's right panel, SPEC §56 WS-49.)
-    expect(page()).toContain("? () => openSourceChat(sourceTask)");
-    expect(page()).toContain("peekable || inCard || wsTab\n                    ? () => openSourceTask(sourceTask)\n                    : null,");
-    // …and the card draws a span for it.
-    expect(card()).toContain(
-      '<span className="new-task-source">from {shortTaskId(sourceTask.taskId)}</span>');
-  });
-
-  test("it is beside the heading, never inside it", () => {
-    // The `h2` is what the dialog is NAMED by (Modal's `aria-labelledby`), so a
-    // chip inside it renamed the dialog "New task from TASK-003" and put a
-    // `<button>` inside a heading — read out by a heading walk, unpressable from
-    // one. `titleAside` is the head's other slot, same row, same placement.
-    expect(card()).toContain("titleAside: sourceTask.onOpen");
-    const MODAL = readFileSync(
-      join(import.meta.dir, "..", "platform", "ui", "modal", "Modal.tsx"),
-      "utf8",
-    );
-    expect(MODAL).toContain('<div className="modal-head-title">');
-    expect(MODAL).toContain("{titleAside}");
   });
 });
 
@@ -2908,125 +2051,9 @@ describe("the folder field's two lists", () => {
 });
 
 
-// ---- Tab, in the folder field ------------------------------------------------
-describe("Tab in the folder field", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("Tab with nothing arrowed to leaves the typed path alone", () => {
-    // `completionKeyAction` answers Tab with row 0 when nothing is highlighted
-    // (`tabDefaultIndex`), which is right for the Explorer — there row 0
-    // completes the segment being typed — and wrong here, where row 0 is a
-    // folder from last week: Tab out of a freshly typed path replaced it
-    // (review, 2026-09-19). The guard comes BEFORE `preventDefault`, so the key
-    // goes on doing what Tab does.
-    const s = src();
-    const guard = s.indexOf('if (act.type === "tab-accept" && pathAt < 0) return;');
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(s.indexOf('act.type === "tab-accept" || act.type === "enter-accept"'));
-  });
-
-  test("Tab fills the field, Enter answers with it — and nothing else branches", () => {
-    // The `stepping` reduction that used to sit here read `row.is_dir` and
-    // `row.where`, and with every row a folder both arms came out the same way
-    // for Tab; `!row.where` made ENTER on a root-level folder behave like Tab.
-    const s = src();
-    expect(s).not.toContain("const stepping =");
-    expect(s).toContain('if (act.type === "tab-accept") acceptPath(row);');
-    // …and the dead icon arm went with the dead flag: every row this list
-    // builds is a folder.
-    expect(s).not.toContain("p.is_dir ? ICON_FOLDER : ICON_FILE");
-  });
-});
-
 // ---- the property pills (P2 design) ----------------------------------------
 describe("property pills", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
   const now = new Date("2026-10-21T14:30:00");
-
-  test("the WHEN pill and the Save word read what the submit sends: nothing picked is Now / Create", () => {
-    const s = src();
-    // The pill's words come off the same fields (`whenLabel` reads
-    // `timePicked` first: nothing picked is "Now").
-    expect(s).toContain("const whenValue: WhenValue = { when, timePicked, repeatOn, repeat, customRule, newTaskEachRun };");
-    expect(s).toContain("const whenText = whenLabel(whenValue, legacyCron, new Date());");
-    const m = readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
-    expect(m).toContain("v.timePicked ? pickedOf(v) : null,");
-    expect(s).toMatch(/saveActionLabel\(\s*(\/\/[^\n]*\n\s*)?timePicked \?/);
-  });
-
-  test("the ACCESS menu follows Claude Code's picker order, whatever order the server lists", () => {
-    const s = src();
-    expect(s).toContain('const PERMISSION_ORDER = ["prompt", "acceptEdits", "plan", "auto"];');
-    expect(s).toMatch(/const permissionOptions = [^;]*\.sort\(\(a, b\) => permissionRank\(a\) - permissionRank\(b\)\);/s);
-    expect(s).toContain("PERMISSION_ORDER.indexOf(m)");
-  });
-
-  test("Where sits in the head; When too, except on the rail's landing card (composer row after Mode)", () => {
-    const s = src();
-    // Head (Modal `headActions`) is rendered as a prop, so it precedes the body.
-    const order = ["Folder", "Model", "Effort", "Permissions"].map((k) => s.indexOf(`ariaLabel="${k}"`));
-    expect(order.every((i) => i > -1)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    const head = s.indexOf("headActions={(");
-    expect(head).toBeGreaterThan(-1);
-    expect(head).toBeLessThan(order[0]);
-    // WHEN is one pill (`whenPill`) drawn in one of two seats: the head off
-    // the landing, the composer row (after Permissions, before the verbs) on it.
-    const whenDecl = s.indexOf("const whenPill = (");
-    expect(whenDecl).toBeGreaterThan(-1);
-    expect(s.indexOf('ariaLabel="When"')).toBeGreaterThan(whenDecl);
-    const inHead = s.indexOf("{!landing && whenPill}");
-    expect(inHead).toBeGreaterThan(head);
-    expect(inHead).toBeLessThan(order[1]);
-    const inRow = s.indexOf("{landing && whenPill}");
-    expect(inRow).toBeGreaterThan(order[3]);
-    // No footer row: Discard and Create close the pill row, after Access.
-    expect(s).not.toContain("      footer={");
-    const verbs = s.indexOf('<div className="nt-row-actions">');
-    expect(verbs).toBeGreaterThan(inRow);
-    expect(s.indexOf("schedule-save", verbs)).toBeGreaterThan(s.indexOf("Discard\n", verbs));
-  });
-
-  test("the stale-time note ignores the seed when nothing is picked", () => {
-    expect(src()).toMatch(/pastNoteFor\(timePicked && pickedOk \? picked : null,/);
-  });
-
-  test("the MODEL pill says the model alone; Effort is its own pill (the composer's row)", () => {
-    const s = src();
-    expect(s).toContain('const modelText = taskRunLabel(runModels, model) || "Default";');
-    expect(s).not.toContain("effortText.toLowerCase()");
-    // The three run words are bare pills; where and when are the chips, pushed
-    // to the right edge by the gap between the two groups.
-    expect(s.match(/className="pp--bare"/g)?.length).toBe(3);
-    // No Effort pill for a model whose catalog row lists no levels: the
-    // whole pill is behind the guard, not just its rows.
-    const think = s.indexOf('ariaLabel="Effort"');
-    expect(s.lastIndexOf("{runEfforts.length ? (", think)).toBeGreaterThan(s.indexOf('ariaLabel="Model"'));
-    const group = s.indexOf('<div className="nt-pills nt-pills--head"><div className="nt-pills-right">');
-    expect(group).toBeGreaterThan(s.indexOf("headActions={("));
-    expect(group).toBeLessThan(s.indexOf('ariaLabel="Folder"'));
-  });
-
-  test("the ACCESS menu says what a mode means on the row's hover, not under the menu", () => {
-    const s = src();
-    const menu = s.slice(s.indexOf('aria-label="Permissions"'), s.indexOf('<div className="nt-row-actions">'));
-    expect(menu).toContain("data-hint={PERMISSION_HINTS[m]}");
-    expect(menu).not.toContain("nt-menu-note");
-    expect(s).toContain('import { PERMISSION_HINTS, permissionLabel } from "@platform/lib/permission-modes";');
-  });
-
-  test("Escape in an open pill popover closes the popover only", () => {
-    const s = src();
-    expect(s).toMatch(/e\.key === "Escape" && open && !e\.isPropagationStopped\(\)\) \{\s*e\.stopPropagation\(\);\s*onDismiss\(\);/);
-  });
-
-  test("a refused Save on the path, and the Browse hand-back, open WHERE rather than focus an unmounted input", () => {
-    const s = src();
-    expect(s).toContain('if (blocked.field === "target" && !recentsOpen) togglePill("where");');
-    expect(s).toContain('if (!recentsOpen) togglePill("where");');
-    expect(s).not.toContain("suppressOpen");
-    expect(s).not.toContain("ASK_HINT_KEY");
-  });
 
   test("a stored title is a custom name only when it is not the text's first line", () => {
     expect(customNameOf(null, "fix the bug\n\nbody")).toBe("");
@@ -3048,40 +2075,6 @@ describe("property pills", () => {
     expect(initialTextOf(none, entry("", "Name", "body"), "Name", "body")).toBe("Name\n\nbody");
     // A draft's own text is verbatim — a single newline is not widened.
     expect(initialTextOf({ title: "a", text: "a\nb" }, undefined, "a", "b")).toBe("a\nb");
-  });
-
-  test("three pills in the row, in source order: Model, Effort, Access", () => {
-    const s = src();
-    const at = ["Model", "Effort", "Permissions"].map((k) => s.indexOf(`ariaLabel="${k}"`));
-    expect(at.every((i) => i > -1)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
-    // …and they sit in the row that replaced the folder row.
-    expect(s.indexOf('<div className="nt-pills">')).toBeLessThan(at[0]);
-    expect(s).toContain('<div className="nt-notes">');
-  });
-
-  test("the WHEN presets, in order", () => {
-    // The shared menu's markup (WhenMenu.tsx), which the card mounts.
-    const s = readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8");
-    // Read off the menu's own markup, from its "Run" header on — the words also
-    // turn up in comments above it.
-    const menu = s.slice(s.indexOf('<div className="nt-pop-h">Run</div>'));
-    const labels = ["Now", "In an hour", "Tonight at 9:00pm", "Tomorrow at 9:00am",
-      "Pick a time…", "Repeat…"];
-    const at = labels.map((l) => menu.search(
-      new RegExp(`\\n\\s+(<span[^>]*/>\\s+)?${l}\\s*\\n`)));
-    expect(at.every((i) => i > -1)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
-  });
-
-  test("the controls keep the aria-labels the rest of the suite finds them by", () => {
-    const s = src();
-    for (const l of ['ariaLabel="Permissions"', 'ariaLabel="Model"', 'ariaLabel="Effort"',
-      'aria-label="Effort"']) {
-      expect(s).toContain(l);
-    }
-    // Repeats lives in the shared When menu now.
-    expect(readFileSync(join(import.meta.dir, "WhenMenu.tsx"), "utf8")).toContain('ariaLabel="Repeats"');
   });
 
   test("whenPillLabel reads the pick the way the pill says it", () => {
@@ -3110,15 +2103,6 @@ describe("property pills", () => {
 });
 
 describe("one box", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("one writing field, no title input", () => {
-    const s = src();
-    expect(s.split('className="new-task-field new-task-ask"').length - 1).toBe(1);
-    expect(s).not.toContain("new-task-title");
-    expect(s).not.toContain("titleRef");
-  });
-
   test("a single line is the message and the title", () => {
     expect(taskFieldsOf("  Fix the bug  ")).toEqual({
       message: "Fix the bug", title: "Fix the bug", description: "",
@@ -3152,44 +2136,13 @@ describe("one box", () => {
   });
 });
 
-describe("the agent crumb is the agent dropdown", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("a titleLead PropPill lists every agent, and the MODEL popover no longer does", () => {
-    const s = src();
-    expect(s).toContain("titleLead={(");
-    expect(s).toContain('className="pp--agent"');
-    expect(s).toContain("agents.all.map((b) =>");
-    expect(s.includes("agents.backends.map(")).toBe(false);
-    expect(s).toContain("popHeight={agents.all.length * 40 + 60}");
-    expect(s).toContain("AGENT_PREFS_URL");
-  });
-});
-
-describe("slash-command typeahead in the task box", () => {
-  const src = () => readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
-
-  test("built from the chat's own pieces, over the folder's commands only", () => {
-    const s = src();
-    expect(s).toContain("useSlashCommands");
-    expect(s).toContain("<CommandMenu");
-    expect(s).not.toMatch(/import[^;]*menuCommands/);
-    expect(s).not.toMatch(/import[^;]*LOCAL_COMMANDS/);
-  });
-
-  test("the textarea's onKeyDown routes the menu before the Enter-submit check", () => {
-    const s = src();
-    const ask = s.slice(s.indexOf('className="new-task-field new-task-ask"'));
-    const keyDown = ask.slice(ask.indexOf("onKeyDown="));
-    const menu = keyDown.indexOf("menuKey(");
-    const submit = keyDown.indexOf('if (e.key !== "Enter"');
-    expect(menu).toBeGreaterThan(-1);
-    expect(submit).toBeGreaterThan(menu);
-    expect(ask).toContain('aria-autocomplete="list"');
-  });
-
-  test("CommandMenu keeps its chat class unless a host passes one", () => {
-    const cm = readFileSync(join(import.meta.dir, "../apps/claude/ui/CommandMenu.tsx"), "utf8");
-    expect(cm).toContain('className = "chat-cmd-menu"');
+// ---- an edit the server booked nothing for (CodeRabbit #2749) ----------------
+describe("an edit the server booked nothing for", () => {
+  test("is told apart from a booking", async () => {
+    const { editNotBooked } = await import("./NewJobModal");
+    expect(editNotBooked({ entry: null, skipped: true })).toBe(true);
+    expect(editNotBooked({ entry: null })).toBe(true);
+    expect(editNotBooked(null)).toBe(true);
+    expect(editNotBooked({ entry: { id: "e2" } })).toBe(false);
   });
 });

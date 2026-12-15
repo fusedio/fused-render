@@ -3,7 +3,7 @@
 * `app_home`, `client` (from `_bots_conftest`): a per-test FUSED_RENDER_HOME and workspace (so
   `<workspace>/experts/` is fresh per test), and a real server with `create_app()` (lifespan off: no seed, no
   scheduler unless a test calls them).
-* `experts_on` (autouse): the flag on, a git identity, and the path caches reset.
+* `experts_env` (autouse): a git identity, and the path caches reset.
 * `needs_git`: skip a test when `git` is not on PATH.
 * `make_expert(name, about, folder)`: one through `store.create`.
 """
@@ -14,10 +14,9 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def experts_on(app_home, monkeypatch):
+def experts_env(app_home, monkeypatch):
     from fused_render.experts import paths
 
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
     # The per-test HOME has no ~/.gitconfig.
     for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(var, "test")

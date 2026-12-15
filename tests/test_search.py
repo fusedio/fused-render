@@ -63,16 +63,6 @@ def test_parse_spec_rejects_malformed_bodies(body):
         _parse_spec(body)
 
 
-@pytest.mark.parametrize(
-    "key", ["created_after", "created_before", "modified_within_days"])
-def test_parse_spec_carries_no_legacy_keys(key):
-    """The only client of this endpoint is the explorer's AI search, and it
-    sends neither a creation-date filter (the index records mtime only) nor the
-    old `modified_within_days` shape. Both are gone from the spec entirely —
-    unknown keys in the body are simply not carried, like any other."""
-    assert key not in _parse_spec({"name_terms": ["x"], key: "2026-06-01"})
-
-
 def test_day_bounds_are_inclusive_local_days():
     """`after` is that day's local midnight, `before` the midnight AFTER the
     named day — so both ends of a range include the day the user named."""

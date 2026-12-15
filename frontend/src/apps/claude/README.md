@@ -37,7 +37,7 @@ into `platform/` instead.
 
 - `feature-flag.ts` — `project_queue_enabled` (`prefs.queue.enabled`), `useProjectQueueEnabled()`.
   (Its native-chat half went with the `native_chat_enabled` pref.)
-- `ChatMount.tsx` — the one mount every embed site calls: `<ClaudeChat/>` behind a `lazy` boundary, a load failure shown as an error card. Mounted at all 6 sites (00-shell-infra §1): the tasks cards wall and its popup (`shell/TaskCards.tsx`), the explorer file sidebar (`apps/explorer/Preview.tsx` → `PreviewSidebar`'s `chat` slot), the folder listing pane (`ListingPreviewPane.tsx`), the canvases workspace (`apps/canvases/CanvasWorkspace.tsx`) and the explorer content pane (`_mode=claude`).
+- `ChatMount.tsx` — the one mount every embed site calls: `<ClaudeChat/>` behind a `lazy` boundary, a load failure shown as an error card. Mounted by: the workspace's right panel (`shell/workspace/panel/ChatView.tsx`), the rail's windows (`shell/claude-rail/RailPeek.tsx`, `TasksPeek.tsx`), the tasks cards wall and its popup (`shell/TaskCards.tsx`, `shell/TaskPeek.tsx`), the New task form (`shell/NewJobModal.tsx`), an expert's chat (`apps/bots/components/ExpertChat.tsx`) and the explorer's `claude` content mode (`apps/explorer/Preview.tsx`, `_mode=claude`).
 - `ChatPlaceholder.tsx` — the skeleton every chat wait shows (`ChatFramePlaceholder`; styles in `styles/chat-frame.css`).
 - `ClaudeChat.tsx` — root `.chat-root`, layout variants (split / chat-only / compact / peek / narrow), boot.
 - `protocol/` — pure TS, bun-tested, no React:

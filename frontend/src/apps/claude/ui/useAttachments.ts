@@ -33,10 +33,6 @@ export interface UseAttachmentsOptions {
   flashHost(): HTMLElement | null;
   /** "preview" / "app": the word the wire block uses for the pane. */
   paneNoun: string;
-  /** The pane's picture comes from HERE instead of a capture of `frame()`:
-   *  the canvas page's shot of its cross-origin workbench (`shots/canvas-shot`).
-   *  Read at gesture time. */
-  paneShot?: (what?: string) => Promise<{ blob: Blob | null; why?: string; note?: string; fix?: string }>;
   /** THE PAGE THE CAMERA PHOTOGRAPHS, for a chat whose pictures are of pages
    *  beside it and not of its own pane (SPEC §56 WS-55): read at gesture time.
    *  Its presence makes the pane seat ONE PER PAGE — a retake replaces that
@@ -71,13 +67,8 @@ export interface Attachments {
    *  already held (`capture`, the "refusal never evicts" branch) — or null.
    *  Cleared on its own after `REFUSAL_SHOWN_MS`, and at the next capture. */
   refusal: string | null;
-  /** The picture is taken and on its way to the shots dir (a host shot's
-   *  second half): the seat reads "Saving…" so the phase the scrim no longer
-   *  covers is still seen to be under way. */
-  saving: boolean;
   /** The camera (T:11258 `shotAttachPane`). */
-  /** `what` goes to a host-supplied `paneShot` (the canvas page's targets). */
-  capture(what?: string): Promise<void>;
+  capture(): Promise<void>;
   /** ⌘V and a drop of bytes (T:11557 `shotAttachFiles`). */
   addFiles(files: readonly File[]): Promise<void>;
   /**
@@ -127,23 +118,16 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The pane seat's placeholder while a HOST shot is out (`paneShot`): one id,
- *  so the answer can tell it from a picture the seat already held. */
-const PENDING_PANE_ID = "pending:pane";
-
 /** How long a refused retake's sentence stays under the chips. */
 export const REFUSAL_SHOWN_MS = 8000;
 
 export function useAttachments(opts: UseAttachmentsOptions): Attachments {
-  const { api = ATTACH_API, frame, flashHost, paneNoun, shotsDir, paneShot } = opts;
+  const { api = ATTACH_API, frame, flashHost, paneNoun, shotsDir } = opts;
   const pageRef = useRef(opts.page);
   pageRef.current = opts.page;
   const paged = !!opts.page;
-  const paneShotRef = useRef(paneShot);
-  paneShotRef.current = paneShot;
   const [items, setItems] = useState<Attachment[]>([]);
   const [capturing, setCapturing] = useState(false);
-  const [saving, setSaving] = useState(false);
   /**
    * THE TRAY, AS OF NOW. Read by `take()`, which must see what the tray holds at
    * THAT moment rather than what the render it was created in closed over — and
@@ -236,7 +220,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
     [],
   );
 
-  const capture = useCallback(async (what?: string) => {
+  const capture = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     setCapturing(true);
@@ -257,43 +241,9 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       // while the picture is saved must not rename it.
       const pg = pageRef.current?.() ?? null;
       const began = epoch.current;
-      const hostShot = paneShotRef.current;
-      // A HOST SHOT TAKES SECONDS (a workbench graph through html-to-image,
-      // relayed through two windows), and nothing flashes for it — the pane
-      // being photographed is not on this page. So the tray says so at once:
-      // an empty seat gets a pending chip ("attaching…"), a held picture is
-      // marked pending in place (its door shuts, its thumb stays). The answer
-      // below swaps the placeholder out, or clears the mark.
-      if (hostShot) {
-        commit((prev) => {
-          const seat = prev.findIndex((s) => s.kind === "pane");
-          if (seat === -1) {
-            return [...prev, { id: PENDING_PANE_ID, kind: "pane", seat: "pane", view: null, pending: true }];
-          }
-          const next = prev.slice();
-          next[seat] = { ...prev[seat]!, pending: true };
-          return next;
-        });
-      }
-      let shot: Attachment;
-      if (hostShot) {
-        // A rejection here would strand the placeholder above as a chip that
-        // never settles; a host that threw is a refusal like any other.
-        try {
-          const taken = await hostShot(what);
-          if (alive.current) setSaving(true);
-          shot = await api.attachPaneFromBlob(taken);
-        } catch (err) {
-          shot = await api.attachPaneFromBlob({
-            blob: null,
-            why: err instanceof Error ? err.message : String(err),
-          });
-        }
-      } else {
-        shot = await api.attachPane(target, {
-          xo: frameIsCrossOrigin(target),
-        });
-      }
+      const shot: Attachment = await api.attachPane(target, {
+        xo: frameIsCrossOrigin(target),
+      });
       if (pg) {
         shot.page = pg.key;
         shot.pageLabel = pg.label;
@@ -310,13 +260,6 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       // Never attached; the reader is told, and the next press retakes it.
       if (pg && pageRef.current?.()?.key !== pg.key) {
         api.revoke(shot);
-        if (hostShot) {
-          commit((prev) =>
-            prev
-              .filter((s) => s.id !== PENDING_PANE_ID)
-              .map((s) => (s.kind === "pane" && s.pending ? { ...s, pending: false } : s)),
-          );
-        }
         showRefusal("Couldn't take the screenshot — the page changed while it was taken.");
         return;
       }
@@ -326,13 +269,6 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
         const seat = prev.findIndex((s) => s.kind === "pane" && (!pg || s.page === pg.key));
         if (seat === -1) return [...prev, shot];
         const held = prev[seat]!;
-        // The placeholder above is "nothing held": whatever came back — a
-        // picture or a refusal — is the seat's news, so it takes the seat.
-        if (held.id === PENDING_PANE_ID) {
-          const next = prev.slice();
-          next[seat] = shot;
-          return next;
-        }
         // A REFUSAL NEVER EVICTS A PICTURE (Bugbot, PR #1064). The pane seat is
         // unique, so a second click REPLACES what is in it — and a capture that
         // timed out or failed to encode still comes back as an attachment, with
@@ -352,13 +288,8 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
         // is the thing that had to stay true.
         if (!shot.view && held.view) {
           api.revoke(shot); // nothing of its own to hold, but symmetrical
-          // …and the pending mark a host shot put on it comes off: the seat
-          // is the held picture again, door open.
-          const next = prev.slice();
-          if (held.pending) next[seat] = { ...held, pending: false };
           // …and the refusal is SAID, beside the chips rather than on one.
-          // `why` is the capture's own sentence (`attachPaneFromBlob` /
-          // `attachPane`); without one, the fact alone.
+          // `why` is the capture's own sentence (`attachPane`); without one, the fact alone.
           const why = shot.why || shot.viewNote || "";
           showRefusal(
             why
@@ -366,7 +297,7 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
               : "Couldn't retake the screenshot — the one attached is kept.",
           );
           console.warn("screenshot retake refused: " + (why || "no reason given"));
-          return next;
+          return prev.slice();
         }
         // The replaced picture's blob URL is the only handle to it.
         api.revoke(held);
@@ -378,7 +309,6 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
       busy.current = false;
       if (alive.current) {
         setCapturing(false);
-        setSaving(false);
       }
     }
   }, [api, flashHost, frame, commit, showRefusal]);
@@ -549,5 +479,5 @@ export function useAttachments(opts: UseAttachmentsOptions): Attachments {
     [commit],
   );
 
-  return { items, capturing, saving, refusal, capture, addFiles, addPaths, remove, take, giveBack, discard };
+  return { items, capturing, refusal, capture, addFiles, addPaths, remove, take, giveBack, discard };
 }

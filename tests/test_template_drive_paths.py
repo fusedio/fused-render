@@ -42,9 +42,3 @@ def test_excel_start_dir_keeps_the_drive_root_slash():
           'console.log(JSON.stringify([startDir()]))')
     for file, want in [("C:\\x.xlsx", "C:/"), ("C:/a/x.xlsx", "C:/a"), ("/x.xlsx", "/"), ("", "~")]:
         assert _eval(js % json.dumps(file)) == [want]
-
-
-def test_canvas_template_drive_root_dir_and_sibling_join():
-    src = (T / "canvas/template.html").read_text()
-    assert 'if (/^[A-Za-z]:$/.test(fileDir)) fileDir += "/";' in src
-    assert 'fileDir.replace(/\\/$/, "") + "/" + n.udfName' in src

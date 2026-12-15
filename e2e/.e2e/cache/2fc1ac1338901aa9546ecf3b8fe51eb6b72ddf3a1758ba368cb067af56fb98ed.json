@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:55.585Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap radio \"Code\"",
+        "target": {
+          "role": "radio",
+          "name": "Code"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/file-views.e2e.ts::Markdown%20view::switching%20the%20view%20mode%20to%20Code%20shows%20the%20file%20in%20the%20code%20editor",
+      "targetId": "chromium",
+      "instructionDigest": "3a2aecfa2d53eea9e6c827f9781c2db35b7237213a14ac366eecb26cd9a37f07",
+      "paramsDigest": "4049399750cf4c231b2a1fd53943f88a312ed49530fde5f57768d22f8ab36104",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"Code\" radio in the View mode group. It is now checked, the URL has _mode=code, and the Code editor shows journal.md (4 lines, Saved) with the file's markdown source.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/53efcb64-02b7-43b7-9694-57368ae2170b/project/journal.md?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/53efcb64-02b7-43b7-9694-57368ae2170b/project/journal.md?_mode=code&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "4 lines"
+      },
+      {
+        "text": "Saved"
+      },
+      {
+        "role": "button",
+        "name": "Save"
+      },
+      {
+        "role": "button",
+        "name": "Ln 1, Col 1"
+      },
+      {
+        "role": "option",
+        "name": "Spaces: 2",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "option",
+        "name": "Spaces: 4"
+      },
+      {
+        "role": "option",
+        "name": "Spaces: 8"
+      },
+      {
+        "role": "option",
+        "name": "Tabs"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Outline"
+      },
+      {
+        "role": "button",
+        "name": "Collapse outline"
+      },
+      {
+        "role": "button",
+        "name": "Resize outline"
+      },
+      {
+        "role": "button",
+        "name": "Show panel"
+      },
+      {
+        "role": "radio",
+        "name": "Markdown",
+        "states": [
+          "checked"
+        ]
+      },
+      {
+        "role": "radio",
+        "name": "Code"
+      },
+      {
+        "role": "document",
+        "name": "Markdown"
+      },
+      {
+        "role": "button",
+        "name": "Field notes"
+      }
+    ],
+    "endWaitMs": 13002,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

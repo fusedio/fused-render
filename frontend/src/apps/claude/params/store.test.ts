@@ -117,11 +117,11 @@ function mountedStore(env: ReturnType<typeof fakeEnv>["env"]) {
 
 describe("createUrlParamsStore", () => {
   test("a write is visible at once and lands in history immediately when the budget allows", () => {
-    const f = fakeEnv("/explorer/view/a?_side=claude");
+    const f = fakeEnv("/explorer/embed/a?_mode=claude");
     const store = mountedStore(f.env);
     store.set({ session_id: "s1" });
     expect(store.get("session_id")).toBe("s1");
-    expect(f.writes).toEqual([{ kind: "replace", url: "/explorer/view/a?_side=claude&session_id=s1" }]);
+    expect(f.writes).toEqual([{ kind: "replace", url: "/explorer/embed/a?_mode=claude&session_id=s1" }]);
   });
 
   test("a burst coalesces to one trailing write with the final value", () => {

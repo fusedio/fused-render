@@ -28,7 +28,7 @@ describe("escapesBase", () => {
   });
 });
 
-// SPEC-omnibox-search-affordance.md correction (2026-09-10, defect 2): an
+// An
 // absolute/tilde query anchored INSIDE the folder currently being searched
 // must not gate — same base, same scope as the equivalent relative query.
 describe("escapesFsPath", () => {

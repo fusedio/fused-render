@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Turn } from "./controller-api";
-import { atEnd, currentIndex, indexFromPointer, markCount, markIndex, plainSnippet, railHeightPx, railShown, railTicks, topPercent, turnVisible } from "./chat-rail";
+import { currentIndex, indexFromPointer, landing, markCount, markIndex, navTargets, plainSnippet, railHeightPx, railShown, railTicks, topPercent, turnVisible } from "./chat-rail";
 
 const u = (key: string, text: string): Turn => ({ role: "user", key, text }) as Turn;
 const a = (key: string, text: string, segments?: unknown[]): Turn =>
@@ -86,17 +86,39 @@ describe("rail geometry", () => {
     expect(turnVisible(1000, undefined, 500, 900)).toBe(false);
     expect(turnVisible(800, undefined, 500, 900)).toBe(true);
   });
-  test("currentIndex", () => {
-    const tops = [0, 1000, 2000];
-    expect(currentIndex([], 0, 900)).toBeNull();
-    expect(currentIndex(tops, 1000 - 30, 900)).toBe(1);
-    expect(currentIndex(tops, 1000, 900)).toBe(1);
-    expect(currentIndex(tops, 1500, 400)).toBe(1);
-    expect(currentIndex(tops, 5000, 900)).toBe(2);
-    expect(currentIndex(tops, 100, 100)).toBe(0);
+  test("landing: the top 24px under the port's top, clamped to the scroll range", () => {
+    expect(landing(1000, 5000)).toBe(976);
+    expect(landing(10, 5000)).toBe(0);
+    expect(landing(4900, 4000)).toBe(4000);
+    expect(landing(100, -5)).toBe(0);
   });
-  test("atEnd", () => {
-    expect(atEnd(1000, 100, 900)).toBe(true);
-    expect(atEnd(1000, 98, 900)).toBe(false);
+  test("currentIndex: a turn just jumped to is current (the stuck Previous)", () => {
+    const tops = [0, 1000, 1100, 2000];
+    expect(currentIndex([], 0, 900)).toBeNull();
+    expect(currentIndex(tops, 0, 5000)).toBe(0);
+    // Landed on turn 1 (top 1000 → offset 976) with turn 2 also on screen:
+    // the old rule reported turn 2, so "Previous" went back to turn 1 again.
+    expect(currentIndex(tops, 976, 5000)).toBe(1);
+    expect(currentIndex(tops, 1500, 5000)).toBe(2);
+    expect(currentIndex(tops, 1700, 1700)).toBe(3);
+  });
+  test("navTargets: every press moves, from wherever the view is", () => {
+    const tops = [0, 1000, 1100, 2000];
+    const max = 5000;
+    expect(navTargets(tops, 0, max)).toEqual({ prev: null, next: 1 });
+    // Sitting on turn 1: previous is turn 0, next is turn 2 — not 1 again, not 3.
+    expect(navTargets(tops, 976, max)).toEqual({ prev: 0, next: 2 });
+    // Sub-pixel landing still counts as sitting on it.
+    expect(navTargets(tops, 977.5, max)).toEqual({ prev: 0, next: 2 });
+    // Mid-way through turn 2's long reply: previous is the start of turn 2.
+    expect(navTargets(tops, 1500, max)).toEqual({ prev: 2, next: 3 });
+    expect(navTargets([], 0, max)).toEqual({ prev: null, next: null });
+  });
+  test("navTargets at the end: no next; previous skips turns already on screen", () => {
+    // max 1500: turns 2 and 3 cannot reach the top, both land on the end.
+    const tops = [0, 1000, 1600, 2000];
+    expect(navTargets(tops, 1500, 1500)).toEqual({ prev: 1, next: null });
+    // From turn 1, next is the end (turn 2's clamped landing), then nothing.
+    expect(navTargets(tops, 976, 1500)).toEqual({ prev: 0, next: 2 });
   });
 });

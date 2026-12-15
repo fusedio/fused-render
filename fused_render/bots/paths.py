@@ -673,7 +673,7 @@ def forget(bid: str) -> None:
         _missed.pop(bid, None)
 
 
-def is_bot_workdir(cwd: str | None) -> bool:
+def is_bot_workdir(cwd: str | None, realpath=None) -> bool:
     """Is `cwd` a folder the bots run `claude` in?
 
     The Tasks page is derived from every transcript under `~/.claude/projects`
@@ -697,9 +697,13 @@ def is_bot_workdir(cwd: str | None) -> bool:
       would bring every pre-migration Super Bot turn back as a task row. The
       cost, accepted as before v3: a human who opens Claude Code in a bot's
       folder root is hidden too. `skills/` and other public subfolders stay
-      tasks: no bot run works there."""
+      tasks: no bot run works there.
+
+    `realpath` is the resolver: the Tasks listing hands in one that remembers
+    its answers for the length of a build (routers/tasks `_realpath`, D1610)."""
     if not cwd:
         return False
+    realpath = realpath or os.path.realpath
     path = os.path.normcase(os.path.normpath(cwd))
     home = os.path.normcase(os.path.normpath(_storage.base_home_dir()))
     if path.startswith(home + os.sep):
@@ -710,7 +714,7 @@ def is_bot_workdir(cwd: str | None) -> bool:
         if parts[:3] == cache and len(parts) >= 4 and parts[3]:
             return True
     root_raw = _bots_root_path()
-    for p, r in ((path, root_raw), (os.path.normcase(os.path.realpath(cwd)), os.path.realpath(root_raw))):
+    for p, r in ((path, root_raw), (os.path.normcase(realpath(cwd)), realpath(root_raw))):
         r = os.path.normcase(os.path.normpath(r))
         if not p.startswith(r + os.sep):
             continue

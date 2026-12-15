@@ -1,5 +1,5 @@
 // BROWSER TABS, THE NATIVE SEAM (SPEC §58): in the macOS app's Chromium window,
-// with tabs on and `browser_tabs_enabled`, a web link opens as a tab of the
+// with `browser_tabs_enabled` on, a web link opens as a tab of the
 // window — a `/browser?url=…` shell page whose "slot" the native side covers
 // with a real Chromium view. Only the window's TOP document (the workspace
 // host) talks to native: messages go out as one JSON string each on the

@@ -1601,6 +1601,10 @@ function makeSyncer(key: string): InnerSyncer {
       // wanted, still goes, and its own answer is what teaches this page what
       // the record holds.
       if (dirty() || out > 0) return;
+      // The record is news newer than what a box on this page last echoed (a
+      // send or edit from the other window): a box mounting later must read
+      // the record, not the page's older words for it.
+      lastEcho.delete(key);
       clearTimer();
       desired = { kind: "chat", text, attachments: attachments.slice() };
       known = serialOf(desired);
@@ -1624,6 +1628,10 @@ function makeSyncer(key: string): InnerSyncer {
       settleWaiters();
     },
     markDeleted() {
+      // A SENT DRAFT MUST NOT COME BACK FROM THE ECHO CACHE: the box that sent
+      // it never echoes "" (its reset re-baselines the autosave), so without
+      // this a remount on this chat seeded the sent words as the draft.
+      lastEcho.delete(key);
       wanted({ kind: "gone" }, true);
     },
     forget() {

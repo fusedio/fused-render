@@ -1,9 +1,8 @@
 // The hook driving task-status-notify.ts's decision table off the EXISTING
 // task-status poll (tasksPulse.ts's useTasksPulseRows) — no new server
-// channel, per SPEC-quiet-notifications.md §5's own "Sources" instruction.
-// Mounted once at the app root (App.tsx). It USED to gate its `notify()`
-// call on the narrator election, the way `useScheduleEvents` still does; it
-// no longer does (see NO NARRATOR GATE, below).
+// channel. Mounted once at the app root (App.tsx). It USED to gate its
+// `notify()` call on the narrator election, the way `useScheduleEvents`
+// still does; it no longer does (see NO NARRATOR GATE, below).
 //
 // NO NARRATOR GATE (removed 2026-09-17): `isNarrator()` (platform/lib/
 // presence.ts) elects the OLDEST open top-level window — lowest `windowId`,

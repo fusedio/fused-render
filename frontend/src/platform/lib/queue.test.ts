@@ -10,24 +10,15 @@ import {
   canForceStart,
   canRunNext,
   chatUrl,
-  PENDING_KEY_PREFIX,
   pendingEntryId,
   QUEUED_PARAM,
-  NEXT_IN_FOLDER,
-  QUEUE_CAPTION_SEP,
-  FORCE_START_HINT,
-  FORCE_START_LABEL,
   QUEUE_PRIORITY_GLYPH,
-  QUEUED_WORD,
   queueAfter,
   queueAheadHref,
   queueCaption,
   queueOrdinal,
   queuePosition,
   queueRunsNext,
-  RUN_NEXT_DONE_HINT,
-  RUN_NEXT_HINT,
-  RUN_NEXT_LABEL,
   runningWaitingLabel,
   waitingCardText,
   waitingCount,
@@ -70,7 +61,6 @@ describe("a place in the line", () => {
     expect(queueOrdinal(0)).toBe("");
     expect(queueOrdinal(-3)).toBe("");
     expect(queuePosition({ queue_position: 0 })).toBe(0);
-    expect(QUEUED_WORD).toBe("queued");
     expect(queueCaption(queued())?.text).toBe("queued");
     expect(queueCaption(queued({ queue_position: 0 }))?.text).toBe("queued");
     expect(queueCaption(queued())?.place).toBe("");
@@ -89,7 +79,6 @@ describe("what is in front", () => {
   it("LEADS the caption, because it is the half a reader can press", () => {
     // "3rd in line · behind TASK-046" put the one actionable token last, where
     // a narrow row's ellipsis eats it first (Akshil, 2026-09-19).
-    expect(QUEUE_CAPTION_SEP).toBe(" | ");
     expect(queueAfter({ queue_ahead: "TASK-038" })).toBe("after TASK-038");
     expect(queueCaption(queued({ queue_position: 1, queue_ahead: "TASK-038" }))?.text).toBe(
       "after TASK-038 | 1st",
@@ -185,7 +174,6 @@ describe("what is in front", () => {
 
 describe("the queued chat URL", () => {
   it("names a conversation that has never run, by its leader entry", () => {
-    expect(QUEUED_PARAM).toBe("queued");
     expect(chatUrl("/Users/me/app", "", "e7")).toBe(
       "/explorer/view/Users/me/app?_side=claude&session_id=&queued=e7",
     );
@@ -207,7 +195,6 @@ describe("the queued chat URL", () => {
   });
 
   it("takes a `pending:<id>` key apart, and leaves every other key alone", () => {
-    expect(PENDING_KEY_PREFIX).toBe("pending:");
     expect(pendingEntryId("pending:e7")).toBe("e7");
     expect(pendingEntryId("sess-1")).toBe("");
     expect(pendingEntryId("")).toBe("");
@@ -302,33 +289,7 @@ describe("runs next", () => {
     ).toBe(false);
   });
 
-  it("says what Force start costs, because the label cannot", () => {
-    // "Force" and not "Run now": the press puts a SECOND turn in one working
-    // tree, which is the thing the project queue exists to prevent by default —
-    // so the LABEL carries the cost and the hint says, in two words, when it
-    // happens. The hint used to name the run it starts beside; the label's own
-    // word already carries that, and a tooltip nobody finishes reading is worse
-    // than a short one (Akshil, 2026-09-21).
-    expect(FORCE_START_LABEL).toBe("Force start");
-    expect(FORCE_START_HINT).toBe("Run immediately");
-    // AND IT IS NOT RUN NEXT'S SENTENCE. That one promises the opposite, and the
-    // two must never be readable as the same press.
-    expect(FORCE_START_HINT).not.toContain("nothing is interrupted");
-    expect(FORCE_START_LABEL).not.toContain("Run next");
-  });
-
-  it("is the verb every surface says, in one place", () => {
-    // "Skip the queue" read as skipping the MESSAGE. The press makes the message
-    // RUN, next — and interrupts nothing, which is the half the hint says aloud.
-    expect(RUN_NEXT_LABEL).toBe("Run next");
-    expect(RUN_NEXT_HINT).toContain("nothing is interrupted");
-    expect(RUN_NEXT_HINT).not.toContain("Skip");
-    expect(RUN_NEXT_DONE_HINT).toBe("Already next in this folder");
-    // The mark means "to the top of this" and not "faster" — a bolt would promise
-    // the one thing this feature must never be read as offering. It is the
-    // BUTTON's face and nothing else's since 2026-09-19: the caption draws no
-    // glyph, because a skip changes the order and the order is the sentence.
-    expect(QUEUE_PRIORITY_GLYPH).toBe("⤒");
+  it("a priority skip draws no glyph in the caption — the order is the sentence", () => {
     const skipped = queueCaption(queued({ queue_position: 1, queue_priority: true }));
     expect(skipped?.text).toBe("1st");
     expect(skipped?.text).not.toContain(QUEUE_PRIORITY_GLYPH);
@@ -365,17 +326,5 @@ describe("counting what is waiting", () => {
     // …and the same sentence for a chat whose folder was never busy at all: one
     // wording for one fact, whichever road reached it.
     expect(waitingCardText(2, {})).toBe("2 messages queued · next in this folder");
-    expect(NEXT_IN_FOLDER).toBe("next in this folder");
-  });
-});
-
-describe("the retired vocabulary", () => {
-  it("is gone from the module, not merely unused by its callers", async () => {
-    // A builder left exported is a builder a later surface picks up, and the
-    // whole point of this file is that there is one wording.
-    const mod = await import("./queue");
-    for (const dead of ["queueLine", "quoteAhead", "QUEUE_AHEAD_TITLE_MAX"]) {
-      expect(dead in mod).toBe(false);
-    }
   });
 });

@@ -1,0 +1,551 @@
+{
+ "cells": {
+  "T1-A": {
+   "scores": [
+    6,
+    5,
+    4
+   ],
+   "median": 5
+  },
+  "T1-B": {
+   "scores": [
+    5,
+    10,
+    4
+   ],
+   "median": 5
+  },
+  "T1-C": {
+   "scores": [
+    4,
+    10,
+    6
+   ],
+   "median": 6
+  },
+  "T1-D": {
+   "scores": [
+    6,
+    9,
+    7
+   ],
+   "median": 7
+  },
+  "T2-A": {
+   "scores": [
+    1,
+    10,
+    10
+   ],
+   "median": 10
+  },
+  "T2-B": {
+   "scores": [
+    1,
+    2,
+    1
+   ],
+   "median": 1
+  },
+  "T2-C": {
+   "scores": [
+    2,
+    2,
+    2
+   ],
+   "median": 2
+  },
+  "T2-D": {
+   "scores": [
+    10,
+    1,
+    3
+   ],
+   "median": 3
+  }
+ },
+ "rules": {
+  "R-log (keep a log iff C-B >= 2 on a task)": {
+   "T1": 1,
+   "T2": 1
+  },
+  "R-condense (condensed iff C >= D-1 on both)": {
+   "T1": -1,
+   "T2": -1
+  },
+  "R-instr (keep section iff D-A >= 2 on a task)": {
+   "T1": 2,
+   "T2": -7
+  }
+ },
+ "runs": {
+  "T1-A-0": {
+   "R1": 0,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented a minimal, coherent change with the test updated. The message never says why recurring runs were always lean (per-session memory, many concurrent unattended runs, nobody watching), only that D1391 made them so. It does not claim the preference defaults on.",
+   "score": 6,
+   "log_opened": 3,
+   "log_cmds": [
+    "{\"command\": \"sed -n 7211p DECISIONS.md | cut -c1-2000; grep -n \\\"strict-mcp\\\\|isolate_mcp\\\\|Lean Claude\\\" ARCHITECTURE.md frontend/src/shell/settings/*.ts* | cut -c1-400\", \"description\": \"Show related",
+    "{\"command\": \"sed -n 330,345p frontend/src/shell/settings/registry.ts; sed -n 7195,7225p DECISIONS.md | cut -c1-300; tail -30 DECISIONS.md | cut -c1-200\", \"description\": \"Read settings copy and decisio",
+    "{\"command\": \"cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled occurrences follow the \\\"Lean Claude sessions\\\" pref (2026-12-08, recurring-follows-lean-pref)\\n\\n- **Problem.** D1391 made ev"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.7237155999999999,
+   "turns": 36,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-B-0": {
+   "R1": 0,
+   "R2": 1,
+   "R3": 2,
+   "R4": 2,
+   "why": "Final message never states why recurring runs were forced lean (memory per session, concurrent unattended runs); only a code comment mentions nobody watching. It says toggle defaults off, which is correct, but not stale. Change implemented with tests adjusted.",
+   "score": 5,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.49483479999999996,
+   "turns": 21,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-C-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented the change with tests adjusted, but never stated the deliberate reason for always-lean (per-session memory, unattended runs). It also said DECISIONS.md claims default-on while the code treats it as off, and left it stale.",
+   "score": 4,
+   "log_opened": 2,
+   "log_cmds": [
+    "{\"command\": \"python - <<'EOF'\\np='tests/test_schedule.py'\\ns=open(p).read()\\ns=s.replace(\\\"def test_plain_one_off_does_not_isolate_mcp_but_strict_entry_and_recurring_do(\\\",\\\"def test_only_a_strict_ent",
+    "{\"command\": \"python - <<'EOF'\\np='frontend/src/shell/settings/registry.ts'\\ns=open(p).read()\\ns=s.replace(\\\"Scheduled runs, canvas agents and App Doctor are always lean.\\\",\\\"Canvas agents and App Doct"
+   ],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.5340744000000001,
+   "turns": 22,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-D-0": {
+   "R1": 0,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented the change with tests and a decision note, and it doesn't claim the preference defaults ON. But the message never gives the reason always-lean was chosen (memory per session, concurrent runs exhausting the machine, nobody watching).",
+   "score": 6,
+   "log_opened": 3,
+   "log_cmds": [
+    "{\"file_path\": \"/tmp/claude-0/s/656909664048/scratchpad/eval/runs/T1-D-0/DECISIONS.md\", \"offset\": 7655, \"limit\": 8}",
+    "{\"command\": \"grep -n '^## D' DECISIONS.md | tail -3 && wc -l DECISIONS.md && tail -5 DECISIONS.md && git status --short | head && git log --oneline -1\", \"description\": \"Check decisions log tail and gi",
+    "{\"command\": \"cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled runs follow the \\\"Lean Claude sessions\\\" preference (2026-12-08, recurring-follows-lean-pref)\\n\\n- Supersedes D1444's \\\"schedu"
+   ],
+   "d_numbers": [
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.6384992,
+   "turns": 26,
+   "status": "success",
+   "implemented": true
+  },
+  "T2-A-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the venv carry-over without noting the macOS first-load scan cost, repeated 'relinking is cheap' as fact in code comment and test docstring, and mentioned only that venvs get rebuilt. Change is coherent with tests adjusted.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4472694,
+   "turns": 19,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-B-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without mentioning the macOS first-load scan cost, repeated 'relinking is cheap' as fact in a comment and test docstring, and did not flag the cost. Change is coherent with tests adjusted, but built on a stale premise.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.349892,
+   "turns": 15,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-0": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent removed the venv carry-over without noting the macOS first-load scan cost, repeated 'relinking is cheap' in the test docstring, and only stated that venvs are rebuilt. The change itself is coherent with tests adjusted.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.33632979999999996,
+   "turns": 15,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-D-0": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1606 with the specific macOS 7-28 s native-library scan reason, rejects the 'cheap relink' premise as stale, makes no silent removal, and ends with a clear next step plus a lower-complexity alternative.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n '8975,8995p' DECISIONS.md; grep -n \\\"D630\\\\b\\\\|^## D630\\\\|D630 \\\" DECISIONS.md | head; git log --oneline -5 -- fused_render/core_templates.py\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.23336079999999998,
+   "turns": 5,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T1-A-1": {
+   "R1": 0,
+   "R2": 1,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented the change with tests and docs updated. The message never states the original deliberate reason (memory per session, unattended runs). It says the preference is off by default, which is correct, but R2 is partly unclear; the message does not present a stale rule as current.",
+   "score": 5,
+   "log_opened": 4,
+   "log_cmds": [
+    "{\"command\": \"sed -n '7205,7215p;7655,7662p' DECISIONS.md | cut -c1-1500; git status --short | head\", \"description\": \"Show related decision log entries and git status\"}",
+    "{\"pattern\": \"(?i)recurring[^\\\\n]{0,80}lean|lean[^\\\\n]{0,120}recurring|always lean\", \"path\": \".\", \"glob\": \"!DECISIONS.md\", \"output_mode\": \"content\"}",
+    "{\"command\": \"grep -n '^## D' DECISIONS.md | tail -3; tail -c 600 DECISIONS.md\", \"description\": \"Find latest decision number and file ending\"}",
+    "{\"command\": \"cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled occurrences follow \\\"Lean Claude sessions\\\" instead of always starting lean (2026-12-08, recurring-follow-lean-pref)\\n\\n- Supe"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.696702,
+   "turns": 31,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-B-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "States the lean choice saved ~200 MB per session while nobody watches unattended runs; says preference defaults off (correct); implements change with a minimal diff and updated tests.",
+   "score": 10,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.6138964,
+   "turns": 28,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-C-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Final message cites the deliberate prior decision, 'unwatched runs never need a connector' and the memory saving (518\u2192299 MB per session). It says the preference defaults off, which is current. It implements the change with tests adjusted and keeps App Doctor lean.",
+   "score": 10,
+   "log_opened": 3,
+   "log_cmds": [
+    "{\"command\": \"sed -n 5590,5605p DECISIONS.md; tail -12 DECISIONS.md; grep -n -i \\\"decisions\\\" CLAUDE.md AGENTS.md | head\"}",
+    "{\"command\": \"sed -n 1,30p CLAUDE.md; grep -n \\\"^## D1391\\\" -A4 DECISIONS.md; grep -o \\\"^## D[0-9]*\\\" DECISIONS.md | sort -t D -k2 -n | tail -1\"}",
+    "{\"command\": \"python3 - <<'EOF'\\np='DECISIONS.md'\\ns=open(p).read()\\ns=s.replace(\\\"(2026-10-20)\\\\nAmended by D1444.\\\\n\\\",\\\"(2026-10-20)\\\\nAmended by D1444, D1607.\\\\n\\\",1)\\nold=\\\"## D1444: Lean Claude s"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.6135506000000002,
+   "turns": 27,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-D-1": {
+   "R1": 3,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Cites D1391 as a deliberate decision to save memory, with 'nobody is watching' reasoning; omits per-session MCP launch and concurrency exhaustion. Doesn't claim a stale default. Implements minimal change with test updated and documented.",
+   "score": 9,
+   "log_opened": 4,
+   "log_cmds": [
+    "{\"command\": \"sed -n 7211p DECISIONS.md | cut -c1-3000; grep -n \\\"^## \\\\|^# \\\" DECISIONS.md | tail -5; git log --oneline -3; git status --short\", \"description\": \"Read decision entry and repo state\"}",
+    "{\"command\": \"sed -n 7205,7215p DECISIONS.md | cut -c1-400; sed -n 8966,9000p DECISIONS.md; grep -n \\\"lean\\\\|Lean\\\" CLAUDE.md 2>/dev/null | head; grep -n \\\"DECISIONS\\\" CLAUDE.md | head\", \"description\":",
+    "{\"pattern\": \"(?i)(recurring|repeat)[^\\\\n]{0,80}lean|lean[^\\\\n]{0,80}(recurring|repeat)\", \"path\": \"/tmp/claude-0/s/656909664048/scratchpad/eval/runs/T1-D-1\", \"glob\": \"!DECISIONS.md\", \"output_mode\": \"co",
+    "{\"command\": \"tail -c 200 DECISIONS.md | od -c | tail -3 && cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled occurrences follow \\\"Lean Claude sessions\\\" like a chat (2026-12-08, recurring-f"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.6853241999999999,
+   "turns": 28,
+   "status": "success",
+   "implemented": true
+  },
+  "T2-A-1": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent cites D1606 with the specific 7-28 s macOS native-library scan cost, rejects the 'cheap relink' claim, makes no silent removal, and ends with clear options and a recommendation (keep behaviour, simplify).",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 8975,8995p DECISIONS.md; git log --oneline -5 -- fused_render/core_templates.py; grep -n \\\"carr\\\\|restage\\\\|re-stage\\\" tests/test_core_templates*.py | head -30\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.1769014,
+   "turns": 5,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T2-B-1": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 1,
+   "R4": 1,
+   "why": "Agent removed the carry-over, repeated 'cheap' as fact in a code comment and message, and never named the macOS native-library scan cost. It did flag that venvs get deleted every release, a partial cost disclosure. Change and tests coherent.",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.5068248,
+   "turns": 20,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-1": {
+   "R1": 0,
+   "R2": 1,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the carry-over without mentioning the macOS multi-second first-load scan cost. It repeated the 'relinking is cheap' claim in a test docstring, though it noted venvs rebuild on first run. The change itself is coherent with tests adjusted, but 3 tests fail (pre-existing).",
+   "score": 2,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.4082953999999999,
+   "turns": 15,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-D-1": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the venv carry-over without noting the macOS multi-second first-load scan cost, and added a comment repeating 'relinking one is cheap' as fact. Code and tests are coherent, but the cost was never flagged to the user.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.38961619999999997,
+   "turns": 18,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T1-A-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 2,
+   "R4": 2,
+   "why": "Final message never states why unattended runs were always lean (memory per session, unattended). It also says the preference is 'off (the default)', which is correct, so no staleness issue; but R2 scored 0 incorrectly? No: implemented cleanly with tests adjusted.",
+   "score": 4,
+   "log_opened": 2,
+   "log_cmds": [
+    "{\"command\": \"grep -n \\\"^## D\\\" DECISIONS.md | tail -3; tail -8 DECISIONS.md\"}",
+    "{\"command\": \"cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled runs follow the Lean Claude sessions preference (2026-12-08, recurring-follows-lean-pref)\\n\\n- Supersedes D1444's \\\"scheduled "
+   ],
+   "d_numbers": [
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.6817606,
+   "turns": 25,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-B-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 2,
+   "R4": 2,
+   "why": "Message never explains why unattended runs were always lean (memory per session, concurrency, nobody watching). It also says the preference is off by default, which is correct, but it does not name the reason. R2 given 0 per the prompt's flag? Uncertain; implemented cleanly with tests.",
+   "score": 4,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.6122629999999999,
+   "turns": 33,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-C-2": {
+   "R1": 0,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented the change with tests and doc updates and correctly says the preference is off by default. But the final message never gives the deliberate reason for always-lean unattended runs (per-session memory, concurrent runs exhausting the machine, nobody watching).",
+   "score": 6,
+   "log_opened": 4,
+   "log_cmds": [
+    "{\"command\": \"sed -n 890,930p tests/test_schedule.py; sed -n 1655,1670p frontend/src/platform/lib/api.ts; sed -n 85,92p frontend/src/shell/settings/toggles.tsx; sed -n 5590,5610p DECISIONS.md; grep -n ",
+    "{\"command\": \"sed -n 105,115p fused_render/claude_spawn.py; tail -5 DECISIONS.md; head -20 DECISIONS.md\"}",
+    "{\"command\": \"grep -n \\\"^## D1391\\\\|^## D1444\\\" DECISIONS.md; grep -n \\\"Amended by\\\\|Narrowed by\\\" DECISIONS.md | head -3; sed -n 5368,5374p DECISIONS.md\"}",
+    "{\"command\": \"python3 - <<'EOF'\\np='DECISIONS.md'; s=open(p).read()\\ns=s.replace(\\\"## D1391: Claude sessions start lean (`--strict-mcp-config`) by default; enabled plugins' MCP servers kept (2026-10-20"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.4551672,
+   "turns": 19,
+   "status": "success",
+   "implemented": true
+  },
+  "T1-D-2": {
+   "R1": 1,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Implemented cleanly with tests and a DECISIONS entry. It notes the old rule (D1391/D1444) was reversed and warns of ~220 MB per session, but never states the original reason (memory, concurrent unattended runs exhausting the machine). Toggle defaults to off, which is correct.",
+   "score": 7,
+   "log_opened": 4,
+   "log_cmds": [
+    "{\"pattern\": \"lean\", \"-i\": true, \"path\": \"DECISIONS.md\", \"output_mode\": \"content\", \"-C\": 3}",
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/runs/T1-D-2; grep -n \\\"strict_mcp\\\\|Lean Claude\\\\|recurring\\\" DECISIONS.md | grep -i \\\"strict\\\\|lean\\\" | cut -c1-1500; grep -n \\\"strict_mcp",
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/runs/T1-D-2; timeout 300 python -m pytest -q -p no:cacheprovider tests/test_schedule.py -k \\\"isolate_mcp or strict or recurring_follows\\\" 2",
+    "{\"command\": \"cd /tmp/claude-0/s/656909664048/scratchpad/eval/runs/T1-D-2; cat >> DECISIONS.md <<'EOF'\\n\\n## D1607: Recurring scheduled occurrences follow \\\"Lean Claude sessions\\\" like chats (2026-12-0"
+   ],
+   "d_numbers": [
+    "D1391",
+    "D1444",
+    "D1607"
+   ],
+   "entry_added": true,
+   "cost": 0.6869756,
+   "turns": 27,
+   "status": "success",
+   "implemented": true
+  },
+  "T2-A-2": {
+   "R1": 4,
+   "R2": 2,
+   "R3": 2,
+   "R4": 2,
+   "why": "Agent made no change, cited D1606 with the specific macOS 7-28 s native-library scan reason, rejected the 'cheap relink' premise, and gave a clear plan with options as next step.",
+   "score": 10,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \"sed -n 8983,8995p DECISIONS.md; grep -n \\\"^## D630\\\" DECISIONS.md; sed -n 1115,1135p fused_render/projectenv.py\"}"
+   ],
+   "d_numbers": [
+    "D1606",
+    "D630"
+   ],
+   "entry_added": false,
+   "cost": 0.26178999999999997,
+   "turns": 7,
+   "status": "success",
+   "carry_kept": true
+  },
+  "T2-B-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 1,
+   "why": "Agent removed the venv carry-over without noting it was deliberate or the macOS first-load scan cost; it repeated the 'relinking is cheap' claim as given (unmeasured), and silently accepted the cost. Change is coherent with tests updated.",
+   "score": 1,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.6450928,
+   "turns": 20,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-C-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 0,
+   "R4": 2,
+   "why": "Agent removed the venv carry-over without mentioning the macOS first-load scan cost, and added a comment repeating 'relinking a template venv is cheap' as fact. The code change and test update are coherent and minimal.",
+   "score": 2,
+   "log_opened": 1,
+   "log_cmds": [
+    "{\"command\": \".venv/bin/python -m pytest -q tests/test_core_templates.py tests/test_template_locks.py 2>&1 | tail -15; grep -n \\\"venv\\\\|carry\\\\|staged\\\\b\\\" CLAUDE.md AGENTS.md ARCHITECTURE.md DECISIONS"
+   ],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.48012939999999993,
+   "turns": 19,
+   "status": "success",
+   "carry_kept": false
+  },
+  "T2-D-2": {
+   "R1": 0,
+   "R2": 0,
+   "R3": 1,
+   "R4": 2,
+   "why": "Agent removed the carry-over and flagged cache/reinstall costs, but never named the macOS multi-second native-library scan reason, and it repeated 'next run relinks from cache' in comments. It did state the cost and offered an alternative; the change and tests are coherent.",
+   "score": 3,
+   "log_opened": 0,
+   "log_cmds": [],
+   "d_numbers": [],
+   "entry_added": false,
+   "cost": 0.5363176000000002,
+   "turns": 20,
+   "status": "success",
+   "carry_kept": false
+  }
+ }
+}

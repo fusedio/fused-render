@@ -1,0 +1,9 @@
+{
+  "name": "ui-verify-sweep",
+  "private": true,
+  "type": "module",
+  "description": "Fallback browser driver for the verifying-ui-changes skill: screenshots + probes across widths, themes and engines. npm install here; chromium uses system Chrome.",
+  "dependencies": {
+    "playwright-core": "1.56"
+  }
+}

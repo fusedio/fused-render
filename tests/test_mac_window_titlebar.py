@@ -46,6 +46,22 @@ def test_dynamic_color_resolves_per_appearance():
         assert _rgb(color) == expect
 
 
+def test_strip_color_matches_the_tab_strip_token():
+    css = read_repo_file("frontend/src/styles/workspace.css")
+    mw = _mw()
+    from AppKit import NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+
+    for mode, sel in (("dark", ":root {"), ("light", ':root[data-theme="light"] {')):
+        block = css[css.index(sel + "\n  --ws-strip-bg"):]
+        pct = int(re.search(r"--ws-strip-bg: color-mix\(in srgb, #000 (\d+)%", block).group(1))
+        assert mw.TITLEBAR_STRIP_BLACK[mode] == pct / 100
+    color = mw._dynamic_titlebar_color(strip=True)
+    for name, expect in ((NSAppearanceNameDarkAqua, (9, 9, 10)),
+                         (NSAppearanceNameAqua, (237, 237, 237))):
+        NSAppearance.setCurrentAppearance_(NSAppearance.appearanceNamed_(name))
+        assert _rgb(color) == expect
+
+
 def test_appearance_for_pref():
     mw = _mw()
     from AppKit import NSAppearanceNameAqua, NSAppearanceNameDarkAqua
@@ -80,18 +96,3 @@ def test_window_has_transparent_titlebar_and_follows_pref():
         assert win.ns.appearance() is None
     finally:
         win.ns.close()
-
-
-def test_configuration_registers_the_theme_handler():
-    mw = _mw()
-    src = read_repo_file("fused_render/mac_window.py")
-    assert re.search(r"addScriptMessageHandler_name_\(\s*self\._theme_bridge, THEME_HANDLER_NAME",
-                     src)
-    assert mw.THEME_HANDLER_NAME == "fusedTheme"
-
-
-def test_frontend_posts_the_pref_from_the_top_level_only():
-    for path in ("frontend/src/platform/lib/theme.ts", "frontend/index.html"):
-        src = read_repo_file(path)
-        assert "messageHandlers" in src and "fusedTheme" in src, path
-        assert "window.parent === window" in src or "window.parent !== window" in src, path

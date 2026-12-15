@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Starter } from "../lib/api";
-import { busyLabel, needsStatus, starterBadge, starterOf, starterRows, toInstall, updateButton, updateConfirm, withStatus } from "./starters";
+import { busyLabel, needsStatus, starterBadge, starterOf, starterRows, toInstall, updateButton, withStatus } from "./starters";
 
 const S = (key: string, over: Partial<Starter> = {}): Starter => ({
   key, name: key.toUpperCase(), desc: "", version: "1.2.0", tools: 3, icon: "", setup_tool: "", ready_key: "connected",
@@ -58,11 +58,4 @@ describe("status", () => {
     expect(withStatus(rows, null)).toEqual(rows);
     expect(starterRows(undefined)).toEqual([]);
   });
-});
-
-test("update confirm text", () => {
-  expect(updateConfirm({ name: "Docs", dir: "/x/docs", version: "2" })).toEqual([
-    "Update Docs?",
-    "This replaces the app's files under /x/docs with the ones that ship with Fused Render (v2). Edits a build made to that copy are lost; its saved key and library under .fused/ stay.",
-  ]);
 });

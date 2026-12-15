@@ -536,10 +536,20 @@ button.tasks-caret,
   padding: 9px 12px;
   font-size: 13px;
   font-weight: 400;
-  /* The name wraps, never clamps: a long one takes a second line. */
+  /* The name wraps, never clamps: a long one takes a second line — at a
+     space, never inside a word (owner, 2026-12-04: "it should not break words
+     or phrases"); only a single word wider than the whole room breaks. */
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   border-radius: 8px;
+}
+/* A NAME, NOT A TASK (hints.ts `is-name`: a rail door's or a left rail icon's
+   row, no place and no facts; owner, 2026-12-04: "let it be one line, unless
+   it is multi line, like for tasks"): one line as wide as its words, up to
+   the room beside the rail (`--hint-row-room`, measured on the side it opens
+   to) — not the task's 90ch measure. */
+.hint-panel.is-row.is-name {
+  max-width: var(--hint-row-room, 80vw);
 }
 /* …AND THE RAIL'S WINDOWS STEP BACK UNDER A SCRIM WHILE THE ROW IS UP (Akshil,
    2026-11-17, after trying window opacity, content dimming, a blur and six
@@ -602,8 +612,8 @@ button.tasks-caret,
 :root[data-rail-row-dim="b"] .claude-rail-peek:is(#claude-rail-fav-peek, .claude-rail-bot-peek) > .claude-rail-peek-card::after {
   opacity: 1;
 }
-/* …AND NEVER A FREE PIN (`.is-free-pin`, useCardMove; behind
-   `rail_extras_enabled`; Akshil, 2026-11-18: "do this only for non pin
+/* …AND NEVER A FREE PIN (`.is-free-pin`, useCardMove; Akshil, 2026-11-18:
+   "do this only for non pin
    windows because that is the one going to be replace"): with free pins the
    click opens the section's NON-PIN window, so that is the one the row dims —
    a pinned window, whichever section's, stays lit. `!important`: the rules
@@ -2761,6 +2771,24 @@ button.tasks-caret,
   overflow-wrap: anywhere;
 }
 
+/* The Board card's match snippet (task-transcript-search `SearchSnippet`), on
+   a line of its own like the waiting card's ask, but capped at two lines — it is a quote, and
+   a card that grew a paragraph per search would reshuffle the lane. */
+.tasks-card-why {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+  /* Two lines: a Board card is ~220 px wide, and a phrase match of two or
+     three words ran off a single line even with the lead trimmed. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* NO `.is-next` RULE ANY MORE, AND THAT IS THE POINT (Akshil, 2026-09-19).
    A skipped row's caption used to drop out of the muted register into
    `--status-queued` and lead with a ⤒, so one row in a lane of waiting rows read
@@ -3471,13 +3499,69 @@ button.tasks-draft-pill.is-on:focus-visible {
 
 /* ---- the grouped lists (Time / Project / PR, 2026-10-16) ---------------------
    The scroller loses its one border and each section draws its own frame under
-   a small heading — the Board's lane headers, laid down a column. */
+   a small heading — the Board's lane headers, laid down a column.
+
+   WITH NO BORDER, THE SCROLLER RUNS TO THE PANE'S EDGES. A borderless scroller
+   the width of the 1050px column put its bar in bare page beside the sections,
+   mid-window, drawn against their right-hand borders. The Detailed view
+   (`.ws-root > .ws-list`, styles/task-workspace.css) has the same scroller and
+   gets the same treatment. So in these views the section stops being the
+   column: it takes the page's full width, the toolbar and the scroller's
+   children are held at the column's measure instead, and the scroller bleeds
+   out through the page's side padding (`--tasks-list-bleed`, declared beside
+   the padding it cancels in schedule.css, task-peek.css and app-page.css). Its
+   bar lands at the Tasks pane's right edge — the frame's, which ends where the
+   chat peek begins, so the peek's own scroller is untouched.
+   `--tasks-column-max` keeps the peek's arithmetic reading 1050 while the
+   section's rendered `max-width` is `none`
+   (shell/task-peek-store.ts `measureTasksBaseline`). */
+.prefs-page.schedule-page > .schedule-main:has(> .tasks-list.is-grouped),
+.prefs-page.schedule-page > .schedule-main:has(> .ws-root) {
+  max-width: none;
+  --tasks-column-max: 1050px;
+}
+.schedule-page .schedule-main:has(> .tasks-list.is-grouped) > :not(.tasks-list, .ws-undo, .modal-overlay),
+.schedule-page .schedule-main:has(> .ws-root) > :not(.ws-root, .ws-undo, .modal-overlay),
+.schedule-page .schedule-main > .tasks-list.is-grouped > *,
+.schedule-page .schedule-main > .ws-root > :is(.tasks-bulk-bar, .schedule-tv-empty),
+.schedule-page .schedule-main > .ws-root > .ws-list > * {
+  width: 100%;
+  max-width: var(--tasks-column-max);
+  margin-inline: auto;
+}
+.schedule-page .schedule-main > .ws-root > :is(.tasks-bulk-bar, .schedule-tv-empty),
+.schedule-page .schedule-main > .ws-root > .ws-list > * {
+  box-sizing: border-box;
+}
 .schedule-page .schedule-main > .tasks-list.is-grouped {
   border: 0;
   border-radius: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  margin-inline: calc(-1 * var(--tasks-list-bleed, 0px));
+  padding-left: var(--tasks-list-bleed, 0px);
+  /* The bar sits in the page's edge padding, not over cards, so these grouped
+     scrollers use the classic `::-webkit-scrollbar` bar (a wider thumb under the
+     pointer); the flat List and the cards wall, whose bar floats over rows, keep
+     the overlay one. A standard scrollbar property would make Chromium ignore the
+     webkit rules, so it is reset to `auto`. The 12px column comes out of the
+     content box, so the right padding gives it back and the cards stay put;
+     `scrollbar-gutter: stable` reserves the column even when the list is too
+     short to scroll, so that arithmetic holds either way. */
+  padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.schedule-page .schedule-main > .tasks-list.is-grouped::-webkit-scrollbar {
+  width: 12px;
+}
+.schedule-page .schedule-main > .tasks-list.is-grouped::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
 }
 .tasks-group {
   display: flex;
@@ -3655,3 +3739,98 @@ button.tasks-draft-pill.is-on:focus-visible {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+
+/* -- the search's result rows (D1608, task-transcript-search.tsx) -------------
+   Drawn only while a search is on: a resting page has none of this. */
+
+/* A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
+   once its room is a stub ("P…", 1px): `is-stub`, set by the row's own
+   measurement (ScheduleTaskViews `replyRef`) under 60px. Visibility only, so
+   the width it was measured at stands. */
+.tasks-title-reply.is-stub {
+  visibility: hidden;
+}
+/* …and its words leave the layout: the box's width is flex's (`1 1 0`, no
+   minimum), never its content's, so nothing measured moves — but a hidden
+   stub no longer keeps a sliver of text box for anything to find. */
+.tasks-title-reply.is-stub .tasks-title-reply-text {
+  display: none;
+}
+.tasks-title-reply-text {
+  /* The clamp the reply box had, kept on the words inside it. */
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The preview line and the accordion are the thread's own message rows
+   (`.tasks-msg`); the preview tucks under its row like the first line of a
+   thread. The seat stands where a message row's ring does, so the columns
+   line up with an opened thread's. */
+.tasks-thread--search {
+  padding-top: 0;
+}
+.tasks-match-role {
+  flex: 0 0 auto;
+  /* The ring's seat (a thread row's status ring): one box for the person
+     and the agent mark, so every snippet starts in one column. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tasks-rail-w);
+  height: var(--tasks-rail-w);
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+/* Claude's own mark wears its orange (the New task card's `--nt-mark`);
+   other agents' marks keep the ink. */
+.tasks-match-role .c-claudemark:not([class*="c-agentmark-"]) {
+  color: var(--nt-mark);
+}
+/* A FIELD'S NAME in the speaker's seat ("Branch:"), as wide as it needs:
+   the List's line, and the cards' snippet. */
+.tasks-match-role.tasks-match-field {
+  width: auto;
+  font-size: 12px;
+  padding-right: 4px;
+}
+/* A field's words are not a quote: no quotation marks. */
+.tasks-msg-body--field::before,
+.tasks-msg-body--field::after {
+  content: none;
+}
+.tasks-card-why .tasks-match-field,
+.ws-why .tasks-match-field {
+  color: var(--fg);
+}
+/* The cards' snippet speaker, inline at the text's size. */
+.tasks-card-why .tasks-match-role,
+.ws-why .tasks-match-role {
+  width: auto;
+  height: auto;
+  font-size: 12px;
+  vertical-align: -2px;
+}
+/* "Show N more": a plain muted text link in the snippet column. */
+.tasks-match-more-row {
+  padding: 4px 10px 4px calc(var(--tasks-msg-indent) + var(--tasks-rail-w) + var(--tasks-row-gap));
+}
+.tasks-match-more,
+.prefs-section .tasks-match-more {
+  all: unset;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.tasks-match-more:hover,
+.prefs-section .tasks-match-more:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+  text-decoration: underline;
+}
+.tasks-match-more:focus-visible,
+.prefs-section .tasks-match-more:focus-visible {
+  color: var(--fg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+

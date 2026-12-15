@@ -52,6 +52,9 @@ export interface HostSeat {
   terminalHint: ControllerDeps["terminalHint"];
   focusComposer(): void;
   onActivity?(): void;
+  /** Optional: when the newest comeback this mount's schedule poll lists as
+   *  pending was booked, epoch ms (`ControllerDeps.comebackBookedAt`). */
+  comebackBookedAt?(): number;
   /** Optional: this mount shows a canvas (a mount asks "does any seat have one" via `seats()`). */
   hasCanvas?(): boolean;
   /** Optional: this mount is KEPT, HIDDEN (a rail card's or the side panel's
@@ -83,6 +86,7 @@ export type HostDepKeys =
   | "terminalHint"
   | "focusComposer"
   | "onActivity"
+  | "comebackBookedAt"
   | "onStranded"
   | "onSendDelivered"
   | "onSendReturned"
@@ -321,6 +325,9 @@ export function acquireSharedChat(opts: AcquireOpts): SharedChat {
       if (s && !isHidden(s)) s.focusComposer();
     },
     onActivity: () => broadcast((s) => s.onActivity?.()),
+    // ANY window that sees a comeback booked: they all read one session.
+    comebackBookedAt: () =>
+      disposed ? 0 : Math.max(0, ...[...seats.values()].map((s) => s.comebackBookedAt?.() ?? 0)),
     // EACH LINE TO THE SEAT THAT SENT IT (its send record, by sendId or
     // clientId): a stop hands back every window's unconfirmed follow-ups at
     // once, and a line posted as "not sent" in a window that never typed it

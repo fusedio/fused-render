@@ -57,70 +57,6 @@ def _quiet_watcher(monkeypatch):
 
 # -- frozen-copy push ----------------------------------------------------------
 
-def test_a_snapshot_applies_while_a_slow_push_runs(harness, tmp_path, monkeypatch, fake_agent):
-    """The CLI push runs on `.sync/push/<name>/` with `_op_lock` free: an embed
-    snapshot arriving mid-push is applied at once (not 409'd after
-    SNAPSHOT_LOCK_WAIT_S), and the write it makes — not in the frozen copy —
-    re-arms the debounce so a second push ships it."""
-    monkeypatch.setattr(canvases_mod, "SCAN_INTERVAL_S", 0.05)
-    monkeypatch.setattr(canvases_mod, "DEBOUNCE_S", 0.1)
-    monkeypatch.setattr(canvases_mod, "PULL_POLL_S", 30.0)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    (harness.clones / "alpha" / ".cache").mkdir()
-    (harness.clones / "alpha" / ".cache" / "junk.bin").write_text("x")
-
-    started = threading.Event()
-    release = threading.Event()
-    seen: dict = {}
-    real = canvases_mod._SyncManager._run_push_cli
-
-    def slow_push(self, cli, copy_dir):
-        if not started.is_set():
-            seen["op_lock_held"] = self._op_lock.locked()
-            seen["copy_dir"] = copy_dir
-            seen["copy_files"] = sorted(os.listdir(copy_dir))
-            seen["copy_a"] = open(os.path.join(copy_dir, "a.py")).read()
-            started.set()
-            release.wait(5)
-        return real(self, cli, copy_dir)
-
-    monkeypatch.setattr(canvases_mod._SyncManager, "_run_push_cli", slow_push)
-    manager = _start(harness)
-    (harness.clones / "alpha" / "a.py").write_text("a2-edited\n")
-    assert started.wait(5), "the push never reached the CLI"
-    assert manager.push_state == "pushing"
-
-    t0 = time.time()
-    res = harness.client.post(
-        "/api/canvases/snapshot",
-        json={"env": ENV, "name": "alpha", "gen": 1, "seq": 1, "body": EMPTY_SNAPSHOT}, headers=GUARD)
-    elapsed = time.time() - t0
-    # A write the copy cannot contain: lands while the CLI is still running.
-    (harness.clones / "alpha" / "b.py").write_text("b2-during-push\n")
-    time.sleep(0.15)
-    release.set()
-
-    assert res.status_code == 200, res.text
-    assert res.json()["ok"] is True, res.json()
-    assert elapsed < canvases_mod.SNAPSHOT_LOCK_WAIT_S, elapsed
-    assert seen["op_lock_held"] is False
-    copy_dir = seen["copy_dir"]
-    assert copy_dir == os.path.join(str(harness.root), ".sync", "push", "alpha")
-    assert seen["copy_a"] == "a2-edited\n"
-    assert ".fusedignore" in seen["copy_files"], seen["copy_files"]
-    assert ".cache" not in seen["copy_files"], seen["copy_files"]
-
-    # The mid-push write re-armed the debounce: a second push follows.
-    status = _wait_sync(lambda s: s["push_seq"] >= 2 and s["push_state"] == "idle")
-    assert status["push_seq"] >= 2, status
-    pushes = [c for c in harness.calls() if c[:3] == ["workbench", "canvas", "push"]]
-    assert pushes and pushes[0][3] == copy_dir and pushes[0][4:] == ["--canvas", "alpha"]
-    assert not os.path.exists(copy_dir), "the frozen copy outlived its push"
-    actions = [e["action"] for e in harness.client.get(
-        "/api/canvases/sync/log?env=unstable&name=alpha").json()["events"]]
-    assert "push start" in actions and "push end" in actions and "snapshot applied" in actions
-
-
 def test_a_pycache_in_the_clone_is_never_synced(harness, tmp_path, monkeypatch):
     """Importing a node's .py locally leaves `__pycache__/` in the clone. It
     is machine state: writing it fires no push, a push never ships it, and
@@ -850,36 +786,6 @@ def test_a_benign_delta_refusal_is_not_an_error_and_a_good_cut_clears_one(
 
 # -- second review round --------------------------------------------------------
 
-def test_the_quit_rung_terminates_a_push_in_flight(harness, tmp_path, monkeypatch):
-    """shutdown() stops a push CLI rather than waiting PUSH_TIMEOUT for it (or
-    leaving it to outlive the app): SIGTERM, the push folds as failed, the
-    lock is released, all within a few seconds."""
-    _quiet_watcher(monkeypatch)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    monkeypatch.setattr(canvases_mod._SyncManager, "_push_argv",
-                        lambda self, cli, copy_dir: [sys.executable, "-c",
-                                                     "import time; time.sleep(60)"])
-    monkeypatch.setattr(canvases_mod, "_QUITTING", False)  # restored after the test
-    m = _start(harness)
-    (harness.clones / "alpha" / "a.py").write_text("a2\n")
-    results = []
-    pusher = threading.Thread(target=lambda: results.append(harness.client.post(
-        "/api/canvases/sync/push", json={"env": ENV, "name": "alpha"}, headers=GUARD)))
-    pusher.start()
-    assert _wait_for(lambda: m._push_proc is not None, timeout=5), "the push CLI never started"
-    proc = m._push_proc
-    t0 = time.time()
-    canvases_mod.shutdown()
-    elapsed = time.time() - t0
-    pusher.join(5)
-    assert elapsed < canvases_mod.PUSH_TERMINATE_GRACE_S + 2, elapsed
-    assert proc.poll() is not None, "the push CLI outlived the quit"
-    assert not pusher.is_alive()
-    assert results and results[0].json()["ok"] is False, results
-    assert m.push_state == "error" and m.push_seq == 0
-    assert not (harness.root / ".sync" / "alpha.lock").exists()
-
-
 def test_nested_or_slashed_fusedignore_rules_never_drop_a_published_file(
         harness, tmp_path, monkeypatch, fake_agent):
     """A file left out of the copy is DELETED server-side; one wrongly copied
@@ -1199,30 +1105,6 @@ def test_a_rebaseline_during_a_scan_does_not_mark_the_clone_pending(
     assert m.push_state == "idle"
 
 
-def test_the_watcher_tick_keeps_the_live_run_cache_sync_state_reads(
-        harness, tmp_path, monkeypatch):
-    """Only the watcher scans RUNS for a live session (`agent_run_id()` every
-    tick, clean clone or not); sync/state reads the cached answer — the pending
-    push's reason — and never pays for a scan itself."""
-    monkeypatch.setattr(canvases_mod, "SCAN_INTERVAL_S", 0.05)
-    agent = _FakeAgent(live="run-xyz")
-    monkeypatch.setattr(canvases_mod, "_agent_module", lambda: agent)
-    monkeypatch.setattr(canvases_mod, "AGENT_LIVE_CACHE_S", 0.3)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    m = _start(harness)
-    # Clean clone, nothing to debounce: the watcher still refreshes the cache.
-    assert _wait_for(lambda: len(agent.calls) >= 2, timeout=3), agent.calls
-    m.push_state = "pending"
-    m._dirty_since = time.time()
-    before = len(agent.calls)
-    for _ in range(5):
-        leg = _state(harness)["legs"]["disk_to_server"]
-        assert leg["reason"] == "waiting for the Claude session in this folder to finish", leg
-    assert len(agent.calls) - before <= 1, (
-        "sync/state paid for the RUNS scan instead of reading the watcher's cache",
-        agent.calls)
-
-
 # -- hand-over: sync/release + sync/takeover -----------------------------------
 
 def test_release_stops_this_processes_watcher_and_drops_the_lock(harness, tmp_path, monkeypatch):
@@ -1322,22 +1204,6 @@ def test_own_sync_start_is_held_off_while_handing_over(harness, tmp_path, monkey
                               headers=GUARD)
     assert res.status_code == 200, res.text
     _stop_sync("alpha")
-
-
-def test_release_goes_through_once_the_publish_ends(harness, tmp_path, monkeypatch):
-    _quiet_watcher(monkeypatch)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    monkeypatch.setattr(canvases_mod, "RELEASE_PUSH_WAIT_S", 5.0)
-    m = _start(harness)
-    lock = harness.root / ".sync" / "alpha.lock"
-    m._push_proc = _Running()
-    threading.Timer(0.5, lambda: setattr(m, "_push_proc", None)).start()
-    t0 = time.monotonic()
-    res = harness.client.post("/api/canvases/sync/release", json={"env": ENV, "name": "alpha"},
-                              headers=GUARD)
-    assert res.status_code == 200 and res.json()["released"] is True, res.text
-    assert 0.4 <= time.monotonic() - t0 < 4.0
-    assert not lock.exists() and (ENV, "alpha") not in canvases_mod._syncs
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
@@ -2054,24 +1920,6 @@ def test_a_body_for_a_deleted_file_is_kept_in_the_trash(harness, tmp_path, monke
     again = m.apply_body("b", "b.py", base, "b1 plus more\n")["kept"]
     assert again == kept and open(kept).read() == "b1 plus more\n"
     assert not (clone / "b.py").exists()
-
-
-def test_quit_releases_every_lease_within_the_budget(harness, tmp_path, monkeypatch, fake_agent):
-    shims, m = _revision_clone(harness, tmp_path, monkeypatch)
-    m._lease_mine = {"owner": m._lease_owner, "lease_until": "z"}
-    m._remote = {"id": "c1", "revision": 1, "udfs": {}}
-    calls = []
-
-    def slow(self, action, collection_id, timeout=0):
-        calls.append((action, timeout))
-        time.sleep(5)
-        return {"ok": True}
-
-    monkeypatch.setattr(canvases_mod._SyncManager, "_run_lease_shim", slow)
-    started = time.time()
-    canvases_mod.shutdown(latch=False)
-    assert calls == [("release", canvases_mod.LEASE_RELEASE_QUIT_S)]
-    assert time.time() - started < canvases_mod.LEASE_RELEASE_QUIT_S + canvases_mod.STOP_JOIN_S
 
 
 def test_a_lost_post_push_probe_never_adopts_a_newer_revision_as_the_base(

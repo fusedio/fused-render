@@ -9,10 +9,17 @@
 // and its watcher, CLI runs and embed all target that env. The `workbench_env`
 // preference is only the DEFAULT (the catalog's initial pick); nothing here
 // reads it. login / logout / token / status take an OPTIONAL env: prod and
-// unstable share one `fused login` store, but custom has its own `[auth]`
-// (its deployment's tenant), so a caller about one canvas names its env and
+// unstable share one `fused login` store, but each deployment has its own
+// (its tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
 import { getJson, httpError, postJson } from "@platform/lib/api";
+import { announceWorkbenchAuth } from "@platform/lib/workbench-auth";
+import {
+  canvasWorkspacePath as sharedWorkspacePath,
+  cloneCanvas,
+  copyCanvas,
+  listCanvasRows,
+} from "@platform/lib/canvas-open";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
 
 export type { SyncLeg, SyncLogEvent, SyncOwner, SyncState } from "./sync-state";
@@ -36,11 +43,15 @@ export interface CanvasesStatus {
   /** The sign-in page's address while that login waits (null until the server
    *  has it): the "browser did not open?" link, for WSL / ssh / a container. */
   login_url?: string | null;
+  /** Why this env's last sign-in ended without signing in, in the sign-in's
+   *  own words (a callback port held or refused, a proxy breaking the token
+   *  exchange); null when it did not say. Shown instead of "not completed". */
+  login_error?: string | null;
   /** The DEFAULT environment (fusedcli.workbench_env): the catalog's initial
    *  pick, the `fused` wrapper's env outside a clone, share uploads' target.
    *  Canvases keep the env they were cloned from regardless. A string, not a
-   *  WorkbenchEnv: FUSED_RENDER_WORKBENCH_ENV may pin a stg/dev/PR env outside
-   *  the choices, so readers narrow it with isWorkbenchEnv. */
+   *  known env: FUSED_RENDER_WORKBENCH_ENV may pin a stg/dev/PR env outside
+   *  the choices, so readers check it with isKnownEnv. */
   workbench_env: string;
   /** FUSED_RENDER_WORKBENCH_ENV pins the environment: the server answers 423
    *  to any other env (a dev server points unstable at localhost, so a prod
@@ -54,33 +65,67 @@ export interface CanvasesStatus {
   /** The hosted sign-in is a Fused employee's: Preferences draws the
    *  internal environments' switches only then. */
   staff?: boolean;
-  /** Per environment: its workbench web origin, the origin the workspace
-   *  frames (the same, or — custom env with the embed proxy on — the
-   *  loopback proxy in front of it), its clone folder
+  /** Per environment, keyed by EVERY env the server knows: the hosted ones
+   *  (unstable, staging, prod) and every `[envs.<key>]` table in
+   *  `~/.fused/settings.toml` (a named deployment, valid or not). Its
+   *  workbench web origin, the origin the workspace frames (the same, or —
+   *  embed proxy on — the loopback proxy in front of it), its clone folder
    *  (`~/Fused/canvas/<env>`), how many clones it holds here, and whether it
-   *  is configured (false only for custom whose `~/.fused/settings.toml`
-   *  names no `base_url`). Preferences holds its sign-in until it is
-   *  configured; the Canvases page opens the settings editor. */
-  envs: Record<
-    WorkbenchEnv,
-    {
-      base_url: string;
-      embed_url?: string;
-      canvases_dir: string;
-      cloned_count: number;
-      available: boolean;
-      /** The reference canvases (canvas_mirror.py): the folder they are
-       *  kept under, the runner's compact status (null when the server could
-       *  not read it), and the clones the move to `user/` left behind.
-       *  Optional: a server from before the runner sends none of the three. */
-      mirror_root?: string;
-      mirror?: MirrorSummary | null;
-      layout?: LayoutPending;
-    }
-  >;
-  /** The custom environment's settings file (`~/.fused/settings.toml`,
-   *  expanded) — what the settings editor edits. */
+   *  is usable (false for a deployment with a `problem`, and every
+   *  deployment while the installed fused CLI predates named deployments). */
+  envs: Record<WorkbenchEnv, EnvStatus>;
+  /** The settings file (`~/.fused/settings.toml`, expanded) — what the
+   *  settings editor edits. */
   settings_path: string;
+  /** Every `[envs.<key>]` table in the settings file, in file order, valid or
+   *  not. OPTIONAL: an older server answers without it (then none). */
+  deployments?: string[];
+  /** The installed fused CLI understands `fused env` (named deployments).
+   *  null: not probed yet. OPTIONAL: an older server answers without it. */
+  named_envs_supported?: boolean | null;
+  /** The env whose browser sign-in is in flight anywhere: only one at a time
+   *  (every tenant calls back on the same localhost ports). */
+  login_env?: string | null;
+}
+
+/** Where an environment comes from: Fused's own (`hosted`) or an
+ *  `[envs.<key>]` table (`deployment`). */
+export type EnvKind = "hosted" | "deployment";
+
+/** One environment's entry in `status.envs`. The fields after `layout` came
+ *  with named deployments: OPTIONAL, an older server answers without them
+ *  (`envInfo` falls back to the fixed names then). */
+export interface EnvStatus {
+  base_url: string;
+  embed_url?: string;
+  canvases_dir: string;
+  cloned_count: number;
+  available: boolean;
+  /** The reference canvases (canvas_mirror.py): the folder they are
+   *  kept under, the runner's compact status (null when the server could
+   *  not read it), and the clones the move to `user/` left behind.
+   *  Optional: a server from before the runner sends none of the three. */
+  mirror_root?: string;
+  mirror?: MirrorSummary | null;
+  layout?: LayoutPending;
+  label?: string;
+  kind?: EnvKind;
+  /** The web host ("" when none). */
+  host?: string;
+  /** 1–2 uppercase letters. */
+  chip?: string;
+  /** 0–359, stable per key. */
+  hue?: number;
+  /** The table's config error, or null. */
+  problem?: string | null;
+  embed_proxy?: boolean;
+  /** The API base_url (`.../server/v1`), as the settings file names it. */
+  api_url?: string;
+  credentials_path?: string;
+  /** That env's credentials store exists. */
+  signed_in?: boolean;
+  /** A deployment's sign-in fields as its table has them (Edit shows them). */
+  auth?: DeploymentAuth;
 }
 
 /** canvas_mirror.STATES. `unsupported`: the installed Fused predates the
@@ -180,10 +225,9 @@ export const runMirror = (env: WorkbenchEnv) =>
   );
 
 /** The settings editor's read. Creates the file EMPTY when there is none,
- *  so the reader edits a real path from the start; an empty file configures
- *  nothing, so `configured` stays false until a `base_url` is saved. */
+ *  so the reader edits a real path from the start. */
 export const openFusedSettings = () =>
-  postJson<{ path: string; text: string; created: boolean; configured: boolean }>(
+  postJson<{ path: string; text: string; created: boolean }>(
     "/api/canvases/settings/open",
     {},
   );
@@ -192,61 +236,314 @@ export const openFusedSettings = () =>
  *  code `invalid_toml`, the parser's sentence in `error`) and the file is
  *  left as it was. */
 export const saveFusedSettings = (text: string) =>
-  postJson<{
-    ok: boolean;
-    path: string;
-    configured: boolean;
-    base_url: string | null;
-    web_url: string;
-  }>("/api/canvases/settings/save", { text });
+  postJson<{ ok: boolean; path: string }>("/api/canvases/settings/save", { text });
 
-/** Remove the settings file (only the TOML one); custom is unconfigured
- *  again afterwards. A missing file is `removed: false`, not an error. */
-export const deleteFusedSettings = () =>
-  postJson<{ ok: boolean; path: string; removed: boolean; configured: boolean }>(
-    "/api/canvases/settings/delete",
-    {},
+/** A deployment as the Add/Edit form holds it (and `deployments/parse`
+ *  answers it): the key, its label, its URL and its sign-in settings. */
+export interface DeploymentAuth {
+  authorize_url?: string;
+  oauth_token_url?: string;
+  logout_url?: string;
+  client_id?: string;
+  audience?: string;
+  credentials_path?: string;
+}
+
+export interface DeploymentDraft {
+  key: string;
+  label: string;
+  url: string;
+  auth?: DeploymentAuth;
+  embed_proxy?: boolean | null;
+  /** "link": read from a workbench's Connect Fused Render setup. */
+  source?: "link";
+}
+
+/** What an address points at (`POST /api/canvases/deployments/check`):
+ *  `gated` — its workbench redirects to a sign-in page, so the local proxy
+ *  goes on; null when nothing answered. */
+export interface DeploymentCheck {
+  api_url: string;
+  web_url: string;
+  host: string;
+  reachable: boolean;
+  gated: boolean | null;
+}
+
+export const checkDeployment = (url: string) =>
+  postJson<DeploymentCheck>("/api/canvases/deployments/check", { url });
+
+/** Write one `[envs.<key>]` table (the server runs `fused env add`). A new
+ *  key is turned on. 400 `{error, code}`: invalid_key, exists, invalid_url,
+ *  cli_outdated, cli_failed. `replace` edits an existing table: the fields
+ *  given overwrite, the rest are kept. */
+export const saveDeployment = (d: DeploymentDraft & { replace?: boolean }) =>
+  postJson<{ ok: boolean; key: string }>("/api/canvases/deployments/save", d);
+
+/** Drop the `[envs.<key>]` table. Its clones stay on disk (`clones` of
+ *  them), and its sign-in file is kept. */
+export const removeDeployment = (key: string) =>
+  postJson<{ ok: boolean; removed: boolean; clones: number }>(
+    "/api/canvases/deployments/remove",
+    { key },
   );
 
-/** `custom` (fusedcli.CUSTOM_WORKBENCH_ENV) is no Fused of its own: its CLI
- *  runs leave FUSED_ENV unset, so they talk to whatever endpoint
- *  `~/.fused/settings.toml` names, and its `base_url` is that endpoint's web
- *  origin. */
-export type WorkbenchEnv = "unstable" | "staging" | "prod" | "custom";
+/** Parse pasted TOML (`[envs.x]` tables, or a top-level single deployment,
+ *  whose key is then ""): nothing is written. 400 `{error}` when it is not
+ *  TOML or names no deployment. */
+export const parseDeployments = (text: string) =>
+  postJson<{ deployments: DeploymentDraft[] }>("/api/canvases/deployments/parse", { text });
 
-/** fusedcli.WORKBENCH_ENV_CHOICES, in picker order: the two anyone turns on
- *  first, then the internal ones — which only ever show up for a Fused
- *  employee signed in to hosted Fused (fusedcli.is_staff). */
-export const WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["prod", "custom", "unstable", "staging"];
+/** An environment's key: `prod`, `unstable`, `staging` or a named
+ *  deployment's key (`[envs.<key>]` in `~/.fused/settings.toml`). Which ones
+ *  exist is the server's (`status.envs`); a key alone says nothing. A named
+ *  key runs with FUSED_ENV=<key>. */
+export type WorkbenchEnv = string;
 
-/** fusedcli.USER_WORKBENCH_ENVS: the environments Preferences has a switch
- *  for on every machine. At least one of them is always on. */
-export const USER_WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["prod", "custom"];
+/** Fused's own environments, in picker order. */
+export const HOSTED_ENVS: readonly WorkbenchEnv[] = ["prod", "unstable", "staging"];
+
+/** fusedcli.USER_WORKBENCH_ENVS: the fixed environments Preferences has a
+ *  switch for on every machine (named deployments come on top). */
+export const USER_WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["prod"];
 
 /** fusedcli.STAFF_WORKBENCH_ENVS: Fused's internal environments. Their
  *  switches are drawn, and `workbench_envs_enabled` may name them, only for
  *  a Fused employee (`status.staff` / `prefs.workbench.staff`). */
 export const STAFF_WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["unstable", "staging"];
 
-export const isWorkbenchEnv = (s: unknown): s is WorkbenchEnv =>
-  typeof s === "string" && (WORKBENCH_ENVS as readonly string[]).includes(s);
+/** The fixed environments, in the order a list of them is written. */
+export const FIXED_WORKBENCH_ENVS: readonly WorkbenchEnv[] = [...USER_WORKBENCH_ENVS, ...STAFF_WORKBENCH_ENVS];
 
-/** `label` names the env in full (pickers, headers, tooltips); `tag` is the
- *  short form for tight spots (a sidebar row's chip); `initial` is the
- *  tightest, the chip in a narrow sidebar (canvases.css container query). */
-export const ENV_NAMES: Record<WorkbenchEnv, { label: string; tag: string; initial: string }> = {
-  unstable: { label: "Unstable", tag: "Unstable", initial: "U" },
-  staging: { label: "Staging", tag: "Staging", initial: "S" },
-  prod: { label: "Fused hosted", tag: "Fused hosted", initial: "F" },
-  custom: { label: "On-prem ~/.fused/settings.toml", tag: "On-prem", initial: "O" },
+/** A deployment key (fused-py `ENV_KEY_RE`, the same rule both sides). */
+export const ENV_KEY_RE = /^[a-z][a-z0-9-]{1,30}$/;
+
+/** Keys a deployment may not take (fused-py `RESERVED_ENV_KEYS`). */
+export const RESERVED_ENV_KEYS: readonly string[] = ["prod", "unstable", "stg", "staging", "dev"];
+
+/** Whether `s` has an environment key's SHAPE: what a route segment or a
+ *  query value is checked against before it is used. Not whether the env
+ *  exists — the server 400s an unknown one; with a status in hand, ask
+ *  `isKnownEnv`. */
+export const isEnvSlug = (s: unknown): s is WorkbenchEnv => typeof s === "string" && ENV_KEY_RE.test(s);
+
+/** `env` is one the server knows (a key of `status.envs`). An older server
+ *  that sends no map knows the fixed four. */
+export const isKnownEnv = (status: Pick<CanvasesStatus, "envs"> | null | undefined, env: unknown): env is WorkbenchEnv =>
+  typeof env === "string" &&
+  (status?.envs ? Object.prototype.hasOwnProperty.call(status.envs, env) : FIXED_WORKBENCH_ENVS.includes(env));
+
+/** Why `key` cannot name a new deployment, or null when it can. `existing`:
+ *  the keys already in the file. */
+export function deploymentKeyError(key: string, existing: readonly string[]): string | null {
+  if (!key) return "Give it a key.";
+  if (!ENV_KEY_RE.test(key)) {
+    return "2–31 characters: lowercase letters, digits and dashes, starting with a letter.";
+  }
+  if (RESERVED_ENV_KEYS.includes(key)) return `"${key}" is reserved. Pick another key.`;
+  if (existing.includes(key)) return `A deployment named "${key}" already exists.`;
+  return null;
+}
+
+/** A key suggested from a deployment URL: the host's first label that is not
+ *  `fused` or `www` (`fused.acme.internal` → `acme`, `globex.fused.io` →
+ *  `globex`), lowercased into the key alphabet. "" when there is nothing. */
+export function suggestDeploymentKey(url: string): string {
+  let host = "";
+  try {
+    host = new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).hostname;
+  } catch {
+    return "";
+  }
+  const label = host
+    .toLowerCase()
+    .split(".")
+    .find((l) => l && l !== "fused" && l !== "www" && !/^\d+$/.test(l));
+  if (!label) return "";
+  let key = label.replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "");
+  key = key.slice(0, 31).replace(/-+$/, "");
+  return key.length >= 2 ? key : "";
+}
+
+/** A key for a deployment at `url` that is valid, not reserved and not one
+ *  of `existing`, so adding never stops on the key. Tries, in order: the
+ *  suggestion (`fused.acme.internal` → `acme`), two neighbouring host labels
+ *  for a reserved or unusable one (`9098.dev.example.com` → `dev-9098`, as
+ *  `dev` is reserved), and a number for a taken one (`acme-2`). */
+export function uniqueDeploymentKey(url: string, existing: readonly string[]): string {
+  const ok = (k: string) => deploymentKeyError(k, existing) === null;
+  const slug = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 31).replace(/-+$/, "");
+  let host = "";
+  try {
+    host = new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase();
+  } catch {
+    host = "";
+  }
+  const all = host.split(".").filter(Boolean);
+  const labels = (all.length > 1 ? all.slice(0, -1) : all).filter((l) => l !== "fused" && l !== "www");
+  const numbered = (base: string) => {
+    const b = base.slice(0, 27).replace(/-+$/, "");
+    for (let n = 2; n < 1000; n += 1) if (ok(`${b}-${n}`)) return `${b}-${n}`;
+    return b;
+  };
+  const first = slug(suggestDeploymentKey(url));
+  if (ok(first)) return first;
+  // Only taken: the same name with a number (`acme-2`).
+  if (ENV_KEY_RE.test(first) && !RESERVED_ENV_KEYS.includes(first)) return numbered(first);
+  // Reserved or unusable: two neighbouring labels (`dev-9098`).
+  const pairs: string[] = [];
+  for (let i = 0; i + 1 < labels.length; i += 1) {
+    pairs.push(`${labels[i + 1]}-${labels[i]}`, `${labels[i]}-${labels[i + 1]}`);
+  }
+  const fitting = pairs.map(slug).filter((k) => ENV_KEY_RE.test(k) && !RESERVED_ENV_KEYS.includes(k));
+  return fitting.find(ok) ?? numbered(fitting[0] ?? (ENV_KEY_RE.test(first) ? first : "onprem"));
+}
+
+/** How an environment is named and marked, from `status.envs[env]`.
+ *  `label` names it in full (pickers, headers, tooltips); `tag` is the short
+ *  form for tight spots; `chip` its 1–2 letters; `hue` the chip's colour (a
+ *  deployment's, null for the fixed ones, which keep their own look); `host`
+ *  its web host ("" when none). */
+export interface EnvInfo {
+  label: string;
+  tag: string;
+  chip: string;
+  hue: number | null;
+  host: string;
+  kind: EnvKind;
+}
+
+/** The fixed environments' names, for before any status is read (and for an
+ *  older server). */
+const FIXED_NAMES: Record<string, { label: string; tag: string; chip: string; kind: EnvKind }> = {
+  unstable: { label: "Unstable", tag: "Unstable", chip: "U", kind: "hosted" },
+  staging: { label: "Staging", tag: "Staging", chip: "S", kind: "hosted" },
+  prod: { label: "Fused prod", tag: "Fused prod", chip: "F", kind: "hosted" },
 };
+
+const hostOfUrl = (url: string | undefined): string => {
+  if (!url) return "";
+  try {
+    return new URL(url).host || "";
+  } catch {
+    return "";
+  }
+};
+
+// THE LAST KNOWN ENVIRONMENTS: every `getCanvasesStatus` answer feeds this,
+// so a label read where no status is in hand (a tab title, a + menu row, the
+// S3 page) names a deployment by its label rather than its key. Subscribers
+// re-render when it changes (`useWorkbenchEnvs`).
+let knownEnvs: Record<string, EnvStatus> | null = null;
+const envListeners = new Set<() => void>();
+let envsLoading = false;
+
+let knownEnvsSig = "";
+
+/** What the cache's readers draw from (names, chips, which keys exist):
+ *  a status read that changes none of it — a login poll's — is no news. */
+const envsSignature = (envs: Record<string, EnvStatus>): string =>
+  JSON.stringify(
+    Object.keys(envs)
+      .sort()
+      .map((k) => [k, envs[k]?.label, envs[k]?.kind, envs[k]?.chip, envs[k]?.hue, envs[k]?.host, envs[k]?.base_url]),
+  );
+
+function noteEnvs(s: CanvasesStatus): void {
+  if (!s || !s.envs) return;
+  const sig = envsSignature(s.envs);
+  if (knownEnvs && sig === knownEnvsSig) return;
+  knownEnvs = s.envs;
+  knownEnvsSig = sig;
+  envListeners.forEach((fn) => fn());
+}
+
+/** The last status's `envs`, or null before any was read. */
+export const lastKnownEnvs = (): Record<string, EnvStatus> | null => knownEnvs;
+
+export function subscribeWorkbenchEnvs(fn: () => void): () => void {
+  envListeners.add(fn);
+  return () => {
+    envListeners.delete(fn);
+  };
+}
+
+/** Read the status once when nothing has yet, so labels for a named
+ *  deployment appear even on a page that never asks for status itself. */
+export function primeWorkbenchEnvs(): void {
+  if (knownEnvs || envsLoading) return;
+  envsLoading = true;
+  void getCanvasesStatus()
+    .catch(() => undefined)
+    .finally(() => {
+      envsLoading = false;
+    });
+}
+
+/** `env`'s name and chip: from `status.envs[env]` when given, else the last
+ *  status any caller read, else the fixed names (a deployment's key stands in
+ *  for its label until a status says more). */
+export function envInfo(env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs"> | null): EnvInfo {
+  const entry = status?.envs?.[env] ?? knownEnvs?.[env];
+  const fixed = FIXED_NAMES[env];
+  const kind: EnvKind = entry?.kind ?? fixed?.kind ?? "deployment";
+  const label = (kind !== "hosted" && entry?.label) || fixed?.label || entry?.label || env;
+  const tag = kind === "hosted" || !entry?.label ? (fixed?.tag ?? label) : label;
+  const chip = (entry?.chip || fixed?.chip || env.slice(0, 2)).slice(0, 2).toUpperCase();
+  const hue = kind === "deployment" && typeof entry?.hue === "number" ? entry.hue : null;
+  const host = entry?.host ?? hostOfUrl(entry?.base_url);
+  return { label, tag, chip, hue, host, kind };
+}
+
+/** The environments the catalog's picker and Preferences list, in order:
+ *  Fused prod, the internal ones, then each deployment in file order. Only
+ *  those `status.envs` holds (the fixed three for an older server). */
+export function orderedEnvs(status: Pick<CanvasesStatus, "envs" | "deployments"> | null | undefined): WorkbenchEnv[] {
+  const fixed = ["prod", ...STAFF_WORKBENCH_ENVS];
+  if (!status?.envs) return fixed;
+  const named = status.deployments ?? Object.keys(status.envs).filter((k) => !FIXED_NAMES[k]);
+  const seen = new Set<string>();
+  return [...fixed, ...named].filter((e) => {
+    if (seen.has(e) || !Object.prototype.hasOwnProperty.call(status.envs, e)) return false;
+    seen.add(e);
+    return true;
+  });
+}
+
+/** Preferences' named deployments (Integrations › Fused Workbench): the
+ *  catalog picker's "Manage deployments…". */
+export const DEPLOYMENTS_PREFS_URL = "/preferences?tab=integrations&s=workbench-deployments";
+
+/** Two envs whose sign-in is the same `fused login` store: Fused's own
+ *  environments share one. */
+export const sameLoginStore = (a: string, b: string): boolean =>
+  a === b || (HOSTED_ENVS.includes(a) && HOSTED_ENVS.includes(b));
+
+/** The 409 a sign-in answers while another env's is in flight: the env it
+ *  waits on, else null. */
+export const loginBusyEnvOf = (e: unknown): string | null => {
+  if (!e || typeof e !== "object") return null;
+  const { status, body } = e as { status?: unknown; body?: unknown };
+  if (status !== 409 || !body || typeof body !== "object") return null;
+  const b = body as { code?: unknown; env?: unknown };
+  return b.code === "login_busy" && typeof b.env === "string" ? b.env : null;
+};
+
+/** The words for a sign-in that waits on `env`'s. */
+export const signingInText = (env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs"> | null) =>
+  `Signing in to ${envInfo(env, status).label}…`;
+
+/** The title of a Sign in pressed while `env`'s sign-in waits: what the
+ *  press does to it (`startLogin` takes over). */
+export const takeoverTitle = (env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs"> | null) =>
+  `Stops the sign-in to ${envInfo(env, status).label} and starts this one`;
 
 /** A canvas workspace route: the env is a path segment because it is one on
  *  disk (~/Fused/canvas/<env>/<name>). The one-segment `/canvases/<name>` is
  *  deliberately unrecognised (a 404, not a redirect: which env it meant is
  *  unknowable once both can be open). */
-export const canvasWorkspacePath = (env: WorkbenchEnv, name: string) =>
-  `/canvases/${env}/${encodeURIComponent(name)}`;
+export const canvasWorkspacePath: (env: WorkbenchEnv, name: string) => string = sharedWorkspacePath;
 
 /** `/canvases/<env>/<name>` → {env, name}, else null — App.tsx's route and
  *  the inverse of canvasWorkspacePath. The name alphabet is the CLI's own, so
@@ -254,41 +551,68 @@ export const canvasWorkspacePath = (env: WorkbenchEnv, name: string) =>
 export function canvasNameFromPath(
   pathname: string,
 ): { env: WorkbenchEnv; name: string } | null {
-  const match = /^\/canvases\/([a-z]+)\/([A-Za-z0-9_]+)$/.exec(pathname);
-  if (!match || !isWorkbenchEnv(match[1])) return null;
+  const match = /^\/canvases\/([a-z][a-z0-9-]{1,30})\/([A-Za-z0-9_]+)$/.exec(pathname);
+  if (!match || !isEnvSlug(match[1])) return null;
   return { env: match[1], name: match[2] };
 }
 
 /** The catalog listing `env`. The dropdown's state lives in the URL query —
  *  browser storage holds no facts (D1386) — so a back link lands on the
  *  environment the canvas came from. */
-export const catalogPath = (env: WorkbenchEnv) => `/canvases?env=${env}`;
+export const catalogPath = (env: WorkbenchEnv, tab: CanvasScope = "self") =>
+  `/canvases?env=${env}${tab === "self" ? "" : `&tab=${tab}`}`;
 
-/** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench beside
- *  the Claude chat, sync, the edit workflow), optionally on one NODE with
- *  one CHAT open: `?node=` + `node_file=` select the node (what
- *  CanvasWorkspace's `nodeFromUrl` reads; the stem is the UDF name, exactly
- *  as its `nodeHopFromUrl` derives it) and `session_id` is the conversation
- *  the right pane boots on — the node's chat when a node is named, the
- *  canvas chat otherwise (both read it off this page's URL). The Tasks
- *  page's door on a canvas task is built here (tasks-lib `taskHref`), so the
- *  page's own query grammar has one author. */
+/** Whose canvases a listing holds: the account's own, its team's, or the
+ *  public catalog — the hosted workbench home's three sections. Team and
+ *  public ones are read-only on the page; a click copies one in
+ *  (copyCanvas). */
+export type CanvasScope = "self" | "team" | "public";
+
+export const isCanvasScope = (value: unknown): value is CanvasScope =>
+  value === "self" || value === "team" || value === "public";
+
+/** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench, sync,
+ *  the edit workflow), optionally on one NODE with one CHAT named: `?node=`
+ *  + `node_file=` name the node the page stands on (what CanvasWorkspace's
+ *  `nodeFromUrl` reads; the stem is the UDF name) and `session_id` is the
+ *  conversation a task's door names — the window's right panel shows it; the
+ *  page itself draws no chat. The Tasks page's door on a canvas task is built
+ *  here (tasks-lib `taskHref`), so the page's own query grammar has one
+ *  author. */
 /** THE VIEW ASK ON THE CANVAS PAGE'S URL (`focus=`; the place tags,
  *  shell/claude-rail `placeTags`, 2026-11-06): what the page does to the
  *  workbench on arrival, once — `node` selects the URL's node (the
  *  workbench zooms to it), `canvas` deselects everything and fits the whole
- *  canvas in view, `view` nothing at all (the place's own tag: a view move
- *  that never opens a shut pane). Spent and dropped off the URL by CanvasWorkspace. Without
- *  it a URL naming a node only shows that node's CHAT in the pane: opening
- *  a task no longer selects or zooms (owner, 2026-11-06: "decouple the node
- *  selection and zoom-in from task opening"). */
+ *  canvas in view, `view` nothing at all (the place's own tag: a view
+ *  move). Spent and dropped off the URL by CanvasWorkspace. Without it a URL
+ *  naming a node leaves the workbench alone: opening a task no longer selects
+ *  or zooms (owner, 2026-11-06: "decouple the node selection and zoom-in from
+ *  task opening"). */
 export type CanvasFocus = "node" | "canvas" | "view";
 export const CANVAS_FOCUS_PARAM = "focus";
+
+/** A canvas comment thread to open on arrival (`comment=<thread id>`): spent
+ *  once and dropped off the URL by CanvasWorkspace, which asks the workbench
+ *  to open it (`fused-embed-open-comment`). */
+export const CANVAS_COMMENT_PARAM = "comment";
+
+/** The comment thread a canvas page URL asks to open, or null. */
+export function commentThreadFromSearch(search: string): string | null {
+  const id = new URLSearchParams(search).get(CANVAS_COMMENT_PARAM)?.trim();
+  return id ? id : null;
+}
+
+/** The node a canvas page shows after a hop onto it that names no node: a
+ *  comment link (`comment` set) names a thread, not a node, so the page's
+ *  node stays; any other such hop (a canvas task's door) leaves it. */
+export function nodeAfterBareHop<T>(current: T | null, comment: string | null): T | null {
+  return comment !== null ? current : null;
+}
 
 export function canvasPagePath(
   env: WorkbenchEnv,
   name: string,
-  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus },
+  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus; comment?: string },
 ): string {
   const q = new URLSearchParams();
   const file = opts?.file || "";
@@ -299,6 +623,7 @@ export function canvasPagePath(
   }
   if (opts?.sessionId) q.set("session_id", opts.sessionId);
   if (opts?.focus) q.set(CANVAS_FOCUS_PARAM, opts.focus);
+  if (opts?.comment) q.set(CANVAS_COMMENT_PARAM, opts.comment);
   const search = q.toString();
   return `/canvases/${env}/${name}` + (search ? "?" + search : "");
 }
@@ -349,6 +674,29 @@ export interface CanvasEntry {
    *  button opens `<workbench origin>/canvas/<token>`. Optional: a disk
    *  baseline written before the field existed lacks it. */
   share_token?: string | null;
+  /** The canvas layout for the card's minimap (server canvas_sketch), from a
+   *  live clone or the mirror's reference copy; null when neither is on disk
+   *  (the lite listing carries no layout). Optional: older servers omit it. */
+  sketch?: CanvasSketch | null;
+}
+
+/** u UDF · w widget · h HTML app · n note (the canvas page's node kinds). */
+export type SketchKind = "u" | "w" | "h" | "n";
+
+/** A cloned canvas's layout as the canvas page (templates/canvas) reads it
+ *  (server canvas_sketch, `v` 2): canvas units, folder children already
+ *  absolute, `z` the page's stacking level.
+ *  node: ax, ay, w, h, kind, z, colour (a note's textBoxColor, else a
+ *  widget's widgetBackgroundColor; "" = default), flags (1 hidden, 2 note
+ *  gradient off), title, udfName (the hover tip's name; servers before it
+ *  send nine fields).
+ *  folder: ax, ay, w, h, folderColor ("" = default), z, folderName.
+ *  edge: two ends, each a node index or -(folder index + 1). */
+export interface CanvasSketch {
+  v: 2;
+  nodes: [number, number, number, number, SketchKind, number, string, number, string, string?][];
+  folders: [number, number, number, number, string, number, string][];
+  edges: [number, number][];
 }
 
 /** The watcher's status as sync/start and sync/pull answer it, cut to what
@@ -369,7 +717,10 @@ export interface SyncStatus {
 /** `logged_in` / `creds_stamp` describe `env`'s login when given (else the
  *  default env's); `auth_env` says which. */
 export const getCanvasesStatus = (env?: WorkbenchEnv | null) =>
-  getJson<CanvasesStatus>(env ? `/api/canvases/status?env=${env}` : "/api/canvases/status");
+  getJson<CanvasesStatus>(env ? `/api/canvases/status?env=${env}` : "/api/canvases/status").then((s) => {
+    noteEnvs(s);
+    return s;
+  });
 
 /** The account handle. Handles are per environment: the canvas workspace
  *  names its canvas's env (the handle goes into the workbench URL); a caller
@@ -381,11 +732,24 @@ export const getWhoami = (env?: WorkbenchEnv) =>
     GUARD,
   );
 
-export const startLogin = (env?: WorkbenchEnv | null) =>
-  postJson<{ ok: boolean }>(env ? `/api/canvases/login?env=${env}` : "/api/canvases/login", {});
+/** Start the browser sign-in for `env`. Every press of a Sign in button is a
+ *  TAKEOVER: another env's sign-in still waiting in the browser is one the
+ *  person left, so the server stops it instead of answering 409
+ *  `login_busy` (which left the button dead until that one timed out). */
+export const startLogin = (env?: WorkbenchEnv | null, owner?: object) => {
+  const q = new URLSearchParams({ takeover: "1" });
+  if (env) q.set("env", env);
+  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {}).then((r) => announced(r, owner));
+};
 
-export const cancelLogin = () =>
-  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {});
+export const cancelLogin = (owner?: object) =>
+  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {}).then((r) => announced(r, owner));
+
+/** Pass a sign-in write's answer through, telling the other documents. */
+function announced<T>(r: T, owner?: object): T {
+  announceWorkbenchAuth(owner);
+  return r;
+}
 
 /** The server kills the `fused login` child at this mark
  *  (canvases.LOGIN_CHILD_TIMEOUT); status then reads `login_in_flight: false`
@@ -408,11 +772,8 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  on-disk baseline of the last listing (when there is one) in milliseconds, flagged
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
-export const listCanvases = (env: WorkbenchEnv, fresh = false) =>
-  getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}`,
-    GUARD,
-  );
+export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
+  listCanvasRows<CanvasEntry>(env, fresh, scope);
 
 /** Presigned preview URLs for the given collection ids, signed in parallel
  *  server-side. A missing or null entry just means "no preview" — the card
@@ -458,6 +819,8 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
   return data as { ok: boolean; name: string };
 }
 
+export { copyCanvas };
+
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI
  *  delete, clone folder + `.sync` leftovers + desk row removed. 409 `owned`
@@ -482,10 +845,11 @@ export const renameCanvas = (env: WorkbenchEnv, name: string, newName: string) =
   );
 
 export const logout = (env?: WorkbenchEnv | null) =>
-  postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {});
+  postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {}).then(
+    announced,
+  );
 
-export const cloneCanvas = (env: WorkbenchEnv, name: string) =>
-  postJson<{ ok: boolean; dir: string }>("/api/canvases/clone", { name, env });
+export { cloneCanvas };
 
 /** Embed v3: one workbench snapshot → the clone's canvas.toml
  *  (canvas_snapshot.py). Throws with `.status` 409 while a sync leg holds
@@ -720,7 +1084,7 @@ export const syncEventsUrl = (env: WorkbenchEnv, name: string, frame?: string) =
 export const fixWithClaude = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; run_id: string }>("/api/canvases/fix", { name, env });
 
-/** The token for `env`'s workbench — the CANVAS's env, so a custom canvas
+/** The token for `env`'s workbench — the CANVAS's env, so a deployment's canvas
  *  gets its own deployment's login, never the hosted one. */
 export const getAccessToken = (env: WorkbenchEnv) =>
   getJson<{ access_token: string }>(`/api/canvases/token?env=${env}`, GUARD);

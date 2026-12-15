@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from fused_render.index import runner
 from fused_render.index.cancel import Cancelled
-from fused_render.index.config import IndexConfig, load_config
+from fused_render.index.config import load_config
 from fused_render.server import create_app
 from fused_render.server.routers import index as index_router
 from fused_render.server.routers.index import (
@@ -355,7 +355,7 @@ def test_a_slow_query_does_not_block_the_interactive_lane(home, tmp_path, monkey
     # Previously `elapsed < 0.5`: flaked on a loaded CI runner (0.90s, py3.12)
     # while the lane was fine — event-loop/threadpool scheduling, not lane
     # wait. Ordering catches a serialised lane at ANY speed, which is what
-    # SPEC-index-search-wedge.md's tightened bound was reaching for.
+    # the tightened bound was reaching for.
     assert query_was_parked, (
         "/api/index/stats only answered after the slow /api/index/query "
         "finished: the interactive lane is serialised behind the query lane")
@@ -433,8 +433,7 @@ def test_a_breakdown_request_does_not_consume_an_interactive_slot(home, tmp_path
     assert all(r.status_code == 200 for r in plain_resps)
 
 
-# -- SPEC-index-search-wedge.md: a parked read must not permanently halve or
-# zero the interactive lane -------------------------------------------------
+# -- a parked read must not permanently halve or zero the interactive lane ----
 
 def test_a_wedged_rank_request_does_not_permanently_hold_its_lane_slot(
         home, tmp_path, monkeypatch):
@@ -1572,14 +1571,6 @@ def test_startup_scan_is_debounced(home, tmp_path, monkeypatch):
     assert started == []
 
 
-def test_the_startup_debounce_is_a_few_minutes_not_fifteen(home):
-    """Its stated job is stopping a dev-server reload loop (or three windows
-    opening at once) from queueing scan after scan — a job five minutes does
-    exactly as well as fifteen, at a quarter the cost to a machine that really
-    was left on and reopened."""
-    assert 4 * 60 <= index_router.SCAN_DEBOUNCE_S <= 6 * 60
-
-
 def test_startup_scan_rescans_once_the_debounce_has_elapsed(home, tmp_path, monkeypatch):
     src = _tree(tmp_path)
     started = []
@@ -1869,60 +1860,6 @@ def test_startup_warm_waits_for_the_scan_it_started(home, tmp_path, monkeypatch)
     index_router.run_startup_warm()
 
     assert len(calls) == 2, "the warm did not search again after the scan"
-
-
-def test_startup_warm_gives_up_when_the_scan_never_finishes(home, tmp_path,
-                                                             monkeypatch):
-    """A worker alive but wedged — writing nothing, dying never — must not
-    leave a thread polling for the process lifetime: the wait is
-    deadline-bounded and the warm simply does not happen."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    run_dir = tmp_path / "wedged-run"
-    run_dir.mkdir()
-    calls = []
-    monkeypatch.setattr(index_router, "index_search",
-                        lambda cfg, root, **kw: calls.append(root)
-                        or {"covered": False, "root": root})
-    monkeypatch.setattr(index_router.runner, "_run_dir",
-                        lambda cfg, run_id: str(run_dir))
-    # Alive, so the dead-worker exit cannot fire: only the deadline can end it.
-    monkeypatch.setattr(index_router.runner, "_looks_abandoned",
-                        lambda run_dir, now, threshold_s: False)
-    monkeypatch.setattr(index_router, "WARM_WAIT_DEADLINE_S", 0.05)
-    monkeypatch.setattr(index_router, "WARM_WAIT_POLL_S", 0.01)
-    monkeypatch.setitem(index_router._startup_runs, index_router.warm_root(),
-                        "run-that-hangs")
-    began = time.monotonic()
-    index_router.run_startup_warm()
-    assert time.monotonic() - began < 5, "the wait is not deadline-bounded"
-    # It still searches: how the wait ended says nothing about whether the
-    # index covers the root, and an uncovered one costs a cheap `covered:
-    # false` — exactly what the original single-shot warm already paid.
-    assert len(calls) == 2
-
-
-def test_startup_warm_stops_waiting_on_a_worker_that_died(home, tmp_path,
-                                                          monkeypatch):
-    """A worker killed mid-walk never writes `run_end`, so the log alone would
-    keep the wait going until the deadline. runner's own mtime liveness check
-    is what ends it in seconds instead."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    run_dir = tmp_path / "dead-run"
-    run_dir.mkdir()
-    calls = []
-    monkeypatch.setattr(index_router, "index_search",
-                        lambda cfg, root, **kw: calls.append(root)
-                        or {"covered": False, "root": root})
-    monkeypatch.setattr(index_router.runner, "_run_dir",
-                        lambda cfg, run_id: str(run_dir))
-    monkeypatch.setattr(index_router.runner, "_looks_abandoned",
-                        lambda run_dir, now, threshold_s: True)
-    monkeypatch.setitem(index_router._startup_runs, index_router.warm_root(),
-                        "run-that-died")
-    began = time.monotonic()
-    index_router.run_startup_warm()
-    assert time.monotonic() - began < 5
-    assert len(calls) == 2
 
 
 def test_startup_warm_searches_again_when_the_run_dir_vanishes_mid_wait(

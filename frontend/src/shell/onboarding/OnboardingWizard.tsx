@@ -111,6 +111,8 @@ import { FdaStep } from "./FdaStep";
 import { finishIntoHome } from "./handoff";
 import { HomeStep } from "./HomeStep";
 import { readHome, settleHomeForAnswer } from "./homePick";
+import { peekSetupLink, stashSetupLink } from "./setup-link";
+import { deploymentSetupOf, SETTINGS_OPEN_EVENT } from "@platform/lib/settings-modal";
 import { forgetModelsStep, ModelsStep, useModelPicks } from "./ModelsStep";
 import { NewsletterStep } from "./NewsletterStep";
 import { StartStep } from "./StartStep";
@@ -118,7 +120,7 @@ import { ToolsStep } from "./ToolsStep";
 
 // The Workbench track's own steps, off the main bundle: App.tsx imports
 // this file eagerly, and they bring the Fused sign-in rows and the
-// settings.toml editor with them — code most installs never run.
+// deployment dialog with them — code most installs never run.
 //
 // LOADED BEFORE THEY ARE SHOWN, and then rendered directly. A plain `lazy()`
 // suspends on its first render even when its chunk is already in, and the
@@ -358,8 +360,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   // Yes makes the default Home the Workbench one, so a user who skips the
   // Home step still lands on canvases; No after a Yes takes it back while
   // nobody has touched it. Same moment as the switch, failures silent.
-  const leaveQuestion = () => {
-    const track = pick;
+  const leaveQuestion = (track: Track = pick) => {
     const about = getProgress()?.stages?.about;
     const prev = about?.status === "complete" && (about.meta?.track === "local" || about.meta?.track === "workbench") ? about.meta.track : null;
     const stored = chooseTrack(track).catch(() => undefined);
@@ -375,6 +376,37 @@ export function OnboardingWizard({ config }: { config: Config }) {
     }
   };
   const aboutAt = steps.findIndex((s) => s.id === "about");
+  // A WORKBENCH'S SETUP LINK, at any step. "Open in Fused Render" in the
+  // person's company workbench comes back to this window as a Preferences
+  // page (`window_policy.settings_open_script`); the wizard draws no settings
+  // modal, and this window's tab host — booted, its layout not mounted while
+  // the wizard owns the window — queued it until the wizard ended
+  // (2026-12-14: a first run on a company deployment, "Open in Fused Render
+  // did nothing"). Taken here instead: the question answered Yes, and the
+  // Sign in step, whose Add dialog opens on the link (setup-link.ts). On
+  // that step itself the step takes it first (SignInStep, capture phase).
+  const onSetupLink = useRef<(setup: string) => void>(() => undefined);
+  onSetupLink.current = (setup: string) => {
+    stashSetupLink(setup);
+    setMovedPick("workbench");
+    if (!answered || storedTrack !== "workbench") leaveQuestion("workbench");
+    enterFrom.current = 1;
+    show("signin");
+  };
+  useEffect(() => {
+    // Opened FOR a setup link (App's boot: the app launched by one on a first
+    // run): straight to the Sign in step with it.
+    const waiting = peekSetupLink();
+    if (waiting) onSetupLink.current(waiting);
+    const onOpen = (e: Event) => {
+      const setup = deploymentSetupOf((e as CustomEvent).detail);
+      if (!setup || e.defaultPrevented) return;
+      e.preventDefault();
+      onSetupLink.current(setup);
+    };
+    window.addEventListener(SETTINGS_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen);
+  }, []);
   // Which way the last move went, for the new step's entrance (frame.tsx
   // `enterFrom`). Set by the move itself (a door, a Back/Forward), read by
   // the render it causes.
@@ -557,7 +589,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      // A dialog over the wizard (the settings.toml editor) owns
+      // A dialog over the wizard (the deployment dialog) owns
       // both keys while it is up: its Escape closes IT, not the wizard.
       if (document.querySelector('[role="dialog"]')) return;
       const { onEnter, onEscape } = stepKeys.current;

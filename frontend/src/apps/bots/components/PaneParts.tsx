@@ -1,13 +1,13 @@
 // Pieces of a bot's preview column that shows files instead of a browser (ExpertPane.tsx): the tab strip, and a
 // memory diff read as a document.
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { diffDoc } from "../lib/memdiff";
 import { MdDoc } from "./MdDoc";
 
 /** The pane's tab strip in the Browser | Terminal strip's style (`id`s `<uid>-<tab>`, the panel `<uid>-panel`); the
  *  arrow keys step through the tabs. */
 export function PaneTabs<T extends string>({ label, tabs, tab, onTab, uid }: {
-  label: string; tabs: [T, string][]; tab: T; onTab: (t: T) => void; uid: string;
+  label: string; tabs: [T, ReactNode][]; tab: T; onTab: (t: T) => void; uid: string;
 }) {
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;

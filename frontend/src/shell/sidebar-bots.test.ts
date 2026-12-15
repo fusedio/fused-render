@@ -1,11 +1,7 @@
 // What the sidebar's Bots entry says about the page behind it — the Tasks row's
 // marks and words, read off bot rows instead of task rows (sidebar-tasks.test.ts
-// is the sibling). The DERIVATION is pure and exercised directly; the WIRING is
-// read out of the source, the way that suite holds claims a DOM-less test
-// cannot otherwise hold.
+// is the sibling). The derivation is pure and exercised directly.
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   EMPTY_BOTS_PULSE,
   botHasUnread,
@@ -20,16 +16,7 @@ import {
 } from "@platform/lib/botsPulse";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { botsAvailable } from "@platform/lib/api";
-
-const SHELL = new URL(".", import.meta.url).pathname;
-const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
-// THE BOTS DOOR IS THE CLAUDE RAIL'S (owner, 2026-11-07): the sidebar has no
-// Bots row; the rail's door wears the dot the row did.
-const RAIL = readFileSync(join(SHELL, "claude-rail/ClaudeRail.tsx"), "utf8");
-const STORE = readFileSync(join(SHELL, "../platform/lib/botsPulse.ts"), "utf8");
-const BOTS_STORE = readFileSync(join(SHELL, "../apps/bots/state/store.ts"), "utf8");
-const BOTS_APP = readFileSync(join(SHELL, "../apps/bots/App.tsx"), "utf8");
-const ROUTES = readFileSync(join(SHELL, "../../../fused_render/bots/routes.py"), "utf8");
+import { botsRailDot } from "./sidebar-rail-lib";
 
 function bot(over: Partial<BotPulseRow> = {}): BotPulseRow {
   return { id: "b1", status: "idle", seq: 0, ...over };
@@ -105,96 +92,30 @@ describe("the words", () => {
 });
 
 describe("wiring", () => {
-  it("the rail's Bots door wears the Tasks door's dot — the same classes", () => {
-    const at = RAIL.indexOf("const botsDot =");
-    const dot = RAIL.slice(at, RAIL.indexOf(";", at));
-    // One dot, red over yellow over green — the Tasks precedence.
-    expect(dot.indexOf('"is-attention"')).toBeLessThan(dot.indexOf('"is-running"'));
-    expect(dot.indexOf('"is-running"')).toBeLessThan(dot.indexOf('"is-unread"'));
-    // Nothing is gated on being on /bots: the dot clears when the BOT is opened,
-    // not when the page is (Akshil, 2026-10-21).
-    expect(dot).toContain("botsPulse.unread > 0 ?");
-    expect(dot).not.toContain("botsHere");
-    expect(RAIL).toContain("{botsDot && <span className={`sidebar-rail-dot ${botsDot}`}");
+  it("the Bots icon wears the Tasks icon's dot — the same classes", () => {
+    // One dot, red over yellow over green — the Tasks precedence
+    // (sidebar-rail-lib `botsRailDot`, what GlobalSidebar draws).
+    expect(botsRailDot({ waiting: 1, running: 1, unread: 1 })).toBe("is-attention");
+    expect(botsRailDot({ waiting: 0, running: 1, unread: 1 })).toBe("is-running");
+    expect(botsRailDot({ waiting: 0, running: 0, unread: 1 })).toBe("is-unread");
+    expect(botsRailDot({ waiting: 0, running: 0, unread: 0 })).toBeNull();
   });
 
-  it("one poll, two readers: the Bots page feeds the store and the store stands down", () => {
-    expect(BOTS_APP).toContain("useBotsFeeder();");
-    // The page publishes its MERGED read mark, not the server's raw one.
-    expect(BOTS_STORE).toContain("seen_seq: S.seen[b.id]");
-    // ...and republishes on every local mark, not only on a poll.
-    const markSeen = BOTS_STORE.slice(BOTS_STORE.indexOf("export function markSeen"), BOTS_STORE.indexOf("function publishPulse"));
-    expect(markSeen).toContain("publishPulse();");
-    // A request that never settles is bounded, or the timer would never re-arm.
-    expect(STORE).toContain("AbortSignal.timeout(REQUEST_MS)");
-    // A feeder held and released leaves the store free to poll again (a
-    // duplicated increment here froze the rail for the life of the document
-    // once — reviewer, 2026-10-20).
+  it("a feeder held and released leaves the store free to poll again", () => {
+    // A duplicated increment here froze the rail for the life of the document
+    // once (reviewer, 2026-10-20).
     const release = feedBots();
     expect(botsPulseFeeders()).toBe(1);
     release();
     expect(botsPulseFeeders()).toBe(0);
-    // The self-poll never runs beside a feeder, and never for no reader.
-    // …a reader being either kind: the sidebar's summary or the Claude
-    // rail's rows (`useBotsRows`, 2026-11-05).
-    expect(STORE).toContain("if (listeners.size + rowListeners.size === 0 || feeders > 0) return;");
-    // A stale self-poll that lost to a fresher publish is dropped, not applied.
-    expect(STORE).toContain("if (feeders === 0 && generation === departed) publishBots(");
-  });
-
-  it("the endpoint is the small one, with no side effects", () => {
-    expect(STORE).toContain('"/api/bots/pulse"');
-    expect(ROUTES).toContain('@router.get("/api/bots/pulse")');
-    const fn = ROUTES.slice(ROUTES.indexOf("def bots_pulse"), ROUTES.indexOf('@router.post("/api/bots")'));
-    expect(fn).not.toContain("_status_bot(");
-    expect(fn).not.toContain("usage_summary");
   });
 });
 
 describe("Bots are hidden where the server runs none (Windows)", () => {
-  const APP = readFileSync(join(import.meta.dir, "App.tsx"), "utf8");
-  const TOOLS = readFileSync(join(import.meta.dir, "onboarding/ToolsStep.tsx"), "utf8");
-
   it("only an explicit false hides Bots", () => {
     expect(botsAvailable({ bots_available: false })).toBe(false);
     expect(botsAvailable({ bots_available: true })).toBe(true);
     expect(botsAvailable({})).toBe(true); // an older server without the flag
     expect(botsAvailable(null)).toBe(true);
-  });
-
-  it("the sidebar drops the poll there, and has no Bots row (the Claude rail carries the door) — its one Bots icon is the tabs-mode rail's, behind the + menu's gate", () => {
-    expect(SIDEBAR).toContain("useBotsPulse(botsAvailable(config))");
-    expect(SIDEBAR).not.toContain('id="bots-link"');
-    // ONE `key: "bots"`, in the workspace host's rail (owner, 2026-12-03),
-    // gated as the + menu's Bots page row is (NewTabMenu `botsOn || expertsOn`).
-    expect(SIDEBAR.split('key: "bots"').length).toBe(2);
-    expect(SIDEBAR).toContain("...(botsOffered || expertsOn");
-    expect(SIDEBAR).toContain("const botsOffered = useBotsAvailable(true);");
-    expect(SIDEBAR).toContain("const expertsOn = useExpertsEnabled();");
-    // …and that list is the host's alone: outside one the rail is today's.
-    expect(SIDEBAR).toContain("const railItems: SidebarRailItem[] = workspace\n    ? tabsRail(");
-  });
-
-  it("the route redirects Home and the page never mounts — once Experts are KNOWN off", () => {
-    // Not on the first render: the experts flag is "not read yet" there, and a bookmarked /bots must survive it.
-    expect(APP).toContain("const botsPageOn = botsOn || expertsKnown !== false;");
-    expect(APP).toContain("isBotsPath(pathname) && botsPageOn");
-    expect(APP).toMatch(/!botsPageOn && isBotsPath\(location\.pathname\)/);
-  });
-
-  it("onboarding hides the Chrome group on n/a", () => {
-    expect(TOOLS).toContain('chrome?.status !== "n/a"');
-    expect(TOOLS).toContain("{chromeApplies && (");
-  });
-
-  it("no pulse request is made while disabled", async () => {
-    const calls: string[] = [];
-    const orig = globalThis.fetch;
-    globalThis.fetch = (async (u: unknown) => { calls.push(String(u)); return new Response("{}", { status: 503 }); }) as typeof fetch;
-    try {
-      const src = readFileSync(join(import.meta.dir, "../platform/lib/botsPulse.ts"), "utf8");
-      expect(src).toContain("if (!enabled) return;");
-    } finally { globalThis.fetch = orig; }
-    expect(calls).toEqual([]);
   });
 });

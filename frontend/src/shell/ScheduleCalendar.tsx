@@ -179,6 +179,8 @@ import {
 } from "./tasks-lib";
 import type { TaskRunIntent } from "./tasks-lib";
 import { shortTaskId } from "@platform/lib/task-id";
+import { Highlight, useSearchQuery } from "./search-highlight";
+import { idNumber } from "@platform/lib/search-query";
 import { TaskStar } from "@platform/ui/TaskStar";
 // The Board's own status ring, reused rather than re-drawn: one vocabulary means
 // one glyph too, so a Done row in the popover is the same mark as a Done card on
@@ -772,7 +774,7 @@ function ChipPopover({
         />
         <TaskAgentMark backend={task.backend} />
         <TaskStar task={task} />
-        <span className="schedule-cal-pop-id">{shortTaskId(task.task_id)}</span>
+        <span className="schedule-cal-pop-id"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>
         {/* No ↻ glyph beside the id any more (Akshil, 2026-08-19). It was
             decorative by its own admission — the recurrence is spelled out in
             words two lines down — and a glyph whose label is already printed
@@ -856,7 +858,7 @@ function ChipPopover({
           read in this panel and it was the same 14px as the fact rows' 12px,
           which is not a step. */}
       <div className="schedule-pop-write">
-        <p className="schedule-pop-title">{task.title || firstLine(chip.anchor.body)}</p>
+        <p className="schedule-pop-title"><Highlight text={task.title || firstLine(chip.anchor.body)} /></p>
         {task.description && (
           <p className="schedule-pop-desc">{task.description}</p>
         )}
@@ -963,7 +965,7 @@ export default function ScheduleCalendar({
   /** The page's sentence for an empty set (Scheduled `emptyLabel`), printed in
    * place of the grid when there is nothing at all to put on it — not when a
    * WEEK is quiet, which is a real answer the grid gives on its own. */
-  emptyLabel?: string;
+  emptyLabel?: React.ReactNode;
   onReload: () => void;
   onCreateAt: (time: Date) => void;
   /** Opens the New task modal on an existing entry (a rule, or a one-off). */
@@ -998,6 +1000,9 @@ export default function ScheduleCalendar({
   // not have it": either not fetched yet, or the call failed.
   const [windowed, setWindowed] = useState<Record<string, TaskMessage[]> | null>(null);
   const { from, to } = useMemo(() => windowBounds(days), [days]);
+  /** The bounds `windowed` answers: a range just moved to still holds the
+   *  last one's messages until its own request lands. */
+  const [windowedFor, setWindowedFor] = useState("");
 
   // Re-fetched whenever the window moves — the arrows, Today, and the range
   // toggle all move it, and all three land here as a changed `from`/`to`. Also
@@ -1011,12 +1016,20 @@ export default function ScheduleCalendar({
     if (!from && !to) return;
     let live = true;
     getTasksScheduled(from, to).then(
-      (r) => live && setWindowed(groupScheduled(r.items ?? [])),
+      (r) => {
+        if (!live) return;
+        setWindowed(groupScheduled(r.items ?? []));
+        setWindowedFor(`${from}|${to}`);
+      },
       // Not cleared to null on failure: the previous window's threads are stale
       // but taskChips only ever reads the days it was handed, so stale rows for
       // days now off-screen cost nothing, and dropping them would blank chips
-      // that are still correct.
-      () => {},
+      // that are still correct. These days are still ANSWERED (review, PR
+      // #2797): the grid's fallback is all they will get, so the search's
+      // empty line may show over it.
+      () => {
+        if (live) setWindowedFor(`${from}|${to}`);
+      },
     );
     return () => {
       // The guard is the point: arrows pressed faster than the round trip must
@@ -1125,6 +1138,17 @@ export default function ScheduleCalendar({
   // a hook between two renders and React throws (ScheduleTaskViews' own note).
   const openKey = usePeekedKey();
   const peekedKey = peekOn ? openKey : null;
+  // A SEARCH WHOSE MATCHES ALL FALL OUTSIDE THESE DAYS (D1608): the field
+  // counts them, the grid draws none — say so, in the page's empty voice. A
+  // quiet range with no search is the grid's own answer and says nothing.
+  const searchOn = useSearchQuery().tokens.length > 0;
+  // Only once THESE days have been answered, either way (review, PR #2797):
+  // until then the grid is the last range's messages, and matching chips may
+  // still come.
+  const noneHere =
+    searchOn &&
+    windowedFor === `${from}|${to}` &&
+    ![...chipsByDay.values()].some((c) => c.length > 0);
 
   // The grid below unmounts while the set is empty, and with it the scroll box
   // the placement effect aims. Forget the aim with it, or the effect on remount
@@ -1187,6 +1211,12 @@ export default function ScheduleCalendar({
           <span className="schedule-cal-range">{label}</span>
         </div>
       </div>
+
+      {noneHere && (
+        <p className="schedule-tv-empty schedule-cal-nomatch" role="status">
+          No scheduled tasks match in {range === "week" ? "this week" : "these 4 days"}.
+        </p>
+      )}
 
       <div className="schedule-cal-head">
         <div className="schedule-cal-gutter" aria-hidden="true" />
@@ -1305,7 +1335,7 @@ export default function ScheduleCalendar({
                       }}
                     >
                       <span className="schedule-cal-chip-text">
-                        {chip.task.title || firstLine(chip.anchor.body)}
+                        <Highlight text={chip.task.title || firstLine(chip.anchor.body)} />
                       </span>
                       {chip.recurring && (
                         // Decorative. The recurrence is in the chip's own

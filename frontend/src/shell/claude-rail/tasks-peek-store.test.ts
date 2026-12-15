@@ -15,7 +15,6 @@ import {
   setTasksCardRoom,
   tasksCardIntent,
   tasksCardState,
-  tasksDoorAction,
 } from "./tasks-peek-store";
 
 class Clock implements Timers {
@@ -47,20 +46,6 @@ let clock: Clock;
 beforeEach(() => {
   clock = new Clock();
   resetTasksCardForTests(clock);
-});
-
-describe("tasksDoorAction", () => {
-  it("a modified press is the link's own, card or none", () => {
-    expect(tasksDoorAction({ modified: true, ready: true, pinned: false })).toBe("native");
-    expect(tasksDoorAction({ modified: true, ready: false, pinned: true })).toBe("native");
-  });
-  it("no card to show: the door is the plain link to /tasks", () => {
-    expect(tasksDoorAction({ modified: false, ready: false, pinned: false })).toBe("navigate");
-  });
-  it("a toggle: closed or previewing pins, pinned closes", () => {
-    expect(tasksDoorAction({ modified: false, ready: true, pinned: false })).toBe("pin");
-    expect(tasksDoorAction({ modified: false, ready: true, pinned: true })).toBe("close");
-  });
 });
 
 describe("the Tasks card's intent", () => {

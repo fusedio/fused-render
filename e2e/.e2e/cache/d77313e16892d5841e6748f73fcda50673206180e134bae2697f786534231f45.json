@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:15:45.279Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"otter\" into searchbox \"Search apps…\"",
+        "target": {
+          "role": "searchbox",
+          "name": "Search apps…",
+          "placeholder": "Search apps…"
+        },
+        "value": "otter"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/apps.e2e.ts::Apps%20page::search%20narrows%20the%20grid%20to%20the%20matching%20app",
+      "targetId": "chromium",
+      "instructionDigest": "cdc351539571e04e0966d6787022a2bce00cd768c8ac536191bbff43d1620f58",
+      "paramsDigest": "1a243f045cf7ec2acb8d91a55c02d90452d8ac507e183d55e46296e4a6e66712",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"otter\" into the Apps search box. The list filtered to \"1 of 2 apps\", showing only Otter Log (demos/Otter Log); Bean Counter is gone.",
+    "startPath": "/apps?_tabs=%2Fhome,.",
+    "endPath": "/apps?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search apps…",
+        "placeholder": "Search apps…",
+        "value": "otter"
+      },
+      {
+        "text": "1 of 2 apps"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search apps…",
+        "placeholder": "Search apps…"
+      },
+      {
+        "text": "2 apps"
+      },
+      {
+        "text": "Bean Counter"
+      },
+      {
+        "text": "demos/Bean Counter"
+      },
+      {
+        "role": "link",
+        "name": "Bean Counter demos/Bean Counter Share app"
+      }
+    ],
+    "endWaitMs": 13805,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

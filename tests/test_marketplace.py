@@ -23,10 +23,9 @@ the install job (a real clone pinned to the approved commit, the author's
 newer tip NOT installed), update → bring_in, the switch question and switch,
 the refusals (legacy, no source, an unrecorded clone), adopt, check, the
 block list (TTL, offline, fail-closed parsing), the open gate on /render and
-/api/apps/entry, the bots' `_market_target`, the deep link, the Showcase
-retirement, and that the package path is gone.
+/api/apps/entry, the bots' `_market_target`, the deep link, and the Showcase
+retirement.
 """
-import inspect
 import json
 import os
 import shutil
@@ -1354,28 +1353,6 @@ def test_soft_block_rides_app_entry_and_apps_rows(env, tmp_path):
 
 # --- assets ----------------------------------------------------------------------
 
-def test_asset_proxy_routes_and_caching(env):
-    client = _client()
-    r = client.get("/api/marketplace/asset/local-chat/icon.svg")
-    assert r.status_code == 200 and r.content == b"<svg/>"
-    assert r.headers["content-type"] == "image/svg+xml"
-    assert r.headers["cache-control"] == "no-cache"
-    entry = next(a for a in client.get("/api/marketplace/catalog").json()["apps"] if a["slug"] == "local-chat")
-    r2 = client.get(entry["icon_url"])
-    assert r2.status_code == 200 and r2.headers["cache-control"] == "max-age=86400"
-    r3 = client.get("/api/marketplace/asset/local-chat/icon.svg?v=1")
-    assert r3.status_code == 200 and r3.headers["cache-control"] == "no-cache"
-    data, _ctype, version = mp.get_asset_versioned("local-chat", "icon.svg")
-    assert data == b"<svg/>" and entry["icon_url"].endswith(f"?v={version}")
-    # Fetched from the repo root at the approved commit (no slug dir), once.
-    row = env["api"].apps["local-chat"]["row"]
-    base = f"https://raw.githubusercontent.com/alice/local-chat/{row['commit']}/"
-    assert set(env["raw"]["urls"]) == {base + "icon.svg"}
-    assert os.path.isfile(os.path.join(mp.state_dir(), "assets", row["commit"], "local-chat", "icon.svg"))
-    assert client.get("/api/marketplace/asset/local-chat/preview.png").content == b"PNGDATA"
-    assert client.get("/api/marketplace/asset/local-chat/missing.png").status_code == 404
-
-
 @pytest.mark.parametrize("path", [
     "../sine-starter/index.html", "a/../../etc/passwd", "%2e%2e/README.md",
     "/etc/passwd", ".git/../../x", "",
@@ -1501,20 +1478,6 @@ def test_stale_cache_readers_never_call_the_builder(env, monkeypatch):
     assert built == [1] and cat["status"] == "ok" and cat["stale"] is True
 
 
-def test_catalog_does_not_wait_behind_a_running_rebuild(env, monkeypatch):
-    _old_cache(env)
-    monkeypatch.setattr(mp, "_build_snapshot", lambda: pytest.fail("built while locked"))
-    assert mp._CATALOG_LOCK.acquire(timeout=1)
-    try:
-        t0 = time.monotonic()
-        cat = mp.catalog()
-        assert cat["status"] == "ok" and len(cat["apps"]) == 2
-        assert mp.get_asset("local-chat", "icon.svg") is not None
-        assert time.monotonic() - t0 < 2
-    finally:
-        mp._CATALOG_LOCK.release()
-
-
 def test_crashing_build_backs_off_and_refresh_is_rate_limited(env, monkeypatch):
     monkeypatch.setattr(mp, "REFRESH_MIN_INTERVAL_S", 60)
     _old_cache(env)
@@ -1535,20 +1498,6 @@ def test_crashing_build_backs_off_and_refresh_is_rate_limited(env, monkeypatch):
     mp._write_cache(cache)
     mp.catalog(refresh=True)
     assert built == [1, 1]
-
-
-def test_old_backends_and_the_package_path_are_gone():
-    # The GitHub-backed catalog before the API…
-    for name in ("SOURCE_GIT", "SOURCE_API", "DEFAULT_FEATURED", "CATEGORY_ORDER", "repo_config",
-                 "forced_source", "mirror_dir", "_ls_tree", "_raw_url", "_download_api",
-                 "_copy_from_mirror", "_write_blobs", "_git", "_git_out", "_mirror_lock",
-                 # …and the release-package installer (§18.0 M2: no app code from Fused storage).
-                 "_stage", "_download_package", "_extract_package", "_fetch_release",
-                 "_prune_dropped", "_write_stamp", "MAX_PACKAGE_BYTES", "KEEP", "_sweep_staging",
-                 "STAGING_TTL_S"):
-        assert not hasattr(mp, name), name
-    src = inspect.getsource(mp)
-    assert "marketplace_release" not in src.replace("`marketplace_release`", "")
 
 
 def test_snapshot_fields_survive_odd_types(env):

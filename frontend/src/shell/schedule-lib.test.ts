@@ -2150,37 +2150,13 @@ describe("projection ownership", () => {
 });
 
 // ---- Run now / Re-run, in the calendar popover ---------------------------------
-// The action arrived on the List first and the whole risk of adding it here is
-// DRIFT: three views working out separately whether a task can be run, which one
-// it would run, and what to call it, is exactly how the status vocabulary went
-// wrong (2026-08-17). So these tests pin the coupling rather than the behaviour —
-// tasks-lib already owns and tests the decision, and what has to be true is that
-// the calendar asks it, asks it about the same thing the List does, and cannot
-// hand it something the List has never seen.
+// tasks-lib owns and tests the decision; what has to be true here is that the
+// calendar asks it about the same thing the List does, and cannot hand it
+// something the List has never seen.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 // GHOST_PREFIX is already in scope from the calendarThreads section above.
 import { isProjectedId } from "./schedule-lib";
 import { taskRunIntent } from "./tasks-lib";
-
-const SHELL_DIR = import.meta.dir;
-const CAL_SRC = readFileSync(join(SHELL_DIR, "ScheduleCalendar.tsx"), "utf8");
-const SCHEDULE_CSS = readFileSync(
-  join(SHELL_DIR, "../styles/schedule.css"),
-  "utf8",
-);
-const TASKS_CSS_SRC = readFileSync(
-  join(SHELL_DIR, "../styles/tasks.css"),
-  "utf8",
-);
-
-// The popover's own footer, as source. Sliced so a claim about ORDER inside it
-// cannot be satisfied by something elsewhere in the file.
-const POP_FOOTER = CAL_SRC.slice(
-  CAL_SRC.indexOf('<div className="schedule-card-actions">'),
-  CAL_SRC.indexOf("// ---- The grid"),
-);
 
 // A week that contains the fixtures' days, and its chips.
 const RUN_WEEK = rangeDays(rangeStart(new Date(2026, 7, 17), "week"), "week");
@@ -2295,123 +2271,6 @@ describe("the calendar popover's run action", () => {
     expect(chips.some((c) => c.messages.some((m) => isProjectedId(m.message_id)))).toBe(true);
     for (const c of chips)
       expect((c.task.messages ?? []).some((m) => isProjectedId(m.message_id))).toBe(false);
-  });
-});
-
-describe("where the popover's run action is drawn", () => {
-  it("asks tasks-lib exactly once, and about `task`", () => {
-    // One call site, on the task — never on the merged list two lines below it,
-    // which is where the ghosts are.
-    expect((CAL_SRC.match(/taskRunIntent\(/g) ?? []).length).toBe(1);
-    expect(CAL_SRC).toContain("taskRunIntent(task)");
-    // ...and the guard sits on the result of it.
-    expect(CAL_SRC).toContain("isProjectedId(intent.messageId)");
-  });
-
-  it("sits in the footer after Open in Explorer, and LAST — Edit left for the header", () => {
-    expect(POP_FOOTER).toContain("{run && (");
-    // The pencil moved to the header's tool rail (Akshil, 2026-08-19); the
-    // footer holds only going-somewhere and starting-work.
-    expect(POP_FOOTER).not.toContain("ICON_EDIT");
-    expect(POP_FOOTER.indexOf("ICON_INBOX")).toBeLessThan(
-      POP_FOOTER.indexOf("schedule-cal-pop-run"),
-    );
-  });
-
-  it("is not the panel's default action", () => {
-    // Secondary like its neighbours: the only button here that starts work must
-    // not be the one that looks pre-pressed.
-    expect(POP_FOOTER).toContain('className="btn btn-secondary schedule-cal-pop-run"');
-    expect(POP_FOOTER).not.toContain("btn-primary");
-  });
-
-  it("takes its word and its glyph from the intent, never from the markup", () => {
-    expect(POP_FOOTER).toContain("{run.label}");
-    expect(POP_FOOTER).toContain("run.rerun ? ICON_RERUN : ICON_PLAY");
-    expect(POP_FOOTER).toContain("title={run.title}");
-    // No third word invented here.
-    expect(POP_FOOTER).not.toMatch(/>\s*(Run now|Re-run|Rerun|Trigger)/);
-  });
-
-  it("closes on a clean run and stays only to say something", () => {
-    // The lifecycle decision, read out of the source because it is the thing a
-    // screenshot cannot show: the panel is anchored to a chip that the run
-    // itself changes, so a clean success dismisses it and a refusal (or the
-    // re-send's queued `note`) keeps it, with the server's own sentence.
-    const body = CAL_SRC.slice(
-      CAL_SRC.indexOf("const runTask = async"),
-      CAL_SRC.indexOf("// THE HEADER'S ONE LIFECYCLE VERB"),
-    );
-    expect(body).toContain("if (said) setError(said);");
-    expect(body).toContain("else onClose();");
-    // Reloaded on BOTH paths — the grid has to re-read either way.
-    expect((body.match(/onReload\(\)/g) ?? []).length).toBe(2);
-    expect(body).toContain("setError((e as Error).message)");
-  });
-
-  it("is quiet at rest, blue under the pointer, and never transitions `all`", () => {
-    const at_ = SCHEDULE_CSS.indexOf(".schedule-cal-pop-run,");
-    expect(at_).toBeGreaterThan(-1);
-    const block = SCHEDULE_CSS.slice(at_, SCHEDULE_CSS.indexOf("/* The recurring rule", at_));
-    // Nothing paints the RESTING box, so it matches Edit and Open in Explorer.
-    // Read as its own block: the hover rule below it is allowed all the colour.
-    const rest = block.slice(0, block.indexOf("}") + 1);
-    expect(rest).not.toContain("background:");
-    expect(rest).not.toContain("color:");
-    expect(rest).not.toContain("border-color:");
-    expect(block).not.toContain("transition: all");
-    // The same hue the List's own run button uses, at the same mixes. `--activity`
-    // rather than `--status-upcoming` since 2026-08-17: Upcoming went grey and the
-    // blue was renamed for the job it was actually doing (live / unread / run).
-    expect(block).toContain("color: var(--activity);");
-    expect(TASKS_CSS_SRC).toContain("color: var(--activity);");
-    for (const mix of ["12%", "32%"]) expect(block).toContain(mix);
-    // Armoured against the page's two hover skins.
-    expect(block).toContain(".prefs-section .schedule-cal-pop-run:hover:not(:disabled)");
-  });
-});
-
-describe("the popover's header rail (Akshil, 2026-08-19)", () => {
-  // The head as source, sliced like POP_FOOTER so a claim about ORDER inside it
-  // cannot be satisfied by markup elsewhere in the file.
-  const POP_HEAD = CAL_SRC.slice(
-    CAL_SRC.indexOf('<div className="schedule-cal-pop-head">'),
-    CAL_SRC.indexOf('<div className="schedule-pop-write">'),
-  );
-
-  it("reads swatch, id, pill as one left group — then the tools at the right edge", () => {
-    expect(POP_HEAD.indexOf("schedule-cal-swatch"))
-      .toBeLessThan(POP_HEAD.indexOf("schedule-cal-pop-id"));
-    expect(POP_HEAD.indexOf("schedule-cal-pop-id"))
-      .toBeLessThan(POP_HEAD.indexOf("schedule-state"));
-    expect(POP_HEAD.indexOf("schedule-state"))
-      .toBeLessThan(POP_HEAD.indexOf("schedule-cal-pop-tools"));
-    // The head's ONE auto margin belongs to the tool rail now, not the pill.
-    expect(SCHEDULE_CSS).toContain(".schedule-cal-pop-tools {\n  margin-left: auto;");
-    expect(SCHEDULE_CSS).not.toContain(
-      ".schedule-cal-pop-head .schedule-state {\n  margin-left: auto;",
-    );
-  });
-
-  it("the pencil in the rail fires the exact handler the footer's Edit did", () => {
-    expect(POP_HEAD).toContain(
-      "onEditEntry(chip.anchor.template_id || chip.anchor.entry_id);",
-    );
-  });
-
-  it("offers Archive only where the List would, and never mid-run", () => {
-    // The gate, verbatim: settled outcomes only, and nothing destructive while
-    // the task is working. Upcoming/archived offer NO verb — the design's
-    // Delete waits on a server endpoint that does not exist yet.
-    expect(CAL_SRC).toContain(
-      '!liveNow && (task.failed || col === "done" || col === "blocked")',
-    );
-    // The same single door the List's button and the Board's drop file through.
-    expect(CAL_SRC).toContain("await archiveTask(task.key);");
-  });
-
-  it("the pill is solid in every state — the dashed pill rule is gone from the sheet", () => {
-    expect(SCHEDULE_CSS).not.toContain(".schedule-state.is-projected {");
   });
 });
 

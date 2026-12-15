@@ -234,14 +234,3 @@ def test_mkbuild(tmp_path):
     assert apps.mkbuild(d) == {"dir": d, "existed": True}
     with pytest.raises(ValueError, match="absolute dir"):
         apps.mkbuild("rel")
-
-
-def test_reveal(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(apps.subprocess, "Popen", lambda argv, **kw: calls.append(argv))  # kw: close_fds=False
-    assert apps.reveal(str(tmp_path)) == {"dir": str(tmp_path)}
-    assert calls == [["open", str(tmp_path)]]
-    for bad in ("", "rel", str(tmp_path / "missing")):
-        with pytest.raises(ValueError, match="existing folder"):
-            apps.reveal(bad)
-    assert len(calls) == 1

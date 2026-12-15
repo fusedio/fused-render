@@ -128,7 +128,10 @@ function TaskStarButton({ task, nested = false, className }: TaskStarProps) {
     "aria-pressed": on,
     // One label, the state in `aria-pressed` (RailPeek's star).
     "aria-label": "Favourite",
-    title: on ? STAR_ON_TITLE : STAR_OFF_TITLE,
+    // The app's own hint, not `title`: the star stands over a caption of its
+    // own (the head's time, `.task-head-starslot`), and a hint walk that finds
+    // no hint on the star goes on to the one beneath it (platform/lib/hints).
+    "data-hint": on ? STAR_ON_TITLE : STAR_OFF_TITLE,
     "data-task-star": key,
     onClick: press,
   };

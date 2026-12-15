@@ -42,16 +42,6 @@
 // (claude-rail-lib `chipDoor`'s `pageRoot`), so the card hears a hop the
 // rail makes in place (the explorer keeps one rail from folder to file) and
 // a node selected on the canvas.
-//
-// HOW MANY PAGE RAILS ARE MOUNTED (`registerPageRail`, `usePageRailCount`):
-// the shell's fallback rail (FallbackRail; owner, 2026-11-05) stands only
-// while no page draws a rail of its own — one count, read in one place, so
-// the two never stand together. Every page rail counts from its mount to its
-// unmount, shown or hidden (a hidden page rail has no favourite to draw, and
-// neither would the fallback). Said SYNCHRONOUSLY, not coalesced like the
-// rest of this store, and from the rails' layout phase: a hop unmounts one
-// page and mounts the next in one commit, and the fallback's re-render lands
-// before that commit paints — no frame with two rails, or none.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { TaskPulseTask } from "@platform/lib/api";
 import { clearFavOpen, favOpenedAtMs, useFavOpen } from "@platform/lib/last-chat";
@@ -179,7 +169,7 @@ export function registerRail(
  *  `openChat` — the page's pane door, which expands the pane and remounts
  *  its chat on the href (CanvasPage `openChatHere`, AppPage), behind the
  *  composer's leave guard — registered with the rail. Null for a rail that
- *  gave none (the shell's fallback: the href navigates). */
+ *  gave none (the href navigates). */
 export function railDoor(rail: HTMLElement | null): ((href: string) => void | Promise<boolean>) | null {
   return (rail && doors.get(rail)) ?? null;
 }
@@ -287,45 +277,6 @@ function subscribeBot(fn: () => void): () => void {
 
 export function useBotCard(): string | null {
   return useSyncExternalStore(subscribeBot, botCardUp, botCardUp);
-}
-
-/** THE FAVOURITE THE PANE'S COLLAPSE GIVES BACK (owner, 2026-11-06: "if I
- *  have a fav window and click Open, the sidebar expands and shows the
- *  chat, and the fav window closes; when I close that sidebar it opens the
- *  fav popup again"): the Open door of the favourite's card (FavouritePeek)
- *  closes it and leaves its key here; the rail hears the pane turn from
- *  open to shut and opens that favourite again (ClaudeRail, `takeFavRestore`).
- *  Anything else taking window B meanwhile — another favourite, a bot —
- *  forgets it: the window moved on. Per document, like the rail stack.
- *
- *  ARMED, THEN CONFIRMED (reviewer): the door arms it, but the pane does
- *  not always open on it — the composer's leave guard refused, the href
- *  led to a page with no pane — and an armed key waiting forever would pop
- *  the favourite up on some later, unrelated collapse. A rail standing
- *  beside an OPEN pane confirms it (`confirmFavRestore`, on every render
- *  with the pane open: the door's own show, or a pane already up); the
- *  collapse takes a confirmed key, or an unconfirmed one armed a moment
- *  ago (`RESTORE_GRACE_MS`: the door and the collapse in one breath, the
- *  rail's render in between not yet landed); anything older and
- *  unconfirmed is dropped. */
-let favRestore: { key: string; at: number; confirmed: boolean } | null = null;
-export const RESTORE_GRACE_MS = 3000;
-
-export function setFavRestore(key: string | null, now = Date.now()): void {
-  favRestore = key === null ? null : { key, at: now, confirmed: false };
-}
-
-/** The pane is open (ClaudeRail): an armed restore is a real one. */
-export function confirmFavRestore(): void {
-  if (favRestore) favRestore.confirmed = true;
-}
-
-/** The pending restore, and spent (header). */
-export function takeFavRestore(now = Date.now()): string | null {
-  const r = favRestore;
-  favRestore = null;
-  if (!r) return null;
-  return r.confirmed || now - r.at <= RESTORE_GRACE_MS ? r.key : null;
 }
 
 /** A keyboard press on a favourite's ring (header): its card takes the
@@ -478,38 +429,6 @@ export function resetFavHoverForTests(): void {
   hoverKey = null;
 }
 
-let pageRails = 0;
-const pageSubs = new Set<() => void>();
-
-/** A page's rail mounted (header): counted until the answer runs, once. */
-export function registerPageRail(): () => void {
-  pageRails += 1;
-  for (const fn of [...pageSubs]) fn();
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    pageRails -= 1;
-    for (const fn of [...pageSubs]) fn();
-  };
-}
-
-export function pageRailCount(): number {
-  return pageRails;
-}
-
-function subscribePages(fn: () => void): () => void {
-  pageSubs.add(fn);
-  return () => {
-    pageSubs.delete(fn);
-  };
-}
-
-/** How many page rails are mounted now (header), re-rendering on each. */
-export function usePageRailCount(): number {
-  return useSyncExternalStore(subscribePages, pageRailCount, pageRailCount);
-}
-
 export function favPeekState(): FavPeekState {
   return seen;
 }
@@ -533,12 +452,10 @@ export function resetFavPeekStoreForTests(): void {
   dirty = false;
   rails = [];
   pendingAt = 0;
-  pageRails = 0;
   boxOwner = null;
   if (boxRelease !== null) clearTimeout(boxRelease);
   boxRelease = null;
   botCard = null;
-  favRestore = null;
 }
 
 /** THIS WINDOW'S OPEN FAVOURITE, checked against the pulse's stars

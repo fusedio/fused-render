@@ -1,0 +1,100 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:50.965Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Summarise the notes in this folder\" into combobox \"Ask Claude about this folder…\"",
+        "target": {
+          "role": "combobox",
+          "name": "Ask Claude about this folder…",
+          "placeholder": "Ask Claude about this folder…"
+        },
+        "value": "Summarise the notes in this folder"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"When: Now\"",
+        "target": {
+          "role": "button",
+          "name": "When: Now"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap menuitem \"Tomorrow at 9:00am\" in \"Run\"",
+        "target": {
+          "role": "menuitem",
+          "name": "Tomorrow at 9:00am",
+          "within": "Run"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Schedule\"",
+        "target": {
+          "role": "button",
+          "name": "Schedule"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/task-composer.e2e.ts::Side-panel%20composer::schedules%20a%20task%20for%20later%20instead%20of%20running%20it",
+      "targetId": "chromium",
+      "instructionDigest": "cea3f64fd85f82df12b83e79bd21cb8fb03497fcd2dd4ca91f51a9b1227b71aa",
+      "paramsDigest": "40ccc126ba4d6617bfd7a78abe287998dfc9b25264eaa8b8f7b5d013697a2317",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "I typed \"Summarise the notes in this folder\" into the side panel and set When to \"Tomorrow · 9:00am\", which changed the Send button to Schedule. I pressed Schedule once. The panel now shows a \"Scheduled · Tomorrow · 9:00am\" status. A new task T001 appears under Upcoming, marked \"Scheduled, next run…",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/2525ec65-2ae0-4ba0-a819-c6b8e2021b36/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F2525ec65-2ae0-4ba0-a819-c6b8e2021b36%2Fproject:",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/2525ec65-2ae0-4ba0-a819-c6b8e2021b36/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F2525ec65-2ae0-4ba0-a819-c6b8e2021b36%2Fproject:",
+    "endAnchors": [
+      {
+        "text": "Recent chats"
+      },
+      {
+        "role": "link",
+        "name": "Summarise the notes in this folder"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "text": "Summarise the notes in this folder"
+      },
+      {
+        "name": "1 message",
+        "text": "1"
+      },
+      {
+        "role": "list",
+        "name": "Chats on project"
+      }
+    ],
+    "endWaitMs": 13673,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

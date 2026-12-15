@@ -95,8 +95,18 @@ def test_marketplace_link_hands_slug_to_shell(tmp_path):
         "_fetch_market=sine-starter"
 
 
+def test_deployment_link_opens_the_add_dialog(tmp_path):
+    """A workbench's Connect Fused Render link lands on Preferences with the
+    Add dialog open on it; nothing is written by the GET."""
+    path, query = _route(tmp_path, "fused-render://open?deployment=eyJ2IjoxfQ")
+    assert path == "/preferences"
+    assert query == "tab=integrations&s=workbench-deployments&add-deployment=eyJ2IjoxfQ"
+
+
 @pytest.mark.parametrize(
     "src", ["whatever", "fused-render://open?page=x", "fused-render://launch",
+            # A setup link outside the base64url alphabet is never handed on.
+            "fused-render://open?deployment=", "fused-render://open?deployment=<script>",
             # A Marketplace link whose slug is not a slug is never handed on.
             "fused-render://open?marketplace=", "fused-render://open?marketplace=../etc",
             "fused-render://open?marketplace=Sine_Starter", "fused-render://open?marketplace=a"],
@@ -104,12 +114,6 @@ def test_marketplace_link_hands_slug_to_shell(tmp_path):
 def test_unknown_link_is_a_400(tmp_path, src):
     resp = _client(tmp_path).get("/clone", params={"src": src}, follow_redirects=False)
     assert resp.status_code == 400
-
-
-def test_old_clone_routes_are_gone(tmp_path):
-    client = _client(tmp_path)
-    assert client.post("/api/clone", json={"src": DEEPLINK}, headers=FUSED).status_code in (404, 405)
-    assert client.get("/api/clone/info", params={"src": DEEPLINK}).status_code == 404
 
 
 def test_fetch_git_builds_through_appfetch(tmp_path, monkeypatch):

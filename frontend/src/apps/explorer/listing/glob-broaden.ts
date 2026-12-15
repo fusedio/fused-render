@@ -91,7 +91,7 @@ export interface BroadenOffer {
 }
 
 // A whitespace-only query (no literal `*` typed at all) DOES settle in
-// `mode: "glob"` server-side (SPEC-search-space-wildcard.md §1), but this
+// `mode: "glob"` server-side, but this
 // ladder never gets to see it as a genuine widen candidate: it is gated out
 // here, kept deliberately conservative rather than generalized to "would
 // this resolve to glob mode" — a query with no literal `*` is left entirely

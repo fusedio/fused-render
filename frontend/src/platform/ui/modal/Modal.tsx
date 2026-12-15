@@ -24,7 +24,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -41,6 +40,7 @@ import {
   type PopoverGrip,
   type PopoverLimits,
 } from "./popover-place";
+import { flipGrip, railOnLeft } from "@platform/lib/rail-side";
 import { OVERLAY_EXIT_MS } from "@platform/lib/exit-animation";
 import {
   CLOSE_CONTROL_SELECTOR,
@@ -167,6 +167,14 @@ export interface ModalProps {
   // the next one actually closes (RowEditorModal). Arming is cleared by
   // interacting with the form again, not by a timeout.
   dirty?: boolean;
+  // Asked once the busy/dirty guards have said close, before the exit runs: a
+  // caller whose body holds its own unsent work (a framed page's leave guard)
+  // answers here. false keeps the modal as it is; a throw is a yes.
+  beforeClose?: () => boolean | Promise<boolean>;
+  // Asked on unmount, before the focus goes back to what had it when the
+  // dialog opened: false leaves the focus where it is now (the settings
+  // modal left by a hop — the page the hop opened has it). Default yes.
+  shouldRestoreFocus?: () => boolean;
   // Extra class on the dialog for per-modal width/padding tweaks
   // (e.g. "templates-editor", "templates-import").
   dialogClassName?: string;
@@ -181,8 +189,7 @@ export interface ModalProps {
   // Drop the `deploy-body` form vocabulary from the body — its descendant
   // `button`/`p` rules (fields.css) out-specify a component's own classes and
   // would re-skin a surface that arrives already designed. For hosting a
-  // component lifted verbatim from a page (the /apps composer in the sidebar's
-  // New app modal, D489); every FORM modal keeps the default.
+  // component lifted verbatim from a page.
   plainBody?: boolean;
   /** The ✕ in the head's LEFT corner, before the title — the rail cards'
    *  seat (TasksPeek, the bot card). Default: the right end. */
@@ -200,6 +207,11 @@ export interface ModalProps {
   // container is a different (top) document than the one this script's own
   // `document` global points at.
   getContainer?: () => Element | null;
+  /** Bumped by the caller to close the dialog the chassis' own way (the exit
+   *  animation, the busy and dirty guards), as the ✕ would — for a close asked
+   *  from somewhere the chassis cannot hear: the settings modal's framed page
+   *  hearing Escape (D1582). A popover's opener has `popover.closeSignal`. */
+  closeSignal?: number;
   /**
    * POPOVER PRESENTATION (owner, 2026-11-07: the rail's + opens the New task
    * card "like the popover for task chats" — the same card, floating beside
@@ -276,7 +288,7 @@ export interface ModalProps {
      *  anchor again. Absent: no grips. */
     /** WHERE IT STANDS, THE CALLER'S WAY (owner, 2026-11-08: the +'s card is
      *  window A's and must keep clear of window B's card, as the rail's own
-     *  cards do — rail-peek-lib `placeClear`): asked for the box on every
+     *  cards do — rail-slots-lib `placeColumn`): asked for the box on every
      *  measure, with the size wanted; null falls back to `popoverPlacement`
      *  above. `placeKey` re-measures when it changes (window B's box). */
     place?: (want: { width: number; height: number }) => PopoverBox | null;
@@ -331,12 +343,11 @@ export interface ModalProps {
     onBox?: (box: { left: number; top: number; width: number; height: number } | null) => void;
     /** THE CALLER MOVES THE CARD BY ITS HEAD (the rail's pinned window,
      *  claude-rail useCardMove; owner, 2026-11-17): the dialog's pointerdown
-     *  and double-click go to it, and its class to the layer. Where the card
+     *  goes to it, and its class to the layer. Where the card
      *  then stands is the caller's `place`. Absent: no such handlers. */
     move?: {
       className: string;
       onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
-      onDoubleClick: (e: ReactMouseEvent<HTMLElement>) => void;
       /** The layer's z-index, when the caller stacks it itself (the rail's
        *  free pins: last pressed on top); absent, its class rules. */
       zIndex?: number | null;
@@ -345,6 +356,13 @@ export interface ModalProps {
 }
 
 const POPOVER_GRIPS: readonly PopoverEdge[] = ["l", "t", "b", "tl", "bl"];
+
+/** …as they stand on screen: beside a rail on the left (platform/lib
+ *  rail-side) the mirror's, the edge away from the rail being the right one.
+ *  A held grip is named back for `popoverDrag` by the same turn. */
+function popoverGrips(): readonly PopoverGrip[] {
+  return railOnLeft() ? POPOVER_GRIPS.map(flipGrip) : POPOVER_GRIPS;
+}
 
 /** Presses inside these never dismiss a popover-mode dialog (Modal `popover`). */
 const POPOVER_KEEP = '.modal-overlay, [role="dialog"], [data-radix-popper-content-wrapper], [data-modal-popover-keep]';
@@ -363,6 +381,8 @@ export function Modal({
   initialFocus,
   focusSignal = 0,
   dirty = false,
+  beforeClose,
+  shouldRestoreFocus,
   dialogClassName,
   closeTitle,
   plainBody = false,
@@ -370,6 +390,7 @@ export function Modal({
   hideClose = false,
   headActions,
   getContainer,
+  closeSignal: closeSignalProp,
   popover,
 }: ModalProps) {
   const titleId = useId();
@@ -387,6 +408,8 @@ export function Modal({
   const { closing, requestClose } = useDeferredClose(onClose, OVERLAY_EXIT_MS);
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<Element | null>(null);
+  const shouldRestoreFocusRef = useRef(shouldRestoreFocus);
+  shouldRestoreFocusRef.current = shouldRestoreFocus;
   const [confirmClose, setConfirmClose] = useState(false);
   // The popover's pin, as it is NOW — read by the document listeners and the
   // unmount below, which are bound once.
@@ -442,6 +465,7 @@ export function Modal({
         back?.focus?.({ preventScroll: true });
         return;
       }
+      if (shouldRestoreFocusRef.current && !shouldRestoreFocusRef.current()) return;
       const el = restoreRef.current as HTMLElement | null;
       el?.focus?.();
     };
@@ -534,6 +558,7 @@ export function Modal({
     return () => dialog.removeEventListener("focusout", onFocusOut);
   }, []);
 
+  const askingBeforeClose = useRef(false);
   const attemptClose = useCallback(() => {
     // Armed is a latch, not a countdown: no timer re-clears it, so a press that
     // finds the guard already armed always closes. Rules live in dirty-guard.ts.
@@ -543,8 +568,26 @@ export function Modal({
       setConfirmClose(true);
       return;
     }
-    requestClose();
-  }, [busy, dirty, confirmClose, requestClose]);
+    if (!beforeClose) {
+      requestClose();
+      return;
+    }
+    // One question at a time: a second Escape or the ✕ while the first is
+    // still being answered would ask the caller's guard twice.
+    if (askingBeforeClose.current) return;
+    askingBeforeClose.current = true;
+    void (async () => {
+      let ok = true;
+      try {
+        ok = await beforeClose();
+      } catch {
+        ok = true;
+      } finally {
+        askingBeforeClose.current = false;
+      }
+      if (ok) requestClose();
+    })();
+  }, [busy, dirty, confirmClose, requestClose, beforeClose]);
 
   // Esc is handled at the document level (bubble phase), not on the dialog
   // subtree — so it keeps working even if focus momentarily escapes to <body>.
@@ -585,9 +628,9 @@ export function Modal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attemptClose]);
 
-  // POPOVER: the opener closes it the chassis' own way (the exit animation,
-  // the busy and dirty guards) — `closeSignal` bumped by the opener.
-  const closeSignal = popover?.closeSignal ?? 0;
+  // The caller (or a popover's opener) closes it the chassis' own way (the
+  // exit animation, the busy and dirty guards) — `closeSignal` bumped.
+  const closeSignal = closeSignalProp ?? popover?.closeSignal ?? 0;
   const seenSignal = useRef(closeSignal);
   useEffect(() => {
     if (closeSignal === seenSignal.current) return;
@@ -772,9 +815,10 @@ export function Modal({
     let next: PopoverBox & { height: number };
     if (resize.drag) next = resize.drag(start.edge, start.box, e.clientX - start.x, e.clientY - start.y);
     else {
-      if (!view || !isPopoverEdge(start.edge)) return;
+      const edge = railOnLeft() ? flipGrip(start.edge) : start.edge;
+      if (!view || !isPopoverEdge(edge)) return;
       const asked = popoverDrag(
-        start.edge,
+        edge,
         start.box,
         e.clientX - start.x,
         e.clientY - start.y,
@@ -783,7 +827,7 @@ export function Modal({
         start.floor,
         start.bounds ?? undefined,
       );
-      next = resize.adjust ? resize.adjust(asked, start.edge, start.box) : asked;
+      next = resize.adjust ? resize.adjust(asked, edge, start.box) : asked;
     }
     dragLast.current = next;
     setDragBox((was) =>
@@ -939,7 +983,7 @@ export function Modal({
               },
               onPointerEnter: () => popover.onPointerEnter?.(),
               onPointerLeave: () => popover.onPointerLeave?.(),
-              ...(popover.move ? { onPointerDown: popover.move.onPointerDown, onDoubleClick: popover.move.onDoubleClick } : {}),
+              ...(popover.move ? { onPointerDown: popover.move.onPointerDown } : {}),
             }
           : {})}
       >
@@ -1055,7 +1099,7 @@ export function Modal({
             height: dragBox?.height ?? place?.height ?? 0,
           }}
         >
-          {(resize.grips ?? POPOVER_GRIPS).map((edge) => (
+          {(resize.grips ?? popoverGrips()).map((edge) => (
             <div
               key={edge}
               className={"modal-popover-grip is-" + edge + (gripHeld === edge ? " is-active" : "")}
@@ -1076,7 +1120,7 @@ export function Modal({
               onLostPointerCapture={() => dragStart.current && endDrag()}
             />
           ))}
-          {(resize.grips ?? POPOVER_GRIPS).map((e) => (
+          {(resize.grips ?? popoverGrips()).map((e) => (
             <div key={"ring-" + e} className={"rail-grip-ring is-" + e} />
           ))}
         </div>

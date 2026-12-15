@@ -12,11 +12,6 @@ describe("showingSearchHits", () => {
     expect(showingSearchHits(IDLE, false)).toBe(false);
   });
 
-  test("a typed-but-uncommitted query with no answer ever fetched (idle) shows the folder", () => {
-    // Ctrl/Cmd+L lands here: seeded, escaping, uncommitted, nothing ever asked.
-    expect(showingSearchHits(IDLE, false)).toBe(false);
-  });
-
   test("a settled answer with rows, committed, shows the hits", () => {
     expect(showingSearchHits(OK, false)).toBe(true);
   });

@@ -89,21 +89,27 @@ def busy(home: str) -> bool:
     return _main_open(home, str(chat.load(home).get("main") or ""))
 
 
+def row(s: store.Expert) -> dict:
+    """One `fused.bots` row, in the bots' row shape (`bots/routes._app_bot`) with `kind: "expert"`. Withheld like a
+    bot's: memory, skills, the inbox, its folder and its home. `owner` names the app that owns it
+    (experts/owned.py), None for the user's own. Raises on an unreadable home."""
+    st = chat.load(s.home)
+    last = chat.last(s.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
+    working = busy(s.home)
+    return {"id": s.id, "name": s.name, "kind": "expert", "preset": None,
+            "description": " ".join(s.about.split())[:DESC_MAX],
+            "status": "running" if working else "idle", "busy": working, "task": "", "note": "",
+            "step": 0, "waitingOn": None, "model": None, "effort": None, "face": s.face,
+            "hidden": False, "pinned": bool(st.get("pinned")),
+            "updated": (last or {}).get("at") or 0, "owner": {"app_id": s.app} if s.app else None}
+
+
 def roster() -> list[dict]:
-    """One `fused.bots` row per expert, in the bots' row shape (`bots/routes._app_bot`) with `kind: "expert"`.
-    Withheld like a bot's: memory, skills, the inbox, its folder and its home."""
+    """One `fused.bots` row per expert (`row`)."""
     out = []
     for s in store.all():
         try:
-            st = chat.load(s.home)
-            last = chat.last(s.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
-            working = busy(s.home)
-            out.append({"id": s.id, "name": s.name, "kind": "expert", "preset": None,
-                        "description": " ".join(s.about.split())[:DESC_MAX],
-                        "status": "running" if working else "idle", "busy": working, "task": "", "note": "",
-                        "step": 0, "waitingOn": None, "model": None, "effort": None, "face": s.face,
-                        "hidden": False, "pinned": bool(st.get("pinned")),
-                        "updated": (last or {}).get("at") or 0})
+            out.append(row(s))
         except Exception:
             logger.debug("expert roster row failed", exc_info=True)
     return out

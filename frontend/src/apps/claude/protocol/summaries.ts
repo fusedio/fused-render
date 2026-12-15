@@ -10,7 +10,7 @@
 //     approve bytes they never saw (T:13805-13876);
 //   * every value is stringified rather than coerced — a stray object must read
 //     as its contents, never as "[object Object]".
-import { expertToolLabel } from "../experts/tool-labels";
+import { expertCard, expertOf, expertToolLabel } from "../experts/tool-labels";
 import { canvasToolLabel } from "../experts/view-card";
 import type {
   PermissionMode,
@@ -218,6 +218,12 @@ export function summarizePermission(row: Pick<PermissionRow, "tool" | "input">):
   // The host sidecars are never asked about (see ACP_KEY, CODEX_KEY).
   for (const k of SIDECAR_KEYS) if (k in inp) used.push(k);
 
+  // A task's new expert or a change to the app's own: what it is, in words (experts/tool-labels).
+  const expert = expertCard(row.tool, inp);
+  if (expert) {
+    for (const k of expert.covered) if (k in inp) used.push(k);
+    return out(expert.sub, expert.body);
+  }
   switch (row.tool) {
     case "Bash":
       return out(show("description"), show("command"));
@@ -563,7 +569,7 @@ export function toolRowLabel(
     case "Monitor":
       return out(v("Watched", "Watching"), first(inp.description) || first(inp.command));
   }
-  const expert = expertToolLabel(raw, inp.expert, !running) ?? canvasToolLabel(raw, inp, !running);
+  const expert = expertToolLabel(raw, expertOf(inp), !running) ?? canvasToolLabel(raw, inp, !running);
   if (expert) return out(expert, "", { title: raw });
   const mcp = mcpRowName(raw);
   if (mcp) return out(mcp, "", { title: raw });

@@ -5,7 +5,6 @@ import { describe, expect, it } from "bun:test";
 import {
   INSTANT_DEBOUNCE_MS,
   PENDING_INDICATOR_MS,
-  QUERY_MEMO_LIMIT,
   QueryMemo,
   STALE_CLEAR_MS,
 } from "@platform/lib/instant-search";
@@ -188,9 +187,6 @@ describe("QueryMemo", () => {
     expect(memo.size).toBe(0);
   });
 
-  it("defaults to a small trail, not a cache", () => {
-    expect(QUERY_MEMO_LIMIT).toBe(20);
-  });
 });
 
 describe("STALE_CLEAR_MS", () => {

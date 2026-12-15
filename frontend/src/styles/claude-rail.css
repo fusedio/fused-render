@@ -17,11 +17,36 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 0;
+  /* The first door (a host's panel toggle) on the header line every column
+     stands on (base.css `--chrome-head-pad`, D1584); it stood 10px down, 3px
+     under the panel's head beside it in a tabs host. */
+  padding: var(--chrome-head-pad) 0 10px;
   box-sizing: border-box;
   border-left: 1px solid var(--border);
   background: var(--bg);
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+/* THE HEADER RULE UNDER THE TOP DOOR (owner, 2026-12-04: "a line below the logo
+   on the left, on the right no line"; 2026-12-07: "a line below the new chat
+   icon … consistent with the header tabbar, full width"): the rail's New chat
+   door (ClaudeRail `plus`) is this rail's head, as the Fused mark is the left rail's, and
+   the same rule falls under it — the rail's full inner width, the left rail's
+   divider's colour and thickness (base.css `--chrome-rule`, sidebar.css
+   `.sidebar-rail-items`), on the header line's y (D1584). The doors below
+   start as far under it as the left rail's do (8px under the rule). */
+.claude-rail:has(> .claude-rail-nav > [data-rail-door="plus"])::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--chrome-head-h) - 1px);
+  left: 1px;
+  right: 0;
+  height: 1px;
+  background: var(--chrome-rule);
+  pointer-events: none;
+}
+.claude-rail-nav > [data-rail-door="plus"] {
+  /* 8px under the rule less the nav's 4px gap. */
+  margin-bottom: calc(var(--chrome-head-pad) + 8px - 4px);
 }
 /* THE RAIL REACHES THE WINDOW'S BOTTOM (owner, 2026-11-05: "like the left
    sidebar, it goes all the way to the bottom"): the rail is laid out above
@@ -73,9 +98,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  /* AT MOST TEN RINGS TALL (owner, 2026-11-05; ClaudeRail `--list-rows`,
-     claude-rail-lib LIST_ROWS_MAX): ten 28px seats, nine 4px gaps, the 4px
-     of wash padding — past that the list scrolls. */
+  /* AT MOST `--list-rows` RINGS TALL (ClaudeRail sets it; ten without):
+     that many 28px seats, the 4px gaps between them, the 4px of wash
+     padding — past that the list scrolls. */
   max-height: calc(var(--list-rows, 10) * 28px + (var(--list-rows, 10) - 1) * 4px + 4px);
   /* MORE ABOVE / BELOW (owner, 2026-11-05: "subtle indicators … you can
      scroll up and down"): the rings fade out at the edge there is more past
@@ -99,28 +124,12 @@
 .claude-rail.is-scroll .claude-rail-chats::-webkit-scrollbar {
   display: none;
 }
-/* THE SHELL'S FALLBACK RAIL (shell/claude-rail FallbackRail, App.tsx): two
-   wrappers around the page that are no box at all — the page laid out as it
-   always was — until the fallback stands, when they become a row: the page's
-   column (what #main is, restated), then the 48px rail at the right edge,
-   above the status bar. */
+/* THE SHELL'S PAGE WRAPPERS (App.tsx, in a frame or an embed): two boxes
+   that are no box at all — the page laid out as it always was. The host's
+   row is one of them made a box for good (`.ws-row`, workspace.css). */
 .shell-main-row,
 .shell-main-col {
   display: contents;
-}
-.shell-main-row:has(> .claude-rail:not([hidden])) {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-}
-.shell-main-row:has(> .claude-rail:not([hidden])) > .shell-main-col {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 .claude-rail.has-favs .sidebar-rail-items {
   /* NOTHING DRAWS PAST THE RAIL'S FOOT (under the status bar): the list
@@ -200,48 +209,36 @@
   box-shadow: none;
   color: var(--fg);
 }
-.claude-rail > .sidebar-rail-btn:hover::after {
-  background: rgba(var(--tint), 0.08);
+/* NO HOVER WASH on the rail's head controls (owner, 2026-12-04: "why do we
+   have this kind of hover effect on expand sidebar right rail … no need for
+   that"): the expand button and a host's panel toggle show only the cursor and
+   the keyboard ring — and no fill while the panel is open either ("same for
+   expanded sidebar highlight like we did for fused logo"). The New task door
+   is the rail's head too, the Fused mark's twin (2026-12-07: "bad hover
+   effect, check how we do on fused … logo"). */
+.claude-rail > .sidebar-rail-btn:hover::after,
+.claude-rail > .sidebar-rail-btn.is-open::after,
+.claude-rail > .sidebar-rail-btn.active::after,
+.claude-rail-nav > [data-rail-door="show-panel"]:hover::after,
+.claude-rail-nav > [data-rail-door="show-panel"].is-open::after,
+.claude-rail-nav > [data-rail-door="show-panel"].active::after,
+.claude-rail-nav > [data-rail-door="plus"]:hover::after,
+.claude-rail-nav > [data-rail-door="plus"].is-open::after,
+.claude-rail-nav > [data-rail-door="plus"].active::after {
+  background: none;
+  box-shadow: none;
 }
-/* The rail's inner edge (ClaudeRail `.claude-rail-seam`): pulled left, it opens
-   the pane. 6px of hit area straddling the rail's border, and the app's seam
-   hairline on hover — the explorer's reopen edge (.preview-side-reopen). */
-.claude-rail-seam {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -3px;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 3;
+.claude-rail > .sidebar-rail-btn.is-open,
+.claude-rail > .sidebar-rail-btn.active,
+.claude-rail-nav > [data-rail-door="show-panel"].is-open,
+.claude-rail-nav > [data-rail-door="show-panel"].active,
+.claude-rail-nav > [data-rail-door="plus"].is-open,
+.claude-rail-nav > [data-rail-door="plus"].active {
+  background: none;
+  box-shadow: none;
 }
-.claude-rail-seam::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 1px;
-  background: transparent;
-  pointer-events: none;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-/* Focused from the keyboard (its Enter opens the pane): the hover's hairline,
-   no ring. */
-.claude-rail-seam:focus-visible {
-  outline: none;
-}
-.claude-rail-seam:hover::after,
-.claude-rail-seam:focus-visible::after {
-  background: var(--seam-hot);
-  box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
 /* The rail's chats (ClaudeRail `.claude-rail-chats`): one status ring per chat,
-   in the List view's order, under the New task seat, in the sidebar's
-   scrolling middle (.sidebar-rail-scroll). The ring is the Tasks page's own
+   in the List view's order, under the New task seat. The ring is the Tasks page's own
    (schedule.css `.schedule-ring`), centred in the 28px seat; the seat's hover
    wash and `.active` are the sidebar's. */
 .claude-rail-chats {
@@ -334,11 +331,45 @@
   background: var(--rail-sep);
 }
 .claude-rail-seat.is-off {
-  opacity: 0.5;
+  opacity: 0.25;
   transition: opacity 120ms ease;
+}
+/* …one IN PROGRESS or BLOCKED (the board's two lanes: in_progress + queued
+   + a live background job's blue ring, tasks-lib `boardLane`; blocked +
+   needs_attention) at half, so live or stuck work in another tab
+   still reads (owner, 2026-12-09: "have the in progress and blocked to be
+   like 50% alpha rather than 25%"). Before the hover rule: same
+   specificity, the pointer still wins. */
+.claude-rail-seat.is-off:has(
+    .schedule-ring--in_progress,
+    .schedule-ring--queued,
+    .schedule-ring--background,
+    .schedule-ring--blocked,
+    .schedule-ring--needs_attention
+  ),
+/* …and its row in the count item's list, which wears the same ring now
+   (RailMoreList; owner, 2026-12-10). */
+.claude-rail-more-row.is-off:has(
+    .schedule-ring--in_progress,
+    .schedule-ring--queued,
+    .schedule-ring--background,
+    .schedule-ring--blocked,
+    .schedule-ring--needs_attention
+  ) {
+  opacity: 0.5;
 }
 .claude-rail-seat.is-off:hover,
 .claude-rail-seat.is-off:focus-within {
+  opacity: 1;
+}
+/* …and the same task's row in the count item's list (RailMoreList): an
+   inactive tab's task faded there too, plain under the pointer. */
+.claude-rail-more-row.is-off {
+  opacity: 0.25;
+  transition: opacity 120ms ease;
+}
+.claude-rail-more-row.is-off:hover,
+.claude-rail-more-row.is-off:focus-visible {
   opacity: 1;
 }
 /* A SECTION'S COUNT ITEM (ClaudeRail `moreOf`, claude-rail-lib `capSections`;
@@ -353,6 +384,17 @@
   color: var(--fg);
   font: inherit;
   cursor: pointer;
+}
+/* ITS OPEN LOOK, THE RINGS' OWN (`.claude-rail-chat.peeked`): the wash while
+   its list stands — or, beside a rail on the left, the card of a task behind
+   it (D1617) — and the step firmer with the hairline once that is held. The
+   item wore `.is-open` with nothing drawn for it: lit only under the pointer. */
+.claude-rail-more.is-open::after {
+  background: rgba(var(--tint), 0.08);
+}
+.claude-rail-more.is-open.is-pinned::after {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
 /* PLAIN WORDS, NO CHIP (Akshil, 2026-11-30: "remove the bg circle, choose
    some other style, it should be subtle but readable", "add a bit of
@@ -379,6 +421,124 @@
 .claude-rail-more.is-open .claude-rail-more-count {
   opacity: 1;
 }
+/* THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "a small list …
+   same elements … normal list view UI" — "this is like a window itself, just
+   … you don't have the header pin"): window A's box (its left, top, width
+   and height come from the rail, as the chat card's do) in the rail
+   window's card (`.claude-rail-peek-card`: the ground, the contrasting edge
+   and its halo, the shadow), holding Tasks-list rows (tasks.css
+   `.tasks-row`: 13px on a 16px line, 9px above and below, the hover fill,
+   hairlines between rows). One line a row: the place pill, the title — the
+   slack, ending in an ellipsis, right after its own pill — then the message
+   count and the time, in columns that line up down the list (a subgrid:
+   every row draws all three cells).
+   More rows than the window holds scroll inside it, on the shell's
+   hover-only bar (scrollbars.css: no `scrollbar-width` here, which would opt
+   out of it). Window A's stacking (`.claude-rail-peek`, 45). */
+.claude-rail-more-list {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  display: grid;
+  /* The status ring, the name (pill and title), the count, the time. */
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: var(--fg);
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent),
+    0 14px 36px var(--shadow-sm),
+    0 2px 6px var(--shadow-ink-soft);
+  font-size: 13px;
+  /* PART OF THE RAIL (owner, 2026-12-11: "make it look like part of the
+     rail"): the box runs on to the rail's edge (ClaudeRail `moreBox`), so
+     its own right edge goes — the rail's line is the edge there, broken by
+     the count item's tab in this same ground (RailPanelTab), as the panel
+     meets its ring's — and its shadow stops at the rail. */
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  clip-path: inset(-48px 0 -48px -48px);
+}
+/* …ON A RAIL ON THE LEFT (the "Tasks on the left" preference), the mirror:
+   the list stands to the rail's right, its left edge the rail's line. */
+:root.tasks-left .claude-rail-more-list {
+  border-right: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  clip-path: inset(-48px -48px -48px 0);
+}
+.claude-rail-more-row {
+  appearance: none;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.claude-rail-more-row + .claude-rail-more-row {
+  border-top: 1px solid var(--border);
+}
+/* …and the row of the chat the right panel shows, as the Tasks list marks
+   the row last opened (tasks.css `.tasks-row.is-selected`: the hover fill). */
+.claude-rail-more-row:hover,
+.claude-rail-more-row.is-current,
+.claude-rail-more-row:focus-visible {
+  background: var(--row-bg-hover);
+  outline: none;
+}
+/* The pill keeps its whole name and the title gives way first; a list too
+   narrow for even the pill clips it here rather than over the count. */
+.claude-rail-more-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+/* The Tasks list's title (tasks.css `.tasks-title`): regular, 600 unread. */
+.claude-rail-more-title {
+  /* The row's slack, PER ROW (owner, 2026-12-11: "because of another folder
+     name being big" every title was cut at half width): the pill keeps its
+     own name's width and the title takes what is left. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.claude-rail-more-title.is-unread {
+  font-weight: 600;
+}
+.claude-rail-more-row .tasks-row-msgs,
+.claude-rail-more-row .tasks-row-time {
+  justify-self: end;
+}
+/* THE ROW'S STATUS RING (owner, 2026-12-10): the rail ring's own
+   (`.schedule-ring`), first in the row. */
+.claude-rail-more-ring {
+  display: flex;
+}
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
    section, under the git seats and a tight hairline of its own. The ring
    whose card is up (`.is-open`, the shell's FavouritePeek) wears the pinned
@@ -387,8 +547,8 @@
    A SHORT RAIL WITH MANY STARS: the list above gives up its rings first —
    this block's shrink is a token beside the list's, so the flex algorithm
    takes the list down to nothing before it touches this — and then this
-   block shrinks too and SCROLLS inside the rail, its scrollbar hidden like
-   the sidebar's own scrolling middle (.sidebar-rail-scroll). ITS FLOOR is
+   block shrinks too and SCROLLS inside the rail, its scrollbar hidden. ITS
+   FLOOR is
    three rings (fewer stars: all of them — ClaudeRail sets `--fav-floor`),
    and the Git section gives way BEFORE it (below: it shrinks and clips),
    so on a short rail the floor still fits above the items' clip and every
@@ -412,23 +572,6 @@
 }
 .claude-rail-favs::-webkit-scrollbar {
   display: none;
-}
-/* …and the Git section is what gives way to that floor: with favourites
-   drawn it shrinks and clips its last seats, rather than the favourites
-   falling under the clip. Its shrink is a token beside the favourites'
-   own, so it gives nothing until they stand on their floor (`min-height`
-   freezes them there, and the flex algorithm hands the rest to this). The
-   3px inside the clip is the seats' focus-outline room. */
-.claude-rail.has-favs .claude-rail-git {
-  flex: 0 0.000001 auto;
-  min-height: 0;
-  width: 100%;
-  overflow: hidden;
-  padding: 3px 0;
-  margin: -3px 0;
-}
-.claude-rail.has-favs .claude-rail-git > * {
-  flex-shrink: 0;
 }
 .claude-rail .sidebar-rail-sep.is-tight {
   /* The same 4px as the left rail's dividers (sidebar.css
@@ -503,10 +646,12 @@
   width: 100%;
   height: 100%;
 }
-.claude-rail-bot .sidebar-rail-dot {
-  position: absolute;
+/* Its status dot (D1639; `.bot-dot`, platform/ui/bot-dot.css), in the
+   corner the seat's dot always sat in. */
+.claude-rail-bot .bot-dot {
   right: 4px;
   bottom: 4px;
+  border-width: 1px;
 }
 /* THE BOT WHOSE CARD IS UP (ClaudeRail `.peeked` on a bot's ring; BotPeek,
    2026-11-05): THE CHAT RINGS' OWN MARKS, EXACTLY (owner, 2026-11-06: "the
@@ -542,24 +687,19 @@
   background: rgba(var(--tint), 0.14);
   box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
-/* THE PIN ON THE RING OF A PINNED WINDOW (ClaudeRail `pinMark`; owner,
-   2026-11-18: "when we pin we should show a pin icon topleft of the task
-   ring in rail, smaller version, also invert the pin on x axis so it faces
-   right side"): the head's own filled pin (RailPin `PinAngle`), small, at
-   the seat's top-left corner — outside the ring's circle — and mirrored (the
-   glyph itself is, RailPin `PinAngle`), so its point leans in toward the
-   ring it holds. Only while the window is
-   PINNED (not a hover, not a temp card): the wash says "open", the pin says
-   "stays". The head's muted ink; it takes no pointer and no name (the
-   window's pin button says it). On every door of the rail whose window is
-   pinned: a ring, a favourite, a bot's face, a nav door. */
-.claude-rail-pinmark {
-  position: absolute;
-  top: -1px;
-  left: -4px;
-  display: flex;
-  color: var(--fg-muted);
-  pointer-events: none;
+/* THE RING OF A PINNED WINDOW WEARS A BORDER (ClaudeRail `pinRing`, D1635;
+   Akshil, 2026-12-13: "for pin indicator on rail we can have a border around
+   the task to let user know this window is pinned/dragged"): a hairline
+   round the seat's own wash box — the `::after` the hover and open marks are
+   drawn on — in the head's muted ink. Only while the window is PINNED (not a
+   hover, not a temp card). On every door of the rail whose window is pinned:
+   a ring, a favourite, a bot's face, the + door. Until D1635 a small pin
+   glyph sat at the seat's corner. */
+.claude-rail :is(.claude-rail-chat, .claude-rail-bot).has-pin::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 45%, transparent);
+}
+.claude-rail .sidebar-rail-btn.has-pin:not(.claude-rail-chat, .claude-rail-bot) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 45%, transparent);
 }
 /* The favourite's card (FavouritePeek `#claude-rail-fav-peek`): ONE ABOVE
    THE RAIL'S OWN CARD (45) and its bridge (44), so where the two must
@@ -657,7 +797,7 @@
    The grips draw nothing themselves. ONE LOOK FOR EDGE AND CORNER (owner,
    2026-11-10: "we have edge and corner which is different and looks a bit
    off"): the CARD'S OWN OUTLINE lights up where the drag will move it —
-   `.rail-grip-ring`, one per grip, a 2px ring on the card's 10px radius
+   `.rail-grip-ring`, one per grip, a 1px ring (D1659) on the card's 10px radius
    masked to the part in play. An edge lights its whole side and rounds both
    its corners; a corner lights its arc and fades out along its two sides.
    The way window and pane edges do it (macOS, VS Code's sashes, Linear's
@@ -716,7 +856,11 @@
   inset: 0;
   z-index: 2;
   box-sizing: border-box;
-  border: 2px solid color-mix(in srgb, var(--fg) 55%, transparent);
+  /* THE MOVE BORDER'S OWN LINE (D1659; owner, 2026-12-14: "the normal hover
+     for resize looks thick … we made border changes for click to drag thing,
+     apply same border changes here as well"): 1px at a third of the text's
+     colour, a half under the drag — `.is-movable::after`'s two values. */
+  border: 1px solid color-mix(in srgb, var(--fg) 34%, transparent);
   border-radius: 10px;
   pointer-events: none;
   opacity: 0;
@@ -757,7 +901,7 @@
 :is(.claude-rail-peek-grip, .modal-popover-grip).is-tl.is-active ~ .rail-grip-ring.is-tl,
 :is(.claude-rail-peek-grip, .modal-popover-grip).is-bl.is-active ~ .rail-grip-ring.is-bl {
   opacity: 1;
-  border-color: color-mix(in srgb, var(--fg) 75%, transparent);
+  border-color: color-mix(in srgb, var(--fg) 50%, transparent);
   transition-delay: 0s;
 }
 /* …AND THE RIGHT SIDE, ON A FLOATING WINDOW ONLY (rail-move-lib; owner,
@@ -806,7 +950,7 @@
 :is(.claude-rail-peek-grip, .modal-popover-grip).is-tr.is-active ~ .rail-grip-ring.is-tr,
 :is(.claude-rail-peek-grip, .modal-popover-grip).is-br.is-active ~ .rail-grip-ring.is-br {
   opacity: 1;
-  border-color: color-mix(in srgb, var(--fg) 75%, transparent);
+  border-color: color-mix(in srgb, var(--fg) 50%, transparent);
   transition-delay: 0s;
 }
 /* A PINNED WINDOW MOVES BY ITS HEAD'S FIRST ROW (useCardMove; owner,
@@ -829,6 +973,50 @@
 :where(:is(.claude-rail-peek, .modal-popover).is-movable :is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *, .modal-body *))
   :where(a[href]) {
   cursor: pointer;
+}
+/* THE WINDOW SAYS IT CAN MOVE (D1635; Akshil, 2026-12-13: "the border
+   around it should be active [like we do when resize] but the whole window
+   border, and make it thinner … when we are hovering over the topbar 1st
+   row the border becomes active … and goes away when pointer leaves the 1st
+   row"): the resize grips' ring look (`.rail-grip-ring`), round the whole
+   box (once half as thick; the grips' ring is this line too now, D1659), lit while the pointer rests on the head's first
+   row — the row that grabs — and under the drag itself. It takes no
+   pointer.
+   ONLY WHERE A PRESS WOULD GRAB (D1641; owner, 2026-12-13: "on clickable
+   buttons like nasa and canvas we should not show the border … if my pointer
+   is on some area that i can click and drag to move it should show the
+   border, otherwise not … reduce the opacity a little bit it is too much in
+   face"): not while the pointer is on one of the row's controls — the very
+   ones a press does not drag by (rail-move-lib `MOVE_CONTROL_SELECTOR`) —
+   and at a third of the text's colour, no longer half. */
+.claude-rail-peek.is-movable::after,
+.modal-popover.is-movable .modal-popover-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--fg) 34%, transparent);
+  border-radius: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.claude-rail-peek.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *):hover):not(
+    :has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *) :is(button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]):hover)
+  )::after,
+.modal-popover.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *):hover):not(
+    :has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *) :is(button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]):hover)
+  )
+  .modal-popover-frame::after {
+  opacity: 1;
+  transition-delay: 80ms;
+}
+.claude-rail-peek.is-dragging::after,
+.modal-popover.is-dragging .modal-popover-frame::after {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--fg) 50%, transparent);
+  transition-delay: 0s;
 }
 /* …under the drag: no glide (the box follows the pointer every frame), no
    text selection; and the page's frames take no pointer, so a drag over the
@@ -857,15 +1045,12 @@ html.rail-card-moving iframe {
    (46) does not outrank it. */
 .claude-rail-peek.is-front,
 #claude-rail-tasks-peek.is-front,
-#claude-rail-bots-peek.is-front,
-#claude-rail-git-peek.is-front,
 #claude-rail-fav-peek.is-front,
 #claude-rail-bot-peek.is-front,
 .modal-popover.is-front {
   z-index: 48;
 }
-/* FREE PINS (rail-slots-lib; `.is-free-pin`, useCardMove — behind
-   `rail_extras_enabled`). A PINNED WINDOW STANDS UNDER THE NON-PINS: the
+/* FREE PINS (rail-slots-lib; `.is-free-pin`, useCardMove). A PINNED WINDOW STANDS UNDER THE NON-PINS: the
    window a hover or a click opens beside the rail is the one the reader is
    looking at, and where a pin could not be pushed clear of it (no room to
    its left) the non-pin lies over it. Under the hover's bridge too (44), so
@@ -877,15 +1062,11 @@ html.rail-card-moving iframe {
    drawn. The ids are named for the door cards' own rule (46), as above. */
 .claude-rail-peek.is-free-pin,
 #claude-rail-tasks-peek.is-free-pin,
-#claude-rail-bots-peek.is-free-pin,
-#claude-rail-git-peek.is-free-pin,
 .modal-popover.is-free-pin {
   z-index: 42;
 }
 .claude-rail-peek.is-free-pin.is-front,
 #claude-rail-tasks-peek.is-free-pin.is-front,
-#claude-rail-bots-peek.is-free-pin.is-front,
-#claude-rail-git-peek.is-free-pin.is-front,
 .modal-popover.is-free-pin.is-front {
   z-index: 43;
 }
@@ -945,7 +1126,10 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
      it, so the border stands on a thin band of our own tone whatever panel
      is beneath — the same trick a menu on a menu uses. The drop shadow does
      the rest. */
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   box-shadow:
@@ -1275,6 +1459,8 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
    and name, its status (red while it waits on the reader, the Bots row's
    tone), Open. The face is the rail's own, a step smaller. */
 .claude-rail-peek-botface {
+  /* The box its status dot sits on (D1639; `.bot-dot`). */
+  position: relative;
   display: block;
   width: 22px;
   height: 22px;
@@ -1367,7 +1553,7 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
    two pills with a chevron between — the place, then where in it — in the
    rail cards' head and at the chat's own identity row's right end. A tag
    that is a door wears the fill and the ink; one naming the place the page
-   already stands on is the outline alone, muted, the default cursor. */
+   already stands on is the word alone, muted, the default cursor. */
 .place-tags {
   display: inline-flex;
   align-items: center;
@@ -1410,6 +1596,17 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
 .place-tag.is-node {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+/* THE ACTIVE TAB'S OWN PLACE IS PLAIN TEXT (Akshil, 2026-12-08: "the pill
+   border around fused should also go away if the tab is active … part of
+   universal header so should be done everywhere"): a tag that is no door
+   names the place the page — the active tab — already stands on, so it
+   drops the pill's outline too. The border stays, transparent, so the word
+   keeps its seat and the same word is the same width in every head. Scoped
+   to the tags group: the hint row's place pill (`.hint-row-place`) is a
+   span outside it and keeps its dress. */
+.place-tags span.place-tag {
+  border-color: transparent;
+}
 a.place-tag.is-door {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
@@ -1443,6 +1640,25 @@ a.place-tag.is-door:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A NAME CUT IN ITS MIDDLE (PlaceTags `MidName`): the start ellipsises, the
+   end — what tells two names apart — stays whole. Everywhere a place tag is
+   drawn (heads, rail cards, this row). */
+.mid-name {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.mid-name-head {
+  min-width: 1ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mid-name-tail {
+  flex: 0 0 auto;
+}
+
 /* The head's facts (RailPeek, owner 2026-10-30): the task number in the
    Tasks page's register, and WHERE the chat lives — "Canvas", or the node's
    name — as a quiet chip. The "Open" door is a word, not a glyph. */
@@ -1688,48 +1904,6 @@ a.claude-rail-peek-scope:focus-visible {
   font-size: 11px;
 }
 
-/* THE GIT SECTION (ClaudeRail `git`): under the chats, past the left rail's
-   separator, the repository the page sits in — Check for updates, the
-   branch, the last three commits. The same 28px seats as the rings; the
-   check's "behind" dot is the sidebar's own unread dot (sidebar.css
-   `.sidebar-rail-dot`). Never scrolls: five seats at most. A commit or
-   branch seat with no git panel to open (`onOpenGit` absent) is a label —
-   its hint still says what it is. */
-.claude-rail-git {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 0 0 auto;
-}
-/* A seat that is a label (ClaudeRail `is-label`, `aria-disabled`): no door
-   behind it, so no hand cursor and no hover wash — but it still takes the
-   pointer, because its hint is where its words are. */
-.claude-rail-git .sidebar-rail-btn.is-label {
-  cursor: default;
-}
-.claude-rail-git .sidebar-rail-btn.is-label:hover {
-  background: transparent;
-  color: inherit;
-}
-.claude-rail-git-check:disabled {
-  cursor: default;
-}
-/* The check seat turns while a fetch is out. */
-.claude-rail-git-check.is-checking svg {
-  animation: claude-rail-git-spin 0.9s linear infinite;
-}
-@keyframes claude-rail-git-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .claude-rail-git-check.is-checking svg {
-    animation: none;
-    opacity: 0.6;
-  }
-}
-
 /* THE BREAKOUT CARD (shell/breakout/BreakoutCards.tsx): a research-only side
    chat floating bottom-right, one per open breakout, stacked by an inline
    offset. The card chrome is `.claude-rail-peek-card`; this is only the fixed
@@ -1888,66 +2062,7 @@ a.claude-rail-peek-scope:focus-visible {
   gap: 8px;
 }
 
-/* THE BOTS CARD (shell/claude-rail BotsPeek; owner, 2026-11-09): the Bots
-   page's list, then a bot's chat, in window A's chassis off the rail's Bots
-   door — the Tasks card's twin (DoorCard), one step above the rail's own card
-   as that one is. */
-#claude-rail-bots-peek {
-  z-index: 46;
-}
-/* Back wears the ×'s seat; the walk's arrows beside it, the head's 26px
-   seats, dim at the list's ends. */
-.claude-rail-bots-peek .claude-rail-peek-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-/* The list fills the card's body and scrolls inside: the page's column rules
-   apply (bots.css, `.bots-page .bots`), its own background dropped for the
-   card's. The list stays mounted under an open chat — its layer hidden, its
-   scroll kept (`.claude-rail-peek-chat`). */
-.claude-rail-bots-list > .bots-page.bots-pick {
-  flex: 1 1 auto;
-  min-height: 0;
-  background: transparent;
-}
-.claude-rail-bots-list .bots-page.bots-pick .bots {
-  flex: 1 1 auto;
-  min-height: 0;
-  background: transparent;
-  padding-top: 8px;
-}
-.claude-rail-bots-list .bots-page.bots-pick .bots .search {
-  margin: 0 10px 8px;
-}
-.claude-rail-bots-list .bots-page.bots-pick .botlist {
-  padding: 2px 6px 8px;
-}
-/* The page hides the list's native scrollbar and draws its own thumb
-   (BotList `.railbar`); this list draws no thumb, so the native one comes
-   back, thin, in the card (Bugbot on #2206). */
-.claude-rail-bots-list .bots-page.bots-pick .botlist {
-  scrollbar-width: thin;
-}
-.claude-rail-bots-list .bots-page.bots-pick .botlist::-webkit-scrollbar {
-  display: block;
-  width: 8px;
-}
-/* A row's last line and time read at the card's small type; the row keeps
-   the page's 44px face so the two lists tell one story. */
-.claude-rail-bots-list .bots-page.bots-pick .bot {
-  padding: 8px 10px;
-}
-.claude-rail-bots-list .bots-page.bots-pick .empty {
-  padding: 32px 16px;
-}
-
-/* THE GIT DOOR (ClaudeRail; owner, 2026-11-10): one nav-door seat under the
-   rings, past its hairline — the nav doors' wash and open states
-   (`.claude-rail-nav` above), on a column of its own. */
-.claude-rail-git-door {
-  width: 100%;
-}
-/* …with no rings its hairline is the items column's first child: the
+/* A hairline that is the items column's first child: the
    column's own 2px of wash padding (`.has-nav .sidebar-rail-items`) comes
    off its margin, so it stands 8px under the + as above the door (the
    #2213 rule: 8px each side). */
@@ -1955,539 +2070,49 @@ a.claude-rail-peek-scope:focus-visible {
   margin-top: 2px;
 }
 
-/* THE MODE DOORS (ClaudeRail; owner, 2026-11-20): the file's other modes,
-   one nav-door seat each, above the Git door and in its group. The glyph is
-   the mode menu's own (`.mode-icon-mask`), at the nav doors' size. */
-.claude-rail-mode-doors {
-  width: 100%;
-}
-.claude-rail-mode-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-}
-.claude-rail-mode-glyph > *,
-.claude-rail-mode-icon > * {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-/* THE MODE CARD (shell/claude-rail ModePeek): the file in that mode — an
-   embed frame filling the card under its head — in window A's chassis off a
-   mode door, the Git card's twin (DoorCard), one per mode. A class, not an
-   id (there are several): one step above the rail's own card where it is a
-   non-pin, and under the two-class rules above (`.is-front`, `.is-free-pin`)
-   which outrank it as they should. */
-.claude-rail-mode-peek {
-  z-index: 46;
-}
-.claude-rail-mode-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.claude-rail-mode-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  color: var(--fg-muted);
-}
-.claude-rail-mode-icon > * {
-  width: 14px;
-  height: 14px;
-}
-.claude-rail-mode-body {
-  position: relative;
-  overflow: hidden;
-}
-.claude-rail-mode-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: var(--bg);
-  opacity: 0;
-  transition: opacity 120ms ease-out;
-}
-.claude-rail-mode-body.is-loaded .claude-rail-mode-frame {
-  opacity: 1;
-}
-/* A grip's drag crosses the frame: it must not take the pointer. */
-.claude-rail-mode-peek.is-resizing .claude-rail-mode-frame {
-  pointer-events: none;
-}
 
-/* THE LEFT SIDEBAR'S CARDS (shell/left-rail LeftPeek, "Left sidebar preview";
-   owner, 2026-11-27): the same card off the collapsed left sidebar's icons,
-   to the RIGHT of that rail (DoorCard `side: "left"`, `.is-left`). Only what
-   the other side needs: the slide comes from the rail's side, the mode card's
-   step above the rail's own card, and the page's frame. The grips are the
-   floating card's right-hand ones (`is-r`, `is-tr`, `is-br`) and the top and
-   bottom edges, already drawn above. */
-.claude-left-peek {
-  z-index: 46;
-}
-.claude-rail-peek.is-left .claude-rail-peek-card {
-  transform: translateX(-6px);
-}
-.claude-rail-peek.is-left.is-on .claude-rail-peek-card {
-  transform: none;
-}
-/* THE SWAP (left-peek-store; owner, 2026-11-28: "the window shouldn't open
-   and close, only the content should change"): the newcomer is simply there
-   — no fade, no slide; the card it replaces stands under it, untouchable,
-   until the newcomer's content is drawn, then goes with no fade. */
-.claude-rail-peek.is-left.is-swap-in,
-.claude-rail-peek.is-left.is-swap-cut {
-  transition: none;
-}
-.claude-rail-peek.is-left.is-swap-hold {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: none;
-  transition: none;
-  z-index: 45;
-}
-.claude-rail-peek.is-left:is(.is-swap-in, .is-swap-hold) .claude-rail-peek-card {
-  transform: none;
-  transition: none;
-}
-.claude-left-peek-title {
-  min-width: 0;
-}
-.claude-left-peek-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A bookmark's glyph (an emoji or ★) in the head's 14px icon seat. */
-.claude-left-peek-title .sidebar-rail-bm-glyph {
-  font-size: 12px;
-  line-height: 1;
-}
-/* A PREVIEW'S FRAME IS SHIELDED (LeftPeek header): it takes no pointer until
-   a press inside made the card temp (`.is-live`), so the pointer over it is
-   over the card — and a grip's drag never lands in it. The press that made it
-   temp keeps the shield until it is up (`data-pressing`): its click is the
-   body's, replayed on the page (frame-reach). */
-.claude-left-peek:not(.is-live) .claude-rail-mode-frame,
-.claude-left-peek-body[data-pressing] .claude-rail-mode-frame,
-.claude-left-peek.is-resizing .claude-rail-mode-frame {
-  pointer-events: none;
-}
-/* THE SPINNER (LeftPeek `painted`): over the frame until the framed page has
-   something to show — the frame's own ground is all there is before that. It
-   takes no pointer; reduced motion keeps the ring, still. */
-.claude-left-peek-wait {
+/* THE PANEL'S CHAT RING AS ITS TAB (RailPanelTab.tsx; owner, 2026-12-07:
+   "just bg change is not prominent enough … it looks like from rail the chat
+   opens"; #2560's attached side panel, always on). In the rail, under the
+   ring (first in tree order), from the rail's outer edge — over its left
+   border — to the ring's wash's right edge; filled with what stands beside
+   it at that row (the panel chat's background, set inline; the rail's own
+   until read), edged over, round and under in the rail's border, open on
+   the left. Under no pointer. */
+.claude-rail-attach-tab {
   position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg);
+  left: -1px;
+  box-sizing: border-box;
   pointer-events: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
 }
-.claude-left-peek-spin {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--border);
-  border-top-color: var(--fg-muted);
-  border-radius: 50%;
-  animation: claude-left-peek-spin 0.8s linear infinite;
-}
-@keyframes claude-left-peek-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .claude-left-peek-spin {
-    animation: none;
-  }
-}
-/* THE "+ NEW APP" CARD: the New-app composer itself (CurrentAppsSection
-   `NewAppInline`) — the modal's content with no dialog around it. */
-.claude-left-peek-body.is-compose {
-  overflow-y: auto;
-  padding: 12px 14px 14px;
-}
-/* Only up and down in a card (owner, 2026-11-29: "only vertical scroll not
-   horizontal"): the starter chips wrap instead of scrolling sideways. */
-.claude-left-peek-body.is-compose {
-  overflow-x: hidden;
-}
-.claude-left-peek-body.is-compose .home-composer-samples {
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-.claude-left-peek-body.is-compose .home-composer-sample-strip {
-  flex-wrap: wrap;
-  overflow-x: visible;
-}
-.current-apps-compose-inline {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.current-apps-compose-inline-name {
-  display: flex;
-  font-size: 15px;
-  font-weight: 600;
-}
-.current-apps-compose-inline-name .current-apps-compose-name {
-  flex: 1;
-  min-width: 0;
-}
-/* THE HOME CARD'S SEARCH (LeftPeek `CardSearch`, owner 2026-11-27): Home's
-   file search box in the head, between the title and Open, at the head's
-   12px scale; its results (`.is-card-results`) lie over the listing while a
-   query is live and scroll in the body. Scoped to the head: a new tab's page
-   (shell/workspace NewTab) lays the same box out at the page's scale. */
-.claude-left-peek-search {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.claude-left-peek-search .files-search-wrap.is-in-card .files-search {
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: 7px;
+/* The tab's ring: its own wash steps aside, the tab is its look. */
+.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
+  background: none;
   box-shadow: none;
 }
-.claude-left-peek-search .files-search-wrap.is-in-card .files-search-icon svg {
-  width: 12px;
-  height: 12px;
-}
-.claude-left-peek-search .files-search-wrap.is-in-card .files-search-input,
-.claude-left-peek-search .files-search-wrap.is-in-card .files-search-input:focus {
-  padding: 3px 0;
-  font-size: 12px;
-  line-height: 16px;
-}
-.claude-left-peek-search .files-search-wrap.is-in-card .files-search-clear {
-  padding: 1px 7px;
-  font-size: 10.5px;
-}
-.claude-left-peek-results {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  overflow-y: auto;
-  padding: 10px 12px 14px;
-  background: var(--bg);
-}
-.claude-left-peek-results .fh-panel {
-  margin-top: 0;
-}
-.claude-left-peek-results .fh-results {
-  max-height: none;
-  overflow: visible;
-}
 
-/* A project's preview.png, while a preview: the still a card on /apps shows,
-   whole and centred, the card's own ground around it. */
-.claude-left-peek-still {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: center;
-  background: var(--bg);
-  pointer-events: none;
-}
-
-/* THE GIT CARD (shell/claude-rail GitPeek; owner, 2026-11-10): the status
-   bar's old Git panel (shell/GitPanelBody) in window A's chassis off the
-   rail's Git door — the Bots card's twin (DoorCard), one step above the
-   rail's own card as that one is. The branch row stays put; the commits fill
-   the card and scroll inside it. */
-#claude-rail-git-peek {
-  z-index: 46;
-}
-.claude-rail-git-peek .git-panel {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.git-panel-head {
+/* GHOST RINGS (ClaudeRail): the list's seats while the first listing is on its
+   way. A seat is the ring's own 28px box, the ring the 16px glyph inside it,
+   so the real rings land where the ghosts stood. */
+.claude-rail-ghost {
   flex: 0 0 auto;
-  padding: 8px 12px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.git-panel-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.git-panel-branch {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--fg);
-}
-.git-panel-branch-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-.git-panel-branch-icon {
-  flex: none;
-  color: var(--fg-muted);
-}
-/* ↑n / ↓n beside the branch: how far it stands from the default branch.
-   Information only — what a push / pull would move is `.git-panel-sync`. */
-.git-panel-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  flex: none;
-  padding: 1px 6px 1px 4px;
-  border-radius: 999px;
-  background: var(--ctl-quiet-bg);
-  color: var(--fg-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.git-panel-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-/* The Updates chip's check button, at the card's ink (not the bar's). */
-.git-panel-check {
-  margin: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  color: var(--fg-muted);
-}
-.git-panel-check:hover:not(:disabled) {
-  background: rgba(var(--tint), 0.08);
-  color: var(--fg);
-}
-.git-panel-check:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-/* The Git view's primary sync button (template.html `.btn.primary` +
-   `.count`): filled in the ink, its count in a pill of the page's colour. */
-.git-panel-sync {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 26px;
-  margin: 0;
-  padding: 0 9px;
-  border: 1px solid var(--fg);
-  border-radius: 6px;
-  background: var(--fg);
-  color: var(--bg);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.git-panel-sync:hover:not([aria-disabled="true"]) {
-  background: var(--fg-muted);
-  border-color: var(--fg-muted);
-}
-.git-panel-sync:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.git-panel-sync[aria-disabled="true"] {
-  cursor: default;
-  background: rgba(var(--tint), 0.08);
-  border-color: var(--border);
-  color: var(--fg-muted);
-}
-.git-panel-sync-count {
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.git-panel-sync[aria-disabled="true"] .git-panel-sync-count {
-  background: rgba(var(--tint), 0.08);
-  color: var(--fg-muted);
-}
-.git-panel-warn {
-  font-size: 11px;
-  color: var(--status-failed);
-}
-/* THE COMMITS ARE THE SCROLLING SECTION (owner, 2026-11-10): the rest of the
-   card, a thin native scrollbar. */
-.git-panel-commits {
-  flex: 1 1 auto;
-  min-height: 0;
-  list-style: none;
-  margin: 0;
-  padding: 4px 0 6px;
-  border-top: 1px solid var(--border);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-/* One line a commit: subject left, short sha right. */
-.git-commit {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 12px;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-}
-button.git-commit {
-  cursor: pointer;
-}
-button.git-commit:hover {
-  background: rgba(var(--tint), 0.06);
-}
-button.git-commit:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.git-commit-subject {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.git-commit-sha {
-  flex: none;
-  font-size: 11px;
-  color: var(--fg-muted);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-}
-.git-panel-empty {
-  flex: 1 1 auto;
-  margin: 0;
-  padding: 16px;
-  border-top: 1px solid var(--border);
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  color: var(--fg-muted);
 }
-
-/* THE ENTRY WHOSE LEFT CARD IS UP LOOKS OPEN (shell/left-rail, the door's
-   `data-left-open`; owner, 2026-11-27: "home page is active, but popup is of
-   AI models, this could be confusing") — the Claude rail's `doorOpen` look,
-   a step firmer than the page's own `active`: a wash with a hairline, firmer
-   again once the card is held (`pinned`). On the collapsed rail's icon and
-   on the expanded sidebar's row alike. */
-#sidebar .sidebar-rail-btn[data-left-open],
-#sidebar .sidebar-item[data-left-open],
-#sidebar .bookmark-row[data-left-open] {
-  background: rgba(var(--tint), 0.12);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.3);
-  color: var(--fg);
-  --row-bg: var(--row-bg-hover);
+.claude-rail-ghost-ring {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
 }
-#sidebar .sidebar-rail-btn[data-left-open="pinned"],
-#sidebar .sidebar-item[data-left-open="pinned"],
-#sidebar .bookmark-row[data-left-open="pinned"] {
-  background: rgba(var(--tint), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.45);
-}
-/* …AND WHILE A CARD THAT IS NOT HELD STANDS (`<html data-left-peek-open>`,
-   left-peek-store), the page's own entry drops its `active` look — no fill,
-   no outline (owner, 2026-11-28: "I see an outline on Home, let's not do
-   that") — so only the entry the card belongs to reads as "this one". */
-html[data-left-peek-open] #sidebar :is(.sidebar-rail-btn, .sidebar-item).active:not([data-left-open]) {
-  background: none;
-  box-shadow: none;
-}
-/* NO DEAD ZONES ON THE COLLAPSED LEFT RAIL (`<html data-left-rail-peek>`,
-   LeftPeek; owner, 2026-11-27: "between items there is spacing which messes
-   up the hover window — check the right side, there is a solution"): the
-   Claude rail's rings' box (`.claude-rail-chat::after` above). Each 28px
-   button's hit area reaches half the 4px gap up and down and nearly to the
-   48px rail's edges, and EVERY WASH IS PAINTED ON THAT SAME BOX — hover, the
-   page's `active`, an open card's look — so what lights up is exactly what
-   the pointer is over, and the pointer resting between two icons is on one
-   of them. Every rail button, so the column hovers alike. After the rules
-   above, which it repaints on the box. */
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn {
-  isolation: isolate;
-}
-/* The rail's scrolling run (sidebar.css `.sidebar-rail-scroll`) is as wide as
-   its 28px column; the box reaches 9px past it each side, so the run widens
-   to hold it (centred over the column) — else it clips the box and scrolls
-   sideways. */
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-scroll {
-  width: 46px;
-}
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn::after {
-  content: "";
-  position: absolute;
-  inset: -2px -9px;
-  border-radius: 8px;
-  z-index: -1;
-}
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn.sidebar-rail-btn {
-  background: none;
-  box-shadow: none;
-}
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn:is(:hover, .active)::after {
-  background: rgba(var(--tint), 0.08);
-}
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn[data-left-open]::after {
-  background: rgba(var(--tint), 0.12);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.3);
-}
-html[data-left-rail-peek] #sidebar.sidebar-collapsed .sidebar-rail-btn[data-left-open="pinned"]::after {
-  background: rgba(var(--tint), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.45);
-}
-html[data-left-rail-peek][data-left-peek-open] #sidebar.sidebar-collapsed .sidebar-rail-btn.active:not([data-left-open])::after {
-  background: none;
-  box-shadow: none;
-}
-html[data-left-peek-open] #sidebar .bookmark-row.active:not([data-left-open]) {
-  background: none;
-  box-shadow: none;
-  --row-bg: var(--bg-alt);
-}
-/* THE FIRST ROW UNDER A SECTION'S HEADING (Projects, Canvases, Favourites;
-   owner, 2026-11-28: "the first item in every section gets clipped"): the
-   sticky heading's 1px shadow (sidebar.css) covers the row's top edge, and
-   with it the top of the open card's hairline. 2px of room under the heading
-   — a margin on the first row, as sidebar.css's own 1px is, so a folded
-   section stays its heading's height. */
-html[data-left-rail-peek] #sidebar .sidebar-section-body > .sidebar-fold > .sidebar-fold-inner > :first-child {
-  margin-top: 2px;
+.claude-rail-ghost-face {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
 }

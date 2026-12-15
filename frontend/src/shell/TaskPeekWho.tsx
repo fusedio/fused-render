@@ -24,7 +24,7 @@ import { renameTask, type Task } from "@platform/lib/api";
 import { TaskStar } from "@platform/ui/TaskStar";
 import { agentLabel, agentNamed, modelLabelsOf, useAgentBackends } from "@platform/lib/agent-backends";
 import { pokeTasks } from "./tasksPulse";
-import { QueueCaptionText, StatusIcon, TaskAgentMark, statusRingWord } from "./ScheduleTaskViews";
+import { QueueCaptionText, StatusIcon, statusRingWord } from "./ScheduleTaskViews";
 import type { QueueCaption } from "@platform/lib/queue";
 import { TaskIconPick } from "./TaskIconPick";
 import {
@@ -92,7 +92,6 @@ function renamable(task: Task): boolean {
 export function TaskPeekWho({
   task,
   running = false,
-  bare = false,
   rename = renameTask,
   star = false,
   part = "all",
@@ -119,7 +118,7 @@ export function TaskPeekWho({
   ring?: { unread?: boolean; draftHeld?: boolean; failed?: boolean };
   /**
    * WHICH HALF OF THE BLOCK, for a head that has folded its title onto a row of
-   * its own (shell/TaskHead `stacked`): `"marks"` is the ring, the agent mark,
+   * its own (shell/TaskHead `stacked`): `"marks"` is the ring,
    * the star and the number with no title; `"title"` is the title and its
    * rename pencil with none of the marks. `"all"` — the default — is the block
    * every caller has always drawn, byte for byte.
@@ -146,7 +145,7 @@ export function TaskPeekWho({
    *  head, 2026-11-15; any task, not only a favourite, 2026-11-16). Off:
    *  only during a rename, as the older heads do. */
   iconPress?: boolean;
-  /** Where the task lives, between the agent mark and the number (the shared
+  /** Where the task lives, between the ring and the number (the shared
    *  head's folder seat). */
   place?: ReactNode;
   /** THE ID SLOT'S OTHER OCCUPANT (the shared head's Archive / Unarchive):
@@ -174,9 +173,6 @@ export function TaskPeekWho({
   /** The title input stood up or went away — for a head that splits the
    *  block in two. Pass a STABLE function (a state setter). */
   onEditingChange?: (editing: boolean) => void;
-  /** Title only: no ring, agent mark or task number (the chat in a side pane,
-   *  where the width is the title's). */
-  bare?: boolean;
   /**
    * THE PAGE KNOWS A TURN IS LIVE before the listing does. A chat sent from
    * this app runs `claude -p`, which the server's watcher learns about from
@@ -302,7 +298,7 @@ export function TaskPeekWho({
     ro.observe(el);
     return () => ro.disconnect();
   }, [title, titleShown]);
-  const showMarks = !bare && part !== "title";
+  const showMarks = part !== "title";
   const showTitle = part !== "marks";
   // THE NUMBER'S SEAT, drawn by whichever half holds it (`idAt`).
   const idSeat =
@@ -365,7 +361,6 @@ export function TaskPeekWho({
             overlay would be back under the pointer that pressed the glyph. */}
         {draft === null && !iconPicking ? statusOverlay : null}
       </span>
-      <TaskAgentMark backend={task.backend} />
       {place}
       {starNode ?? (star && <TaskStar task={task} />)}
       {idAt === "marks" ? idSeat : null}

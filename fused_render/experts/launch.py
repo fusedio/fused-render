@@ -34,7 +34,7 @@ import secrets
 import threading
 import time
 
-from fused_render.experts import flag, history, paths, services, show, store, tasks
+from fused_render.experts import history, paths, services, show, store, tasks
 from fused_render.experts import home as hm
 
 KINDS = ("main", "breakout", "update")
@@ -165,8 +165,6 @@ def pinned(key: str) -> dict | None:
 
 def spec(key: str, file: str) -> dict:
     """The launch spec for start key `key` on target `file`, or `{"error", "reason"}`."""
-    if not flag.on():
-        return {"error": "Experts are off", "reason": "experts_disabled"}
     spec_id, _, kind = str(key or "").partition(":")
     if kind not in KINDS:
         return {"error": "Bad expert start key", "reason": "bad_key"}

@@ -7,14 +7,21 @@
 // Items are a flat list; a bare "separator" string draws a divider. An item can
 // be disabled, `dimmed` (a cut entry, still actionable but visually faded),
 // `active` (radio semantics, for a menu of alternatives rather than actions), or
-// carry a `submenu` — a lazy loader called when the row is hovered (Open With
-// fetches the entry's template modes only on open). One level of submenu only.
+// carry a `submenu` — a lazy loader called when the row is hovered, or on
+// Enter / Space / → from the keyboard (← returns to the row). One level only.
 //
 // It is also the app's ONE dropdown for a button-triggered menu of choices: open
 // it at the trigger's rect (`{x: r.left, y: r.bottom + 4}`) and the clamp below
 // keeps it on screen. The AI models page's task/sort menus are that (D426).
 //
 // Styling lives in shell.css (.context-menu*), matching the pane-mode-dropdown.
+//
+// NO TALLER THAN THE WINDOW (CodeRabbit on #2850: a rail task's menu, its head
+// over eight rows, in a short window): a menu whose rows would run past the
+// viewport keeps its head and scrolls its ROWS (`.context-menu-list`,
+// `is-tall`). A scroller clips what is absolutely placed in it, so there a
+// submenu stands `position: fixed` beside its row instead, and a scroll of the
+// rows shuts it (its row moved).
 //
 // RENDERED THROUGH A PORTAL TO <body>, like every other overlay here (Modal,
 // PathTip, the shadcn DropdownMenu/Popover via Base UI's Portal). A fixed
@@ -26,7 +33,7 @@
 // left of its trigger because `.listing-main` is a size container. Under
 // <body> there is no such ancestor. React events still bubble to the host's
 // React tree, so a row's stopPropagation keeps working as before.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 export interface MenuItem {
@@ -77,6 +84,36 @@ interface ContextMenuProps {
    *  row takes the focus, and ↑ / ↓ / Home / End / Enter / Space walk it. A
    *  menu opened by the pointer leaves the focus where it was. */
   autoFocus?: boolean;
+  /** "right": `x` is the menu's RIGHT edge (a kebab's menu hangs under it). */
+  anchor?: "left" | "right";
+  /** A press inside this element is its owner's to answer (the kebab's scrim). */
+  ownerRef?: RefObject<HTMLElement | null>;
+  /** The element the menu was opened on. Given, only a scroll that MOVES it
+   *  — of the document or of a scroller holding it — closes the menu: the
+   *  point is stale only once its anchor has moved. A chat streaming in some
+   *  other scroller (a rail window beside the right rail's rings) leaves the
+   *  menu standing (2026-12-10). Absent, every scroll outside the menu
+   *  closes it, as ever. */
+  anchorEl?: Element | null;
+  /** NO HINT THROUGH THE MENU (platform/lib/hints `hintAt` walks every
+   *  element under the pointer): for a menu opened over the control it came
+   *  from — the right rail's rings, at the window's right edge, where the
+   *  clamp pulls the menu back over them (2026-12-10) — whose caption would
+   *  otherwise show on top of the menu's own rows. */
+  hintStop?: boolean;
+  /** A HEAD OVER THE ROWS (owner, 2026-12-11: a rail task's right-click,
+   *  "first line show the same things we show in tooltip, then the
+   *  options"): what the menu is about, never a row — no hover, no press,
+   *  no keyboard stop — set off from the rows by a divider. */
+  header?: ReactNode;
+  /** NEAR THE BOTTOM, FLIP UP (owner, 2026-12-11: a rail menu "opens
+   *  wherever the pointer is … flip up near bottom"): a menu that would
+   *  run off the bottom stands ABOVE `y`, its bottom corner at the pointer,
+   *  rather than slid up over it. Absent: slid up, as ever. */
+  flipUp?: boolean;
+  /** The widest the menu may grow (a head that would run wider wraps):
+   *  the room beside what it opened from. */
+  maxWidth?: number;
 }
 
 // One flat row (used for both the top menu and a submenu). Submenu items never
@@ -90,12 +127,16 @@ function Row({
   showIcon,
   onEnter,
   onActivate,
+  onOpenKey,
 }: {
   item: MenuItem;
   open: boolean;
   showIcon: boolean;
   onEnter: () => void;
   onActivate: () => void;
+  // The keyboard's way into a submenu row (Enter / Space / →), which the
+  // pointer opens by hovering.
+  onOpenKey?: () => void;
 }) {
   return (
     <div
@@ -123,6 +164,12 @@ function Row({
         onActivate();
       }}
       onKeyDown={(e) => {
+        if (item.submenu && onOpenKey && (e.key === "Enter" || e.key === " " || e.key === "ArrowRight")) {
+          e.preventDefault();
+          e.stopPropagation();
+          onOpenKey();
+          return;
+        }
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         e.stopPropagation();
@@ -153,8 +200,24 @@ function groupHasIcon(entries: MenuEntry[]): boolean {
 // those flickered a submenu open/shut on the way past.
 const HOVER_INTENT_MS = 120;
 
-export default function ContextMenu({ x, y, items, onClose, autoFocus = false }: ContextMenuProps) {
+export default function ContextMenu({
+  x,
+  y,
+  items,
+  onClose,
+  autoFocus = false,
+  anchor = "left",
+  ownerRef,
+  anchorEl,
+  hintStop = false,
+  header,
+  flipUp = false,
+  maxWidth,
+}: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // Taller than the window: the rows scroll (header comment).
+  const [tall, setTall] = useState(false);
   // null until the clamp below has run: the menu is rendered hidden for that
   // first (pre-paint) pass, because its final position isn't known until its own
   // size is measurable, and painting at the raw cursor coords first is what made
@@ -172,19 +235,31 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
-    let left = x;
+    // Its LAYOUT size, not its painted box: a re-run while the grow-in
+    // (`.placed`'s 0.96 scale) is still playing read the box shrunk, and the
+    // clamp let a right-anchored menu over its anchor and off the bottom.
+    // …and its NATURAL height, whether or not its rows already scroll: the
+    // box less what the list shows, plus all the list holds.
+    const list = listRef.current;
+    const natural = el.offsetHeight + (list ? list.scrollHeight - list.clientHeight : 0);
+    const room = window.innerHeight - 8;
+    setTall(natural > room);
+    const r = { width: el.offsetWidth, height: Math.min(natural, room) };
+    let left = anchor === "right" ? Math.max(4, x - r.width) : x;
     let top = y;
     if (left + r.width > window.innerWidth) left = Math.max(4, window.innerWidth - r.width - 4);
+    if (flipUp && top + r.height > window.innerHeight - 4) top = y - r.height;
     if (top + r.height > window.innerHeight) top = Math.max(4, window.innerHeight - r.height - 4);
+    if (top < 4) top = 4;
     setPos({ left, top });
-  }, [x, y, items]);
+  }, [x, y, items, anchor, flipUp]);
 
   // Dismiss on outside pointerdown / Escape / scroll / resize / blur. Scroll is
   // captured (the .listing-scroll scroller doesn't bubble scroll to window).
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (!rootRef.current?.contains(t) && !ownerRef?.current?.contains(t)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -201,6 +276,7 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
     // itself — a scrollable submenu shouldn't close the menu it lives in.
     const onScroll = (e: Event) => {
       if (rootRef.current?.contains(e.target as Node)) return;
+      if (anchorEl && e.target instanceof Element && !e.target.contains(anchorEl)) return;
       onClose();
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -215,18 +291,33 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
       window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
     };
-  }, [onClose]);
+  }, [onClose, ownerRef, anchorEl]);
 
   // THE KEYBOARD (`autoFocus`): the first enabled top-level row takes the
   // focus once the menu is placed; the arrows move it among the enabled rows.
   const rows = () =>
-    Array.from(rootRef.current?.querySelectorAll<HTMLElement>(":scope > .context-menu-row > .context-menu-item:not(.disabled)") ?? []);
+    Array.from(
+      rootRef.current?.querySelectorAll<HTMLElement>(":scope > .context-menu-list > .context-menu-row > .context-menu-item:not(.disabled)") ?? [],
+    );
   const placed = pos !== null;
   useEffect(() => {
     if (autoFocus && placed) rows()[0]?.focus({ preventScroll: true });
   }, [autoFocus, placed]);
+  // Focus inside the open submenu walks ITS rows; ← hands it back to the parent.
+  const subRows = () =>
+    Array.from(rootRef.current?.querySelectorAll<HTMLElement>(".context-submenu > .context-menu-item:not(.disabled)") ?? []);
   const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const list = rows();
+    const inSub = (document.activeElement as HTMLElement | null)?.closest(".context-submenu") != null;
+    if (inSub && e.key === "ArrowLeft") {
+      e.preventDefault();
+      const parent = rows().find((r) => r.classList.contains("open"));
+      loadToken.current++;
+      setOpenSub(null);
+      setSubItems(null);
+      parent?.focus({ preventScroll: true });
+      return;
+    }
+    const list = inSub ? subRows() : rows();
     if (list.length === 0) return;
     const at = list.indexOf(document.activeElement as HTMLElement);
     const to =
@@ -238,7 +329,31 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
     if (to < 0) return;
     e.preventDefault();
     list[to]?.focus({ preventScroll: true });
+    // Rows that scroll (`tall`) bring the focused one into view.
+    if (tall && !inSub) list[to]?.scrollIntoView({ block: "nearest" });
   };
+
+  // A SUBMENU BESIDE A SCROLLING LIST (`tall`): fixed, at its row's box —
+  // read when it opens — and kept inside the window once its size is known.
+  const [subAt, setSubAt] = useState<{ top: number; left?: number; right?: number } | null>(null);
+  const subRef = useRef<HTMLDivElement | null>(null);
+  const placeSub = (idx: number) => {
+    if (!tall) return setSubAt(null);
+    const row = rootRef.current?.querySelector<HTMLElement>(`[data-menu-row="${idx}"]`);
+    if (!row) return setSubAt(null);
+    const rr = row.getBoundingClientRect();
+    setSubAt(
+      (rr.left > window.innerWidth * 0.6)
+        ? { top: rr.top - 5, right: window.innerWidth - rr.left + 2 }
+        : { top: rr.top - 5, left: rr.right + 2 },
+    );
+  };
+  useLayoutEffect(() => {
+    const el = subRef.current;
+    if (!el || !subAt) return;
+    const over = el.getBoundingClientRect().bottom - (window.innerHeight - 4);
+    if (over > 0) el.style.top = `${Math.max(4, subAt.top - over)}px`;
+  }, [subAt, subItems]);
 
   // Pending hover-intent open/close (see HOVER_INTENT_MS).
   const hoverTimer = useRef<number | null>(null);
@@ -259,6 +374,7 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
 
   const openSubmenu = (idx: number, item: MenuItem) => {
     const token = ++loadToken.current;
+    placeSub(idx);
     setOpenSub(idx);
     setSubItems(null);
     item.submenu!().then(
@@ -269,6 +385,26 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
         if (loadToken.current === token) setSubItems([{ label: "Failed to load", disabled: true }]);
       }
     );
+  };
+
+  // Opened from the keyboard: its first enabled row takes the focus once the
+  // loader has resolved.
+  const focusSub = useRef(false);
+  useEffect(() => {
+    if (subItems === null || !focusSub.current) return;
+    focusSub.current = false;
+    subRows()[0]?.focus({ preventScroll: true });
+  }, [subItems]);
+  const openSubKey = (idx: number, item: MenuItem) => {
+    if (item.disabled) return;
+    cancelHover();
+    focusSub.current = true;
+    if (openSub === idx && subItems !== null) {
+      focusSub.current = false;
+      subRows()[0]?.focus({ preventScroll: true });
+      return;
+    }
+    openSubmenu(idx, item);
   };
 
   const enterItem = (idx: number, item: MenuItem) => {
@@ -301,7 +437,8 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
 
   // Open the submenu to the left when the menu sits in the right portion of the
   // viewport, so a right-edge right-click doesn't push it off-screen.
-  const left = pos?.left ?? x;
+  // Measured at the viewport's left edge when right-anchored, so no width is squeezed.
+  const left = pos?.left ?? (anchor === "right" ? 0 : x);
   const top = pos?.top ?? y;
   const subLeft = left > window.innerWidth * 0.6;
   // Grow from whichever corner is anchored at the cursor: a menu clamped
@@ -316,53 +453,82 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
   return createPortal(
     <div
       ref={rootRef}
-      className={"context-menu" + (pos ? " placed" : " measuring")}
-      style={{ left, top, transformOrigin: origin }}
+      className={"context-menu" + (pos ? " placed" : " measuring") + (tall ? " is-tall" : "")}
+      style={{ left, top, transformOrigin: origin, ...(maxWidth ? { maxWidth } : {}) }}
       role="menu"
+      {...(hintStop ? { "data-hint-stop": "" } : {})}
       onKeyDown={onMenuKey}
     >
-      {items.map((it, i) =>
-        it === "separator" ? (
-          <div key={i} className="context-menu-sep" />
-        ) : (
-          <div key={i} className="context-menu-row">
-            <Row
-              item={it}
-              open={openSub === i}
-              showIcon={topHasIcon}
-              onEnter={() => enterItem(i, it)}
-              onActivate={() => activate(it)}
-            />
-            {it.submenu && openSub === i && (
-              <div
-                className={"context-menu context-submenu placed" + (subLeft ? " left" : "")}
-                /* Moving into the submenu must cancel a close that a sibling
-                   row queued on the way here. */
-                onMouseEnter={cancelHover}
-              >
-                {subItems === null ? (
-                  <div className="context-menu-item disabled">Loading…</div>
-                ) : (
-                  subItems.map((s, j) =>
-                    s === "separator" ? (
-                      <div key={j} className="context-menu-sep" />
-                    ) : (
-                      <Row
-                        key={j}
-                        item={s}
-                        open={false}
-                        showIcon={subHasIcon}
-                        onEnter={() => {}}
-                        onActivate={() => activate(s)}
-                      />
-                    )
-                  )
-                )}
-              </div>
-            )}
+      {header ? (
+        <>
+          <div className="context-menu-head" role="presentation">
+            {header}
           </div>
-        )
-      )}
+          <div className="context-menu-sep" />
+        </>
+      ) : null}
+      <div
+        ref={listRef}
+        className="context-menu-list"
+        // The rows scrolled under an open submenu: it shuts (header comment).
+        onScroll={() => {
+          if (openSub === null) return;
+          cancelHover();
+          loadToken.current++;
+          setOpenSub(null);
+          setSubItems(null);
+        }}
+      >
+        {items.map((it, i) =>
+          it === "separator" ? (
+            <div key={i} className="context-menu-sep" />
+          ) : (
+            <div key={i} className="context-menu-row" data-menu-row={i}>
+              <Row
+                item={it}
+                open={openSub === i}
+                showIcon={topHasIcon}
+                onEnter={() => enterItem(i, it)}
+                onActivate={() => activate(it)}
+                onOpenKey={() => openSubKey(i, it)}
+              />
+              {it.submenu && openSub === i && (
+                <div
+                  ref={subRef}
+                  className={"context-menu context-submenu placed" + (subLeft ? " left" : "")}
+                  style={
+                    tall && subAt
+                      ? { position: "fixed", top: subAt.top, left: subAt.left ?? "auto", right: subAt.right ?? "auto", margin: 0 }
+                      : undefined
+                  }
+                  /* Moving into the submenu must cancel a close that a sibling
+                     row queued on the way here. */
+                  onMouseEnter={cancelHover}
+                >
+                  {subItems === null ? (
+                    <div className="context-menu-item disabled">Loading…</div>
+                  ) : (
+                    subItems.map((s, j) =>
+                      s === "separator" ? (
+                        <div key={j} className="context-menu-sep" />
+                      ) : (
+                        <Row
+                          key={j}
+                          item={s}
+                          open={false}
+                          showIcon={subHasIcon}
+                          onEnter={() => {}}
+                          onActivate={() => activate(s)}
+                        />
+                      )
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        )}
+      </div>
     </div>,
     document.body
   );

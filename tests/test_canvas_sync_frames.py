@@ -183,7 +183,6 @@ def test_a_frame_scope_is_not_a_thing(m, harness):
     q = "/api/canvases/delta?env=unstable&name=alpha&full=1&frame=N&frame_scope=a"
     cut = harness.client.get(q).json()
     assert cut["full"] is True and {o.get("name") for o in cut["ops"]} >= {"a", "b"}, cut
-    assert not hasattr(m._frames["N"], "scope")
     body = {"env": ENV, "name": "alpha", "frame": "N",
             "base_hash": canvas_snapshot.body_hash("b1\n"), "text": "b2\n",
             "node": "b", "file": "b.py"}

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T06:21:42.812Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "check",
+        "summary": "check checkbox \"Select Old report\"",
+        "target": {
+          "role": "checkbox",
+          "name": "Select Old report"
+        },
+        "checked": true
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Archive\" (1 of 2)",
+        "target": {
+          "role": "button",
+          "name": "Archive",
+          "position": {
+            "index": 0,
+            "of": 2
+          }
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks.e2e.ts::Tasks%20page::archiving%20a%20task%20takes%20it%20off%20the%20list",
+      "targetId": "chromium",
+      "instructionDigest": "d28f61c4029455d7f7cdebaa98bc878cfb9a5a4f149130f156a4e97f55b71998",
+      "paramsDigest": "cc69c81401f019f32173f5832277599a671e7648286921464620159fea18693e",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Checked \"Select Old report\", then clicked Archive in the \"Selected tasks\" toolbar. The app showed \"Archived 1 task\" with an Undo button, removed the Old report row, and the list now reads \"No tasks yet.\"",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "status",
+        "name": "Archived 1 task Undo"
+      },
+      {
+        "text": "No tasks yet. Everything Claude runs for you shows up here."
+      },
+      {
+        "text": "Archived 1 task"
+      },
+      {
+        "role": "button",
+        "name": "Undo"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "checkbox",
+        "name": "Select Old report"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "text": "Old report"
+      },
+      {
+        "name": "1 message",
+        "text": "1"
+      },
+      {
+        "role": "button",
+        "name": "Choose icon"
+      }
+    ],
+    "endWaitMs": 13203,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

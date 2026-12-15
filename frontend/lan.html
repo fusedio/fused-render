@@ -18,6 +18,8 @@
       var theme;
       if (pref === "light" || pref === "dark") {
         theme = pref;
+      } else if (pref !== "system") {
+        theme = "dark"; /* nothing saved: start in Dark (only System follows the OS) */
       } else {
         try {
           theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

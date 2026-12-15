@@ -48,3 +48,17 @@ describe("frameHidden", () => {
     expect(frameHidden(f("", 1) as never)).toBe(false);
   });
 });
+
+describe("an opening's seed text (D1636)", () => {
+  test("handed over once, then empty; an opening without one starts empty", async () => {
+    const { openSearch, closeSearch, takeSearchSeed } = await import("./search-store");
+    closeSearch();
+    openSearch(null, "notes");
+    expect(takeSearchSeed()).toBe("notes");
+    expect(takeSearchSeed()).toBe("");
+    closeSearch();
+    openSearch(null);
+    expect(takeSearchSeed()).toBe("");
+    closeSearch();
+  });
+});

@@ -44,7 +44,6 @@ import { useTasksPulseRows } from "./tasksPulse";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { useRecentTasks } from "@apps/claude/ui/useRecentTasks";
 import { useLandingReads } from "@apps/claude/ui/useLandingReads";
@@ -72,7 +71,6 @@ import {
   cancelScheduledMessage,
   getClaudeSessionFolders,
   getConfig,
-  getTasks,
   listDir,
   rawUrl,
   readChatSettings,
@@ -171,6 +169,8 @@ export {
 // …and the payload builder, shared the same way (schedule-payload.ts).
 import {
   buildSchedulePayload,
+  EDIT_NOT_BOOKED,
+  editNotBooked,
   firstLine,
   shortTitle,
   taskFieldsOf,
@@ -179,6 +179,8 @@ import {
 export {
   buildSchedulePayload,
   composeTaskMessage,
+  EDIT_NOT_BOOKED,
+  editNotBooked,
   firstLine,
   shortTitle,
   taskFieldsOf,
@@ -202,7 +204,7 @@ import { cardTitleLine, projectMatches, taskChatTarget, taskColumn, taskHref, ti
 // only ever cuts the tail, and the tail is the half that names the folder) nor
 // `title` (held back a second, drawn by the OS, unstylable) could do it.
 import { FitPath, usePathTip } from "./PathTip";
-import { onDraftChange } from "./tasksPulse";
+import { onDraftChange, readListingOnce } from "./tasksPulse";
 import { ForceStartButton, queuedLine } from "./ForceStartButton";
 import type { QueueFacts } from "@platform/lib/queue";
 // This card's own rules live in styles/new-task.css, imported from the
@@ -4195,8 +4197,12 @@ export default function NewJobModal({
     // title here is precisely the bug initialTitleStateOf exists to close.
     if (!titleLookup) return;
     let alive = true;
-    getTasks()
-      .then(({ tasks }) => {
+    // The document's held listing, not a download of its own: a title is
+    // looked up once as the form opens, and the rows the feed holds usually
+    // carry it — when they do not, a read that starts now (tasksPulse
+    // `readListingOnce`).
+    readListingOnce({ needs: (rows) => !!sessionTitleOf(rows, titleLookup) })
+      .then((tasks) => {
         const resolved = sessionTitleOf(tasks, titleLookup);
         if (!alive || !resolved) return;
         // One box: the resolved name lands where the user has not written
@@ -4414,6 +4420,14 @@ export default function NewJobModal({
         }),
       );
       rememberRecent(target);
+      // AN EDIT THE SERVER BOOKED NOTHING FOR (a usage-limit comeback moved
+      // five hours or more out: `skipped`) withdraws nothing either — the
+      // original stays, and the form stays open saying why.
+      if (editing && editNotBooked(created)) {
+        setBusy(false);
+        setError(EDIT_NOT_BOOKED);
+        return;
+      }
       if (editing) {
         // Replacement first, THEN withdraw — a failed create must never leave
         // the user with neither task. A 404 here is the fine race: the old
@@ -4892,17 +4906,6 @@ export default function NewJobModal({
         onErased={leaveChat}
         onArchived={leaveChat}
         {...openInTasksProps(openInTasksItem({ on: true, taskKey: liveChat.key, onOpen: openInTasksFromCard }))}
-        {...(chatHref && opensInSidePane(chatHref) ? {
-          fullScreen: {
-            on: false,
-            onToggle: () => {
-              const sid = liveChat.session_id;
-              void Promise.resolve(openFromLanding(chatHref)).then((went) => {
-                if (went !== false && sid) requestSideMaximized(sid);
-              });
-            },
-          },
-        } : {})}
         {...(chatBreakout?.available ? {
           breakout: { picking: chatBreakout.picking, onToggle: chatBreakout.toggle },
         } : {})}

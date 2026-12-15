@@ -210,15 +210,11 @@ EXPERT_HOME = "This folder is an expert's home; open it from the Bots page."
 
 
 def expert_home_refusal(resolved: str):
-    """A 400 for a NEW TASK whose target is inside the experts root, with the flag on (agent._start refuses
-    such a start with the same sentence; refusing here, before anything is stored, leaves no broken row). A
-    string test first, so any other target costs no prefs read; with the flag off nothing changes."""
+    """A 400 for a NEW TASK whose target is inside the experts root (agent._start refuses such a start with the
+    same sentence; refusing here, before anything is stored, leaves no broken row). A pure string test."""
     try:
         from fused_render.experts import paths as sp_paths  # noqa: PLC0415
         if not sp_paths.is_inside_root(resolved):
-            return None
-        from fused_render.experts import flag as sp_flag  # noqa: PLC0415
-        if not sp_flag.on():
             return None
     except Exception:  # noqa: BLE001 — cannot tell: the start's own refusal still stands
         return None
@@ -532,6 +528,20 @@ def api_schedule_create(body: dict = Body(...),
         if seconds <= 0:
             return _error("delay_seconds: must be positive", status=400)
         due = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+
+    # A USAGE-LIMIT COMEBACK IS FOR THE FIVE-HOUR WINDOW ONLY (Akshil,
+    # 2026-12-07). The chat no longer asks for one further out
+    # (`quota.comebackWanted`); one from anything that still does (a tab on an
+    # older build) is not stored, so no "continue" prompt is parked days ahead
+    # on a weekly or monthly reset. A 200 that says so, not an error: the
+    # chat's limit card already says when the window reopens, and a refusal
+    # would only print "Could not schedule the follow-up" under it.
+    # `due` is a datetime by now for a `delay_seconds` body: the same gate.
+    if schedule.is_comeback(body) and isinstance(due, (str, datetime)) \
+            and schedule.comeback_too_far({
+                "title": body.get("title"), "message": body.get("message"),
+                "due": due.isoformat() if isinstance(due, datetime) else due}):
+        return {"ok": True, "skipped": True, "entry": None}
 
     # Everything optional on the body is forwarded by `create_entry`, which
     # documents at length what is passed through unvalidated and why. THE ONE

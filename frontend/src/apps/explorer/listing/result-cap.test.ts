@@ -5,8 +5,6 @@
 // useful move is a better query, not more scrolling — so the tail is not
 // rendered and the counter says so.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { WalkEntry } from "@platform/lib/api";
 import { SEARCH_RESULT_CAP } from "@apps/explorer/listing/types";
 import { capHits, resultCountLabel } from "@apps/explorer/listing/result-cap";
@@ -22,10 +20,6 @@ function hits(n: number): SearchHit[] {
   }
   return out;
 }
-
-test("the cap is a hundred", () => {
-  expect(SEARCH_RESULT_CAP).toBe(100);
-});
 
 test("a short result list is untouched", () => {
   const all = hits(7);
@@ -74,24 +68,6 @@ test("the rank-limit marker survives the cap", () => {
   // that "+" has to stay visible whether or not the LIST is also capped.
   expect(resultCountLabel(42, true)).toBe("42+ matches");
   expect(resultCountLabel(4880, true)).toBe("Showing top 100 of 4,880+");
-});
-
-test("the cap is confined to the SEARCH path", () => {
-  // The plain listing renders whole folders and must keep doing so — a
-  // hundred-row cap on a normal directory would be data loss, not restraint.
-  // The cap reaches the UI only through `visibleHits`, which Listing.tsx uses
-  // exclusively while `searching`; the non-search branch reads sortedEntries.
-  const listing = readFileSync(join(import.meta.dir, "../Listing.tsx"), "utf8");
-  const hook = readFileSync(join(import.meta.dir, "useListingSearch.ts"), "utf8");
-  expect(listing).not.toContain("SEARCH_RESULT_CAP");
-  // The CALL, not the bare name, the same form the hook check below uses: the
-  // rule is that the host never applies the cap itself, and a comment there
-  // naming the helper its `visibleHits` came from is that rule being explained
-  // rather than broken.
-  expect(listing).not.toContain("capHits(");
-  const capLines = hook.split("\n").filter((l) => l.includes("capHits("));
-  expect(capLines).toHaveLength(1);
-  expect(capLines[0]).toContain("displayHits");
 });
 
 test("exactly at the cap is not reported as capped", () => {

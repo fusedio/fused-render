@@ -249,7 +249,7 @@ agent.py:      _HOST_FILES["codex"] = codex_host.py
 - **D18** agent always named: label **"Codex"**, long form "OpenAI Codex";
   first-turn notice row `"Handled by OpenAI Codex · model <id>"`; placeholders
   "Ask Codex…"; "Codex is thinking"; "Codex wants to use…"; "Codex finished";
-  "Continue with Codex in terminal". Codex mark = **OpenAI's own mark** +
+  "Open Codex in terminal". Codex mark = **OpenAI's own mark** +
   word (owner, 2026-10-21: "use the proper openai icon" — this reverses the
   Copilot rule of a fused-drawn glyph for this one agent; `AgentMark.tsx`
   carries the path, from simple-icons).
@@ -368,16 +368,23 @@ Catalog row for Codex (`agent_backends/codex.py`, the frontend's
 
 ```
 id "codex", label "Codex"
-models: gpt-6-luna "GPT-6 Luna" (default; the plan's default, verified), gpt-6.1-sol "GPT-6.1 Sol",
-        gpt-5.6-terra "GPT-5.6 Terra", gpt-5.6-luna "GPT-5.6 Luna"
-default_model "gpt-6-luna"; efforts ("low","medium","high","xhigh","max"); modes ("prompt","acceptEdits","auto")
+models (seed, 0.177.4): gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol,
+        gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-luna
+default_model "gpt-6-luna" (seed only); efforts ("low","medium","high","xhigh","max"); modes ("prompt","acceptEdits","auto")
 account_error_markers: ("not logged in", "requiresopenaiauth", "codex login", "unauthorized", "authentication", "login required", "sign in")
 limit_error_markers:   ("rate limit", "usage limit", "quota", "insufficient_quota", "spend control", "too many requests", "429")
 terminal_resume: cd <cwd> && codex resume <sid>
 routes_prefix "/api/codex"; pref_key "codex_enabled"
 ```
 (`model/list` is dynamic and plan-dependent — a Go plan listed three — so the
-catalog is a seed, ids pass through unvalidated as for the other agents.)
+static list is only a seed: `codex_health` asks `model/list` in the same
+app-server spawn as `account/read` and stores the rows (`{id, label,
+efforts, default_effort, is_default}`, hidden rows dropped, the plan's default
+first) in the snapshot's `models`; `discovered_models` serves them and the
+catalog's `default_model` follows the first. A new chat opens on the same
+default (`agent._codex_listed_default`). Per-model efforts are kept to the
+shared vocabulary, so 0.177.4's `ultra`/`persistent` are not offered. Ids
+pass through unvalidated as for the other agents.)
 
 ## 9. Workstreams and file ownership (disjoint)
 

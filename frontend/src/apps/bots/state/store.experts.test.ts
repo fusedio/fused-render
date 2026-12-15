@@ -1,5 +1,5 @@
-// EXPERT ROWS IN THE BOTS STORE (docs/experts.md): the page's poll appends the experts
-// to the bots; off the page it never asks for them. Opening an expert marks nothing seen: not the bots backend,
+// EXPERT ROWS IN THE BOTS STORE (docs/experts.md): the poll appends the experts
+// to the bots, on the page and off it (the rail's Bots card lists them too). Opening an expert marks nothing seen: not the bots backend,
 // which does not know it, and not its learning dot, which its Learning tab clears. Its menu has only what its routes do.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
@@ -8,7 +8,6 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 const { pollOnce, getState, openBot, setState, resetPollForTests } = await import("./store");
 const { setBotsRoot } = await import("../lib/root");
 const { menuItems } = await import("../components/menuIcons");
-const { publishExpertsEnabled, resetExpertsFlagForTests } = await import("@platform/lib/experts-flag");
 
 const realFetch = globalThis.fetch;
 const calls: string[] = [];
@@ -27,25 +26,17 @@ const bots = { ts: 1, usage: null, imessage: null, bots: [{ id: "b1", name: "Hel
 resetPollForTests();
 beforeEach(() => { calls.length = 0; });
 // The store is one module for every suite in the run: leave it as found.
-afterAll(() => { setBotsRoot(null); resetExpertsFlagForTests(); setState({ bots: [], sel: null, events: {}, cursors: {}, seen: {} }); (globalThis as { fetch: unknown }).fetch = realFetch; });
+afterAll(() => { setBotsRoot(null); setState({ bots: [], sel: null, events: {}, cursors: {}, seen: {} }); (globalThis as { fetch: unknown }).fetch = realFetch; });
 
 describe("expert rows", () => {
-  test("off the page: the bots only, and no experts request", async () => {
+  test("off the page: the bots and the experts (the rail's Bots card lists them)", async () => {
     await pollOnce();
-    expect(getState().bots.map((b) => b.id)).toEqual(["b1"]);
-    expect(calls.some((c) => c.includes("/api/experts"))).toBe(false);
-  });
-
-  test("on the page with the switch off: no experts request", async () => {
-    setBotsRoot({ isConnected: true } as HTMLElement);
-    publishExpertsEnabled(false);
-    await pollOnce();
-    expect(getState().bots.map((b) => b.id)).toEqual(["b1"]);
-    expect(calls.some((c) => c.includes("/api/experts"))).toBe(false);
+    // (The experts' read is cached for a while — another suite in this process may have made it already.)
+    expect(getState().bots.map((b) => b.id)).toEqual(["b1", "canvas"]);
   });
 
   test("on the page: appended after the bots as their own kind; opening one marks nothing seen", async () => {
-    publishExpertsEnabled(true);
+    setBotsRoot({ isConnected: true } as HTMLElement);
     setState({ bots: [] });
     await pollOnce();
     const row = getState().bots.find((b) => b.id === "canvas");

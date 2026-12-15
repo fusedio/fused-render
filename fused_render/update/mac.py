@@ -334,6 +334,7 @@ def discard_stale_staged(bundle: str) -> bool:
             except OSError:
                 logger.warning("update: could not remove %s", leftover, exc_info=True)
         if not os.path.isdir(staged):
+            _remove_rollback_marker(real)
             return removed
         # Only a staged copy PROVABLY not newer goes: an unreadable installed
         # plist is not a verdict (`installed.staged_version` fails closed for
@@ -347,9 +348,20 @@ def discard_stale_staged(bundle: str) -> bool:
             logger.warning("update: could not remove stale staged bundle %s", staged,
                            exc_info=True)
             return removed
+        _remove_rollback_marker(real)
     logger.info("update: removed stale staged bundle %s (not newer than %s)",
                 staged, current)
     return True
+
+
+def _remove_rollback_marker(real: str) -> None:
+    try:
+        os.unlink(installed.rollback_marker_path(real))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.warning("update: could not remove the rollback marker beside %s", real,
+                       exc_info=True)
 
 
 def apply_staged(bundle: str, *, pid: int | None = None,
@@ -395,6 +407,12 @@ def apply_staged(bundle: str, *, pid: int | None = None,
     version = installed.staged_version(real)
     if version is None:
         return None
+    # A rollback (update/rollback.py) stages an OLDER version on purpose;
+    # `staged_version` let it through on its marker. Read the bundle's own
+    # version now, before the exchange, to tell an outside install apart
+    # from the newer bundle this rollback is replacing.
+    before = installed.bundle_version(real)
+    rolling_back = installed.rollback_marker(real) == (version, before)
     staged = installed.staged_bundle_path(real)
     parent = os.path.dirname(real)
     old = _old_bundle_path(parent, os.getpid() if pid is None else pid)
@@ -421,7 +439,12 @@ def apply_staged(bundle: str, *, pid: int | None = None,
     # must win — swap straight back.
     displaced = installed.bundle_version(staged)
     try:
-        outran = displaced is not None and not common.is_newer(version, displaced)
+        if rolling_back:
+            # The displaced bundle is newer by design; it only outran us if
+            # it is not the bundle that was there a moment ago.
+            outran = displaced is not None and displaced != before
+        else:
+            outran = displaced is not None and not common.is_newer(version, displaced)
     except ValueError:
         outran = False
     if outran:
@@ -433,6 +456,10 @@ def apply_staged(bundle: str, *, pid: int | None = None,
             logger.error("update: could not swap back; v%s is at %s", displaced,
                          staged, exc_info=True)
         return None
+    # The marker stays until the displaced bundle is parked: a quit killed
+    # in between leaves that newer bundle under the staged name, and the
+    # marker (whose `to` is now the installed version) is what makes every
+    # reader treat it as spent rather than as an update to apply.
     try:
         os.rename(staged, old)
     except OSError:
@@ -441,6 +468,12 @@ def apply_staged(bundle: str, *, pid: int | None = None,
         logger.warning("update: applied v%s; could not park the previous "
                        "bundle (left at %s)", version, staged, exc_info=True)
         old = staged
+        if rolling_back:
+            # After a rollback the bundle left under the staged name IS
+            # newer; remove it now rather than rely on the boot sweep.
+            shutil.rmtree(staged, ignore_errors=True)
+    if rolling_back:
+        _remove_rollback_marker(real)
     logger.info("update: applied staged v%s to %s (previous bundle parked at %s)",
                 version, real, old)
     if rename_legacy:
@@ -900,6 +933,19 @@ class UpdateManager(_base.UpdateManager):
                 shutil.rmtree(superseded)
             if os.path.exists(staged):
                 os.rename(staged, superseded)
+            # A rollback marks the copy BEFORE it takes the staged name, so
+            # no reader ever sees an older staged copy without its marker
+            # (which every reader would treat as stale). Any other install
+            # removes a marker an earlier rollback left.
+            marker = installed.rollback_marker_path(bundle)
+            if manifest.get("rollback"):
+                current = installed.bundle_version(bundle)
+                if current is None:
+                    raise RuntimeError("can't read the installed app's version")
+                with open(marker, "w", encoding="utf-8") as f:
+                    f.write(f"{manifest['version']}\n{current}\n")
+            else:
+                _remove_rollback_marker(bundle)
             try:
                 os.rename(swap_in, staged)
             except OSError:

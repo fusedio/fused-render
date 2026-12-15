@@ -367,7 +367,8 @@ test("THE COMEBACK IS NOT BLOCKED: the card says the chat resumes itself, and wh
       session_id: "s1",
       due: "2099-01-01T09:00:00",
       title: "Continue after usage limit",
-      message: "Your usage limit has reset. Continue the task you were working on.",
+      message:
+        "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.",
     },
   ];
   tasks = [{ key: "s1", task_id: "TASK-007", title: "Continue after usage limit", status: "upcoming" }];
@@ -634,6 +635,8 @@ const comebackEntry: Entry = {
   session_id: "s1",
   due: "2099-01-01T09:00:00Z",
   title: "Continue after usage limit",
+  message:
+    "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.",
 };
 
 function renderBlock(props: Record<string, unknown>) {

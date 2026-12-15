@@ -112,7 +112,7 @@ def api_jobs_report(body: dict = Body(...), x_fused: str | None = Header(default
     # `transcribe_row_fields`) and is trusted the same way the rest of its
     # body is (`server=True` below), so it is not derived a second time here.
     origin = "" if is_worker else jobs_mod.origin_for_page(page)
-    # `source` (Job.source, SPEC-quiet-notifications.md bug 1): who RAISED
+    # `source` (Job.source): who RAISED
     # this report, for presence suppression — as opposed to `page`, where a
     # click on the row goes. For this endpoint the two are the same value
     # for the overwhelming majority of reports (an ordinary page's own

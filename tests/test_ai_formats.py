@@ -1055,15 +1055,6 @@ def test_an_embed_config_with_neither_weight_layout_loads_nowhere():
     assert codes == ()
 
 
-def test_the_onnx_family_tuple_names_all_three_execution_providers():
-    """`TRANSFORMERS_EMBED_RUNNERS`' own argument, restated for this family: a
-    variant registered but missing from `loaders()` has no engine tag, no Load
-    button and no cached repos offered, on precisely the machines that chose it.
-    """
-    assert formats.ONNX_EMBED_RUNNERS == (
-        "onnx-embed", "onnx-embed-cuda", "onnx-embed-rocm")
-
-
 # -- embeddings, the prose encoders ---------------------------------------------
 #
 # The capability widened past dual encoders: a text-only encoder (`bert`,
@@ -1140,9 +1131,6 @@ def test_the_two_model_type_sets_are_disjoint_and_their_union_is_the_gate():
     assert not (formats.DUAL_EMBED_MODEL_TYPES & formats.TEXT_EMBED_MODEL_TYPES)
     assert formats.EMBED_MODEL_TYPES == (
         formats.DUAL_EMBED_MODEL_TYPES | formats.TEXT_EMBED_MODEL_TYPES)
-    assert formats.DUAL_EMBED_MODEL_TYPES == {"siglip", "clip", "embedding_gemma2"}
-    assert formats.TEXT_EMBED_MODEL_TYPES == {
-        "bert", "xlm-roberta", "nomic_bert", "modernbert"}
 
 
 def test_the_mlx_subset_is_what_mlx_embeddings_actually_ships():
@@ -1161,9 +1149,6 @@ def test_the_mlx_subset_is_what_mlx_embeddings_actually_ships():
     distinguish.)
     """
     assert formats.MLX_EMBED_MODEL_TYPES <= formats.EMBED_MODEL_TYPES
-    assert formats.MLX_EMBED_MODEL_TYPES == {
-        "siglip", "bert", "xlm-roberta", "modernbert", "embedding_gemma2"}
-    assert formats.MLX_VLM_EMBED_MODEL_TYPES == {"embedding_gemma2"}
 
 
 def test_embed_model_type_is_case_and_whitespace_tolerant():

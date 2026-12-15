@@ -18,12 +18,10 @@ import type { PermissionMode } from "./protocol/types";
 
 let reading: Promise<void> | null = null;
 let generation = 0;
-// Bumped by every known-fresh Breakout answer (`publishBreakoutEnabled`). A prefs
-// read that departed before the bump may land after it with an older value; it
-// must not overwrite the fresher one. Breakout-only: the shared `generation`
-// would also discard the queue / recap answers the same read carries.
-let breakoutPublishedAt = 0;
-// The same guard for the chat-recap switch.
+// Bumped by every known-fresh chat-recap answer (`publishChatRecapEnabled`). A
+// prefs read that departed before the bump may land after it with an older
+// value; it must not overwrite the fresher one. Recap-only: the shared
+// `generation` would also discard the queue answer the same read carries.
 let recapPublishedAt = 0;
 
 /**
@@ -47,11 +45,6 @@ let settledOnce = false;
  *  same single prefs GET. */
 let recapTitles = true;
 const recapListeners = new Set<(v: boolean) => void>();
-
-/** The Breakout switch (`prefs.breakout.enabled`): opt-in beta, off until the
- *  prefs read says otherwise. Same shape as `recapTitles`. */
-let breakout = false;
-const breakoutListeners = new Set<(v: boolean) => void>();
 
 /** The four Approvals modes, for narrowing a value off the wire or a URL. */
 const PERMISSION_VALUES: readonly PermissionMode[] = ["plan", "prompt", "acceptEdits", "auto"];
@@ -97,12 +90,6 @@ export function useDefaultPermission(): PermissionMode {
     };
   }, []);
   return current;
-}
-
-function setBreakout(next: boolean) {
-  if (breakout === next) return;
-  breakout = next;
-  for (const listener of breakoutListeners) listener(next);
 }
 
 function setRecapTitles(next: boolean) {
@@ -172,7 +159,6 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 function read(): Promise<void> {
   if (reading) return reading;
   const departed = generation;
-  const breakoutStamp = breakoutPublishedAt;
   const recapStamp = recapPublishedAt;
   // ONE BUDGET FOR THE WHOLE READ, retry included (bugbot, 2026-09-15).
   //
@@ -198,7 +184,6 @@ function read(): Promise<void> {
       // server whose sends are not admitted through anything.
       setQueue(p.queue?.enabled === true);
       if (recapPublishedAt === recapStamp) setRecapTitles(p.chat_recap?.enabled !== false);
-      if (breakoutPublishedAt === breakoutStamp) setBreakout(p.breakout?.enabled === true);
       // A server that predates the field keeps "auto", the server's default.
       setDefaultPermission(narrowPermission(p.claude_default_permission) || "auto");
     })
@@ -258,20 +243,6 @@ export const QUEUE_FLAG_BROADCAST_KEY = "fused-render:project-queue";
 /** The same announcement for the chat recap switch. */
 export const RECAP_FLAG_BROADCAST_KEY = "fused-render:chat-recap";
 
-/** The same announcement for the Breakout switch. */
-export const BREAKOUT_FLAG_BROADCAST_KEY = "fused-render:breakout";
-
-/** Hand over a known-fresh Breakout answer (a PUT's prefs payload). */
-export function publishBreakoutEnabled(next: boolean) {
-  breakoutPublishedAt += 1;
-  setBreakout(next);
-  try {
-    localStorage.setItem(BREAKOUT_FLAG_BROADCAST_KEY, JSON.stringify({ on: next, at: Date.now() }));
-  } catch {
-    // Storage may be unavailable; the other tabs still re-read on focus.
-  }
-}
-
 /** Hand over a known-fresh chat-recap answer (a PUT's prefs payload). */
 export function publishChatRecapEnabled(next: boolean) {
   recapPublishedAt += 1;
@@ -304,17 +275,6 @@ export function applyQueueFlagBroadcast(key: string | null, newValue: string | n
   }
 }
 
-/** One Breakout `storage` event, as the listener below sees it. Breakout is
- *  opt-in, so only an explicit `on: true` turns it on. Exported for tests. */
-export function applyBreakoutFlagBroadcast(key: string | null, newValue: string | null): void {
-  if (key !== BREAKOUT_FLAG_BROADCAST_KEY || !newValue) return;
-  try {
-    setBreakout((JSON.parse(newValue) as { on?: unknown }).on === true);
-  } catch {
-    // Malformed: the next focus re-reads.
-  }
-}
-
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (ev) => applyQueueFlagBroadcast(ev.key, ev.newValue));
   window.addEventListener("storage", (ev) => {
@@ -325,7 +285,6 @@ if (typeof window !== "undefined") {
       // Malformed: the next focus re-reads.
     }
   });
-  window.addEventListener("storage", (ev) => applyBreakoutFlagBroadcast(ev.key, ev.newValue));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void rereadFlags();
   });
@@ -368,21 +327,6 @@ export function useChatRecapEnabled(): boolean {
   return current;
 }
 
-/** Subscribe to the Breakout switch (see `breakout`). Triggers the one prefs
- *  read, like `useChatRecapEnabled`. */
-export function useBreakoutEnabled(): boolean {
-  const [current, setCurrent] = useState<boolean>(() => breakout);
-  useEffect(() => {
-    breakoutListeners.add(setCurrent);
-    setCurrent(breakout);
-    void read();
-    return () => {
-      breakoutListeners.delete(setCurrent);
-    };
-  }, []);
-  return current;
-}
-
 /** Test-only: how many components are currently subscribed. `bun test` runs
  *  every suite in ONE process, so this Set is shared globally for the run —
  *  a tree a test forgets to unmount leaves its subscription here forever,
@@ -403,6 +347,5 @@ export function resetFlagsForTests() {
   prefsDeadlineMs = GATE_FALLBACK_MS;
   setQueue(false);
   setRecapTitles(true);
-  setBreakout(false);
   setDefaultPermission("auto");
 }

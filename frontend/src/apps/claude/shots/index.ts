@@ -132,7 +132,6 @@ export {
   attachOverview,
   attachCrops,
   attachPane,
-  attachPaneFromBlob,
   attachPaths,
   captureAndAttachOverview,
   dragHasAttachment,

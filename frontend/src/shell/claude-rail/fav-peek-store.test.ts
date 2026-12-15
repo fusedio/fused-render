@@ -22,14 +22,8 @@ import {
   publishFavBoxFor,
   botCardUp,
   setBotCard,
-  setFavRestore,
-  confirmFavRestore,
-  takeFavRestore,
-  RESTORE_GRACE_MS,
   railDoor,
   focusRail,
-  pageRailCount,
-  registerPageRail,
   railHere,
   registerRail,
   requestFavFocus,
@@ -404,34 +398,6 @@ describe("useFavOpenRow (the open favourite's verdict)", () => {
 });
 
 
-describe("the page-rail count (the shell's fallback)", () => {
-  it("counts each page rail while mounted, synchronously", () => {
-    const off = registerPageRail();
-    expect(pageRailCount()).toBe(1);
-    const off2 = registerPageRail();
-    expect(pageRailCount()).toBe(2);
-    off();
-    expect(pageRailCount()).toBe(1);
-    off2();
-    expect(pageRailCount()).toBe(0);
-  });
-  it("an answer run twice takes its rail off once", () => {
-    const keep = registerPageRail();
-    const off = registerPageRail();
-    off();
-    off();
-    expect(pageRailCount()).toBe(1);
-    keep();
-  });
-  it("a hop's swap in one commit never reads zero after it: mount, then the old unmount", () => {
-    const old = registerPageRail();
-    const next = registerPageRail();
-    old();
-    expect(pageRailCount()).toBe(1);
-    next();
-  });
-});
-
 describe("favourite card box (avoid)", () => {
   it("a hover publishes no box; an open card does", async () => {
     const box = { left: 10, top: 20, width: 300, height: 200 };
@@ -511,26 +477,6 @@ describe("window B's two holders (bot card, fav restore)", () => {
     expect(botCardUp()).toBe("b1");
     setBotCard(null);
     expect(botCardUp()).toBeNull();
-  });
-  it("the restore is armed by the door, taken once by the collapse", () => {
-    expect(takeFavRestore()).toBeNull();
-    setFavRestore("f", 1000);
-    expect(takeFavRestore(1500)).toBe("f");
-    expect(takeFavRestore(1500)).toBeNull();
-  });
-  it("an armed restore the pane never confirmed goes stale; a confirmed one keeps", () => {
-    setFavRestore("f", 1000);
-    expect(takeFavRestore(1000 + RESTORE_GRACE_MS + 1)).toBeNull();
-    setFavRestore("f", 1000);
-    confirmFavRestore();
-    expect(takeFavRestore(1000 + 600_000)).toBe("f");
-    // Nothing armed: a confirm is a no-op.
-    confirmFavRestore();
-    expect(takeFavRestore()).toBeNull();
-    // Disarmed: the window moved on.
-    setFavRestore("f", 1000);
-    setFavRestore(null);
-    expect(takeFavRestore(1001)).toBeNull();
   });
   it("a rail registers its door; the fallback has none", () => {
     const el = rail("door");

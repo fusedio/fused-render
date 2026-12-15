@@ -11,7 +11,7 @@
 // reader hears the first answer that lands.
 import { useEffect, useState } from "react";
 import { botsAvailable, getConfig, launcherAvailable, type Config } from "./api";
-import { forgetPinnedBots } from "./botsPulse";
+import { forgetPinnedBots, setBotsMissing } from "./botsPulse";
 import { isLanHost } from "./host";
 
 const READ_MS = 10_000;
@@ -58,6 +58,8 @@ function settle(c: Config): void {
   if (!botsAvailable(c)) forgetPinnedBots();
   server = c;
   known = { ...c, ...pins };
+  // …and the pulse asks for no bots there: its rows are the experts alone.
+  setBotsMissing(!botsAvailable(known));
   for (const l of [...listeners]) l(c);
 }
 
@@ -160,6 +162,9 @@ function pinForTests(key: "bots_available" | "launcher_available", v: boolean | 
   // The pins over the server's own answer, never over an earlier pin: a flag
   // let go reads the server's value again (CodeRabbit on #2201).
   known = Object.keys(pins).length > 0 ? ({ ...(server ?? {}), ...pins } as Config) : server;
+  // The pulse's "no bots" word follows `known` exactly as `settle` sets it,
+  // so a pin (or letting one go) never leaves an earlier suite's answer there.
+  setBotsMissing(known !== null && !botsAvailable(known));
   // Every pin let go: the remembered answer goes too, so the next suite does
   // not start from an earlier one's doors.
   if (Object.keys(pins).length === 0) {

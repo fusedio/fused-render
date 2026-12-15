@@ -1,7 +1,6 @@
 """`/api/experts/file/*`: the `.fusedexpert` install page's HTTP API (docs/experts.md §17).
 
-Registered before `routes.router`, so the literal `file` segment is never read as an expert id. Under
-`/api/experts`, so `flag.off_middleware` answers the unknown-path 404 while the switch is off.
+Registered before `routes.router`, so the literal `file` segment is never read as an expert id.
 """
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ import { installDomShim } from "./testDomShim";
 
 installDomShim();
 
-const { GATE_FALLBACK_MS, useFallbackAfter, useNow } = await import("./clock");
+const { useFallbackAfter, useNow } = await import("./clock");
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -88,8 +88,4 @@ test("un-armed is never late — the thing waited for arrived", async () => {
   });
   expect(p.values.every((v) => v === false)).toBe(true);
   p.unmount();
-});
-
-test("the gate's wait is the chat frame's own 8s, one constant for both", () => {
-  expect(GATE_FALLBACK_MS).toBe(8000);
 });

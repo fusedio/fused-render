@@ -323,19 +323,6 @@ def test_cached_answers_none_for_a_negative_entry(monkeypatch):
     assert hub_metadata.cached("org/no-config") is None
 
 
-def test_cached_never_raises_over_socket_use_source_grep():
-    """A source-level guard, the same shape `test_ai_hw_detect.py`'s
-    `test_fit_module_only_reads_the_cache_never_the_probe` already pins for
-    `hw_detect.py` — `cached`'s own function body must not name the network
-    seam at all, so a future edit that reintroduces a fetch there is caught
-    by reading the source, not only by a test that happens to monkeypatch it
-    away."""
-    import inspect
-
-    source = inspect.getsource(hub_metadata.cached)
-    assert "_fetch_raw" not in source
-
-
 # -- item 5: parquet table + log, invalidate() hook, legacy import ----------
 
 

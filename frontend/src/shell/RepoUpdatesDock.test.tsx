@@ -671,13 +671,12 @@ test("clicking the fold row reveals every job", () => {
   expect(findAll(after, "dl-panel-more")).toHaveLength(0);
 });
 
-// DEVIATION from the pre-R3 behaviour this test's own name used to assert
-// (DECISIONS-status-popovers.md's R3 entry): once every non-attention row
-// kind is merged into one newest-first "Earlier" list, there is no single
-// kind left to scope `TERMINAL_VISIBLE_CAP` to — a repo row
-// that happens to be the OLDEST row on screen now folds exactly like an old
-// finished job would. A waiting task never folds either way, because it
-// lives in "Needs you", untouched by any cap.
+// DEVIATION from the behaviour this test's own name used to assert: once
+// every non-attention row kind is merged into one newest-first "Earlier"
+// list, there is no single kind left to scope `TERMINAL_VISIBLE_CAP` to — a
+// repo row that happens to be the OLDEST row on screen now folds exactly
+// like an old finished job would. A waiting task never folds either way,
+// because it lives in "Needs you", untouched by any cap.
 test("the earlier cap spans every row kind together, not terminal jobs alone", () => {
   const terminal = Array.from({ length: 8 }, (_, i) => doneJob({ id: `j${i}` }));
   const rows = repoRows([status({ root: "/a/one" }), status({ root: "/a/two" })]);
@@ -1061,7 +1060,7 @@ test("a repo row's body is a keyboard-reachable click target, named for where it
   expect(findAll(tree, "dl-row-open")).toHaveLength(1);
 });
 
-test("clicking a repo row's body opens its folder in the explorer with the Git sidebar, dismisses the row, and closes the panel", () => {
+test("clicking a repo row's body opens its folder in its Git mode, dismisses the row, and closes the panel", () => {
   withNav((pushed) => {
     const onClose = mock(() => {});
     const onDismiss = mock(() => {});
@@ -1076,7 +1075,7 @@ test("clicking a repo row's body opens its folder in the explorer with the Git s
     });
     // `repoGitHref` builds the url `urlForFsPath` would for this root, plus
     // the one query param this row ever asks for.
-    expect(pushed).toContain("/explorer/view/Users/me/Work/widget?_side=git");
+    expect(pushed).toContain("/explorer/view/Users/me/Work/widget?_mode=git");
     expect(onClose).toHaveBeenCalledTimes(1);
     // Exactly the ✕'s own handler, keyed exactly the same way (D949) — not a
     // second, parallel dismissal path.
@@ -1611,7 +1610,7 @@ test("a done (trail-tier) job alone never turns the label loud — only attentio
   expect(toggleClasses(tree)).not.toContain("is-failure");
 });
 
-// ---- messages (SPEC-toasts-become-notifications.md §3) ---------------------
+// ---- messages ---------------------
 //
 // A 5th row source: client-raised notifications retained by
 // `@platform/lib/notifications`, split the same way `terminal` already is —
@@ -1905,7 +1904,7 @@ test("Clear all's threshold and count include messages alongside repo rows and t
   expect(findAll(two, "dl-clear")).toHaveLength(1);
 });
 
-// §3 (SPEC-quiet-notifications.md): the multi-member group row UI.
+// The multi-member group row UI.
 
 test("a two-member group renders as ONE row, with an 'N of M done' subline", () => {
   const g1 = doneJob({ id: "sys:g:a", group: "g" });

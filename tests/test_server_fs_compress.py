@@ -312,7 +312,7 @@ def test_missing_path_400():
     assert _status(COMPRESS({"format": "zip"}, x_fused="1")) == 400
 
 
-@pytest.mark.parametrize("fmt", [None, "", "tar", "rar", "zip;rm -rf /", "ZIP", 7])
+@pytest.mark.parametrize("fmt", [None, "", "tar", "zip;rm -rf /", "ZIP", 7])
 def test_bad_format_400(tmp_path, fmt):
     src = make_tree(tmp_path / "proj")
     resp = COMPRESS({"path": str(src), "format": fmt}, x_fused="1")

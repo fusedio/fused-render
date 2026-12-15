@@ -83,14 +83,3 @@ def test_code_that_does_not_parse_runs_freely_and_nothing_raises():
     assert ex.execution_type("def udf(:\n") == ex.NONE
     assert ex.execution_type("\x00") == ex.NONE
     assert ex.execution_type(None) == ex.NONE  # type: ignore[arg-type]
-
-
-def test_the_prompts_wording_is_the_workbenchs():
-    assert ex.confirm_title(ex.DECORATOR_BATCH) == "Confirm batch job run"
-    assert ex.confirm_title(ex.INNER_BATCH) == "Confirm batch operation"
-    assert ex.confirm_title(ex.MAP) == "Confirm map operation"
-    assert ex.confirm_title("unknown") == "Confirm execution"
-    assert ex.paused_reason(ex.DECORATOR_BATCH) == "Auto-execution is disabled for batch job UDFs"
-    assert ex.paused_reason(ex.INNER_BATCH) == "Auto-execution is disabled for UDFs with inner batch jobs"
-    assert ex.paused_reason(ex.MAP) == "Auto-execution is disabled for map operations"
-    assert ex.paused_reason("unknown") == "Auto-execution is disabled"

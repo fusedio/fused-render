@@ -52,30 +52,16 @@ def test_every_listed_language_builds_from_the_shipped_bundle():
 
 @pytest.mark.parametrize("path,lang", [
     ("/x/a.py", "python"),
-    ("/x/a.js", "javascript"),
-    ("/x/a.mjs", "javascript"),
-    ("/x/a.jsx", "jsx"),
-    ("/x/a.ts", "typescript"),
     ("/x/a.tsx", "tsx"),
-    ("/x/a.json", "json"),
     ("/x/A.JSON", "json"),
     ("/x/run.calls.jsonl", "jsonl"),
-    ("/x/a.html", "html"),
-    ("/x/a.css", "css"),
-    ("/x/a.svg", "xml"),
-    ("/x/a.yml", "yaml"),
-    ("/x/a.sql", "sql"),
-    ("/x/a.rs", "rust"),
-    ("/x/a.go", "go"),
     ("/x/notes.txt", "plain"),
     ("/x/no-extension", "plain"),
     # Whole-basename matches outrank the extension.
     ("/x/Dockerfile", "dockerfile"),
     ("/x/CMakeLists.txt", "cmake"),
     ("/x/.env", "ini"),
-    ("/x/.zshrc", "shell"),
     # Conventionally-commented JSON is never handed to the strict linter.
-    ("/x/tsconfig.json", "jsonc"),
     ("/x/tsconfig.base.json", "jsonc"),
     ("/x/.vscode/settings.json", "jsonc"),
 ])

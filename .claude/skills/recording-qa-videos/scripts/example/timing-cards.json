@@ -1,0 +1,23 @@
+{
+  "left": "main",
+  "right": "PR #1234",
+  "intro": {
+    "title": "Tasks loading",
+    "lines": [
+      "main vs PR #1234, side by side",
+      "Real servers on a copy of a real task history.",
+      "Each side recorded alone, same script, then placed side by side. Timers are real time.",
+      "Recorded while this machine was busy with other work (load 5 to 12), so both sides are slower than on a quiet machine."
+    ]
+  },
+  "outro": {
+    "heading": "Same measurements on a quiet machine",
+    "rows": [
+      ["First Tasks list after an app update", "41.7 s", "2.6 s"],
+      ["Open Tasks tab, busy server", "2.2 to 2.3 s", "0.25 to 0.65 s"],
+      ["Open a task's thread, busy server", "2.1 s", "0.4 s"]
+    ],
+    "foot": "Same rows before and after: 1,718 of 1,718 identical. Open Tasks on a quiet server is unchanged."
+  },
+  "badge": "8× speed"
+}

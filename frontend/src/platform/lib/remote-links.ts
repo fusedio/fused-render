@@ -5,7 +5,10 @@
 // Same rule as a local path: a guess is only a CANDIDATE, and becomes a link
 // once the signed-in account's local bucket indexes say it exists
 // (`POST /api/remote/exists`, answered from the stores on disk — no S3 read,
-// no Fused call). Anything the index does not hold stays plain text.
+// no Fused call). Under an index, anything it does not hold stays plain
+// text. A file address NO index covers is `assumed` to exist (it opens while
+// signed in, and says so if it does not), and in prose only its first word is
+// linked: with nothing to confirm, a longer guess would swallow the sentence.
 //
 // An S3 key may hold spaces and punctuation, so prose gives several
 // candidates per address — the first word, then up to `REMOTE_KEY_EXTRA_WORDS`
@@ -105,6 +108,8 @@ export function remoteProseMatches(text: string): RemoteProseMatch[] {
 export interface RemoteLinkHit {
   url: string;
   isDir: boolean;
+  /** Not confirmed by an index (see the head comment). */
+  assumed?: boolean;
 }
 
 export type RemoteCheck = (url: string) => Promise<RemoteLinkHit | null>;
@@ -136,7 +141,14 @@ export function remoteChecker(
         .then((results) => {
           for (const u of part) {
             const r = results?.[u];
-            const hit = r && r.exists ? { url: r.is_dir && !u.endsWith("/") ? u + "/" : u, isDir: !!r.is_dir } : null;
+            const hit: RemoteLinkHit | null =
+              r && r.exists
+                ? {
+                    url: r.is_dir && !u.endsWith("/") ? u + "/" : u,
+                    isDir: !!r.is_dir,
+                    ...(r.assumed ? { assumed: true } : {}),
+                  }
+                : null;
             for (const done of batch.get(u) ?? []) done(hit);
           }
         });

@@ -12,8 +12,16 @@
   text-align: left;
   min-width: 220px;
   padding: 5px;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
+  /* THE FLOATING SURFACE, NOT THE PANEL'S (owner, 2026-12-11: over the open
+     right panel the menu "blends into the panel"): `--bg-alt` is the panels'
+     own ground, so a menu over one had only its 1px border. The app's
+     surface for things floating above `--bg-alt` (tokens.css `--bg-panel`,
+     the pickers' and tooltips') and the floating cards' strong edge
+     (`--nt-card-border-strong`, the hover row's and the chat popovers'), in
+     every menu — rail, explorer, top bar — so they all match, over a panel
+     and over the page, dark and light. */
+  background: var(--bg-panel);
+  border: 1px solid var(--nt-card-border-strong);
   border-radius: 8px;
   box-shadow: 0 8px 28px var(--shadow-lg);
   user-select: none;
@@ -211,3 +219,57 @@ a.context-menu-item {
   transform-origin: right top;
 }
 
+
+/* THE MENU'S HEAD (ContextMenu `header`; owner, 2026-12-11: a rail task's
+   right-click shows "first line … the same things we show in tooltip, then
+   the options"): the ring hover row's own markup and classes (tasks.css
+   `.hint-row*`: status, title, folder pill, count, time), in a row's inset,
+   never a row itself — no hover, no pointer. ONE LINE (owner, 2026-12-11:
+   "one line with ellipsis"): the title is the row's slack and ellipsises;
+   the pill keeps its own name's width (`.place-tag`'s cap), the count and
+   the time never shrink. */
+.context-menu-head {
+  padding: 5px 10px 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg);
+  cursor: default;
+}
+.context-menu-head .hint-row {
+  align-items: center;
+}
+.context-menu-head .hint-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu-head .hint-row > .schedule-ring,
+.context-menu-head .hint-row > .claude-rail-bot-face {
+  flex: none;
+}
+/* A bot's face in the head, a ring's size. */
+.context-menu-head .claude-rail-bot-face {
+  width: 20px;
+  height: 20px;
+  margin: -2px 0;
+}
+
+/* THE ROWS (ContextMenu `.context-menu-list`): the chassis' own column. A
+   menu taller than the window (`is-tall`) keeps its head and scrolls these;
+   its submenu then stands fixed beside its row (ContextMenu header). */
+.context-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+}
+.context-menu.is-tall {
+  max-height: calc(100vh - 8px);
+}
+.context-menu.is-tall > .context-menu-list {
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

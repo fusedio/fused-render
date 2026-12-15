@@ -3,7 +3,6 @@
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, expect, mock, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { NoticeSegment, TaskRecord } from "../protocol/types";
@@ -80,10 +79,6 @@ test("an old notice with no ids still renders, failed in the error tone", () => 
   const r = mount(seg({ status: "failed", text: "Background command failed" }), [], null);
   expect(text(r)).toContain("Background command failed");
   expect(svgClass(r).join(" ")).toContain("lucide-circle-x");
-});
-
-test("NoticeView does not import Inbox", () => {
-  expect(readFileSync(new URL("./NoticeView.tsx", import.meta.url), "utf8")).not.toContain("Inbox");
 });
 
 test("a hand-back notice is not drawn under its agent's card in the same exchange, but is for an earlier exchange's card", () => {

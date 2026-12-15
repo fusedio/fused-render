@@ -134,7 +134,7 @@ def _inside(path: str, root: str) -> bool:
 
 def app_folder_for(path: str) -> str | None:
     """`path` as an app folder inside ``~/Fused/app`` (realpath), else None.
-    What app.py's open-files handler asks before opening the app page."""
+    What app.py's open-files handler asks before opening the app."""
     try:
         from fused_render.app_listing import app_entry
 

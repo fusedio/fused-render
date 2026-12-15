@@ -36,6 +36,7 @@ import faulthandler
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -156,6 +157,26 @@ def pytest_sessionfinish(session, exitstatus):
         sys.__stderr__.write("\n!!! a fixture signalled the pytest process itself "
                              "(tests/conftest.py guard):\n" + "\n".join(_SELF_SIGNALS) + "\n")
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_collection_modifyitems(config, items):
+    """CI sharding: FUSED_RENDER_TEST_SHARD=i/N keeps the tests whose node id
+    hashes to shard i, so N jobs split one selection without a durations file.
+    Per test, not per file: the three slowest files are ~23% of the suite, so a
+    file split cannot balance. crc32 so every xdist worker picks the same set."""
+    shard = os.environ.get("FUSED_RENDER_TEST_SHARD", "")
+    if not shard or shard == "1/1":
+        return
+    import zlib
+
+    index, total = (int(x) for x in shard.split("/"))
+    keep, drop = [], []
+    for item in items:
+        mine = zlib.crc32(item.nodeid.encode()) % total == index - 1
+        (keep if mine else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
 
 
 for _var, _prefix in (("FUSED_RENDER_HOME", "fused-render-tests-"),
@@ -485,6 +506,18 @@ def _pretend_desktop_app(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_canvas_listing_warm_up(monkeypatch):
+    """The launcher's registry starts a background canvas listing
+    (`canvases.warm_listing`) when the baseline is missing — every test's —
+    and the credentials it checks are the developer's real
+    `~/.fused/credentials`, so it would run the real list helper against
+    their account. Off for the suite."""
+    from fused_render import canvases
+
+    monkeypatch.setattr(canvases, "warm_listing", lambda env, usable=True: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_archiving_of_missing_folders(monkeypatch):
     """The Tasks listing files away a task whose folder is gone from disk
     (`routers/tasks.py ARCHIVE_MISSING_FOLDERS`), and nearly every transcript
@@ -493,6 +526,18 @@ def _no_archiving_of_missing_folders(monkeypatch):
     back on."""
     from fused_render.server.routers import tasks as tasks_router
     monkeypatch.setattr(tasks_router, "ARCHIVE_MISSING_FOLDERS", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_background_custom_naming(monkeypatch):
+    """A status read copies a configured settings-file top level into
+    `[envs.custom]` once, on a background thread (canvases.name_custom_once).
+    Off for the suite: a thread outliving its test would run the CLI against
+    whatever settings and prefs the next test repointed. Tests of the copy
+    call `name_custom_once` themselves."""
+    from fused_render import canvases
+
+    monkeypatch.setattr(canvases, "_NAME_CUSTOM_STARTED", True)
 
 
 @pytest.fixture(autouse=True)
@@ -635,10 +680,12 @@ def _no_real_fused_settings(tmp_path_factory, monkeypatch):
     that reads canvases status, and make local runs differ from CI's (which
     has no file). Tests that need one point `_FUSED_SETTINGS_FILES` at it
     themselves (a later monkeypatch wins over this one)."""
-    from fused_render import canvases
+    from fused_render import canvases, fused_envs
 
-    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES",
-                        (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),))
+    nowhere = (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),)
+    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", nowhere)
+    # fused_envs' own reader (the `fused` wrapper's, which has no canvases).
+    monkeypatch.setattr(fused_envs, "SETTINGS_FILES", nowhere)
 
 
 @pytest.fixture(autouse=True)
@@ -1011,6 +1058,35 @@ def _no_contrib_sweep_thread(monkeypatch):
     from fused_render.contrib import refresh
 
     monkeypatch.setattr(refresh, "start", lambda: None)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_github():
+    """No test may run the real `gh` (contrib/gh.py's `_spawn_gh`, the one
+    place the contribution loop spawns it).
+
+    The per-thread fixtures above keep finding the same leak one thread at a
+    time: contrib's job, classify, inbox and merge threads all end in
+    `_Real._api` -> `_spawn_gh` when `FUSED_RENDER_CONTRIB_FAKE_GH` is unset,
+    and outlive the test that started them. On CI the runner HAS a `gh` on
+    PATH, so such a thread ran real `gh api` mid-way through
+    test_index_runner, whose global `subprocess.Popen` fake caught the two
+    calls (`assert 3 == 1`); on a developer machine it would hit GitHub as
+    the developer. Guarded at the spawn, for the whole session (a leaked
+    thread fires between tests too), answering what an unauthenticated `gh`
+    answers: exit 4, signed out. Tests that need GitHub use the fake."""
+    from fused_render.contrib import gh
+
+    real = gh._spawn_gh
+
+    def signed_out(cmd, stdin_text, timeout):
+        return subprocess.CompletedProcess(
+            cmd, 4, stdout="",
+            stderr="To get started with GitHub CLI, please run:  gh auth login\n")
+
+    gh._spawn_gh = signed_out
+    yield
+    gh._spawn_gh = real
 
 
 @pytest.fixture(autouse=True)

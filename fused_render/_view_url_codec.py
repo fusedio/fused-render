@@ -21,6 +21,11 @@ def _is_drive_path(fs_path: str) -> bool:
     # A drive-letter path has drive 'C:' + a non-empty root; a UNC path's
     # drive is '\\\\server\\share' (no trailing ':'); a POSIX path's is ''.
     # 'C:foo' (drive-relative, no root) is excluded.
+    if ":" not in fs_path:
+        # No colon, no drive ending in one: every POSIX path, answered
+        # without building a path object (the Tasks listing asks this three
+        # times per row).
+        return False
     p = PureWindowsPath(fs_path)
     return p.drive.endswith(":") and bool(p.root)
 
@@ -103,6 +108,18 @@ def explorer_view_path(fs_path: str) -> str:
     norm = canonical_fs_path(fs_path)
     segments = [quote(seg, safe="!*'()") for seg in norm.lstrip("/").split("/") if seg]
     return "/explorer/view/" + "/".join(segments)
+
+
+def entry_view_url_path(entry: str | None) -> str | None:
+    """THE APP's address, its entry page in the explorer (D1595), or None when
+    no explorer URL can name it: no entry, or a UNC entry (``\\\\server\\share``
+    / ``//server/share``), whose leading empty segments the URL drops — the
+    caller then opens the app page instead, as the shell's `appOpenUrl` does."""
+    if not entry:
+        return None
+    if entry.startswith(("\\\\", "//")):
+        return None
+    return view_url_path(entry)
 
 
 def app_page_path(folder: str) -> str:

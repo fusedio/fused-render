@@ -1,14 +1,8 @@
-// The canvas workspace's sync strip: one line under the title bar, coloured
-// by the worst of the four sync legs (sync-state.ts), with the server_to_disk
-// leg's Pull button inside it. Clicking it opens the log drawer.
-//
-// Also `SyncFramePoster`: the render-nothing component that posts the merged
+// The path bar sync control and `SyncFramePoster`: the render-nothing component that posts the merged
 // state to the workbench frame (`fused-embed-sync-state`). Both own their own
 // clock tick so the ageing embed_to_disk leg and "Published 12 s ago" never
 // re-render the whole workspace (and its two iframes' parents) every second.
-import { ArrowLeftIcon } from "lucide-react";
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ENV_NAMES, type WorkbenchEnv } from "./api";
+import { useEffect, useRef, useState } from "react";
 import {
   LEG_LABEL,
   legVerdicts,
@@ -83,7 +77,6 @@ export interface PublishControl {
 }
 
 export function SyncStrip({
-  env,
   name,
   server,
   queue,
@@ -94,15 +87,8 @@ export function SyncStrip({
   publish = null,
   open,
   onToggle,
-  onBack,
-  workbenchUrl,
-  explorerLink = null,
   pushErrors = null,
 }: {
-  /** The canvas's environment, shown as a chip beside the way back: with a
-   *  prod and an unstable canvas open at once, the strip is the one place on
-   *  the page that says which this is. */
-  env: WorkbenchEnv;
   name: string;
   server: SyncState | null;
   queue: readonly RelayEntry[];
@@ -117,19 +103,6 @@ export function SyncStrip({
   publish?: PublishControl | null;
   open: boolean;
   onToggle: () => void;
-  /** Back to the canvases listing, on this canvas's environment
-   *  (/canvases?env=<env>). The strip is the page's only top chrome, so the
-   *  way out lives at its left end. */
-  onBack: () => void;
-  /** The hosted workbench editor for this canvas (no embed flags); null
-   *  until the base URL and handle are known. Shown as "Open in workbench"
-   *  while every leg is green. */
-  workbenchUrl: string | null;
-  /** The canvas's folder on this machine, in the explorer (router
-   *  `spaLinkProps`): an anchor, so a plain click hops in place and
-   *  Cmd/middle-click opens a tab. Null until the folder is known. Shown
-   *  whatever the sync state — the folder is there either way. */
-  explorerLink?: { href: string; onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => void } | null;
   /** A failed push's errors, as a count pill at the strip's right: click
    *  folds the detail panel (reason, Fix with Claude, the CLI's lines) open
    *  and shut under the strip. Null while the push leg is not in error. */
@@ -141,17 +114,19 @@ export function SyncStrip({
   const text = owned ? ownedText(owned) : server ? stripText(merged, now) : "Connecting…";
   const style = LEVEL_STYLE[level];
   const s2d = merged.legs.server_to_disk;
-  const verdicts = legVerdicts(merged);
   const pulling = pull.busy || s2d.state === "pulling";
   const pullFailed = s2d.state === "error" && s2d.changed.length > 0;
   const nothingChanges = pullChangesNothing(s2d);
-  const pushState = merged.legs.disk_to_server.state;
-  const inFlight =
-    pushState === "pending" || pushState === "pushing" || s2d.state === "pulling" || queue.length > 0;
   const showPull = s2d.state === "stale" || s2d.state === "pulling" || pullFailed || pull.busy;
   const d2s = merged.legs.disk_to_server;
   const showPublish =
     !!publish && (publish.busy || (d2s.state === "pending" && d2s.waiting_on_session === true));
+  // Keep the full reason on hover and in the accessible name. Never
+  // shorten a higher-priority warning from another leg.
+  const sessionWait = !owned && merged.worst.leg === "disk_to_server" &&
+    d2s.state === "pending" && d2s.waiting_on_session;
+  const countdown = sessionWait && text.match(/\d+:\d{2}$/)?.[0];
+  const label = sessionWait ? "Waiting for Claude" : text;
   // This page's own pull error first (it is the click the user just made),
   // else the server's reason for the failed pull leg.
   const pullErrorText = pulling
@@ -169,53 +144,29 @@ export function SyncStrip({
           onToggle();
         }
       }}
-      title={open ? "Hide the sync log" : "Show the sync log"}
+      title={text}
+      aria-label={text + (open ? " — Hide sync log" : " — Show sync log")}
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 10,
+        gap: 6,
+        pointerEvents: "auto",
+        marginLeft: 6,
+        fontFamily: "var(--font-sans, system-ui)",
         minWidth: 0,
-        padding: "4px 12px",
-        // Fixed at the height a .btn (32px) gives it, so the strip does not
-        // jump when Pull / Open in workbench come and go.
-        height: 40,
+        padding: "4px 8px",
+        height: 26,
+        borderRadius: 6,
         flex: "none",
         boxSizing: "border-box",
-        borderBottom: `1px solid ${style.border}`,
-        background: style.bg,
-        fontSize: 12,
+        border: `1px solid ${level === "ok" ? "transparent" : style.border}`,
+        background: level === "ok" ? "transparent" : style.bg,
+        fontSize: 11,
         cursor: "pointer",
         userSelect: "none",
       }}
     >
-      <button
-        type="button"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          flex: "none",
-          padding: 0,
-          margin: 0,
-          border: "none",
-          background: "none",
-          color: "inherit",
-          cursor: "pointer",
-          opacity: 0.7,
-        }}
-        aria-label="Back to canvases"
-        title="Back to canvases"
-        onClick={(e) => {
-          e.stopPropagation();
-          onBack();
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <ArrowLeftIcon size={14} />
-      </button>
-      <span className="canvases-env-chip" title={`${name} syncs with ${ENV_NAMES[env].label}`}>
-        {ENV_NAMES[env].tag}
-      </span>
-      <Dot level={level} />
+      <Dot level={level} size={7} />
       <span
         style={{
           flex: "1 1 auto",
@@ -223,12 +174,19 @@ export function SyncStrip({
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
+          color: level === "ok" ? "var(--fg-muted)" : undefined,
+          maxWidth: "30vw",
           fontWeight: level === "ok" ? 400 : 600,
         }}
         title={text}
       >
-        {text}
+        {label}
       </span>
+      {countdown && (
+        <span style={{ flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+          {countdown}
+        </span>
+      )}
       {!owned && server && showPull && (
         // The server_to_disk segment: what changed, and the user's Pull —
         // for as long as the server-changed flag is up: stale, mid-pull
@@ -303,8 +261,7 @@ export function SyncStrip({
           )}
           <button
             type="button"
-            className="btn"
-            style={{ padding: "1px 10px", fontSize: 12 }}
+            className="sync-publish-now"
             disabled={publish.busy}
             onClick={() => publish.onPublish()}
             title="Publish this folder now, including changes a Claude session has not finished yet"
@@ -312,39 +269,6 @@ export function SyncStrip({
             {publish.busy ? "Publishing…" : "Publish now"}
           </button>
         </span>
-      )}
-      {explorerLink && (
-        <a
-          href={explorerLink.href}
-          className="btn"
-          style={{ padding: "1px 10px", fontSize: 12, flex: "none", textDecoration: "none" }}
-          onClick={(e) => {
-            e.stopPropagation();
-            explorerLink.onClick(e);
-          }}
-          onKeyDown={(e) => e.stopPropagation()}
-          title="Open this canvas's folder in the explorer"
-        >
-          Open in Explorer
-        </a>
-      )}
-      {!owned && server && level === "ok" && !inFlight && workbenchUrl && (
-        // All green and nothing moving: the canvas on the server is what
-        // this folder holds, so the hosted editor is worth a look. A plain
-        // link in a new tab. (A pending/pushing push is "ok" to worstLeg but
-        // reads "Publishing…", so it is held out here.)
-        <a
-          href={workbenchUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn"
-          style={{ padding: "1px 10px", fontSize: 12, flex: "none", textDecoration: "none" }}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          title="Open this canvas in the Fused workbench, in a new tab"
-        >
-          Open in workbench
-        </a>
       )}
       {pushErrors && (
         <button
@@ -373,27 +297,47 @@ export function SyncStrip({
           <span aria-hidden style={{ fontSize: 9, opacity: 0.8 }}>{pushErrors.open ? "▲" : "▼"}</span>
         </button>
       )}
-      {!owned && server && (
-        // The four legs, local first, as bare dots (each names itself in its
-        // tooltip; the drawer's legend line spells out the order).
-        <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
-          {verdicts.map((v) => (
-            <span
-              key={v.leg}
-              title={`${LEG_LABEL[v.leg]}: ${merged.legs[v.leg].state}${v.reason ? ` — ${v.reason}` : ""}`}
-              style={{ display: "inline-flex" }}
-            >
-              <Dot level={v.level} size={6} />
-            </span>
-          ))}
-        </span>
-      )}
+      {/* The canvas's bookmark star, where the four leg dots stood (they
+          sit beside the Sync log's title now, `SyncLegDots`). */}
       {!live && server && (
         <span style={{ flex: "none", color: "var(--fg-muted)" }} title="Polling every 2 s">
           · polling
         </span>
       )}
     </div>
+  );
+}
+
+/** The four legs, local first, as bare dots (each names itself in its
+ *  tooltip; the drawer's legend line spells out the order). Drawn beside the
+ *  Sync log's title (SyncDrawer `legDots`); the strip's right end is the
+ *  canvas's bookmark star. Its own clock, as the strip's: the ageing
+ *  embed_to_disk leg re-renders the dots, not the drawer. */
+export function SyncLegDots({
+  name,
+  server,
+  queue,
+  failure,
+}: {
+  name: string;
+  server: SyncState;
+  queue: readonly RelayEntry[];
+  failure: EmbedFailure | null;
+}) {
+  const now = useNow(tickFor(queue, server, false));
+  const merged = mergeEmbedLeg(server, name, queue, failure, now);
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
+      {legVerdicts(merged).map((v) => (
+        <span
+          key={v.leg}
+          title={`${LEG_LABEL[v.leg]}: ${merged.legs[v.leg].state}${v.reason ? ` — ${v.reason}` : ""}`}
+          style={{ display: "inline-flex" }}
+        >
+          <Dot level={v.level} size={6} />
+        </span>
+      ))}
+    </span>
   );
 }
 

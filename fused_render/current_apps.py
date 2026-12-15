@@ -33,6 +33,12 @@ questions: "what is on my desk" and "what is filed". The owner's redesign
   row stays; the table grows through tasks — and through the explorer's
   "Open in project" button (`add`, POST /api/current-apps/add), which puts
   the folder on the desk before opening its app page.
+* OPENING AN APP ON ITS ENTRY PAGE adds it too (`open_entry`, POST
+  /api/current-apps/open-entry; owner, 2026-12-06, D1595): every quick link
+  to an app now opens its entry page in the explorer rather than its app
+  page, and an app opened that way must reach the rail's Recent even when it
+  never was on the desk. This is the one door where an app the user took off
+  the desk comes back by being opened — the app PAGE still does not add.
 * Removing an app (the row's cross, DELETE /api/current-apps) ARCHIVES every
   task under it as a side effect — the one place the coupling still runs, and
   it runs desk → tasks, not the other way.
@@ -230,23 +236,38 @@ def app_dir_for(project: str) -> str | None:
 _NOT_FINISHED = frozenset({"in_progress", "needs_attention", "archived"})
 
 
-def _unread(folder: str, opened_at: float, rows: list[dict]) -> bool:
+# ONE PASS OVER THE ROWS, THEN ONE OVER THE FOLDERS THEY SIT IN (D1610). Both
+# questions used to be asked of every row for every app — 60 apps × 1,700 rows
+# on the owner's machine, twice, on every listing build. Tasks sit in a few
+# hundred folders, so `_project_facts` answers both per folder and `_app_facts`
+# joins an app to the folders under it.
+_NEVER = float("-inf")
+
+
+def _project_facts(rows: list[dict]) -> dict[str, tuple[float, float]]:
+    """`project -> (unread_at, active_at)`: the newest ``happened_at`` of a
+    finished task there that is still unread (`_NEVER` for none), and the
+    newest of any task there that is not archived (0.0 for none)."""
+    facts: dict[str, tuple[float, float]] = {}
     for row in rows:
-        if row.get("status") in _NOT_FINISHED:
-            continue
         project = str(row.get("project") or "")
-        if not project or not is_under(project, folder):
+        if not project:
             continue
-        # ...and the task itself must still be unread: a task read in the
-        # peek, the rail or the chat clears every mark for it at once (the
-        # row's `unread` is the listing's own count, tasks._row). A row that
-        # carries no count at all (an older caller) keeps the old rule.
-        count = row.get("unread")
-        if isinstance(count, (int, float)) and not isinstance(count, bool) and count <= 0:
-            continue
-        if float(row.get("happened_at") or 0.0) > opened_at:
-            return True
-    return False
+        status = row.get("status")
+        unread_at, active_at = facts.get(project, (_NEVER, 0.0))
+        if status not in _NOT_FINISHED:
+            # ...and the task itself must still be unread: a task read in the
+            # peek, the rail or the chat clears every mark for it at once (the
+            # row's `unread` is the listing's own count, tasks._row). A row that
+            # carries no count at all (an older caller) keeps the old rule.
+            count = row.get("unread")
+            if not (isinstance(count, (int, float)) and not isinstance(count, bool)
+                    and count <= 0):
+                unread_at = max(unread_at, float(row.get("happened_at") or 0.0))
+        if status != "archived":
+            active_at = max(active_at, float(row.get("happened_at") or 0.0))
+        facts[project] = (unread_at, active_at)
+    return facts
 
 
 # ---- recency ------------------------------------------------------------------
@@ -260,16 +281,20 @@ def _unread(folder: str, opened_at: float, rows: list[dict]) -> bool:
 # happened yet (a form never submitted carries ``happened_at`` 0.0 too).
 
 
-def _active_at(folder: str, rows: list[dict]) -> float:
+def _app_facts(folder: str, opened_at: float,
+               facts: dict[str, tuple[float, float]]) -> tuple[bool, float]:
+    """`(unread, activeAt)` for the app at `folder`: is a finished, unread
+    task under it newer than the app's last open, and when the newest
+    non-archived task under it happened."""
+    unread = False
     newest = 0.0
-    for row in rows:
-        if row.get("status") == "archived":
+    for project, (unread_at, active_at) in facts.items():
+        if not is_under(project, folder):
             continue
-        project = str(row.get("project") or "")
-        if not project or not is_under(project, folder):
-            continue
-        newest = max(newest, float(row.get("happened_at") or 0.0))
-    return newest
+        if unread_at > opened_at:
+            unread = True
+        newest = max(newest, active_at)
+    return unread, newest
 
 
 def observe(rows: list[dict]) -> None:
@@ -320,12 +345,12 @@ def _observe_locked(rows: list[dict]) -> None:
         # Never opened: the task that put it here lights it once it finishes.
         state["apps"].insert(0, {"path": folder, "addedAt": now, "openedAt": 0.0})
         known.add(folder)
+    facts = _project_facts(rows)
     for a in state["apps"]:
-        flag = _unread(a["path"], float(a["openedAt"]), rows)
+        flag, active = _app_facts(a["path"], float(a["openedAt"]), facts)
         if a.get("unread") is not flag:
             a["unread"] = flag
             changed = True
-        active = _active_at(a["path"], rows)
         if a.get("activeAt") != active:
             a["activeAt"] = active
             changed = True
@@ -374,6 +399,67 @@ def ensure(project: str) -> tuple[str | None, bool]:
     if folder is None or not os.path.isdir(folder):
         return None, False
     return folder, add(folder)
+
+
+def open_entry(file: str, at: float) -> tuple[str | None, bool]:
+    """A page was opened in a tab: when it is its folder's ENTRY page
+    (`app_listing.app_entry` names it), the app was opened — put the folder
+    on the desk if it is not there (`add`: born opened, at the top) and stamp
+    it opened (`mark_opened`) — D1595: a quick link opens an app on its entry
+    page, and an app opened that way joins the rail's Recent even when it
+    never was on the desk. ``(folder, added)``; folder None — and nothing
+    touched — for any other page (no marker, another page of the folder, a
+    folder that is gone or on a mount the guard blocks).
+
+    Cheap for plain browsing: a page that does not carry the marker itself
+    (`has_fused_meta`, its first 4 KiB) is answered before the folder is
+    listed. The folder is the entry's own (`app_entry` resolves it) and an
+    existing row that names the same folder by another spelling (a symlink,
+    a case-insensitive volume) is the one stamped, never a second row."""
+    page = canonical_fs_path(os.path.abspath(file)).rstrip("/")
+    parent = os.path.dirname(page)
+    if not parent or parent == page or MountGuard().blocks_root(parent):
+        return None, False
+    if not os.path.isfile(page) or not app_listing.has_fused_meta(page):
+        return None, False
+    try:
+        entry = app_listing.app_entry(parent)
+    except OSError:
+        return None, False
+    if not entry or not _same_file(entry, page):
+        return None, False
+    folder = os.path.dirname(canonical_fs_path(entry)).rstrip("/")
+    with _LOCK:  # re-entrant: lookup + insert are one step, so aliases never make two rows
+        known = _desk_row_for(folder)
+        if known is not None:
+            mark_opened(known, at)
+            return known, False
+        added = add(folder)
+        mark_opened(folder, at)
+        return folder, added
+
+
+def _same_file(a: str, b: str) -> bool:
+    """Do `a` and `b` name one file — by inode when both stat, else by their
+    canonical spelling (case folded where the platform folds it)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(canonical_fs_path(a)) == os.path.normcase(canonical_fs_path(b))
+
+
+def _desk_row_for(folder: str) -> str | None:
+    """The desk row's stored path for `folder` under any spelling — the same
+    directory by inode (a symlink, another case on a case-insensitive
+    volume), else the same canonical spelling — or None. A row on a mount
+    the guard blocks is matched by spelling only, never stat'ed."""
+    guard = MountGuard()
+    for a in read_state()["apps"]:
+        if a["path"] == folder:
+            return a["path"]
+        if not guard.blocks(a["path"]) and _same_file(a["path"], folder):
+            return a["path"]
+    return None
 
 
 def remove(path: str) -> bool:
@@ -436,9 +522,11 @@ def app_icon(folder: str) -> dict | None:
     return {"icon": canonical_fs_path(found["icon"]), "mtime": found["mtime"]}
 
 
-def _canvas_of(path: str) -> dict | None:
-    """`{env, name}` when the desk row IS a canvas clone (the clone dir
-    itself, not a file in it), else None (see canvases.clone_dir_for)."""
+def clone_folder_of(path: str) -> tuple[str, str, str] | None:
+    """`(env, name, clone_dir)` when `path` IS a clone-shaped folder — one
+    level under a known environment's `user/` — the folder itself, not a
+    file in it, else None (see canvases.clone_dir_for). Says nothing about
+    its marker: a reference copy left at `user/<name>` has this shape too."""
     from fused_render.canvases import clone_dir_for, clones_root
 
     clone = clone_dir_for(path)
@@ -454,6 +542,16 @@ def _canvas_of(path: str) -> dict | None:
         canonical_fs_path(os.path.join(real_root, name)).rstrip("/"),
     ):
         return None
+    return env, name, clone_dir
+
+
+def _canvas_of(path: str) -> dict | None:
+    """`{env, name}` when the desk row IS a canvas clone (the clone dir
+    itself, not a file in it), else None (`clone_folder_of`)."""
+    found = clone_folder_of(path)
+    if found is None:
+        return None
+    env, name, clone_dir = found
     # A reference copy `fused canvas mirror` left at `user/<name>` (D1476)
     # has the shape of a clone and is not one: it has no canvas page to open
     # until the user clones it. Only the marker says so. A folder that is

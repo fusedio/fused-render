@@ -1,4 +1,4 @@
-// SPEC-update-notifications.md — the two decision notifications, driven by
+// The two decision notifications, driven by
 // `UpdateNotifier` (headless: it renders `null`, so what these tests check is
 // the notification STORE's own state after mounting it, not any DOM it
 // produces).
@@ -17,7 +17,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 
 // A real Storage-shaped object for `sessionStorage` — bun's test runtime has
-// no DOM, so (like `side-store.test.ts`'s own `localStorage`) nothing answers
+// no DOM, so nothing answers
 // this global unless a suite that needs it supplies one first.
 const sessionCells = new Map<string, string>();
 Object.defineProperty(globalThis, "sessionStorage", {

@@ -18,11 +18,6 @@ import type { QueuedLeader } from "./queue-leader";
 const { leaderAfterAdmit, leaderAfterSession, leaderFollowOf, leaderSession, useQueuedLeader } =
   await import("./queue-leader");
 const { createScheduleWatcher, schedRanSessions } = await import("./scheduled");
-const { readFileSync } = await import("node:fs");
-const { join } = await import("node:path");
-const HERE = new URL(".", import.meta.url).pathname;
-const CHAT = readFileSync(join(HERE, "../ClaudeChat.tsx"), "utf8");
-const USE_SCHEDULE = readFileSync(join(HERE, "useSchedule.ts"), "utf8");
 // Deferred past `installDomShim()`, like every other value import of this
 // module: `@platform/lib/api` reads its environment at module scope.
 const { admitQueueSend } = await import("@platform/lib/api");
@@ -307,117 +302,5 @@ describe("the session the leader's run opened", () => {
     fail = true;
     await watcher.tick();
     expect(seen.length).toBe(1);
-  });
-
-  it("is adopted by the same openSession every other 'open that chat' gesture spends", () => {
-    // Wiring, which no unit test of the rule can see: the map is published, the
-    // rule is asked with the live session id, and the answer opens the
-    // conversation — bringing the real transcript with it.
-    // Wired only under the flag (review, 2026-09-16): each feed is a fresh
-    // Set/Map per lap and a re-render, which an idle flag-off chat must not pay.
-    expect(USE_SCHEDULE).toContain("if (live.current.queueOn) absorbSessions(map);");
-    expect(USE_SCHEDULE).toContain("ranSessions: ReadonlyMap<string, string> | null;");
-    expect(CHAT).toContain(
-      'const adoptSession = leaderSession(sched.ranSessions, leader.peek(), state.sessionId ?? "");',
-    );
-    const effect = CHAT.slice(CHAT.indexOf("const adoptSession = leaderSession("));
-    // …with the row's agent handed over (docs/COPILOT_BACKEND.md D2), the
-    // same option the other "open that chat" doors pass.
-    expect(effect).toContain(
-      'void controller.openSession(adoptSession, { backend: sessionSeed(adoptSession)?.backend || "" });',
-    );
-    // NO GUARD REF: `openSession` emits the id, the rule answers "" from then
-    // on, and the effect's own dependency is what closes it.
-    expect(effect).toContain("}, [adoptSession, controller, cardPolicy, params]);");
-    // …AND THE UNSENT WORDS COME WITH THE SESSION, BY THE COMPOSER'S OWN DOOR.
-    // #1124 copied the `new:<file>` record onto the session here, because a
-    // session-less composer autosaved under that key and the flip would have
-    // left it standing beside the session's — one message, two drafts, and a
-    // draft ROW beside the conversation. Under one-record there is no such
-    // record to copy (a session-less composer never autosaves), and the words
-    // are stated once on the session's syncer by `Composer`'s `hasSession`
-    // layout effect, which this flip fires like any other. So no move, no key
-    // to reconcile, and nothing in this file may reach for the drafts store.
-    expect(CHAT).not.toContain("moveChatDraft(");
-    expect(effect).not.toContain("chatDraftKey");
-    // …AND THE DOOR THE PANE CAME IN BY IS SHUT. A chat opened on `?queued=<id>`
-    // takes that entry as its leader on every render (see `queuedParam`), so
-    // leaving the param standing beside the session just adopted would keep
-    // re-remembering a leader the conversation has outgrown.
-    expect(effect).toContain('params.set({ [QUEUED_PARAM]: null }, { history: "replace" });');
-    // …and Back takes the leader AND the waiting-row memories with it, so the
-    // adoption can never reach across a conversation the reader has closed.
-    // (The ROWS themselves are the server's and come back on the next poll for
-    // whatever conversation is on screen — what is cleared here is this page's
-    // memory of what IT admitted.)
-    // READ OFF `backNow`, NOT `onBack`: both hops ask the composer's leave
-    // guard first (`confirmLeave`), so `onBack` is the question and `backNow`
-    // is everything that happens once it is answered yes — a Cancel must leave
-    // the chat exactly as it was, which is why nothing the hop does lives in
-    // the handler.
-    const back = CHAT.slice(CHAT.indexOf("const backNow = useCallback("), CHAT.indexOf("const onBack ="));
-    expect(back).toContain("setWaitingSeeds([]);");
-    expect(back).toContain("setAdmitAhead(null);");
-    expect(back).toContain("leader.forget();");
-    // …and OPENING ANOTHER SESSION from a queued chat forgets it too: `leaderId`
-    // reads `leader.peek()` first, so a leader left behind would keep drawing
-    // the previous chat's waiting rows under the new transcript (Bugbot).
-    // The leaving is one helper, `leaveForSession`, spent by every road to
-    // another conversation — a session opened here and a `session_id` the
-    // mount's own store moved to (Bugbot, PR #2607).
-    const leave = CHAT.slice(CHAT.indexOf("const leaveForSession = useCallback("), CHAT.indexOf("const openSessionNow = useCallback("));
-    expect(leave).toContain("leader.forget();");
-    expect(leave).toContain("emptyOutbox();");
-    const open = CHAT.slice(CHAT.indexOf("const openSessionNow = useCallback("), CHAT.indexOf("const onOpenSession = useCallback("));
-    expect(open).toContain("leaveForSession();");
-  });
-});
-
-describe("opening a waiting NEW chat from somewhere else", () => {
-  const TASKS_LIB = readFileSync(join(HERE, "../../../shell/tasks-lib.ts"), "utf8");
-  const STORE = readFileSync(join(HERE, "../params/store.ts"), "utf8");
-
-  it("is a URL param, because a chat that has never run has no session to name", () => {
-    // Nothing of it has run, so there is no transcript and no `session_id`. What
-    // it HAS is the entry its first message is, which is also what the server
-    // groups the whole conversation under (`pending:<leader id>`).
-    expect(STORE).toContain('"queued",');
-    const keys = STORE.slice(STORE.indexOf("export const CHAT_PARAM_KEYS = ["));
-    expect(keys.indexOf('"queued",')).toBeLessThan(keys.indexOf("] as const;"));
-  });
-
-  it("becomes this pane's queue LEADER, which is what draws everything else", () => {
-    // From there it is the road a chat that queued its own first message already
-    // walks: `waitingFor` finds its rows, the `pending:<id>` task row gives the
-    // header its number, and `adoptSession` swaps in the real transcript the
-    // moment the leader runs.
-    // …and ONLY under the flag: a `?queued=` link made while the queue was on
-    // must not name a leader on a chat running with the queue off (flag-off
-    // audit, 2026-09-12).
-    expect(CHAT).toContain('const queuedParam = queueOn ? params.get(QUEUED_PARAM) || "" : "";');
-    expect(CHAT).toContain('leader.remember("", queuedParam);');
-    // REMEMBERED IN AN EFFECT, READ DIRECTLY FOR THE RENDER: `leader` is a ref,
-    // so a render that wrote it would answer differently depending on how many
-    // times React ran it — and the first paint needs the id before any effect.
-    expect(CHAT).toContain(
-      'const leaderId = leader.peek() || (state.sessionId ? "" : queuedParam);',
-    );
-    // …and it is a CONVERSATION, not the landing.
-    expect(CHAT).toContain("params.get(QUEUED_PARAM) ||");
-    // A SESSION OUTRANKS IT, always — the effect declines and the render agrees.
-    expect(CHAT).toContain("if (!queuedParam || state.sessionId) return;");
-  });
-
-  it("is where a queued task row POINTS — and only a queued one", () => {
-    // `taskHref` used to answer null for a task with no session, so a chat a
-    // reader had typed into minutes before could not be opened from anywhere.
-    expect(TASKS_LIB).toContain('if (task.status !== "queued") return null;');
-    expect(TASKS_LIB).toContain('const queued = pendingEntryId(task.key || "");');
-    expect(TASKS_LIB).toContain('if (queued && where) return chatUrl(where, "", queued);');
-    // NOT every `pending:` key: an UPCOMING one-off is keyed that way too, and
-    // its row press opens the EDIT FORM — `activate`'s thread arm runs first, so
-    // widening this would have taken the form away from every scheduled message.
-    const fn = TASKS_LIB.slice(TASKS_LIB.indexOf("export function taskHref("));
-    expect(fn.indexOf('task.status !== "queued"')).toBeLessThan(fn.indexOf("pendingEntryId("));
   });
 });

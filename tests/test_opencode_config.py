@@ -108,8 +108,6 @@ def test_the_fused_provider_needs_local_models_an_origin_and_a_key():
         }}}
     # The key VALUE never lands in the config: the env carries it.
     assert "sk-secret-123" not in json.dumps(out)
-    assert cfg.KEY_ENV == "FUSED_RENDER_V1_KEY"
-    assert cfg.CONTENT_ENV == "OPENCODE_CONFIG_CONTENT"
     # A row with no limits or label still lists, by id.
     out = cfg.build(model=None, mode="prompt", instructions_path=None,
                     local=[{"id": "bare", "context": "x"}], origin="http://o", key="k")

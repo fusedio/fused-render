@@ -360,35 +360,29 @@ def test_a_clone_of_the_other_environment_is_refused_on_every_fall_through(root,
         assert f"FUSED_ENV={other}" in err and "Preferences" not in err
 
 
-def test_a_custom_clone_refuses_a_set_fused_env_and_falls_through_unset(root, monkeypatch):
-    """The custom env is the one an UNSET FUSED_ENV targets (the CLI keeps
-    `~/.fused/settings.toml`'s endpoint): on a fall-through a custom clone
-    refuses any named env, and with FUSED_ENV unset runs the real CLI."""
+def test_a_deployment_clone_needs_its_own_fused_env(root, monkeypatch):
+    """A deployment's clone wants FUSED_ENV=<key> (bound on fall-through when
+    unset) and refuses another env, exactly like a built-in env."""
+    from fused_render import fused_envs
+
+    monkeypatch.setattr(fused_envs, "all_keys", lambda settings=None: ("custom",))
     clone = root.parent / "custom" / "user" / "alpha"
     clone.mkdir(parents=True)
     args = ["workbench", "canvas", "push", str(clone)]
     monkeypatch.setenv("FUSED_ENV", "prod")
     code, _, err = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
-    assert code == 1
-    assert "custom environment" in err and "FUSED_ENV unset" in err
+    assert code == 1 and "FUSED_ENV=custom" in err
     monkeypatch.delenv("FUSED_ENV")
-    server = _Server(200, _watching())
-    code, _, _ = _intercept(args, monkeypatch, server, origin=None)
+    code, _, _ = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
     assert code is None
-    # With a server, the push routes to the custom manager like any env's.
-    code, _, _ = _intercept(args, monkeypatch, server)
-    assert code == 0
-    assert [c[1:] for c in server.calls] == [("alpha", "custom")]
+    assert os.environ.get("FUSED_ENV") == "custom"
 
 
 def test_a_workbench_env_flag_naming_another_env_is_refused_on_fall_through(root, monkeypatch):
     """`workbench --env` beats FUSED_ENV in the CLI, so it does here: a flag
-    naming another env refuses even with FUSED_ENV unset (or matching), for a
-    custom clone and a named one alike."""
-    custom = root.parent / "custom" / "user" / "alpha"
-    custom.mkdir(parents=True)
+    naming another env refuses even with FUSED_ENV unset (or matching)."""
     monkeypatch.delenv("FUSED_ENV", raising=False)
-    for clone, flag in ((custom, "prod"), (root / "user" / "alpha", OTHER_ENV)):
+    for clone, flag in ((root / "user" / "alpha", OTHER_ENV),):
         args = ["workbench", "--env", flag, "canvas", "push", str(clone)]
         code, _, err = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
         assert code == 1, clone
@@ -587,10 +581,6 @@ def test_the_shim_intercepts_before_dispatching_to_the_real_cli(root, tmp_path):
 def test_the_shim_falls_through_when_the_interception_cannot_load(root, tmp_path):
     """The try/except around the import is a promise: whatever goes wrong in the
     interception, this file still behaves like the `fused` console script."""
-    with open(_SHIM, encoding="utf-8") as fh:
-        source = fh.read()
-    assert "except Exception" in source
-    assert "from fused._cli import main" in source
     # The fallthrough must be reached with the interception unimportable.
     stub = tmp_path / "stub"
     (stub / "fused").mkdir(parents=True)
@@ -890,3 +880,75 @@ def test_a_plain_folder_under_an_environment_is_not_a_clone(root, monkeypatch):
     server = _Server(200, _watching())
     code, _, _ = _intercept(["workbench", "canvas", "push", str(stray)], monkeypatch, server)
     assert code is None and server.calls == []
+
+
+# -- canvas rename ----------------------------------------------------------------
+
+
+def test_the_rename_matcher():
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "alpha", "beta"]) == {
+        "ref": "alpha", "new": "beta", "by_id": False, "env": None}
+    assert _canvas_push.parse_rename(
+        ["--env", "x", "workbench", "--env", "unstable", "canvas", "rename", "--id", "c1", "b"]
+    ) == {"ref": "c1", "new": "b", "by_id": True, "env": "unstable"}
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "--help"]) is None
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "alpha"]) is None
+    assert _canvas_push.parse_rename(["workbench", "canvas", "list", "alpha"]) is None
+
+
+def test_renaming_a_canvas_with_a_live_clone_is_refused(root, monkeypatch):
+    """The canvas_233 incident: the raw rename left the clone under the old
+    name, and its next publish created an empty canvas there. Refused from
+    anywhere (not only from inside the clone), pointing at the in-app
+    rename that moves the folder too."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    monkeypatch.chdir(root.parent.parent)
+    code, out, err = _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                                monkeypatch)
+    assert code == 1 and out == ""
+    assert "synced to a folder on this computer" in err and "Rename" in err
+
+
+def test_renaming_by_id_finds_the_clone_by_its_marker(root, monkeypatch):
+    clone = root / "user" / "alpha"
+    (clone / "canvas.toml").write_text('type = "canvas"\n')
+    (clone / ".fused-canvas.json").write_text(json.dumps(
+        {"version": 1, "sync": "live", "scope": "user", "id": "c-alpha", "name": "alpha"}))
+    code, _out, err = _intercept(
+        ["workbench", "canvas", "rename", "--id", "c-alpha", "beta"], monkeypatch)
+    assert code == 1 and "synced to a folder" in err
+    assert _intercept(["workbench", "canvas", "rename", "--id", "c-other", "beta"],
+                      monkeypatch)[0] is None
+
+
+def test_renaming_a_canvas_with_no_clone_or_only_a_reference_copy_runs(root, monkeypatch):
+    assert _intercept(["workbench", "canvas", "rename", "gamma", "beta"],
+                      monkeypatch)[0] is None
+    mirror = root / "user" / "delta"
+    mirror.mkdir()
+    (mirror / "canvas.toml").write_text('type = "canvas"\n')
+    (mirror / ".fused-canvas.json").write_text(json.dumps(
+        {"version": 1, "sync": "mirror", "scope": "user", "id": "c-d", "name": "delta"}))
+    assert _intercept(["workbench", "canvas", "rename", "delta", "beta"],
+                      monkeypatch)[0] is None
+
+
+def test_a_rename_in_another_environment_is_not_refused(root, monkeypatch):
+    """An unstable clone named alpha says nothing about prod's alpha."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    (root.parent / OTHER_ENV).mkdir()
+    monkeypatch.setenv("FUSED_ENV", OTHER_ENV)
+    assert _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] is None
+    assert _intercept(["workbench", "--env", ENV, "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] == 1
+
+
+def test_the_in_app_rename_is_never_refused(root, monkeypatch):
+    """`_rename_held` renames on the server through this same wrapper while
+    the clone is still under the old name: its child carries the internal
+    marker, checked before anything else."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    monkeypatch.setenv(_canvas_push.INTERNAL_ENV, "1")
+    assert _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] is None

@@ -7,8 +7,6 @@
 // below is a test about that swap, its edges and its one honest exception (the
 // window before the first poll has seen a brand-new entry).
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   EMPTY_SEED_WATCH,
   emptyAfterDrop,
@@ -421,9 +419,6 @@ describe("a claimed entry's word", () => {
 });
 
 describe("the number at the top of a chat", () => {
-  const HERE = new URL(".", import.meta.url).pathname;
-  const CHAT = readFileSync(join(HERE, "../ClaudeChat.tsx"), "utf8");
-
   it("takes the three sources in FRESHNESS order", () => {
     // 1. the listing keyed on this conversation (`useTaskId`) — the most recent
     //    answer there is, and the one that survives a rekey;
@@ -448,27 +443,6 @@ describe("the number at the top of a chat", () => {
     expect(headerTaskId("pending:", "", "TASK-003")).toBe("TASK-003");
     expect(headerTaskId("pending:", "", "")).toBe("");
     expect(headerTaskId("  TASK-004  ", "TASK-002", "")).toBe("TASK-004");
-  });
-
-  it("means a queued new chat wears its number from the first second", () => {
-    // The entry IS the task, so the answer that queued the message can name it
-    // — and the header used to wait for a listing anyway, leaving a
-    // conversation numberless for up to a poll interval while the id a reader
-    // needs to find it again was already in hand (Akshil, 2026-09-12).
-    expect(CHAT).toContain("if (verdict.task_id) setAdmitTaskId(String(verdict.task_id));");
-    expect(CHAT).toContain(
-      "const taskId = headerTaskId(listedTaskId, sched.rec?.task_id, admitTaskId);",
-    );
-    // …and the LISTING is asked by the key this conversation actually has: a
-    // chat that has never run is keyed `pending:<leader>`, not by a session it
-    // does not have.
-    expect(CHAT).toContain(
-      'const taskKey = state.sessionId || (leaderId ? PENDING_KEY_PREFIX + leaderId : "");',
-    );
-    expect(CHAT).toContain("const listedTaskId = useTaskId(taskKey);");
-    // …and it belongs to the conversation that was on screen: Back and
-    // openSession both drop it.
-    expect(CHAT).toContain('setAdmitTaskId("");');
   });
 });
 

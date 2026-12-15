@@ -178,6 +178,11 @@ export interface Bot {
   updated?: number;
   /** ts of the newest message you sent this bot (0 if none); unlike `updated`, idle-sleep and download ticks never bump it. */
   last_user_ts?: number;
+  /** What was last said in this bot's chat (bot.py last_message): how many message rows, the newest one's text
+   *  (one line, cut) and its time. A list row's "last message, count, time ago" (the left +'s bot rows, D1630). */
+  msgs?: number;
+  last_text?: string;
+  last_ts?: number;
   approval?: "ask" | "auto";
   /** Steps (tool calls) one task may take before the bot is stopped; absent = the default (200, Super Bot 1000). */
   max_steps?: number;
@@ -409,6 +414,16 @@ export class ApiError extends Error {
  *  holds the workspace claim. The page offers to take it over (POST /api/bots/workspace/take). */
 export function isWorkspaceBusy(e: unknown): e is ApiError { return e instanceof ApiError && e.status === 409 && e.body?.reason === "workspace_busy"; }
 
+/** A refusal's sentence for the reader: the server's `{error}`, else a route's plain `{detail}` (an HTTPException, e.g.
+ *  a 409 `"busy"`), else a plain-text body; never a body of raw JSON — that reads "HTTP 409", as the task banner's do. */
+export function apiErrorText(data: unknown, text: string, status: number, statusText = ""): string {
+  const o = data && typeof data === "object" ? (data as { error?: unknown; detail?: unknown }) : null;
+  for (const v of [o?.error, o?.detail, data]) if (typeof v === "string" && v.trim()) return v.trim();
+  const plain = text.trim();
+  if (plain && data === null && !/^[[{]/.test(plain)) return plain;
+  return `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
+}
+
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export async function request<T>(method: Method, url: string, body?: unknown, label?: string): Promise<T> {
   const t0 = performance.now(), name = label || url.replace(/^\/api\/(bots\/)?/, "").split("?")[0] || "status";
@@ -426,8 +441,7 @@ export async function request<T>(method: Method, url: string, body?: unknown, la
     let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!r.ok) {
-      const err = data && typeof data === "object" ? (data as { error?: unknown }).error : undefined;
-      const msg = (err ? String(err) : "") || text.trim() || `${r.status} ${r.statusText}`;
+      const msg = apiErrorText(data, text, r.status, r.statusText);
       throw new ApiError(msg, r.status, data && typeof data === "object" ? (data as Record<string, unknown>) : null);
     }
     return data as T;
@@ -509,6 +523,8 @@ export const api = {
   pause: (id: string) => post<Ok>(`${bid(id)}/pause`, {}, "pause"),
   resume: (id: string) => post<Ok>(`${bid(id)}/resume`, {}, "resume"),
   stop: (id: string) => post<Ok>(`${bid(id)}/stop`, {}, "stop"),
+  /** Ignore an error (D1669): the bot's `error` status goes to `idle`, on the server, so every dot and list agrees. */
+  ignore: (id: string) => post<Ok & { status: BotStatus }>(`${bid(id)}/ignore`, {}, "ignore"),
   /** Clear context: the next turn starts a fresh model session that sees nothing before the marker this writes
    *  (a `note` with source "clear"); the thread folds what came before. Refused while a task runs or you hold the browser. */
   clearContext: (id: string) => post<Ok & { floor: number }>(`${bid(id)}/clear`, {}, "clear context"),
@@ -571,7 +587,14 @@ export interface ExpertBody { name: string; about: string; folder: string; face:
 /** An inbox file: a note's text, or a conversation's pointer; `kind` and `title` from its first line. */
 export interface ExpertEntry { name: string; text: string; at: number; kind: "note" | "task" | "breakout" | "chat"; title: string }
 /** A commit of its history: a learning run ("Update"; `read` entries) or a change to memory or skills. */
-export interface ExpertChange { sha: string; at: number; label: string; read: number; changed: boolean }
+/** One commit of an expert's history (experts/history.py `changes`): `facts` tallies its memory lines, `said` is a
+ *  learning run's reply in brief ("" for any other commit). */
+export interface ExpertChange {
+  sha: string; at: number; label: string; read: number; changed: boolean;
+  facts: { added: number; confirmed: number; removed: number }; said: string;
+}
+/** A memory line a commit touched: "confirmed" when only its count or date moved; `n` the count it now has. */
+export interface ExpertFact { kind: "added" | "confirmed" | "removed"; text: string; n: number }
 /** One Claude Code skill of its home: `text` is the whole SKILL.md, `body` the part after the frontmatter. */
 export interface ExpertSkill { name: string; description: string; text: string; body: string }
 export interface ExpertChat { session_id: string | null; folded: { session_id: string; at: number }[] }
@@ -588,6 +611,21 @@ export interface ExpertPackagePlan {
   text_problem: string | null; memory_text_problem: string | null;
 }
 /** /api/experts/<id>/… (fused_render/experts/routes.py). */
+/** GET /api/experts/<id>/overview (experts/overview.py): the Overview tab. `card` is the learning run's own words
+ *  (null until one writes it); `helped` counts conversations by kind; `recent` the 3 newest (a task's
+ *  `session_id` opens it in Tasks); `ask` the card's questions, else `topics` from its skills. */
+export interface ExpertOverview {
+  card: { line: string; sub: string; stat: { value: string; label: string } | null; ask: string[] } | null;
+  helped: { task: number; breakout: number; chat: number; app: number };
+  recent: { kind: "task" | "breakout" | "chat" | "app"; title: string; at: number; session_id: string }[];
+  facts: number;
+  skills: number;
+  ask: string[];
+  topics: string[];
+  learned: { sha: string; at: number; text: string } | null;
+  session_id: string;
+}
+
 export const expertApi = {
   create: (body: ExpertBody) => post<Expert>("/api/experts", body, "new expert"),
   patch: (id: string, body: ExpertBody) => request<Expert>("PATCH", sid(id), body, "expert settings"),
@@ -600,6 +638,7 @@ export const expertApi = {
   /** Pin to the top of the Bots list, or unpin. */
   pin: (id: string, pinned: boolean) => post<Ok>(`${sid(id)}/pin`, { pinned }, "pin"),
   memory: (id: string) => get<{ text: string }>(`${sid(id)}/memory`, "expert memory"),
+  overview: (id: string) => get<ExpertOverview>(`${sid(id)}/overview`, "expert overview"),
   packagePlan: (id: string) => get<ExpertPackagePlan>(`${sid(id)}/package`, "expert package plan"),
   packageWrite: (id: string, body: { memory: boolean; file_name?: string }) => post<{ ok: true; path: string }>(`${sid(id)}/package`, body, "export expert"),
   skills: (id: string) => get<{ skills: ExpertSkill[] }>(`${sid(id)}/skills`, "expert skills"),
@@ -611,7 +650,7 @@ export const expertApi = {
   deleteNote: (id: string, name: string) => request<Ok>("DELETE", `${sid(id)}/notes/${encodeURIComponent(name)}`, undefined, "delete note"),
   changes: (id: string) => get<{ changes: ExpertChange[] }>(`${sid(id)}/changes`, "expert changes"),
   /** `reply` and `read` for a learning run only. */
-  diff: (id: string, sha: string) => get<{ diff: string; reply?: string; read?: { kind: string; title: string }[] }>(
+  diff: (id: string, sha: string) => get<{ diff: string; facts: ExpertFact[]; skills: string[]; reply?: string; read?: { kind: string; title: string }[] }>(
     `${sid(id)}/changes/${encodeURIComponent(sha)}`, "expert diff"),
   /** Learn now. `started` false: nothing was waiting. */
   update: (id: string) => post<{ started: boolean }>(`${sid(id)}/update`, {}, "learn now"),

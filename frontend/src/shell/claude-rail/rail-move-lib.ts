@@ -14,14 +14,15 @@
 // for a few pixels of travel (`MOVE_THRESHOLD_PX`), so a plain click or a
 // double-click on the head never moves it.
 //
-// THE POSITION IS THE WINDOW'S (owner, 2026-11-17), not the task's or the
-// card's: another ring or door of the same window swaps what it shows and
-// keeps the floating position. Kept beside the pin marks (platform/lib
-// last-chat `windowPosMark`) for exactly as long as the pin.
+// THE POSITION IS THE PIN'S (free pins, rail-slots-lib; owner, 2026-11-24):
+// each pin keeps its own box beside the pin marks (platform/lib last-chat
+// `pinPosRaw`, rail-move-store) for exactly as long as the pin.
 //
 // Everything here needs no DOM, so each rule is proved on its own
 // (rail-move-lib.test.ts).
 import { PEEK_MAX_HEIGHT, PEEK_MAX_WIDTH, PEEK_WIDTH, type Box, type PeekWish, type ResizeEdge } from "./rail-peek-lib";
+import { flipBox, flipGrip, railOnLeft } from "@platform/lib/rail-side";
+import { RAIL_GUEST_SELECTOR } from "./rail-pin-lib";
 
 /** The rail's two windows: A (the top of the rail) and B (its foot). */
 export type RailWindow = "a" | "b";
@@ -89,9 +90,11 @@ export function serialisePos(pos: Pos | null): string | null {
 export const MOVE_CONTROL_SELECTOR =
   'button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]';
 
-/** A title whose own double-click renames it (TaskPeekWho, RailPeek's old
- *  head): that double-click is the rename's, not the dock's. */
-export const OWN_DBLCLICK_SELECTOR = ".task-side-peek-title, .claude-rail-peek-title";
+/** THE CAPTION WHERE A HEAD DRAG PINS (D1641): a rail window's head row
+ *  (useCardMove `grabHint`) and the side panel's chat head, which a drag
+ *  takes out as a pinned window (D1688; WorkspacePanel). One string, so the
+ *  two say the same thing. */
+export const DRAG_TO_PIN_HINT = "Click and drag to pin the chat";
 
 /** WHAT GRABS: THE HEAD'S FIRST ROW ONLY (owner, 2026-11-17: "instead of whole
  *  header draggable now the colored part 1st of the header is draggable for
@@ -119,12 +122,6 @@ export interface MoveTarget {
 export function headPress(el: MoveTarget | null, headSelector: string): "head" | "control" | "none" {
   if (!el || !el.closest(headSelector)) return "none";
   return el.closest(MOVE_CONTROL_SELECTOR) ? "control" : "head";
-}
-
-/** A double-click on the head that DOCKS a floating window: on the head's
- *  grab area, and not on a title whose double-click renames it. */
-export function headDocks(el: MoveTarget | null, headSelector: string): boolean {
-  return !!el && headPress(el, headSelector) === "head" && !el.closest(OWN_DBLCLICK_SELECTOR);
 }
 
 /** FLOATING: the window is pinned (held) and has a position. A hover or temp
@@ -158,12 +155,33 @@ export function floatPlacement(pos: Pos, size: Size, viewport: Size): Box {
  *  card's five first; corners last so they paint over the edges' ends. */
 export type MoveEdge = ResizeEdge | "r" | "tr" | "br";
 export const FLOAT_GRIPS: readonly MoveEdge[] = ["l", "r", "t", "b", "tl", "bl", "tr", "br"];
-/** The grips only a floating card wears. */
+/** The grips only a floating card wears, beside a rail on the right. */
 export const RIGHT_GRIPS: readonly MoveEdge[] = ["r", "tr", "br"];
+/** The docked card's five, beside a rail on the right: its edge away from
+ *  the rail and that edge's corners, its top and its bottom. */
+const DOCK_GRIPS_RIGHT_RAIL: readonly MoveEdge[] = ["l", "t", "b", "tl", "bl"];
+/** …and beside a rail on the LEFT (platform/lib rail-side): the mirror's. */
+const DOCK_GRIPS_LEFT_RAIL: readonly MoveEdge[] = DOCK_GRIPS_RIGHT_RAIL.map(flipGrip);
+
+/** THE DOCKED CARD'S GRIPS, AS THEY STAND ON SCREEN: corners last so they
+ *  paint (and hit) over the edges' ends. Never one on the edge that stands
+ *  against the rail — the card's right edge beside a rail on the right, its
+ *  left edge beside one on the left. */
+export function dockGrips(): readonly MoveEdge[] {
+  return railOnLeft() ? DOCK_GRIPS_LEFT_RAIL : DOCK_GRIPS_RIGHT_RAIL;
+}
 
 /** One of the docked card's five grips (rail-peek-lib `dragResize`'s). */
-export function isDockEdge(edge: MoveEdge): edge is ResizeEdge {
-  return !RIGHT_GRIPS.includes(edge);
+export function isDockEdge(edge: MoveEdge): boolean {
+  return dockGrips().includes(edge);
+}
+
+/** A docked grip as `dragResize` and `snapWidth` name it (rail-peek-lib
+ *  `ResizeEdge`: as on a right rail, `l` the edge away from the rail). The
+ *  grip the reader holds keeps its on-screen name for everything that works
+ *  in the viewport (`floatResize`, `snapResize`). */
+export function dockEdge(edge: MoveEdge): ResizeEdge {
+  return (railOnLeft() ? flipGrip(edge) : edge) as ResizeEdge;
 }
 
 export interface FloatLimits {
@@ -400,17 +418,21 @@ export const BOTH_AXES: ResizeAxes = { x: true, y: true };
  *  card, BotPeek). Window A, docked, stands clear of window B's box and
  *  re-places itself as window B is resized — so its lines are only lines to
  *  stand on where they hold still:
- *    - window A FLOATS (or this card does): both axes — nothing moves it;
+ *    - this card FLOATS: both axes — nothing moves window A against it;
  *    - both docked, STACKED in the rail's column (right edges level): the x
  *      axis — window A keeps its left edge, its right edge and its middle
  *      whatever window B's width, while its top and bottom give way to
  *      window B's height;
  *    - both docked, window A BESIDE window B: none — its right edge follows
  *      window B's left one, and the magnet would chase it. */
-export function dockedBAxes(o: { floating: boolean; aFloats: boolean; mine: Box; other: Box | null }): ResizeAxes | null {
-  if (o.floating || o.aFloats) return BOTH_AXES;
+export function dockedBAxes(o: { floating: boolean; mine: Box; other: Box | null }): ResizeAxes | null {
+  if (o.floating) return BOTH_AXES;
   if (!o.other) return null;
-  const level = Math.abs(o.other.left + o.other.width - (o.mine.left + o.mine.width)) <= 2;
+  // The edges against the rail: the right ones, or — a rail on the left
+  // (platform/lib rail-side) — the mirror's right ones.
+  const mine = railOnLeft() ? flipBox(o.mine, 0) : o.mine;
+  const other = railOnLeft() ? flipBox(o.other, 0) : o.other;
+  const level = Math.abs(other.left + other.width - (mine.left + mine.width)) <= 2;
   return level ? { x: true, y: false } : null;
 }
 
@@ -510,8 +532,12 @@ export function raised(o: { win: RailWindow; front: RailWindow | null; anyFloati
  *  own ring away, the way a launcher raises the window it already opened. */
 export const WINDOW_B_DOORS = ".claude-rail-favs, .claude-rail-bots";
 export const WINDOW_A_DOORS = ".claude-rail-chats, .claude-rail-nav";
+/** …but not a GUEST'S door (rail-pin-lib `RAIL_GUEST_SELECTOR`; D1616): the
+ *  left bar's copy of the strip's + stands in the nav and opens neither
+ *  window. */
 export function railPressWindow(el: MoveTarget | null): RailWindow | null {
   if (!el) return null;
+  if (el.closest(RAIL_GUEST_SELECTOR)) return null;
   if (el.closest(WINDOW_B_DOORS)) return "b";
   if (el.closest(WINDOW_A_DOORS)) return "a";
   return null;

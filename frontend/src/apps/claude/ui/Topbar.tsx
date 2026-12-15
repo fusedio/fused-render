@@ -149,9 +149,6 @@ export interface TopbarProps {
    *  canvas, the folder or the file, as a tag at the identity row's right
    *  end IN PLACE of the project's name — a door to its place. */
   placeTag?: ReactNode;
-  /** The chat in a side pane: the identity drops its ring, mark, task number
-   *  and the agent / model text, so the title gets the width. */
-  bare?: boolean;
 }
 
 export function Topbar({
@@ -172,7 +169,6 @@ export function Topbar({
   tail,
   noProject,
   placeTag,
-  bare,
 }: TopbarProps) {
   // THE AGENT'S NAME AND MARK (D18): the conversation's own, off the context.
   // Above every early return: a header that moves from the fallback to the
@@ -244,7 +240,7 @@ export function Topbar({
       // tooltip goes on the line itself rather than on a span of its own, so the
       // header spends no width on a string nobody reads on purpose (T:12700).
       <div
-        className={"c-topbar" + (line ? " is-queued" : "") + (lead || tail ? " c-topbar-merged" : "") + (bare ? " c-topbar-side" : "")}
+        className={"c-topbar" + (line ? " is-queued" : "") + (lead || tail ? " c-topbar-merged" : "")}
         title={sessionId || undefined}
       >
         {lead}
@@ -252,12 +248,12 @@ export function Topbar({
             `status: "queued"` is what draws it dashed (taskColumn → StatusIcon).
             Nothing queued-specific is passed: the peek block already says what
             this task is doing, and this header only has to stop hiding it. */}
-        <TaskPeekWho task={who} running={line ? false : running} bare={!!bare} star />
+        <TaskPeekWho task={who} running={line ? false : running} star />
         {/* …AND THE PLACE IN THE LINE TRAILS THE TITLE, exactly where a Tasks
             row puts it, rather than at the far end of the header. */}
         {line ? <QueuedCaption line={line} /> : null}
         {placeTag ?? (noProject ? null : <TaskPeekProject task={who} {...(home ? { home } : {})} />)}
-        {bare ? null : <TaskPeekAgent task={who} />}
+        <TaskPeekAgent task={who} />
         {/* THE PAUSED WORD STILL LANDS HERE (`status`, platform/lib/usage-limit):
             the ring says running or not, and "resumes 4:00 AM" is the one fact
             about this conversation the ring cannot carry. */}
@@ -316,7 +312,7 @@ export function Topbar({
     shortTaskId(taskId || knownTaskId(sessionId) || "") ||
     (sessionId ? sessionId.slice(0, 8) : "");
   return (
-    <div className={"c-topbar" + (line ? " is-queued" : "") + (lead || tail ? " c-topbar-merged" : "") + (bare ? " c-topbar-side" : "")}>
+    <div className={"c-topbar" + (line ? " is-queued" : "") + (lead || tail ? " c-topbar-merged" : "")}>
       {lead}
       {/* THE RING TAKES THE MARK'S SEAT rather than sitting beside it: the line
           keeps ONE glyph at its left end, and on a waiting chat the fact worth a

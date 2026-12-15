@@ -33,7 +33,8 @@ def test_create_list_patch_delete(client, tmp_path):
     sid = row["id"]
     assert row == {"id": sid, "name": "Canvas", "about": "Fused canvases", "folder": str(tmp_path), "face": None, "backend": "claude",
                    "model": "sonnet", "effort": "medium", "home": row["home"], "working": False, "created": row["created"], "last": None, "updating": False, "last_update": None,
-                   "new": False, "pinned": False}
+                   "new": False, "pinned": False, "app": "", "app_name": None,
+                   "app_dir": None}
     assert os.path.isdir(row["home"]) and row["created"] > 0
     assert req(client, "POST", "/api/experts", {"name": "canvas", "about": "dup"})[0] == 409
     assert req(client, "POST", "/api/experts", {"about": "no name"})[0] == 400
@@ -121,11 +122,12 @@ def test_changes_and_a_diff(client):
 
     s = make_expert()
     assert req(client, "GET", f"/api/experts/{s.id}/changes") == (200, {"changes": []})
-    hm.write_text(os.path.join(s.home, "memory.md"), "By hand.\n")
+    hm.write_text(os.path.join(s.home, "memory.md"), "- [2 · 2026-12-10] By hand.\n")
     (row,) = req(client, "GET", f"/api/experts/{s.id}/changes")[1]["changes"]
-    assert set(row) == {"sha", "at", "label", "read", "changed"} and row["label"] == "You edited memory"
+    assert row["label"] == "You edited memory" and row["facts"] == {"added": 1, "confirmed": 0, "removed": 0}
     st, out = req(client, "GET", f"/api/experts/{s.id}/changes/{row['sha']}")
-    assert st == 200 and "+By hand." in out["diff"] and set(out) == {"diff"}
+    assert st == 200 and "By hand." in out["diff"] and set(out) == {"diff", "facts", "skills"}
+    assert out["facts"] == [{"kind": "added", "text": "By hand.", "n": 2}] and out["skills"] == []
     assert req(client, "GET", f"/api/experts/{s.id}/changes/{'0' * 40}")[0] == 404
 
 

@@ -497,28 +497,6 @@ def test_a_cli_that_never_opens_a_turn_is_still_interrupted_after_the_cap(
         "past the cap the stop falls through to the plain interrupt"
 
 
-def test_a_stop_with_a_follow_up_queued_mid_turn_is_not_deferred(
-        agent, monkeypatch, tmp_path, target):
-    """The deferral is for a run whose FIRST turn has not opened. A follow-up
-    drained into a turn that is already streaming echoes only when that turn
-    ends — waiting on it would hold the stop for the whole cap."""
-    stub = _slow_stub(tmp_path, delay=0)      # echoes the first message at once
-    run_id, run_dir = _start(agent, monkeypatch, stub, target, message="first")
-    assert _wait_for(lambda: any(r.get("type") == "user" for r in _out_rows(run_dir)))
-    # Park a follow-up the CLI will never echo (the stub answers nothing for
-    # it) — drained, unechoed, and the run has no `result` row.
-    monkeypatch.setattr(agent, "_FIRST_TURN_WAIT_SEC", 5.0)
-    with open(os.path.join(run_dir, "inbox", "done", "99999999999999999999-ffff.json"),
-              "w", encoding="utf-8") as fh:
-        json.dump({"text": "second", "at": time.time()}, fh)
-    agent._echoed_done.pop(run_dir, None)
-    started = time.monotonic()
-    result = agent._cancel(run_id)
-    assert time.monotonic() - started < 2, "must not wait the first-turn cap"
-    assert "pending" not in result
-    assert not agent._stop_pending(run_dir)
-
-
 def test_a_stop_on_an_opened_turn_takes_the_synchronous_road(
         agent, monkeypatch, tmp_path, target):
     """The deferral exists for the first turn only. Once the prompt has

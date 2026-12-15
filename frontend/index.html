@@ -26,6 +26,13 @@
       var theme;
       if (pref === "light" || pref === "dark") {
         theme = pref;
+      } else if (pref !== "system") {
+        /* Nothing saved (first launch, or storage blocked): start in Dark,
+           framed (tab / embed pane) or not, so Settings shows Dark selected.
+           Only an explicit System choice follows the OS. Mirrors
+           loadThemePref() in lib/theme.ts. */
+        pref = "dark";
+        theme = "dark";
       }
       if (!theme) {
         /* FRAMED shell (an /explorer/embed pane, e.g. the fusedapp template's
@@ -78,7 +85,7 @@
       try {
         if (window.parent === window) {
           window.webkit.messageHandlers.fusedTheme.postMessage(
-            pref === "light" || pref === "dark" ? pref : "system"
+            pref === "light" || pref === "system" ? pref : "dark"
           );
         }
       } catch (e) {

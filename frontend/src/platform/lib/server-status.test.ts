@@ -378,11 +378,11 @@ test("a restart in flight suppresses every other card too", () => {
 });
 
 test("bannerSurface never returns the down card for any in-flight restart stage", () => {
-  // New verification named in SPEC-update-notifications.md, stated as a sweep
-  // over `restartInFlight`'s own predicate so a stage added to that set
-  // cannot quietly reopen the down card during a restart. `ready` (no restart
-  // under way) and `gave-up` (the cap's D4 fall-through, which is SUPPOSED to
-  // give the down card back) are correctly excluded — see the tests above.
+  // Stated as a sweep over `restartInFlight`'s own predicate so a stage added
+  // to that set cannot quietly reopen the down card during a restart. `ready`
+  // (no restart under way) and `gave-up` (the cap's D4 fall-through, which is
+  // SUPPOSED to give the down card back) are correctly excluded — see the
+  // tests above.
   for (const stage of RESTART_STAGES.filter(restartInFlight)) {
     expect(surface({ banner: "down", stage })).toBe("none");
   }
@@ -391,7 +391,7 @@ test("bannerSurface never returns the down card for any in-flight restart stage"
 // ---- the refresh preview (dev only) ---------------------------------------
 // `updateDialogPreview` used to also answer for `UpdateDialog`'s "restart"
 // mode (`?update_modal=restart&stage=...`); that mode is deleted along with
-// the dialog it previewed (SPEC-update-notifications.md), so only the refresh
+// the dialog it previewed, so only the refresh
 // preview is left to test.
 
 test("the preview flag previews the refresh dialog, from the URL or from storage", () => {

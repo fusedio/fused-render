@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:18:01.209Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap node \"▾\" (2 of 2)",
+        "target": {
+          "text": "▾",
+          "position": {
+            "index": 1,
+            "of": 2
+          }
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/file-views.e2e.ts::JSON%20tree%20view::collapsing%20an%20array%20hides%20its%20items",
+      "targetId": "chromium",
+      "instructionDigest": "4ff7c2f5fadc13530eea7e823a46aaa02ca70c9e1814674602422deb89796b51",
+      "paramsDigest": "f5f0e157b39ae5c380a2ce969bccc873b3f41f5e83f1f013cee8c9849427c78b",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the toggle next to \"tags\" in the JSON tree. It changed from ▾ to ▸ and the child items \"maps\" and \"data\" are no longer shown, so the tags array is collapsed.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/e9444afe-5b6c-434b-bf1a-2a0b58ff8c06/project/config.json?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/e9444afe-5b6c-434b-bf1a-2a0b58ff8c06/project/config.json?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "▸"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "\"maps\""
+      },
+      {
+        "text": "\"data\""
+      }
+    ],
+    "endWaitMs": 12952,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

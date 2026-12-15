@@ -86,14 +86,14 @@ actually came back — never a guess from whether `limit` was hit exactly.
 `total` is the count of ALL commits reachable from HEAD touching the app
 folder, not just the ones that fit in `limit` — one `git rev-list --count`
 run beside the log (same pathspec). It exists so the picker (basic-user
-facing, so it labels rows `v1`/`v2`/... rather than a sha — see
-DECISIONS-app-snapshot-preview.md) can number its newest row `v<total>`
-correctly even when the list is capped: with only what `limit` returned, a
-capped list's own length silently stands in for the total and mislabels
-every row the moment the cap changes. `total` is presentation data for the
-CLIENT's index arithmetic — this route still hands back shas, never a
-version number; the sha remains the identity, the version number is
-computed client-side from a commit's position in this list plus `total`.
+facing, so it labels rows `v1`/`v2`/... rather than a sha) can number its
+newest row `v<total>` correctly even when the list is capped: with only
+what `limit` returned, a capped list's own length silently stands in for
+the total and mislabels every row the moment the cap changes. `total` is
+presentation data for the CLIENT's index arithmetic — this route still
+hands back shas, never a version number; the sha remains the identity, the
+version number is computed client-side from a commit's position in this
+list plus `total`.
 """
 import hashlib
 import logging

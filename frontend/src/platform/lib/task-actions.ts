@@ -26,9 +26,14 @@ export const TASK_ACTION_LABELS = {
   archive: "Archive task",
   unarchive: "Unarchive task",
   delete: "Delete task",
-  fullScreen: "Full screen",
-  exitFullScreen: "Exit full screen",
   openInTasks: "Open in Tasks",
+  // The rail's task rows (owner, 2026-12-11; apps/claude/ui/Kebab
+  // `useTaskMenu`): the head's star in words, the read mark both ways.
+  openChat: "Open chat",
+  favourite: "Add to favourites",
+  unfavourite: "Remove from favourites",
+  markRead: "Mark as read",
+  markUnread: "Mark as unread",
 } as const;
 
 /** The refusal a running task's Archive/Delete wear, in the words the server
@@ -39,8 +44,8 @@ export const RUN_BLOCKED_HINT = "Stop the run first";
  *  there is more than one to name (D18), else null; `hasSession` picks
  *  "continue" (a `--resume`) over "new session" (the folder only). */
 export function terminalActionLabel(agent: string | null, hasSession: boolean): string {
-  if (agent) return hasSession ? `Continue with ${agent} in terminal` : `New ${agent} session in terminal`;
-  return hasSession ? "Continue in terminal" : "New session in terminal";
+  if (agent) return hasSession ? `Open ${agent} in terminal` : `New ${agent} session in terminal`;
+  return hasSession ? "Open in terminal" : "New session in terminal";
 }
 
 /** A refused row's label: `Delete task — stop the run first`. No reason, no

@@ -2,7 +2,8 @@
 
 With no `experts.on` / `expert.json` in the run dir (the flag off) the argv and mcp.json are exactly
 main's. A task run gets pull and note, read rules for memory and skills, an ask rule for the breakout tool and the
-folder's "call expert_pull first" sentence; an expert's own chat gets its launch spec. The `claude` CLI is
+folder's "call expert_pull first" sentence (an ask rule for create too, and the app's own expert or the create hint
+when its target is in an app); an expert's own chat gets its launch spec. The `claude` CLI is
 never run.
 """
 import importlib.util
@@ -81,6 +82,30 @@ def test_a_task_s_prompt_names_the_experts_and_its_folder_s_one(agent, rd):
     (rd / "experts.on").write_text(json.dumps(dict(TASK, here=["Canvas"])))
     assert _after(_argv(agent, rd), "--append-system-prompt").endswith(
         'Before anything else call expert_pull with expert "Canvas".')
+
+
+def test_a_task_in_an_app_hears_of_its_own_expert_or_of_expert_create(agent, rd):
+    """`app`/`mine` (experts/tools.py `task_context`): the edits for the app's own expert, else the create hint,
+    which a task outside an app never gets. The folder sentences stay last."""
+    app = dict(TASK, app="/ws/local/budget", here=["Canvas"])
+    (rd / "experts.on").write_text(json.dumps(dict(app, mine=["Budget"])))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "the app budget, whose own expert is Budget: when the user asks, change it with expert_edit" in prompt
+    assert "expert_create" not in prompt and prompt.endswith('call expert_pull with expert "Canvas".')
+    (rd / "experts.on").write_text(json.dumps(app))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "expert_create makes it for this app" in prompt and "no experts yet" not in prompt
+    (rd / "experts.on").write_text(json.dumps(dict(app, all=[], here=[])))
+    prompt = _after(_argv(agent, rd), "--append-system-prompt")
+    assert "EXPERTS: the user has no experts yet. This task works in the app budget" in prompt
+    assert "expert_pull" not in prompt
+    (rd / "experts.on").write_text(json.dumps(dict(TASK, all=[])))  # no experts, no app: no paragraph at all
+    on = _argv(agent, rd)
+    assert "EXPERTS" not in _after(on, "--append-system-prompt")
+    # The tools are there all the same, create asking every time beside the breakout.
+    assert _settings(on)["permissions"]["ask"] == [BREAKOUT_TOOL, "mcp__fused_render__expert_create"]
+    assert "mcp__fused_render__expert_pull" in _after(on, "--allowed-tools")
+    assert "expert_edit" not in _after(on, "--allowed-tools")  # the edits take the ordinary card
 
 
 def test_task_tools_need_an_origin(agent, rd, monkeypatch):
@@ -326,32 +351,31 @@ def modules(monkeypatch, tmp_path):
     store = types.ModuleType("store")
     store.all = lambda: [types.SimpleNamespace(name="Canvas", about="Fused canvases")]
     store.for_folder = lambda p: ["Canvas"] if p == str(tmp_path / "proj") else []
+    tools = types.ModuleType("tools")
+    tools.task_context = lambda p: {"app": "", "mine": []}
     launch = types.ModuleType("launch")
     launch.calls = []
     launch.spec = lambda key, file: launch.calls.append((key, file)) or dict(
         SPEC, kind=key.split(":")[1], home=file)
-    for name, mod in (("paths", paths), ("store", store), ("launch", launch)):
+    for name, mod in (("paths", paths), ("store", store), ("tools", tools), ("launch", launch)):
         monkeypatch.setitem(sys.modules, "fused_render.experts." + name, mod)
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
-    return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store)
-
-
-def test_flag_off_starts_record_nothing_and_refuse_expert_keys(agent, start, modules, monkeypatch, tmp_path):
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    out, run_dir = start(str(tmp_path / "proj"))
-    assert "error" not in out
-    assert not {"experts.on", "expert.json"} & set(os.listdir(run_dir))
-    assert start(modules.home, expert="canvas:main")[0]["reason"] == "experts_disabled"
-    assert "error" not in start(modules.home)[0]  # a home is an ordinary folder with the flag off
+    return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store,
+                                 tools=tools)
 
 
 def test_a_task_records_the_root_and_its_folders_experts(agent, start, modules, tmp_path):
     _, run_dir = start(str(tmp_path / "proj"))
     assert json.load(open(os.path.join(run_dir, "experts.on"))) == {
-        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"]}
+        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"], "app": "", "mine": []}
+    # No expert yet: the tools are there all the same, so a task can make the app's first one.
     modules.store.all = lambda: []
+    modules.tools.task_context = lambda p: {"app": "/ws/local/budget", "mine": []}
     _, run_dir = start(str(tmp_path / "proj"))
-    assert not os.path.exists(os.path.join(run_dir, "experts.on"))
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["all"] == []
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["app"] == "/ws/local/budget"
+    modules.tools.task_context = lambda p: 1 / 0  # a failing look-up costs the app facts, never the tools
+    _, run_dir = start(str(tmp_path / "proj"))
+    assert json.load(open(os.path.join(run_dir, "experts.on")))["app"] == ''
 
 
 def test_a_plain_start_in_a_home_is_refused(agent, start, modules):
@@ -365,46 +389,6 @@ def test_main_chat_writes_its_spec(agent, start, modules):
     assert modules.launch.calls == [("canvas:main", modules.home)]
     assert json.load(open(os.path.join(run_dir, "expert.json")))["kind"] == "main"
     assert not os.path.exists(os.path.join(run_dir, "experts.on"))
-
-
-def test_an_expert_session_runs_on_the_expert_s_model_and_effort(agent, start, modules, monkeypatch):
-    """The launch spec's `model`/`effort` (the expert's settings) replace the request's for every expert key
-    (docs/experts.md §3): the page's pills never choose them. A spec without the pair (an older server) leaves
-    the request's. A follow-up (`_send`) reads the pair again, through `launch.pinned`, so a settings change
-    applies from the next message; without the module the spec's own pair stands."""
-    launch = modules.launch
-    seen = {}  # the spawn request the host reads off its stdin: its `model`/`effort` build the CLI's argv
-    monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd, **kw: _HostProc(seen))
-
-    def pair():
-        req = json.loads(seen["raw"])
-        return req["model"], req["effort"]
-    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1], key=key, model="sonnet", effort="medium")
-    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
-    run_dir = os.path.join(agent.RUNS, out["run_id"])
-    assert pair() == ("sonnet", "medium")
-    launch.spec = lambda key, file: dict(SPEC, kind=key.split(":")[1])
-    out = agent._start(modules.home, "hello", "", "opus", "max", backend="claude", expert="canvas:main")
-    assert pair() == ("opus", "max")
-    # A live follow-up: the pills say opus/max, the expert says sonnet/medium (unchanged: no set_model, no
-    # respawn); then its settings move to opus/high, and the send respawns for the new effort.
-    with open(os.path.join(run_dir, "host.json"), "w") as fh:
-        json.dump({"pid": os.getpid(), "session_id": "s1", "file": modules.home, "mode": "auto", "model": "sonnet",
-                   "effort": "medium", "read_dirs": [], "backend": "claude"}, fh)
-    cancelled = []
-    monkeypatch.setattr(agent, "_cancel", lambda run_id, **kw: cancelled.append(run_id))
-    monkeypatch.setattr(agent, "_join_pending_stop", lambda run_dir, timeout=None: True)
-    launch.pinned = lambda key: {"model": "sonnet", "effort": "medium"} if key == "canvas:main" else None
-    assert agent._send(os.path.basename(run_dir), "more", model="opus", effort="max") == {"sent": True}
-    rows = [json.load(open(os.path.join(run_dir, "inbox", n))) for n in sorted(os.listdir(os.path.join(run_dir, "inbox")))]
-    assert [r["type"] for r in rows] == ["user", "user"] and cancelled == []  # the opening message, then this one
-    launch.pinned = lambda key: {"model": "opus", "effort": "high"}
-    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
-    assert cancelled == [os.path.basename(run_dir)]
-    # A pin cleared to "" (the agent's own default) is a level too: a host on medium respawns for it.
-    launch.pinned = lambda key: {"model": "sonnet", "effort": ""}
-    assert agent._send(os.path.basename(run_dir), "more", model="sonnet", effort="medium") == {"respawn": True}
-    assert len(cancelled) == 2
 
 
 def test_a_expert_breakout_is_not_research_only(agent, start, modules):
@@ -422,13 +406,6 @@ def test_launch_refusals_pass_through(agent, start, modules):
     modules.launch.spec = lambda key, file: {"error": "That expert no longer exists", "reason": "no_expert"}
     assert start(modules.home, expert="gone:main")[0] == {"error": "That expert no longer exists",
                                                              "reason": "no_expert"}
-
-
-def test_breakout_is_on_with_experts(agent, monkeypatch):
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
-    assert agent._breakout_pref()
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    assert not agent._breakout_pref()
 
 
 def test_main_passes_main_and_breakout_keys_but_never_an_update(agent, monkeypatch):

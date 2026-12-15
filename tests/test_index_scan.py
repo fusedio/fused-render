@@ -304,8 +304,8 @@ def _run(cfg, root, full=False, run_name="run", hint=None):
     canonicalizes it itself.
 
     `hint`, when given, is the `{"forced": [...], "subtrees": [...]}` shape
-    `runner.start` writes for a caller-supplied hint (SPEC-scan-cost.md part
-    2) — passed straight through into spec.json the same way it would be."""
+    `runner.start` writes for a caller-supplied hint — passed straight
+    through into spec.json the same way it would be."""
     run_dir = os.path.join(cfg.runs_dir, run_name)
     os.makedirs(run_dir, exist_ok=True)
     spec = {"root": canonical_root(root), "full": full, "started": 0,
@@ -617,13 +617,13 @@ def test_a_hint_that_explodes_fails_the_run_rather_than_scanning_full(
     assert sorted(paths) == sorted([_p(src / "a.txt"), _p(src / "sub" / "b.md")])
 
 
-# -- a caller-supplied hint (SPEC-scan-cost.md part 2: the watcher already
-# knows what changed, in-process, with no journal replay needed) ------------
+# -- a caller-supplied hint (the watcher already knows what changed,
+# in-process, with no journal replay needed) ----------------------------------
 
 def test_a_supplied_hint_takes_the_fast_path_without_asking_the_journal(
         tmp_path, monkeypatch):
     """The watcher has strictly better information than the fsevents journal,
-    for free (SPEC-scan-cost.md part 2) -- a hint it supplies must reuse the
+    for free -- a hint it supplies must reuse the
     same fast-path walker `_run_fsevents` already uses (see
     test_the_fsevents_path_does_not_walk_into_a_package) but WITHOUT paying
     for fsevents.hint()'s journal replay at all."""

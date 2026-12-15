@@ -80,7 +80,7 @@ def _error(message: str, status: int = 400) -> JSONResponse:
 def _credentials_file() -> str:
     # The `fused login` store the DEFAULT env reads — the env sharing uploads
     # target (`set_fused_env(..., workbench_env())`). canvases owns the rule:
-    # under a custom default it is the settings file's `[auth]` store, not
+    # under a deployment default it is that table's `[auth]` store, not
     # ~/.fused/credentials (D1412). Imported lazily: canvases is the heavier
     # router and this module is imported by share_file at startup.
     from fused_render.canvases import credentials_file
@@ -411,6 +411,9 @@ def api_share_publish(
     try:
         name = os.path.basename(os.path.abspath(path))
         out_path = os.path.join(tmp_dir, appfile.default_file_name(path))
+        # The app's own experts are packed into the folder first, so the
+        # shared file carries them (experts/owned.py); the answer says which.
+        experts = appfile.pack_experts(path)
         try:
             manifest = appfile.export_app_file(path, out_path, preview_bytes=preview_bytes)
         except appfile.AppFileError as exc:
@@ -455,7 +458,7 @@ def api_share_publish(
             "updated_at": now,
         }
         put_record(aid, record)
-        return {"ok": True, "shared": with_expiry(record)}
+        return {"ok": True, "shared": with_expiry(record), "experts": experts}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         lock.release()

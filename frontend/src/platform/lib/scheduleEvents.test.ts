@@ -1,6 +1,6 @@
-// useScheduleEvents' §5 wiring (SPEC-quiet-notifications.md): narrator-only
-// polling, and the info/error split (`started`/`done` suppressible+
-// non-retained, `failed`/`missed` never suppressed+always retained).
+// useScheduleEvents' wiring: narrator-only polling, and the
+// info/error split (`started`/`done` suppressible+non-retained,
+// `failed`/`missed` never suppressed+always retained).
 //
 // Drives the real hook via react-test-renderer (drafts.test.ts's own
 // pattern) rather than mocking @platform/lib/api or @platform/lib/
@@ -117,10 +117,9 @@ describe("useScheduleEvents narrator gating", () => {
   });
 
   test("the narrator narrates a started event whose target isn't open here, then acks it", async () => {
-    // SPEC-quiet-notifications.md §5's named trap, pinned at the wiring
-    // layer: acking (which makes an unattended run's notice unrecoverable)
-    // only ever happens AFTER `push()` — never before, and never skipped
-    // just because the event went un-suppressed.
+    // A trap pinned at the wiring layer: acking (which makes an unattended
+    // run's notice unrecoverable) only ever happens AFTER `push()` — never
+    // before, and never skipped just because the event went un-suppressed.
     const f = recordFetch([
       { id: 7, kind: "started", entry_id: "e1", target: "/somewhere/else",
         message: "do the thing", detail: "", ts: 0 },

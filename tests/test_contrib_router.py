@@ -983,11 +983,6 @@ def test_contributor_share_link(env):
     assert share_app._github_copy_repo(nested) is None
 
 
-def test_a_retry_sync_is_labelled(monkeypatch):
-    from fused_render.server.routers import git_upstream as gu_router
-    assert gu_router._SYNC_ACTIONS["retry"] == "Retry after a failed send"
-
-
 # -- the listing ----------------------------------------------------------------
 
 

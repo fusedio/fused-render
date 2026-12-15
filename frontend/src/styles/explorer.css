@@ -49,6 +49,12 @@
   box-sizing: border-box;
 }
 
+/* In a tab of the tabs host the bar is the colour of the active tab above it
+   (base.css `--chrome-toolbar-bg`), so the tab flows into the page. */
+html.ws-framed #breadcrumb {
+  background: var(--chrome-toolbar-bg);
+}
+
 /* ★ bookmark button, at the tail of the path. A quiet control — the app's
    token pair for a button that rests visible and steps up on hover
    (`--ctl-quiet-bg`/`--ctl-quiet-bg-hover`, tokens.css) — so the resting pill
@@ -57,8 +63,8 @@
    (`.listing-search-mode`), a readout that carries no such pill — the star
    needs to read as a different kind of thing from it, not just on hover.
    (The trailing edge's own button, `.listing-search-shortcut-hint`, is
-   pressable too now — SPEC-omnibox-search-affordance.md scope item 3 — and
-   rides the app's `bar-ctl`/`bar-ctl-icon` chassis instead of this pill.)
+   pressable too now, and rides the app's `bar-ctl`/`bar-ctl-icon` chassis
+   instead of this pill.)
    Muted glyph until hovered; a FILLED FOREGROUND star when the view is
    bookmarked or an armed bookmark is live. Deliberately not accent-yellow:
    the accent means exactly one thing in this chrome, the active view mode.
@@ -89,8 +95,7 @@
 /* Optical, not geometric: the star box centres on the crumb row's centre
    line, but a five-pointed star carries its visual mass below its own box
    centre, so it read as sitting low beside the crumb text. Half a pixel up
-   lands its perceived centre on the text's. Applies at both scales the star
-   renders at (this bar and the 24px panel pane bars). */
+   lands its perceived centre on the text's. */
 .bookmark-star-btn svg {
   position: relative;
   top: -0.5px;
@@ -131,14 +136,9 @@
   background: rgba(var(--tint), 0.08);
 }
 
-/* Shared with the panel path bar (.panel-crumbs/.panel-crumb*, Panel.tsx):
-   same monospace, tight slash-separated segment styling, muted with the last
-   segment emphasized. Only the hover affordance differs per surface — this
-   bar avoids the accent-yellow the panel pane hover uses (see
-   #breadcrumb .path-crumb:hover below); the panel's own hover rule further
-   down is untouched. */
-#breadcrumb .crumbs,
-.panel-crumbs {
+/* Monospace, tight slash-separated segments, muted with the last segment
+   emphasized. */
+#breadcrumb .crumbs {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -148,15 +148,14 @@
   font-size: 12px;
 }
 
-/* GNOME-path-bar behaviour, main bar only (the panel pane does the same at
-   .panel-crumbs below). The scrollbar is hidden (scrollbar-width +
+/* GNOME-path-bar behaviour. The scrollbar is hidden (scrollbar-width +
    ::-webkit-scrollbar) so the wheel-scrollable strip carries no chrome; the tail
    is pinned into view from JS on every path change. */
 /* Shrink-to-fit, not grow-to-fill: the strip stops at the width of the path it
    holds, so the folder's search row can pin itself to the bar's right end. The
-   leftover room becomes bar background — which is click-to-edit exactly like the
-   strip itself (Breadcrumb's document-level click handler covers the whole bar),
-   so owning those pixels no longer buys the strip anything.
+   leftover room becomes bar background, which opens nothing: only a click inside
+   this strip opens the path field (Breadcrumb's clickInPathBox; owner,
+   2026-12-14).
 
    FULL BAR HEIGHT, and that is what makes the crumb hitboxes below possible:
    this is a scroll container, and a scroll container clips its children in BOTH
@@ -248,8 +247,7 @@
    4px of horizontal padding, not 1px: it gives the hover pill something to
    hug (at 1px it clamped the glyphs), and it is half of the crumb rhythm —
    see the separator rule below. */
-.path-crumb,
-.panel-crumb {
+.path-crumb {
   color: color-mix(in srgb, var(--fg) 60%, var(--fg-muted));
   text-decoration: none;
   cursor: pointer;
@@ -257,8 +255,7 @@
   border-radius: 6px;
 }
 
-/* GNOME-style compress-then-scroll truncation, main bar only (the panel pane
-   keeps its crumbs untruncated). Crumbs never shrink by default; ones marked
+/* GNOME-style compress-then-scroll truncation. Crumbs never shrink by default; ones marked
    .shrink (names longer than 1.5x their floor, Breadcrumb.tsx) may compress
    under space pressure down to a min-width floor, ellipsizing as they go.
    The floors are load-bearing twice over: overflow:hidden zeroes a flex
@@ -377,7 +374,6 @@
 }
 
 .path-crumb.last,
-.panel-crumb.last,
 #breadcrumb .current {
   color: var(--fg);
   font-weight: 600;
@@ -393,17 +389,13 @@
    gap it opens is root-padding + next-crumb-padding = the same 8px. Splitting
    the rhythm between the two elements is deliberate; putting it all on the
    separator's margin is what made "/home / iamsdas" read as jammed-then-airy. */
-.path-crumb-sep,
-.panel-crumb-sep {
+.path-crumb-sep {
   color: var(--fg-muted);
   margin: 0 4px;
 }
 
-/* Crumb hover, both bars — fg brighten + underline, no accent yellow. The
-   panel pane used to hover accent-yellow; unified here so a path behaves the
-   same wherever it appears. */
-#breadcrumb .path-crumb:hover,
-.panel-crumb:hover {
+/* Crumb hover — fg brighten + underline, no accent yellow. */
+#breadcrumb .path-crumb:hover {
   color: var(--fg);
   text-decoration: underline;
 }
@@ -450,31 +442,17 @@
 
 /* It used to have to take a zone divider with it, so a static page (or a view
    still resolving its stat) showed no stray hairline floating in the bar. The
-   crumb bar has no layout zone left to divide from — the splits are items in the
-   path `⋮` now (Breadcrumb.tsx) — so that pair, and the `.bar-rule` margin reset
-   that went with it, are gone. The panel bar below still needs both. */
-
-/* Same pair for the panel pane bar, whose mode menu (PaneModeMenu) renders
-   nothing on a single-mode path and while the pane is still statting — the
-   hairline used to stay behind either way, dividing the crumbs from nothing.
-   `display: contents` so the wrapper is invisible to the bar's flex layout. */
-.panel-mode-slot {
-  display: contents;
-}
-
-.panel-mode-slot:empty + .bar-rule {
-  display: none;
-}
+   crumb bar has no layout zone left to divide from, so that pair, and the `.bar-rule` margin reset
+   that went with it, are gone. */
 
 
 /* ---- One control recipe for the explorer's bars --------------------------
-   The title bar, the listing search row, the preview-pane header and the
-   panel pane bars used to be four dialects of the same idea: three button
+   The title bar, the listing search row and the preview-pane header used to
+   be dialects of the same idea: three button
    shapes, radii of 3/4/5/6/8/999px, and 14-18px icons mixed inside a single
    row. Everything in those bars is now built from these classes instead —
    28px tall, 6px radius, 16px icons, ghost by default, bordered only for the
-   mode control. `.panel-bar` re-scales the
-   whole set to 24px/14px in preview.css; nothing else overrides it.
+   mode control. Nothing overrides it.
 
    Ghost is deliberately a background wash rather than a border-on-hover: a
    border appearing under the cursor moves the glyph, and these rows are dense
@@ -561,72 +539,6 @@
   gap: 2px;
 }
 
-/* ---- a side column's HEADER STRIP, and there are two of them --------------
-   The file preview's sidebar (.preview-side-header, preview.css) and the folder
-   listing's preview pane (.pane-header, below) are the SAME bar: the way OUT of
-   the column at its left end, the mode pill at its right, over a full-height
-   frame. The two components already share their buttons (SideChrome.tsx); this is
-   the layout half of that sharing.
-
-   NO RULE FOR THE BUTTONS THEMSELVES (.side-close, .side-toggle): both ride the
-   plain .bar-ctl-icon recipe above, and both wear the same 16px right-hand
-   panel icon (platform/ui/PanelIcon), in currentColor like everything else in
-   these rows.
-   A `.side-toggle.active` pressed look lived here for one round, while the opener
-   stayed on screen with the panel open and the column carried a close button of
-   its own. Exactly one of the two buttons is ever rendered now (SideChrome
-   documents the split), so there is no "on" state left for either to wear.
-
-   The far end is packed by an auto margin on a TAIL WRAPPER rather than on the
-   leading items, which is load-bearing and not a style preference: the left end
-   holds a VARIABLE number of things (the pane's also carries the open folder's
-   primary action, portaled in and usually absent), and an auto margin on whichever
-   of those renders last distributes the free space differently every time — with
-   two present, the middle one drifts to the centre. One auto margin, always on the
-   same element, packs the right end and leaves the left alone whatever is in it. */
-.side-header-tail {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-/* Nothing to pack — and an empty wrapper would still spend one of the strip's
-   8px gaps. (Reached by the pane's non-Preview states, whose strip has no
-   expand button to put here.) */
-.side-header-tail:empty {
-  display: none;
-}
-
-/* ---- The side column's tab strip (SideChrome's SideTabs) ------------------
-   shadcn Tabs, line variant — the app page's tab bar (.app-page-tabs) in the
-   column header. The utilities own the look (muted text, active in full ink,
-   the 2px after-bar); the two things this file adds are GEOMETRY the utilities
-   cannot know: the strip stretches to the header's height (the tail wrapper
-   stretches too — its own align-items still centres the rest of what it
-   holds), and the active bar is moved down by the header's vertical padding
-   plus its 1px border so it sits ON the header's bottom rule rather than
-   floating 5px under the label. Unlayered, so these beat the layered
-   utilities without !important. */
-.side-header-tail:has(.side-tabs) {
-  align-self: stretch;
-}
-
-.side-tabs {
-  flex: 0 0 auto;
-  align-self: stretch;
-  display: flex;
-}
-
-.side-tabs [data-slot="tabs-list"] {
-  height: 100%;
-}
-
-.side-tabs [data-slot="tabs-trigger"]::after {
-  bottom: calc(-1 * var(--topbar-pad-y) - 1px);
-}
-
 /* The kebab trigger's corner badge — the App Doctor's status dot, visible
    with the menu shut (BarMenu's OverflowMenu `badge`). Positioned off the
    28px square; the dot's own size and hue are app-doctor.css's. */
@@ -640,25 +552,6 @@
   right: 3px;
   display: inline-flex;
   pointer-events: none;
-}
-
-.bar-menu-item-trailing {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* The MCP dialog's document (McpDialog.tsx): fills the dialog's second grid
-   row, which the dialog sizes explicitly — a replaced element has no height
-   of its own to give. */
-.mcp-dialog-frame {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
 }
 
 /* ---- The mode control ---------------------------------------------------
@@ -798,6 +691,23 @@
   border-width: 1.5px;
 }
 
+/* THE GIT MODE'S STATUS DOT (BarMenu `ModeDot`; owner, 2026-12-08): the
+   rail's `.sidebar-rail-dot` — its hues and its 1px ring — sized like the
+   task head's git dot (task-head.css) and hung on the glyph's top-right
+   corner, out of flow so no control changes width when it comes and goes. */
+.mode-menu-icon,
+.bar-menu-item-icon,
+.mode-tab-caret {
+  position: relative;
+}
+
+.mode-dot.sidebar-rail-dot {
+  top: -2px;
+  right: -2px;
+  width: 5px;
+  height: 5px;
+}
+
 /* The two strips' natural widths, measured while either may be hidden: out of
    flow, invisible, hanging leftwards from the control so they can never widen
    the page. `align-items: flex-start` keeps each at its own width. */
@@ -825,9 +735,9 @@
 }
 
 /* ---- Bar dropdowns ------------------------------------------------------
-   position:fixed off the trigger's rect (inline top/left): .panel-pane and
-   the tab bar clip their overflow, so an absolutely positioned popup would
-   work in the title bar and be invisible in the pane bars. */
+   position:fixed off the trigger's rect (inline top/left): the tab bar clips
+   its overflow, so an absolutely positioned popup would work in the title bar
+   and be invisible in the tab bar. */
 /* The scrim a bar dropdown opens over (useMenuAnchor): one layer under the
    popup, transparent, covering the viewport — so a press that would otherwise
    land inside a content iframe (where this document never hears it) still
@@ -851,17 +761,6 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--shadow-md);
-}
-
-/* No fixed floor: the popup hugs its content, and the mode menu floors itself
-   to its trigger's width (inline min-width from useMenuAnchor) so the menu
-   never reads wider than the control that opened it. The overflow menu keeps
-   a small floor so a one-item menu stays a comfortable click target. */
-/* Keyed on the popup's OWN modifier, not `.bar-overflow` as an ancestor: the
-   popup is portaled to <body> (BarMenu.tsx), so it has no `.bar-overflow`
-   ancestor any more. */
-.bar-menu-popup.bar-overflow-popup {
-  min-width: 120px;
 }
 
 .bar-menu-item {
@@ -974,35 +873,23 @@
   background: rgba(var(--tint), 0.08);
 }
 
-/* The PAGE-LEVEL split (shell/App.tsx StatView): this view's own column, and
-   then the preview sidebar's when a file preview opens one
-   (apps/explorer/PreviewSidebar). Always rendered, so with no sidebar it is
-   simply the single-column layout it was. Sits directly inside #main, which is a
-   flex COLUMN — hence the flex/min-height here, and `row` for the split. */
+/* The view's row (shell/App.tsx StatView): this view's own column. Sits
+   directly inside #main, which is a flex COLUMN — hence the flex/min-height
+   here. */
 .stat-split {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
 }
 
-/* The left column: the crumb bar, then #content. The bar lives IN here rather
-   than spanning the window, so it ends at the divider and the sidebar's own
-   header row is the top of the window on its side — same arrangement, and the
-   same reason, as .listing-main over a folder. */
+/* The column: the crumb bar, then #content — the same arrangement as
+   .listing-main over a folder. */
 .stat-main {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-/* Portal target for the sidebar (preview-side-slot.ts). `display: contents` so
-   the divider and the column it holds become flex children of .stat-split
-   itself — and so the slot, empty on every route that has no sidebar, costs the
-   layout nothing whatsoever. */
-.stat-side-slot {
-  display: contents;
 }
 
 #content {
@@ -1085,29 +972,7 @@
   text-overflow: ellipsis;
 }
 
-/* The list's floor: with the pane on, flexbox must refuse to shrink the table
-   below this sliver however wide the pane is. The drag clamps to the same
-   number (clampPaneWidth's LIST_MIN_W), so this only backstops a window
-   resize that narrows the container under an already-sized pane. Scoped to the
-   split-with-pane case — a paneless listing in a narrow panel/tab keeps
-   shrinking as it always did. */
-.listing-split:has(.listing-pane-slot) > .listing-main {
-  min-width: 60px;
-}
-
-/* Where the crumb bar hangs over a folder view (Breadcrumb.tsx BreadcrumbBar
-   portals into it, Listing.tsx renders it). `display: contents` so the wrapper
-   itself is invisible to the flex layout and `#breadcrumb` is a direct flex
-   item of .listing-main, sized and spaced exactly as it was under #main. */
-.listing-crumb-slot {
-  display: contents;
-}
-
-/* Left column of the split: the crumb bar (search box and `···` included —
-   see .crumb-search-slot), then the scrolling table, and nothing between them.
-   The crumb bar is IN this column, which is the whole point —
-   the pane beside it starts at the top of the window and runs to the bottom,
-   with its own header as the topmost thing on that side. */
+/* The listing's column: the scrolling table and its status line. */
 .listing-main {
   flex: 1 1 auto;
   min-width: 0;
@@ -1115,8 +980,8 @@
   display: flex;
   flex-direction: column;
   /* Size container so the table's columns can respond to THIS column's width
-     (not the window's): a wide preview pane squeezes the list, and the size /
-     modified columns drop out below to keep the name readable. */
+     (not the window's): the size / modified columns drop out below to keep
+     the name readable. */
   container-type: inline-size;
 }
 
@@ -1182,295 +1047,11 @@
   }
 }
 
-/* Split body when the preview pane is on: table on the left, a draggable
-   divider, the pane on the right. Without the pane the split holds just the
-   scroller, so the plain listing is untouched. */
+/* The listing's body: holds .listing-main. */
 .listing-split {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-}
-
-.listing-divider {
-  flex: 0 0 5px;
-  cursor: col-resize;
-  background: transparent;
-  margin: 0 -2px;
-  z-index: 2;
-  /* The drag is pointer-captured; without this, touch scrolling fights it. */
-  touch-action: none;
-}
-
-/* Accent on hover/drag — the same affordance as the left sidebar's resize
-   handle (.sidebar-resize-handle, sidebar.css): every draggable seam in the
-   app lights up the same way.
-
-   A 1px LINE and not the 5px box (Akshil, 2026-09-10). The rule used to paint
-   the divider's whole hit area, so the seam jumped from a hairline to a 5px
-   accent bar the moment the cursor crossed it — six times its resting weight,
-   which is the thickness that was being complained about.
-
-   The accent goes ON THE SEAM ALREADY THERE (.listing-pane-slot::before) rather
-   than on a hairline of the divider's own. The slot's pseudo already IS the
-   seam, and it already carries the `z-index: 2` that lifts it over the pane's
-   sticky table header; a second line drawn from this element would need a
-   positioning context of its own (this box has none — its `z-index` is inert
-   without one) and a z-index above the slot's to show at all, and two rules
-   would then own one pixel. One line, two colours. */
-.listing-split:has(.listing-divider:hover) .listing-pane-slot::before,
-.listing-split:has(.listing-divider.dragging) .listing-pane-slot::before {
-  background: var(--seam-hot);
-  /* A breath of glow, so a 1px line stays findable without becoming a second,
-     wider one — 3px, the same figure as the other seams (sidebar.css says why). */
-  box-shadow: 0 0 3px color-mix(in srgb, var(--seam-hot) 35%, transparent);
-}
-
-/* While the divider drags, the pane's iframe must not swallow the captured
-   pointer stream (capture keeps events flowing, but an iframe is a separate
-   document — inert it for the drag's duration). */
-.listing-split:has(.listing-divider.dragging) .pane-frame {
-  pointer-events: none;
-}
-
-/* Slot the pane renders into. Its flex-basis is set inline as a PERCENTAGE of
-   the split container (listing/pane.ts stores the split as a fraction), so a
-   window resize rescales it; the drag clamps that fraction with
-   clampPaneWidth() to at least 220px and at most container - 60px so the LIST
-   keeps its own sliver floor. These two min-widths are what hold the pixel
-   floors when the window — not the divider — is what changed. The min-width
-   here is the pane's floor, not the list's; see .listing-main. */
-.listing-pane-slot {
-  flex: 0 0 auto;
-  /* THE COMPOSER'S OWN FLOOR, shared with the Tasks side peek so the same chat
-     stops at the same width in both panes (styles/tokens.css, and
-     platform/lib/pane-metrics.ts for the derivation). It was 220 — this pane's
-     own number, from before the composer row carried three selects, at which
-     width the row is already tightening its pills and about to break. */
-  min-width: var(--side-pane-min);
-  min-height: 0;
-  display: flex;
-  /* Anchors the seam below. */
-  position: relative;
-}
-
-/* FULL SCREEN for the folder pane (lib/side-maximized-store): the slot is lifted
-   over the viewport, see `.preview-side.maximized` in preview.css for the why
-   (z-index, fixed containing block, the status-bar padding). The slot's inline
-   flex-basis is a percentage, hence !important; the seam is hidden because
-   there is nothing beside it. */
-.listing-pane-slot.maximized {
-  position: fixed;
-  inset: 0;
-  z-index: 950;
-  flex-basis: auto !important;
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  background: var(--bg-alt);
-}
-#main:has(> .status-bar) .listing-pane-slot.maximized {
-  padding-bottom: var(--status-bar-h);
-}
-.listing-pane-slot.maximized::before {
-  display: none;
-}
-
-/* The seam between the two columns — full height, header row included.
-
-   It briefly stopped at the header (`top: var(--topbar-h)`) so the crumb bar
-   and the pane header would read as one bar across the window, but that left
-   the seam's top segment a different color from the run below it wherever the
-   two sides' top strips don't share a background — one line, two colors.
-   A single continuous hairline won.
-
-   On the SLOT rather than on .listing-pane, because the pane is the scroll
-   container: an absolutely-positioned line inside it is laid out against the
-   padding box and would scroll away with a tall preview. The slot does not
-   scroll, so the line stays put.
-
-   The DRAG target is untouched: .listing-divider is a separate 5px flex item
-   spanning the full height, transparent until hover. */
-.listing-pane-slot::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--border);
-  pointer-events: none;
-  /* Above the pane's own sticky table header (th is z-index:1 with an opaque
-     --bg), which otherwise paints over this line for exactly the header row's
-     height — a seam with a bite taken out of it. */
-  z-index: 2;
-  /* Eases into the accent on hover/drag (the `:has()` rule above) at the same
-     rate the other two seams do, so the three light up as one control. */
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-/* The pane itself: header bar + iframe / mini list / placeholder card. */
-.listing-pane {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  background: var(--bg-alt);
-  /* The seam is painted by .listing-pane-slot::before, not by a border here:
-     it has to stop at the bottom of the header row. */
-}
-
-/* Fills whatever the pane has left — the whole pane for a file preview, the
-   space under the header bar for a folder's embedded app. flex (not
-   height:100%) so the header can't push it past the pane's bottom edge. */
-.listing-pane .pane-frame {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  border: 0;
-  display: block;
-  background: var(--bg);
-}
-
-/* Placeholder / metadata card centered in the pane. */
-.listing-pane .pane-center {
-  margin: auto;
-  text-align: center;
-  color: var(--fg-muted);
-  padding: 32px;
-}
-
-.listing-pane .pane-big-icon {
-  display: inline-flex;
-  margin-bottom: 12px;
-}
-
-.listing-pane .pane-big-icon .file-icon {
-  width: 48px;
-  height: 48px;
-  stroke-width: 1.5;
-}
-
-.listing-pane .pane-title {
-  color: var(--fg);
-  font-size: 15px;
-  margin-bottom: 4px;
-  word-break: break-all;
-}
-
-.listing-pane .pane-hint {
-  font-size: 12.5px;
-}
-
-.listing-pane .pane-open-btn {
-  margin-top: 14px;
-  font: inherit;
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  cursor: pointer;
-}
-
-.listing-pane .pane-open-btn:hover {
-  background: var(--bg-alt);
-}
-
-/* The pane's chrome strip: the RIGHT COLUMN'S TOP BAR, since the pane now runs
-   the full height of the window with nothing above it. Directly across the
-   divider from the crumb bar (over a folder) or the search row (the
-   app-builder variant, which has no crumb bar) — one continuous strip split by
-   the divider — so it must match them exactly: same --topbar-h, same vertical
-   padding, same border, same background. Anything else puts a step in the line
-   under the two columns.
-
-   Present in EVERY pane state, including the ones with nothing to put in it (a
-   loading skeleton, an error, the metadata card, no selection). It holds no
-   text of its own any more — the row's icon and name came out
-   (ListingPreviewPane.tsx) — so the explicit `height` is the ONLY thing
-   standing the bar up in those states. It is not a nicety; without it the
-   strip collapses to its border and the seam breaks.
-
-   It leads with the way OUT of the column and ends with the mode pill — the file
-   sidebar's header exactly, and the shared `.side-header-tail` above is what packs
-   that end. `flex-start` here, therefore, rather than the `flex-end` this rule
-   carried while the strip had no leading item at all: the left end now holds the
-   close button and (for a folder with a page to open) the folder's own primary,
-   and those pack from the left like any bar's.
-
-   Horizontal padding stays at the PANE's 10px gutter (the crumb bar keeps the
-   listing's 16px): each bar lines up with the column underneath it, and the
-   seam is the border, not the gutter. */
-.listing-pane .pane-header {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: var(--topbar-pad-y) 10px;
-  height: var(--topbar-h);
-  box-sizing: border-box;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-alt);
-}
-
-/* Folder preview fallback: the folder's own entries, read-only. Narrower
-   padding than the main table since it lives in the smaller pane. */
-.listing-pane .pane-mini-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
-table.pane-mini-list {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-table.pane-mini-list td {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-table.pane-mini-list tr.row {
-  cursor: pointer;
-}
-
-table.pane-mini-list tr.row:hover {
-  background: var(--sel);
-}
-
-table.pane-mini-list tr.row.ignored td.name {
-  opacity: 0.5;
-}
-
-table.pane-mini-list td.name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-table.pane-mini-list td.name .label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-table.pane-mini-list td.size {
-  color: var(--fg-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  width: 1%;
-}
-
-table.pane-mini-list td.status-message {
-  padding: 14px 10px;
 }
 
 /* Skeleton loading state: shimmering bars shaped like the real listing rows
@@ -1517,15 +1098,6 @@ table.listing-table tr.skel-row:hover {
   gap: 10px;
   max-width: 420px;
   padding: 6px 0;
-}
-
-.listing-pane .pane-skel {
-  flex: 1 1 auto;
-  margin: 14px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, var(--bg-alt) 25%, var(--border) 50%, var(--bg-alt) 75%);
-  background-size: 200% 100%;
-  animation: skel-shimmer 1.2s ease-in-out infinite;
 }
 
 /* Row 1 of the listing column in the hosts that have NO crumb bar (the app
@@ -1752,10 +1324,15 @@ table.listing-table tr.skel-row:hover {
    field's own border rather than out past it. `margin-left` overrides the
    path-tightening -6px `#breadcrumb .bookmark-star-btn` carries for the star's
    other position (further down) — that pairing does not exist in here, and
-   the negative margin would just pull the glyph off-centre in its 24px box. */
+   the negative margin would just pull the glyph off-centre in its 20px box.
+   `right: 12px` and `padding: 3px` (a 20px box round the 14px glyph, not 24px)
+   put the glyph's edge ~15px in from the field border, matching the leading
+   magnifier's ~16px, where it used to hug the field's top, bottom and right
+   edges. */
 #breadcrumb .crumb-search-slot .listing-search-box .bookmark-star-btn {
   position: absolute;
-  right: 8px;
+  right: 12px;
+  padding: 3px;
   top: 50%;
   transform: translateY(-50%);
   margin-left: 0;
@@ -1774,7 +1351,7 @@ table.listing-table tr.skel-row:hover {
    READ at the two sites below, so the pair can never drift apart the way
    two separately-typed numbers eventually would.
 
-   SPEC-omnibox-search-affordance.md scope item 2: this used to be two
+   This used to be two
    values, one per mode (`.listing-search-box.search` overrode it for the
    wider "Search" word) — the chip carried a WORD then, and "Path"/"Search"
    are different widths. The chip is glyph-only now (scope item 1), and a
@@ -1829,7 +1406,7 @@ table.listing-table tr.skel-row:hover {
    and the clear button — the whole point of a chip that never lies about
    the mode is that it also never invites a click that would do nothing.
 
-   SPEC-omnibox-search-affordance.md scope item 1: the word this chip used
+   The word this chip used
    to carry ("Path"/"Search") is gone — the 12px folder/magnifier glyph
    alone carries the mode, kept clearly different in SHAPE (not colour
    alone) so the two states stay distinguishable for more than a colour
@@ -1911,7 +1488,7 @@ table.listing-table tr.skel-row:hover {
    this file — several exist for a sibling strip that does not exist once a
    folder is claimed — can match this element by accident. This rule
    declares everything it needs on its own name instead: the same monospace
-   face AND the same 12px size `#breadcrumb .crumbs`/`.panel-crumbs` wear,
+   face AND the same 12px size `#breadcrumb .crumbs` wears,
    left-aligned with no packing, visible for exactly as long as the JSX
    above renders it and no longer.
 
@@ -1976,7 +1553,7 @@ table.listing-table tr.skel-row:hover {
    above for the full mechanism. */
 
 /* The crumb-slot host's own star sits at the box's true right edge
-   (`.bookmark-star-btn` below, `right: 8px` in a 24px hit box) — the plain
+   (`.bookmark-star-btn` below, `right: 12px` in a 20px box, the glyph edge ~15px in like the leading magnifier's ~16px) — the plain
    `right: 10px` above only clears the box's own border, not that button, so
    PathCrumbs.tsx's tail-pinned scrollLeft (the comment above explains why it
    pins to the END, not this rule packing the content) drove the current
@@ -2167,7 +1744,7 @@ table.listing-table tr.skel-row:hover {
   right: 38px;
 }
 
-/* SPEC-omnibox-search-affordance.md scope item 3 (variant F), revised: a
+/* Revised: a
    real button on the app's own `bar-ctl` family (explorer.css, above) — the
    same recipe the neighbouring `⋮` trigger rides — with the WORDS as its
    content, not a glyph: "Search ⌘L" was never the defect, an unclickable
@@ -2330,11 +1907,11 @@ table.listing-table tr.skel-row:hover {
    the timing figure or the freshness caveat — is the least actionable part
    of the chip (a caveat you cannot act on beats one you cannot even read),
    so it is what goes first. 480px is a judgment call, not a measured
-   number — a human needs to confirm it on a running screen (see
-   DECISIONS-omnibox-search-affordance.md) — chosen as comfortably above
-   the wide pin's own 210/240px (plain) / 126/156px (crumb-slot)
-   reservations, so there is still genuine room left for the query above
-   this width and the wide reservation stops paying for itself below it.
+   number — a human needs to confirm it on a running screen — chosen as
+   comfortably above the wide pin's own 210/240px (plain) / 126/156px
+   (crumb-slot) reservations, so there is still genuine room left for the
+   query above this width and the wide reservation stops paying for itself
+   below it.
 
    Rung 2 -> 3, "31 matches" -> nothing: 360px, its own number — no longer
    the shortcut hint's own breakpoint (that one now collapses the button to
@@ -2646,7 +2223,7 @@ table.listing-table tr.skel-row:hover {
   padding-bottom: 7px;
 }
 
-/* SPEC-omnibox-search-affordance.md scope item 4: a non-interactive line
+/* A non-interactive line
    above the real rows: the not-found warning for a path-shaped query that
    does not resolve. Reuses `.listing-
    completion-row`'s own padding rhythm rather than a second number, but
@@ -3346,7 +2923,7 @@ table.listing-table .icon {
    shell — folder brightest, generic file dimmest. Only html leans toward the
    accent yellow: those files launch as apps, so they get to stand out. The
    SVG is a block so it has no inline-baseline gap; the parent .icon span lives
-   in a flex row (td.name / .sidebar-item) that vertically centres it. */
+   in a flex row (td.name) that vertically centres it. */
 .file-icon {
   display: block;
   width: 16px;
@@ -3417,4 +2994,25 @@ table.listing-table td.mtime {
 .embed-strip-close {
   margin-left: 6px;
   font-size: 12px;
+}
+
+/* Fit the action inside the 26px canvas sync strip. */
+.sync-publish-now {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(var(--warning-rgb), 0.4);
+  border-radius: 4px;
+  background: rgba(var(--warning-rgb), 0.12);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sync-publish-now:hover:not(:disabled) {
+  background: rgba(var(--warning-rgb), 0.25);
+}
+.sync-publish-now:disabled {
+  opacity: 0.65;
+  cursor: progress;
 }

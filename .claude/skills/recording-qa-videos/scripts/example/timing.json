@@ -1,0 +1,30 @@
+{
+  "scenes": [
+    {
+      "title": "After an app update: how long until Tasks lists",
+      "sub": "server started at 0.0 · timer runs from process start to rows on screen",
+      "fromStart": true,
+      "sh": "./start-server.sh \"$SIDE\"",
+      "action": { "cmd": "open", "url": "/tasks?view=list", "ready": ".tasks-row", "notReady": ".tasks-skel" },
+      "done": "{count} tasks on screen",
+      "timeout": 300000
+    },
+    {
+      "title": "Open the Tasks tab while agents are running",
+      "sub": "timer runs from the click to rows on screen",
+      "warm": true,
+      "rounds": 3,
+      "reset": { "cmd": "close" },
+      "resetText": "Tasks tab closed",
+      "action": { "cmd": "open", "url": "/tasks?view=list", "ready": ".tasks-row", "notReady": ".tasks-skel" },
+      "done": "{count} tasks on screen"
+    },
+    {
+      "title": "Open a task's thread while agents are running",
+      "sub": "timer runs from the click on a task to its messages on screen",
+      "rounds": 3,
+      "action": { "cmd": "click", "selector": ".tasks-node:not(.is-folded) button.tasks-caret", "index": "$round", "within": ".tasks-node", "ready": ".tasks-msg", "notReady": ".tasks-thread-loading" },
+      "done": "{count} messages on screen"
+    }
+  ]
+}

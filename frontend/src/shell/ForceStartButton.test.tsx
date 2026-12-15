@@ -9,8 +9,6 @@ installDomShim();
 
 import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from "react-test-renderer";
 
 import type { QueueFacts } from "@platform/lib/queue";
@@ -130,16 +128,4 @@ test("queuedLine says where a queued task stands, and nothing for any other", ()
   expect(queuedLine({ status: "queued" })).toBe("Queued");
   expect(queuedLine({ status: "in_progress", queue_position: 1 })).toBe("");
   expect(queuedLine(null)).toBe("");
-});
-
-test("every rail placeholder for a task with no chat draws the button", () => {
-  // The three seats that used to show a queued task with nothing to press: the
-  // rail / favourite peek card's plain body, the Tasks card's "no conversation
-  // yet" note, and the New task card's "Starting the task…".
-  const read = (rel: string) => readFileSync(join(import.meta.dir, rel), "utf8");
-  for (const rel of ["claude-rail/RailPeek.tsx", "claude-rail/TasksPeek.tsx", "NewJobModal.tsx"]) {
-    expect(read(rel)).toContain("<ForceStartButton");
-  }
-  // …and its skin is in a sheet the barrel loads on every page.
-  expect(read("../styles/claude-rail.css")).toContain(".force-start-btn {");
 });

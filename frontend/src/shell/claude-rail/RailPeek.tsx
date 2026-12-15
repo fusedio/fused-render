@@ -126,14 +126,14 @@ import { Archive, ArchiveRestore, Star } from "lucide-react";
 import { notify } from "@platform/lib/notifications";
 import { archiveTask, setTaskFavourite, unarchiveTask, type Task } from "@platform/lib/api";
 import { pokeTasks } from "@shell/tasksPulse";
+import { readerMoved, useReaderHere } from "@platform/lib/reader-here";
 import { useHoldOpenTask } from "@shell/task-open-read";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { shortTaskId } from "@platform/lib/task-id";
 import { ChatMount, draftHref } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
-import { Kebab, type KebabExtraItem } from "@apps/claude/ui/Kebab";
+import { Kebab } from "@apps/claude/ui/Kebab";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { timeAgo } from "@platform/lib/format";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
@@ -145,21 +145,20 @@ import {
   messageStamp,
   nextRunAt,
   relativeWhen,
-  taskColumn,
   taskHref,
   taskWhen,
   type CardTitle,
   taskChatTarget,
 } from "@shell/tasks-lib";
 import { NAV_EVENT, navigateUrl, rewriteLegacyUrl } from "@platform/lib/router";
-import { chipPlace, hasWhereTag, placeRoot, queuedEditHref, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
+import { chipPlace, hasWhereTag, holdThroughTab, placeRoot, queuedEditHref, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
 import { queueCaption } from "@platform/lib/queue";
 import { ForceStartButton } from "@shell/ForceStartButton";
 import { PlaceTags } from "./PlaceTags";
 // THE ONE TASK HEAD (design.md "One task head, everywhere").
 import { TaskHead } from "@shell/TaskHead";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { openInTasksItem } from "@platform/ui/openInTasks";
+import { railTaskMenu, readFromMenu } from "./rail-task-menu";
 import { CANVAS_FOCUS_PARAM } from "@apps/canvases/api";
 import {
   PEEK_MAX_HEIGHT,
@@ -170,7 +169,9 @@ import {
   STAR_MARK_MS,
   bottomClear,
   dragMaxWidth,
+  bridgeBox,
   dragResize,
+  railNearEdge,
   errorWords,
   snapWidth,
   favCardWish,
@@ -180,7 +181,6 @@ import {
   onHop,
   clampAnchor,
   favLike,
-  placeClear,
   pulseFace,
   rowOf,
   starMarkStep,
@@ -188,12 +188,11 @@ import {
   statusWords,
   type Box,
   type PeekWish,
-  type ResizeEdge,
   type StarMark,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
+import { showPlaceTab } from "./place-tab";
 import { RailPinButton } from "./RailPin";
-import { isWorkspaceHost } from "@platform/lib/workspace-bridge";
 import {
   FLOAT_GRIPS,
   RAIL_HEAD_SELECTOR,
@@ -201,6 +200,8 @@ import {
   floatResize,
   BOTH_AXES,
   dockedBAxes,
+  dockEdge,
+  dockGrips,
   isDockEdge,
   snapResize,
   type ResizeAxes,
@@ -209,9 +210,8 @@ import {
   type MoveEdge,
   type RailWindow,
 } from "./rail-move-lib";
-import { magnetBox, usePusher, useWindowBox, windowPos } from "./rail-move-store";
+import { magnetBox, usePusher, useWindowBox } from "./rail-move-store";
 import { drawnBox, useCardMove, useRailResizing } from "./useCardMove";
-import { useRailExtras } from "./rail-extras-flag";
 import { placeColumn } from "./rail-slots-lib";
 
 /** Where a card's dragged size is kept in the ui-layout document: the
@@ -236,7 +236,7 @@ export function storedPeekSize(
 
 /** Every grip, corners last so they paint (and hit) over the edges' ends —
  *  the favourite's card's too (header). */
-const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
+const ALL_GRIPS = dockGrips;
 
 /** No head seat (RailPeek's chip and status seats): one object, so setting
  *  "none" twice is not a state change. */
@@ -422,8 +422,8 @@ export interface RailPeekProps {
    *  and stands on the rail's bottom again on release. */
   resizeKey?: "canvasRailFav";
   /** Another card's box to keep clear of (the favourite's card, at the
-   *  rail's foot; rail-peek-lib `placeClear`: above it, else to its left,
-   *  else over it as the last resort). */
+   *  rail's foot; rail-slots-lib `placeColumn`: above it, else over it as
+   *  the last resort). */
   avoid?: Box | null;
   /** An UNSTAR shuts this card (the favourite's own card: its record is
    *  gone). The rail's card leaves it false — it lets go on the star
@@ -557,9 +557,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // FROZEN — its size and position are its own pin's box (`pinId`), not the shared
   // remembered size — and a non-pin shares the rail's column and pushes the
   // pins it would cover.
-  const freePins = useRailExtras();
-  const freePinsRef = useRef(false);
-  freePinsRef.current = freePins;
   // A PINNED WINDOW MOVES (rail-move-lib; owner, 2026-11-17): the list's card
   // is window A's, the favourite's (`resizeKey`) window B's. Pinned and
   // dragged, it FLOATS: placed at the window's position, not beside the rail.
@@ -646,7 +643,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   const wishFor = (key: string): PeekWish => {
     // A FREE PIN'S SIZE IS ITS OWN (rail-slots-lib "A PIN IS FROZEN"): what
     // its mark froze, whatever the shared sizes say now.
-    if (freePinsRef.current && floatingRef.current) {
+    if (floatingRef.current) {
       const frozen = move.size();
       if (frozen) return { ...(size ?? {}), width: frozen.width, maxHeight: frozen.height };
     }
@@ -681,16 +678,16 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     const anchor = anchorOf(key);
     if (!anchor || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
-    railLeft.current = rail.left;
-    // Clear of the other card (`avoid`): above it, else beside it, else —
-    // a window too small for either — over it (rail-peek-lib `placeClear`).
+    railLeft.current = railNearEdge(rail);
+    // Clear of the other card (`avoid`): above it, else — a column too short
+    // for that — over it (rail-slots-lib `placeColumn`, below).
     // A list ring scrolled past the list's box anchors at the box's edge
     // (rail-peek-lib `clampAnchor`), never above or below it.
     const scroller = anchor.closest(".claude-rail-chats");
     const at = clampAnchor(anchor.getBoundingClientRect(), scroller ? scroller.getBoundingClientRect() : null);
     // FREE PINS: the two sections' non-pins share the rail's ONE column —
     // above the other, never beside it (rail-slots-lib `placeColumn`).
-    return (freePinsRef.current ? placeColumn : placeClear)(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
+    return placeColumn(at, rail, row.getBoundingClientRect(), avoid, wishFor(key));
   };
   // THE CORNER AND EDGE DRAG (header). `resizing` names the held grip while
   // a drag is on: the card drops its glide transitions and the placement
@@ -752,7 +749,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         ? BOTH_AXES
         : // FREE PINS: a docked window B card's neighbour is window A's NON-PIN,
           // which never floats — only window A's pin does.
-          dockedBAxes({ floating, aFloats: !freePins && windowPos("a") !== null, mine: box, other: otherBox });
+          dockedBAxes({ floating, mine: box, other: otherBox });
     dragStart.current = {
       x: e.clientX,
       y: e.clientY,
@@ -799,14 +796,16 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     }
     if (!row) return;
     const bounds = row.getBoundingClientRect();
-    const dock = start.corner;
+    // The grip as the docked rules name it (rail-move-lib `dockEdge`); the
+    // magnet works in the viewport and keeps the grip's on-screen name.
+    const dock = dockEdge(start.corner);
     let next: Box;
     if (start.magnet) {
       // WITH THE PIN (the other card may float): the held edge's magnet, on
       // either axis (`snapResize`) — the width magnet below is its
       // left↔left case.
       const pulled = snapResize(
-        dock,
+        start.corner,
         dx,
         dy,
         (x, y) => dragResize(dock, start.box, x, y, bounds, start.floor, start.cap),
@@ -849,19 +848,15 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     // A FREE PIN'S RESIZE IS THE PIN'S ALONE (rail-slots-lib): the box as the
     // drag left it is the window's frozen box now — never the shared size the
     // non-pins take.
-    if (start?.floating && freePinsRef.current) {
+    if (start?.floating) {
       if (
         save &&
         last &&
         (last.left !== start.box.left || last.top !== start.box.top || last.width !== start.box.width || last.height !== start.box.height)
       )
-        move.commitBox(last);
+        move.commitBox(last, { width: last.width !== start.box.width, height: last.height !== start.box.height });
       return;
     }
-    // A FLOATING card's left or top grip moved its corner: the window stands
-    // there now (rail-move-lib).
-    if (save && start?.floating && last && (last.left !== start.box.left || last.top !== start.box.top))
-      move.setPos({ left: last.left, top: last.top });
     // A press that never moved saves nothing — not the default size, not a
     // size the row clamped (reviewer).
     if (!save || !start || !last || !shownKey || (last.width === start.box.width && last.height === start.box.height)) return;
@@ -902,15 +897,28 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   const visible = on && box !== null && shownKey !== null;
   // Its live box, docked or floating, for the other window's head drag to
   // snap to (rail-move-store `windowBox`).
-  useWindowBox(moveWin, visible ? box : null, freePins && move.floating ? move.key : null);
+  useWindowBox(moveWin, visible ? box : null, move.floating ? move.key : null);
   // A CLICKED-OPEN NON-PIN PUSHES THE PINS IT COVERS (rail-slots-lib): open
   // by a press (`pinned`, the list's; `held`, the favourite's), beside the
   // rail. A hover's preview pushes nothing.
-  usePusher(moveWin, freePins && visible && !move.floating && (pinned || held) ? box : null);
+  usePusher(moveWin, visible && !move.floating && (pinned || held) ? box : null);
   // OPEN, SO READ (task-open-read `useHoldOpenTask`): a chat the reader
   // pressed open here — pinned or held, not a passing hover — is a chat on
   // screen; what lands in it while it shows is read, and raises no notice.
-  useHoldOpenTask(visible && (pinned || held) && shown?.pulse.session_id ? shownKey : null);
+  const reading = visible && (pinned || held);
+  useHoldOpenTask(reading && shown?.pulse.session_id ? shownKey : null, "card");
+  // …and the chat's own NEW mark waits for the same press (Transcript, the
+  // `data-chat-preview` mark below): a hover's preview moves neither, so the
+  // dot on the ring and the mark inside the chat never disagree (D1631). The
+  // press is told to the chat, which measures nothing on its own for it.
+  useEffect(() => {
+    if (reading) readerMoved();
+  }, [reading]);
+  // THE HEAD'S UNREAD IS THE RING'S (D1631): the press that opened this card
+  // cleared the ring's dot at once (ClaudeRail `clearUnread`), and the head
+  // went on showing the pulse's count until the next poll. A chat the reader
+  // has open in front of them is read, in the head as on the ring.
+  const readerIsHere = useReaderHere();
   // The host that places another card around this one hears where it is.
   const onBoxRef = useRef(onBox);
   onBoxRef.current = onBox;
@@ -1166,6 +1174,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   };
 
   const head = view ? seatFacts(view, where) : null;
+  const headUnread = head && !(reading && readerIsHere && head.t.key === shownKey) ? head.unread : 0;
   // The Open's ↗ (`openIcon`): only for a door that leaves the page on screen.
   const openArrow = !!head?.href && !!openIcon?.(head.href);
 
@@ -1408,9 +1417,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // up (`.is-on`), like the card itself.
   // None while FLOATING (rail-move-lib): a pinned card never closes on leave.
   const bridge =
-    !move.floating && box && railLeft.current > box.left + box.width + 1
-      ? { left: box.left + box.width, top: box.top, width: Math.max(0, railLeft.current - 3 - (box.left + box.width)), height: box.height }
-      : null;
+    !move.floating && box ? bridgeBox(box, railLeft.current) : null;
 
   // THE HEAD'S SEATS (the shared head, TaskHead): the place and the ⋮.
   const placeEl = (head: SeatFacts, part?: "place" | "where") => (
@@ -1437,6 +1444,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               },
             }
           : {})}
+        onTabDoor={() => holdThroughTab(head.t.key)}
         onNavigate={(href, o) => {
           // A door out closes the card, the Open button's way
           // (owner, 2026-11-06: "open in the fav window closes the
@@ -1476,58 +1484,41 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       <Star size={14} fill={starOf(head.t) ? "currentColor" : "none"} aria-hidden="true" />
     </button>
   );
-  const kebabFor = (head: SeatFacts, hostItems?: KebabExtraItem[]) => {
-    // OPEN IN TASKS (off the Tasks page): the Open door's close, after a hop
-    // to the Tasks page with this task's panel up.
-    const inTasks = openInTasksItem({
-      on: true,
-      taskKey: head.t.session_id ? head.t.key : null,
-      onOpen: (href) => {
+  const kebabFor = (head: SeatFacts) => {
+    // The rail's one task menu (rail-task-menu `railTaskMenu`), the rows a
+    // right-click on this task's ring shows too. OPEN IN TASKS (off the Tasks
+    // page): the Open door's close, after a hop to the Tasks page with this
+    // task's panel up.
+    const menu = railTaskMenu(head.t, head.row, {
+      onFiled,
+      onOpenInTasks: (href) => {
         void navigateUrl(href);
         onHeld(false);
         onDismiss("door");
       },
+      // The ring's right-click's own rows (owner, 2026-12-11), minus Open
+      // chat — the chat is this window: the head's star in words, and the
+      // read mark.
+      star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
+      // BOTH WAYS (D1640; owner, 2026-12-13: "give option to make tasks
+      // unread in kebab menu of tasks"). This window holds the chat open, and
+      // the open chat reads its news again — so the unread mark is KEPT while
+      // it stays open (task-open-read `keepTaskUnread`; until D1640 only
+      // "Mark as read" stood here, CodeRabbit on #2850).
+      read: { unread: head.t.unread > 0, onToggle: () => readFromMenu(head.t.key, !(head.t.unread > 0)) },
     });
-    const extraItems = inTasks ? [...(hostItems ?? []), inTasks] : hostItems;
     return (
-    <AgentProvider backend={head.row?.backend ?? head.t.backend ?? ""}>
+    <AgentProvider backend={menu.backend}>
       <Kebab
         // Keyed per chat: the menu caches its labels per session.
         key={head.t.key}
-        file={head.row?.target || head.t.target || head.t.project}
-        sessionId={head.t.session_id}
-        running={taskColumn(head.t) === "in_progress" || taskColumn(head.t) === "queued"}
-        asking={taskColumn(head.t) === "needs_attention"}
-        queued={taskColumn(head.t) === "queued"}
-        onErased={onFiled}
-        onArchived={onFiled}
-        // FULL SCREEN: the Open door, then the Claude panel
-        // filling the window (side-maximized-store).
-        // Not in a workspace: no pane there to fill (SPEC §56).
-        {...(head.href && head.t.session_id && opensInSidePane(head.href) && !isWorkspaceHost() ? {
-          fullScreen: {
-            on: false,
-            onToggle: () => {
-              // A request the side-pane chat takes once it is
-              // mounted there (side-maximized-store) — made only
-              // once the hop went, so a refused leave never
-              // maximizes the pane it stayed on.
-              const sid = head.t.session_id;
-              void Promise.resolve(onOpenChat(head.href!)).then((went) => {
-                if (went !== false) requestSideMaximized(sid);
-              });
-              onHeld(false);
-              onDismiss("door");
-            },
-          },
-        } : {})}
+        {...menu.props}
         {...(breakoutCtls[head.t.key]?.available ? {
           breakout: {
             picking: breakoutCtls[head.t.key]!.picking,
             onToggle: breakoutCtls[head.t.key]!.toggle,
           },
         } : {})}
-        {...(extraItems ? { extraItems } : {})}
       />
     </AgentProvider>
     );
@@ -1538,7 +1529,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // the window's position through a placement effect, a render or two behind;
   // the position itself (`move.pos`, pushed and all) is in hand now. The size
   // is the box's. Not while this card's own grip is held: the grip moves it.
-  const drawn = freePins && move.floating && !resizing ? drawnBox(box, move.pos) : box;
+  const drawn = move.floating && !resizing ? drawnBox(box, move.pos) : box;
   return createPortal(
     <>
     {bridge && (
@@ -1564,8 +1555,10 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       role="dialog"
       // Which window the card is, and — a free pin — which pin (many pins:
       // no two pinned cards share an id stem's meaning any more).
-      {...(freePins ? { "data-rail-win": moveWin } : {})}
-      {...(freePins && pinId ? { "data-pin-id": pinId } : {})}
+      data-rail-win={moveWin}
+      // The head row's caption where a press grabs it (useCardMove `grabHint`).
+      {...move.grabHint}
+      {...(pinId ? { "data-pin-id": pinId } : {})}
       // Ours: never makes the canvas screenshot refuse (canvas-shot-native).
       data-shot-own=""
       aria-label={head ? `${head.label} — preview` : "Chat preview"}
@@ -1585,7 +1578,6 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       onPointerLeave={onPointerLeave}
       onPointerDownCapture={onPressInsideCapture}
       onPointerDown={move.onPointerDown}
-      onDoubleClick={move.onDoubleClick}
       onFocusCapture={onFocusCapture}
       onBlurCapture={onBlurCapture}
       onInputCapture={onTyped}
@@ -1597,7 +1589,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         // affordance; the card's size is a preference, not a control the
         // keyboard needs.
         // …and, FLOATING, the right edge and corners too (rail-move-lib).
-        (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((corner) => (
+        (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((corner) => (
           <div
             key={corner}
             className={"claude-rail-peek-grip is-" + corner + (resizing === corner ? " is-active" : "")}
@@ -1610,7 +1602,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
           />
         ))}
       {gripsOn &&
-        (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
+        (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
       <div className="claude-rail-peek-card">
         {head && (
           // THE SHARED HEAD (shell/TaskHead), TWO LINES AT EVERY WIDTH (a
@@ -1647,7 +1639,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               // The ring's own facts, as the old head passed them to its
               // StatusIcon: the unread mark, the unsent-draft dot, a failure.
               ring={{
-                unread: head.unread > 0,
+                unread: headUnread > 0,
                 draftHeld: !!head.row && draftRing(head.merged as Task),
                 ...(head.row?.failed ? { failed: true } : {}),
               }}
@@ -1702,7 +1694,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               // for a draft or a chat with no session, as the pulse had none.
               count={
                 head.t.session_id && !head.draft && head.count > 0
-                  ? { n: head.count, unread: head.unread }
+                  ? { n: head.count, unread: headUnread }
                   : null
               }
               when={
@@ -1719,7 +1711,15 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                       arrow: openArrow,
                       // No caption over the window's head (TaskHead `quiet`).
                       quiet: true,
+                      // ⌘-click is the plain Open (TaskHead `modSame`).
+                      modSame: true,
                       onOpen: (href) => {
+                        // The chat's place in the left tab FIRST, then the
+                        // chat (owner, 2026-12-07: "left panel should change
+                        // first"; `showPlaceTab`, one history step with the
+                        // chat) — not a draft's, whose Open is its New task
+                        // card.
+                        if (!head.draft) showPlaceTab(head.t);
                         onOpenChat(href);
                         onHeld(false);
                         onDismiss("door");
@@ -1744,6 +1744,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               <div
                 key={t.key}
                 className={"claude-rail-peek-chat" + (t.key === viewKey ? " is-shown" : "")}
+                {...(reading ? {} : { "data-chat-preview": "" })}
               >
                 {t.session_id ? (
                   <ChatMount

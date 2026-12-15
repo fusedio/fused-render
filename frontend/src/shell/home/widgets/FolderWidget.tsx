@@ -3,6 +3,7 @@
 import { useBookmarksVersion } from "@platform/lib/hooks";
 import { isFolder, loadBookmarks, type BookmarkFolder, type BookmarkItem } from "@platform/lib/bookmarks";
 import { navigateUrl } from "@platform/lib/router";
+import { favouritePageUrl } from "@shell/workspace/workspace-lib";
 import { itemCapacity, type Widget } from "../layout";
 import { EmptyLine, ItemIcons, ItemList, type WidgetItem } from "./bits";
 
@@ -17,21 +18,22 @@ export function findFolder(items: BookmarkItem[], id: string): BookmarkFolder | 
 }
 
 export function folderItems(folder: BookmarkFolder): WidgetItem[] {
-  return folder.children.map((c) =>
-    isFolder(c)
-      ? { key: c.id, name: c.name, icon: "📁" }
-      : {
-          key: c.id,
-          name: c.name,
-          href: c.url,
-          onClick: (e: React.MouseEvent) => {
-            if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            navigateUrl(c.url);
-          },
-          icon: c.icon || "★",
-        },
-  );
+  return folder.children.map((c) => {
+    if (isFolder(c)) return { key: c.id, name: c.name, icon: "📁" };
+    // A favourite opens its page (workspace-lib `favouritePageUrl`).
+    const href = favouritePageUrl(c.url);
+    return {
+      key: c.id,
+      name: c.name,
+      href,
+      onClick: (e: React.MouseEvent) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigateUrl(href);
+      },
+      icon: c.icon || "★",
+    };
+  });
 }
 
 /** The folder a widget points at, or undefined once it was deleted. */

@@ -4,13 +4,15 @@
 // nothing typed. Same segments as Breadcrumb.tsx's own path strip, built the
 // same way, but click-to-navigate only: no spring-loaded drag targets, no
 // GNOME-style shrink-on-overflow. Those stay with the plain-file bar
-// (deferred, see DECISIONS-one-field-search.md) — decision 1 is the merge
-// itself, not carrying every crumb-strip behavior into the new home.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+// (deferred) — the decision is the merge itself, not carrying every
+// crumb-strip behavior into the new home.
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { navigate } from "@platform/lib/router";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
 import { isRemoteLocation } from "@platform/lib/path-url";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
+
+export const PathStatus = createContext<ReactNode>(null);
 
 export function PathCrumbs({
   fsPath,
@@ -31,6 +33,7 @@ export function PathCrumbs({
   // with no path change at all) — deliberately NOT on every render: a
   // manual scroll-back to see the root would otherwise get snapped back to
   // the tail by the next unrelated re-render.
+  const status = useContext(PathStatus);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -129,6 +132,7 @@ export function PathCrumbs({
   return (
     <div className="listing-search-crumbs" ref={ref}>
       {pieces}
+      {status}
     </div>
   );
 }

@@ -27,12 +27,6 @@ def _mirror(**over):
             "pulled_at": "2026-11-02T10:00:00Z", **over}
 
 
-def test_the_names_are_the_contracts():
-    assert canvas_marker.MARKER_NAME == ".fused-canvas.json"
-    assert canvas_marker.VERSION == 1
-    assert canvas_marker.SCOPES == ("user", "team", "public")
-
-
 def test_read_returns_every_field_of_a_well_formed_marker(tmp_path):
     _write(tmp_path / "c", _mirror())
     assert canvas_marker.read(str(tmp_path / "c")) == canvas_marker.Marker(

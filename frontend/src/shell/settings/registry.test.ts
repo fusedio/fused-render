@@ -110,14 +110,10 @@ describe("visibility", () => {
     for (const gone of ["canvases-rail-peek", "tasks-favourites", "tasks-unified-head"]) expect(ids).not.toContain(gone);
   });
 
-  test("Rail extras is one top-level switch in place of three, and task icons are always on", () => {
+  test("the rail's extras, capped sections, the left sidebar preview, experts and breakouts are always on (or gone): no switches", () => {
     const all = SETTINGS.map((s) => s.id as string);
-    for (const gone of ["tasks-icons", "rail-mode-doors", "rail-expand", "rail-free-pins"]) expect(all).not.toContain(gone);
-    const row = SETTINGS.find((s) => s.id === "rail-extras")!;
-    expect(row.label).toBe("Rail extras");
-    expect("child" in row).toBe(false);
-    expect("parent" in row).toBe(false);
-    expect(visibleSettings(ctx()).map((s) => s.id as string)).toContain("rail-extras");
+    for (const gone of ["tasks-icons", "rail-mode-doors", "rail-expand", "rail-free-pins", "rail-extras", "rail-section-cap", "left-rail-peek", "experts", "breakout"])
+      expect(all).not.toContain(gone);
   });
 
   test("the nav has no Claude Code section; it is the Claude Code page", () => {
@@ -131,10 +127,6 @@ describe("visibility", () => {
     expect(secs[0].entries.map((e) => e.id)).toContain("contrib-remix");
     expect(visibleSettings(ctx()).map((s) => s.id as string)).not.toContain("marketplace");
     expect(visibleSettings(ctx()).map((s) => s.id as string)).not.toContain("contrib");
-  });
-
-  test("the launcher rows speak of apps", () => {
-    expect(visibleSettings(ctx()).find((s) => s.id === "launcher-row")!.label).toBe("Open the Nth app");
   });
 
   test("Open search is on every platform; the launcher rows are the Mac app's", () => {
@@ -151,23 +143,12 @@ describe("visibility", () => {
   });
 
 
-  test("the embed proxy switch appears only while Workbench and On-prem are on", () => {
-    const ids = (enabled: boolean, envs: string[]) =>
-      visibleSettings(
-        ctx({}, { canvases: { enabled }, workbench: { env: "prod", locked: false, choices: [], enabled: envs } } as Partial<Prefs>),
-      ).map((s) => s.id);
-    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("canvases-embed-proxy");
-    expect(ids(false, ["prod", "custom"])).not.toContain("canvases-embed-proxy");
-    expect(ids(true, ["prod"])).not.toContain("canvases-embed-proxy");
-    expect(ids(true, ["prod", "custom"])).toContain("canvases-embed-proxy");
-  });
-
   test("the environment rows wait for Fused Workbench, and Unstable has none", () => {
     const ids = (enabled: boolean) =>
       visibleSettings(ctx({}, { canvases: { enabled } } as Partial<Prefs>)).map((s) => s.id);
     expect(ids(false)).toContain("canvases");
     expect(ids(false)).not.toContain("workbench-prod");
-    expect(ids(true)).toEqual(expect.arrayContaining(["canvases", "workbench-prod", "workbench-custom"]));
+    expect(ids(true)).toEqual(expect.arrayContaining(["canvases", "workbench-prod", "workbench-deployments"]));
     // The internal ones exist only for a Fused employee, for search too.
     expect(ids(true)).not.toContain("workbench-unstable");
     const staff = ctx({}, { canvases: { enabled: true }, workbench: { staff: true } } as Partial<Prefs>);
@@ -185,12 +166,17 @@ describe("visibility", () => {
         ctx({}, { canvases: { enabled }, workbench: { env: "prod", locked: false, choices: [], enabled: envs } } as Partial<Prefs>),
       ).map((s) => s.id);
     expect(ids(true, ["prod"])).not.toContain("workbench-default");
-    expect(ids(false, ["prod", "custom"])).not.toContain("workbench-default");
-    expect(ids(true, ["prod", "custom"])).toContain("workbench-default");
+    expect(ids(false, ["prod", "acme"])).not.toContain("workbench-default");
+    expect(ids(true, ["prod", "acme"])).toContain("workbench-default");
     expect(ids(true, ["unstable", "staging", "prod"])).toContain("workbench-default");
-    // Drawn right after the environment rows.
+    // Drawn right after the environment rows: Fused's, then On-prem's.
     const order = SETTINGS.map((s) => s.id as string);
-    expect(order.indexOf("workbench-default")).toBe(order.indexOf("workbench-staging") + 1);
+    expect(order.indexOf("workbench-default")).toBe(order.indexOf("workbench-deployments") + 1);
+    const workbench = [
+      "canvases", "workbench-hosted", "workbench-prod", "workbench-unstable", "workbench-staging",
+      "workbench-deployments", "workbench-default",
+    ];
+    expect(workbench.map((id) => order.indexOf(id))).toEqual([...workbench.map((id) => order.indexOf(id))].sort((a, b) => a - b));
   });
 
   test("the default-agent picker appears only with two or more agents on", () => {
@@ -232,16 +218,21 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
-  test("Experimental flags: one card, Rail extras first", () => {
+  test("Experimental flags: one card, each row only when available; Tasks on the left and its inbox are not switches (D1686)", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "experts", "chromium-windows"]);
-    // The rail's three-slot switch is drawn under Tabs, only while Tabs is on.
-    const tabsOn = ctx({}, { workspace_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "rail-section-cap", "browser-tabs", "experts"]);
-    // Without the capability the Chromium row is simply missing.
-    expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
+    // Browser tabs (SPEC §58) live in Chromium windows: drawn under that row, only while it is on.
+    const engineOn = ctx({}, { chromium_windows: { available: true, enabled: true } } as unknown as Partial<Prefs>);
+    expect(sectionsOf(visibleSettings(engineOn), "features")[0].entries.map((e) => e.id)).toEqual(["chromium-windows", "browser-tabs"]);
+    expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
+    // Without a capability its row is simply missing, and so is the group.
+
+    expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
+    const ids = SETTINGS.map((s) => s.id as string);
+    expect(ids).not.toContain("tasks-left");
+    expect(ids).not.toContain("tasks-inbox");
   });
 });
 
@@ -364,7 +355,7 @@ describe("device capability gates", () => {
     const tags: Record<DeviceFeature, string[]> = {
       index: ["indexing", "ranked-search", "low-impact", "skipped-folders", "rebuild-index", "index-query"],
       hf: ["huggingface"],
-      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet"],
+      fused: ["workbench-hosted", "workbench-prod", "workbench-deployments", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "share-sheet"],
       update: ["auto-update"],
       native_windows: ["native-windows"],
       terminal: ["notify-terminal"],

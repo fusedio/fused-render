@@ -1,9 +1,14 @@
-// Sidebar chrome state — resizable width + collapsed flag. Persisted so the
-// layout the user dragged into place survives reloads AND relaunches: it is the
-// `sidebar` field of the server-held layout document (ui-layout.ts, D1386),
-// read synchronously off that module's cache. It was the localStorage key
-// `fused-render:sidebar` until the desktop app's port walk (a new origin, so
-// empty storage, on most relaunches) was found resetting it.
+// Sidebar chrome state — width + collapsed flag, the `sidebar` field of the
+// server-held layout document (ui-layout.ts, D1386), read synchronously off
+// that module's cache.
+//
+// THE SIDEBAR IS ALWAYS THE RAIL now (owner, 2026-12-03: "we cannot expand
+// the sidebar, it will always be left rail"; platform/ui/sidebar/SidebarFrame
+// does not read this store): nothing drags it, expands it or collapses it.
+// What is left reads it for the room the sidebar takes — the task peek's
+// make-room sums (shell/task-peek-store, which never touches it from a frame)
+// and Home's preview box (shell/onboarding/HomeLive) — and a workspace host
+// reads the rail's 48px whatever is saved (`getSidebarState`).
 import {
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
@@ -15,15 +20,14 @@ import {
 import { isWorkspaceHost } from "./workspace-bridge";
 
 // The document's own bounds (ui-layout.ts, mirrored by the server's validator).
-export const SIDEBAR_MIN_WIDTH = SIDEBAR_WIDTH_MIN;
-export const SIDEBAR_MAX_WIDTH = SIDEBAR_WIDTH_MAX;
-export const SIDEBAR_DEFAULT_WIDTH = SIDEBAR_WIDTH_DEFAULT;
+const SIDEBAR_MIN_WIDTH = SIDEBAR_WIDTH_MIN;
+const SIDEBAR_MAX_WIDTH = SIDEBAR_WIDTH_MAX;
+const SIDEBAR_DEFAULT_WIDTH = SIDEBAR_WIDTH_DEFAULT;
 
-// What the sidebar occupies while COLLAPSED — the icon rail, and not zero: the
-// panel is still on screen, wearing a narrower shape. Duplicated as a literal in
+// What the sidebar occupies — the icon rail. Duplicated as a literal in
 // `#sidebar.sidebar-collapsed` (styles/sidebar.css, where the 48 is argued); it
-// is here as well because the reopen drag measures its pull from the rail's outer
-// edge, and reading a width back out of a stylesheet to do arithmetic on it is
+// is here as well because the make-room sums and the rail's tooltip do
+// arithmetic on it, and reading a width back out of a stylesheet to do that is
 // worse than one number written down twice with a note at each end.
 export const SIDEBAR_RAIL_WIDTH = 48;
 
@@ -32,9 +36,9 @@ export interface SidebarState {
   collapsed: boolean;
 }
 
-/** The PERSISTED state — the reader's last choice, as the layout document
- *  holds it. Distinct from `getSidebarState()`, the live one: a resize drag and
- *  the task peek's auto-collapse move the sidebar without writing here. */
+/** The PERSISTED state, as the layout document holds it. Distinct from
+ *  `getSidebarState()`, the live one: the task peek's auto-collapse moves it
+ *  without writing here. */
 export function loadSidebarState(): SidebarState {
   const stored = getUiLayout().sidebar;
   if (!stored) return { width: SIDEBAR_DEFAULT_WIDTH, collapsed: false };
@@ -55,28 +59,21 @@ export function saveSidebarState(state: SidebarState): void {
 }
 
 // --- Shared live state ------------------------------------------------------
-// Width and collapsed flag live here rather than in SidebarFrame's useState:
-// the frame is remounted by every sub-app that composes it (explorer, builder,
-// preferences), and a per-mount useState would reload the persisted value on
-// each route change — losing an in-session drag and letting two mounts hold
-// different widths mid-transition. One store, one layout.
+// One store, one layout: every reader sees the same value.
 let current: SidebarState | null = null;
 // What `current` was seeded from, by identity — so a late layout hydrate (one
 // that missed the boot's 2 s bound, ui-layout.ts) can tell "still showing the
-// defaults it seeded" from "moved since, by a drag or the peek's auto-collapse",
+// defaults it seeded" from "moved since, by the peek's auto-collapse",
 // and re-seed only the former.
 let seeded: SidebarState | null = null;
 const listeners = new Set<() => void>();
 
-// A WORKSPACE HOST'S SIDEBAR IS ALWAYS THE RAIL (owner, 2026-12-03: "we
-// cannot expand the sidebar, it will always be left rail"). Read as collapsed
-// here, once, so every reader — the frame, the task peek's make-room sums,
-// Home's preview box — sees the rail's 48px and none of them can expand it:
-// `setSidebarState` below is a no-op in a host. The SAVED state is never
-// touched, so with the tabs flag off the window finds the sidebar exactly as
-// the reader left it. A window is a host or not for its whole life
-// (workspace-bridge), marked before the first render, so this never flips
-// under a mounted reader.
+// A WORKSPACE HOST'S SIDEBAR IS THE RAIL. Read as collapsed here, once, so
+// every reader in a host — the task peek's make-room sums, Home's preview
+// box — sees the rail's 48px and none of them can move it: `setSidebarState`
+// below is a no-op in a host, and nothing is written. A window is a host or
+// not for its whole life (workspace-bridge), marked before the first render,
+// so this never flips under a mounted reader.
 let railView: { from: SidebarState; view: SidebarState } | null = null;
 
 function live(): SidebarState {
@@ -102,14 +99,14 @@ subscribeUiLayout(() => {
   listeners.forEach((fn) => fn());
 });
 
-// `persist` is false for the per-pointermove width updates of a resize drag —
-// the final width is written once at drag end.
+// `persist` false moves the live state without writing the document (the
+// task peek's auto-collapse).
 export function setSidebarState(
   next: SidebarState | ((s: SidebarState) => SidebarState),
   persist = true
 ): void {
-  // A host's sidebar does not move (`getSidebarState`): no expand, no seam
-  // drag, no task-peek auto-collapse — and nothing written.
+  // A host's sidebar does not move (`getSidebarState`): no task-peek
+  // auto-collapse — and nothing written.
   if (isWorkspaceHost()) return;
   const prev = getSidebarState();
   const value = typeof next === "function" ? next(prev) : next;
@@ -117,10 +114,6 @@ export function setSidebarState(
   current = value;
   if (persist) saveSidebarState(value);
   listeners.forEach((fn) => fn());
-}
-
-export function toggleSidebarCollapsed(): void {
-  setSidebarState((s) => ({ ...s, collapsed: !s.collapsed }));
 }
 
 export function subscribeSidebarState(fn: () => void): () => void {

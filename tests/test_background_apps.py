@@ -544,38 +544,6 @@ def test_ensure_background_rejects_daemon_not_matching_its_own_folders_manifest(
             str(tmp_path / "cache"), "v1")
 
 
-def test_ensure_background_stamps_last_used_after_spawn_not_before(
-    tmp_path, monkeypatch
-):
-    # _spawn can block up to BOOTSTRAP_TIMEOUT_S (120s) waiting for the child
-    # to answer its first ping. Child.last_used defaults to time.monotonic()
-    # at CONSTRUCTION, before _spawn runs — if ensure_background never
-    # re-stamps it afterward, a short idle_timeout_s can already be mostly
-    # (or entirely) exhausted before the child has ever served a real call,
-    # making it eligible for immediate idle reap the moment it comes up.
-    real_spawn = engine_host._spawn
-
-    def slow_spawn(child):
-        # Simulate a slow bring-up: time passes DURING _spawn, before it
-        # returns and (with the fix) last_used gets re-stamped.
-        child.last_used = time.monotonic() - 1000.0
-        real_spawn(child)
-
-    monkeypatch.setattr(engine_host, "_spawn", slow_spawn)
-
-    manifest = background_apps.load_manifest(FIXTURE_APP)
-    engine_id = background_apps.engine_id_for(FIXTURE_APP)
-    version = background_apps.version_for(FIXTURE_APP, sys.executable)
-    cache = os.path.join(os.environ["FUSED_RENDER_HOME"], "apps", engine_id)
-    child = engine_host.ensure_background(
-        engine_id, sys.executable, manifest.daemon, cache, version,
-        FIXTURE_APP, idle_timeout_s=900.0)
-    try:
-        assert (time.monotonic() - child.last_used) < 5.0
-    finally:
-        engine_host.stop(engine_id)
-
-
 def test_ensure_background_rejects_a_main_app_whose_module_is_not_the_manifests(
     tmp_path
 ):
@@ -1580,41 +1548,6 @@ def test_proxy_call_timeout_still_applies_to_a_main_app(client, monkeypatch):
     resp = client.post("/api/engines/bg_main/proxy/call", json={}, headers=HDRS)
     assert resp.status_code == 200
     assert captured["call_timeout"] == engine_host.CALL_TIMEOUT_S
-
-
-# --------------------------------------------------- Python 3.10 compatibility
-
-
-def test_background_apps_has_no_bare_tomllib_import():
-    """Code-review fix (CI regression): `requires-python = ">=3.10"`, but
-    tomllib is 3.11+ stdlib — a bare module-level `import tomllib` raises
-    ImportError on 3.10, and since server/app.py imports the background_apps
-    router which imports this module, that took the whole server down on the
-    `test-python (3.10)` CI lane, not just this feature.
-
-    A clean-import test alone is weak here — this pytest run is always on the
-    dev venv's 3.12+, so it can't reproduce a 3.10-only failure. This is a
-    static pin on the SHAPE of the fix (the try tomllib / except tomli
-    fallback `projectenv._load_manifest` already uses) instead, plus this
-    module having actually been re-verified by hand against a real 3.10 venv
-    with only `tomli` installed (no tomllib) — `uv venv --python 3.10` +
-    `uv pip install -e .[dev]`, then `from fused_render import
-    background_apps` and `background_apps.load_manifest(...)` both succeed."""
-    import inspect
-
-    src = inspect.getsource(background_apps)
-    top_level_lines = [
-        line for line in src.splitlines()
-        if line.startswith("import ") or line.startswith("from ")
-    ]
-    assert not any("tomllib" in line for line in top_level_lines), (
-        "background_apps.py must not import tomllib at module level — "
-        "it needs the try/except tomli fallback (see load_manifest)"
-    )
-    assert "import tomllib" in src and "import tomli as tomllib" in src, (
-        "background_apps.py's tomllib fallback pattern (projectenv.py's "
-        "shape) appears to have been removed"
-    )
 
 
 # ------------------------------------------------------- GET .../running

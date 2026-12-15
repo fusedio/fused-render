@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:16:59.147Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"New tab\"",
+        "target": {
+          "role": "button",
+          "name": "New tab"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap menuitem \"New app\"",
+        "target": {
+          "role": "menuitem",
+          "name": "New app"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::New%20app%20in%20the%20New%20tab%20menu%20opens%20the%20New%20app%20dialog",
+      "targetId": "chromium",
+      "instructionDigest": "6095c0beeefebcd90ab4df8fbe0ea49743222e9ced2b2f6f207997fc426448c7",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened the New tab menu and chose \"New app\". A \"New app\" dialog is now open, with an \"App name (optional)\" field, a \"What do you want to build?\" textbox, and a disabled \"Build it\" button.",
+    "startPath": "/home",
+    "endPath": "/home",
+    "endAnchors": [
+      {
+        "text": "Super Bot"
+      },
+      {
+        "text": "Idle"
+      },
+      {
+        "text": "idle"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot — idle"
+      },
+      {
+        "role": "textbox",
+        "name": "App name (optional)",
+        "placeholder": "Untitled (optional)"
+      },
+      {
+        "role": "button",
+        "name": "Close",
+        "text": "✕"
+      },
+      {
+        "role": "listitem",
+        "name": "Super Bot Idle idle"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot Idle idle"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "status",
+        "name": "Loading bots"
+      }
+    ],
+    "endWaitMs": 12368,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

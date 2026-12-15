@@ -1,19 +1,18 @@
-// The file-explorer walkthrough — replay only (`autoStart: false`). It was the
-// whole first-run tour once; the three surface tours own that moment now, and
-// this is what is left of it: four controls a plain folder view always has,
-// walked left to right along its own crumb bar and then across to the pane.
+// The file-explorer walkthrough. It was the whole first-run tour once; this is
+// what is left of it: three controls a plain folder view always has, walked
+// left to right along its own crumb bar.
 //
 // Every step is one short phrase. A replay is read in a second or skipped, so
 // the copy names the control's job with a concrete verb and stops there — the
 // long explanations the older steps carried (split panes, right-click menus)
 // were paragraphs nobody finishes on a tour they asked to see again.
 //
-// Two steps LEFT this file rather than being shortened. "Side by side" described
-// the pane as a preview split, which it is not any more (listing/pane-side.ts:
-// the column is a companion, not a second copy of the row), and
+// Three steps LEFT this file rather than being shortened. "Side by side" and
+// "Ask AI" pointed at the folder's side pane, which a folder view no longer
+// draws (Claude's chats live in the window's right panel), and
 // `.listing-head-menu` no longer exists in any markup — its actions are the
-// bar's right-click menu now (topbar-menu.ts), so the step was pointing at
-// nothing and presentSteps was silently dropping it.
+// bar's right-click menu now (topbar-menu.ts). Each was pointing at nothing
+// and presentSteps was silently dropping it.
 import type { Tour } from "./registry";
 
 export const explorerTour: Tour = {
@@ -36,12 +35,10 @@ export const explorerTour: Tour = {
     const { viewUrlForFsPath } = await import("@platform/lib/router");
     return viewUrlForFsPath((await getConfig()).home);
   },
-  autoStart: false,
   steps: () => [
-    // The bar's own box, not `.crumbs` inside it: over a folder the bar portals
-    // into the listing's column (listing/folder-chrome.ts) and carries the
-    // arrows, the star and the search row with it, so `#breadcrumb` is the strip
-    // the next two steps are both inside of.
+    // The bar's own box, not `.crumbs` inside it: over a folder the bar carries
+    // the star and the search row (listing/folder-chrome.ts), so `#breadcrumb`
+    // is the strip the next two steps are both inside of.
     {
       element: "#breadcrumb",
       popover: {
@@ -49,9 +46,8 @@ export const explorerTour: Tour = {
         description: "Every view lives in the URL.",
       },
     },
-    // The ★ at the tail of the path (Breadcrumb.tsx's BookmarkStar, which takes
-    // the id as a prop so a split panel's per-pane copies stay anonymous — this
-    // is the one that is rendered with it).
+    // The ★ at the tail of the path (Breadcrumb.tsx's BookmarkStar, rendered
+    // with this id by the crumb bar).
     {
       element: "#bookmark-btn",
       popover: {
@@ -64,20 +60,6 @@ export const explorerTour: Tour = {
       popover: {
         title: "Search",
         description: "Search files in this folder and below.",
-      },
-    },
-    // The pane's mode pill, in the pane's own header strip
-    // (ListingPreviewPane.tsx). Scoped to `.pane-header` because `.mode-menu` is
-    // the shared switcher chip (BarMenu.tsx) a file preview also uses in the
-    // crumb bar; over a folder that bar's mode slot is empty and this is the only
-    // one on screen. An absent `_side` means the pane is OPEN on the leading
-    // companion — Claude — so this is what a plain folder view shows; a pane the
-    // user has shut has no header at all and presentSteps drops the step.
-    {
-      element: ".pane-header .mode-menu",
-      popover: {
-        title: "Ask AI",
-        description: "Ask AI to do something with these files.",
       },
     },
   ],

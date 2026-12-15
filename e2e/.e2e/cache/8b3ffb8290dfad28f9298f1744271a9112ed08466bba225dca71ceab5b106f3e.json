@@ -1,0 +1,106 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T07:22:27.335Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "hover",
+        "summary": "hover over button \"Upcoming Upcoming 5\"",
+        "target": {
+          "role": "button",
+          "name": "Upcoming Upcoming 5"
+        }
+      },
+      {
+        "name": "check",
+        "summary": "check checkbox \"Select all in Upcoming\"",
+        "target": {
+          "role": "checkbox",
+          "name": "Select all in Upcoming"
+        },
+        "checked": true
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Archive\"",
+        "target": {
+          "role": "button",
+          "name": "Archive"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-views.e2e.ts::Long%20task%20list::selecting%20a%20whole%20board%20column%20archives%20every%20task%20in%20it",
+      "targetId": "chromium",
+      "instructionDigest": "8ae3c094d4a362466301fbc42982fe2f85f20091c35bf3574bf0783e72fbc149",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Hovered the Upcoming header to reveal the select-all checkbox, checked it (5 selected), and pressed Archive in the toolbar. A toast reads \"Archived 5 tasks\" with Undo, and the board shows \"No tasks yet\" with no Upcoming column.",
+    "startPath": "/tasks?view=board&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=board&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "status",
+        "name": "Archived 5 tasks Undo"
+      },
+      {
+        "text": "No tasks yet. Everything Claude runs for you shows up here."
+      },
+      {
+        "text": "Archived 5 tasks"
+      },
+      {
+        "role": "button",
+        "name": "Undo"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "checkbox",
+        "name": "Select all in Upcoming"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "Upcoming"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Scheduled 01"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive T001"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Scheduled 02"
+      },
+      {
+        "text": "T002"
+      }
+    ],
+    "endWaitMs": 16022,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // One Fused App running live inside a Home widget. The app is looked up in the
 // full apps list by `widget.appPath`; its page is framed through the chrome-free
-// embed route. `_preview=1` is deliberately NOT added — see SPEC-home-widgets.md
-// ("App embed widget"): it would make a Claude chat inside the app read-only.
+// embed route. `_preview=1` is deliberately NOT added: it would make a Claude
+// chat inside the app read-only.
 import { useEffect, useState } from "react";
 import { getApps, statPath, type AppInfo, type HttpError } from "@platform/lib/api";
 import { openTargetFor } from "@platform/lib/appEntry";

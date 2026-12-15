@@ -37,7 +37,10 @@ function press(props: Props, label: string, mods: Partial<MouseEvent> = {}): { o
   act(() => {
     r = create(createElement(PlaceTags, { ...props, onNavigate: (href) => navigated.push(href) }));
   });
-  const a = r.root.findAll((n) => n.type === "a" && (n.children as unknown[]).some((c) => c === label))[0]!;
+  // The label may sit in a `MidName` span (D1689): match the link's whole text.
+  const textOf = (n: { children: unknown[] }): string =>
+    n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
+  const a = r.root.findAll((n) => n.type === "a" && textOf(n as unknown as { children: unknown[] }) === label)[0]!;
   let prevented = false;
   a.props.onClick({ button: 0, detail: 1, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods, preventDefault: () => (prevented = true) });
   act(() => r.unmount());
@@ -90,6 +93,16 @@ test("on its own canvas a tag still acts in place", () => {
   const out = press({ scope: node, at: canvas, pageRoot: "canvas:prod:HLS_Data", sessionId: "s1", onSelectNode: (u) => picked.push(u) }, "hex");
   expect(out.opened).toEqual([]);
   expect(picked).toEqual(["hex"]);
+});
+
+// The rail holds its card through the tab change (Akshil, 2026-12-05).
+test("a tab door says so first; an in-place select does not", () => {
+  const said: string[] = [];
+  const out = press({ scope: node, at: canvas, pageRoot: null, part: "place", onTabDoor: () => said.push("tab") }, "HLS_Data");
+  expect(out.opened).toHaveLength(1);
+  expect(said).toEqual(["tab"]);
+  press({ scope: node, at: canvas, pageRoot: "canvas:prod:HLS_Data", sessionId: "s1", onSelectNode: () => {}, onTabDoor: () => said.push("tab") }, "hex");
+  expect(said).toEqual(["tab"]);
 });
 
 test("a modified press is left to the browser", () => {

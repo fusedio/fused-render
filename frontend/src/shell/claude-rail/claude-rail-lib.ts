@@ -13,18 +13,18 @@
 //     leaves the rail the moment it leaves the Board's live lanes.
 //     THE SELECTED NODE'S CHATS ONLY, while a node is selected (owner,
 //     2026-10-29: "collapsed sidebar should behave exact same way as expanded
-//     sidebar"): the open pane shows the node's own chat then, and its Recent
+//     sidebar"): the open panel shows the node's own chat then, and its Recent
 //     list holds that node's chats alone, so the rail narrows the same way. A
 //     node chat is one whose target is the node's file (`task.canvas.file`,
 //     routers/tasks.py `_task_canvas`); with no node selected the rail holds
 //     every chat on the canvas, as before.
 //   - A FOLDER (the app page, the explorer's folder view): the chats the
-//     folder's own pane lists in its Recent list — ClaudeChat's `here` rule,
+//     folder's own panel lists in its Recent list — ClaudeChat's `here` rule,
 //     restated: a row whose target IS the folder, or lies under it, or whose
 //     project is the folder. The rail is that list in rings, so the two must
 //     agree on membership, and this is the one place the rule is restated.
 //   - A FILE (the explorer's file view): the file's own chats — a row whose
-//     target is exactly that file — which is what the file's pane shows.
+//     target is exactly that file — which is what the file's panel shows.
 //
 //   - THE LIST VIEW'S ORDER everywhere (owner, 2026-10-28: "the order/sort
 //     there should be similar to what we have in list view"): `sortForList`,
@@ -41,11 +41,16 @@
 // the listed rows rather than above them — a chat that just finished takes
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
+import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+import { railOnLeft } from "@platform/lib/rail-side";
+// The Tasks page test, for an app (the panel chat) that may reach this lib
+// but not the Tasks tab's own (check-boundaries).
+export { isTasksUrl } from "@shell/tasks-tab-lib";
 
 /** One rail seat: the pulse row (live status) and, once the listing holds it,
  *  the full row the caption is built from. */
@@ -62,7 +67,7 @@ export interface RailRow {
 }
 
 /** Where the rail stands (header). `sessionless` admits rows with no session
- *  yet (drafts, scheduled tasks); every rail passes it (owner, 2026-10-30) —
+ *  yet (drafts, scheduled tasks); the rail passes it (owner, 2026-10-30) —
  *  the option exists so the two rulings stay provable apart. */
 export type RailPlace =
   | {
@@ -84,6 +89,10 @@ export type RailPlace =
       /** What the card calls the whole of it: "App" on the app page,
        *  "Folder" (the default) in the explorer. */
       word?: string;
+      /** The one file selected in the folder's listing (its full path), or
+       *  null/absent. The rail still lists the folder as a whole; the right
+       *  panel's home lists that file's chats first (`homeSplit`, D1682). */
+      file?: string | null;
       sessionless?: boolean;
     }
   | {
@@ -102,16 +111,15 @@ function trimSlash(p: string): string {
   return p.replace(/\/+$/, "");
 }
 
-/** The folder's own rule, the pane's Recent list's exactly (apps/claude
+/** The folder's own rule, the panel's Recent list's exactly (apps/claude
  *  `list-rows.taskInPane`): the row's target is the folder, or its project
  *  is the folder — every chat of THIS project, whichever file it is about.
  *
  *  FIRST LEVEL ONLY (Akshil, 2026-11-25: "the same tasks we have in the
  *  sidebar we show in the rail, so first level only"). The rail also took
  *  every row whose target lay anywhere UNDER the folder, so a rail on
- *  `~/Fused` held the chats of each canvas and app below it, which the pane
- *  beside it never listed. A project or canvas below has its own page, and
- *  its chats are on that page's rail. */
+ *  `~/Fused` held the chats of each canvas and app below it, which the panel
+ *  beside it never listed. A project or canvas below has its own page. */
 function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): boolean {
   const d = trimSlash(dir);
   return trimSlash(t.target || "") === d || trimSlash(t.project || "") === d;
@@ -127,6 +135,13 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
+  return inScope(t, place);
+}
+
+/** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
+ *  with a node selected, that node's — `onRail` with the session and the
+ *  archive left out (the panel home's two sections, `splitHome`). */
+export function inScope(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, place: RailPlace): boolean {
   if (!inPlace(t, place)) return false;
   if (place.kind !== "canvas" || !place.file) return true;
   const named = !!t.canvas && t.canvas.env === place.env && t.canvas.name === place.name;
@@ -163,6 +178,53 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
   return { kind: "file", file: t.target || "" };
 }
 
+/** A NEW CHAT'S TASK FACTS (the panel's Claude home, no task yet; owner,
+ *  2026-12-07: "these pills have them in expanded sidebar as well, in new
+ *  task chat page"): what its task will say once it runs, for `ownPlace` /
+ *  `railScope` — the canvas clone the target is or sits in (the server's
+ *  `canvases.clone_dir_for` shape, `…/canvas/<env>/user/<name>`), else the
+ *  folder it works in (`workdir`, agent.py's `_workdir`). */
+/** …ON A CANVAS only as the server stamps one (tasks.py `_task_canvas`;
+ *  Bugbot on #2768): the clone itself, or a node's source at its top level
+ *  (`.py` / `.json` / `.md` / `.html`, no dotfile). Anything deeper, or any
+ *  other top-level file, is a folder task like any other. */
+export function homeTask(target: string, workdir: string): Pick<TaskPulseTask, "canvas" | "target" | "project"> {
+  const clone = /^(.*\/canvas\/(unstable|staging|prod|custom)\/user\/([A-Za-z0-9_]+))(?:\/([^/]*))?\/?$/.exec(target);
+  const file = clone?.[4] || "";
+  if (clone && (!file || (!file.startsWith(".") && /\.(py|json|md|html)$/.test(file)))) {
+    return { canvas: { env: clone[2] as WorkbenchEnv, name: clone[3], file }, target, project: clone[1] };
+  }
+  return { canvas: null, target, project: workdir };
+}
+
+/** THE PAGE A RAIL CHAT'S PLACE SHOWS IN THE LEFT TAB (`showPlaceTab`, D1604;
+ *  owner, 2026-12-07: "opens the location in active tab or opens new tab and
+ *  makes it active so i know this chat is associated with this tab"): the row's own place
+ *  (`ownPlace`), as narrow as the row names it (owner, 2026-12-07: "if after
+ *  folder we have a file associated it should open the file; for a node it
+ *  should focus on node"). A canvas row on a node: the canvas with that node
+ *  selected and zoomed to (`focus=node`, the node place tag's ask — the
+ *  canvas's one tab moves onto it); else the whole canvas, nothing selected
+ *  and fit in view (`focus=canvas`, the Canvas place tag's ask). A folder row
+ *  whose file lies in it: that file (an app's index.html: the app, D1595);
+ *  else the folder. A file row: its file. No chat on it: the press itself
+ *  opens the chat, window A's way or the panel's. Null for a row with no
+ *  place. */
+export function placeTabHref(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string | null {
+  const at = ownPlace(t);
+  if (at.kind === "canvas") {
+    const scope = railScope(t, at);
+    return scope.kind === "node"
+      ? canvasPagePath(at.env, at.name, { file: scope.file, focus: "node" })
+      : canvasPagePath(at.env, at.name, { focus: "canvas" });
+  }
+  const target = t.target ? trimSlash(t.target) : "";
+  const dir = at.kind === "folder" ? trimSlash(at.dir) : "";
+  // The root folder is no page: the row's file, if it names one.
+  if (dir && !(target && target.startsWith(dir + "/"))) return urlForFsPath(dir);
+  return target ? urlForFsPath(target) : null;
+}
+
 /** THE PLACE A CARD'S WHERE-CHIP NAMES (RailPeek's head): the rail's own
  *  place when the row is in it, else the row's own (`ownPlace`) — a
  *  favourite from another canvas or folder, hovered on this rail, says where
@@ -172,7 +234,7 @@ export function chipPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project"
 }
 
 /** The canvas the PAGE stands on, when the page can select a node in place
- *  (the canvas page's rail: CanvasWorkspace `selectFromRail`): its env and
+ *  (CanvasWorkspace `selectFromRail`): its env and
  *  name, the node selected now (its file, or null), and the select itself
  *  (null: the canvas as a whole). */
 export interface RailHere {
@@ -180,18 +242,18 @@ export interface RailHere {
   name: string;
   file: string | null;
   /** Select a node in the workbench (null: back to the whole canvas — the
-   *  rail's canvas seat, the pane on the canvas chat). */
+   *  rail's canvas seat, the panel on the canvas chat). */
   select: (udfName: string | null) => void;
   /** The place tags' press (PlaceTags, 2026-11-06): select the node and
    *  zoom to it, or — null — deselect everything and fit the canvas in
-   *  view; the pane's chat stays either way. */
+   *  view; the panel's chat stays either way. */
   tag?: (udfName: string | null, sessionId?: string | null) => void;
 }
 
 /** WHERE THE WHERE-CHIP GOES (owner, 2026-11-04: "click on the tag — we
  *  should go to the page/node, wherever we have"): the place's own page —
  *  the canvas page (with the node selected when the chip names one, the
- *  Tasks door's `canvasPagePath`), the explorer's folder page, its file page.
+ *  `canvasPagePath`), the explorer's folder page, its file page.
  *  `href` is always that page (a modified click opens it in a tab); `select`
  *  is set only when the chip's canvas IS the page's (`here`): the page
  *  selects the node in the workbench instead of navigating.
@@ -282,16 +344,14 @@ export function placeTags(
   at: RailPlace,
   opts: { pageRoot: string | null; here: boolean; sessionId?: string | null },
 ): PlaceTag[] {
-  const own = placeRoot(at) === opts.pageRoot;
+  const own = standsOn(at, opts.pageRoot);
   const sessionId = opts.sessionId || undefined;
   if (at.kind === "canvas") {
     // The chat's session alone on the plain doors (the node goes on the
     // node tag's own href with `focus=node`, which selects it): the page's
     // node is the workbench's selection, never a URL's (tasks-lib `taskHref`).
-    // `focus=view` on the plain doors: a tag's hop is a view move and never
-    // opens a shut pane (CanvasWorkspace `sideOpenFromUrl`; owner,
-    // 2026-11-07: "going from the file explorer to the canvas from a tag
-    // still opens the sidebar even when it was collapsed").
+    // `focus=view` on the plain doors: a tag's hop is a view move (owner,
+    // 2026-11-07).
     const file = scope.kind === "node" ? scope.file : undefined;
     const base = canvasPagePath(at.env, at.name, { sessionId, focus: "view" });
     const first: PlaceTag = {
@@ -408,7 +468,7 @@ export function nodeName(file: string): string {
  *   - on a canvas: the canvas as a whole, or one NODE. A row the server
  *     stamped names its node file; one that predates `task.canvas` is read
  *     off its target under the clone. The node's name is the file's stem, as
- *     the workbench names it (CanvasWorkspace `nodeHopFromUrl`).
+ *     the workbench names it.
  *   - in a folder: the folder as a whole, or one FILE under it (its path
  *     relative to the folder — a chat on `src/app.py` in an app says so).
  *   - on a file: always the whole — every row on a file rail is that file's.
@@ -459,6 +519,20 @@ export function placeRoot(place: RailPlace): string {
   return place.kind === "folder" ? `folder:${trimSlash(place.dir)}` : `file:${place.file}`;
 }
 
+/** DOES THE ACTIVE TAB STAND ON THIS PLACE (D1689)? Its own root — or, for a
+ *  folder, a file directly in it: a file tab's place is its folder (the + menu
+ *  names it so, WorkspaceHost `newTaskTag`), so that folder's chats are not
+ *  "another place" there. The place tag's door and the panel composer's
+ *  place-switch row both ask this, so they come and go together. */
+export function standsOn(place: RailPlace, pageRoot: string | null | undefined): boolean {
+  if (pageRoot == null) return false;
+  const root = placeRoot(place);
+  if (root === pageRoot) return true;
+  if (place.kind !== "folder" || !pageRoot.startsWith("file:")) return false;
+  const file = pageRoot.slice("file:".length);
+  return file.slice(0, Math.max(file.lastIndexOf("/"), 0)) === trimSlash(place.dir);
+}
+
 export function placeName(place: RailPlace): string {
   if (place.kind === "canvas") return place.file ? nodeName(place.file) : "this canvas";
   const path = trimSlash(place.kind === "folder" ? place.dir : place.file);
@@ -472,6 +546,59 @@ function widePlace(place: RailPlace): RailPlace {
   if (place.kind === "canvas") return { ...place, file: null };
   if (place.kind === "file" && place.dir) return { kind: "folder", dir: place.dir, sessionless: place.sessionless };
   return place;
+}
+
+/** THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+ *  associated first with a limit, and see more... and below it we show it of
+ *  that folder … except the chats included in section above"; "canvas when
+ *  we select a node … other nodes"; "the behaviour should be consistent in
+ *  APP as well, py files and html files"): the rail's own narrowing
+ *  (`railRows`: the open file in its folder, the selected node on its
+ *  canvas), for the right panel's Recent chats on the active tab's home.
+ *  `narrow`: the place the first section is (`inScope`); `wide`: the folder
+ *  whose list (`taskInPane`) the second holds — the file's folder (the one
+ *  it was opened in, else its parent), the canvas's clone. `ours` / `rest`:
+ *  the two headings — the file's or the node's name; the folder's name, or
+ *  the canvas's folder name (Akshil, 2026-12-14: "recent chats 'folder
+ *  name' below and recent chats 'widget5'"). Null — one list, as before — for a folder, an app page, a
+ *  canvas with no node selected or not cloned yet. */
+export interface HomeSplit {
+  narrow: RailPlace;
+  wide: string;
+  ours: string;
+  rest: string;
+}
+
+export function homeSplit(place: RailPlace): HomeSplit | null {
+  // A file selected in a folder's listing (Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the file's chats, then
+  // the rest of this folder's — the file page's split, on the folder.
+  if (place.kind === "folder" && place.file) {
+    return homeSplit({ kind: "file", file: place.file, dir: place.dir });
+  }
+  if (place.kind === "file") {
+    const file = trimSlash(place.file);
+    const wide = trimSlash(place.dir || file.slice(0, file.lastIndexOf("/")));
+    if (!wide || wide === file) return null;
+    return { narrow: place, wide, ours: lastSegment(file), rest: lastSegment(wide) || wide };
+  }
+  if (place.kind === "canvas" && place.file && place.dir) {
+    const wide = trimSlash(place.dir);
+    return { narrow: place, wide, ours: nodeName(place.file), rest: lastSegment(wide) || wide };
+  }
+  return null;
+}
+
+/** The rows cut into the split's two sections, each in the order given (the
+ *  List's): the narrow place's first, every other row after. */
+export function splitHome<T extends Pick<TaskPulseTask, "canvas" | "target" | "project">>(
+  rows: readonly T[],
+  split: HomeSplit,
+): { ours: T[]; rest: T[] } {
+  const ours: T[] = [];
+  const rest: T[] = [];
+  for (const t of rows) (inScope(t, split.narrow) ? ours : rest).push(t);
+  return { ours, rest };
 }
 
 /** One place's seats, in the List's order, and its narrow place (the node,
@@ -610,13 +737,16 @@ export type SectionSlots = Record<RailSection, number>;
 /** The px one slot takes in the list (claude-rail.css: a 28px seat and the
  *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
 const SLOT_PX = 32;
+/** …and on the left bar (D1641, workspace.css "THE LEFT BAR'S MEASURE"): a
+ *  30px icon and the 10px gap. */
+const SLOT_PX_LEFT = 40;
 const SECTION_SEP_PX = 9;
 
 /** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
  *  padding is what the last slot's missing gap gives back), `sep` when the
  *  tabs' hairline stands in it. */
 export function slotsThatFit(px: number, sep: boolean): number {
-  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / SLOT_PX));
+  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / (railOnLeft() ? SLOT_PX_LEFT : SLOT_PX)));
 }
 
 /**
@@ -640,7 +770,15 @@ export function sectionSlots(active: number, others: number, room: number): Sect
  *  count item — the door to the tasks it does not draw. */
 export type RailItem =
   | { kind: "seat"; seat: RailRow }
-  | { kind: "more"; section: RailSection; hidden: number };
+  | {
+      kind: "more";
+      section: RailSection;
+      hidden: number;
+      seats: RailRow[];
+      /** The inbox's hidden bots (rail-inbox `inboxItems`, D1640): the count
+       *  item's list rows them among its tasks. */
+      bots?: BotPulseRow[];
+    };
 
 /** The two sections of a workspace rail (`railRows`): the active tab's
  *  tasks, and every other tab's (the seats that carry `at`). */
@@ -669,16 +807,65 @@ export function capSections(
     const n = Math.max(slots[section], SECTION_SLOTS);
     const whole = own.length <= n;
     for (const seat of whole ? own : own.slice(0, n - 1)) out.push({ kind: "seat", seat });
-    if (!whole) out.push({ kind: "more", section, hidden: own.length - (n - 1) });
+    if (!whole) {
+      const rest = own.slice(n - 1);
+      out.push({ kind: "more", section, hidden: rest.length, seats: rest });
+    }
   }
   return out;
 }
 
-/** The count item's words: how many tasks it stands for, then a plus —
- *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
- *  9+"). */
+/**
+ * A WORKSPACE RAIL'S LIST IS ONE LIST (owner, 2026-12-07: "remove the faded
+ * out thing and line between sessions, rather they should be sorted by status
+ * and recency, so we are removing active tab link behaviour between right
+ * rail task order and active tab"): every tab's seats (`railRows`) in the
+ * List's order (`sortForList`), the inactive tabs' rows faded (`at`, the tab
+ * a row came from) — no section, no hairline.
+ */
+export function flatRail(seats: readonly RailRow[], now: number = Date.now()): RailRow[] {
+  const byKey = new Map(seats.map((s) => [s.pulse.key, s]));
+  // Recency first, so the List's ties fall by it and not by the place's own
+  // order (a node's or a file's chats came first: `railRows`).
+  const seen = (s: RailRow) => s.pulse.last_active ?? s.pulse.happened_at ?? 0;
+  const byRecency = [...seats].sort((a, b) => seen(b) - seen(a));
+  const ranked = byRecency.map((s) => (s.row ? { ...s.row, status: s.pulse.status } : (s.pulse as Task)));
+  // FADED: an inactive tab's row (it carries `at`, the tab it came from;
+  // owner, 2026-12-07: "bring back the fading … we fade out tasks that are of
+  // inactive tabs, no sorting change"); the active tab's rows are plain.
+  return sortForList(ranked, now).map((t) => {
+    const s = byKey.get(t.key)!;
+    const off = !!s.at;
+    return s.off === off ? s : { ...s, off };
+  });
+}
+
+/** THE ONE LIST, CAPPED (`flatRail`): up to `slots` seats drawn whole; a
+ *  longer list keeps its first `slots - 1` and ends in one count item for the
+ *  rest — `capSections`' rule, for a single section. */
+export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
+  const n = Math.max(slots, SECTION_SLOTS);
+  if (seats.length <= n) return seats.map((seat) => ({ kind: "seat", seat }));
+  const out: RailItem[] = seats.slice(0, n - 1).map((seat) => ({ kind: "seat", seat }));
+  const rest = seats.slice(n - 1);
+  out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
+  return out;
+}
+
+/** The count item's name, and its list's: how many it stands for — tasks,
+ *  and the inbox's bots when some are behind it (D1640). */
+export function moreWords(hidden: number, withBots = false): string {
+  return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
+}
+
+/** The count item's words: how many tasks it stands for — never more than
+ *  one digit (owner, 2026-11-30: "two plus, have a cap at 9+"). THE PLUS
+ *  ONLY WHERE THE NUMBER IS CUT (D1690; QA: "with exactly four hidden items
+ *  the count reads 4+"): up to nine it is the exact count, "4"; past nine,
+ *  "9+". */
 export function moreLabel(hidden: number): string {
-  return `${Math.min(Math.max(hidden, 1), 9)}+`;
+  const n = Math.max(hidden, 1);
+  return n > 9 ? "9+" : String(n);
 }
 
 /** The folder a place's tasks are filed under on the Tasks page (its Project
@@ -755,7 +942,7 @@ export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project
  *  a `pending:<entry>` row with no session, and `taskHref` gives it no door —
  *  only a CHAT's queued words open a chat (tasks-lib `taskHrefView`). The
  *  rail drew no ring for a row with no door, so those tasks left the rail
- *  while the pane's Recent list showed them. Their door is the pane list's
+ *  while the panel's Recent list showed them. Their door is the panel list's
  *  own (apps/claude/ui/Lists `pressFor`): the Edit card on the one message
  *  waiting (`upcomingEditEntry`). Queued rows only — an Upcoming row keeps
  *  the rail's old answer — and only once the listing holds the full row
@@ -834,15 +1021,10 @@ export function favSeats(rows: readonly TaskPulseTask[], full: ReadonlyMap<strin
   return [...blocked, ...starred].map((pulse) => ({ pulse, row: full.get(pulse.key) ?? null }));
 }
 
-/** HOW MANY RINGS THE LIST SHOWS AT ONCE (owner, 2026-11-05: "max 10 tasks
- *  visible and it is scrollable"): the list's box is at most this many
- *  seats tall; past it the list scrolls (claude-rail.css `.is-scroll`). */
-export const LIST_ROWS_MAX = 10;
-
 /** THE PINNED BOTS (owner, 2026-11-05: "have the right sidebar go all the
  *  way and have bots below it — pinned bots show up there"): every pinned,
  *  un-hidden bot. In the pulse's order (the Bots page's own: pinned first)
- *  — or, with `footOrder` (the rail flag; owner, 2026-11-08), the Bots
+ *  — or, with `footOrder` (owner, 2026-11-08), the Bots
  *  page's order (apps/bots lib/order `botOrder`: waiting on you and not yet
  *  read first, then the bot you last wrote to, then the newest made), top to
  *  bottom as the page reads. The rail draws it bottom-up (ClaudeRail; owner,
@@ -889,8 +1071,7 @@ export function holdOrder<B extends { id: string }>(held: readonly string[], sor
 }
 
 /** THE HELD ORDER ACROSS THE RAIL'S SWITCHES (CodeRabbit on #2205): `on` is
- *  "the foot draws pinned bots in the held order" (the rail flag and the
- *  Bots gate). Off, the held order is dropped, so the next on re-seeds it
+ *  "the foot draws pinned bots in the held order" (the Bots gate). Off, the held order is dropped, so the next on re-seeds it
  *  from `pinnedBots`' sort instead of restoring seats from before. On,
  *  `holdOrder` decides and its ids are the held order — a bot gone from the
  *  list leaves it. An EMPTY list keeps the held order: it is no answer about
@@ -923,26 +1104,10 @@ export function botRingRoute(o: { noRoom: boolean }): "door" | "card" {
   return o.noRoom ? "door" : "card";
 }
 
-/** THE BOT CARD'S STATUS WORDS (BotPeek's head): the Bots page's own
- *  vocabulary for the pulse's status string (apps/bots lib/derive
- *  `statusLabel`, which needs the full row this card does not hold) — one
- *  name for one state on the ring, in the rail and on the page. */
-export function botStatusWords(status: string): string {
-  switch (status) {
-    case "waiting":
-      return "waiting for you";
-    case "running":
-      return "running";
-    case "paused":
-      return "paused";
-    case "error":
-      return "error";
-    case "idle":
-      return "idle";
-    default:
-      return status;
-  }
-}
+/** THE BOT CARD'S STATUS WORDS (BotPeek's head, the ring's menu and label):
+ *  every surface's one vocabulary (platform/lib/bot-status, D1691) — "" for
+ *  idle, so a card over a red error the reader ignored does not say "idle". */
+export { botStatusWords } from "@platform/lib/bot-status";
 
 /** WHICH RING OF A SECTION WEARS THE ACTIVE WASH (owner, 2026-11-04: "in one
  *  section at a time only one item should be active"): the first of
@@ -1027,9 +1192,9 @@ export function ringMarks(o: RingMarkInput): {
   // While ANY favourite's card is open — or a bot's card holds window B
   // (`botHeld`) — every favourite-section ring shows its caption only.
   const silenced = (o.openFavKey !== null || !!o.botHeld) && o.foot;
-  // Every ring hovers whatever the pane shows (owner, 2026-11-08: a task's
-  // ring is the same ring beside the open pane): the chat may stand in the
-  // pane and in the card at once (owner, 2026-11-05).
+  // Every ring hovers whatever the panel shows (owner, 2026-11-08: a task's
+  // ring is the same ring beside the open panel): the chat may stand in the
+  // panel and in the card at once (owner, 2026-11-05).
   const hovers = !silenced;
   // The caption alone: the ring's hover shows no card — another LIST ring
   // while the list's card is pinned (a favourite's ring is window B's and is
@@ -1039,78 +1204,22 @@ export function ringMarks(o: RingMarkInput): {
   return { classes, hovers, favRing, titleOnly };
 }
 
-/** THE SHELL'S FALLBACK RAIL (shell/claude-rail/FallbackRail; owner,
- *  2026-11-05: "pages without a page-level rail must show the rail when
- *  there are fav tasks"): mounted while NO page rail is mounted
- *  (fav-peek-store `registerPageRail` — one count, so a page rail and the
- *  fallback never stand together). The rail carries Tasks, the + and Bots on
- *  every page (owner, 2026-11-07), so it stands wherever no page rail does. */
-export function fallbackRailUp(o: { pageRails: number }): boolean {
-  return o.pageRails === 0;
-}
-
-/** WHAT THE + DOES (ClaudeRail; owner, 2026-11-05): beside the OPEN pane,
- *  the pane's own home — its Recent chats and new-chat composer, the
- *  keyboard in it — where the page can show it (`paneHome`); else the New
- *  task card, as ever. */
-export function plusDoor(_o: { paneOpen: boolean; paneHome: boolean }): "pane" | "modal" {
-  // Owner, 2026-11-08: "any time you click the + we show the task modal only,
-  // and don't focus the expanded sidebar" — the pane-home door of 2026-11-05
-  // (beside the open pane the + opened the pane's Recent chats) is retired.
-  return "modal";
-}
-
 /** WHAT A LIST RING'S PLAIN PRESS DOES (ClaudeRail `pressRing`; owner,
  *  2026-11-08: "the behaviour of all the tasks is the same: click a task, the
  *  window opens — we remove the link between a task click and the expanded
  *  sidebar; the only link is Open"): the card pins (`"card"`) where the hover
- *  card has room — beside the OPEN pane as much as shut; the pane
- *  changes only by the card's Open door — else the chat's door (`"door"`).
- *  The pane press of 2026-11-05 (`"pane"`: the chat opening in the pane, no
- *  card) is retired. A favourite's ring is not asked: its press opens the
- *  favourite's card whatever the pane does. */
+ *  card has room, else the chat's door (`"door"`). A favourite's ring is not
+ *  asked: its press opens the favourite's card. */
 export function ringPress(o: { noRoom: boolean }): "card" | "door" {
   return o.noRoom ? "door" : "card";
-}
-
-/** THE PANE COLLAPSING RESTORES NOTHING OF WINDOW A (owner, 2026-11-06:
- *  "if I click Open from a normal task and close the sidebar it pops the
- *  window up again — this shouldn't be the case; we already show the
- *  highlight by last selected, that should be enough"): the list's card
- *  comes back on no chat; the list's `.is-last` ring says where the pane
- *  was. The one thing the collapse gives back is WINDOW B — the favourite
- *  whose Open door expanded the pane (fav-peek-store `takeFavRestore`,
- *  FavouritePeek). */
-
-/** The params that name the pane chat's conversation on a page's URL: a
- *  session, a queued entry, the backend it runs on (shell/useAppPageClaudePane `chatDoorOnApp`)
- *  — and the run in flight. `run` is the id the controller writes while a turn
- *  streams (`setRunParam`), and a "home" that kept it booted straight back into
- *  the running conversation (`resumeRun` at boot): the + beside a running
- *  task's pane re-mounted the same chat, caret re-typing from the first
- *  letter, instead of going home (Akshil, 2026-11-08 recording). */
-export const CHAT_PARAMS = ["session_id", "queued", "backend", "run"] as const;
-
-/**
- * THE PANE'S HOME, READ OFF A PAGE'S URL (the rail's + beside the open pane,
- * ClaudeRail `onNewChat`): `href` with the chat's conversation params
- * dropped — the URL-backed pane chat (`paramsSource="url"`) boots on its
- * Recent chats page and new-chat composer there. Null when `href` names no
- * conversation: the pane is home already, nothing to remount.
- */
-export function paneHomeHref(href: string): string | null {
-  const url = new URL(href, "http://x");
-  if (!CHAT_PARAMS.some((k) => url.searchParams.has(k))) return null;
-  for (const k of CHAT_PARAMS) url.searchParams.delete(k);
-  return url.pathname + url.search + url.hash;
 }
 
 /** AFTER A CLICK, ONLY A CLICK CHANGES WINDOW A (owner, 2026-11-08: "when
  *  clicked on a task, hovering on other items should not make [the window]
  *  be in hover mode … drafts and + and tasks icon change the window of hover,
  *  this shouldn't happen. after a click only a click can change the window").
- *  Window A is one seat with four doors — the list's rings (its chat card),
- *  the + and the draft rings (the New task popover) and the Tasks door (the
+ *  Window A is one seat with a few doors — the list's rings (its chat card),
+ *  the + and the draft rings (the New task popover) and the Tasks count items (the
  *  Tasks card) — each with its own intent machine, and each machine already
  *  ignores a hover while ITS OWN card is pinned. This is the rule across
  *  them: while ANY window A card is pinned (or a draft's modal card is up),
@@ -1124,16 +1233,10 @@ export function windowAHovers(o: {
   popPinned: boolean;
   /** The Tasks card is up and pinned. */
   tasksPinned: boolean;
-  /** The Bots card is up and pinned (2026-11-09: the Bots door's own card). */
-  botsPinned: boolean;
-  /** The Git card is up and pinned (2026-11-10: the Git door's own card). */
-  gitPinned: boolean;
-  /** The mode card is up and pinned (2026-11-20: the mode doors' card). */
-  modePinned?: boolean;
   /** A draft's modal card (not the popover) is up. */
   modalCard: boolean;
 }): boolean {
-  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.botsPinned && !o.gitPinned && !o.modePinned && !o.modalCard;
+  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.modalCard;
 }
 
 /** A pointer that arrives on a rail door with a button held is a drag passing
@@ -1143,4 +1246,30 @@ export function windowAHovers(o: {
  *  button is up, hovers as ever. */
 export function dragging(e: { buttons: number }): boolean {
   return e.buttons !== 0;
+}
+
+// A TAB A CARD'S PLACE TAG OPENED (Akshil, 2026-12-05: "click on top left
+// project folder tag shouldn't close the click/hover preview"): in a workspace
+// the tag opens (or switches to) the place's tab, and the rail follows that
+// tab — a hop (the rail's place change, window B's path) and the new tab's
+// frame taking the keyboard (the window's blur), each of which closes a temp
+// card. The card the tag was pressed in is spared ONE of each: for that chat
+// only, within a short while, and each spent once used — a later hop (Back)
+// or a later press into a frame closes it as ever (CodeRabbit on #2714).
+const TAB_HOLD_MS = 1500;
+let tabHold: { key: string; until: number; hop: boolean; blur: boolean } | null = null;
+
+/** The place tag of chat `key`'s card is opening a tab (RailPeek). */
+export function holdThroughTab(key: string, now = Date.now()): void {
+  tabHold = { key, until: now + TAB_HOLD_MS, hop: true, blur: true };
+}
+
+/** Whether chat `key`'s card is spared this `closer` — the hop or the blur the
+ *  tab its place tag opened makes (ClaudeRail's place change and frame blur,
+ *  FavouritePeek's page hop). A yes spends it. */
+export function heldThroughTab(key: string | null, closer: "hop" | "blur", now = Date.now()): boolean {
+  const h = tabHold;
+  if (!h || key === null || h.key !== key || now >= h.until || !h[closer]) return false;
+  tabHold = { ...h, [closer]: false };
+  return true;
 }

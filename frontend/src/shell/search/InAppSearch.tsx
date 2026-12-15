@@ -6,25 +6,25 @@
 // the path bar, the open / close store, where a pick goes, where the keyboard goes back to, the overlay lock and
 // modal token, and the Mac app's hold on the launcher's system-wide shortcuts.
 //
-// ONE PER WINDOW, drawn by the document that owns the window's chrome: a workspace host (WorkspaceHost — a modal
-// inside a tab's frame would cover only the tab) or a plain shell window (App). Whether it is up is the document's
-// search store (./search-store); the mount site says what a pick does (`onPick`: a tab by the host's open rules,
-// or this window's navigation) and where the keyboard goes after one (`afterPick`). Closed with nothing picked,
-// the keyboard goes back to what had it when the search opened (`fallbackFocus` when that is gone).
+// ONE PER WINDOW, drawn by the document that owns the window's chrome: the workspace host (WorkspaceHost — a modal
+// inside a tab's frame would cover only the tab). Whether it is up is the document's search store
+// (./search-store); the mount site says what a pick does (`onPick`: a tab by the host's open rules) and where
+// the keyboard goes after one (`afterPick`). Closed with nothing picked, the keyboard goes back to what had it
+// when the search opened (`fallbackFocus` when that is gone).
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { getPrefsShared } from "@platform/lib/api";
 import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
-import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
-import { useExpertsEnabled } from "@platform/lib/experts-flag";
+import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { isMac } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
+import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { popModal, pushModal } from "@platform/ui/modal/esc-stack";
 import type { LauncherRow } from "../../launcher/launcher-lib";
 import { mountLauncherView, prefetchLauncherRows, type LauncherView } from "../../launcher/launcher-view";
+import "@platform/ui/bot-dot.css"; // a bot row's status dot (launcher-view, D1691)
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
-import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, useSearchOpen } from "./search-store";
+import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, takeSearchSeed, useSearchOpen } from "./search-store";
 
 // The empty-query list is read once the window has drawn the search, so even the first opening has it at once.
 const PREFETCH_MS = 1500;
@@ -33,15 +33,15 @@ export default function InAppSearch(props: {
   /** The home folder (`config.home`): a subtitle's `~`. */
   home: string;
   /** Open a picked row: its `url` is a shell page (`/` for Home, `/bots…` for Bots and a bot). */
-  onPick: (row: LauncherRow) => void;
-  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). */
+  onPick: (row: LauncherRow) => void | boolean;
+  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). Skipped when `onPick` returned true (a modal holds it). */
   afterPick?: () => void;
   /** Closed with nothing picked and what had the keyboard is gone: where it goes instead. */
   fallbackFocus?: () => void;
 }) {
   const open = useSearchOpen();
   useEffect(() => {
-    const t = window.setTimeout(() => prefetchLauncherRows(), PREFETCH_MS);
+    const t = window.setTimeout(() => prefetchLauncherRows(undefined, true), PREFETCH_MS);
     return () => window.clearTimeout(t);
   }, []);
   if (!open) return null;
@@ -54,14 +54,12 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   const shortcutLabel = useRef<HTMLSpanElement | null>(null);
   const shortcut = useSearchKeyLabel();
   const launcherOn = useLauncherAvailable(true);
-  // The Bots row only where the app offers Bots (the + menu's gate, WS-50): the server sends it everywhere, but
-  // without Bots it opens a page that is not there.
-  const botsOn = useBotsAvailable(true);
-  const expertsOn = useExpertsEnabled();
-  const offersBots = useRef(botsOn || expertsOn);
-  offersBots.current = botsOn || expertsOn;
   const picks = useRef(onPick);
   picks.current = onPick;
+  // The Canvases and S3 chips follow the Canvases flag (the server's own gate drops those rows without it).
+  const canvasesOn = useCanvasesFeature();
+  const canvases = useRef(canvasesOn);
+  canvases.current = canvasesOn;
 
   // The view, mounted in this panel for the life of the opening.
   useLayoutEffect(() => {
@@ -73,41 +71,44 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
         // Home and Bots are shell pages too (the bottom rows carry no url of their own to the app's opener).
         if (!row.home && !row.url) return;
         closeSearch("pick");
-        picks.current(row);
+        // true: the pick put a modal up that holds the keyboard, so `afterPick` stays quiet.
+        pickedModal.current = picks.current(row) === true;
       },
       onClose: () => closeSearch(),
       images: { home: renderHomeImg, bots: botHomeImg },
       shortcut: label,
       mac: isMac,
       home,
-      showBots: () => offersBots.current,
+      // The Bots row everywhere: the Bots page always opens (the experts
+      // stand there even where the server runs no bots, docs/experts.md).
+      showBots: () => true,
+      palette: true,
+      showCanvases: () => canvases.current,
     });
     view.current = v;
     v.shown();
-    let live = true;
-    // The row modifier as Preferences has it.
-    getPrefsShared().then(
-      (p) => {
-        const l = p.launcher;
-        if (live && l?.row_modifier) v.setRowModifier(l.row_modifier.split("+"), l.row_modifier_display);
-      },
-      () => undefined,
-    );
+    // OPENED WITH TEXT (search-store `takeSearchSeed`; D1636): what was typed
+    // or pasted into the + menu's Search field is the query, the caret after
+    // it — the view hears it as its own field's input.
+    const seed = takeSearchSeed();
+    if (seed) {
+      v.input.value = seed;
+      v.input.setSelectionRange(seed.length, seed.length);
+      v.input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     return () => {
-      live = false;
       view.current = null;
       v.destroy();
     };
   }, [home]);
+  useEffect(() => view.current?.refresh(), [canvasesOn]);
   useEffect(() => {
     if (shortcutLabel.current) shortcutLabel.current.textContent = shortcut;
   }, [shortcut]);
-  useEffect(() => {
-    view.current?.refresh();
-  }, [botsOn, expertsOn]);
 
   // Where the keyboard goes when it closes, however it closes (Esc, the scrim, the shortcut again, a pick): after
   // a pick, where the mount says; else back to what had it when it opened, still there and shown.
+  const pickedModal = useRef(false);
   const focusAfter = useRef({ afterPick, fallbackFocus });
   focusAfter.current = { afterPick, fallbackFocus };
   useLayoutEffect(() => {
@@ -120,14 +121,14 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       const back = takeSearchReturn();
       const { afterPick: after, fallbackFocus: fallback } = focusAfter.current;
       if (lastCloseWasPick()) {
-        if (after) requestAnimationFrame(after);
+        if (after && !pickedModal.current) requestAnimationFrame(after);
         return;
       }
       if (!back || !back.isConnected || back === document.body || !restoreFocus(back)) fallback?.();
     };
   }, []);
 
-  // The Mac app's launcher hotkeys are system-wide: while this is up they would take ⌥1…9 (and ⌥Space) first.
+  // The Mac app's launcher hotkey is system-wide: while this is up ⌥Space would open the native panel over it.
   // The hold is this opening's own (`holder`): the server binds them again only when the last hold goes — another
   // window's search, or the Preferences recorder, keeps them off — and re-asserted inside its expiry, so a window
   // that dies holding lets go on its own (launcher.py `suspend_hold`).

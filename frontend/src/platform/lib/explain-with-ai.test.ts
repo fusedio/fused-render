@@ -124,7 +124,7 @@ describe("resolveDefaultFolder", () => {
     expect(await resolveDefaultFolder()).toBe("/Users/me/Fused");
   });
 
-  test("B5 (FIXES-round-1.md): an empty fused_dir does not permanently strand later calls", async () => {
+  test("an empty fused_dir does not permanently strand later calls", async () => {
     // A SUCCESSFUL config fetch that resolves an empty `fused_dir` — this is
     // NOT the `.catch` path, so before the fix `inFlight` was never cleared
     // and `resolveDefaultFolder` (seeing `cachedDefaultFolder === undefined`,

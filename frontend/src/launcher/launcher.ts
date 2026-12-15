@@ -5,12 +5,15 @@
 // `close`; `launcherShown`, `launcherSettings`), the foot's click-to-record shortcut button (PUT /api/prefs +
 // POST /api/launcher/suspend), and the size report.
 //
-// What the rows ARE is the server's call: apps (app/appfile) and, by typing, bots and — with Canvases on
-// (launcher.py `_canvases_offered`; this page never reads the flag) — cloned canvases (`kind: "canvas"`, opening the
-// canvas's editor), then files and folders, then the bottom rows (the shell home and the Bots page, `home: true`,
+// What the rows ARE is the server's call: apps (app/appfile) and, by typing — with Canvases on
+// (launcher.py `_canvases_offered`; this page never reads the flag) — every canvas of the account, cloned or not
+// (`kind: "canvas"`, opening the canvas's editor, wearing its initials tile), then bots and experts (`kind: "bot"`),
+// tasks (`kind: "task"`, keyed by the task's key: the native side opens the Tasks page on its chat), files and
+// folders, then the bottom rows (the shell home and the Bots page, `home: true`,
 // kinds "home" and "bots"). The bottom rows sit under the list while the query is empty; a typed query ranks them
 // with everything else (launcher.py `results`), so the page keeps the server's `apps` order as it came.
 import "../styles/launcher-view.css";
+import "../platform/ui/bot-dot.css";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
 import type { LauncherRow } from "./launcher-lib";
@@ -20,8 +23,6 @@ interface LauncherSettings {
   hotkey?: string;
   display?: string;
   bound?: boolean;
-  row_modifier?: string;
-  row_modifier_display?: string;
 }
 
 declare global {
@@ -64,6 +65,7 @@ function open(app: LauncherRow) {
   else location.href = app.url || "/";
 }
 function close() {
+  view.cancelQueued();
   bridge()?.postMessage({ type: "close" });
 }
 
@@ -111,7 +113,6 @@ async function loadSettings() {
 }
 function setSettings(h: LauncherSettings) {
   state.settings = h;
-  if (h.row_modifier) view.setRowModifier(h.row_modifier.split("+"), h.row_modifier_display);
   if (state.recording) return;
   shortcut.textContent = h.display || h.hotkey || "—";
   shortcut.classList.toggle("bad", h.bound === false);
@@ -169,6 +170,8 @@ shortcut.addEventListener("click", () => {
 
 // ---------- native hooks ----------
 window.launcherShown = () => { reset(); loadSettings(); };
+// The panel losing key (click-away) settles a typed-ahead ↩; the host sends no hide event.
+window.addEventListener("blur", () => view.cancelQueued());
 window.launcherSettings = (h) => setSettings(h || {});
 
 new ResizeObserver(report).observe(panel);

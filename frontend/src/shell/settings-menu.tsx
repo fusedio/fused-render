@@ -7,7 +7,6 @@
 import type { ReactNode } from "react";
 import { Plug, Sparkles } from "lucide-react";
 import { ClaudeMark } from "@platform/ui/ClaudeMark";
-import { CanvasIcon } from "@platform/ui/NodeTypeIcons";
 import { TOURS, startTour } from "@platform/lib/tours";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { openShortcutsSheet } from "@platform/ui/ShortcutsOverlay";
@@ -34,8 +33,6 @@ export const SKILLS_ICON = <Sparkles size={16} strokeWidth={2} aria-hidden="true
 // The plug Preferences draws beside its Integrations page.
 export const INTEGRATIONS_ICON = <Plug size={16} strokeWidth={2} aria-hidden="true" />;
 
-// Connected nodes: a canvas is a graph of UDFs.
-export const CANVASES_ICON = <CanvasIcon size={16} />;
 
 export const PREFERENCES_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -77,7 +74,7 @@ export interface PrefsMenuEntry {
 
 /** Everything that is not primary nav: the settings pages, then the Help
  *  flyout. Same gates as ever — an entry a machine can't use stays hidden. */
-export function settingsMenuEntries(canvasesEnabled: boolean): (PrefsMenuEntry | "separator")[] {
+export function settingsMenuEntries(): (PrefsMenuEntry | "separator")[] {
   const menuEntries: (PrefsMenuEntry | "separator")[] = [];
   menuEntries.push({ href: "/templates", label: "Templates", icon: TEMPLATES_ICON });
   menuEntries.push(
@@ -86,16 +83,8 @@ export function settingsMenuEntries(canvasesEnabled: boolean): (PrefsMenuEntry |
     // row and the Preferences trigger at once, since `prefsActive` treats every
     // menu href as "you are on one of my pages" — the same double-selection the
     // Home comment above rejects.
-    // Gated on the FEATURE only (D427), not on the account: the page explains a
-    // CLI-missing / signed-out state itself, so the entry is what "there is a
-    // thing here you could set up" looks like — and the whole point of the
-    // preference is that a machine which has not turned Canvases on is not
-    // shown it anywhere. The Canvases SECTION below takes the same gate since
-    // 2026-10-22; this entry stays because the menu is where someone looks
-    // for a named destination.
-    ...(canvasesEnabled
-      ? [{ href: "/canvases", label: "Canvases", icon: CANVASES_ICON }]
-      : []),
+    // No /canvases entry (owner, 2026-12-04: "remove canvases from this
+    // list"): the Canvases section's "+ Canvas" row opens the catalog.
     // No /ai-models entry either, and unlike Canvases it is dropped outright:
     // its primary row is ungated, so a menu copy would only ever be the
     // double-selection the Tasks note rejects.

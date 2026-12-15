@@ -193,14 +193,6 @@ def test_a_missing_target_is_refused(agent, claude_home):
     assert "error" in agent.main(action="snapshots", file="")
 
 
-def test_the_snapshot_action_does_not_collide_with_the_transcript_one(agent):
-    # `history` on this module replays a chat SESSION. Both must survive, under
-    # names that cannot be confused for each other.
-    src = open(os.path.join(_CLAUDE, "agent.py"), encoding="utf-8").read()
-    assert 'action == "history"' in src
-    assert 'action == "snapshots"' in src
-
-
 def test_the_store_is_never_written(agent, claude_home, tmp_path):
     # Strictly read-only, like every other consumer of this store: it is Claude
     # Code's data, not ours.
@@ -417,5 +409,3 @@ def test_the_store_is_never_written_by_a_revert(agent, claude_home, tmp_path):
 
 
 # ---------------------------------------------------------------- the panel
-
-

@@ -397,7 +397,7 @@ class NoCacheAndLog:
         method = scope["method"]
         logged = not path.startswith(_LOG_SKIP_PREFIXES)
         start = time.monotonic()
-        # SPEC-quiet-notifications.md bug 2: every request gets a chance to
+        # Every request gets a chance to
         # name who raised it, regardless of route. Read from the header only,
         # never the body (same spoof-proofing `X-Fused-Page` gets in
         # `server/routers/jobs.py`).

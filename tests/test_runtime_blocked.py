@@ -7,9 +7,8 @@ background start/restart (docs/CONTRIB_LOOP.md §18.4 B4). That body has no
 Error whose message was `undefined`. The runtime now turns it into one Error
 carrying the block's own sentence.
 
-String-contract checks over the shipped `static/runtime.js`, plus the
-sentence itself, built by running `blockedError` under node when node is on
-the machine.
+The sentence is built by running `blockedError` from the shipped
+`static/runtime.js` under node when node is on the machine.
 """
 import json
 import re
@@ -22,14 +21,6 @@ import pytest
 import fused_render
 
 RUNTIME = (Path(fused_render.__file__).parent / "static" / "runtime.js").read_text(encoding="utf-8")
-
-
-def test_run_and_daemon_doors_route_the_423_through_blocked_error():
-    assert "function blockedError(blocked)" in RUNTIME
-    # runPython's handler: the socket strips `status`, so the body decides.
-    assert "if (data.blocked && data.ok === undefined) throw blockedError(data.blocked);" in RUNTIME
-    # fused.daemon.start()/restart() (and run/call's bring-up through start).
-    assert "if (res.status === 423 && data && data.blocked) throw blockedError(data.blocked);" in RUNTIME
 
 
 def _blocked_error_source() -> str:

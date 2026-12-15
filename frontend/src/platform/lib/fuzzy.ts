@@ -161,9 +161,9 @@ export function fuzzyMatch(query: string, text: string): FuzzyResult | null {
 // highlight for one. This instead locates each LITERAL piece of the glob
 // PATTERN (not the raw query — see `globMatch`'s own docstring) within
 // `text` and marks only those, leaving the wildcard-filled gaps between them
-// unmarked — SPEC-search-space-wildcard.md §4: "mark each literal piece
-// separately" (`hello world` against `my_hello_big_world.py` marks `hello`
-// and `world`, not the `_big_` between them).
+// unmarked — each literal piece is marked separately (`hello world` against
+// `my_hello_big_world.py` marks `hello` and `world`, not the `_big_` between
+// them).
 //
 // Mirrors `_glob_to_regex` (fused_render/index/query.py) token for token —
 // `**/ ` is zero-or-more whole segments, a mid-pattern `**` spans
@@ -267,10 +267,9 @@ type IndicesArray = Array<[number, number] | undefined>;
  * not happen for a hit the server already matched, but this does not
  * assume its caller only ever calls it with one that does.
  *
- * `score`/`longestRun` are 0: glob mode has no scoring (SPEC-search-space-
- * wildcard.md: "do not add scoring to glob mode") and nothing here reads
- * either field for a glob hit — only `positions` is used, by
- * `highlightSegments`.
+ * `score`/`longestRun` are 0: glob mode has no scoring (and none should
+ * be added to glob mode) and nothing here reads either field for a glob
+ * hit — only `positions` is used, by `highlightSegments`.
  */
 export function globMatch(pattern: string, text: string): FuzzyResult | null {
   const regex = globToHighlightRegex(pattern.toLowerCase());

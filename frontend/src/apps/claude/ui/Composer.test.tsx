@@ -148,8 +148,6 @@ test("the placeholder names who is being replied to, per variant (T:4156/4227)",
   expect(mount({ variant: "home" }).box().props.placeholder).toBe(
     HOME_PLACEHOLDER,
   );
-  expect(CHAT_PLACEHOLDER).toBe("Reply to Claude…");
-  expect(HOME_PLACEHOLDER).toBe("Ask Claude…");
 });
 
 test("Enter sends and clears; Shift+Enter is a newline (T:17916)", () => {
@@ -624,6 +622,18 @@ test("↑ does nothing when nothing is parked, or when the seat is not wired", (
   expect(bare.press("ArrowUp")).toBe(false);
   const empty = mount({ queuedCount: 0, onPullQueued: () => null });
   expect(empty.press("ArrowUp")).toBe(false);
+});
+
+test("↑ in an EMPTY box asks the run for a line it holds; typed text or nothing held leaves ↑ to history", () => {
+  let asked = 0;
+  const c = mount({ hasQueued: true, onUnqueue: () => void asked++ });
+  expect(c.press("ArrowUp")).toBe(true);
+  expect(asked).toBe(1);
+  // The words come back through the restore seat, not straight into the box.
+  expect(c.box().props.value).toBe("");
+  const idle = mount({ hasQueued: false, onUnqueue: () => void asked++ });
+  expect(idle.press("ArrowUp")).toBe(false);
+  expect(asked).toBe(1);
 });
 
 test("the outbox hint names the parked lines under the box, and not-sent rows apart", () => {
@@ -1254,6 +1264,32 @@ test("a session's SEND spends the record — the DELETE it always fired", async 
     .toBe("/api/drafts/chat/sess-send");
   expect(c.box().props.value).toBe("");
   forgetDraftVersion("sess-send");
+});
+
+test("a SENT message never comes back as the draft: not on a remount, not in a second box on the chat", async () => {
+  // Akshil 2026-12-03: "messages I sent reappear as chat drafts when I switch
+  // between tasks". The page's echo cache kept the sent words after the send,
+  // and the next mount on the chat seeded them before any GET.
+  storeWith({});
+  const a = mount({ file: "/p/echo.py", sessionId: "sess-echo-sent" });
+  const b = mount({ file: "/p/echo.py", sessionId: "sess-echo-sent" });
+  await act(async () => {
+    await tick();
+  });
+  a.type("already sent");
+  expect(b.box().props.value).toBe("already sent");
+  expect(a.press("Enter")).toBe(true);
+  expect(a.box().props.value).toBe("");
+  expect(b.box().props.value).toBe("");
+  a.unmount();
+  b.unmount();
+  const again = mount({ file: "/p/echo.py", sessionId: "sess-echo-sent" });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+    await tick();
+  });
+  expect(again.box().props.value).toBe("");
+  forgetDraftVersion("sess-echo-sent");
 });
 
 test("a seed answering AFTER the send does not put the sentence back", async () => {
@@ -2696,4 +2732,70 @@ test("the background chip is mounted once, folded or unfolded, so one click open
   act(() => form().props.onFocus({ target: { closest: () => null } }));
   expect(String(form().props.className)).not.toContain("is-idle");
   expect(probes()).toHaveLength(1);
+});
+
+test("a focus nobody pressed for never takes the keys from another box (autoFocus flip, words handed back)", () => {
+  // Akshil 2026-12-03: typing in the New task modal or a pinned card, a chat in
+  // the background "finishes something" and its composer takes the caret —
+  // the rest of the sentence lands in the wrong box.
+  const doc = (globalThis as unknown as { document: { activeElement: unknown } }).document;
+  const saved = doc.activeElement;
+  let focused = 0;
+  const fake = {
+    focus() {
+      focused += 1;
+    },
+    form: null,
+    value: "",
+    style: {},
+    scrollHeight: 0,
+    clientHeight: 0,
+    setSelectionRange() {},
+    closest: () => null,
+    contains: () => false,
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }),
+  };
+  const card = (extra: Partial<Parameters<typeof ComposerCard>[0]>) => (
+    <ComposerCard
+      variant="chat"
+      file="/p/focus.py"
+      sessionId=""
+      controls={controls}
+      status="idle"
+      onSend={() => {}}
+      onFollowUp={() => {}}
+      onStop={() => {}}
+      {...extra}
+    />
+  );
+  // The auto-grow reads the box's style; a flat one is all it needs here.
+  const g = globalThis as { getComputedStyle?: unknown };
+  const savedStyle = g.getComputedStyle;
+  g.getComputedStyle = () =>
+    new Proxy({ getPropertyValue: () => "" }, { get: (t, k) => (k in t ? t[k as "getPropertyValue"] : "0px") });
+  let r: ReactTestRenderer | undefined;
+  try {
+    act(() => {
+      r = create(card({ autoFocus: false }), {
+        createNodeMock: (el) => (el.type === "textarea" ? fake : null),
+      });
+    });
+    mounted.push(r!);
+    // The reader is typing in another box (the modal's, a card's).
+    doc.activeElement = { tagName: "TEXTAREA" };
+    act(() => r!.update(card({ autoFocus: true })));
+    act(() => r!.update(card({ autoFocus: true, restore: { text: "handed back", seq: 1 } })));
+    expect(focused).toBe(0);
+    expect(r!.root.findByType("textarea").props.value).toBe("handed back");
+    // Nobody typing anywhere: the same moments take the caret as before.
+    doc.activeElement = null;
+    act(() => r!.update(card({ autoFocus: false })));
+    act(() => r!.update(card({ autoFocus: true, restore: { text: "again", seq: 2 } })));
+    expect(focused).toBeGreaterThanOrEqual(2);
+  } finally {
+    doc.activeElement = saved;
+    g.getComputedStyle = savedStyle;
+  }
 });

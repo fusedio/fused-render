@@ -122,7 +122,8 @@ _CALL_ARG = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_]*): (?P<val>.*?)(?=, [A-Za
 #: fused's own pane-server tools (permission_server.py): the names an
 #: argument-bearing or server-prefixed title is matched against.
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
-                          "terminal_read", "terminal_send", "s3_search", "s3_read"})
+                          "terminal_read", "terminal_send", "s3_search", "s3_read",
+                          "workbench_envs"})
 #: D3: `session/load` answers around its replay (the history streams as
 #: `user_message_chunk` / `agent_message_chunk` updates, Gemini's road), so
 #: the replay is over only once the updates have been quiet for a beat —
@@ -1518,15 +1519,21 @@ class _Host:
                 if hold:
                     held += 1
                     continue
-                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
-            elif row.get("type") == "control_request":
-                self._handle_control(row)
+            # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
+            # entry. `_unqueue` removes an undrained one from `inbox/`; if that
+            # wins, the rename fails here and the line is never sent.
             if not os.path.isdir(done):
                 _private_dirs(done)
             try:
                 os.replace(src, os.path.join(done, name))
+            except FileNotFoundError:
+                continue
             except OSError:
                 pass
+            if row.get("type") == "user":
+                self.send_prompt(self._user_text(row), str(row.get("uuid") or ""))
+            elif row.get("type") == "control_request":
+                self._handle_control(row)
         return held
 
     @staticmethod
@@ -1987,6 +1994,7 @@ def main() -> None:
         sys.stderr.write("opencode_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # OpenCode's env, not Claude's (§3, D19): the `CLAUDE_CODE_*` switches
     # stripped, and `OPENCODE_CONFIG_CONTENT` (the injected config: model,

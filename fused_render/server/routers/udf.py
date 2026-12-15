@@ -131,19 +131,41 @@ def api_udf_result(token: str):
     return FileResponse(path, media_type=media, headers=_RESULT_HEADERS)
 
 
+@router.get("/api/udf/envs")
+def api_udf_envs():
+    """`{envs: [...]}`: the Fused environments a page or an agent may name
+    as `env` (`canvases.env_summaries`). Empty while Fused Workbench is off.
+    Read-only, and it carries no URL, path or token, so it is unguarded like
+    `/api/udf/saved`."""
+    from fused_render import canvases
+    from fused_render.shell import prefs
+
+    if not prefs.canvases_enabled():
+        return {"envs": []}
+    return {"envs": canvases.env_summaries()}
+
+
 @router.get("/api/udf/saved")
 def api_udf_saved_stats():
-    """How much the saved UDF results take: `{entries, bytes}` (SPEC §54.3,
-    the Preferences → Debugging row)."""
-    return store.stats()
+    """How much the saved UDF results and the SQL engine's saved runs take
+    together: `{entries, bytes}` (SPEC §54.3 SR-5, §55.6; the Preferences →
+    Debugging row)."""
+    from fused_render.sql import saved
+
+    udf, runs = store.stats(), saved.stats()
+    return {"entries": udf["entries"] + runs["entries"], "bytes": udf["bytes"] + runs["bytes"]}
 
 
 @router.delete("/api/udf/saved")
 def api_udf_saved_clear(x_fused: str | None = Header(default=None)):
-    """Delete every saved UDF result: `{cleared: {entries, bytes}}`. The next
-    open of any UDF runs it fresh. Guarded (D3): it deletes files."""
+    """Delete every saved UDF result and every saved SQL run: `{cleared:
+    {entries, bytes}}`. The next open of any UDF runs it fresh. Guarded (D3): it deletes files."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    return {"cleared": store.clear()}
+    from fused_render.sql import saved
+
+    udf, runs = store.clear(), saved.clear()
+    return {"cleared": {"entries": udf["entries"] + runs["entries"],
+                        "bytes": udf["bytes"] + runs["bytes"]}}
 

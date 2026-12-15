@@ -16,7 +16,7 @@ fused-render/
 │   ├── package.json  vite.config.js  index.html
 │   └── src/
 │       ├── main.tsx            # bootstrap: history wrapping, embed class, config load, mount
-│       ├── App.tsx             # route dispatch: "/" redirect, _panel/_tab sentinels, stat -> listing/preview
+│       ├── App.tsx             # route dispatch: "/" redirect, _tab sentinel (_panel → first pane), stat -> listing/preview
 │       ├── shell.css           # the shell stylesheet (same selectors as the vanilla shell)
 │       ├── lib/                # non-React modules (ported ~verbatim from the vanilla shell)
 │       │   ├── router.ts       # fs-path <-> URL codec, navigate(); dispatches "fused:navigate"
@@ -28,11 +28,10 @@ fused-render/
 │       │   └── hooks.ts        # useNavEpoch/useUrlVersion/useBookmarksVersion signals
 │       ├── components/
 │       │   ├── Sidebar.tsx     # Home, bookmark rows, folders, hover card, rename, DnD
-│       │   └── Breadcrumb.tsx  # crumb bar + Bookmark/Update/split-icon buttons
+│       │   └── Breadcrumb.tsx  # crumb bar + Bookmark/Update buttons
 │       └── views/
 │           ├── Listing.tsx     # dir table + sortable columns + WS dir watch
 │           ├── Preview.tsx     # two-way dispatch: templates non-empty → TemplatePreview, else fallback
-│           ├── Panel.tsx       # split-pane grid (M5): tree ops + pane bars
 │           └── Tabs.tsx        # tab mode (M6): tab bar + lazy keep-alive iframes
 ├── fused_render/
 │   ├── __init__.py             # __version__
@@ -549,7 +548,9 @@ Manual (browser, after build): browse dirs, click parquet → paged table, click
 
 ---
 
-## 11. Panel mode (M5) — contracts
+## 11. Panel mode (M5) — contracts — REMOVED
+
+> **Removed 2026-12.** The split view is gone (`Panel.tsx`, the Split right/down entries, `IS_PANEL_PANE`). `shell/App.tsx` rewrites an old `_panel` URL at render time to its first pane (`layout-codec`'s `firstPanelPane`), or the start folder. The `_layout` codec and the param-boundary contract described below live on in tab mode (§12). The rest of this section is history.
 
 Split-pane grid of `/embed` iframes; the whole arrangement + per-pane locations + all params live in one bookmarkable URL. Full requirements in SPEC §14 (LM-1..LM-12), decisions D45/D46.
 

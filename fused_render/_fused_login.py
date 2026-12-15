@@ -15,9 +15,8 @@ an external FUSED_RENDER_FUSED_BIN override keeps the CLI's own login.
 
 FUSED_ENV is honored the same way the CLI does it (fused._env), like the other
 shims: a prod/unstable sign-in goes to fused's hosted tenant and writes
-~/.fused/credentials — the store canvases.py watches for completion — even
-when ~/.fused/settings.toml names a custom deployment's `[auth]`; only a run
-with FUSED_ENV unset (the custom env) signs in against that one.
+~/.fused/credentials — the store canvases.py watches for completion — and
+FUSED_ENV=<key> signs in against that deployment table's own `[auth]`.
 """
 import os
 import secrets
@@ -39,6 +38,38 @@ CALLBACK_TIMEOUT_S = 300
 # only place a person can be given the address. The URL holds the PKCE
 # challenge, never the verifier.
 URL_LINE_PREFIX = "FUSED_LOGIN_URL "
+# The stdout line that carries why a sign-in ended without signing in (a port
+# held, the tenant refusing the callback, a denied consent, a token exchange
+# that failed): the server keeps it and the page says it instead of a bare
+# "not completed". Plain words; never a token or the PKCE verifier.
+ERROR_LINE_PREFIX = "FUSED_LOGIN_ERROR "
+
+
+def _fail(message: str) -> int:
+    print(f"{ERROR_LINE_PREFIX}{' '.join(message.split())}", flush=True)
+    print(message, file=sys.stderr)
+    return 1
+
+
+def _tenant_refuses(authorize_url: str) -> bool:
+    """Does the sign-in service refuse this authorize URL's `redirect_uri`?
+
+    A tenant registers the localhost ports it may send the browser back to;
+    one that does not list ours answers the authorize request itself with an
+    error page (Auth0: 403 "Callback URL mismatch") — in the browser, after
+    which nothing ever comes back and the sign-in waits out its deadline.
+    Asked here first, without following redirects: a redirect is the tenant
+    going on to its login page. Any failure to ask (no network yet, a proxy)
+    is "don't know", never a refusal."""
+    import requests
+
+    try:
+        res = requests.get(authorize_url, allow_redirects=False, timeout=6)
+    except Exception:  # noqa: BLE001 - best effort, the browser is the real test
+        return False
+    if 300 <= res.status_code < 400:
+        return False
+    return res.status_code in (400, 401, 403) and "callback url mismatch" in res.text.lower()
 
 
 def main() -> int:
@@ -71,22 +102,41 @@ def main() -> int:
     # taken in between.
     from fused_render import loopback_port
 
-    port, held = loopback_port.fused_login_port(env_name)
-    if port is None:
-        print(held, file=sys.stderr)
-        return 1
-    redirect_uri = f"http://localhost:{port}"
+    def authorize_for(port: int) -> str:
+        params = {
+            "audience": options.auth.audience,
+            "scope": " ".join(options.auth.scopes),
+            "response_type": "code",
+            "client_id": options.auth.client_id,
+            "redirect_uri": f"http://localhost:{port}",
+            "code_challenge_method": "S256",
+            "code_challenge": code_challenge,
+        }
+        return f"{options.auth.authorize_url}?{urlencode(params)}"
 
-    params = {
-        "audience": options.auth.audience,
-        "scope": " ".join(options.auth.scopes),
-        "response_type": "code",
-        "client_id": options.auth.client_id,
-        "redirect_uri": redirect_uri,
-        "code_challenge_method": "S256",
-        "code_challenge": code_challenge,
-    }
-    authorize_url = f"{options.auth.authorize_url}?{urlencode(params)}"
+    # The first free port the tenant also accepts. A company's tenant may
+    # register fewer ports than the walk (2026-12-14: one accepted 3000–3002
+    # and refused 3003), so a busy 3000 used to send the browser to an error
+    # page while the page here waited five minutes.
+    ports = loopback_port.fused_login_ports(env_name)
+    free = [p for p in ports if not loopback_port.port_held(p)]
+    if not free:
+        return _fail(loopback_port.held_message(ports, "Fused sign-in"))
+    port = None
+    for candidate in free:
+        if not _tenant_refuses(authorize_for(candidate)):
+            port = candidate
+            break
+    if port is None:
+        held = [p for p in ports if p not in free]
+        return _fail(
+            f"The sign-in service does not accept port {', '.join(map(str, free))} for its return to this "
+            f"computer" + (f", and {', '.join(map(str, held))} {'is' if len(held) == 1 else 'are'} in use by "
+                           f"another program — stop it (often a local dev server) and try again."
+                           if held else ". Ask your Fused admin to allow http://localhost:3000.")
+        )
+    redirect_uri = f"http://localhost:{port}"
+    authorize_url = authorize_for(port)
 
     code: str | None = None
     denied: str | None = None
@@ -128,8 +178,7 @@ def main() -> int:
     try:
         server = HTTPServer(("localhost", port), Handler)
     except OSError:
-        print(loopback_port.held_message([port], "Fused sign-in"), file=sys.stderr)
-        return 1
+        return _fail(loopback_port.held_message([port], "Fused sign-in"))
     # Short per-request timeout inside a long overall deadline: handle_request
     # returns after each served request OR each quiet 5s window, so the loop
     # survives non-callback hits (favicon probes) and still ends on time.
@@ -152,11 +201,9 @@ def main() -> int:
     server.server_close()
 
     if denied is not None:
-        print(f"Authentication refused — {denied}", file=sys.stderr)
-        return 1
+        return _fail(f"The sign-in was refused: {denied}")
     if code is None:
-        print("Authentication timed out — sign-in was not completed.", file=sys.stderr)
-        return 1
+        return _fail("Sign-in timed out after 5 minutes — try again.")
 
     token_data = {
         "client_id": options.auth.client_id,
@@ -166,11 +213,25 @@ def main() -> int:
         "redirect_uri": redirect_uri,
         "code_verifier": code_verifier,
     }
-    resp = requests.post(
-        options.auth.oauth_token_url, json=token_data, timeout=options.request_timeout
-    )
-    resp.raise_for_status()
-    token = resp.json()
+    try:
+        resp = requests.post(
+            options.auth.oauth_token_url, json=token_data, timeout=options.request_timeout
+        )
+        resp.raise_for_status()
+        token = resp.json()
+    except requests.exceptions.SSLError as e:
+        # A company proxy that inspects HTTPS presents its own certificate,
+        # which Python's bundle does not trust (the browser uses the system's).
+        return _fail(
+            f"Signed in, but this computer could not finish it securely with "
+            f"{urlparse(options.auth.oauth_token_url).hostname}: {e.__class__.__name__}. "
+            f"A company network proxy may be inspecting HTTPS."
+        )
+    except Exception as e:  # noqa: BLE001 - said to the page, then the child ends
+        return _fail(
+            f"Signed in, but the token exchange with "
+            f"{urlparse(options.auth.oauth_token_url).hostname} failed: {e}"
+        )
     token["expires_at"] = (
         datetime.now(timezone.utc) + timedelta(seconds=token["expires_in"] - 1)
     ).isoformat()

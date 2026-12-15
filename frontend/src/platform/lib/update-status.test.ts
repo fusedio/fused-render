@@ -10,6 +10,7 @@ import {
   shouldCheckOnReturn,
   updateLabel,
   updateRelevant,
+  updateWaiting,
 } from "./update-status";
 
 function status(overrides: Partial<UpdateStatus>): UpdateStatus {
@@ -150,5 +151,15 @@ describe("checkNowLabel", () => {
   it("holds an answer long enough to read, not long enough to look stuck", () => {
     expect(CHECK_RESULT_HOLD_MS).toBeGreaterThanOrEqual(3_000);
     expect(CHECK_RESULT_HOLD_MS).toBeLessThanOrEqual(6_000);
+  });
+});
+
+describe("updateWaiting", () => {
+  it("is true for a found, installing, failed or installed update, not a check-only one", () => {
+    expect(updateWaiting(null, "ready")).toBe(false);
+    expect(updateWaiting(status({ state: "available", check_only: true }), "ready")).toBe(false);
+    expect(updateWaiting(status({ state: "available", check_only: false }), "ready")).toBe(true);
+    expect(updateWaiting(status({ state: "error" }), "ready")).toBe(true);
+    expect(updateWaiting(status({ state: "installed" }), "ready")).toBe(true);
   });
 });

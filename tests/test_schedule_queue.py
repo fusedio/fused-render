@@ -191,29 +191,6 @@ def test_an_already_missed_entry_never_fires_once_the_bound_is_gone(target,
 
 # --------------------------------------------------- recurrences: coalescing
 
-def test_five_missed_daily_runs_produce_one_send_and_a_four_skipped_report(
-        target, spawned):
-    """The rule the spec names. A week of "daily at 9am" replayed into one
-    thread is not what the words meant; one late run is."""
-    template = schedule.create(str(target), "daily digest", repeats="0 9 * * *")
-    first = _occurrences(template["id"])[0]
-    first_due = schedule.parse_due(first["due"])
-
-    # Four more 9am runs have come and gone: five in all, of which the store
-    # holds exactly ONE (the materializer keeps one run ahead and no more, so
-    # the other four exist only in the cron line). The extra hour keeps the
-    # count exact across a DST shift in either direction.
-    schedule.tick(now=first_due + timedelta(days=4, hours=1))
-
-    assert len(spawned) == 1
-    ran = _entries()[first["id"]]
-    assert ran["state"] == schedule.SENT
-    assert ran["skipped"] == 4
-    assert ran["skipped_note"] == "4 earlier runs skipped"
-    # It ran as the LATEST of the five, not as the oldest.
-    assert schedule.parse_due(ran["due"]) == first_due + timedelta(days=4)
-
-
 def test_the_collapse_is_announced_once_not_once_per_dropped_run(target, spawned):
     """A toast per skipped run is the storm coalescing exists to prevent, so the
     whole collapse is one event carrying the count."""

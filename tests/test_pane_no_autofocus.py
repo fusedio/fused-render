@@ -7,16 +7,9 @@ file from the keyboard. It surfaced with the claude template, whose composer
 autofocused, but nothing about it was claude-specific: any template with an
 input would do the same.
 
-So it is a CONTRACT, and this pins the three pieces of it that live outside the
-shell's own TypeScript (frontend/.../platform/lib/frame-focus.test.ts covers that
-half):
-
-  * the param has ONE spelling, read out of the shell's own source rather than
-    typed here a second time — runtime.js and the shell agree or this fails;
-  * runtime.js's reader answers the way the shell's does, run for real under
-    node rather than eyeballed;
-  * every live thumbnail frame is built by the one helper that makes a frame a
-    picture (`thumbFrame`), counted against the iframes in the file.
+So it is a CONTRACT: the shell and runtime.js spell the param the same way,
+and runtime.js's reader is run for real under node
+(frontend/.../platform/lib/frame-focus.test.ts covers the shell's half).
 
 Repo memory is explicit that a headless probe cannot see focus at all, which is
 exactly why these are the decisions being tested and not the behaviour: the
@@ -51,20 +44,15 @@ def _fn(path, opener, end):
     return src[a : src.index(end, a) + len(end)]
 
 
-def _shell_param():
-    """The param name the shell writes, read out of the shell's own source."""
-    src = open(SHELL, encoding="utf-8").read()
-    m = re.search(r'NO_FOCUS_PARAM = "([^"]+)"', src)
-    assert m, "the shell no longer names the no-focus param at all"
-    return m.group(1)
-
-
 def test_the_shell_and_the_runtime_spell_the_param_the_same_way():
-    """A signal only one side recognises is not a signal."""
-    runtime = open(RUNTIME, encoding="utf-8").read()
-    m = re.search(r'NO_FOCUS_PARAM = "([^"]+)"', runtime)
-    assert m, "runtime.js no longer names the no-focus param"
-    assert m.group(1) == _shell_param() == "_nofocus"
+    """A signal only one side recognises is not a signal. Each side's spelling
+    is read out of its own source, so this compares the two, not a literal."""
+    spelled = []
+    for path in (RUNTIME, SHELL):
+        m = re.search(r'NO_FOCUS_PARAM = "([^"]+)"', open(path, encoding="utf-8").read())
+        assert m, f"{path} no longer names the no-focus param"
+        spelled.append(m.group(1))
+    assert spelled[0] == spelled[1]
 
 
 def test_the_runtime_reads_the_signal_the_way_the_shell_writes_it():
@@ -81,42 +69,3 @@ def test_the_runtime_reads_the_signal_the_way_the_shell_writes_it():
         fn + "\nconsole.log(JSON.stringify(%s.map((s) => noFocusRequested(s))));" % json.dumps(cases)
     )
     assert got == [True, True, False, False, False]
-
-
-# -- The card grids (D348) -----------------------------------------------------
-#
-# The same contract, one surface further out: a LIVE CARD THUMBNAIL is a picture
-# of an app, and focus inside a frame scrolls that frame into view — a scroll
-# that propagates out to the grid's own scroller. A thumbnail that took focus as
-# it mounted therefore jumped /apps to whatever row its card sits in, mid-scroll.
-# So every display-only thumbnail stamps `_nofocus=1` exactly as the pane does,
-# and these pin that none of the three places that build such a URL forgets it.
-
-# platform/ui, not apps/builder: the card moved when a third app began drawing
-# it (#765) and this path did not move with it, so the read raised
-# FileNotFoundError on every python job.
-CARD = os.path.join("frontend", "src", "platform", "ui", "AppPreviewCard.tsx")
-BOOKMARK_CARDS = os.path.join("frontend", "src", "apps", "explorer", "BookmarkCards.tsx")
-EMBED_SHELL = os.path.join("frontend", "src", "apps", "explorer", "Preview.tsx")
-
-
-def test_every_live_thumbnail_frame_goes_through_the_one_helper():
-    """`thumbFrame` is what makes a frame a picture — both URL stamps, the
-    sandbox/permissions seal, and the markup that keeps it out of the tab order
-    and off the scrollbar. Asserted as a COUNT against the iframes in the file,
-    so a third thumbnail branch cannot ship with four of the five parts, which
-    is exactly how D348 shipped `_preview` without `_nofocus`."""
-    for path in (CARD, BOOKMARK_CARDS):
-        src = open(path, encoding="utf-8").read()
-        assert src.count("{...thumbFrame(") == src.count("<iframe"), path
-        # Nothing builds a thumbnail URL by hand any more.
-        assert "withNoFocus(" not in src, path
-        assert "src={`/render" not in src, path
-
-
-def test_the_embed_shell_forwards_the_stamp_with_the_thumbnail_flag():
-    """A card peek loads the EMBED shell, and the app itself is the frame that
-    shell renders inside — so the signal has to travel one hop further. It rides
-    on the thumbnail flag, which already inherits through nested frames."""
-    src = open(EMBED_SHELL, encoding="utf-8").read()
-    assert '"&_preview=1&_nofocus=1"' in src

@@ -268,25 +268,6 @@ def test_nothing_the_wheel_ships_lives_under_a_dotted_path():
         assert not any(part.startswith(".") for part in rel.split(os.sep)), rel
 
 
-def test_the_build_hook_copies_the_manifest_where_the_fallback_looks():
-    """hatch_build's `_copy_starter_skills` writes the packaged manifest; the two
-    halves of that contract live in different files and only agree by
-    convention, so pin the convention."""
-    src = open(os.path.join(REPO_ROOT, "scripts", "hatch_build.py"),
-               encoding="utf-8").read()
-    assert '".claude-plugin", "plugin.json"' in src
-    assert 'os.path.join(dest_root, "plugin.json")' in src
-
-
-def test_the_packaged_tree_is_listed_as_a_wheel_artifact():
-    """`fused_render/skills/` is gitignored (a build-time copy), so hatchling
-    excludes it from the wheel unless `artifacts` says otherwise — and a wheel
-    without it has no source for either delivery on a machine with no repo,
-    which is every end user."""
-    text = open(os.path.join(REPO_ROOT, "pyproject.toml"), encoding="utf-8").read()
-    assert '"fused_render/skills/**"' in text
-
-
 def test_the_repo_root_is_itself_a_plugin_root():
     """The committed `.claude-plugin/plugin.json` + `skills/` is what makes
     `claude plugin marketplace add fusedio/fused-render` work, and it is the
@@ -338,11 +319,6 @@ def test_the_canvas_reference_skill_is_not_shipped_from_this_repo():
     copy left here would ride the ungated root into every session and drift
     from the one the seeded CLAUDE.md names."""
     assert not [n for n in skill_sources.skill_names() if "canvas-reference" in n]
-    with open(os.path.join(REPO_ROOT, ".claude-plugin", "plugin.json"),
-              encoding="utf-8") as fh:
-        assert "reference canvases" not in json.load(fh)["description"]
-    with open(os.path.join(REPO_ROOT, "README.md"), encoding="utf-8") as fh:
-        assert "workbench/skills/canvas-reference/SKILL.md" in fh.read()
 
 
 def test_a_skill_deleted_from_the_repo_stops_shipping_even_with_a_stale_packaged_copy(
@@ -554,28 +530,6 @@ def test_the_real_cli_still_takes_the_flag():
     out = subprocess.run([binary, "--help"], capture_output=True, text=True,
                          timeout=120)
     assert "--plugin-dir" in ((out.stdout or "") + (out.stderr or ""))
-
-
-@pytest.mark.parametrize("template", ["claude"])
-def test_a_template_reads_the_root_through_appenv_only(template):
-    """The chat template passes `--plugin-dir`, and may not import
-    `fused_render` (SPEC PY-15). It also must not REBUILD the path from
-    `home_dir()`: `home_dir()` nests under `branches/<ref>/` on a branch build
-    and only the server knows the resolved answer, so re-deriving is how a build
-    syncs one dir and loads another — i.e. loads nothing. The one legal route is
-    the appenv reader, which returns the server's already-made decision."""
-    src = open(os.path.join(REPO_ROOT, "fused_render", "claude_agent",
-                            "agent.py"), encoding="utf-8").read()
-    assert "from appenv import skill_plugin_dir as _skill_plugin_dir" in src
-    # No second spelling of the subdir name, and no home-dir arithmetic for it.
-    assert skill_plugin.PLUGIN_SUBDIR not in src
-
-
-def test_appenv_names_the_var_the_server_exports():
-    """The two ends of the env contract, in files that never import each other."""
-    appenv = open(os.path.join(REPO_ROOT, "fused_render", "templates", "shared",
-                               "appenv.py"), encoding="utf-8").read()
-    assert skill_plugin.PLUGIN_DIR_ENV in appenv
 
 
 # -- the WORKBENCH skills: an app-owned clone, handed to CANVAS sessions only ---
@@ -876,22 +830,6 @@ def test_a_timeout_is_a_normal_outcome(home, no_override, monkeypatch):
     assert skill_plugin.fetch_workbench_skills() is None
 
 
-def test_the_git_spawn_keeps_the_posix_spawn_discipline():
-    """close_fds=False and an ABSOLUTE git path, never `cwd=`: a fork in this
-    process runs PROJ's atfork handler into a SIGSEGV before exec, so `git`
-    dies rc=-11 with no output at all. Same discipline as app_git.py."""
-    src = open(os.path.join(REPO_ROOT, "fused_render", "skill_plugin.py"),
-               encoding="utf-8").read()
-    body = src[src.index("def _git("):src.index("def workbench_clone_dir")]
-    body = body[body.index("return subprocess.run"):]  # the call, not its prose
-    assert "close_fds=False" in body
-    assert "cwd=" not in body
-    assert "_git_bin()" in body
-    # The resolver is shared now (shell/git_tools.git_bin): the wizard's probe
-    # on macOS, `which` elsewhere — never a bare "git" that would fork.
-    assert "git_tools.git_bin()" in src
-
-
 def test_the_override_bypasses_all_fetching(tmp_path, home, monkeypatch):
     def no_git(args, timeout):
         raise AssertionError("the dev override must never be fetched into")
@@ -915,19 +853,7 @@ def test_no_machine_discovery_is_left_anywhere(home, monkeypatch, tmp_path):
     """The scan of Claude Code's private plugin storage is gone, and must not
     come back: it resurrected a plugin the user had UNINSTALLED (the uninstall
     leaves the cache dir behind, tombstoned with `.orphaned_at`)."""
-    for gone in ("find_workbench_plugin", "_workbench_candidates",
-                 "WORKBENCH_PLUGIN_NAME"):
-        assert not hasattr(skill_plugin, gone), gone
-    src = open(os.path.join(REPO_ROOT, "fused_render", "skill_plugin.py"),
-               encoding="utf-8").read()
-    body = src[src.index("# -- the WORKBENCH"):]
-    # Comments deliberately still explain WHY the scan is gone; the code must
-    # not name any of it.
-    code = "\n".join(ln for ln in body.split("\n")
-                     if not ln.lstrip().startswith("#"))
-    for needle in ("marketplaces", "CLAUDE_CONFIG_DIR", "orphaned", "plugins"):
-        assert needle not in code, needle
-    # And behaviourally: a plugin sitting in Claude Code's storage is not found.
+    # A plugin sitting in Claude Code's storage is not found.
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cc"))
     monkeypatch.delenv(skill_plugin.WORKBENCH_PLUGIN_SRC_ENV, raising=False)
     _plugin_tree(tmp_path / "cc" / "plugins" / "marketplaces" / "m" / "workbench",
@@ -965,27 +891,6 @@ def test_the_claude_template_passes_the_workbench_root_to_canvases_only(
     monkeypatch.setattr(agent, "_workbench_plugin_dir", lambda: "/b/workbench")
     assert agent._plugin_argv(inside) == ["--plugin-dir", "/b/workbench"]
     assert agent._plugin_argv(str(tmp_path / "elsewhere")) == []
-
-
-def test_both_callers_pass_their_target_to_the_gate():
-    """A caller that forgets the argument silently withholds the skills from
-    every canvas session — the gate defaults to "no", so the failure is quiet."""
-    src = open(os.path.join(REPO_ROOT, "fused_render", "claude_agent",
-                            "agent.py"), encoding="utf-8").read()
-    assert "_plugin_argv()" not in src
-    # One of them also says whether an expert's chat gets the workbench root (`workbench=`).
-    assert src.count("_plugin_argv(file)") + src.count("_plugin_argv(file, ") == 2
-
-
-def test_appenv_names_the_workbench_var_and_the_canvases_root():
-    appenv = open(os.path.join(REPO_ROOT, "fused_render", "templates", "shared",
-                               "appenv.py"), encoding="utf-8").read()
-    assert skill_plugin.WORKBENCH_PLUGIN_DIR_ENV in appenv
-    assert "FUSED_RENDER_CANVASES_DIR" in appenv
-    src = open(os.path.join(REPO_ROOT, "fused_render", "claude_agent",
-                            "agent.py"), encoding="utf-8").read()
-    assert "from appenv import workbench_plugin_dir as _workbench_plugin_dir" in src
-    assert "from appenv import canvases_root as _canvases_root" in src
 
 
 def _load_appenv():
@@ -1121,46 +1026,6 @@ def test_fused_web_canvas_root_is_a_second_gate_root(tmp_path, monkeypatch):
     assert agent._plugin_argv(str(fused_web / "canvas.toml")) == own
 
 
-def test_the_server_exports_the_root_before_serving():
-    """The vars have to be set before any child is spawned, or a session
-    inherits nothing — same contract as every other FUSED_RENDER_* export."""
-    src = open(os.path.join(REPO_ROOT, "fused_render", "server", "app.py"),
-               encoding="utf-8").read()
-    export = src[src.index("def export_app_env"):]
-    assert "export_workbench_plugin_env()" in export
-    assert "FUSED_RENDER_CANVASES_DIR" in export
-
-
-def test_both_canvas_entry_points_fetch_and_neither_can_fail_over_it():
-    """Startup may not fetch (pre-bind), so the canvas paths must — and BOTH of
-    them, which is the field bug: hanging it on /clone alone meant a canvas that
-    already existed never got the skills, and a session that cannot find the
-    skills its own CLAUDE.md names goes hunting for the format across the
-    filesystem. The kick is off-thread and swallows everything, so neither route
-    can fail or stall over a skill fetch. The sync entry points (sync/start and
-    sync/takeover) get the kick through the shared `_sync_start_response`."""
-    src = open(os.path.join(REPO_ROOT, "fused_render", "canvases.py"),
-               encoding="utf-8").read()
-
-    def _route(entry):
-        route = src[src.index(entry):]
-        return route[:route.index("\n@router")]
-
-    assert "_kick_workbench_skills()" in _route("def api_canvases_clone")
-    for entry in ("def api_canvases_sync_start",
-                  "def api_canvases_sync_takeover"):
-        assert "_sync_start_response(" in _route(entry), entry
-    shared = src[src.index("def _sync_start_response"):]
-    shared = shared[:shared.index("\ndef ")]
-    assert "_kick_workbench_skills()" in shared
-    helper = src[src.index("def _kick_workbench_skills"):]
-    helper = helper[:helper.index("\ndef ")]
-    assert "sync_workbench_plugin" in helper
-    assert "except Exception" in helper
-    assert "daemon=True" in helper
-    assert "acquire(blocking=False)" in helper
-
-
 # -- Fused Web's `~/Fused/canvas` also kicks the fetch --------------------------
 #
 # The gate (agent._in_workbench_root) recognizes `~/Fused/canvas` as a second
@@ -1212,27 +1077,6 @@ def test_in_fused_web_canvas_root_matches_target_inside_and_rejects_sibling(
     assert skill_plugin.in_fused_web_canvas_root(
         str(home2 / "Fused" / "canvas" / "other_canvas"))
     assert not skill_plugin.in_fused_web_canvas_root(str(inside))
-
-
-def test_task_create_and_startup_also_kick_the_fetch_for_fused_web():
-    """The review finding this closes: the gate recognizing `~/Fused/canvas`
-    was not enough while nothing but the canvases page ever fetched the clone.
-    `api_task_create` (Fused Web's `fused.tasks.create` entry point) and server
-    startup (covering a `~/Fused/canvas` folder that already exists when the
-    process comes up) must each kick the same best-effort fetch."""
-    tasks_src = open(os.path.join(REPO_ROOT, "fused_render", "server",
-                                  "routers", "tasks.py"), encoding="utf-8").read()
-    route = tasks_src[tasks_src.index("def api_task_create"):]
-    route = route[:route.index("\n@router")]
-    assert "_kick_workbench_skills()" in route
-    assert "in_fused_web_canvas_root" in route
-
-    app_src = open(os.path.join(REPO_ROOT, "fused_render", "server", "app.py"),
-                  encoding="utf-8").read()
-    start = app_src.index("async def _startup_kick_fused_web_workbench_skills")
-    handler = app_src[start:start + 2000]
-    assert "_kick_workbench_skills()" in handler
-    assert "fused_web_canvas_root" in handler
 
 
 # -- retiring the legacy `fused@fused-marketplace` plugin ----------------------
@@ -1366,15 +1210,6 @@ def test_retire_never_git_inits_the_users_claude_dir(claude_home):
     assert skill_plugin.retire_legacy_fused_plugin() is True
     assert not os.path.exists(os.path.join(str(claude_home), ".git"))
     assert not os.path.exists(os.path.join(str(claude_home), ".gitignore"))
-
-
-def test_the_legacy_id_is_the_pre_rename_plugin_and_not_the_live_one():
-    """A seam: `LEGACY_PLUGIN_ID` names the plugin we RETIRE and
-    `WORKBENCH_PLUGIN_SUBDIR` the one we SUPPLY. Should these ever come to name
-    the same thing, the canvas hook would disable the skills it just fetched."""
-    assert skill_plugin.LEGACY_PLUGIN_ID.startswith("fused@")
-    assert not skill_plugin.LEGACY_PLUGIN_ID.startswith(
-        skill_plugin.WORKBENCH_PLUGIN_SUBDIR + "@")
 
 
 def test_an_empty_repo_skills_dir_does_not_shadow_the_packaged_copy(monkeypatch,

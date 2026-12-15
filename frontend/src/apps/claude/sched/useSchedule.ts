@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelScheduledMessage,
   getSchedule,
-  getTasks,
 } from "@platform/lib/api";
 // THE ONE `/api/tasks` + `/api/tasks/changes` LOOP THIS DOCUMENT RUNS
 // (`shell/tasksPulse`, one of the four shell modules an app may import —
@@ -15,7 +14,7 @@ import {
 // that long-poll the instant the queue manager moves anything
 // (`tasks_watch.notify`), which is how the Tasks page repaints a queued row in
 // ~100ms while this pane sat on a 3-15s schedule lap and a 5s row-read floor.
-import { subscribeListing } from "@shell/tasksPulse";
+import { readListingOnce, subscribeListing } from "@shell/tasksPulse";
 import type { ChatController } from "../protocol/controller-api";
 import { useProjectQueueEnabled } from "../feature-flag";
 import { waitingFor } from "./waiting";
@@ -23,6 +22,7 @@ import {
   BLOCKED_PLACEHOLDER,
   COMEBACK_PLACEHOLDER,
   schedIsComeback,
+  schedComebackBookedAt,
   createScheduleWatcher,
   NAV_LOCKED_REASON,
   schedBlockReason,
@@ -75,6 +75,18 @@ export interface UseScheduleOptions {
    */
   isFront?: () => boolean;
   /**
+   * A TURN IS RUNNING IN THIS CHAT RIGHT NOW (the controller's own status).
+   * Only one thing reads it: the usage-limit comeback. Retry now (or the
+   * limit resetting early) runs a turn while the comeback stays booked until
+   * a reply retires it, and the chat used to draw "Paused on your usage
+   * limit", "Upcoming 20:11" and a shut "Paused until your usage limit
+   * resets…" box over the very turn that was answering (Akshil, 2026-12-04).
+   * A running chat is not paused: the comeback is held out of the block, the
+   * banner and the reason until the turn ends — and if that turn hits the
+   * limit again, it is back the moment the chat stops running.
+   */
+  running?: boolean;
+  /**
    * THE PROJECT QUEUE'S SWITCH (prefs `queue.enabled`), injectable so a suite
    * can drive both sides of it without touching a process-global. Omitted, it
    * is the same subscribed pref every chat embed already pays one `/api/prefs`
@@ -118,7 +130,13 @@ export interface UseScheduleOptions {
 
 export interface ScheduleApi {
   getSchedule(): Promise<{ entries?: SchedEntry[] }>;
-  getTasks(): Promise<{ tasks?: SchedTask[] }>;
+  /** The tasks listing — the document's held one (tasksPulse
+   *  `readListingOnce`); with `fresh`, or when `needs` says the held rows lack
+   *  what is looked for, a read that starts now. */
+  getTasks(opts?: {
+    fresh?: boolean;
+    needs?: (rows: SchedTask[]) => boolean;
+  }): Promise<{ tasks?: SchedTask[] }>;
   cancelScheduledMessage(id: string): Promise<unknown>;
 }
 
@@ -146,7 +164,13 @@ const REC_REFRESH_MS = 5000;
 
 const PLATFORM_API: ScheduleApi = {
   getSchedule: () => getSchedule() as Promise<{ entries?: SchedEntry[] }>,
-  getTasks: () => getTasks() as unknown as Promise<{ tasks?: SchedTask[] }>,
+  getTasks: (opts) => {
+    const needs = opts?.needs;
+    return readListingOnce({
+      fresh: opts?.fresh,
+      needs: needs && ((rows) => needs(rows as unknown as SchedTask[])),
+    }).then((tasks) => ({ tasks: tasks as unknown as SchedTask[] }));
+  },
   cancelScheduledMessage: (id) => cancelScheduledMessage(id),
 };
 
@@ -241,6 +265,17 @@ export interface ScheduleState {
    *  reader's own line, already admitted into this conversation's own order, and
    *  it never shuts anything. */
   blocked: boolean;
+  /** The usage-limit comeback is booked for this chat, even while a running
+   *  turn holds it out of `blockers`/`blocked`. */
+  comebackBooked: boolean;
+  /** When the newest booked usage-limit comeback PENDING on this session was
+   *  stored (epoch ms, 0 none) — queue on or off, held or not; a Retry now's
+   *  continue is not one (`schedComebackBookedAt`). */
+  comebackBookedAt: number;
+  /** A turn is running in this conversation: this chat's own, or — while a
+   *  comeback is listed — one the server's row says is in progress (a comeback
+   *  the scheduler fired, not yet adopted here). */
+  busy: boolean;
   /** Why, in one sentence, for the banner AND for the disabled button's tooltip
    *  and spoken name. `""` when nothing is off. */
   reason: string;
@@ -538,7 +573,64 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
    *  this conversation, whether or not any card is drawing it. `rec` is fetched
    *  for it (the chat's own task row, which carries the queue's fields), and flag
    *  off it is the block's own row exactly as before. */
-  const next = waitingHere[0] ?? null;
+  // ── a running chat is not paused on the limit (Akshil, 2026-12-04) ──────
+  //
+  // Retry now (or the limit resetting early) runs a turn while the comeback
+  // stays booked until a reply retires it, and the chat drew "Paused on your
+  // usage limit", the comeback's Upcoming row and a shut "Paused until…" box
+  // over the very turn that was answering. While a turn runs — and until the
+  // schedule has been re-read after it (`settling`), because the server
+  // retires the comeback on the reply and a stale copy would flash the pause
+  // back for a whole lap — the comeback is HELD OUT: out of the block, the
+  // banner, the reason, the placeholder AND `next` below, so Stop, the armed
+  // state and the task chip all speak about the entry on screen, never the
+  // hidden comeback (Bugbot, PR #2684). Every other waiting message decides
+  // exactly as before: a calendar message still shuts the box while a turn
+  // runs.
+  const running = !!opts.running;
+  /** The comeback is booked, held or not — for the chat's own reading of its
+   *  limit card (`comebackBanner`, `comebackPending`), which must not change
+   *  just because a turn is running. */
+  const comebackBooked = schedIsComeback(blockers[0]);
+  // Off the poll's OWN rows, not `blockers`: under the queue `blockers` is
+  // always empty, so the server's In Progress word below was never subscribed
+  // there and a scheduler-run retry was drawn as paused (2026-12-07).
+  const anyComeback = allBlockers.some((e) => schedIsComeback(e));
+  /** The newest booked comeback still PENDING on this session, wherever it is
+   *  drawn (epoch ms, 0 none) — what a newer reply cancels
+   *  (`ControllerDeps.comebackBookedAt`) and what the limit card may call "a
+   *  follow-up is scheduled". */
+  const comebackBookedAt = useMemo(() => schedComebackBookedAt(allBlockers), [allBlockers]);
+  /**
+   * …AND THE SERVER'S WORD, because the chat is not always the one running
+   * the turn. A Retry now pressed while the limit turn's liveness window is
+   * still open is run by the SCHEDULER a few seconds later, and this chat
+   * never adopts it — so `running` stayed false while the turn ran and the
+   * pause was drawn over it (QA 2026-12-04, header ring yellow under a
+   * "Paused on your usage limit" banner). The conversation's own `/api/tasks`
+   * row says In Progress then. Read off the shared listing feed, and ONLY
+   * while a comeback is booked: with the queue off nothing else here
+   * subscribes, and a chat with no comeback pays for nothing.
+   */
+  const [rowRunning, setRowRunning] = useState(false);
+  useEffect(() => {
+    if (!anyComeback || !sessionId) {
+      setRowRunning(false);
+      return;
+    }
+    return rowsFeed.current((rows) => {
+      const own = rows.find((t) => t.key === sessionId);
+      setRowRunning(own?.status === "in_progress");
+    });
+  }, [anyComeback, sessionId]);
+  const busyNow = running || rowRunning;
+  const [settling, setSettling] = useState(false);
+  const wasBusy = useRef(busyNow);
+  const holding = busyNow || settling;
+  const next =
+    (!queueOn && holding
+      ? waitingHere.find((e) => !schedIsComeback(e))
+      : waitingHere[0]) ?? null;
   const nextId = next ? String(next.id) : "";
   /**
    * WHAT THE CHAT STILL PAYS FOR EVEN WITH NO CARD DRAWN: the `/api/tasks` row.
@@ -704,9 +796,20 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     if (rowBusy.current || (recRow.id === nextId && !stale)) return;
     const id = nextId;
     rowBusy.current = true;
+    // A NEW MESSAGE'S FIRST READ STARTS NOW; THE FLOOR'S RE-READS TAKE THE
+    // HELD ROWS. Neither is a download of this hook's own any more: both go
+    // through the document's one listing (`readListingOnce`). A message that
+    // has just started blocking may name a row the held listing has not heard
+    // of yet, and with the flag off that first read is the only one it gets.
+    // The re-reads are the floor under the live row below, which follows the
+    // very feed that keeps the held rows current — and held rows with no row
+    // for this message are no answer: those re-reads start a read, as before.
+    const fresh = recRow.id !== nextId;
+    const needs = (rows: SchedTask[]) =>
+      !!schedFindTask(rows, nextRef.current, live.current.sessionId, live.current.leaderId);
     void (async () => {
       try {
-        const data = await hooks.current.api.getTasks();
+        const data = await hooks.current.api.getTasks({ fresh, needs });
         // The entry may have been stopped while this was in flight. T's
         // `schedTaskRec` throws that answer away by comparing ids at READ time;
         // storing the id beside the row does the same job here.
@@ -863,6 +966,38 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
    *  a banner about the wrong message. */
   const blockAbout = queueOn ? (calendarHere[0] ?? null) : next;
 
+  // A TURN THE SERVER SAYS IS RUNNING HERE, NOT YET ADOPTED (a comeback the
+  // scheduler just fired): ask the schedule now rather than at the end of the
+  // lap, so the chat picks the run up — its running line, its reply — in a
+  // second instead of up to a lap later (QA 2026-12-07).
+  useEffect(() => {
+    if (rowRunning && !running) void watcher.tick();
+  }, [rowRunning, running, watcher]);
+
+  // The held comeback's re-read once the turn is over (see `holding` above).
+  useEffect(() => {
+    const was = wasBusy.current;
+    wasBusy.current = busyNow;
+    // ONLY WITH A COMEBACK BOOKED: every other turn end costs no extra
+    // schedule read (the mount/replacement read count is a contract —
+    // ClaudeChat.boot "THE SCHEDULE RESET WAITS FOR A TRANSCRIPT REPLACEMENT").
+    if (!was || busyNow || !anyComeback) return;
+    setSettling(true);
+    void watcher.tick().finally(() => setSettling(false));
+  }, [busyNow, watcher, anyComeback]);
+  /** The block as the reader sees it: the comeback out of it while held. */
+  const shownBlockers = useMemo(
+    () => (holding ? blockers.filter((e) => !schedIsComeback(e)) : blockers),
+    [blockers, holding],
+  );
+  /** The entry the block is ABOUT once a held comeback steps aside — the
+   *  first waiting entry that is not one. */
+  const heldAbout =
+    holding && queueOn ? (calendarHere.find((e) => !schedIsComeback(e)) ?? null) : blockAbout;
+  const shut = holding ? blocked && !!heldAbout : blocked;
+  /** A card the chat actually DRAWS, for the bottom-pin below. */
+  const cardShown = hasCard && !(holding && waitingHere.every((e) => schedIsComeback(e)));
+
   // ── the layout-shift correction (T:17198-17213) ───────────────────────────
   //
   // The card sits directly above the composer, so the one thing it must never
@@ -874,9 +1009,9 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
   // is nothing to correct.
   const wasBlocked = useRef(false);
   useEffect(() => {
-    if (hasCard && !wasBlocked.current) followBottom?.();
-    wasBlocked.current = hasCard;
-  }, [hasCard, followBottom]);
+    if (cardShown && !wasBlocked.current) followBottom?.();
+    wasBlocked.current = cardShown;
+  }, [cardShown, followBottom]);
 
   // ── the way back out of an armed stop (T:17353-17377) ─────────────────────
   //
@@ -980,19 +1115,22 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     })();
   }, [next, armedId, watcher, api]);
 
-  const locked = !blocked && !!navLocked;
-  const reason = blocked ? schedBlockReason(blockAbout) : locked ? NAV_LOCKED_REASON : "";
+  const locked = !shut && !!navLocked;
+  const reason = shut ? schedBlockReason(heldAbout) : locked ? NAV_LOCKED_REASON : "";
 
   return {
-    blockers,
+    blockers: shownBlockers,
     waitingHere,
     allRows,
-    blocked,
+    blocked: shut,
     pendingIds,
     ranSessions,
     reason,
-    placeholder: schedIsComeback(blockAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
-    schedDisabled: blocked || locked,
+    placeholder: schedIsComeback(heldAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
+    comebackBooked,
+    comebackBookedAt,
+    busy: busyNow,
+    schedDisabled: shut || locked,
     rec,
     row: liveRow,
     recGen: recRow.gen,

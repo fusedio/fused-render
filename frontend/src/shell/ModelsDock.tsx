@@ -289,7 +289,7 @@ function ModelRow({
   );
 }
 
-// A conflicted capability's row (SPEC-model-slot-conflict.md §4). Drawn
+// A conflicted capability's row. Drawn
 // through the same `NotificationCard` as a model row, but using all THREE of
 // its action slots at once — the one row shape on this bar that needs more
 // than `liveAction` alone: `liveAction` ("Stop both") is the row's one verb
@@ -297,15 +297,15 @@ function ModelRow({
 // two "Keep <model>" choices ride `navAction`/`extraAction` since each is a
 // choice between destinations rather than a single live action.
 //
-// NOT THE SAME SHAPE AS THE CLIENT NOTIFICATION (see `DECISIONS-model-slot-
-// conflict.md`): `notify()`'s own `NotificationInput` only carries two action
-// slots (`action`/`extraAction`), not three, so the toast this capability
-// also raises offers "Keep <the model that just lost>" and "Stop both" —
-// dismissing it is equivalent to keeping whichever model is still resident,
-// since the supervisor already refuses the other one on every retry with or
-// without an explicit hold. This dock row has no such ceiling — it talks
-// straight to `NotificationCard`, which already has a third slot — so it
-// offers the full three choices the spec asks for.
+// NOT THE SAME SHAPE AS THE CLIENT NOTIFICATION: `notify()`'s own
+// `NotificationInput` only carries two action slots (`action`/`extraAction`),
+// not three, so the toast this capability also raises offers "Keep <the model
+// that just lost>" and "Stop both" — dismissing it is equivalent to keeping
+// whichever model is still resident, since the supervisor already refuses the
+// other one on every retry with or without an explicit hold. This dock row
+// has no such ceiling — it talks straight to `NotificationCard`, which
+// already has a third slot — so it offers the full three choices the spec
+// asks for.
 function ConflictRow({
   conflict,
   onKeep,
@@ -368,7 +368,7 @@ function ConflictRow({
   // resident is still answering normally throughout — only the OTHER
   // contenders' loads are refused — so the tooltip says who stays loaded
   // rather than claiming nobody is making progress (B7).
-  // Requesters, not model names (SPEC-model-slot-conflict.md §1): "Notes app
+  // Requesters, not model names: "Notes app
   // and Chat are both trying to use the text model" names who is fighting,
   // not what they're fighting over — `label` already says that. A model with
   // no entry in `requesters` was asked for by a caller the supervisor could
@@ -446,8 +446,8 @@ export function ModelsCardView({
   onReleaseConflict = async () => {},
 }: {
   models: AiLoadedModel[];
-  /** Capabilities currently fighting over a slot (`AiRuntime.conflicts`,
-   *  SPEC-model-slot-conflict.md §4). Optional and empty-defaulted — the
+  /** Capabilities currently fighting over a slot
+   *  (`AiRuntime.conflicts`). Optional and empty-defaulted — the
    *  overwhelmingly common case draws no conflict row at all. */
   conflicts?: AiConflict[];
   /** This machine's memory ceiling (`AiRuntime.memoryCeilingBytes`), for the
@@ -560,8 +560,7 @@ export default function ModelsDock() {
   const runtime = useAiRuntime();
   const chip = useStatusChip("models");
 
-  // This row IS "the shell's own conflict controls" the spec names
-  // (SPEC-model-slot-conflict.md §1) — its Unload always claims `user`,
+  // This row IS "the shell's own conflict controls" — its Unload always claims `user`,
   // never refused for contention and clearing any standing conflict on this
   // capability, the same as the AI Models page's own Load/Unload buttons.
   const onUnload = async (model: string) => {

@@ -43,7 +43,7 @@ export default function EmbedStrip({ fsPath, isDir }: { fsPath: string; isDir: b
   const name = fsPath.split("/").filter(Boolean).pop() || fsPath;
   // Full page load, not `navigate`: the prefix (embed vs view) is read once
   // at module init, so switching it IS a new document. The query rides along
-  // so the explorer opens the SAME page: `_mode`, `_side`, a grid selection —
+  // so the explorer opens the SAME page: `_mode`, a grid selection —
   // whatever this embed was showing. Preview's fullscreen button is the main
   // producer (it stamps the view's query onto the embed URL), and this is its
   // way back. A folder resolves to its entry page first — the CLI/link case,

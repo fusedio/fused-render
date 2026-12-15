@@ -17,7 +17,7 @@ export function ErrorBanner({
       response body that carries one. Draws the button that opens the screen
       fixing the cause; nothing when there is none. */
   fix?: FixId | unknown;
-  // A "Explain with AI" action (SPEC-doctor-git-ai-errors.md Part A) —
+  // A "Explain with AI" action —
   // opt-in, because this component has no idea what kind of error its
   // children describe. A call site passes this for a system/runtime error
   // (an unexpected failure, or a curated one with a written remedy); a

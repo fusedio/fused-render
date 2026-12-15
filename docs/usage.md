@@ -270,7 +270,7 @@ engines in AI Models) are in the list too, as a row that takes you there.
 
 | Heading | Page | What is in it |
 |---|---|---|
-| **App** | **General** | Appearance and colour theme · native windows · the launcher's shortcuts (macOS) · automatic update downloads · the process Monitor · Reader |
+| **App** | **General** | Appearance and colour theme · native windows · the launcher's shortcut (macOS) · automatic update downloads · the process Monitor · Reader |
 | | **Accounts** | Hugging Face |
 | | **Fused Workbench** | Enable Fused Workbench (which is also Canvases; off by default) · Fused hosted and On-prem, each a switch with its sign-in · under On-prem, loading its workbench through a local proxy (`canvases_embed_proxy_enabled` under `[render]` in `~/.fused/settings.toml` overrides that switch). Unstable has no switch: it is on by itself for an `@fused.io` account signed in to Fused hosted |
 | | **Experimental flags** (beta) | Rail extras · Expert bots · Chromium engine for windows. All off by default |

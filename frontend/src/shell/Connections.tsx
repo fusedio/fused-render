@@ -38,7 +38,8 @@ import { SkeletonLines } from "@platform/ui/Skeleton";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
 import { PointerRow } from "./settings/ai";
-import { rowId, SettingHelp, SettingsViewContext } from "./settings/SettingRow";
+import { SettingHelp } from "@platform/ui/SettingHelp";
+import { rowId, SettingsViewContext } from "./settings/SettingRow";
 
 // The contract and its helpers, re-exported for the callers (and the test)
 // that reached them here before they moved to platform/lib/connect.ts.

@@ -313,7 +313,7 @@ class Cover {
 }
 
 /** The Home tab's frame, in a workspace host (WorkspaceHost `.ws-frame`):
- *  the one on screen. Null in a plain window. */
+ *  the one on screen. Null anywhere else. */
 function homeFrame(): HTMLIFrameElement | null {
   for (const f of Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.ws-frame"))) {
     if (f.getBoundingClientRect().width > 0) return f;
@@ -321,8 +321,8 @@ function homeFrame(): HTMLIFrameElement | null {
   return null;
 }
 
-/** The Home page: in this document (a plain window), or inside the Home
- *  tab's frame (a workspace host; same origin). Null until it has mounted. */
+/** The Home page: in this document (a shell that is not a host), or inside
+ *  the Home tab's frame (a workspace host; same origin). Null until it has mounted. */
 function homePage(): HTMLElement | null {
   const own = document.querySelector<HTMLElement>("#content > .files-home");
   if (own) return own;

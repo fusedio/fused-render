@@ -19,8 +19,6 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import type { UserTurn } from "../protocol/controller-api";
 import { annStanza } from "../protocol/wire";
@@ -134,39 +132,4 @@ test("no receipt line at all → NO door, and no hover control either (P3R1-7)",
   const r = mount(<Turn turn={user({ raw: WIRE })} onShowSent={() => {}} />);
   expect(find(r, "attach")).toHaveLength(0);
   expect(find(r, "sentbtn")).toHaveLength(0);
-});
-
-test("the hover control is gone from the SOURCE and the SHEET (P3R1-7)", () => {
-  const src = readFileSync(join(import.meta.dir, "Turn.tsx"), "utf8");
-  expect(src).not.toContain('className="sentbtn"');
-  expect(src).not.toContain("what was sent<");
-  for (const sheet of ["../styles/transcript.css", "../styles/chat.css"]) {
-    const css = readFileSync(join(import.meta.dir, sheet), "utf8");
-    // The name survives only in the note that says why it is gone.
-    expect(css).not.toContain(".sentbtn {");
-    expect(css).not.toContain(".sentbtn,");
-    expect(css).not.toContain(".sentbtn:");
-  }
-});
-
-test("the app-state caption's CSS went with it — no `.attach` rules in the sheet", () => {
-  const sheet = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  expect(sheet).not.toContain(".turn.user .attach");
-  expect(sheet).not.toContain("button.attach");
-});
-
-test("the panel wears the app's modal chrome, not its own (R4-1)", () => {
-  const src = readFileSync(join(import.meta.dir, "SentPop.tsx"), "utf8");
-  // The chassis EraseTaskModal (the Delete task dialog) uses — overlay, card,
-  // head ✕, focus trap, Esc/backdrop close, all of it once.
-  expect(src).toContain('from "@platform/ui/modal/Modal"');
-  // The shadcn dialog and the hand-rolled bar/pill it needed are gone.
-  expect(src).not.toContain("shadcn/ui/dialog");
-  expect(src).not.toContain("c-sentpop");
-  // The one section PR1 has keeps its heading and its pre block.
-  expect(src).toContain("Exact message the agent received");
-  expect(src).toContain("c-sent-wire");
-  // And nothing styles a box that no longer exists.
-  const css = readFileSync(join(import.meta.dir, "../styles/composer.css"), "utf8");
-  expect(css).not.toContain("c-sentpop");
 });
