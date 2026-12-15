@@ -62,6 +62,8 @@ export function shortcutGroups(): ShortcutGroup[] {
     { group: "Navigation", keys: ["A–Z"], label: "Type any letter to jump to search" },
     // App.tsx → lib/chat-focus: opens the side pane's chat if none is on screen.
     { group: "Navigation", keys: ["/"], label: "Focus the Claude chat" },
+    // The Tasks page takes "/" first for its own search (D1694).
+    { group: "Navigation", keys: ["/"], label: "Search tasks (on the Tasks page)" },
 
     // ---- Selection -------------------------------------------------------
     { group: "Selection", keys: [MOD_LABEL, "A"], label: "Select all" },

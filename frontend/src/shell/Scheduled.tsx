@@ -154,7 +154,7 @@ import {
 } from "./task-transcript-search";
 import { SearchQueryContext } from "./search-highlight";
 import { parseSearch, queryKey } from "@platform/lib/search-query";
-import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
+import { TOOLBAR_MERGE_LEVEL, TOOLBAR_SEARCH_LEVEL, useToolbarFit } from "./row-fit";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
 import {
@@ -1718,10 +1718,10 @@ export default function Scheduled({
   // the card answers — and this page hosts none of its own.
   // …AND IN A WORKSPACE TAB (header) the window's right panel is the peek:
   // the views stamp their items and send their presses to it.
-  // The toolbar folds its words before it clips them (shell/row-fit.ts).
-  // Keyed on whether the field holds words: then it stays on the row at every
-  // rung, and the ladder re-measures so other controls fold around it.
-  const [toolbar, toolbarRef] = useToolbarFit(filters.search ? "search-on" : undefined);
+  // The toolbar folds its words before it clips them (shell/row-fit.ts). The
+  // search folds to a magnifier whose field opens OVER the row (D1694), out
+  // of flow, so its words change no rung's need and are no reset key.
+  const [toolbar, toolbarRef] = useToolbarFit();
   // SCOPED OR NOT, THE SAME PEEK (2026-09-20). Until then the app page's Tasks
   // tab stayed disarmed and every press there navigated; now that tab hosts
   // the very same panel, portalled into the frame the app page draws around
@@ -2182,6 +2182,12 @@ export default function Scheduled({
               // REACHABLE, which is the difference between folding a filter and
               // taking it away.
               merged={toolbar.level >= TOOLBAR_MERGE_LEVEL}
+              // The ladder's search rung (D1694): the field is a magnifier
+              // that opens it over the toolbar, with a × to put it away.
+              folded={toolbar.level >= TOOLBAR_SEARCH_LEVEL}
+              // `/` searches on the page itself — not from the rail's card or
+              // the host's dialog copy, which live in the shell's document.
+              slashKey={!inCard && !dialog}
             />
             {/* IN THE RAIL'S TASKS CARD TOO (owner, 2026-12-01: "add + new
                 button in window A, new task popup window; let's not hide it" —

@@ -27,6 +27,10 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { isEditableTarget } from "@platform/lib/chat-focus";
+import { isOverlayOpen } from "@platform/lib/ui-overlay";
+import { hideHint } from "@platform/lib/hints";
+import { anyModalOpen } from "@platform/ui/modal/esc-stack";
 import {
   landingAnchor,
   matchReason,
@@ -1666,6 +1670,8 @@ export function TaskFilterControls({
   hideArchiveStatus = false,
   hideUpcomingStatus = false,
   merged = false,
+  folded = false,
+  slashKey = false,
   searchCount = null,
   searchMessages = 0,
   searching = false,
@@ -1715,6 +1721,17 @@ export function TaskFilterControls({
    * is the difference between the row fitting and the row wrapping.
    */
   merged?: boolean;
+  /**
+   * THE LADDER'S SEARCH RUNG (shell/row-fit.ts `TOOLBAR_SEARCH_LEVEL`, D1694):
+   * no room for the field on the row, so the search is a magnifier button.
+   * Pressed (or `/`), the field opens OVER the whole toolbar with a × that
+   * clears it and puts it away; Esc does the same. Words keep it open — a
+   * search that is on is never hidden behind an icon.
+   */
+  folded?: boolean;
+  /** `/` opens (folded) or focuses the search — the Tasks page's own key
+   *  (D1694), taken before the shell's "focus the chat". */
+  slashKey?: boolean;
 }) {
   // The search field's trailing seat, measured: its width is the input's
   // right padding, written straight to the field (no React state, no extra
@@ -1733,6 +1750,63 @@ export function TaskFilterControls({
     ro.observe(seat);
     return () => ro.disconnect();
   }, []);
+  // THE FOLDED SEARCH, OPEN (D1694): the field drawn over the toolbar. Open
+  // while the reader asked for it, and always while it holds words — the
+  // folded row has no other place to show a search that is on.
+  const [open, setOpen] = useState(false);
+  const over = folded && (open || !!filters.search);
+  const openBtn = useRef<HTMLButtonElement | null>(null);
+  const wantFocus = useRef(false);
+  // Room came back: the field is on the row again, so the overlay's "open"
+  // means nothing — forget it, or the next fold would open it unasked.
+  useEffect(() => {
+    if (!folded) setOpen(false);
+  }, [folded]);
+  // Focus lands once the field is drawn (it is `display: none` until then).
+  useLayoutEffect(() => {
+    if (!wantFocus.current) return;
+    wantFocus.current = false;
+    searchInput.current?.focus();
+    searchInput.current?.select();
+    // The magnifier's caption (it had the pointer, then the focus) would
+    // otherwise hang over the field that now covers it.
+    hideHint();
+  });
+  const showSearch = () => {
+    if (folded && !over) {
+      wantFocus.current = true;
+      setOpen(true);
+      return;
+    }
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  };
+  /** The overlay's ×, and Esc in it: the words go and the field folds back
+   *  into its magnifier, which takes the focus (it was pressed to get here). */
+  const closeSearch = () => {
+    setOpen(false);
+    if (filters.search) onChange({ ...filters, search: "" });
+    openBtn.current?.focus();
+  };
+  const showSearchRef = useRef(showSearch);
+  showSearchRef.current = showSearch;
+  // `/` IS THE PAGE'S SEARCH (D1694). Window, capture phase: ahead of the
+  // shell's document-level "/" (App.tsx, focus the Claude chat), which stands
+  // down on `defaultPrevented`. Not while typing, nor under a menu or dialog.
+  useEffect(() => {
+    if (!slashKey) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.isComposing || e.defaultPrevented) return;
+      if (isEditableTarget(document.activeElement)) return;
+      if (isOverlayOpen() || anyModalOpen()) return;
+      if (!searchBox.current?.isConnected) return;
+      e.preventDefault();
+      showSearchRef.current();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, [slashKey]);
   // THE COUNT NEVER EATS THE WORDS: it is drawn only in the room LEFT after
   // the typed text, measured — "N tasks · M messages", else "N tasks", else
   // nothing. The room is reckoned from the field's own width less the
@@ -1763,7 +1837,7 @@ export function TaskFilterControls({
     // trail's 4px inset — plus 8px between the words and the count. The old
     // sums ran 4-8px short, so a long query met the count ("brokn" drawn
     // "brokr").
-    const seat = (searching ? 20 : 0) + (filters.search ? 30 : 0) + 4 + 8;
+    const seat = (searching ? 20 : 0) + (filters.search || over ? 30 : 0) + 4 + 8;
     const room = m.w - m.pad - seat - typed;
     const next = full <= room ? "full" : short <= room ? "tasks" : "none";
     setCountFit((cur) => (cur === next ? cur : next));
@@ -1778,7 +1852,15 @@ export function TaskFilterControls({
     const read = () => {
       const cs = getComputedStyle(field);
       fieldBox.current = {
-        w: field.clientWidth,
+        // THE DRAWN WIDTH inside the borders, not `clientWidth`: an
+        // `<input type="search">` reports its inner editor there, already
+        // short of the right padding this very count sets, so the count was
+        // judged against a field ~70 px narrower than the one on screen and
+        // stayed hidden with room to spare (QA tasks-4).
+        w:
+          field.getBoundingClientRect().width -
+          (Number.parseFloat(cs.borderLeftWidth) || 0) -
+          (Number.parseFloat(cs.borderRightWidth) || 0),
         pad: Number.parseFloat(cs.paddingLeft) || 0,
         font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
         small: `${cs.fontStyle} 400 11px ${cs.fontFamily}`,
@@ -1798,7 +1880,7 @@ export function TaskFilterControls({
   // change: arithmetic on the box above, no layout read.
   useLayoutEffect(() => {
     measureCount.current();
-  }, [filters.search, tasksText, msgsText, searching]);
+  }, [filters.search, tasksText, msgsText, searching, over]);
   // By LANE, like taskMatches: a tick is on when any stored status draws in
   // this lane, and turning it off removes every status of that lane — so a
   // stray `needs_attention` can never leave a filter applied that no checkbox
@@ -1893,12 +1975,35 @@ export function TaskFilterControls({
 
   return (
     <div className="schedule-tv-filters">
+      {/* THE FOLDED SEARCH (D1694): drawn by the stylesheet only from the
+          ladder's search rung, in the folded filter triggers' own skin. */}
+      <button
+        type="button"
+        ref={openBtn}
+        className={"schedule-tv-filter-btn schedule-tv-search-open" + (filters.search ? " is-on" : "")}
+        aria-label="Search tasks"
+        aria-expanded={over}
+        // No caption while the field covers it: the hint layer reads the
+        // whole stack under the pointer, and would find it through the field.
+        data-hint={over ? undefined : "Search tasks (/)"}
+        onClick={showSearch}
+      >
+        {ICON_SEARCH}
+      </button>
       <div
         ref={searchBox}
         className={
           "schedule-tv-search"
-          + (filters.search ? " has-text has-status" : searching ? " has-status" : "")
+          + (filters.search ? " has-text has-status" : searching || over ? " has-status" : "")
+          + (over ? " is-over" : "")
         }
+        // An EMPTY open field folds back once focus leaves it for good (a
+        // press on the list, a tab away); one with words stays until cleared.
+        onBlur={(e) => {
+          if (!over || filters.search) return;
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+          setOpen(false);
+        }}
       >
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
@@ -1919,7 +2024,16 @@ export function TaskFilterControls({
             if (filters.search) {
               e.preventDefault();
               e.stopPropagation();
+              // Open over the row, it stays open for the next words.
+              if (over) setOpen(true);
               onChange({ ...filters, search: "" });
+              return;
+            }
+            // An empty field over the row folds back into its magnifier.
+            if (over) {
+              e.preventDefault();
+              e.stopPropagation();
+              closeSearch();
               return;
             }
             e.currentTarget.blur();
@@ -1946,13 +2060,15 @@ export function TaskFilterControls({
               </span>
             )}
           </span>
-          {filters.search && (
+          {/* Over the row, the one × CLOSES: it clears and folds the field
+              back into its magnifier (D1694). On the row it only clears. */}
+          {(filters.search || over) && (
             <button
               type="button"
               className="schedule-tv-search-clear"
-              aria-label="Clear search"
-              data-hint="Clear search (Esc)"
-              onClick={() => onChange({ ...filters, search: "" })}
+              aria-label={over ? "Close search" : "Clear search"}
+              data-hint={over ? "Close search (Esc)" : "Clear search (Esc)"}
+              onClick={over ? closeSearch : () => onChange({ ...filters, search: "" })}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <path d="M18 6 6 18" />

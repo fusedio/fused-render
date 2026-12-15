@@ -636,12 +636,13 @@ export const TOOLBAR_DROPS = [
   // value a count badge or a chosen name already says; the view toggle's words
   // are the page's own vocabulary and go LAST of the words (rung 5).
   ".schedule-tv-filter-btn .schedule-fit-lbl",
-  // ---- THE SEARCH GOES next, and before "+ New task" loses its words
-  // (Akshil, 2026-09-14 — design.md, Polish batch 4). It is the widest seat on
-  // the row by a distance (140px at its floor) and the one whose question the
-  // palette (`/`) also answers, and "+ New task" is the only control here that
-  // STARTS something. A RUNG THAT HIDES, not one that folds (Polish batch 5):
-  // a field pretending to be a button is not a control, `/` is a real search.
+  // ---- THE SEARCH FIELD FOLDS TO ITS MAGNIFIER next, and before "+ New task"
+  // loses its words (Akshil, 2026-09-14 — design.md, Polish batch 4). It is the
+  // widest seat on the row by a distance (140px at its floor), and "+ New task"
+  // is the only control here that STARTS something. Folded, the search is a
+  // real button that opens the field OVER the toolbar, with a × to put it
+  // away (D1694): the search stays one press (or `/`) away at every width and
+  // with every view on the row — it used to leave the row outright.
   ".schedule-tv-search",
   // ---- THE COG MOVES INTO AN OVERFLOW `…` (Unit 7). "Edit views" is a thing a
   // reader does once; it keeps a door (the `…` takes its seat and its auto
@@ -674,6 +675,11 @@ export const TOOLBAR_DROPS = [
 /** The last rung at which a control is merely FOLDED rather than gone. Read by
  *  the page to decide `merged`, and by the stylesheet's comment. */
 export const TOOLBAR_MERGE_LEVEL = 6;
+
+/** The rung from which the search is its magnifier rather than its field
+ *  (D1694). Read by the page to decide `folded`; the stylesheet folds the
+ *  field off the same `data-fit` levels. */
+export const TOOLBAR_SEARCH_LEVEL = TOOLBAR_DROPS.indexOf(".schedule-tv-search") + 1;
 
 /**
  * How many of `TOOLBAR_DROPS` to fold.
@@ -1092,10 +1098,10 @@ export function useStripFit(
 }
 
 export function useToolbarFit(
-  /** Changes when the search field starts or stops holding words. A field
-   *  with words is never folded off the row (schedule.css `.has-text`), so
-   *  every rung's need changes with it: the ladder forgets and re-measures,
-   *  and the other controls fold instead of the row overflowing. */
+  /** A change here forgets every rung's measurement and reads again. (The
+   *  search's words used to be one: a field with words stayed on the row.
+   *  Since D1694 a folded field opens OVER the row, out of flow, so the words
+   *  change no rung's need.) */
   resetKey?: string,
 ): [ToolbarFit, (el: HTMLElement | null) => void] {
   const [level, setEl] = useStripFit(TOOLBAR_DROPS, true, rowNeed, resetKey);
