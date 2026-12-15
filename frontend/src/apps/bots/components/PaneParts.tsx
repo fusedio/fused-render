@@ -1,6 +1,6 @@
 // Pieces of a bot's preview column that shows files instead of a browser (ExpertPane.tsx): the tab strip, and a
 // memory diff read as a document.
-import { useEffect, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { diffDoc } from "../lib/memdiff";
 import { MdDoc } from "./MdDoc";
 
@@ -18,9 +18,12 @@ export function PaneTabs<T extends string>({ label, tabs, tab, onTab, uid }: {
   };
   // More tabs than the strip is wide (an expert with a folder open has six): the strip scrolls by itself, and the
   // chosen tab is brought into it.
-  useEffect(() => { document.getElementById(`${uid}-${tab}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [uid, tab, tabs.length]);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab, tabs.length]);
   return (
-    <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey}>
+    <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey} ref={strip}>
       {tabs.map(([t, l]) => (
         <button key={t} type="button" id={`${uid}-${t}`} role="tab" className={`satab${tab === t ? " on" : ""}`} aria-selected={tab === t}
           aria-controls={`${uid}-panel`} tabIndex={tab === t ? 0 : -1} onClick={() => onTab(t)}>{l}</button>
