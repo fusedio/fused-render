@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import subprocess
 from typing import Sequence
 
@@ -80,10 +81,14 @@ def merge_lines(current: str, base: str, new: str) -> str | None:
         for name, text in (("current", current), ("base", base), ("new", new)):
             p = os.path.join(tmp, name)
             with open(p, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
+                # One fact per line: a side whose last line has no newline would otherwise differ from the same
+                # line on the other side, and the union would keep both.
+                fh.write(text if text.endswith("\n") or not text else text + "\n")
             names.append(p)
         try:
-            res = subprocess.run(["git", "merge-file", "--union", "-p", *names], capture_output=True, text=True,
+            # An absolute git and close_fds=False keep CPython on posix_spawn (test_git_posix_spawn.py).
+            res = subprocess.run([shutil.which("git") or "git", "merge-file", "--union", "-p", *names],
+                                 capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", timeout=30, close_fds=False)
         except (OSError, subprocess.SubprocessError):
             return None

@@ -267,7 +267,7 @@ def _merge(path: str, base: str, new: str) -> bool:
         current = hm.read_text(path)
         if new.strip() == base.strip() or not _accept_memory(base, new):
             return False
-        text = new if current == base else history.merge_lines(current, base, new)
+        text = new if current.strip() == base.strip() else history.merge_lines(current, base, new)
         if text is None or text == current:
             return False
         hm.write_text(path, text if text.endswith("\n") or not text else text + "\n")
@@ -317,7 +317,7 @@ def _digest(c: store.Character, r: store.Resident, stop_ev: threading.Event) -> 
         got = read[cv["sid"]]
         lines[cv["sid"]] = got["total"]
         what = "Your own chat with the user in this canvas" if cv.get("kind") == "chat" else "A task on this canvas"
-        if cv.get("kind") != "chat" and _mine(got, heads):
+        if cv.get("kind") != "chat" and not int(cv.get("line") or 0) and _mine(got, heads):
             # A task this resident started opens with the brief it wrote (which carries lines of its own memory):
             # read as the user's words, the bot would confirm itself.
             got = {**got, "lines": _brief_labelled(got["lines"]), "users": max(0, got["users"] - 1)}

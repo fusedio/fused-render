@@ -65,6 +65,7 @@ ALLOWED = {
     "apps/canvases/canvas-hero.tsx": "tab",         # last workbench frame insets, per tab (sessionStorage)
     "apps/canvases/feature-flag.ts": "cache",       # flag's last prefs answer, re-read (D1572)
     "apps/claude/ClaudeChat.tsx": "signal",
+    "apps/claude/characters/useCanvasBot.ts": "tab",  # the Canvas Bot's chat left open in this canvas's panel, across a reload (D1687)
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
     "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)

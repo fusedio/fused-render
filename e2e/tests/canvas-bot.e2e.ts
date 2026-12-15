@@ -74,7 +74,7 @@ describe('Canvas Bot', () => {
     await expect(page.getByRole('tab', /This canvas/)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('link', 'Open canvas')).toBeVisible();
 
-    await page.getByRole('button', "All of Canvas Bot's canvases").click();
+    await page.getByRole('button', 'All sessions').click();
     await expect(sessions.getByText(CANVAS)).toBeVisible();
   });
 

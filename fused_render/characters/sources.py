@@ -173,16 +173,21 @@ def conversations(r: store.Resident) -> list[dict]:
     folders = _folders(r)
     state = store.res_state(r)
     # A record's transcript must be one of this resident's own (state.json is in a folder its session can write)
-    # and still be there (Claude Code prunes old transcripts; a clone can be removed).
-    ok = lambda rec: os.path.dirname(rec.get("path") or "") in folders and os.path.isfile(rec["path"])  # noqa: E731
-    gone = [sid for sid, rec in state["sources"].items() if rec.get("waiting") and not ok(rec)]
+    # and still be there (Claude Code prunes old transcripts). A record that fails either stops waiting, except
+    # while the clone folder is away (moved for a moment, pulled again): its transcripts cannot be told apart
+    # from a stranger's then, so they are left out of the list and keep their mark for when it is back.
+    mine = lambda rec: os.path.dirname(rec.get("path") or "") in folders  # noqa: E731
+    there = os.path.isdir(str(r.canvas.get("dir") or ""))
+    gone = [sid for sid, rec in state["sources"].items() if rec.get("waiting")
+            and (not os.path.isfile(rec.get("path") or "") or (there and not mine(rec)))]
     if gone:
         def fn(d):
             for sid in gone:
                 if sid in d["sources"]:
                     d["sources"][sid]["waiting"] = False
         state = store.change_res_state(r, fn)
-    out = [{"sid": sid, **rec} for sid, rec in state["sources"].items() if rec.get("waiting")]
+    out = [{"sid": sid, **rec} for sid, rec in state["sources"].items()
+           if rec.get("waiting") and mine(rec)]
     return sorted(out, key=lambda x: float(x.get("at") or 0))
 
 

@@ -173,6 +173,8 @@ EXPECTED_STARTUP = [
     "_startup_bots",
     # Added 2026-11-18: experts (docs/experts.md): seed + update timer, only with the flag on.
     "_startup_experts",
+    # Added 2026-12-14 (D1687): characters (docs/characters.md): the shipped Canvas Bot and its nightly learning.
+    "_startup_characters",
     # Added: code review finding 1 — nothing else ever called the shim's
     # `rules` action, so share_file's catalog cache was never built and
     # every extension but the built-in `.fused` refused to share.
@@ -217,6 +219,8 @@ EXPECTED_SHUTDOWN = [
     "_shutdown_bots",
     # Added 2026-11-18: the experts' update timer, a no-op unless it was started.
     "_shutdown_experts",
+    # Added 2026-12-14 (D1687): the characters' learning timer, a no-op unless it was started.
+    "_shutdown_characters",
     "_shutdown_index_watch",
 ]
 
@@ -281,6 +285,8 @@ EXPECTED_SHUTDOWN_LEAN = [
     "_shutdown_bots",
     # The prefs switch can start the experts' update timer in a lean app too.
     "_shutdown_experts",
+    # And the characters' learning timer (the same switch starts it).
+    "_shutdown_characters",
 ]
 
 
