@@ -208,7 +208,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -7329,9 +7329,16 @@ function ChatBody(props: ChatBodyProps) {
       : !inChat && homeOwn && homeScope
         ? { at: homeOwn, scope: homeScope, sessionId: null }
         : null;
+  // TWO TONES (D1690): another PLACE than the tab's is the warning; the same
+  // place but another part of it (a node, a file, the whole) the quiet note.
+  const switchTone =
+    !props.newTaskHere || !props.placeInHead || !switchAt
+      ? null
+      : switchToneOf(switchAt.at, props.pageRoot, inChat ? head.task?.target : null, props.newTaskHere.target);
   const placeSwitch =
-    props.newTaskHere && props.placeInHead && switchAt && props.pageRoot != null && !standsOn(switchAt.at, props.pageRoot) ? (
+    switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
+        tone={switchTone}
         place={
           <PlaceTags
             scope={switchAt.scope}
