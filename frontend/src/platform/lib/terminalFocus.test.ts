@@ -103,6 +103,15 @@ test("a list slower than the wait gives no hint and is abandoned (TERMINAL_HINT_
   expect(signal?.aborted).toBe(true);
 });
 
+test("a late list still names the terminal the drawer reported focused", async () => {
+  globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })) as unknown as typeof fetch;
+  reportFocusedTerminal("t7", "build");
+  expect(await terminalHintObject(1000, 20)).toEqual({ id: "t7", title: "build" });
+});
+
 test("a list inside the wait still gives the hint", async () => {
   listing = { sessions: [sess()] };
   const fast = globalThis.fetch;

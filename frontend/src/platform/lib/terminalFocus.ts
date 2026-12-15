@@ -69,6 +69,10 @@ export async function terminalHintObject(
     const listed = await getJson<{ sessions?: ListedSession[] }>("/api/terminal", { signal: late.signal });
     sessions = (listed.sessions ?? []).filter((s) => s.alive !== false);
   } catch {
+    // LATE, NOT DOWN: the terminal the drawer last reported focused is still
+    // known here, so the hint keeps its id and label (no cwd or last command:
+    // those come with the list).
+    if (late.signal.aborted && focused) return { id: focused.id, title: focused.label || "terminal" };
     return null;
   } finally {
     clearTimeout(timer);

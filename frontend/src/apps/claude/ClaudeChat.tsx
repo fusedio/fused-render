@@ -6716,11 +6716,15 @@ function ChatBody(props: ChatBodyProps) {
   // went with it) and sit in this chat's bubble: a tab switch then re-pointed
   // the panel at the other folder's home and this chat, naming nothing yet,
   // was not kept — the message ran on, out of sight. So this chat holds its
-  // folder the way a draft does until its session is named. Read off the send
-  // latch (`sendLocked`), not `inChat`: a refused start, a chat queued behind
-  // a limit or a Stop before the answer releases the latch, and none of them
-  // may pin the panel to this folder for good.
-  const firstSendOut = foreign && !seatHidden && sendLocked && !state.sessionId;
+  // folder the way a draft does while its send is out. Read off the send latch
+  // (`sendLocked`), not `inChat`: a refused start, a chat queued behind a
+  // limit or a Stop before the answer releases the latch, and none of them may
+  // pin the panel to this folder for good. The WHOLE latch, not only until the
+  // session id lands: that id reaches `_right` through the throttled params
+  // store (up to 400 ms later), and the latch lifts only once the run is live.
+  // A follow-up holds too, harmlessly: `_right` already names its session, so
+  // the home-follow never asks.
+  const firstSendOut = foreign && !seatHidden && sendLocked;
   useEffect(() => {
     if (!firstSendOut || !file) return;
     return registerDraftHold(file, () => true);
