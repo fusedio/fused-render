@@ -1311,4 +1311,15 @@ describe("switchToneOf (D1698)", () => {
     expect(switchToneOf(canvas, "canvas:unstable:c", "/real/canvas/unstable/user/c", clone)).toBe(null);
     expect(switchToneOf(folder, "folder:/u/Fused/GOES", null, "/u/Fused/GOES/index.html")).toBe(null);
   });
+  it("reads the chat's node off the server's canvas stamp, not the target's spelling", () => {
+    // a target reaching node udf_2 through a link named otherwise
+    const alias = "/u/links/my_udf.py";
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, `${clone}/udf_2.py`, "udf_2.py")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, clone, "udf_2.py")).toBe("where");
+    // the canvas's own chat through an alias: "" is the whole
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", clone, "")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", `${clone}/udf_1.py`, "")).toBe("where");
+    // no stamp: the target's own spelling, as before
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone, null)).toBe("where");
+  });
 });

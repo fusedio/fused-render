@@ -7334,7 +7334,14 @@ function ChatBody(props: ChatBodyProps) {
   const switchTone =
     !props.newTaskHere || !props.placeInHead || !switchAt
       ? null
-      : switchToneOf(switchAt.at, props.pageRoot, inChat ? head.task?.target : null, props.newTaskHere.target);
+      : switchToneOf(
+          switchAt.at,
+          props.pageRoot,
+          inChat ? head.task?.target : null,
+          props.newTaskHere.target,
+          // the node the server resolved, not the target's spelling (D1698)
+          inChat ? head.task?.canvas?.file : null,
+        );
   const placeSwitch =
     switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow

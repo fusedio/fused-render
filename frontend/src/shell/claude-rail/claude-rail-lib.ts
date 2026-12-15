@@ -540,17 +540,22 @@ export function standsOn(place: RailPlace, pageRoot: string | null | undefined):
  *  (`where`), as it may well be meant; the very thing the tab would start a
  *  task on, no row. `chatTarget` is the chat's task target (null for a new
  *  chat), `tabTarget` the tab's new-task target (null on a page with no
- *  place of its own). */
+ *  place of its own). `chatNode` is the node the server resolved for the
+ *  chat's canvas (`task.canvas.file`, "" for the whole canvas): on a canvas
+ *  it wins over the target's own spelling, which may reach the node through
+ *  a link with another leaf name (D1698; CodeRabbit on #3012). */
 export function switchToneOf(
   at: RailPlace,
   pageRoot: string | null | undefined,
   chatTarget: string | null | undefined,
   tabTarget: string | null | undefined,
+  chatNode?: string | null,
 ): "place" | "where" | null {
   if (pageRoot == null) return null;
   if (!standsOn(at, pageRoot)) return "place";
   if (!chatTarget || !tabTarget) return null;
-  return partOf(at, chatTarget) === partOf(at, tabTarget) ? null : "where";
+  const chatPart = at.kind === "canvas" && chatNode != null ? (chatNode ? nodeName(chatNode) : "") : partOf(at, chatTarget);
+  return chatPart === partOf(at, tabTarget) ? null : "where";
 }
 
 /** Which part of the place a target is: on a canvas the NODE by name (its
