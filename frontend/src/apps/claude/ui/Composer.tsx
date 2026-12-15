@@ -3268,8 +3268,9 @@ export function ComposerCard({
               fixed={!!controls.backendFixed}
             />
           ) : null}
-          {/* AN EXPERT'S MODEL AND EFFORT ARE FIXED in its settings (`settingsFixed`): a pill
-              that cannot be picked only invites the click, so both are left out. */}
+          {/* AN EXPERT'S MODEL, EFFORT AND MODE ARE FIXED (`settingsFixed`: the first two in its
+              settings, the mode always auto): a pill that cannot be picked only invites the
+              click, so all three are left out. */}
           {settingsFixed ? null : (
             <>
               <ModelSelect
@@ -3287,12 +3288,14 @@ export function ComposerCard({
               />
             </>
           )}
-          <PermissionSelect
-            backend={controls.backend}
-            value={controls.permission}
-            onChange={controls.setPermission}
-            compact={fit !== "full"}
-          />
+          {settingsFixed ? null : (
+            <PermissionSelect
+              backend={controls.backend}
+              value={controls.permission}
+              onChange={controls.setPermission}
+              compact={fit !== "full"}
+            />
+          )}
           {/* WHEN, right after Mode (Akshil, 2026-11-29): the last of the
               words that describe the run — and the one that decides whether
               Send runs it now or schedules it. In place of the calendar
