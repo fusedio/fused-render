@@ -57,7 +57,7 @@ import {
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, isSettingsModalHref, openSettingsModal } from "@platform/lib/settings-modal";
-import { focusAnyChatComposer } from "@platform/lib/chat-focus";
+import { focusAnyChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
@@ -78,7 +78,7 @@ import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
@@ -2240,7 +2240,7 @@ export default function WorkspaceHost({
   const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
   live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
-  const openHomeRef = useRef<(overTab?: boolean) => void>(noop);
+  const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
@@ -2630,7 +2630,7 @@ export default function WorkspaceHost({
   };
   // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21): the
   // place's target, else the default Fused folder.
-  openHomeRef.current = (overTab = false) => {
+  openHomeRef.current = (overTab = false, carry = "", landed?: () => void) => {
     const file = railNewTask.target || config.fused_dir;
     if (!file) return;
     // THE KEYBOARD GOES TO ITS COMPOSER: a chat focuses itself only as its
@@ -2651,7 +2651,13 @@ export default function WorkspaceHost({
       // screen, not the reader.
       const cameWithTab = overTab && at instanceof HTMLIFrameElement && at.classList.contains("ws-frame");
       if (at && at !== asker && at !== document.body && !cameWithTab) return;
-      if (focusAnyChatComposer() || left <= 0) return;
+      if (focusAnyChatComposer()) {
+        // …WITH THE WORDS IT WAS HANDED (D1689: the place-switch row's
+        // "+ New Task"), and the giver told once they are in.
+        if (carry && writeBoxText(document.activeElement, carry, "append")) landed?.();
+        return;
+      }
+      if (left <= 0) return;
       window.setTimeout(() => hand(left - 1), 100);
     };
     void openRightView({ kind: "chat", file, query: "" }).then((ok) => {
@@ -2791,6 +2797,30 @@ export default function WorkspaceHost({
     openHome: () => openHomeRef.current(),
     hide: () => void now.current.openRightView(null),
   }).current;
+
+  // THE PANEL CHAT'S "Create New Task for <place>" (ui/PlaceSwitchRow): the
+  // + menu's new task, named as the menu names it. One object per name.
+  // A page with no place of its own (Home, Tasks, Bots…) still opens the
+  // default folder's, but the row names none (Akshil, 2026-12-15).
+  // …and on a canvas with a node selected, the node too: the new task opens
+  // on it (its target is the node's file), so the row says where it lands.
+  const newTaskNode =
+    railPlace.kind === "canvas" && railNewTask.target && /\.(py|json|md|html)$/.test(railNewTask.target)
+      ? nodeName(railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1))
+      : null;
+  const newTaskWord = !railNewTask.target ? null : newTaskNode ? `${newTaskTag}/${newTaskNode}` : newTaskTag;
+  // …AND TO THE PANEL'S CHAT SUCH A PAGE STANDS ON THAT DEFAULT FOLDER
+  // (D1689; Akshil, 2026-12-15: "empty state fused on home, tasks etc …
+  // if i click on new task here it takes me nowhere"): a Fused chat there is
+  // not "another place", so its tag stays plain and its composer says
+  // nothing. The rail keeps `railRoot`.
+  const noPlaceRoot = placeRoot(NO_PLACE);
+  const panelRoot =
+    railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
+  const newTaskHere = useMemo(
+    (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
+    [newTaskWord],
+  );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
   // it and its hovers say the title only; closed, the rail reads what the
@@ -2984,7 +3014,8 @@ export default function WorkspaceHost({
       pageBarHost={pageBar}
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
-      pageRoot={railRoot}
+      pageRoot={panelRoot}
+      newTaskHere={newTaskHere}
     />
   );
 

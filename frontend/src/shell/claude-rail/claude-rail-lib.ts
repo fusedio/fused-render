@@ -344,7 +344,7 @@ export function placeTags(
   at: RailPlace,
   opts: { pageRoot: string | null; here: boolean; sessionId?: string | null },
 ): PlaceTag[] {
-  const own = placeRoot(at) === opts.pageRoot;
+  const own = standsOn(at, opts.pageRoot);
   const sessionId = opts.sessionId || undefined;
   if (at.kind === "canvas") {
     // The chat's session alone on the plain doors (the node goes on the
@@ -517,6 +517,20 @@ export function railScope(
 export function placeRoot(place: RailPlace): string {
   if (place.kind === "canvas") return `canvas:${place.env}:${place.name}`;
   return place.kind === "folder" ? `folder:${trimSlash(place.dir)}` : `file:${place.file}`;
+}
+
+/** DOES THE ACTIVE TAB STAND ON THIS PLACE (D1689)? Its own root — or, for a
+ *  folder, a file directly in it: a file tab's place is its folder (the + menu
+ *  names it so, WorkspaceHost `newTaskTag`), so that folder's chats are not
+ *  "another place" there. The place tag's door and the panel composer's
+ *  place-switch row both ask this, so they come and go together. */
+export function standsOn(place: RailPlace, pageRoot: string | null | undefined): boolean {
+  if (pageRoot == null) return false;
+  const root = placeRoot(place);
+  if (root === pageRoot) return true;
+  if (place.kind !== "folder" || !pageRoot.startsWith("file:")) return false;
+  const file = pageRoot.slice("file:".length);
+  return file.slice(0, Math.max(file.lastIndexOf("/"), 0)) === trimSlash(place.dir);
 }
 
 export function placeName(place: RailPlace): string {
