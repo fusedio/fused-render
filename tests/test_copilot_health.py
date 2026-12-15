@@ -125,6 +125,57 @@ def test_a_shell_only_install_is_adopted_as_the_override(tmp_path, monkeypatch):
     assert copilot_health.BIN_ENV not in os.environ
 
 
+def _shim_dir(tmp_path):
+    d = tmp_path / "vscode" / "bin" / "Copilot-Shim"
+    d.mkdir(parents=True)
+    p = d / "copilot"
+    p.write_text("#!/bin/sh\nexit 1\n")
+    p.chmod(0o755)
+    return str(d), str(p)
+
+
+def test_vscode_shim_predicate_reads_the_parent_dir_name():
+    for yes in (r"C:\VS Code\bin\copilot-shim\copilot.EXE", "/x/copilot-shim/copilot",
+                "/x/COPILOT-SHIM", "/x/copilot-shim/"):
+        assert copilot_health.is_vscode_shim(yes), yes
+    for no in ("/x/copilot-shim-2/copilot", "/x/bin/copilot", "/copilot-shim/x/copilot"):
+        assert not copilot_health.is_vscode_shim(no), no
+
+
+def test_a_shim_dir_ahead_on_path_does_not_hide_a_real_copilot(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    cli = _fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", os.pathsep.join([shim_dir, os.path.dirname(cli)]))
+    assert copilot_health.resolve(allow_shell=False) == (cli, "path")
+
+
+def test_shim_only_falls_through_to_the_install_candidate(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    cli = _fake_cli(tmp_path, name="npm-copilot")
+    monkeypatch.setenv("PATH", shim_dir)
+    monkeypatch.setattr(copilot_health, "candidates", lambda: (cli,))
+    assert copilot_health.resolve(allow_shell=False) == (cli, "candidate")
+
+
+def test_shim_only_is_missing_not_broken(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    monkeypatch.setenv("PATH", shim_dir)
+    assert copilot_health.resolve(allow_shell=False) == (None, None)
+
+
+def test_an_adopted_shim_is_forgotten(tmp_path, monkeypatch):
+    _, shim = _shim_dir(tmp_path)
+    assert copilot_health.adopt(shim)
+    assert copilot_health.resolve(allow_shell=False) == (None, None)
+    assert copilot_health.BIN_ENV not in os.environ
+
+
+def test_a_user_forced_shim_override_is_honoured(tmp_path, monkeypatch):
+    _, shim = _shim_dir(tmp_path)
+    monkeypatch.setenv(copilot_health.BIN_ENV, shim)
+    assert copilot_health.resolve() == (shim, "override")
+
+
 def test_candidate_list_names_only_copilot():
     assert all(c.endswith("/copilot") for c in copilot_health.candidates())
 
