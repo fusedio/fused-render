@@ -747,11 +747,14 @@ export function modeOnlyHop(other: string, url: string): string | null {
 /**
  * Where a tab that LANDED on a page another tab shows is put back (WS-46):
  * the page it stood on (`urls[self]`), or nowhere — it closes — when that is
- * no page of its own either (empty, or one another tab shows).
+ * no page of its own either (empty, or a one-tab page another tab shows).
+ * A page that may be duplicated (D1670) is kept even when another tab shows
+ * it too: a duplicate that yields goes back to where it stood.
  */
 export function landingReturn(urls: readonly string[], self: number): string | null {
   const prev = urls[self];
-  if (!prev || urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
+  if (!prev) return null;
+  if (!canDuplicateTab(prev) && urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
   return prev;
 }
 

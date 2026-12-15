@@ -545,13 +545,18 @@ describe("a tab moving by itself (WS-46)", () => {
     const git = FOLDER + "?_mode=git";
     expect(landingReturn(["/home", git, FOLDER], 2)).toBe(FOLDER);
     expect(landingReturn(["/home", FOLDER, git], 2)).toBe(git);
-    expect(landingReturn(["/home", git, git + "&sort=a"], 2)).toBeNull();
+    // A duplicate of the Git tab (D1670) yields back to its own page.
+    expect(landingReturn(["/home", git, git + "&sort=a"], 2)).toBe(git + "&sort=a");
   });
   test("a landing goes back where the tab stood, or nowhere", () => {
     expect(landingReturn(tabs, 2)).toBe(LIST);
     expect(landingReturn(["/home", CANVAS, LIST + "?q=a"], 2)).toBe(LIST + "?q=a");
-    // It stood on a page another tab shows too, or on none: it closes.
-    expect(landingReturn(["/home", LIST, LIST], 2)).toBeNull();
+    // It stood on a one-tab page another tab shows too, or on none: it closes.
+    expect(landingReturn(["/home", "/tasks", "/tasks"], 2)).toBeNull();
+    // A page that may be duplicated (D1670) is kept.
+    expect(landingReturn(["/home", LIST, LIST], 2)).toBe(LIST);
+    // A duplicate (D1670) of a folder another tab shows goes back to it (CodeRabbit on #2949).
+    expect(landingReturn(["/home", FOLDER, "/explorer/view/Users/me/b", FOLDER], 3)).toBe(FOLDER);
     expect(landingReturn(["/home", CANVAS, ""], 2)).toBeNull();
     expect(landingReturn(tabs, 5)).toBeNull();
   });
