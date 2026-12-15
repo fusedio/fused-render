@@ -736,18 +736,18 @@ export const getWhoami = (env?: WorkbenchEnv) =>
  *  TAKEOVER: another env's sign-in still waiting in the browser is one the
  *  person left, so the server stops it instead of answering 409
  *  `login_busy` (which left the button dead until that one timed out). */
-export const startLogin = (env?: WorkbenchEnv | null) => {
+export const startLogin = (env?: WorkbenchEnv | null, owner?: object) => {
   const q = new URLSearchParams({ takeover: "1" });
   if (env) q.set("env", env);
-  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {}).then(announced);
+  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {}).then((r) => announced(r, owner));
 };
 
-export const cancelLogin = () =>
-  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {}).then(announced);
+export const cancelLogin = (owner?: object) =>
+  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {}).then((r) => announced(r, owner));
 
 /** Pass a sign-in write's answer through, telling the other documents. */
-function announced<T>(r: T): T {
-  announceWorkbenchAuth();
+function announced<T>(r: T, owner?: object): T {
+  announceWorkbenchAuth(owner);
   return r;
 }
 

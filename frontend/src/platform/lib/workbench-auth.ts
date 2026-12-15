@@ -14,12 +14,16 @@ const CHANNEL = "fused-render:workbench-auth";
 // run by the announce itself.
 const SELF = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 let listen: BroadcastChannel | null = null;
-const handlers = new Set<() => void>();
+// Each subscriber with the owner it passed, if any: an announce naming that
+// owner skips it.
+const handlers = new Map<() => void, object | undefined>();
 
 /** Tell every subscriber, here and in other documents, that a Fused sign-in
- *  started, ended or was signed out of: each re-reads its sign-in status. */
-export function announceWorkbenchAuth(): void {
-  for (const h of [...handlers]) h();
+ *  started, ended or was signed out of: each re-reads its sign-in status.
+ *  `owner` is the caller's own subscription owner (see `onWorkbenchAuth`):
+ *  the subscribers it owns are not run, since the caller already knows. */
+export function announceWorkbenchAuth(owner?: object): void {
+  for (const [h, o] of [...handlers]) if (o === undefined || o !== owner) h();
   if (typeof BroadcastChannel !== "function") return;
   try {
     // A throwaway channel: the post is queued for every other channel at
@@ -33,9 +37,10 @@ export function announceWorkbenchAuth(): void {
 }
 
 /** Run `fn` when a sign-in change is announced, by this document or another.
- *  Returns the unsubscribe. */
-export function onWorkbenchAuth(fn: () => void): () => void {
-  handlers.add(fn);
+ *  A component that announces its own changes passes the same `owner` to
+ *  both, so it does not re-read what it just did. Returns the unsubscribe. */
+export function onWorkbenchAuth(fn: () => void, owner?: object): () => void {
+  handlers.set(fn, owner);
   if (!listen && typeof BroadcastChannel === "function") {
     try {
       listen = new BroadcastChannel(CHANNEL);
@@ -49,7 +54,7 @@ export function onWorkbenchAuth(fn: () => void): () => void {
     (listen as unknown as { unref?: () => void }).unref?.();
     listen.onmessage = (ev: MessageEvent) => {
       if ((ev.data as { from?: string } | null)?.from === SELF) return;
-      for (const h of handlers) h();
+      for (const h of [...handlers.keys()]) h();
     };
   }
   return () => {
