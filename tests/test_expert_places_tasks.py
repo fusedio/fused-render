@@ -140,3 +140,33 @@ def test_an_update_waits_in_the_place_until_its_chat_hears_it(world):
     out = _text(tasks.call(s, "task_list", {}, place=p))
     assert out.startswith("Since you last looked") and 'The task "Fix" [e1] finished.' in out
     assert places.state(p)["task_notes"] == []
+
+
+def test_a_task_s_end_starts_the_folder_s_chat_again_when_its_session_is_gone(world, monkeypatch):
+    """A chat's session ends 30 s after its turn and a task takes longer: the place's chat is started again with
+    the update (the same session, the place's own key). Not while a turn is open there, and never the expert's
+    own main chat: there the note waits."""
+    from fused_render import claude_spawn
+    s, proj, p, rows, calls, _ = world
+    places.change(p, lambda d: d.update(main="sid-1"))
+    chat.change(s.home, lambda d: d.update(main="sid-0"))
+    started, live = [], []
+    monkeypatch.setattr(claude_spawn, "load_agent", lambda: object())
+    monkeypatch.setattr(claude_spawn, "spawn_helper",
+                        lambda target, prompt, mode, **kw: started.append((target, prompt, mode, kw)) or {"run_id": "r1"})
+    monkeypatch.setattr(store, "live_runs", lambda home: list(live))
+
+    tasks._tell(p.home, 'The task "Fix" [e1] finished.')
+    (target, prompt, mode, kw), = started
+    assert target == p.home and prompt.startswith("[Task update from the app, not typed by the user] The task")
+    assert mode == "auto" and kw["session_id"] == "sid-1" and kw["expert"] == p.key
+    assert (kw["model"], kw["effort"]) == (s.model, s.effort)
+    assert places.state(p)["task_notes"] == []  # delivered, not kept as well
+
+    live.append({"sessions": ["sid-1"]})  # a turn is open in the chat: its next task tool call carries it
+    tasks._tell(p.home, "second")
+    assert len(started) == 1 and places.state(p)["task_notes"] == ["second"]
+
+    live.clear()
+    tasks._tell(s.home, "for the expert itself")  # the main chat is never woken
+    assert len(started) == 1 and chat.load(s.home)["task_notes"] == ["for the expert itself"]

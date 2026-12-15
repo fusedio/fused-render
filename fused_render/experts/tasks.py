@@ -24,7 +24,8 @@ session token names the place (`launch.token_place`), and `call` is handed it:
 
 Hearing back: a watcher follows each task the expert started (and each follow-up it sent) until it settles, then
 tells the main chat with one message into its live session. With no live session (the chat is closed, the
-server restarted) the note waits in the state (`task_notes`) and rides on the answer of
+server restarted) a PLACE's chat is started again with the note (`_wake`); the expert's own main chat is not: there
+the note waits in the state (`task_notes`) and rides on the answer of
 the expert's next task tool call.
 """
 from __future__ import annotations
@@ -210,9 +211,32 @@ def _tell(home: str, text: str) -> None:
     except Exception:  # noqa: BLE001 — a host we cannot reach: the note waits instead
         logger.debug("expert task update: main chat not reachable", exc_info=True)
     try:
+        if _wake(home, msg):
+            return
+    except Exception:  # noqa: BLE001 — could not start it: the note waits instead
+        logger.debug("expert task update: the folder's chat did not start", exc_info=True)
+    try:
         chat.change(home, lambda d: d.update(task_notes=(_notes(d) + [text])[-NOTES_KEEP:]))
     except Exception:  # noqa: BLE001
         logger.debug("expert task update not kept", exc_info=True)
+
+
+def _wake(home: str, msg: str) -> bool:
+    """A PLACE's chat with no session up: start a turn that continues it with `msg`, as an app's message to an
+    expert does (appdoor.py); True when it started. A chat's session ends 30 s after its turn, and a task takes
+    longer than that, so without this a place would hear of its own task only at its next task tool call: it
+    manages its folder's tasks by itself (D1689), which includes hearing how they ended. The expert's own main
+    chat is not woken: its note waits (the rule above, docs/experts.md §13)."""
+    from fused_render import claude_spawn
+    from fused_render.experts import appdoor, places, store
+    spec, place = places.of_path(home)
+    main = str(chat.load(home).get("main") or "") if place is not None else ""
+    if place is None or not main or any(main in r["sessions"] for r in store.live_runs(place.home)):
+        return False  # not a place; no chat yet; or a turn is open there (its next task tool call carries it)
+    res = claude_spawn.spawn_helper(place.home, msg, appdoor._mode(claude_spawn.load_agent(), main), session_id=main,
+                                    model=spec.model, effort=spec.effort, backend=spec.backend or "claude",
+                                    expert=place.key)
+    return isinstance(res, dict) and bool(res.get("run_id")) and not res.get("error")
 
 
 def _ended(rec: dict, row: dict) -> str:
