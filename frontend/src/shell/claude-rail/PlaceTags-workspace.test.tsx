@@ -37,7 +37,10 @@ function press(props: Props, label: string, mods: Partial<MouseEvent> = {}): { o
   act(() => {
     r = create(createElement(PlaceTags, { ...props, onNavigate: (href) => navigated.push(href) }));
   });
-  const a = r.root.findAll((n) => n.type === "a" && (n.children as unknown[]).some((c) => c === label))[0]!;
+  // The label may sit in a `MidName` span (D1689): match the link's whole text.
+  const textOf = (n: { children: unknown[] }): string =>
+    n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
+  const a = r.root.findAll((n) => n.type === "a" && textOf(n as unknown as { children: unknown[] }) === label)[0]!;
   let prevented = false;
   a.props.onClick({ button: 0, detail: 1, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods, preventDefault: () => (prevented = true) });
   act(() => r.unmount());
