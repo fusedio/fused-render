@@ -2164,6 +2164,7 @@ def main() -> None:
         sys.stderr.write("codex_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Codex's env, not Claude's (§3): the `CLAUDE_CODE_*` switches stripped,
     # `CODEX_HOME` left exactly as found (it is where the credential lives),

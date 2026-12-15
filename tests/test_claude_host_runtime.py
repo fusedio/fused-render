@@ -373,3 +373,31 @@ def test_popen_of_the_mounted_argv_does_not_retry(agent, monkeypatch):
     monkeypatch.setattr(agent.subprocess, "Popen", popen)
     with pytest.raises(FileNotFoundError):
         agent._popen_host("claude", [sys.executable, "x"], "a")
+
+
+def _file_prompt(agent, tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_ORIGIN", "http://127.0.0.1:9")
+    monkeypatch.setattr(agent, "_custom_env", lambda origin, file: False)
+    page = tmp_path / "data.py"
+    page.write_text("x = 1\n")
+    return agent._system_prompt(str(page))
+
+
+def test_file_prompt_names_the_app_interpreter_the_server_passed(
+        agent, tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "_APP_PYTHON", "/app/bin/python-app")
+    prompt = _file_prompt(agent, tmp_path, monkeypatch)
+    assert "`/app/bin/python-app`" in prompt
+    assert sys.executable not in prompt
+
+
+def test_file_prompt_falls_back_to_this_interpreter(agent, tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "_APP_PYTHON", "")
+    assert "`%s`" % sys.executable in _file_prompt(agent, tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("host", ["session_host", "codex_host", "copilot_host",
+                                  "gemini_host", "opencode_host", "cursor_host"])
+def test_every_host_adopts_the_servers_interpreter(host):
+    src = open(os.path.join(os.path.dirname(AGENT_PATH), host + ".py")).read()
+    assert 'agent._APP_PYTHON = req.get("app_python", "")' in src

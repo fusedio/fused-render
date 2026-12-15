@@ -1929,6 +1929,18 @@ def _canvas_node_prompt(file: str) -> str:
     )
 
 
+#: The interpreter the app server runs on, as the server's spawn request
+#: names it. A session host sets it from `req["app_python"]`; "" means this
+#: process is the app server (or a test) and `sys.executable` is the answer.
+_APP_PYTHON = ""
+
+
+def _app_python() -> str:
+    """The app's own interpreter, which a prompt tells the model to invoke:
+    the server's, when a host was told it, else this process's."""
+    return _APP_PYTHON or sys.executable
+
+
 def _system_prompt(file: str) -> str:
     """The FILE target's prompt: what to work on, plus the same app-state
     disclosure the directory prompt makes (D235).
@@ -1960,7 +1972,7 @@ def _system_prompt(file: str) -> str:
     env_note = (
         f" For Python-based inspection of {name}, invoke the exact executable "
         # Shell-quoted: the bundle path holds a space (`Fused Render.app`).
-        f"`{shlex.quote(sys.executable)}`. Do not substitute `python` or `python3` from "
+        f"`{shlex.quote(_app_python())}`. Do not substitute `python` or `python3` from "
         "PATH; they may refer to a different environment."
     ) if custom_env is False else ""
     return (
@@ -8238,8 +8250,11 @@ def _start(file: str, message: str, session_id: str, model: str,
     # rides the inbox instead, so there is no longer an argv-message form for
     # it to choose between.
     del message_via_stdin
-    host_argv, host_agent = _host_launch(backend)
-    req = {"agent": host_agent, "run_dir": run_dir,
+    req = {"agent": "", "run_dir": run_dir,
+           # The interpreter the app itself runs on: the host builds the prompt,
+           # and under the stable runtime its own `sys.executable` is a stripped
+           # copy with none of the app's packages (`_app_python`).
+           "app_python": sys.executable,
            "file": file, "cwd": _workdir(file), "pane": pane,
            # The target is in a canvas clone the sync manages: a host with no
            # CLI hooks of its own (Copilot) tells the sync about the turn
@@ -8288,6 +8303,10 @@ def _start(file: str, message: str, session_id: str, model: str,
     # first-`session/new` cost. None falls through to the normal spawn.
     proc = _hand_to_cursor_spare(req) if backend == "cursor" else None
     if proc is None:
+        # Chosen after the spare claim: the stable runtime can be published
+        # while `_claim_cursor_spare` runs, and a cold host must start from it.
+        host_argv, host_agent = _host_launch(backend)
+        req["agent"] = host_agent
         host_err = os.open(os.path.join(run_dir, "host.err.log"),
                            os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:

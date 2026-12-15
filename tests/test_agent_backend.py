@@ -681,7 +681,7 @@ def test_the_host_request_keys_are_session_hosts_plus_two(agent, target, home,
     assert set(req) == {"agent", "run_dir", "file", "cwd", "pane", "cli_mode",
                         "session_id", "model", "effort", "extra_read_dirs",
                         "new_session_id", "argv", "backend", "strict_mcp",
-                        "canvas_clone"}
+                        "canvas_clone", "app_python"}
 
 
 # ------------------------------------------------------- the gate (D17, #10)
