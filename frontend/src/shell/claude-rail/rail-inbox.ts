@@ -67,13 +67,18 @@ export function tabsAndUnread(tabs: readonly RailRow[], unread: readonly RailRow
   return out;
 }
 
-/** Does this bot call for the reader? Hidden bots and experts never do. The
- *  week's rule is the task's: a running bot stays, a waiting, failed or
- *  unread one a week old does not. */
+/** Does this bot call for the reader? In progress (running; an expert at
+ *  work), blocked (waiting on an answer, or its browser handed to the reader
+ *  — `needs_you`, whatever its status word says; D1639), in error, or
+ *  unread. Hidden bots never do. An expert is a bot here as on the Bots page
+ *  and the left + (D1638), so its working run is listed like a running bot's
+ *  (D1687). The week's rule is the task's: a running bot stays, a blocked,
+ *  failed or unread one a week old does not. */
 export function inboxWantsBot(b: BotPulseRow, nowMs: number = Date.now()): boolean {
-  if (b.hidden || b.expert) return false;
+  if (b.hidden) return false;
   if (b.status === "running") return true;
-  return (b.status === "waiting" || b.status === "error" || botHasUnread(b)) && !old(botAt(b), nowMs);
+  const blocked = b.status === "waiting" || b.needs_you === true;
+  return (blocked || b.status === "error" || botHasUnread(b)) && !old(botAt(b), nowMs);
 }
 
 export interface InboxOpen {
@@ -156,10 +161,20 @@ export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
  *  see, not only the foot's pinned ones — an inbox bot's ring opens the same
  *  card (BotCardHost), and a bot read under its open card is still its bot
  *  (CodeRabbit on #2902: the host knew the foot's bots alone, so an inbox
- *  bot's press opened nothing). Also the bots the inbox's list may draw:
- *  a pinned one included, beside its foot seat (D1673). */
+ *  bot's press opened nothing). Experts aside: their chat is not a bot's. */
 export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(rows: readonly B[]): B[] {
   return rows.filter((b) => !b.hidden && !b.expert);
+}
+
+/** THE BOTS THE INBOX'S LIST MAY DRAW (D1687): every bot the Bots page and
+ *  the left + list (D1638), experts too — hidden ones are off every list. A
+ *  pinned one included, beside its foot seat (D1673). Until 2026-12-15 the
+ *  list knew `inboxCardBots` alone, so an expert at work, or every expert
+ *  with a Bots tab open, was on the Bots page and the + and nowhere on the
+ *  bar (QA: "14 bots on the Bots page, 9 reachable on the bar"). A listed
+ *  expert's ring and row open its Bots tab, as a listed bot's do. */
+export function inboxListBots<B extends Pick<BotPulseRow, "hidden">>(rows: readonly B[]): B[] {
+  return rows.filter((b) => !b.hidden);
 }
 
 /** The inbox's tasks in ITS order — the left +'s (rail-menu-rows): status

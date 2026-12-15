@@ -6005,6 +6005,7 @@ Amends D1630.
 ## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
 Amends D1632.
 Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed).
+Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
 - **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
 
@@ -6155,6 +6156,7 @@ Amends D1642.
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
 Amended by D1685.
+Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
@@ -6165,6 +6167,7 @@ Amends D1617, D1661.
 
 ## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
 Amends D1673.
+Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
 - **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
@@ -6172,3 +6175,8 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1687: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
+Amends D1640, D1673, D1685.
+- **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
+- **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"

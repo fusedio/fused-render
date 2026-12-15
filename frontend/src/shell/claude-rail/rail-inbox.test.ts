@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
-import { botsTabsOf, inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
+import { botsTabsOf, inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxListBots, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
 
 const task = (over: Partial<TaskPulseTask>): TaskPulseTask =>
   ({ key: "k", status: "done", unread: 0, session_id: "s", ...over }) as TaskPulseTask;
@@ -70,10 +70,21 @@ describe("inboxWantsBot", () => {
     expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3 }))).toBe(true);
   });
 
-  test("an idle, read bot is not; nor a hidden one or an expert", () => {
+  test("an idle, read bot is not; nor a hidden one", () => {
     expect(inboxWantsBot(bot({ news_seq: 3, seen_seq: 3 }))).toBe(false);
     expect(inboxWantsBot(bot({ status: "running", hidden: true }))).toBe(false);
-    expect(inboxWantsBot(bot({ status: "running", expert: true } as Partial<BotPulseRow>))).toBe(false);
+  });
+
+  // D1687: every bot that meets the rule reaches the bar.
+  test("a bot that handed its browser to the reader is blocked, whatever its status word", () => {
+    expect(inboxWantsBot(bot({ status: "paused", needs_you: true }))).toBe(true);
+    expect(inboxWantsBot(bot({ status: "idle", needs_you: true }))).toBe(true);
+    expect(inboxWantsBot(bot({ status: "paused" }))).toBe(false);
+  });
+
+  test("an expert at work is in progress, as a running bot; an idle one is not", () => {
+    expect(inboxWantsBot(bot({ status: "running", expert: true }))).toBe(true);
+    expect(inboxWantsBot(bot({ status: "idle", seq: 0, expert: true }))).toBe(false);
   });
 });
 
@@ -154,6 +165,28 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   test("a card can show any bot the reader can see", () => {
     const rows = [bot({ id: "a" }), bot({ id: "h", hidden: true }), bot({ id: "e", expert: true })];
     expect(inboxCardBots(rows).map((b) => b.id)).toEqual(["a"]);
+  });
+
+  test("the list may draw every bot the Bots page lists, experts too; never a hidden one (D1687)", () => {
+    const rows = [bot({ id: "a" }), bot({ id: "h", hidden: true }), bot({ id: "e", expert: true })];
+    expect(inboxListBots(rows).map((b) => b.id)).toEqual(["a", "e"]);
+  });
+
+  // D1687: the count item counts exactly what the bar does not draw, so
+  // every listed item is a ring or a row of its list — none lost, none twice.
+  test("every listed item is a ring or behind the count item, and the count is exactly those behind it", () => {
+    for (const n of [0, 1, 5, 6, 9, 10, 14, 30]) {
+      for (const slots of [0, 3, 4, 6, 12]) {
+        const seats = inboxSeatOrder(Array.from({ length: n }, (_, i) => seat("t" + i, { status: i % 3 ? "done" : "in_progress", unread: 1, last_active: 1000 - i })));
+        const bots = Array.from({ length: n }, (_, i) => bot({ id: "b" + i, status: i % 2 ? "running" : "error", last_ts: 999 - i }));
+        const items = inboxItems(seats, bots, slots);
+        const drawn = items.flatMap((x) => (x.kind === "seat" ? [x.seat.pulse.key] : x.kind === "bot" ? [x.bot.id] : []));
+        const more = items.find((x) => x.kind === "more");
+        const behind = more && more.kind === "more" ? [...more.seats.map((s) => s.pulse.key), ...(more.bots ?? []).map((b) => b.id)] : [];
+        expect([...drawn, ...behind].sort()).toEqual([...seats.map((s) => s.pulse.key), ...bots.map((b) => b.id)].sort());
+        if (more && more.kind === "more") expect(more.hidden).toBe(behind.length);
+      }
+    }
   });
 });
 

@@ -689,8 +689,8 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const textOf = (n: { children: unknown[] }): string =>
       n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
     const r = await mountRail({ chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    // Eight in one list: two rings and "6+".
-    expect(mores(r)).toEqual([["active", "6+"]]);
+    // Eight in one list: two rings and "6" — the exact count, no plus (D1687).
+    expect(mores(r)).toEqual([["active", "6"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
     expect(slots.length).toBe(3);
     expect(seps(r)).toBe(0);

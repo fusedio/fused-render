@@ -7,7 +7,7 @@
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platform/lib/api";
-import { botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
+import { announceBotsChanged, botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
 import { api, expertApi, markBotSeen } from "@apps/bots/lib/api";
 import { MI } from "@apps/bots/components/menuIcons";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
@@ -95,12 +95,18 @@ export function markBotsRead(ids?: readonly string[]): void {
   // A hidden bot is not on the door's count (botsPulse): not on its read.
   const unread = rows.filter((b) => !b.expert && botHasUnread(b) && (ids ? ids.includes(b.id) : !b.hidden));
   if (unread.length === 0) return;
-  for (const b of unread)
-    void markBotSeen(b.id, newest(b)).catch(() => {
+  const marks = unread.map((b) =>
+    markBotSeen(b.id, newest(b)).catch(() => {
       // A REFUSED MARK PUTS ITS DOT BACK (CodeRabbit, PR #2850), unless a
       // pulse has already replaced the row with the server's word.
       publishBots(botsRowsNow().map((r) => (r.id === b.id && r.seen_seq === newest(b) ? { ...r, seen_seq: b.seen_seq } : r)));
-    });
+    }),
+  );
+  // EVERY OTHER WINDOW HEARS IT (D1687): their left bars read the pulse on
+  // a 30 s clock, so their rings, the count item's list and its count kept
+  // the read bots that long. Once the marks are on the server, the signal
+  // (botsPulse `announceBotsChanged`) has each ask now.
+  void Promise.allSettled(marks).then(() => announceBotsChanged());
   const seen = new Set(unread.map((b) => b.id));
   publishBots(rows.map((b) => (seen.has(b.id) ? { ...b, seen_seq: newest(b) } : b)));
 }

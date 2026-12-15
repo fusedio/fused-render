@@ -407,7 +407,7 @@ import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./Ra
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
-import { inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
+import { inboxBotKeep, inboxItems, inboxListBots, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -1104,13 +1104,15 @@ export function ClaudeRail({
   // A BOTS TAB OPEN LISTS EVERY BOT (D1685; owner, 2026-12-14: "when tab is
   // open we show all tasks, so by that logic we should show all bots based
   // on status and recency"): as an open tab lists all its tasks, whatever
-  // they say; `inboxItems` orders them by status, then recency.
+  // they say; `inboxItems` orders them by status, then recency. EXPERTS
+  // TOO (D1687; rail-inbox `inboxListBots`): the Bots page and the left +
+  // list them, so the bar reaches them as well.
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
       inbox && botsOffered
         ? inboxKeep(
-            inboxCardBots(botRows),
+            inboxListBots(botRows),
             (b) => b.id,
             (b) => botsTabs.open || inboxWantsBot(b),
             {
@@ -3674,8 +3676,8 @@ export function ClaudeRail({
           }}
         >
           <span className="claude-rail-more-count" aria-hidden="true">
-            {moreLabel(hidden).slice(0, -1)}
-            <span className="claude-rail-more-plus">+</span>
+            {moreLabel(hidden).replace(/\+$/, "")}
+            {moreLabel(hidden).endsWith("+") ? <span className="claude-rail-more-plus">+</span> : null}
           </span>
         </button>
       </div>
