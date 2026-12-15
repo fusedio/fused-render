@@ -327,7 +327,10 @@ def _bot_rows() -> list[dict]:
         # Dock's and the launcher's green dot read an errored bot as working, red everywhere else.
         rows.append({"kind": "bot", "id": bid, "name": str(meta.get("name") or "Bot"),
                      "face": face, "status": str(status), "running": str(status) == "running",
-                     "updated": float(meta.get("updated") or 0), "pinned": bool(meta.get("pinned"))})
+                     "updated": float(meta.get("updated") or 0), "pinned": bool(meta.get("pinned")),
+                     # `needs_you` (D1639, routes.py's): the bot handed its browser to the reader, which no status
+                     # says — a popped-out sign-in reads `paused` — so the launcher's dot can still show it blocked.
+                     "needs_you": bool(meta.get("control") and meta.get("control_by") == "bot")})
     return rows
 
 

@@ -23,6 +23,9 @@ export interface LauncherRow {
   face?: DockFace | null;
   status?: string;
   running?: boolean;
+  /** A bot row whose bot handed its browser to the reader (dock.py `_bot_rows`, routes.py's `needs_you`; D1639):
+   *  blocked, though its status reads `paused`. */
+  needs_you?: boolean;
   /** A bot row that is an expert (launcher.py `_expert_rows`). */
   expert?: boolean;
   /** A task row's own listing fields (launcher.py `task_results`): what the shell's task door (tasks-lib
