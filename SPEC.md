@@ -13593,11 +13593,17 @@ off side.
   end, which fades out beneath it, so a tab never changes width under the
   pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
-  shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
+  shrinks"): it shrinks before it scrolls. A tab is
   exactly as wide as its icon and whole title, up to 235px (D1625; 320px before; cut past it); when the tabs no longer fit they share the bar equally, each stopped
   at its own title's width, so the widest give way first: an inactive tab
   down to its icon alone (28px at least), the shown one never under 56px;
-  past that the strip clips, and the tab search still reaches every tab. A
+  past that the window's own tabs SCROLL SIDEWAYS (D1687; the strip clipped
+  them before): no scrollbar and no arrows — the wheel or a trackpad moves
+  them, a 20px fade marks each end with more tabs past it — while Home and
+  the pinned tabs stand still before them, and THE SHOWN TAB IS ALWAYS IN
+  VIEW, clear of the fades and of the chevron beside the +: the run scrolls
+  to it whenever it changes (a click, the tab search, the keyboard), a tab
+  opens or closes, or the bar narrows; the tab search still lists every tab. A
   tab's title is cut at its edge with no "…" — the letters that fit, the
   rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
   title fits (26px of content or less) hides its label; a shrunk INACTIVE
@@ -13763,7 +13769,8 @@ off side.
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
   380 makes it a drawer over the whole row up to the rail (full width,
-  since no seam is drawn there), the tabs keeping the whole row under it. Its
+  since no seam is drawn there), the tabs keeping the whole row under it —
+  below the tab strip, which stays on screen over it (D1687). Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
@@ -13881,7 +13888,7 @@ off side.
   task sections" and `rail_section_cap_enabled` removed): each of the two
   sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
-  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  rest ("2" … capped "9+"; "2+" until D1690), faded in the other tabs' section. The slots
   FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
   door): on a rail too short for both sections at their fullest the other
   tabs' section gives up slots first, down to three (two tasks and the
@@ -14075,7 +14082,7 @@ off side.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
+  only, "New tab"); once the tabs fill the bar it stands at the bar's
   right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
@@ -14586,10 +14593,28 @@ off side.
   stays. Listed bots stay as tasks do: while a Bots tab is open, read or
   not, and the Bots tab's bot is listed; read ones go once none is open.
   A listed bot's click opens its Bots tab (no card).
+  AS OF D1692, over the inbox above: a New task draft's ring and its row in
+  the count item's list open as a task's do: its folder in the left tab and
+  its new chat in the right panel, its words and settings in the composer;
+  its hover says its title. An old unsent chat's draft, and a draft whose
+  card already stands, keep the New task card.
+  AS OF D1690, over the inbox above: every bot the rule calls for reaches
+  the bar, as a ring or a row of the count item's list — a bot that handed
+  its browser to the reader counts as blocked whatever its status word, an
+  expert counts as a bot (at work = in progress; with a Bots tab open it is
+  listed like every bot); hidden bots never. The count item reads the exact
+  number it stands for up to nine ("4") and "9+" past that. Marking bots
+  read — the count list's "Mark all as read", a bot opened on the Bots page
+  — tells every other window at once, so their rings, list and count follow
+  without waiting for their next pulse.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
   to pin the chat".
+  AS OF D1688: the side panel's chat head, which a drag takes out as a
+  pinned window, shows the same caption on its first row's empty space; a
+  tab's whole title, its × and the strip's + show in the app's instant
+  caption, not the browser's `title`.
   AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
   apart; the starred tasks stand at the same measure; the Fused logo fills
   its seat at 30px.
@@ -14611,6 +14636,16 @@ off side.
   AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
+  AS OF D1691: a bot's status reads the same on every surface — the Bots
+  page, Home's Bots card, the left bar's faces, cards and menus, the left
+  +'s list, Cmd+K, the native launcher and the Dock. One set of words
+  ("running", "waiting for you", "paused", "error"; idle says nothing) and
+  the one bot dot: in Cmd+K and the launcher an errored or waiting bot wears
+  the red dot, a running one the yellow, never the apps' green "open" dot.
+  Home's Bots card says the status once, in its pill (none when idle), with
+  the bot's detail or its last message under the name — no "Something went
+  wrong", no "Idle". The Dock's and launcher's `running` flag is a running
+  task only.
   AS OF D1639 (with the preference on or off): every bot icon wears one
   status dot — blinking yellow in progress, red blocked, green unread, none
   when done — and the Settings icon wears none.
@@ -14678,7 +14713,8 @@ off side.
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
-  shows its caption "New tab", so what follows about its preview is history;
+  shows its caption "New task" (D1688: its name too, as its menu is
+  the tasks list), so what follows about its preview is history;
   D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
@@ -14743,7 +14779,8 @@ has both.
   from its theme (`--search-*` tokens, the native palette value for value), so
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
-  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
+  dot instead, D1691), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In

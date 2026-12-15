@@ -225,7 +225,7 @@ def _wake(home: str, msg: str) -> bool:
     """A PLACE's chat with no session up: start a turn that continues it with `msg`, as an app's message to an
     expert does (appdoor.py); True when it started. A chat's session ends 30 s after its turn, and a task takes
     longer than that, so without this a place would hear of its own task only at its next task tool call: it
-    manages its folder's tasks by itself (D1689), which includes hearing how they ended. The expert's own main
+    manages its folder's tasks by itself (D1693), which includes hearing how they ended. The expert's own main
     chat is not woken: its note waits (the rule above, docs/experts.md §13)."""
     from fused_render import claude_spawn
     from fused_render.experts import appdoor, places, store

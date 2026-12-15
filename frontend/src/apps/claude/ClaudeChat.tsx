@@ -36,7 +36,7 @@ import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
-import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus";
+import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
@@ -194,6 +194,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceSwitchRow } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -207,7 +208,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -351,6 +352,10 @@ export interface ClaudeChatProps {
    *  its head names the place too, as a rail card's does, not only where in
    *  it — the pane's "a pane IS its place" does not hold there. */
   placeInHead?: boolean;
+  /** THE ACTIVE TAB'S NEW TASK (the workspace's panel; ui/PlaceSwitchRow):
+   *  its place's name and the press that opens a new chat there. Given, a
+   *  chat whose place is not the active tab's says so in its composer. */
+  newTaskHere?: NewTaskHere;
   /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
    *  back button … no need"): the panel shows one thing at a time and the
    *  rail's + is the way to the folder's chats, so the × alone stands. */
@@ -3587,9 +3592,32 @@ function ChatBody(props: ChatBodyProps) {
   // in this composer (`pickedHere`). On the landing these are this new chat's
   // own local picks (`useComposerDefaults`), never the global pair.
   const heldSettingsFor = useRef<object | null>(null);
+  /** The key of the last draft handed in whose settings were laid down. */
+  const heldSettingsKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (inChat) heldSettingsKey.current = null;
+  }, [inChat]);
   useEffect(() => {
     if (inChat || !handed || !handedHere || !heldForm || heldSettingsFor.current === handed) return;
     heldSettingsFor.current = handed;
+    // A SWAP TO ANOTHER HANDED DRAFT (Bugbot on #2992: the rail's draft rings
+    // hand one draft after another into the same landing): the box's earlier
+    // draft took its settings and the reader's picks with it, so this one
+    // starts from the landing's own — what it leaves unset is not the last
+    // draft's choice.
+    const swapped = heldSettingsKey.current !== null && heldSettingsKey.current !== handed.key;
+    heldSettingsKey.current = handed.key;
+    if (swapped) {
+      pickedHere.current = new Set();
+      if (!heldForm.backend && !defaults.backendFixed && params.get("backend")) {
+        params.set({ backend: null }, { history: "replace" });
+      }
+      if (!heldForm.model) defaults.setModel("");
+      if (!heldForm.effort) defaults.setEffort("");
+      if (!heldForm.permission && params.get("permission")) {
+        params.set({ permission: null }, { history: "replace" });
+      }
+    }
     const mine = pickedHere.current;
     const wantBackend = !!heldForm.backend && heldForm.backend !== defaults.backend;
     if (wantBackend && !mine.has("backend") && !defaults.backendFixed) {
@@ -7293,6 +7321,41 @@ function ChatBody(props: ChatBodyProps) {
   // 2026-12-07: "this should be in top left in the chat instead of below it").
   const homeOwn = homeAt ? ownPlace(homeAt) : null;
   const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  // THE CHAT IS FOR ANOTHER PLACE THAN THE ACTIVE TAB'S (ui/PlaceSwitchRow;
+  // D1689): the test that makes the head's place tag a door (claude-rail-lib
+  // `standsOn`), so the row and the accent tag come and go together.
+  // …and a new chat's home that kept its folder after the tab moved (a draft
+  // in its box, D1663): its place is its target's (`homeOwn`, below).
+  const switchAt: { at: ReturnType<typeof ownPlace>; scope: ReturnType<typeof railScope>; sessionId: string | null } | null =
+    inChat && head.task
+      ? { at: ownPlace(head.task), scope: railScope(head.task, ownPlace(head.task)), sessionId: head.task.session_id ?? null }
+      : !inChat && homeOwn && homeScope
+        ? { at: homeOwn, scope: homeScope, sessionId: null }
+        : null;
+  const placeSwitch =
+    props.newTaskHere && props.placeInHead && switchAt && props.pageRoot != null && !standsOn(switchAt.at, props.pageRoot) ? (
+      <PlaceSwitchRow
+        place={
+          <PlaceTags
+            scope={switchAt.scope}
+            at={switchAt.at}
+            pageRoot={props.pageRoot ?? null}
+            sessionId={switchAt.sessionId}
+            part="joined"
+          />
+        }
+        placePath={chipPath(switchAt.scope, switchAt.at)}
+        here={props.newTaskHere.word}
+        onNewTask={() => {
+          // THE WORDS GO WITH IT (Akshil, 2026-12-15: "new task should carry
+          // my words"): handed to the new chat's box, and taken out of this
+          // one only once they have landed there.
+          const box = boxRef.current;
+          const words = box?.value.trim() ? box.value : "";
+          props.newTaskHere?.open(words, () => writeBoxText(box, "", "replace"));
+        }}
+      />
+    ) : null;
   const homePlace = homeScope && homeOwn ? (
     <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
@@ -8121,6 +8184,7 @@ function ChatBody(props: ChatBodyProps) {
             {!compact ? (
               <Composer
                 {...card}
+                {...(placeSwitch ? { lead: placeSwitch } : {})}
                 {...(cardPlaceholder ? { cardPlaceholder } : {})}
                 answer={rcLive ? null : boxAnswer}
                 onBoxActivity={typingGuard.onActivity}
@@ -8152,6 +8216,7 @@ function ChatBody(props: ChatBodyProps) {
           </>
         ) : (
           <Home
+            {...(placeSwitch ? { lead: placeSwitch } : {})}
             snapInvalidation={snapNonce}
             {...card}
             name={name}

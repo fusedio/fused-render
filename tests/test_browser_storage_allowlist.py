@@ -68,6 +68,7 @@ ALLOWED = {
     "apps/claude/experts/useExpertsOnLanding.ts": "tab",  # an expert's chat left open on this folder's New task panel, across a reload
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
+    "apps/claude/ui/PlaceSwitchRow.tsx": "display",  # D1689 trial: which variant of the row shows (per viewer)
     "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)
     "apps/claude/ui/debug-sent.ts": "dev",
     "apps/claude/ui/outbox.ts": "tab",              # queued lines survive a reload of this tab

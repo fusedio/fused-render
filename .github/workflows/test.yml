@@ -283,13 +283,23 @@ jobs:
   # - ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: the app's own `claude` for the tests tagged `claude`,
   #   pinned to Haiku/Low by the config. Without it those tests skip.
   # Fork PRs get neither secret.
+  #
+  # Sharded four ways: one runner (one server, one worker) took 14-20 min, and
+  # past the job's timeout GitHub CANCELS the job, which continue-on-error does
+  # not cover, so a slow e2e run failed verify and held the release (v0.9.21).
+  # The run step's own `timeout` turns a hang into an ordinary failure first.
   e2e:
+    name: e2e (${{ matrix.shard }}/4)
     needs: [detect-changes, frontend]
     # RELEASE ONLY for now: full runs (release.yml's verify, or a manual
     # `gh workflow run test.yml`), never on a PR or a push to main.
     if: needs.detect-changes.outputs.full == 'true' && needs.frontend.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     continue-on-error: true
     env:
       E2E_TELEMETRY_DISABLED: "1"
@@ -331,7 +341,9 @@ jobs:
 
       - name: Run scenario tests
         working-directory: e2e
-        run: npx e2e run --reporter list,junit
+        # Exit 124 (a failure, which continue-on-error covers) well before the
+        # job's timeout-minutes would cancel it.
+        run: timeout --signal=INT --kill-after=60 18m npx e2e run --reporter list,junit --shard ${{ matrix.shard }}/4
         # Only this step gets the keys, not the installs before it.
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -341,7 +353,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           include-hidden-files: true
           path: |
             e2e/.e2e/

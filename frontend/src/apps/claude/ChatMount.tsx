@@ -3,6 +3,7 @@
 // canvases workspace): the native `<ClaudeChat/>` behind a `lazy` boundary,
 // with a per-mount memory params store for the hosts that are not the page's
 // own URL.
+import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { Component, lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
 import type { AnnPage } from "./ann/types";
 import { TroubleCard } from "@platform/ui/TroubleCard";
@@ -216,6 +217,8 @@ export interface ChatMountProps {
   pageRoot?: string | null;
   /** ClaudeChat `placeInHead` (a chat on no page). */
   placeInHead?: boolean;
+  /** ClaudeChat `newTaskHere` (the panel: the active tab's new task). */
+  newTaskHere?: NewTaskHere;
   /** ClaudeChat `noBack` (a pane with no ← in its head). */
   noBack?: boolean;
   /** `session_id` on the frame URL (cards, peek). */
@@ -407,6 +410,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.mergedHead ? { mergedHead: true } : {})}
         {...(props.pageRoot !== undefined ? { pageRoot: props.pageRoot } : {})}
         {...(props.placeInHead ? { placeInHead: true } : {})}
+        {...(props.newTaskHere ? { newTaskHere: props.newTaskHere } : {})}
         {...(props.noBack ? { noBack: true } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
         {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}

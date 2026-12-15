@@ -1355,7 +1355,7 @@ the same name written here (the package's replaces it; the home's history keeps 
 
 Owner, 2026-12-15: "the places can be a sort of regex or some else filter. we add one to each bot based on that it
 decides which folders it can show on", and "for the edits, i don't think we need approval cards. the experts
-should be able to just spawn and manage tasks in that project on their own" (D1689). This is the per-folder half of
+should be able to just spawn and manage tasks in that project on their own" (D1693). This is the per-folder half of
 the "characters" prototype folded into experts; nothing else of that prototype is here.
 
 **Patterns.** An expert has `places`: at most 20 patterns of at most 300 characters (`places.clean`; the

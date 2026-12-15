@@ -672,6 +672,9 @@ export function DoorCard({
         }
         role="dialog"
         aria-label={ariaLabel}
+        // The head row's caption where a press grabs it (useCardMove
+        // `grabHint`), as on the chat windows (D1688).
+        {...move.grabHint}
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}
         onPointerEnter={() => intent.enterCard()}

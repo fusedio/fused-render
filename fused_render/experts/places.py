@@ -1,4 +1,4 @@
-"""Where an expert lives: its `places` patterns, and its place in each folder that matches (D1689).
+"""Where an expert lives: its `places` patterns, and its place in each folder that matches (D1693).
 
 An expert's manifest lists patterns (`store.Expert.places`); in every folder one of them matches, the expert has a
 **place**: one ongoing chat and a memory of that folder, kept inside the expert's home, never in the folder:

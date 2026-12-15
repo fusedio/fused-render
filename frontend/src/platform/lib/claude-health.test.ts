@@ -225,6 +225,31 @@ test("codex: a stale override names Codex's own env var", () => {
   expect(issue.title).not.toContain(COPILOT_BIN_ENV);
 });
 
+test("copilot: a broken CLI says why, and offers the question to run", () => {
+  const path = "C:\\Users\\x\\AppData\\Local\\nvm\\.nodejs\\copilot.EXE";
+  const [issue] = agentIssues(
+    healthy({ broken: true, version: null, platform: "win32", path,
+      version_error: "it was still running after 10 seconds" }),
+    "copilot",
+  );
+  expect(issue.id).toBe("broken");
+  expect(issue.detail).toContain("When asked for its version, it was still running after 10 seconds.");
+  expect(issue.command).toBe(`& "${path}" --version`);
+  expect(issue.action).toBeUndefined();
+});
+
+test("copilot: a broken CLI with no reason still offers the question", () => {
+  const [issue] = agentIssues(healthy({ broken: true, version: null, path: "/x/copilot" }), "copilot");
+  expect(issue.detail).toContain("did not report its version when asked");
+  expect(issue.command).toBe(`"/x/copilot" --version`);
+});
+
+test("claude: a broken CLI keeps diagnostics and no extra command", () => {
+  const [issue] = claudeIssues(healthy({ broken: true, version: null }));
+  expect(issue.action?.kind).toBe("doctor");
+  expect(issue.command).toBeUndefined();
+});
+
 test("codex: a broken CLI is never offered `claude doctor`", () => {
   const [issue] = agentIssues(codexHealthy({ broken: true }), "codex");
   expect(issue.id).toBe("broken");

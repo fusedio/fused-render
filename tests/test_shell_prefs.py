@@ -141,6 +141,34 @@ def test_put_rejects_bad_reader_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+@pytest.fixture(autouse=True)
+def _no_expert_seed(monkeypatch):
+    """Turning Canvases on seeds the shipped experts on a thread of its own: a stray one would write experts into
+    whatever workspace a later test on this worker points at. The test about it installs its own."""
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", lambda: None)
+
+
+def test_canvases_enabled_answers_before_the_expert_seed_runs(tmp_path, monkeypatch):
+    # The seed runs git in each new expert home (seconds of spawns on Windows): the switch's PUT must not wait on
+    # it. Held on a gate the test opens only after the PUT answered, a seed run inside the request would wait out
+    # its 10 s and record False.
+    import threading
+
+    client, _ = _client(tmp_path, monkeypatch)
+    gate, finished, opened = threading.Event(), threading.Event(), []
+
+    def seed():
+        opened.append(gate.wait(10))
+        finished.set()
+
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", seed)
+    body = client.put("/api/prefs", json={"canvases_enabled": True}, headers=FUSED).json()
+    assert body["canvases"]["enabled"] is True
+    gate.set()
+    assert finished.wait(10)
+    assert opened == [True]
+
+
 def test_canvases_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off (D427): an existing install — signed in or not — has to opt in

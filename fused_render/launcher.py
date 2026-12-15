@@ -535,7 +535,7 @@ def _bot_registry() -> list[dict]:
     def row(b: dict) -> dict:
         return {"kind": "bot", "id": b["id"], "path": b["id"], "url": dock.bot_view_path(b["id"]),
                 "name": b["name"], "title": b["name"], "icon": None, "face": b["face"],
-                "status": b["status"], "running": b["running"],
+                "status": b["status"], "running": b["running"], "needs_you": bool(b.get("needs_you")),
                 "pinned": False, "recent": False}
 
     return [row(b) for b in pinned + rest] + _expert_rows()

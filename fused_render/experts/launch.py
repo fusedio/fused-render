@@ -258,7 +258,7 @@ def _place_spec(s: store.Expert, kind: str, pid: str, file: str) -> dict:
     append = (PLACE_APPEND.format(name=place.name, dir=folder, tasks=tasks.PLACE_NOTE) if folder
               else PLACE_AWAY.format(name=place.name))
     # No `ask`: a place starts and manages the tasks of its folder on its own, so its task tools are allowed
-    # outright (`allow`), with no card in any permission mode (D1689).
+    # outright (`allow`), with no card in any permission mode (D1693).
     return {**base, "mcp_servers": session_servers(s, task_tools=True, place=place.id), "append": append,
             "policy_env": {}, "allow": list(tasks.PLACE_ALLOW),
             # The app's own record of the place (which tasks it started, its sessions) is refused too: a session
