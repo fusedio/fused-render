@@ -80,3 +80,30 @@ export function handleSlashKey(e: KeyboardEvent): boolean {
 export function resetChatFocusForTests(): void {
   composers.clear();
 }
+
+/** WORDS INTO A REACT-OWNED BOX (D1689: "+ New Task" carries the reader's
+ *  words to the new chat): the native value setter, then the `input` event
+ *  React's `onChange` answers — so the composer's own state, autosave and
+ *  draft see them as typed. Appends after a blank line to words already
+ *  there. Returns false when there is no box to write. */
+export function writeBoxText(box: Element | null | undefined, text: string, mode: "append" | "replace"): boolean {
+  if (!(box instanceof HTMLTextAreaElement) || !box.isConnected) return false;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  if (!setter) return false;
+  const next = mode === "replace" || !box.value.trim() ? text : `${box.value.replace(/\s+$/, "")}\n\n${text}`;
+  setter.call(box, next);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
+/** THE ACTIVE TAB'S NEW TASK, as the panel's chat offers it (D1689): the
+ *  tab's place by name (null on a page with none of its own), and the press
+ *  that opens the new chat there — `carry` the words to put in its box,
+ *  `landed` called once they are in it. */
+export interface NewTaskHere {
+  word: string | null;
+  /** What a new task there works on — the selected node's file, the open
+   *  file, the folder — or null on a page with no place of its own. */
+  target: string | null;
+  open: (carry?: string, landed?: () => void) => void;
+}

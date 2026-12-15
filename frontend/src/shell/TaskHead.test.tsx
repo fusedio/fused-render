@@ -610,11 +610,13 @@ test("a rail window's task head is two lines at every width: where it lives and 
   const crumb = (kids[1]!.children ?? []) as ReactTestRendererJSON[];
   expect(crumb).toHaveLength(3);
   expect(cls(crumb[0]!)).toBe("task-head-place");
-  expect(cls(crumb[1]!).split(" ")).toContain("task-head-crumb-sep");
+  expect(cls(crumb[1]!).split(" ")).toContain("task-head-crumb-slash");
+  // One pill: `folder/file`.
+  expect(cls(kids[1]!).split(" ")).toContain("is-joined");
   expect(cls(crumb[2]!)).toBe("task-head-where");
   expect(JSON.stringify(crumb[0])).toContain("my-place");
   expect(JSON.stringify(crumb[2])).toContain("my-where");
-  // The chevron costs the ladder nothing.
+  // The slash costs the ladder nothing.
   expect(crumb[1]!.props["data-fit-skip"]).toBe("");
   // The where-tag stands once — in the crumb, not at the row's right end.
   expect(byClass(r, "task-head-where")).toHaveLength(1);
@@ -640,10 +642,11 @@ test("a rail window's task head is two lines at every width: where it lives and 
   expect(byClass(r, "task-side-peek-status")).toHaveLength(1);
   expect(byClass(r, "task-head-idslot")).toHaveLength(1);
 
-  // One tag alone: no chevron; none: no crumb.
+  // One tag alone: no slash, no joined pill; none: no crumb.
   const placeOnly = render(head({ ...props, where: undefined }), 2000);
   expect(byClass(placeOnly, "task-head-crumb")).toHaveLength(1);
-  expect(byClass(placeOnly, "task-head-crumb-sep")).toHaveLength(0);
+  expect(byClass(placeOnly, "task-head-crumb-slash")).toHaveLength(0);
+  expect(cls(byClass(placeOnly, "task-head-crumb")[0]!).split(" ")).not.toContain("is-joined");
   const bare = render(head({ ...props, place: null, where: undefined }), 2000);
   expect(byClass(bare, "task-head-crumb")).toHaveLength(0);
 
@@ -661,7 +664,7 @@ test("a rail window's task head is two lines at every width: where it lives and 
   const home = render(head({ twoLine: true, task: null, place: props.place, where: props.where }), 2000);
   expect(cls(headNode(home))).toContain("is-two-line");
   expect(byClass(home, "task-head-crumb")).toHaveLength(1);
-  expect(byClass(home, "task-head-crumb-sep")).toHaveLength(1);
+  expect(byClass(home, "task-head-crumb-slash")).toHaveLength(1);
   expect(byClass(home, "task-head-titlerow")).toHaveLength(0);
   const homeBare = render(head({ twoLine: true, task: null, place: null }), 2000);
   expect(cls(headNode(homeBare))).not.toContain("is-two-line");

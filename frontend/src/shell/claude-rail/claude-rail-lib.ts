@@ -42,7 +42,7 @@
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
-import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
+import { isDraftTask, ringFailed, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
@@ -344,7 +344,7 @@ export function placeTags(
   at: RailPlace,
   opts: { pageRoot: string | null; here: boolean; sessionId?: string | null },
 ): PlaceTag[] {
-  const own = placeRoot(at) === opts.pageRoot;
+  const own = standsOn(at, opts.pageRoot);
   const sessionId = opts.sessionId || undefined;
   if (at.kind === "canvas") {
     // The chat's session alone on the plain doors (the node goes on the
@@ -517,6 +517,54 @@ export function railScope(
 export function placeRoot(place: RailPlace): string {
   if (place.kind === "canvas") return `canvas:${place.env}:${place.name}`;
   return place.kind === "folder" ? `folder:${trimSlash(place.dir)}` : `file:${place.file}`;
+}
+
+/** DOES THE ACTIVE TAB STAND ON THIS PLACE (D1689)? Its own root — or, for a
+ *  folder, a file directly in it: a file tab's place is its folder (the + menu
+ *  names it so, WorkspaceHost `newTaskTag`), so that folder's chats are not
+ *  "another place" there. The place tag's door and the panel composer's
+ *  place-switch row both ask this, so they come and go together. */
+export function standsOn(place: RailPlace, pageRoot: string | null | undefined): boolean {
+  if (pageRoot == null) return false;
+  const root = placeRoot(place);
+  if (root === pageRoot) return true;
+  if (place.kind !== "folder" || !pageRoot.startsWith("file:")) return false;
+  const file = pageRoot.slice("file:".length);
+  return file.slice(0, Math.max(file.lastIndexOf("/"), 0)) === trimSlash(place.dir);
+}
+
+/** HOW LOUD THE PANEL COMPOSER'S PLACE-SWITCH ROW IS (D1689, D1698): another
+ *  place than the active tab's is the warning (`place`); the same place but
+ *  another part of it — the whole canvas or another node while the chat is a
+ *  node's, another file, the folder's own chat on a file — the quiet note
+ *  (`where`), as it may well be meant; the very thing the tab would start a
+ *  task on, no row. `chatTarget` is the chat's task target (null for a new
+ *  chat), `tabTarget` the tab's new-task target (null on a page with no
+ *  place of its own). `chatNode` is the node the server resolved for the
+ *  chat's canvas (`task.canvas.file`, "" for the whole canvas): on a canvas
+ *  it wins over the target's own spelling, which may reach the node through
+ *  a link with another leaf name (D1698; CodeRabbit on #3012). */
+export function switchToneOf(
+  at: RailPlace,
+  pageRoot: string | null | undefined,
+  chatTarget: string | null | undefined,
+  tabTarget: string | null | undefined,
+  chatNode?: string | null,
+): "place" | "where" | null {
+  if (pageRoot == null) return null;
+  if (!standsOn(at, pageRoot)) return "place";
+  if (!chatTarget || !tabTarget) return null;
+  const chatPart = at.kind === "canvas" && chatNode != null ? (chatNode ? nodeName(chatNode) : "") : partOf(at, chatTarget);
+  return chatPart === partOf(at, tabTarget) ? null : "where";
+}
+
+/** Which part of the place a target is: on a canvas the NODE by name (its
+ *  `.py` and its `.html` are one node; Bugbot on #3005) — "" for the canvas
+ *  whole, whichever path names the clone — else the path itself. */
+function partOf(at: RailPlace, target: string): string {
+  const p = trimSlash(target);
+  if (at.kind !== "canvas") return p;
+  return /\.(py|json|md|html)$/.test(p) ? nodeName(p.slice(p.lastIndexOf("/") + 1)) : "";
 }
 
 export function placeName(place: RailPlace): string {
@@ -844,11 +892,14 @@ export function moreWords(hidden: number, withBots = false): string {
   return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
 }
 
-/** The count item's words: how many tasks it stands for, then a plus —
- *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
- *  9+"). */
+/** The count item's words: how many tasks it stands for — never more than
+ *  one digit (owner, 2026-11-30: "two plus, have a cap at 9+"). THE PLUS
+ *  ONLY WHERE THE NUMBER IS CUT (D1690; QA: "with exactly four hidden items
+ *  the count reads 4+"): up to nine it is the exact count, "4"; past nine,
+ *  "9+". */
 export function moreLabel(hidden: number): string {
-  return `${Math.min(Math.max(hidden, 1), 9)}+`;
+  const n = Math.max(hidden, 1);
+  return n > 9 ? "9+" : String(n);
 }
 
 /** The folder a place's tasks are filed under on the Tasks page (its Project
@@ -936,6 +987,24 @@ export function queuedEditHref(row: Task | null, status: string): string | null 
   if (taskColumn(live) !== "queued") return null;
   const entry = upcomingEditEntry(live);
   return entry ? `${SCHEDULE_URL}?edit=${encodeURIComponent(entry)}` : null;
+}
+
+/** WHETHER A RAIL RING PAINTS RED OFF `failed` — the List row's and the
+ *  panel head's own rule (tasks-lib `ringFailed`: settled lanes only).
+ *  `failed` is history (the newest run broke) and can stay true while the
+ *  chat runs again; passed raw, a running chat wore the Blocked red on the
+ *  rail rings (favourites and inbox) and their cards while the panel head
+ *  said In progress. Asked of BOTH statuses: the pulse's (fresher, what the
+ *  ring draws) and the held listing row's, whose `failed` this is — the
+ *  listing can lag the pulse, and a chat that went on and then finished
+ *  cleanly would flash red for that beat (pulse `done`, row still the old
+ *  failure). Red waits until the two agree, as the Tasks List does. No row
+ *  held, no flag. */
+export function railRingFailed(
+  row: Pick<Task, "failed" | "status"> | null | undefined,
+  status: Task["status"],
+): boolean {
+  return !!row && ringFailed(row) && ringFailed({ status, failed: true });
 }
 
 /** What a pressed ring's row reported at the press. */
@@ -1087,26 +1156,10 @@ export function botRingRoute(o: { noRoom: boolean }): "door" | "card" {
   return o.noRoom ? "door" : "card";
 }
 
-/** THE BOT CARD'S STATUS WORDS (BotPeek's head): the Bots page's own
- *  vocabulary for the pulse's status string (apps/bots lib/derive
- *  `statusLabel`, which needs the full row this card does not hold) — one
- *  name for one state on the ring, in the rail and on the page. */
-export function botStatusWords(status: string): string {
-  switch (status) {
-    case "waiting":
-      return "waiting for you";
-    case "running":
-      return "running";
-    case "paused":
-      return "paused";
-    case "error":
-      return "error";
-    case "idle":
-      return "idle";
-    default:
-      return status;
-  }
-}
+/** THE BOT CARD'S STATUS WORDS (BotPeek's head, the ring's menu and label):
+ *  every surface's one vocabulary (platform/lib/bot-status, D1691) — "" for
+ *  idle, so a card over a red error the reader ignored does not say "idle". */
+export { botStatusWords } from "@platform/lib/bot-status";
 
 /** WHICH RING OF A SECTION WEARS THE ACTIVE WASH (owner, 2026-11-04: "in one
  *  section at a time only one item should be active"): the first of

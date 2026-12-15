@@ -2266,13 +2266,20 @@
   border: 0;
   background: none;
   font: inherit;
-  color: var(--fg-muted);
+  font-weight: 600;
+  color: var(--fg);
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 
 .settings-link:hover:not(:disabled) {
-  color: var(--fg);
+  color: var(--accent);
+}
+
+.settings-link:disabled {
+  color: var(--fg-muted);
+  cursor: default;
 }
 
 .settings-warn {

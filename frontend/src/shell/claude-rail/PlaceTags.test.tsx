@@ -91,3 +91,28 @@ test('part="where": a file under the folder is its name alone — icons are the 
   expect(file.some((n) => cls(n).includes("place-tag-word"))).toBe(false);
   expect(flat({ scope: { kind: "whole", word: "Folder" }, at: folder, pageRoot: null, part: "where" })).toHaveLength(0);
 });
+
+test('part="joined" (D1689): one pill `folder/file`, its press the file\'s door', () => {
+  const file: RailScope = { kind: "file", name: "index.html", file: "/a/app/index.html" };
+  const nodes = flat({ scope: file, at: folder, pageRoot: "folder:/b", part: "joined" });
+  const [tag, ...rest] = tags(nodes);
+  expect(rest).toHaveLength(0);
+  expect(text(tag!)).toBe("app/index.html");
+  expect(cls(tag!)).toContain("is-door");
+  expect(String(tag!.props.href)).toContain("index.html");
+  // A whole folder: its name alone, its own door.
+  const lone = tags(flat({ scope: { kind: "whole" } as RailScope, at: folder, pageRoot: "folder:/b", part: "joined" }));
+  expect(lone.map(text)).toEqual(["app"]);
+  // A canvas node: the canvas, the slash, the node's icon and name.
+  const n = tags(flat({ scope: node, at: canvas, pageRoot: null, part: "joined" }));
+  expect(text(n[0]!)).toBe("HLS_Data/hex");
+  expect(cls(n[0]!)).toContain("has-icon");
+});
+
+test("midSplit (D1689): long names keep their end whole, cut at a word break", async () => {
+  const { midSplit } = await import("./PlaceTags");
+  expect(midSplit("Research")).toEqual(["Research", ""]);
+  expect(midSplit("fm_tile_error_oldnew_82259_satellite")).toEqual(["fm_tile_error_oldnew_82259", "_satellite"]);
+  expect(midSplit("analysis_notebook_final_v2.html")).toEqual(["analysis_notebook_final", "_v2.html"]);
+  expect(midSplit("abcdefghijklmnopqrstuvwxyz")).toEqual(["abcdefghijklmnopqrst", "uvwxyz"]);
+});

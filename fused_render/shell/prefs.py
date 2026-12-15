@@ -1542,6 +1542,15 @@ def _canvases_on_for_experts() -> None:
         logger.exception("experts: seeding after Canvases turned on failed")
 
 
+def _start_canvases_on_for_experts() -> threading.Thread:
+    """`_canvases_on_for_experts` on a daemon thread. A first seed lays out each shipped expert's home with its own
+    git history (an init and a commit each, five git runs per expert), seconds of process spawns on Windows: the
+    Workbench switch waits on this PUT, so the seed never runs inside it."""
+    t = threading.Thread(target=_canvases_on_for_experts, name="experts-seed-canvases-on", daemon=True)
+    t.start()
+    return t
+
+
 @router.get("/api/prefs")
 def get_prefs():
     return _prefs_response()
@@ -2083,9 +2092,9 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             )
         _store(prefs)
     if body.get("canvases_enabled") is True:
-        # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).
-        _canvases_on_for_experts()
-    if body.get("canvases_enabled") is True:
+        # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases
+        # (experts/seed.py), and their first seed runs git in each new home.
+        _start_canvases_on_for_experts()
         # AFTER the write, best-effort: turning the canvas integration on is
         # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one

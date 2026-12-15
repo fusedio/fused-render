@@ -88,6 +88,40 @@ test("an unreachable list gives no hint instead of throwing", async () => {
   expect(await terminalHint()).toBe("");
 });
 
+test("a list slower than the wait gives no hint and is abandoned (TERMINAL_HINT_WAIT_MS)", async () => {
+  // A loaded server answered the list after 35 s, and every send waited on it.
+  let signal: AbortSignal | undefined;
+  globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) => {
+    signal = init?.signal;
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  }) as unknown as typeof fetch;
+  const t0 = Date.now();
+  expect(await terminalHintObject(1000, 20)).toBeNull();
+  expect(Date.now() - t0).toBeLessThan(1000);
+  expect(signal?.aborted).toBe(true);
+});
+
+test("a late list still names the terminal the drawer reported focused", async () => {
+  globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })) as unknown as typeof fetch;
+  reportFocusedTerminal("t7", "build");
+  expect(await terminalHintObject(1000, 20)).toEqual({ id: "t7", title: "build" });
+});
+
+test("a list inside the wait still gives the hint", async () => {
+  listing = { sessions: [sess()] };
+  const fast = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return fast(url, init);
+  }) as unknown as typeof fetch;
+  expect((await terminalHintObject(1000, 200))?.id).toBe("t1");
+});
+
 test("the Ask Claude prompt names the terminal for terminal_read", () => {
   const p = askClaudeTerminalPrompt({ id: "t3", label: "zsh", cwd: "/x" });
   expect(p).toContain("[terminal t3: zsh — /x]");
