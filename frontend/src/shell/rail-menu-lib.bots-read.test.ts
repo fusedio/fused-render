@@ -1,5 +1,5 @@
 // "Mark all as read" on the left bar's bots (rail-menu-lib `markBotsRead`,
-// D1687): once the read marks are on the server, every other document hears
+// D1690): once the read marks are on the server, every other document hears
 // it (botsPulse `announceBotsChanged`), so a second window's rings, count
 // item and list drop the read bots now, not on its next 30 s poll.
 import { installDomShim } from "@platform/lib/testDomShim";

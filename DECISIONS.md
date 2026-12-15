@@ -5744,6 +5744,7 @@ Amended by D1596 (an exception to its exact-address rule).
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
 Amended by D1625 (the cap is 235px).
+Amended by D1687 (past the tabs' floor the window's own tabs scroll, the shown one in view).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -6005,7 +6006,7 @@ Amends D1630.
 ## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
 Amends D1632.
 Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed).
-Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
 - **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
 
@@ -6156,7 +6157,7 @@ Amends D1642.
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
 Amended by D1685.
-Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
@@ -6167,7 +6168,7 @@ Amends D1617, D1661.
 
 ## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
 Amends D1673.
-Amended by D1687 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
 - **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
@@ -6176,7 +6177,12 @@ Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
-## D1687: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
+## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
+Amends D1586.
+- **Decision.** Tabs still shrink first (D1586). Once the window's own tabs are at their floor they scroll sideways instead of clipping: no scrollbar or arrows, the wheel or a trackpad moves them, a 20px fade marks an end with more tabs. Home and the pins stay put. The shown tab is scrolled into view, clear of the fades and the chevron, whenever it changes, a tab opens or closes, or the bar narrows; a wheel scroll is not undone by a re-render. The chevron's tab search still lists every tab. The panel's narrow-window drawer starts below the strip.
+- **Why.** QA: at 390, 900 and 1100px the shown tab sat past the bar's end or under the chevron, and at 390 the panel covered the strip. Chrome shrinks tabs (D1586) but leaves no answer past the floor. Firefox and VS Code scroll the strip and keep the selected tab in view, Firefox with pinned tabs fixed. A list-only overflow menu hides the shown tab; wrapping costs page height.
+
+## D1690: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
 Amends D1640, D1673, D1685.
 - **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
 - **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"

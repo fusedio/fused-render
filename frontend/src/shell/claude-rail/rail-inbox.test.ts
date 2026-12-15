@@ -75,7 +75,7 @@ describe("inboxWantsBot", () => {
     expect(inboxWantsBot(bot({ status: "running", hidden: true }))).toBe(false);
   });
 
-  // D1687: every bot that meets the rule reaches the bar.
+  // D1690: every bot that meets the rule reaches the bar.
   test("a bot that handed its browser to the reader is blocked, whatever its status word", () => {
     expect(inboxWantsBot(bot({ status: "paused", needs_you: true }))).toBe(true);
     expect(inboxWantsBot(bot({ status: "idle", needs_you: true }))).toBe(true);
@@ -167,12 +167,12 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
     expect(inboxCardBots(rows).map((b) => b.id)).toEqual(["a"]);
   });
 
-  test("the list may draw every bot the Bots page lists, experts too; never a hidden one (D1687)", () => {
+  test("the list may draw every bot the Bots page lists, experts too; never a hidden one (D1690)", () => {
     const rows = [bot({ id: "a" }), bot({ id: "h", hidden: true }), bot({ id: "e", expert: true })];
     expect(inboxListBots(rows).map((b) => b.id)).toEqual(["a", "e"]);
   });
 
-  // D1687: the count item counts exactly what the bar does not draw, so
+  // D1690: the count item counts exactly what the bar does not draw, so
   // every listed item is a ring or a row of its list — none lost, none twice.
   test("every listed item is a ring or behind the count item, and the count is exactly those behind it", () => {
     for (const n of [0, 1, 5, 6, 9, 10, 14, 30]) {

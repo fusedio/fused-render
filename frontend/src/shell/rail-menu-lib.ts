@@ -102,7 +102,7 @@ export function markBotsRead(ids?: readonly string[]): void {
       publishBots(botsRowsNow().map((r) => (r.id === b.id && r.seen_seq === newest(b) ? { ...r, seen_seq: b.seen_seq } : r)));
     }),
   );
-  // EVERY OTHER WINDOW HEARS IT (D1687): their left bars read the pulse on
+  // EVERY OTHER WINDOW HEARS IT (D1690): their left bars read the pulse on
   // a 30 s clock, so their rings, the count item's list and its count kept
   // the read bots that long. Once the marks are on the server, the signal
   // (botsPulse `announceBotsChanged`) has each ask now.

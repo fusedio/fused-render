@@ -593,6 +593,10 @@ export interface ClaudeHealth {
   /** Found, and runnable-looking, but it would not report its own version.
       Silent before this existed; `doctor` is what makes it sayable. */
   broken: boolean;
+  /** Why `--version` came back empty, as a clause ("it was still running
+      after 10 seconds", "it exited with code 1 and said: …"). Copilot's
+      snapshot only so far; absent or null everywhere else. */
+  version_error?: string | null;
   /** "native" | "npm" | "brew" | "system" | … , or null when we
       could not tell. Only ever set from `claude doctor` or, failing that, the
       shape of the resolved path. */

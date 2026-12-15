@@ -72,7 +72,7 @@ export function tabsAndUnread(tabs: readonly RailRow[], unread: readonly RailRow
  *  — `needs_you`, whatever its status word says; D1639), in error, or
  *  unread. Hidden bots never do. An expert is a bot here as on the Bots page
  *  and the left + (D1638), so its working run is listed like a running bot's
- *  (D1687). The week's rule is the task's: a running bot stays, a blocked,
+ *  (D1690). The week's rule is the task's: a running bot stays, a blocked,
  *  failed or unread one a week old does not. */
 export function inboxWantsBot(b: BotPulseRow, nowMs: number = Date.now()): boolean {
   if (b.hidden) return false;
@@ -166,7 +166,7 @@ export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(
   return rows.filter((b) => !b.hidden && !b.expert);
 }
 
-/** THE BOTS THE INBOX'S LIST MAY DRAW (D1687): every bot the Bots page and
+/** THE BOTS THE INBOX'S LIST MAY DRAW (D1690): every bot the Bots page and
  *  the left + list (D1638), experts too — hidden ones are off every list. A
  *  pinned one included, beside its foot seat (D1673). Until 2026-12-15 the
  *  list knew `inboxCardBots` alone, so an expert at work, or every expert

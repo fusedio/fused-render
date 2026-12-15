@@ -846,7 +846,7 @@ export function moreWords(hidden: number, withBots = false): string {
 
 /** The count item's words: how many tasks it stands for — never more than
  *  one digit (owner, 2026-11-30: "two plus, have a cap at 9+"). THE PLUS
- *  ONLY WHERE THE NUMBER IS CUT (D1687; QA: "with exactly four hidden items
+ *  ONLY WHERE THE NUMBER IS CUT (D1690; QA: "with exactly four hidden items
  *  the count reads 4+"): up to nine it is the exact count, "4"; past nine,
  *  "9+". */
 export function moreLabel(hidden: number): string {

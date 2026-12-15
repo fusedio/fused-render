@@ -313,16 +313,28 @@ export function agentIssues(health: ClaudeHealth | null, backend: string): Claud
     const named = health.doctor?.warnings?.length
       ? ` It reports: ${health.doctor.warnings[0].problem}.`
       : "";
+    // WHY, when the server could say, and the same question for the user to
+    // ask it themselves — the only way forward for an agent with no doctor,
+    // whose card was otherwise a sentence and a link. PowerShell is the app
+    // terminal's shell on Windows, and a quoted path there needs `&`.
+    const why = health.version_error ? ` When asked for its version, ${health.version_error}.` : "";
+    const ask = !words.doctor && health.path
+      ? (health.platform === "win32" ? `& "${health.path}" --version` : `"${health.path}" --version`)
+      : undefined;
     issues.push({
       id: "broken",
       title: `${name} is installed, but it isn't answering`,
-      detail:
-        `There is a ${name} at ${health.path ?? "the resolved path"}, and it ` +
-        `did not report its version when asked.${named}` +
-        (words.doctor ? " Run the built-in diagnostics to see what it says about itself." : ""),
+      detail: why
+        ? `There is a ${name} at ${health.path ?? "the resolved path"}.${why}${named}` +
+          (ask ? " Run it yourself below to see the whole answer." : "")
+        : `There is a ${name} at ${health.path ?? "the resolved path"}, and it ` +
+          `did not report its version when asked.${named}` +
+          (words.doctor ? " Run the built-in diagnostics to see what it says about itself."
+            : ask ? " Run it yourself below to see what it says." : ""),
       helpKind: "notfound",
       // `doctor` is Claude's own subcommand; no other agent has a twin (D10).
       action: words.doctor ? { kind: "doctor", label: "Run diagnostics" } : undefined,
+      command: ask,
     });
     return issues;
   }

@@ -1105,7 +1105,7 @@ export function ClaudeRail({
   // open we show all tasks, so by that logic we should show all bots based
   // on status and recency"): as an open tab lists all its tasks, whatever
   // they say; `inboxItems` orders them by status, then recency. EXPERTS
-  // TOO (D1687; rail-inbox `inboxListBots`): the Bots page and the left +
+  // TOO (D1690; rail-inbox `inboxListBots`): the Bots page and the left +
   // list them, so the bar reaches them as well.
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(

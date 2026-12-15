@@ -307,7 +307,7 @@ function maxMerge(a: Record<string, number>, b: Record<string, number>): Record<
 // One POST in flight per bot; marks made meanwhile (a running bot you are watching moves seq every poll) collapse into
 // one follow-up carrying the latest.
 const seenInFlight = new Set<string>(), seenNext = new Map<string, number>();
-// A MARK THAT CLEARED A BOT'S DOT IS NEWS TO EVERY OTHER DOCUMENT (D1687): the shell's left bar around this page and
+// A MARK THAT CLEARED A BOT'S DOT IS NEWS TO EVERY OTHER DOCUMENT (D1690): the shell's left bar around this page and
 // every other window read the pulse on their own 30 s clock, so until then they still counted the bot unread — its
 // ring, its row behind the count item and the count itself disagreed between two windows. Once the POST lands the
 // signal goes out (botsPulse `announceBotsChanged`) and each asks the server. Only for a mark that read news: one that

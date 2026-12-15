@@ -1,5 +1,5 @@
 // A MARK THAT CLEARED A BOT'S DOT IS ANNOUNCED ONLY ONCE IT IS ON THE SERVER
-// (D1687, Bugbot on #2996). One read-mark POST is in flight per bot; a mark
+// (D1690, Bugbot on #2996). One read-mark POST is in flight per bot; a mark
 // that clears news while an earlier one (merely following a running bot's seq)
 // is still open waits as the follow-up. The earlier POST landing must not
 // announce — the other documents would re-ask and still read the bot unread —
