@@ -33,6 +33,7 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
+import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
@@ -44,7 +45,8 @@ import type { AnnPage } from "@apps/claude";
 import { onDragLost } from "@platform/lib/dragEnd";
 import { WS_SEAM_DRAG_CLASS } from "@platform/lib/workspace-bridge";
 import { usePanelDetach } from "./panel-detach";
-import { detachTaskKey } from "./panel-detach-lib";
+import { detachTaskKey, PANEL_HEAD_SELECTOR } from "./panel-detach-lib";
+import { DRAG_TO_PIN_HINT, MOVE_CONTROL_SELECTOR } from "@shell/claude-rail/rail-move-lib";
 import { useTasksPulseRows } from "@shell/tasksPulse";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 
@@ -100,6 +102,9 @@ export interface WorkspacePanelProps {
    *  place), or null: a chat head's tag naming it reads as the rail windows'
    *  does (ChatView `pageRoot`; owner, 2026-12-04). */
   pageRoot: string | null;
+  /** The active tab's place by name and the new chat there (ChatView
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
+  newTaskHere: NewTaskHere;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -333,6 +338,10 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-label="Side panel"
       aria-hidden={closed ? true : undefined}
       role="complementary"
+      // Nothing it covers captions a point on it (platform/lib/hints
+      // `data-hint-box`): over the tabs (`overlay`), its empty space and its
+      // head's away-from-grab parts showed the covered tab's title (D1688).
+      data-hint-box=""
     >
       {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div
@@ -344,7 +353,17 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className={"ws-panel-col" + (detachable ? " is-detachable" : "")} onPointerDown={onHeadDown}>
+      <div
+        className={"ws-panel-col" + (detachable ? " is-detachable" : "")}
+        onPointerDown={onHeadDown}
+        // …AND ITS CAPTION (D1688; owner: a hint for "click and drag to pin"
+        // on the expanded window): where the grab cursor shows, the rail
+        // windows' own words (useCardMove `grabHint`) — on the head row only,
+        // never on its controls (platform/lib/hints `data-hint-grab`).
+        {...(detachable
+          ? { "data-hint": DRAG_TO_PIN_HINT, "data-hint-grab": PANEL_HEAD_SELECTOR, "data-hint-grab-not": MOVE_CONTROL_SELECTOR }
+          : {})}
+      >
         {drawOrder(p.chats).map((seat) => {
           const shown = v?.kind === "chat" && seat.id === p.chats.shown;
           const q = new URLSearchParams(seat.query);
@@ -368,6 +387,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
                 pageRoot={p.pageRoot}
+                newTaskHere={p.newTaskHere}
               />
             </Keep>
           );

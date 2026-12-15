@@ -20,7 +20,7 @@ from fused_render.characters import home as hm
 DEFAULT_MODEL = "sonnet"
 DEFAULT_EFFORT = "medium"
 SCOPES = ("canvas",)
-#: A resident's stored place (D1688): `kind` says what the rest means. Nothing on disk is named after one kind.
+#: A resident's stored place (D1695): `kind` says what the rest means. Nothing on disk is named after one kind.
 PLACE_KEYS = ("kind", "id", "env", "name", "dir")
 _LOCK = threading.RLock()
 

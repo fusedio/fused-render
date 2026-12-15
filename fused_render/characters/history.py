@@ -27,7 +27,7 @@ from fused_render.experts.history import _git, _lock, _sanitize_repo, available,
 logger = logging.getLogger(__name__)
 
 KINDS = (("Learned", "learned"), ("Chat in ", "chat"), ("You edited", "edit"))
-#: A place's learning run, whatever kind of place (D1688). The feed still calls its kind "canvas": the pane's word.
+#: A place's learning run, whatever kind of place (D1695). The feed still calls its kind "canvas": the pane's word.
 _PLACE_MEMORY = re.compile(r"[A-Z][a-z]+ memory: ")
 _KNOWLEDGE = re.compile(r"^(memory\.md|skills/.+|skills\.json|residents/[^/]+/memory\.md)$")
 

@@ -1,6 +1,7 @@
 // Per-bot derived values shared by the list, the chat header, the preview and the live view (OpenBot core.js
 // helpers). Pure: each takes the bot and, where needed, its merged event list from the store.
 import type { Bot, BotEvent, Handoff, Routine } from "./api";
+import { botStatusWords } from "@platform/lib/bot-status";
 import { fmtAgo, fmtIn } from "./format";
 
 /** The newest event of `role`'s seq, or -1. */
@@ -51,10 +52,13 @@ export function activeHandoff(b: Pick<Bot, "handoffs">): Handoff | null {
 /** An expert or a character (Canvas Bot): no browser, so no Stage, live view, screenshot or logins. */
 export const noBrowser = (b: Pick<Bot, "kind"> | undefined): boolean => b?.kind === "expert" || b?.kind === "character";
 
-/** "running · step 3" ("running · step 3/60" with a step cap), "waiting for you", "idle · browser off", … */
+/** "running · step 3", "waiting for you", "idle · browser off", … — every surface's words (platform/lib/bot-status
+ *  `botStatusWords`, D1691) with the page's own detail: the step, and for idle (which says nothing elsewhere) the
+ *  browser. */
 export const statusLabel = (b: Bot): string =>
-  ({ running: `running · step ${b.step || 0}`, waiting: "waiting for you", paused: "paused", error: "error",
-     idle: b.browser?.running || noBrowser(b) ? "idle" : "idle · browser off" } as Record<string, string>)[b.status] || b.status;
+  b.status === "running" ? `${botStatusWords(b.status)} · step ${b.step || 0}`
+    : b.status === "idle" ? (b.browser?.running || noBrowser(b) ? "idle" : "idle · browser off")
+    : botStatusWords(b.status);
 
 const DOING_WORDS: Record<string, string> = { thinking: "thinking", writing: "writing a reply" };
 

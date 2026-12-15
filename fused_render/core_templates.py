@@ -15,11 +15,15 @@ version-only gating meant an edit to a packaged template inside one release was
 simply never served, which is exactly how twelve retheme'd templates shipped
 invisible. A marker holding a bare version string is a pre-digest install and
 counts as a mismatch, so those installs heal on the next start. The copy is built in a sibling
-`.staging.<pid>` dir (marker included) and swapped in with os.replace, so a
-request handler reading the live dir never sees a half-written tree, and an
-interrupted copy leaves the old dir intact + an orphan staging dir (never a
-partial live dir). Two instances staging concurrently is tolerated, not locked
-(single local user, D3): the loser of the swap race discards its staging copy.
+`.staging.<pid>` dir (marker included) and swapped in with os.replace, so on
+that path a request handler reading the live dir never sees a half-written
+tree, and an interrupted copy leaves the old dir intact + an orphan staging dir
+(never a partial live dir). Instances starting together take a cross-process lock, so
+one stages and the rest find the marker matching. Where Windows will not let
+the directory move (a virus scanner holding the fresh files, a running worker
+holding the old tree), the staged tree is copied over the live dir instead, entries the staged tree
+lacks are pruned, and the marker is written last. That path writes into the
+live dir, so a reader can briefly see a mix of old and new files.
 
 This is the core-template channel; it is distinct from the *user* override
 channel at ~/.fused-render/templates/ (server.USER_TEMPLATES_DIR), which is
@@ -30,6 +34,7 @@ import glob
 import hashlib
 import os
 import shutil
+import time
 
 from fused_render import __version__, tasks_store
 from fused_render.shell.storage import home_dir
@@ -175,8 +180,10 @@ def _carry_venv(old: str, new: str) -> None:
 
 def _stage(core_dir: str, expected: str) -> None:
     # Stage into a private sibling dir, then swap atomically. copytree never
-    # targets the live dir, so a concurrent reader / a second instance can't
-    # observe a partial tree, and the marker lands only inside a complete copy.
+    # targets the live dir, so on the normal path a concurrent reader / a second
+    # instance can't observe a partial tree, and the marker lands only inside a
+    # complete copy. The Windows copy fallback below does write into the live
+    # dir, so a reader can briefly see a mix of old and new files there.
     staging = f"{core_dir}.staging.{os.getpid()}"
     for orphan in glob.glob(glob.escape(core_dir) + ".staging.*"):
         shutil.rmtree(orphan, ignore_errors=True)
@@ -195,18 +202,73 @@ def _stage(core_dir: str, expected: str) -> None:
         with contextlib.suppress(OSError):
             _carry_venv(os.path.join(core_dir, name), os.path.join(staging, name))
     shutil.rmtree(core_dir, ignore_errors=True)
-    try:
-        os.replace(staging, core_dir)
-    except OSError:
-        if os.path.isdir(core_dir):
-            # Lost a swap race: another instance already put this exact tree
-            # in place, so a complete tree is live. Discard ours.
-            shutil.rmtree(staging, ignore_errors=True)
-        else:
-            # Genuine swap failure with core_dir already wiped. Surface it
-            # rather than silently returning a path to nothing (crash on
-            # failure, by design); the staging copy is left for inspection.
-            raise
+    if not os.path.lexists(core_dir) and _rename_dir(staging, core_dir):
+        return
+    # Windows would not let the tree move, or would not let the old one go
+    # (a running app's worker can hold a file or its cwd inside it). Copy the
+    # staged tree over whatever is left instead, then drop what the staged
+    # tree does not have, the marker last, so a copy or prune cut short still
+    # reads as stale and is redone on the next start. A file that cannot be
+    # overwritten raises here: crash on failure, by design. Template venvs
+    # were already moved into the staged tree; they are moved back, never
+    # copied.
+    shutil.copytree(
+        staging, core_dir, symlinks=True, dirs_exist_ok=True,
+        ignore=lambda d, names: [n for n in names if n == ".venv" or (d == staging and n == ".version")],
+    )
+    for name in os.listdir(staging):
+        venv = os.path.join(staging, name, ".venv")
+        target = os.path.join(core_dir, name, ".venv")
+        if os.path.isdir(venv) and not os.path.lexists(target):
+            with contextlib.suppress(OSError):
+                os.rename(venv, target)
+    if not _prune(core_dir, staging, root=True):
+        return
+    with open(_marker_path(core_dir), "w", encoding="utf-8") as f:
+        f.write(expected)
+    shutil.rmtree(staging, ignore_errors=True)
+
+
+def _prune(live: str, fresh: str, root: bool = False) -> bool:
+    """Delete every entry under `live` that `fresh` has no counterpart for, except
+    the root marker and any template's `.venv`. False if one could not be removed."""
+    ok = True
+    for name in os.listdir(live):
+        if name == ".venv" or (root and name == ".version"):
+            continue
+        path = os.path.join(live, name)
+        twin = os.path.join(fresh, name)
+        try:
+            if os.path.lexists(twin):
+                if os.path.isdir(path) and not os.path.islink(path) and os.path.isdir(twin):
+                    ok = _prune(path, twin) and ok
+            elif os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+        except OSError:
+            ok = False
+    return ok
+
+
+# Windows refuses to rename a directory while any file under it is open, and
+# a virus scanner opens every file copytree has just written, so the rename
+# right after staging fails with "Access is denied" until the scan is done.
+_RENAME_BACKOFF = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+
+
+def _rename_dir(src: str, dst: str) -> bool:
+    for delay in (*_RENAME_BACKOFF, None):
+        try:
+            os.replace(src, dst)
+            return True
+        except PermissionError:
+            if delay is None or os.path.lexists(dst):
+                return False
+            time.sleep(delay)
+        except OSError:
+            return False
+    return False
 
 
 def ensure_core_templates() -> str:

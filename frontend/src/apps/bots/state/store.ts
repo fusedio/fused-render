@@ -21,7 +21,7 @@ import { lastUserTs, noBrowser, sentByYou } from "../lib/derive";
 import { chime, notifyEvents, notifyHandover, updateTitle } from "../lib/notify";
 import type { NewBotPick } from "../lib/presets";
 import { botsMounted } from "../lib/root";
-import { expertPulseRow, publishBots } from "@platform/lib/botsPulse";
+import { announceBotsChanged, expertPulseRow, publishBots } from "@platform/lib/botsPulse";
 import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { isPageHidden, isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
@@ -308,10 +308,22 @@ function maxMerge(a: Record<string, number>, b: Record<string, number>): Record<
 // One POST in flight per bot; marks made meanwhile (a running bot you are watching moves seq every poll) collapse into
 // one follow-up carrying the latest.
 const seenInFlight = new Set<string>(), seenNext = new Map<string, number>();
+// A MARK THAT CLEARED A BOT'S DOT IS NEWS TO EVERY OTHER DOCUMENT (D1690): the shell's left bar around this page and
+// every other window read the pulse on their own 30 s clock, so until then they still counted the bot unread — its
+// ring, its row behind the count item and the count itself disagreed between two windows. Once the POST lands the
+// signal goes out (botsPulse `announceBotsChanged`) and each asks the server. Only for a mark that read news: one that
+// merely follows a running bot's seq would make every document re-poll on every tick. Keyed to the clearing mark's
+// seq: a POST still in flight from an earlier mark lands before the clearing one is on the server, so only the POST
+// that carries that seq (or a later one) announces — else the other documents re-ask too soon and still read the
+// bot unread (Bugbot, #2996).
+const seenAnnounce = new Map<string, number>();
 function pushSeen(id: string, seq: number): void {
   if (seenInFlight.has(id)) { seenNext.set(id, Math.max(seq, seenNext.get(id) ?? seq)); return; }
   seenInFlight.add(id);
-  void markBotSeen(id, seq).catch(() => { /* the mark holds in this document; the bot's next seq sends again */ }).finally(() => {
+  void markBotSeen(id, seq).then(() => {
+    const at = seenAnnounce.get(id);
+    if (at !== undefined && seq >= at) { seenAnnounce.delete(id); announceBotsChanged(); }
+  }, () => { /* the mark holds in this document; the bot's next seq sends again */ }).finally(() => {
     seenInFlight.delete(id);
     const next = seenNext.get(id); seenNext.delete(id);
     if (next !== undefined && next > seq) pushSeen(id, next);
@@ -320,6 +332,8 @@ function pushSeen(id: string, seq: number): void {
 export function markSeen(id: string | null | undefined, seq: number): void {
   // An expert has no read mark: the bots backend does not know it. Nor has a character.
   if (!id || S.seen[id] >= seq || botById(id)?.expert || botById(id)?.character) return;
+  const b = botById(id);
+  if (b && botHasUnread({ seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[id] }) && seq >= (b.news_seq ?? b.seq)) seenAnnounce.set(id, Math.max(seq, seenAnnounce.get(id) ?? seq));
   pushSeen(id, seq);
   commit({ seen: { ...S.seen, [id]: seq } });
   // The sidebar's chip counts this bot until it hears the mark moved; the next poll is up to 3 s away (CodeRabbit, #1796).

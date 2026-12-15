@@ -152,5 +152,5 @@ def spec(key: str, file: str) -> dict:
             **({"plugin_dirs": [plug]} if plug else {}),
             **({"read_dirs": [clone]} if there else {}),
             # Its own record (`.resident/`: which sessions were learned from, the tasks it started) is the app's.
-            # A resident never edits its canvas: a change is a task the user approves (D1687).
+            # A resident never edits its canvas: a change is a task the user approves (D1694).
             "deny_dirs": ([clone] if there else []) + [os.path.join(r.home, paths.RES_APP_DIR)]}

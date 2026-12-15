@@ -884,7 +884,8 @@ function factsSpare(row: HTMLElement): number {
 /** What a tag of a rail window's crumb keeps when the crumb gives width: its
  *  pill and a few letters ("fus…"). */
 export const TASK_HEAD_CRUMB_TAG = 48;
-/** The crumb's chevron and the gap on each side of it (task-head.css). */
+/** The joined crumb's slash and the one pill's own padding and border
+ *  (task-head.css `.task-head-crumb.is-joined`). */
 const TASK_HEAD_CRUMB_SEP = 19;
 
 /**

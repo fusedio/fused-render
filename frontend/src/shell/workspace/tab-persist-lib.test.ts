@@ -161,6 +161,13 @@ describe("dragging a tab", () => {
     expect(dragPlace(pins, 2, 0, 218)).toEqual({ dx: 0, to: 2 });
     expect(dragPlace(pins, 2, -20, 218).to).toBe(1);
   });
+  test("a scrolled run: the tab stops at the run's shown left edge, and a pull there takes the first slot", () => {
+    // The run shows from 150: tab 0 (0..100) and half of 1 are scrolled out.
+    expect(dragPlace(even, 2, -900, Infinity, 150)).toEqual({ dx: -54, to: 0 });
+    expect(dragPlace(even, 2, -30, Infinity, 150)).toEqual({ dx: -30, to: 2 });
+    // A tab already partly past the edge has no leftward travel.
+    expect(dragPlace(even, 1, -10, Infinity, 150)).toEqual({ dx: 0, to: 0 });
+  });
   test("the others slide one step toward the hole, only between", () => {
     // Dragged right from 1 to 3: 2 and 3 slide left.
     expect([0, 2, 3].map((i) => dragShift(i, 1, 3, 100))).toEqual([0, -100, -100]);

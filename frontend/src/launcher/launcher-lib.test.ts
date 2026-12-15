@@ -83,6 +83,9 @@ describe("rowSubtitle", () => {
     expect(rowSubtitle({ kind: "canvas", path: "/x", env: "prod" })).toBe("Fused prod canvas");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "idle" })).toBe("");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "working" })).toBe("working");
+    // Every surface's words (D1691): the Bots page's, not the raw status.
+    expect(rowSubtitle({ kind: "bot", path: "b1", status: "error" })).toBe("error");
+    expect(rowSubtitle({ kind: "bot", path: "b1", status: "waiting" })).toBe("waiting for you");
     expect(rowSubtitle({ kind: "bot", path: "e1", status: "idle", expert: true })).toBe("Expert");
     expect(rowSubtitle(task)).toBe("TASK-007 · Running");
     expect(rowSubtitle({ kind: "task", path: "k2", status: "archived" })).toBe("Archived");

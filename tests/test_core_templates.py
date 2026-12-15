@@ -15,6 +15,7 @@ to mutate the source) PACKAGE_TEMPLATES_DIR at a tiny fake tree, so the real
 """
 import os
 import re
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -147,6 +148,144 @@ def test_a_dev_checkouts_venv_is_never_digested(staged, monkeypatch):
 
     ensure_core_templates()
     assert staged.marker() == marker_before
+
+
+def _refuse_replace(monkeypatch, times):
+    """os.replace fails like Windows with a scanner holding the fresh files."""
+    real = os.replace
+    calls = []
+
+    def replace(src, dst):
+        calls.append(src)
+        if len(calls) <= times:
+            raise PermissionError(5, "Access is denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(core_templates.os, "replace", replace)
+    monkeypatch.setattr(core_templates.time, "sleep", lambda s: None)
+    return calls
+
+
+def test_a_rename_refused_for_a_moment_is_retried(staged, monkeypatch):
+    calls = _refuse_replace(monkeypatch, times=2)
+    ensure_core_templates()
+    assert len(calls) == 3
+    assert staged.served() == "<html>dark only</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
+def test_a_rename_never_allowed_falls_back_to_copying(staged, monkeypatch):
+    _refuse_replace(monkeypatch, times=10**6)
+    ensure_core_templates()
+    assert staged.served() == "<html>dark only</html>"
+    assert staged.marker() == core_templates._expected_marker()
+    assert not [n for n in os.listdir(os.path.dirname(staged.core)) if ".staging." in n]
+
+
+def test_a_leftover_old_tree_is_overwritten_in_place(staged, monkeypatch):
+    ensure_core_templates()
+    (staged.package / "csv" / "template.html").write_text("<html>new</html>", encoding="utf-8")
+    core_templates._reset_expected_marker_cache()
+    _hold_old_tree(staged, monkeypatch)
+    ensure_core_templates()
+    assert staged.served() == "<html>new</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
+def _hold_old_tree(staged, monkeypatch):
+    """Something holds the old tree, so the wipe of the live dir removes nothing."""
+    real = core_templates.shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if os.fspath(path) == staged.core:
+            return None
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(core_templates.shutil, "rmtree", rmtree)
+
+
+def _restage_after_dropping_a_template(staged):
+    (staged.package / "old").mkdir()
+    (staged.package / "old" / "template.html").write_text("<html>old</html>", encoding="utf-8")
+    ensure_core_templates()
+    shutil.rmtree(staged.package / "old")
+    core_templates._reset_expected_marker_cache()
+
+
+def test_the_copy_fallback_removes_templates_the_release_dropped(staged, monkeypatch):
+    _restage_after_dropping_a_template(staged)
+    (staged.package / "csv" / "extra").mkdir()
+    (staged.package / "csv" / "extra" / "a.txt").write_text("a", encoding="utf-8")
+    ensure_core_templates()
+    core_templates._reset_expected_marker_cache()
+    shutil.rmtree(staged.package / "csv" / "extra")
+    (staged.package / "csv" / "template.html").write_text("<html>v3</html>", encoding="utf-8")
+    _hold_old_tree(staged, monkeypatch)
+    ensure_core_templates()
+    assert not os.path.exists(os.path.join(staged.core, "old"))
+    assert not os.path.exists(os.path.join(staged.core, "csv", "extra"))
+    assert staged.served() == "<html>v3</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
+def test_the_copy_fallback_keeps_a_ready_venv_without_copying_it(staged, monkeypatch):
+    (staged.package / "dep").mkdir()
+    (staged.package / "dep" / "pyproject.toml").write_text("[project]", encoding="utf-8")
+    ensure_core_templates()
+    venv = os.path.join(staged.core, "dep", ".venv")
+    os.makedirs(venv)
+    open(os.path.join(venv, READY_MARKER), "w").close()
+    open(os.path.join(venv, SIDECAR_NAME), "w").close()
+    inode = os.stat(os.path.join(venv, READY_MARKER)).st_ino
+    (staged.package / "csv" / "template.html").write_text("<html>new</html>", encoding="utf-8")
+    core_templates._reset_expected_marker_cache()
+    _hold_old_tree(staged, monkeypatch)
+    real_copytree = shutil.copytree
+    copied = []
+
+    def copytree(src, dst, *args, **kwargs):
+        ignore = kwargs.get("ignore")
+        if ignore is not None and os.path.isdir(os.path.join(src, "dep")):
+            copied.append(ignore(os.path.join(src, "dep"), [".venv", "pyproject.toml"]))
+        return real_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(core_templates.shutil, "copytree", copytree)
+    ensure_core_templates()
+    assert os.stat(os.path.join(venv, READY_MARKER)).st_ino == inode
+    assert os.path.isfile(os.path.join(venv, SIDECAR_NAME))
+    assert copied and ".venv" in copied[-1]
+    assert staged.served() == "<html>new</html>"
+
+
+def test_only_a_permission_error_is_retried(staged, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(core_templates.time, "sleep", sleeps.append)
+
+    def replace(src, dst):
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(core_templates.os, "replace", replace)
+    ensure_core_templates()
+    assert sleeps == []
+    assert staged.served() == "<html>dark only</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
+def test_a_leftover_that_cannot_be_deleted_leaves_the_marker_stale(staged, monkeypatch):
+    _restage_after_dropping_a_template(staged)
+    (staged.package / "csv" / "template.html").write_text("<html>new</html>", encoding="utf-8")
+    _hold_old_tree(staged, monkeypatch)
+    real_rmtree = core_templates.shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if os.path.basename(os.fspath(path)) == "old":
+            raise PermissionError(5, "Access is denied")
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(core_templates.shutil, "rmtree", rmtree)
+    ensure_core_templates()
+    assert staged.marker() != core_templates._expected_marker()
+    assert staged.served() == "<html>new</html>"
 
 
 def test_a_legacy_bare_version_marker_restages(staged):
@@ -307,3 +446,22 @@ def test_render_serves_a_theme_aware_tier_one_template(tmp_path, upgraded_instal
     assert re.search(
         r'<script src="/static/runtime\.js\?v=[0-9a-f]+-[0-9a-f]+"></script>', body)
     assert "data-fused-theme" in body
+
+
+def test_stage_survives_a_blocked_dir_rename(staged, monkeypatch):
+    """Windows: Defender holds handles inside the fresh staging dir, so
+    os.replace(dir) raises WinError 5. Retry, then fall back to a copy."""
+    real = os.replace
+    calls = {"n": 0}
+
+    def blocked(src, dst):
+        calls["n"] += 1
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(core_templates.os, "replace", blocked)
+    monkeypatch.setattr(core_templates.time, "sleep", lambda _s: None)
+    core = ensure_core_templates()
+    monkeypatch.setattr(core_templates.os, "replace", real)
+    assert calls["n"] > 1
+    assert os.path.isfile(os.path.join(core, "csv", "template.html"))
+    assert core_templates._read_marker(core_templates._marker_path(core)) == core_templates._expected_marker()

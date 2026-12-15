@@ -13,6 +13,7 @@
 // (its tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
 import { getJson, httpError, postJson } from "@platform/lib/api";
+import { announceWorkbenchAuth } from "@platform/lib/workbench-auth";
 import {
   canvasWorkspacePath as sharedWorkspacePath,
   cloneCanvas,
@@ -735,14 +736,20 @@ export const getWhoami = (env?: WorkbenchEnv) =>
  *  TAKEOVER: another env's sign-in still waiting in the browser is one the
  *  person left, so the server stops it instead of answering 409
  *  `login_busy` (which left the button dead until that one timed out). */
-export const startLogin = (env?: WorkbenchEnv | null) => {
+export const startLogin = (env?: WorkbenchEnv | null, owner?: object) => {
   const q = new URLSearchParams({ takeover: "1" });
   if (env) q.set("env", env);
-  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {});
+  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {}).then((r) => announced(r, owner));
 };
 
-export const cancelLogin = () =>
-  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {});
+export const cancelLogin = (owner?: object) =>
+  postJson<{ ok: boolean }>("/api/canvases/login/cancel", {}).then((r) => announced(r, owner));
+
+/** Pass a sign-in write's answer through, telling the other documents. */
+function announced<T>(r: T, owner?: object): T {
+  announceWorkbenchAuth(owner);
+  return r;
+}
 
 /** The server kills the `fused login` child at this mark
  *  (canvases.LOGIN_CHILD_TIMEOUT); status then reads `login_in_flight: false`
@@ -838,7 +845,9 @@ export const renameCanvas = (env: WorkbenchEnv, name: string, newName: string) =
   );
 
 export const logout = (env?: WorkbenchEnv | null) =>
-  postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {});
+  postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {}).then(
+    announced,
+  );
 
 export { cloneCanvas };
 

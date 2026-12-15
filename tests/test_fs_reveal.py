@@ -81,3 +81,32 @@ def test_linux_select_with_a_trailing_slash_opens_the_parent(monkeypatch, spy, t
     body = {"path": str(tmp_path) + "/", "select": True}
     assert fs_read.api_fs_reveal(body=body, x_fused="1").status_code == 200
     assert spy["popen"] == [["xdg-open", os.path.dirname(str(tmp_path))]]
+
+
+def _wsl(monkeypatch, *, explorer="/mnt/c/Windows/explorer.exe", win="\\\\wsl.localhost\\Ubuntu\\tmp\\x"):
+    from fused_render import _wsl as wsl, reveal
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(wsl, "is_wsl", lambda *a, **k: True)
+    monkeypatch.setattr(wsl, "windows_exe", lambda name, *a, **k: explorer)
+    monkeypatch.setattr(reveal, "_windows_path", lambda p: win)
+
+
+def test_wsl_directory_opens_in_windows_explorer_not_xdg_open(monkeypatch, spy, tmp_path):
+    # No Linux file manager under WSL: xdg-open would fall back to a browser (and once ran away).
+    _wsl(monkeypatch)
+    assert _reveal(str(tmp_path)).status_code == 200
+    assert spy["popen"] == [["/mnt/c/Windows/explorer.exe", "\\\\wsl.localhost\\Ubuntu\\tmp\\x"]]
+
+
+def test_wsl_file_is_selected_in_explorer(monkeypatch, spy, tmp_path):
+    _wsl(monkeypatch)
+    f = tmp_path / "a.txt"
+    f.write_text("x")
+    assert _reveal(str(f)).status_code == 200
+    assert spy["popen"] == [["/mnt/c/Windows/explorer.exe", "/select,\\\\wsl.localhost\\Ubuntu\\tmp\\x"]]
+
+
+def test_wsl_without_explorer_starts_nothing(monkeypatch, spy, tmp_path):
+    _wsl(monkeypatch, explorer=None)
+    assert _reveal(str(tmp_path)).status_code == 501
+    assert spy["popen"] == []

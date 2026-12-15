@@ -223,7 +223,7 @@ def test_a_name_matches_while_either_side_has_no_id_of_its_own():
 
 
 def test_the_manifest_names_a_place_and_its_kind():
-    """What is stored is not named after one kind of place (D1688): `place.kind` says what the rest means."""
+    """What is stored is not named after one kind of place (D1695): `place.kind` says what the rest means."""
     c = make_character()
     r, clone = resident_in(c)
     d = json.load(open(os.path.join(r.home, "resident.json")))

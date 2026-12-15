@@ -69,7 +69,7 @@ runs as it always did.
     plugin/<cid>/                  the built plugin: only the skills that are switched on
 ```
 
-Nothing stored is named after one kind of place (D1688). `place.kind` is `canvas` today and says what the rest
+Nothing stored is named after one kind of place (D1695). `place.kind` is `canvas` today and says what the rest
 of the record means; a kind the build does not know keeps its record and gets no folder. The home's history
 ("<Kind> memory: <name>") and the lesson files ("# Lessons from the <kind> <name>") carry the kind in its own
 word and are read back for any kind. Prompts, the HTTP shapes and the pages still say canvas.

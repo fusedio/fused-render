@@ -9,6 +9,7 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsOn,
   homeTask,
   activeRing,
   chipDoor,
@@ -453,10 +454,11 @@ describe("pinnedBots (owner, 2026-11-05)", () => {
     expect(botRingRoute({ noRoom: false })).toBe("card");
     expect(botRingRoute({ noRoom: true })).toBe("door");
   });
-  it("the bot card's status words are the page's", () => {
+  it("the bot card's status words are the page's; idle says nothing (D1691)", () => {
     expect(botStatusWords("waiting")).toBe("waiting for you");
     expect(botStatusWords("running")).toBe("running");
-    expect(botStatusWords("idle")).toBe("idle");
+    expect(botStatusWords("error")).toBe("error");
+    expect(botStatusWords("idle")).toBe("");
     expect(botStatusWords("odd")).toBe("odd");
   });
 });
@@ -752,8 +754,8 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
     expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
-  it("the count's words: the number then a plus, one digit at most", () => {
-    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
+  it("the count's words: the exact number up to nine, then 9+ (D1690)", () => {
+    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2", "3", "9", "9+", "9+"]);
   });
   it("placeProject: a folder, a file's folder, a canvas's own folder", () => {
     expect(placeProject(folder("/home/me/a/"))).toBe(A);
@@ -1263,5 +1265,23 @@ describe("placeTabHref (a ring's ⌘-click tab)", () => {
     expect(placeTabHref({ project: "", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "/a.py" })).toBe(urlForFsPath("/a.py"));
+  });
+});
+
+describe("standsOn (D1689)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES/", word: "Folder" };
+  it("is the tab's own root", () => {
+    expect(standsOn(folder, "folder:/u/Fused/GOES")).toBe(true);
+    expect(standsOn({ kind: "canvas", env: "prod", name: "c", dir: null }, "canvas:prod:c")).toBe(true);
+  });
+  it("counts a file tab directly in the folder as the folder", () => {
+    expect(standsOn(folder, "file:/u/Fused/GOES/index.html")).toBe(true);
+    expect(standsOn(folder, "file:/u/Fused/GOES/sub/index.html")).toBe(false);
+    expect(standsOn(folder, "file:/u/Fused/GOES2/index.html")).toBe(false);
+  });
+  it("is another place elsewhere, and with no page", () => {
+    expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
+    expect(standsOn(folder, null)).toBe(false);
+    expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
   });
 });
