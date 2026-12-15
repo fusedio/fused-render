@@ -44,7 +44,7 @@ RULES_TTL_PUBLISH = 365 * 24 * 60 * 60.0
 # token: a deployment only mints those tokens when it has a public
 # environment, so on one without, `fused.load("UDF_<name>")` 404s and every
 # shared page errors. The UDF itself is synced everywhere and readable by any
-# signed-in caller (allow_public_read), so the handle path works on both.
+# signed-in caller (allow_public_read), so the handle path works on both (D1705).
 COMMUNITY_HANDLE = "public"
 
 #: What the shared-page wrapper hands to `fused.load` for an app (share_app.py).
