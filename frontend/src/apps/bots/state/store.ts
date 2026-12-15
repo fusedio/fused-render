@@ -801,8 +801,8 @@ export function setBotPinned(b: Bot, pinned: boolean): void {
 }
 
 /** ANOTHER WINDOW CHANGED A BOT (botsPulse `announceBotsChanged`: a pin, a read mark, an Ignore — here or in another
- *  tab, or the tab's host document; and a pin the moment it is pressed, `BOT_PIN_HELD_EVENT`): poll now, the page's loop or the rail's quiet feed, instead of waiting out the
- *  pending delay. Installed once, by the first loop. */
+ *  tab, or the tab's host document; and a pin the moment it is pressed, `BOT_PIN_HELD_EVENT`): poll now, the page's
+ *  loop or the rail's quiet feed, instead of waiting out the pending delay. Installed once, by the first loop. */
 let hearingChanges = false;
 function hearBotsChanged(): void {
   if (hearingChanges || typeof window === "undefined") return;
