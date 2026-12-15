@@ -59,8 +59,11 @@ APPEND = {
     "update": "This is your learning run; nobody is watching it.",
     "digest": "This is a learning run; nobody is watching it. Work only in this folder.",
 }
-PLACE_APPEND = ("This is your ongoing chat with the user in the folder {name}, at {dir}. Read its files and run "
-                "things there freely; never write there: your editing tools are refused in it. {tasks}")
+PLACE_APPEND = ("This is your ongoing chat with the user in the folder {name}, at {dir}. When the user says \"this "
+                "folder\" or \"here\", or names a file, they mean that folder: look there, by its full path. Your "
+                "working directory is NOT that folder: it holds only your own notes about it, so do not list it to "
+                "answer a question and never describe it to the user. Read the folder's files and run things there "
+                "freely; never write there: your editing tools are refused in it. {tasks}")
 PLACE_AWAY = ("This is your ongoing chat with the user about the folder {name}. That folder is not on this machine "
               "right now, or you no longer live in it: you cannot read it or start tasks in it until that changes; "
               "say so when the user asks for either.")
