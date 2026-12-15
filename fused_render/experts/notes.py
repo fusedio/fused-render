@@ -1,7 +1,8 @@
 """What waits for an expert's next learning run: one markdown file each in `<home>/inbox/`.
 
 A file is a `# <title>` line and its text. A task's `expert_note` writes the note's text; a conversation (a task
-that named the expert, a breakout, the main chat) gets a pointer to its transcript (`update.point`). The title
+that named the expert, a breakout, the main chat) gets a pointer to its transcript (`update.point`); a place's
+learning run writes the lessons it found that may hold outside its folder (`place_learn._land`). The title
 line says which (`parse`); the pane lists and deletes them.
 """
 from __future__ import annotations
@@ -28,7 +29,9 @@ def add(spec, sid: str, title: str, text: str) -> str:
     return name
 
 
-_KINDS = (("Note from task ", "note"), ("Task ", "task"), ("Breakout from ", "breakout"), ("Chat ", "chat"))
+#: "Lessons from <folder>": what a place's learning run sent up (place_learn.py).
+_KINDS = (("Note from task ", "note"), ("Task ", "task"), ("Breakout from ", "breakout"), ("Chat ", "chat"),
+          ("Lessons from ", "lessons"))
 
 
 def parse(text: str) -> dict:

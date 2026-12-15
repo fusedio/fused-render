@@ -1,4 +1,6 @@
-"""The launch spec of an expert session: its main chat, a breakout, or a learning run (kind `update`).
+"""The launch spec of an expert session: its main chat, a breakout, a learning run (kind `update`), its chat in
+a folder it lives in (kind `place`, key `<id>:place.<pid>`) or that folder's learning run (kind `digest`, key
+`<id>:digest.<pid>`; places.py, place_learn.py).
 
 `agent._start` calls `spec(key, file)` for a start carrying `expert="<id>:<kind>"` (target: the home, or a learning run's own tree), writes
 the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
@@ -12,6 +14,13 @@ the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
                 skills (canvas.toml, UDFs, JSON-UI widgets), as a canvas task gets them
     ask         the tools that raise the approval card in every mode: `canvas_create` (show.py, a main chat with
                 the canvas tools) and `task_start` (tasks.py, a main chat or a breakout)
+    read_dirs   a place chat only: folders the session reads without a card (the folder it lives in)
+    deny_dirs   a place chat only: folders every editing tool is refused in, in every permission mode (the same
+                folder: there a change is a task, which the place starts itself, with no `ask`)
+
+A place chat starts in the place's own folder inside the home; its learning run in `paths.digest_dir`, with no
+servers, unattended like the update. The folder a place names is granted, refused and named only while the expert
+still lives exactly there (`places.checked_dir`): `place.json` is a file the place's own session can write.
 
 Apart from `ask`, nothing in it limits the session: the expert runs free under its permission mode (the
 owner's decision). A learning
@@ -34,16 +43,26 @@ import secrets
 import threading
 import time
 
-from fused_render.experts import history, paths, services, show, store, tasks
+from fused_render.experts import history, paths, places, services, show, store, tasks
 from fused_render.experts import home as hm
 
 KINDS = ("main", "breakout", "update")
+#: The kinds whose key names a place (`<id>:<kind>.<pid>`).
+PLACE_KINDS = ("place", "digest")
+#: The kinds only the server starts (`agent.main` drops a page's key of one).
+SERVER_KINDS = ("update", "digest")
 TOKEN_TTL_S = 7 * 24 * 3600
 APPEND = {
     "main": "This is your main chat with the user.",
     "breakout": "This is a breakout beside one of the user's tasks; your next learning run reads it.",
     "update": "This is your learning run; nobody is watching it.",
+    "digest": "This is a learning run; nobody is watching it. Work only in this folder.",
 }
+PLACE_APPEND = ("This is your ongoing chat with the user in the folder {name}, at {dir}. Read its files and run "
+                "things there freely; never write there: your editing tools are refused in it. {tasks}")
+PLACE_AWAY = ("This is your ongoing chat with the user about the folder {name}. That folder is not on this machine "
+              "right now, or you no longer live in it: you cannot read it or start tasks in it until that changes; "
+              "say so when the user asks for either.")
 _TOKENS_LOCK = threading.Lock()
 
 
@@ -52,13 +71,14 @@ def _tokens_path() -> str:
     return os.path.join(paths.state_root(), "tokens.json")
 
 
-def new_token(spec_id: str) -> str:
-    """A token for the session MCP servers of one session: it names the expert and nothing else."""
+def new_token(spec_id: str, place: str = "") -> str:
+    """A token for the session MCP servers of one session: it names the expert, and for a place's chat the place
+    (`token_place`), and nothing else."""
     tok = secrets.token_urlsafe(24)
     now = time.time()
     with _TOKENS_LOCK:
         d = {k: v for k, v in hm.read_json(_tokens_path(), {}).items() if v["exp"] > now}
-        d[tok] = {"spec": spec_id, "exp": now + TOKEN_TTL_S}
+        d[tok] = {"spec": spec_id, "exp": now + TOKEN_TTL_S, **({"place": place} if place else {})}
         hm.write_json(_tokens_path(), d)
     return tok
 
@@ -66,6 +86,12 @@ def new_token(spec_id: str) -> str:
 def check_token(spec_id: str, token: str) -> bool:
     rec = hm.read_json(_tokens_path(), {}).get(token or "")
     return bool(rec) and rec["spec"] == spec_id and rec["exp"] > time.time()
+
+
+def token_place(spec_id: str, token: str) -> str:
+    """The id of the place a valid token names ("" for an expert's own sessions)."""
+    rec = hm.read_json(_tokens_path(), {}).get(token or "")
+    return str(rec.get("place") or "") if check_token(spec_id, token) else ""
 
 
 # --------------------------------------------------------------------- ask ---
@@ -134,17 +160,18 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
 
 
 # ------------------------------------------------------------------ servers ---
-def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool = False) -> dict:
+def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool = False, place: str = "") -> dict:
     """`{name: mcp entry}`, one per services server: the bots' stdio pipe (`bots/botmcp.py`) pointed at
     `/api/experts/<id>/<server>/` (routes.py). `canvas` adds the main chat's `expert_canvas` server
-    (show.py); `task_tools` the `expert_tasks` server of a main chat or breakout (tasks.py)."""
+    (show.py); `task_tools` the `expert_tasks` server of a main chat, a breakout or a place chat (tasks.py).
+    `place`: the id of the place whose chat this is, which the session token then names."""
     from fused_render.bots import paths as bpaths
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
     src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bots", "botmcp.py")
     script = agent._stable_script(src) or src
-    token = new_token(spec.id)
+    token = new_token(spec.id, place)
     # A call may wait behind an approval card, as long as the permission server waits.
     timeout = (int(agent._permission_wait()) + 60) * 1000
     return {server: {"command": agent._stable_python(),
@@ -165,12 +192,14 @@ def pinned(key: str) -> dict | None:
 
 def spec(key: str, file: str) -> dict:
     """The launch spec for start key `key` on target `file`, or `{"error", "reason"}`."""
-    spec_id, _, kind = str(key or "").partition(":")
-    if kind not in KINDS:
+    spec_id, kind, pid = places.split_key(key)
+    if (kind in PLACE_KINDS) != bool(pid) or kind not in KINDS + PLACE_KINDS:
         return {"error": "Bad expert start key", "reason": "bad_key"}
     s = store.get(spec_id)
     if s is None:
         return {"error": "That expert no longer exists", "reason": "no_expert"}
+    if pid:
+        return _place_spec(s, kind, pid, file)
     run = kind == "update"
     # A learning run works in its own tree of the home (update.start), or in the home when there is no git.
     homes = [s.home] + ([paths.learn_dir(s.id)] if run else [])
@@ -194,3 +223,35 @@ def spec(key: str, file: str) -> dict:
             "append": APPEND[kind] + (" " + show.note(skills) if canvas else "") + ("" if run else " " + tasks.NOTE),
             "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"} if run else {},
             **({"ask": ask} if ask else {}), **({"workbench_skills": True} if skills else {})}
+
+
+def _place_spec(s: store.Expert, kind: str, pid: str, file: str) -> dict:
+    """The spec of a place's chat (`place`, target: the place's folder in the home) or of its learning run
+    (`digest`, target: `paths.digest_dir`)."""
+    place = places.get(s, pid)
+    if place is None:
+        return {"error": "That expert no longer has a place in this folder", "reason": "no_place"}
+    want = place.home if kind == "place" else paths.digest_dir(s.id, place.id)
+    if not file or os.path.realpath(file) != os.path.realpath(want):
+        return {"error": "An expert session starts in the expert's own folder", "reason": "wrong_folder"}
+    base = {"kind": kind, "key": f"{s.id}:{kind}.{place.id}", "model": s.model, "effort": s.effort}
+    if kind == "digest":
+        # No servers and no grants: it edits the files of its own folder, and anything that would raise a card
+        # is refused at once, so the app decides what of it lands (place_learn.py).
+        hm.ensure_settings(file)
+        return {**base, "mcp_servers": {}, "append": APPEND["digest"],
+                "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"}}
+    hm.ensure_settings(s.home)
+    hm.ensure_settings(place.home)
+    if hm.rewrite_charter(s.home, s.name, s.about):  # loaded too: the home is an ancestor of the place's folder
+        history.commit(s.home, "Settings", ["CLAUDE.md"])
+    if places.rewrite_charter(s, place):
+        history.commit(s.home, "Settings", [os.path.relpath(os.path.join(place.home, "CLAUDE.md"), s.home)])
+    history.commit_edits(s.home)
+    # The folder, only while the expert still lives exactly there: the read grant and the edit refusal never
+    # come from `place.json` alone.
+    folder = places.checked_dir(s, place)
+    append = (PLACE_APPEND.format(name=place.name, dir=folder, tasks=tasks.PLACE_NOTE) if folder
+              else PLACE_AWAY.format(name=place.name))
+    return {**base, "mcp_servers": session_servers(s, task_tools=True, place=place.id), "append": append,
+            "policy_env": {}, **({"read_dirs": [folder], "deny_dirs": [folder]} if folder else {})}

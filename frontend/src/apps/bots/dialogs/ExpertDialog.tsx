@@ -1,5 +1,6 @@
 // An expert's one form (docs/experts.md), for "+ New bot" › Expert and for its Settings…: the face,
-// the name, what it knows, and an optional folder it helps in by itself. The New bot form's shell and
+// the name, what it knows, an optional folder it helps in by itself, and where it lives ("Lives in": patterns, one
+// per line; in every folder one matches it keeps a chat and a memory, platform/lib/expert-places.ts). The New bot form's shell and
 // layout (CreateBot.tsx). Save closes only when the server took it; a refusal (a name taken) shows in the banner.
 // An existing expert's Settings also has the bots' section rail (BotSettings.tsx): General (the form) and Skills
 // (ExpertSkillsSection.tsx, whose edits save at once, outside Save).
@@ -8,6 +9,7 @@ import { AGENT_PREFS_URL, agentLabel, backendOf, defaultEffortFor, defaultModelO
 import { effortLabel, listedModelIn, modelDescription } from "@platform/lib/model-vocab";
 import { cn } from "@platform/lib/utils";
 import { EXPERT_AGENTS, useExpertAgent, type Expert } from "@platform/lib/experts";
+import { parsePatterns, patternsText } from "@platform/lib/expert-places";
 import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
@@ -38,6 +40,7 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
   const [name, setName] = useState(s?.name || "");
   const [about, setAbout] = useState(s?.about || "");
   const [folder, setFolder] = useState(s?.folder || "");
+  const [livesIn, setLivesIn] = useState(() => patternsText(s?.places));
   const [face, setFace] = useState<FaceT | null>((s?.face as FaceT | null) ?? null);
   const [backend, setBackend] = useState(s?.backend || "claude");
   // THE MODEL AND EFFORT ARE THE EXPERT'S OWN, fixed here for every one of its sessions (the chat's pills
@@ -78,7 +81,7 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
   const save = async () => {
     if (!ok) return;
     const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend,
-      model: listedModel, effort: efforts.length ? shownEffort : "" };
+      model: listedModel, effort: efforts.length ? shownEffort : "", places: parsePatterns(livesIn) };
     const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)));
     if (!r) return;
     onClose();
@@ -141,6 +144,16 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
               <FieldLabel htmlFor="spfolder">Folder (optional)</FieldLabel>
               <Input id="spfolder" placeholder="/path/to/project" value={folder} onChange={(e) => setFolder(e.target.value)} />
               <FieldDescription>A task working in this folder gets its guidance by itself.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="spplaces">Lives in (optional)</FieldLabel>
+              <Textarea id="spplaces" rows={2} className="max-h-40 font-mono text-xs" spellCheck={false} value={livesIn} onChange={(e) => setLivesIn(e.target.value)}
+                placeholder={"~/projects/*\nhas:canvas.toml"} />
+              <FieldDescription>
+                One per line. A folder path (<code>*</code> stands for any name), <code>has:name</code> for every folder that
+                holds a file or folder of that name, or <code>re:</code> and a regular expression for the whole path. In each
+                folder it lives in, it keeps one chat and remembers that folder. Empty: it lives nowhere.
+              </FieldDescription>
             </Field>
             {offered.length > 1 ? (
               <Field>

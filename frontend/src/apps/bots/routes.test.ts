@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BOTS_PREFIX, RESERVED, appsHref, botHref, isBotId, isBotsPath, parseBotsPath, searchSansTask, tasksHref } from "./routes";
+import { BOTS_PREFIX, RESERVED, appsHref, botHref, isBotId, isBotsPath, parseBotsPath, placeHref, searchSansTask, tasksHref } from "./routes";
 
 test("every page round-trips through its own href", () => {
   expect(parseBotsPath(botHref("859e80cc"))).toEqual({ kind: "bot", id: "859e80cc" });
@@ -35,8 +35,23 @@ test("reserved names are pages, never bot ids", () => {
   expect(isBotId("")).toBe(false);
 });
 
+test("an expert's folder is a second segment, and round-trips through its href", () => {
+  expect(placeHref("canvas", "ab12cd34")).toBe("/bots/canvas/ab12cd34");
+  expect(parseBotsPath(placeHref("canvas", "ab12cd34"))).toEqual({ kind: "bot", id: "canvas", place: "ab12cd34" });
+  expect(parseBotsPath(placeHref("my canvas", "p 1"))).toEqual({ kind: "bot", id: "my canvas", place: "p 1" });
+  expect(placeHref("canvas", "ab12cd34", "?tab=2")).toBe("/bots/canvas/ab12cd34?tab=2");
+  // The main chat is the bot's own path: no place key at all.
+  expect(parseBotsPath(botHref("canvas"))).toEqual({ kind: "bot", id: "canvas" });
+  expect(parseBotsPath("/bots/canvas/")).toEqual({ kind: "bot", id: "canvas" });
+  // A segment that cannot be an id names no folder; the bot still opens.
+  expect(parseBotsPath("/bots/canvas/..")).toEqual({ kind: "bot", id: "canvas" });
+  expect(parseBotsPath("/bots/canvas/tasks")).toEqual({ kind: "bot", id: "canvas" });
+});
+
 test("unknown shapes land on the nearest page instead of erroring", () => {
-  expect(parseBotsPath("/bots/859e80cc/extra")).toEqual({ kind: "bot", id: "859e80cc" });
+  // A bot that lives in no such folder ignores the second segment (the page shows its chat); deeper ones name nothing.
+  expect(parseBotsPath("/bots/859e80cc/extra")).toEqual({ kind: "bot", id: "859e80cc", place: "extra" });
+  expect(parseBotsPath("/bots/859e80cc/extra/more")).toEqual({ kind: "bot", id: "859e80cc", place: "extra" });
   expect(parseBotsPath("/bots/tasks/x")).toEqual({ kind: "tasks", task: null });
   expect(parseBotsPath("/bots/%2F")).toEqual({ kind: "list" });
   expect(parseBotsPath("/bots/..")).toEqual({ kind: "list" });

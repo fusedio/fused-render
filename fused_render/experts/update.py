@@ -34,7 +34,7 @@ GREP_TEXT = '"type": ?"text", ?"text": ?".{1,300}'
 GREP_TOOL = '"name": ?"[A-Za-z_]+", ?"input": ?.{0,160}'
 GREP_RESULT = '"type": ?"tool_result", ?"content": ?".{1,200}'
 PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{files}\n"
-          "A note holds its text; read it yourself. Any other entry is a conversation: its transcript and "
+          "A note holds its text; read it yourself.{lessons} Any other entry is a conversation: its transcript and "
           "the line to start from. {readers}\n\n"
           "You read one conversation for the {name} expert, whose subject is: {about}. Transcript: <path>, from line "
           "<n>. Its lines are huge, so do not Read it; search it with grep and skip matches numbered before the start "
@@ -71,6 +71,10 @@ PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{f
           "Your final message is all the user sees: in it, say in a few plain sentences what the conversations showed working or failing, "
           "what you added, what you changed, and what you left out and why, without mentioning files, folders, "
           "notes, transcripts, reports, the Overview card or how this works.")
+#: `{lessons}`, only when the inbox holds an entry a place's learning run sent up (place_learn.py).
+LESSONS = (" So does an entry titled \"Lessons from <folder>\": what your own learning run in a folder you live in "
+           "found that may hold outside it, each line tagged with its evidence. Weigh them like notes, and keep "
+           "one only when it concerns your subject and does not depend on that one folder.")
 #: How the transcripts are read, per agent (`{readers}`): Claude Code hands each to a cheap subagent; an agent
 #: without that tool (Copilot, Cursor) reads them itself with the same grep commands.
 READERS = {
@@ -164,7 +168,9 @@ def start(spec: store.Expert) -> bool:
         # and the expert's own model and effort (its settings, fixed per expert; `_start` pins them for the key).
         spec = store.settle_backend(spec)
         backend = spec.backend
+        lessons = any(n["kind"] == "lessons" and n["name"] in files for n in notes.list(spec))
         prompt = (PROMPT.replace("{files}", "\n".join(f"- inbox/{f}" for f in files))
+                  .replace("{lessons}", LESSONS if lessons else "")
                   .replace("{readers}", READERS.get(backend, READERS["copilot"]))
                   .replace("{name}", spec.name).replace("{about}", spec.about))
         # Auto mode with the chat's own tools; nobody is there, so anything that would ask is refused (launch.py).

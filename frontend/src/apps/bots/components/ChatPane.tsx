@@ -2,19 +2,28 @@
 // dot, name and the "something is happening" subtitle, thread search, the preview toggle), the thread with its
 // to-bottom pill, and the composer. Owns the state those share: the thread element, the reply quote, the search bar
 // and the reaction picker.
+// An expert's column is its chat (ExpertChat), or, at `/bots/<id>/<folder>`, its chat in one folder it lives in
+// (platform/lib/expert-places.ts; apps/claude PlaceChat, the same mount its card on that folder's New task panel
+// opens): the header then names the folder and carries the way back to the main chat.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PlaceChat } from "@apps/claude/experts/PlaceChat";
+import { livesSomewhere } from "@platform/lib/expert-places";
 import { isLanHost } from "@platform/lib/host";
 import { navigateUrl } from "@platform/lib/router";
+import { screenContext } from "@platform/lib/screen-context";
 import { takeNewTabClick } from "@platform/lib/workspace-bridge";
 import { statusLabel } from "../lib/derive";
 import { toggleRight } from "../lib/layout";
 import { canClear } from "../lib/commands";
 import { searchQuery } from "../lib/thread";
 import { api } from "../lib/api";
-import { act, clearContextOn, cur, eventsOf, onSelectChange, openDialog, useBots } from "../state/store";
+import { botHref, isBotsPath } from "../routes";
+import { useOpenPlace, usePlacesWatch } from "../state/places";
+import { act, clearContextOn, cur, eventsOf, onSelectChange, openDialog, showBanner, useBots } from "../state/store";
 import { Composer, type ReplyTo } from "./Composer";
 import { Face } from "./Face";
 import { ReactionPicker, type ReactionReq } from "./ReactionPicker";
+import { EarlierChats } from "./EarlierChats";
 import { ExpertChat } from "./ExpertChat";
 import { Thread } from "./Thread";
 import { Toast } from "./Toast";
@@ -24,6 +33,9 @@ import { ToBottom } from "./ToBottom";
 const CLEAR_ICON = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></svg>
 );
+
+/** The page behind a folder's chat, when it floats over one: on the Bots page itself the chat IS the page. */
+const screenNote = (): string => (isBotsPath(location.pathname) ? "" : screenContext());
 
 export function ChatPane() {
   useBots();
@@ -37,10 +49,21 @@ export function ChatPane() {
   useEffect(() => onSelectChange(() => { setReply(null); setPick(null); }), []);
   const closePick = useCallback(() => setPick(null), []);
   const spec = b?.expert, specClear = useRef<(() => void) | null>(null);
+  // The expert's folder the URL names (`/bots/<id>/<folder>`): its chat stands in the column in place of the main
+  // one. `place` is its row once the folders are read; a folder that is not there (removed, a stale link, a bot
+  // that lives nowhere) goes back to the main chat.
+  const { pid, place, places } = useOpenPlace(spec, !!spec && livesSomewhere(spec));
+  usePlacesWatch(spec?.id || "", !!pid);
+  const specId = spec?.id;
+  useEffect(() => {
+    if (specId && pid && places && !place) void navigateUrl(botHref(specId, location.search), { replace: true });
+  }, [specId, pid, places, place]);
+  const toMain = () => { if (spec) void navigateUrl(botHref(spec.id, location.search)); };
 
   // Subtitle only while something is happening; an idle bot is just its name. An expert's chat shows its own.
   // An expert an app owns says which (its own experts say nothing).
-  const sub = spec ? (spec.app_name ? `from ${spec.app_name}` : "")
+  const sub = spec && pid ? [spec.name, place?.working ? "working" : ""].filter(Boolean).join(" · ")
+    : spec ? (spec.app_name ? `from ${spec.app_name}` : "")
     : !b || b.status === "idle" ? "" : (b.status === "running" && b.note ? b.note : statusLabel(b)) + (b.title ? " · " + b.title : "");
   // Something to clear (lib/commands canClear, shared with the composer's /clear): an idle bot whose newest shown
   // message is not already a Clear context marker.
@@ -55,11 +78,17 @@ export function ChatPane() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
           </a>
         ) : null}
+        {/* An expert's folder is one level in from its main chat: the way back, left of the face. */}
+        {spec && pid ? (
+          <button id="cmain" className="ptog" title={`Back to ${spec.name}'s chat`} aria-label={`Back to ${spec.name}'s chat`} onClick={toMain}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          </button>
+        ) : null}
         <span className="av sm" id="cav" title="Settings" onClick={() => { if (b) openDialog({ kind: "settings", id: b.id }); }}>
           <span id="cavt">{b ? <Face b={b} svgId="hface" /> : null}</span>
-          <span className={`dot${b ? " " + b.status : ""}`} id="cdot" />
+          <span className={`dot${b ? " " + (spec && pid ? (place?.working ? "running" : "idle") : b.status) : ""}`} id="cdot" />
         </span>
-        <div className="title"><b id="cname">{b ? b.name : "Select a bot"}</b><small id="csub">{sub}</small></div>
+        <div className="title"><b id="cname" title={spec && place ? place.dir : undefined}>{spec && place ? place.name : b ? b.name : "Select a bot"}</b><small id="csub">{sub}</small></div>
         {/* Super Bot's phone (docs §10): green once the switch is on and a number is set; opens Settings > Phone. */}
         {b?.kind === "super" ? (
           <button id="cphone" className={`ptog phone${b.imessage_enabled && b.imessage ? " on" : ""}`}
@@ -92,7 +121,15 @@ export function ChatPane() {
         </button>
       </header>
       <Toast id="ctoast" />
-      {spec ? <div className="tw"><ExpertChat key={spec.id} s={spec} clearRef={specClear} /></div> : <>
+      {spec && pid ? (
+        <div className="tw" data-folder={pid}>
+          {place ? (
+            <PlaceChat key={`${spec.id}:${place.id}`} place={place} backend={spec.backend} model={spec.model} effort={spec.effort}
+              clearRef={specClear} onError={showBanner} screenNote={screenNote}
+              above={(chat) => <EarlierChats key={chat.folded.map((f) => f.session_id).join(",")} home={place.home} folded={chat.folded} />} />
+          ) : null}
+        </div>
+      ) : spec ? <div className="tw"><ExpertChat key={spec.id} s={spec} clearRef={specClear} /></div> : <>
       <div className="tw">
         <Thread b={b} threadRef={threadRef} searchQ={search.open ? searchQuery(search.q) : ""} onSearchCount={setSearchN}
           onReact={(anchor, seq) => setPick({ anchor, seq })} onReply={setReply} />

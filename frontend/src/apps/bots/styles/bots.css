@@ -794,7 +794,7 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-fact-when { margin-left: auto; }
 .bots-page .xp-fact-acts { display: inline-flex; opacity: 0; margin-left: auto; gap: 4px; }
 .bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-acts { opacity: 1; }
-.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-when { display: none; }
+.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-when:has(+ .xp-fact-acts) { display: none; }
 .bots-page .xp-chipbtn { padding: 1px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); background: none; color: var(--text); font-size: 11px; }
 .bots-page .xp-chipbtn:hover { background: var(--hover); }
 .bots-page .xp-chipbtn.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); }

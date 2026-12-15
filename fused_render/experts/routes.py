@@ -15,13 +15,14 @@ from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import appdoor, chat, history, launch, notes, overview, owned, services, show, store, tasks, update
+from fused_render.experts import (appdoor, chat, history, launch, notes, overview, owned, place_learn, places,
+                                  services, show, store, tasks, update)
 from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
 router = APIRouter()
 P = "/api/experts"
-FIELDS = ("name", "about", "folder", "face", "backend", "model", "effort")
+FIELDS = ("name", "about", "folder", "face", "backend", "model", "effort", "places")
 
 
 def _handled(fn):
@@ -29,6 +30,8 @@ def _handled(fn):
     def wrap(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
+        except _NoPlace:
+            return _error("no such place", 404)
         except KeyError:
             return _error("no such expert", 404)
         except (store.Taken, update.Busy) as e:
@@ -108,12 +111,53 @@ def _row(s: store.Expert, places: dict | None = None) -> dict:
     last = chat.last(s.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
     return {**s.manifest(), "home": s.home, "working": bool(store.live_runs(s.home)), "created": _created(s.home),
             "last": {"text": last["text"], "at": last["at"]} if last else None,
-            # Learning: a run in progress, when the last one ended, and whether one ended since the user last
-            # opened the Learning tab.
-            "updating": update.learning(s.home), "last_update": st["last_update"] or None,
+            # Learning: a run in progress (its own, or one of a folder it lives in), when the last one ended, and
+            # whether one ended since the user last opened the Learning tab.
+            "updating": update.learning(s.home) or place_learn.learning(s), "last_update": st["last_update"] or None,
             "new": st["last_update"] > st["seen"],
             "pinned": bool(st.get("pinned")),  # at the top of the Bots list (chat.set_pinned)
+            **_lives(s),
             **_app_place(s, {} if places is None else places)}
+
+
+def _lives(s: store.Expert) -> dict:
+    """`{place_count, waiting}`: the folders it has a place in, and the conversations waiting across them (its
+    patterns, `places`, are in the manifest)."""
+    rows = places.of(s)
+    return {"place_count": len(rows), "waiting": sum(place_learn.count(s, p) for p in rows)}
+
+
+def _place(s: store.Expert, pid: str) -> places.Place:
+    p = places.get(s, pid)
+    if p is None:
+        raise _NoPlace(pid)
+    return p
+
+
+class _NoPlace(LookupError):
+    pass
+
+
+def _task_rows() -> list | None:
+    """The task listing, once per request that draws several places; None when it is down (no counts)."""
+    try:
+        return tasktools.rows()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def place_row(s: store.Expert, p: places.Place, task_rows: list | None = None, counted: bool = True) -> dict:
+    """A place as the pages draw it. `exists`: the folder is there and the expert still lives exactly in it.
+    `counted` False leaves `tasks_running` at 0 without asking the task listing."""
+    st = chat.load(p.home)
+    last = chat.last(p.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
+    folder = places.checked_dir(s, p)
+    return {"id": p.id, "expert": s.id, "key": p.key, "home": p.home, "dir": p.dir, "name": p.name,
+            "exists": bool(folder), "created": p.created,
+            "last": {"text": last["text"], "at": last["at"]} if last else None,
+            "facts": len(hm.fact_lines(hm.read_text(os.path.join(p.home, "memory.md")))),
+            "waiting": place_learn.count(s, p), "working": bool(store.live_runs(p.home)),
+            "tasks_running": tasks.running(folder, task_rows) if counted and folder else 0}
 
 
 @router.get(P)
@@ -133,7 +177,21 @@ def experts_create(body: dict = Body(...), x_fused: str | None = Header(default=
     # Model and effort are fixed per expert (store.DEFAULT_MODEL / DEFAULT_EFFORT when the form says nothing).
     pick = {k: str(f[k]) for k in ("model", "effort") if k in f}
     return _row(store.create(str(f.get("name") or ""), str(f.get("about") or ""), str(f.get("folder") or ""),
-                             f.get("face"), backend=backend, **pick))
+                             f.get("face"), backend=backend, places=f.get("places"), **pick))
+
+
+@router.get(P + "/here")
+@_handled
+def experts_here(path: str = Query(default="")):
+    """The experts that live at `path` (a file or a folder), each with the folder it lives in there (`dir`) and
+    its place in it when it has one yet (a read makes none). Declared before the `/{spec_id}` routes."""
+    out = []
+    for s, folder in places.living(path):
+        s = store.settle_backend(s)
+        p = places.for_dir(s, folder)
+        out.append({"id": s.id, "name": s.name, "about": s.about, "face": s.face, "backend": s.backend,
+                    "model": s.model, "effort": s.effort, "dir": folder, "place": place_row(s, p) if p else None})
+    return {"experts": out}
 
 
 # ------------------------------------------------------- experts an app owns ---
@@ -415,8 +473,115 @@ def experts_change(spec_id: str, sha: str):
 def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
     if guard := _require_fused(x_fused):
         return guard
-    started = update.start(_spec(spec_id))
+    # Its folders' waiting runs first, then its own update (place_learn.learn_now); with no place that has
+    # anything waiting this is `update.start`.
+    started = place_learn.learn_now(_spec(spec_id))
     return JSONResponse({"started": started}, status_code=202 if started else 200)
+
+
+# ------------------------------------------------------ the folders it lives in ---
+@router.get(P + "/{spec_id}/places")
+@_handled
+def experts_places(spec_id: str):
+    """`{places: [PlaceRow]}`, latest activity first."""
+    s = _spec(spec_id)
+    task_rows = _task_rows()
+    rows = [place_row(s, p, task_rows, counted=task_rows is not None) for p in places.of(s)]
+    return {"places": sorted(rows, key=lambda r: (-max(float((r["last"] or {}).get("at") or 0), r["created"]),
+                                                  r["id"]))}
+
+
+@router.post(P + "/{spec_id}/places")
+@_handled
+def experts_place_ensure(spec_id: str, body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """`{path}` (a file or a folder): the expert's place in the folder it lives in there, made when missing. 400
+    when it does not live there."""
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    path = str((body if isinstance(body, dict) else {}).get("path") or "")
+    folder = places.root_of(s, path)
+    if not folder:
+        raise ValueError(f"{s.name} does not live in that folder.")
+    return {"place": place_row(s, places.ensure(s, folder))}
+
+
+@router.get(P + "/{spec_id}/places/{pid}")
+@_handled
+def experts_place(spec_id: str, pid: str):
+    s = _spec(spec_id)
+    return {"place": place_row(s, _place(s, pid))}
+
+
+@router.delete(P + "/{spec_id}/places/{pid}")
+@_handled
+def experts_place_leave(spec_id: str, pid: str, x_fused: str | None = Header(default=None)):
+    """The expert leaves one folder: its chat there and that folder's memory go to the trash folder; what it
+    learned elsewhere stays."""
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    places.leave(s, _place(s, pid))
+    return {"ok": True}
+
+
+@router.get(P + "/{spec_id}/places/{pid}/chat")
+@_handled
+def experts_place_chat(spec_id: str, pid: str):
+    s = _spec(spec_id)
+    return places.view(_place(s, pid))
+
+
+@router.post(P + "/{spec_id}/places/{pid}/chat/clear")
+@_handled
+def experts_place_chat_clear(spec_id: str, pid: str, x_fused: str | None = Header(default=None)):
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    return places.clear(_place(s, pid))
+
+
+@router.get(P + "/{spec_id}/places/{pid}/memory")
+@_handled
+def experts_place_memory(spec_id: str, pid: str):
+    s = _spec(spec_id)
+    return {"text": hm.read_text(os.path.join(_place(s, pid).home, "memory.md"))}
+
+
+@router.put(P + "/{spec_id}/places/{pid}/memory")
+@_handled
+def experts_place_memory_put(spec_id: str, pid: str, body: dict = Body(...),
+                             x_fused: str | None = Header(default=None)):
+    """`{text, base?}`: what it knows about this folder, from the pane's editor. `base` is the text the draft
+    began from: when the file moved on since, both sides' lines are kept."""
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    p = _place(s, pid)
+    body = body if isinstance(body, dict) else {}
+    text = place_learn.write_memory(p, body.get("text"), body.get("base"))
+    history.commit(s.home, f"You edited what it knows about {p.name}",
+                   [os.path.relpath(os.path.join(p.home, "memory.md"), s.home)])
+    return {"text": text}
+
+
+@router.get(P + "/{spec_id}/places/{pid}/waiting")
+@_handled
+def experts_place_waiting(spec_id: str, pid: str):
+    s = _spec(spec_id)
+    return {"waiting": place_learn.waiting(s, _place(s, pid))}
+
+
+@router.post(P + "/{spec_id}/places/{pid}/learn")
+@_handled
+def experts_place_learn(spec_id: str, pid: str, x_fused: str | None = Header(default=None)):
+    """This place's learning run now: `{started}`, false when nothing waits; 409 while the expert's folders are
+    being learned from already."""
+    if guard := _require_fused(x_fused):
+        return guard
+    s = _spec(spec_id)
+    p = _place(s, pid)
+    return {"started": place_learn.start(s, [p] if place_learn.count(s, p) else [])}
 
 
 # ------------------------------------------------------- session MCP door ---
@@ -500,6 +665,16 @@ def _session(spec_id: str, token: str, server: str):
     return s, None
 
 
+def _session_place(s: store.Expert, token: str):
+    """`(place, refusal)` for a session token: the place whose chat it was minted for (`launch.token_place`), None
+    for an expert's own sessions. A token naming a place that is gone is refused."""
+    pid = launch.token_place(s.id, token)
+    if not pid:
+        return None, None
+    p = places.get(s, pid)
+    return p, None if p else _error("bad or expired session token", 403)
+
+
 @router.get(P + "/{spec_id}/{server}/tools")
 @_handled
 def experts_session_tools(spec_id: str, server: str, token: str = Query("")):
@@ -507,7 +682,10 @@ def experts_session_tools(spec_id: str, server: str, token: str = Query("")):
     if refused:
         return refused
     if server == tasks.SERVER:
-        return {"tools": tasks.mcp_tools(s)}
+        place, refused = _session_place(s, token)
+        if refused:
+            return refused
+        return {"tools": tasks.mcp_tools(s, place) if place else tasks.mcp_tools(s)}
     return {"tools": show.mcp_tools() if server == show.SERVER else services.mcp_tools(server)}
 
 
@@ -527,6 +705,13 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     # (`launch.ask_card`). A Claude session sends no run id: Claude Code's own ask rule raised the card before
     # the call reached here.
     run_id = str(body.get("run_id") or "")
+    # A place's chat (the token names it) starts tasks on its own: no card, on any agent (its launch spec has no
+    # `ask`).
+    place, refused = _session_place(s, str(body.get("token") or ""))
+    if refused:
+        return refused
+    if server == tasks.SERVER and place is not None:
+        return tasks.call(s, name, args, place=place)
     if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
         return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}
     if server == tasks.SERVER:

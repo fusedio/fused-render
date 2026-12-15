@@ -5,7 +5,9 @@ which the Canvases switch gates. `<root>/.state/seeded.json` lists the keys inst
 user deletes stays deleted and one shipped later is still installed; one whose name the user already gave an
 expert of their own is marked done and not installed. Its skills are the files in `skills/` (`# Title`, then a
 `trigger:` line) turned into Claude Code skills whose description is the title and the trigger words. `"folder":
-"canvases"` gives it the canvas copies folder, so a task in a canvas copy gets its guidance by itself.
+"canvases"` gives it the canvas copies folder, so a task in a canvas copy gets its guidance by itself. `"places"`
+lists the patterns of the folders it lives in (places.py): the Canvas expert lives in every folder that holds a
+`canvas.toml`. They are set when it is installed and never changed after: an installed expert's are the user's.
 
 **Updates.** A newer build's text for an installed shipped expert reaches it piece by piece (its `about`, its
 subject, each skill), but only a piece still exactly as last shipped: one the user or a learning run changed is
@@ -186,7 +188,9 @@ def seed() -> None:
         folder = canvases.canvases_base() if man.get("folder") == "canvases" else ""
         if folder:
             os.makedirs(folder, exist_ok=True)  # where the canvas copies go; none may be cloned yet
-        s = store.create(man["name"], man["about"], folder, man["face"], subject=subject, skills=skills)
+        # `places`: the folders it lives in (places.py), for a new install only; an installed one keeps its own.
+        s = store.create(man["name"], man["about"], folder, man["face"], subject=subject, skills=skills,
+                         places=man.get("places"))
         hm.write_json(marker, done)
         records[key] = {"id": s.id, "hashes": {p: _digest(t) for p, t in
                                                _pieces(man["about"], subject, skills).items()}}

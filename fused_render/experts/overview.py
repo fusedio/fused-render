@@ -82,6 +82,8 @@ def _conversations(home: str) -> dict[str, dict]:
                 continue
             p = notes.parse(_first_line(os.path.join(home, folder, name)))
             kind, title = p["kind"], p["title"]
+            if kind == "lessons":  # a place's own learning run sent it up: no conversation it helped
+                continue
             if kind == "note":  # a task's note: that task helped by it
                 kind = "task"
             app = _APP.match(title)
