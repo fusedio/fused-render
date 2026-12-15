@@ -6183,7 +6183,7 @@ Amends D1614, D1632.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
-Amended by D1698.
+Amended by D1698, D1704.
 - **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
 - **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
 ## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
@@ -6219,3 +6219,8 @@ Amends D1689.
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
+
+## D1704: No place-switch row on the Tasks page (2026-12-15)
+Amends D1689.
+- **Decision.** While the active tab is the Tasks page, the panel chat's composer shows no "This task is for X · + New Task" row, warning or quiet. Every task listed there belongs to that page, so a chat opened from it is not on "another place". The head's place tag stays a door to the task's place.
+- **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".

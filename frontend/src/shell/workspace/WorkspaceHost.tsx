@@ -78,7 +78,7 @@ import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
-import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
@@ -3087,7 +3087,10 @@ export default function WorkspaceHost({
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
       pageRoot={panelRoot}
-      newTaskHere={newTaskHere}
+      // NO "THIS TASK IS FOR …" ON THE TASKS PAGE (D1704; Akshil,
+      // 2026-12-15): every task listed there belongs to it, so a panel chat
+      // opened from it is not on "another place".
+      newTaskHere={isTasksUrl(activeUrl) ? null : newTaskHere}
     />
   );
 
