@@ -78,7 +78,7 @@ import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
@@ -2802,7 +2802,13 @@ export default function WorkspaceHost({
   // + menu's new task, named as the menu names it. One object per name.
   // A page with no place of its own (Home, Tasks, Bots…) still opens the
   // default folder's, but the row names none (Akshil, 2026-12-15).
-  const newTaskWord = railNewTask.target ? newTaskTag : null;
+  // …and on a canvas with a node selected, the node too: the new task opens
+  // on it (its target is the node's file), so the row says where it lands.
+  const newTaskNode =
+    railPlace.kind === "canvas" && railNewTask.target && /\.(py|json|md|html)$/.test(railNewTask.target)
+      ? nodeName(railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1))
+      : null;
+  const newTaskWord = !railNewTask.target ? null : newTaskNode ? `${newTaskTag}/${newTaskNode}` : newTaskTag;
   // …AND TO THE PANEL'S CHAT SUCH A PAGE STANDS ON THAT DEFAULT FOLDER
   // (D1689; Akshil, 2026-12-15: "empty state fused on home, tasks etc …
   // if i click on new task here it takes me nowhere"): a Fused chat there is
