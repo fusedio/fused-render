@@ -37,8 +37,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from fused_render import window_host_ipc, window_policy
-from fused_render.supervisor._linux.window_host import (
+#: Process-relative clock for the startup log: everything below this line is
+#: the import cost the supervisor's start budget also pays for.
+_T0 = time.monotonic()
+
+from fused_render import window_host_ipc, window_policy  # noqa: E402
+from fused_render.supervisor._linux.window_host import (  # noqa: E402
     EXIT_UNAVAILABLE,
     FrameStore,
     Host,
@@ -488,12 +492,18 @@ def main(argv: list[str] | None = None) -> int:
     def log(message: str) -> None:
         print(f"window-host: {message}", file=sys.stderr, flush=True)
 
+    def stage(what: str) -> None:
+        # One line per startup step, so a start the supervisor gave up on
+        # still says how far it got and how long each step took.
+        log(f"{what} at {time.monotonic() - _T0:.1f}s")
+
+    stage("imports done; loading .NET and the WebView2 SDK")
     try:
         tk = load_toolkit()
     except ToolkitUnavailable as error:
         log(str(error))
         return EXIT_UNAVAILABLE
-    log(f"WebView2 Runtime {tk.runtime}")
+    stage(f"WebView2 Runtime {tk.runtime} loaded")
 
     from fused_render.supervisor._win32 import ui
     from fused_render.supervisor._win32.windows import preference_enabled
@@ -508,11 +518,13 @@ def main(argv: list[str] | None = None) -> int:
     except ToolkitUnavailable as error:
         log(str(error))
         return EXIT_UNAVAILABLE
+    stage("UI thread ready")
 
     def on_listening() -> None:
         # As on Linux: the preference is read once the pipe exists, so a PUT
         # racing startup is never lost.
         holder["host"] = Host(args.port, backend, enabled=preference_enabled(state_dir))
+        stage("listening")
 
     stop = threading.Event()
     window_host_ipc.serve(args.socket, lambda command: _dispatch(holder["host"], backend, command),

@@ -29,6 +29,7 @@ $ContextMenuKey = "FusedRenderPyDesktop"
 $AppDir = Join-Path $env:LOCALAPPDATA "Programs\FusedRenderPy"
 $Payload = Join-Path $AppDir "payload"
 $Launcher = Join-Path $Payload $ExeName
+$StartShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Fused Render.lnk"
 $UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F1D3C2A-6B4E-4A8F-9C3D-2E7B5A1F8D6C}_is1"
 $Classes = "HKCU:\Software\Classes"
 $RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
@@ -119,6 +120,9 @@ try {
     ) "Setup"
 
     Assert (Test-Path -LiteralPath $Launcher) "launcher installed at $Launcher"
+    Assert (Test-Path -LiteralPath $StartShortcut) "Start menu shortcut at $StartShortcut"
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($StartShortcut).TargetPath
+    Assert ($target -eq $Launcher) "the Start menu shortcut opens the launcher (got '$target')"
     Assert (Test-Path -LiteralPath (Join-Path $Payload "python\pythonw.exe")) "bundled pythonw.exe installed"
     Assert (Test-Path -LiteralPath (Join-Path $Payload "python\uv.exe")) "bundled uv.exe installed"
     Assert (Test-Path -LiteralPath (Join-Path $Payload "python\duckdb_extensions")) "DuckDB extensions installed"
@@ -224,6 +228,7 @@ try {
     }
     Assert (-not (Test-Path -LiteralPath $AppDir)) "install directory removed"
     Assert (-not (Test-Path -LiteralPath $UninstallKey)) "uninstall entry removed"
+    Assert (-not (Test-Path -LiteralPath $StartShortcut)) "Start menu shortcut removed"
     Assert (-not (Test-Path -LiteralPath "$Classes\fused-render")) "fused-render:// protocol removed"
     Assert (-not (Test-Path -LiteralPath "$Classes\Applications\$ExeName")) "Applications\$ExeName removed"
     Assert (-not (Test-Path -LiteralPath "$Classes\*\shell\$ContextMenuKey")) "right-click entry removed"

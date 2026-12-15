@@ -254,3 +254,33 @@ def test_the_host_exits_unavailable_without_its_toolkit(monkeypatch, tmp_path):
     code = window_host.main(["--port", str(PORT), "--socket", str(tmp_path / "s"),
                              "--state", str(tmp_path)])
     assert code == window_host.EXIT_UNAVAILABLE
+
+
+# ---- startup budget ---------------------------------------------------------------
+
+def test_a_cold_windows_host_gets_longer_than_linux(launchable_machine, tmp_path):
+    """First start after an install loads .NET with Defender scanning every
+    new file: 10 s was seen to run out on a cold Windows Server VM, and a host
+    that misses its start is killed and never retried for the session."""
+    from fused_render.supervisor._linux import windows as linux
+
+    paths = DesktopPaths.under(tmp_path / "root")
+    paths.create()
+    host = windows.WindowHost(paths, PORT, job_factory=object)
+    assert host._timeout == windows.START_TIMEOUT_S > linux._START_TIMEOUT_S
+
+
+def test_the_launch_window_waits_for_a_slow_host(monkeypatch):
+    """core.py waits the backend's `open_wait_s` for a host still starting."""
+    try:
+        from fused_render.supervisor import _backend, core
+    except RuntimeError:  # no supervisor backend on this OS (macOS)
+        pytest.skip("no supervisor backend on this OS")
+
+    monkeypatch.setattr(_backend, "windows", windows, raising=False)
+    waited = []
+    monkeypatch.setattr(core._host_attempt_done, "wait", waited.append)
+    monkeypatch.setattr(core, "_host_paths", object())
+    monkeypatch.setattr(core, "_window_host", None)
+    assert core._resolve_window_host() is None
+    assert waited == [windows.open_wait_s] and windows.open_wait_s > core._HOST_WAIT_S

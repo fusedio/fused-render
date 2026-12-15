@@ -290,7 +290,7 @@ def _tail(*texts: Optional[str]) -> str:
 def _exit_code(rc: int) -> str:
     """A Windows NTSTATUS exit (0xC0000135, a missing DLL) reads in hex, as
     every search result for it is spelled; anything small stays decimal."""
-    if sys.platform == "win32" and (rc < 0 or rc > 0xFFFF):
+    if _platform.IS_WINDOWS and (rc < 0 or rc > 0xFFFF):
         return f"0x{rc & 0xFFFFFFFF:08X}"
     return str(rc)
 

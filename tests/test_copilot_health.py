@@ -111,7 +111,7 @@ def test_probe_version_says_why_it_failed(monkeypatch):
 
 
 def test_a_windows_status_exit_reads_in_hex(monkeypatch):
-    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    monkeypatch.setattr(copilot_health._platform, "IS_WINDOWS", True)
     assert copilot_health._exit_code(0xC0000135) == "0xC0000135"
     assert copilot_health._exit_code(-1073741515) == "0xC0000135"
     assert copilot_health._exit_code(1) == "1"

@@ -25,6 +25,18 @@ from fused_render.supervisor.paths import DesktopPaths
 
 _HOST_MODULE = "fused_render.supervisor._win32.window_host"
 
+#: How long a starting host has to answer its pipe. Linux gives 10 s; here the
+#: first start after an install loads .NET Framework and the WebView2 SDK with
+#: Defender scanning every freshly written DLL and .pyc, which was seen to
+#: take longer than that on a cold Windows Server VM. A later start is warm.
+START_TIMEOUT_S = 90.0
+
+#: How long an open that arrives while the host is still starting (the launch
+#: window) waits for it before going to a browser tab instead (core.py;
+#: Linux waits 3 s). The host keeps starting either way, so later opens get
+#: native windows.
+open_wait_s = 20.0
+
 #: Where the installer build drops the WebView2 SDK's assemblies
 #: (scripts/build_windows_installer.ps1, pinned by `webview2.json`).
 WEBVIEW2_DIR = Path(__file__).resolve().parent / "webview2"
@@ -110,5 +122,6 @@ class WindowHost(_shared.WindowHost):
     wanted = staticmethod(wanted)
     python_flags = ("-X", "utf8")
 
-    def __init__(self, paths: DesktopPaths, port: int, *, job_factory=Job, **kwargs) -> None:
-        super().__init__(paths, port, job_factory=job_factory, **kwargs)
+    def __init__(self, paths: DesktopPaths, port: int, *, job_factory=Job,
+                 start_timeout: float = START_TIMEOUT_S) -> None:
+        super().__init__(paths, port, job_factory=job_factory, start_timeout=start_timeout)

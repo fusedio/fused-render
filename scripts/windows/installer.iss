@@ -32,7 +32,7 @@
 
 [Setup]
 AppId={{9F1D3C2A-6B4E-4A8F-9C3D-2E7B5A1F8D6C}
-AppName=FusedRender
+AppName=Fused Render
 AppVersion={#AppVersion}
 AppPublisher=Fused
 AppPublisherURL=https://fused.io
@@ -89,10 +89,17 @@ Type: filesandordirs; Name: "{localappdata}\FusedRender\runtime"
 ; Start Menu.
 Type: files; Name: "{group}\FusedRender (Python Supervisor).lnk"
 Type: files; Name: "{group}\Uninstall FusedRender (Python Supervisor).lnk"
+; Then from "FusedRenderPy\FusedRender": a folder nobody opens, and a name
+; Start search misses for "fused render" or "render". Uninstall lives in
+; Settings > Apps, so it gets no shortcut of its own any more.
+Type: files; Name: "{group}\FusedRender.lnk"
+Type: files; Name: "{group}\Uninstall FusedRender.lnk"
+Type: dirifempty; Name: "{group}"
 
 [Icons]
-Name: "{group}\FusedRender"; Filename: "{app}\payload\{#ExeName}"; WorkingDir: "{localappdata}"; IconFilename: "{#InstalledIcon}"; AppUserModelID: "{#AppUserModelId}"
-Name: "{group}\Uninstall FusedRender"; Filename: "{uninstallexe}"
+; Top level of the user's Start menu Programs (lowest privileges), named as
+; the app names itself, so "fused", "render" and "fused render" all find it.
+Name: "{autoprograms}\Fused Render"; Filename: "{app}\payload\{#ExeName}"; WorkingDir: "{localappdata}"; IconFilename: "{#InstalledIcon}"; AppUserModelID: "{#AppUserModelId}"
 
 [Registry]
 #include BundleDir + "\registry.iss"

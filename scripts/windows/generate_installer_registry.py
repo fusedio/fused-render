@@ -72,7 +72,7 @@ def registry_lines(icons: set[str] | None = None) -> list[str]:
     scheme = f"Software\\Classes\\{SCHEME}"
     value = "Flags: uninsdeletevalue uninsdeletekeyifempty"
     lines = [
-        f'Root: HKCU; Subkey: "{applications}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "FusedRender"; Flags: uninsdeletekey',
+        f'Root: HKCU; Subkey: "{applications}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Fused Render"; Flags: uninsdeletekey',
         f'Root: HKCU; Subkey: "{applications}\\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app_icon},0"; {value}',
         f'Root: HKCU; Subkey: "{applications}\\shell\\open\\command"; ValueType: string; ValueName: ""; ValueData: "{command}"; {value}',
         f'Root: HKCU; Subkey: "{context}"; ValueType: string; ValueName: ""; ValueData: "Open with FusedRender"; Flags: uninsdeletekey',

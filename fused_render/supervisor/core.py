@@ -625,11 +625,13 @@ def _resolve_window_host():
     `_open_browser` without going through `run()`; that open goes straight to
     the browser. Never starts a host itself — the only start is the one
     `run()` kicks off at launch (`_start_window_host_at_launch`); this just
-    waits out that start, bounded by `_HOST_WAIT_S`, for an open that got here
-    first."""
+    waits out that start, bounded by `_HOST_WAIT_S` (or the backend's
+    `open_wait_s`), for an open that got here first."""
     if _host_paths is None:
         return None
-    _host_attempt_done.wait(_HOST_WAIT_S)
+    # A backend whose host is slow to start (Windows: .NET) may ask for longer.
+    module = getattr(_backend, "windows", None)
+    _host_attempt_done.wait(getattr(module, "open_wait_s", _HOST_WAIT_S))
     return _window_host
 
 
