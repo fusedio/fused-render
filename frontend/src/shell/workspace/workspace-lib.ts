@@ -973,6 +973,19 @@ export function closeAsk(index: number, count: number): "close" | "hold" | "wind
   return index === 0 && count > 1 ? "hold" : "window";
 }
 
+/** THE SHOWN TAB, KEPT IN VIEW (D1687; Firefox's and VS Code's strip): how far
+ *  to scroll a strip whose visible run is `view` (its content box, viewport
+ *  x) so the tab at `box` stands wholly inside it, `margin` px clear of an
+ *  edge with more tabs past it. Negative scrolls back (left); 0 when it is in
+ *  view already. A tab wider than the run lines its start up. */
+export function revealDelta(view: { left: number; right: number }, box: { left: number; right: number }, margin = 0): number {
+  const left = view.left + margin;
+  const right = view.right - margin;
+  if (box.left < left) return box.left - left;
+  if (box.right > right) return Math.min(box.right - right, box.left - left);
+  return 0;
+}
+
 /** Does the host at `hostUrl` show Home — the page the left sidebar's Fused
  *  icon stands for (owner, 2026-12-03)? Outside a host: is it Home. */
 export function hostOnHome(hostUrl: string): boolean {

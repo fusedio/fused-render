@@ -5744,6 +5744,7 @@ Amended by D1596 (an exception to its exact-address rule).
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
 Amended by D1625 (the cap is 235px).
+Amended by D1687 (past the tabs' floor the window's own tabs scroll, the shown one in view).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -6172,3 +6173,8 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
+Amends D1586.
+- **Decision.** Tabs still shrink first (D1586). Once the window's own tabs are at their floor they scroll sideways instead of clipping: no scrollbar or arrows, the wheel or a trackpad moves them, a 20px fade marks an end with more tabs. Home and the pins stay put. The shown tab is scrolled into view, clear of the fades and the chevron, whenever it changes, a tab opens or closes, or the bar narrows; a wheel scroll is not undone by a re-render. The chevron's tab search still lists every tab. The panel's narrow-window drawer starts below the strip.
+- **Why.** QA: at 390, 900 and 1100px the shown tab sat past the bar's end or under the chevron, and at 390 the panel covered the strip. Chrome shrinks tabs (D1586) but leaves no answer past the floor. Firefox and VS Code scroll the strip and keep the selected tab in view, Firefox with pinned tabs fixed. A list-only overflow menu hides the shown tab; wrapping costs page height.

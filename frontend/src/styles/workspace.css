@@ -58,12 +58,13 @@
   --ws-strip-bg: color-mix(in srgb, #000 7%, var(--bg));
 }
 
-/* THE STRIP IS CHROME'S TAB BAR, "AS IS" (owner, 2026-12-04; supersedes
-   2026-11-29's "scroll + arrows"): it NEVER SCROLLS. As wide as its tabs, no
+/* THE STRIP IS CHROME'S TAB BAR (owner, 2026-12-04): as wide as its tabs, no
    wider — the + stands right after the last one — and shrinks to the bar's
-   room once they do not fit, its tabs shrinking with it (`.ws-strip >
-   .ws-tab`). Past their floor it clips; the chevron's tab search reaches
-   every tab. */
+   room once they do not fit, its tabs shrinking with it (`.ws-strip
+   .ws-tab`). PAST THEIR FLOOR THE WINDOW'S OWN TABS SCROLL SIDEWAYS (D1687;
+   the strip clipped them before, and the shown tab could be past the bar's
+   end): `.ws-strip-run`, below. Home and the pins (`.ws-strip-pins`) never
+   scroll. The chevron's tab search lists every tab. */
 .ws-strip {
   flex: 0 1 auto;
   min-width: 0;
@@ -74,20 +75,70 @@
   justify-content: flex-start;
   gap: 2px;
   /* Each end keeps the active tab's flare (`--ws-tab-r`, outside the tab's
-     box) inside the strip's clip: the first tab's on the left (8px), the
-     last one's on the right; the + takes the right one back
-     (`.ws-strip-new`), so it still stands 2px from the tab. */
-  padding: var(--ws-strip-gap) var(--ws-tab-r) 0 8px;
+     box) inside the strip's clip: the first tab's on the left (8px); the
+     last one's on the right is the run's own padding (`.ws-strip-run`), and
+     the + takes it back (`.ws-strip-new`), so it still stands 2px from the
+     tab. */
+  padding: var(--ws-strip-gap) 0 0 8px;
   /* CLIP, not hidden: a hidden box can still be scrolled — a focus, a find
-     in page — and nothing here would ever scroll it back. */
+     in page — and nothing here would ever scroll it back. (The run inside
+     scrolls on purpose, and keeps the shown tab in view.) */
   overflow: hidden;
   overflow: clip;
   user-select: none;
   -webkit-user-select: none;
 }
+/* Home and the pins: never shrink, never scroll. */
+.ws-strip-pins {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+/* THE WINDOW'S OWN TABS (D1687; Firefox's and VS Code's overflow): they share
+   the run's room as before, and once they are down to their floor the run
+   SCROLLS SIDEWAYS — no scrollbar and no arrows: the wheel or a trackpad
+   moves it, and TabStrip keeps the shown tab in view. A 20px fade on each
+   end that has more tabs past it (`data-more-start`, `data-more-end`,
+   TabStrip `markEdges`; its `REVEAL_MARGIN` keeps the shown tab clear of
+   it). Its padding is the flare's room at each end, and it starts that much
+   over the last pin, so its first tab still stands 2px after it; a press
+   there goes through to the pin (`pointer-events`), its tabs take their own. */
+.ws-strip-run {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  margin-left: calc(-1 * var(--ws-tab-r));
+  padding: 0 var(--ws-tab-r);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+.ws-strip-run > * {
+  pointer-events: auto;
+}
+.ws-strip-run::-webkit-scrollbar {
+  display: none;
+}
+.ws-strip-run[data-more-start] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px);
+  mask-image: linear-gradient(to right, transparent 0, #000 20px);
+}
+.ws-strip-run[data-more-end] {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 20px);
+  mask-image: linear-gradient(to left, transparent 0, #000 20px);
+}
+.ws-strip-run[data-more-start][data-more-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+}
 
 /* THE CHEVRON AND THE +: a 24px button standing level with the tab labels'
-   centre line (the label centres in the tab's own box, `.ws-strip >
+   centre line (the label centres in the tab's own box, `.ws-strip
    .ws-tab`), 2px under where a 28px control's top would be. */
 .ws-strip-search,
 .ws-strip-new {
@@ -119,7 +170,7 @@
   margin-right: 2px;
 }
 /* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), over
-   the strip's flare gutter (`.ws-strip` padding-right). */
+   the run's flare gutter (`.ws-strip-run` padding-right). */
 .ws-strip-new {
   margin-left: calc(2px - var(--ws-tab-r));
 }
@@ -604,7 +655,7 @@
    elsewhere can out-rank it. NOT a size container: its width has to follow
    its label, so what it shows at a width is marked on it by TabStrip
    (`markFit`). */
-.ws-strip > .ws-tab {
+.ws-strip .ws-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -630,7 +681,7 @@
     color var(--dur-fast) var(--ease-out);
 }
 /* The shown tab's floor: its icon, and its × still within reach. */
-.ws-strip > .ws-tab.is-active {
+.ws-strip .ws-tab.is-active {
   min-width: 56px;
 }
 
@@ -638,7 +689,7 @@
    strip's start, never shrinking; the name is its tooltip. No ×, so no
    seat. Home is the first of them (owner, 2026-12-04). 32px wide (user,
    2026-12-07: "too much gap between fold icon thing and home"). */
-.ws-strip > .ws-tab.is-pinned {
+.ws-strip .ws-tab.is-pinned {
   flex: 0 0 auto;
   width: 32px;
   min-width: 32px;
@@ -653,25 +704,25 @@
 /* A TAB DRAGGED ALONG ITS GROUP (SPEC §56 WS-59; TabStrip): it rides above
    the others, which slide aside to show where it lands. Only while a drag is
    on: the drop puts every tab in its seat in one frame, no slide back. */
-.ws-strip > .ws-tab.is-dragged {
+.ws-strip .ws-tab.is-dragged {
   z-index: 2;
 }
 /* …and OPAQUE: the hover tint alone is see-through, and the neighbours'
    labels would show through the tab passing over them. The strip's own
    colour under the tint (the shown tab is the page's colour already). */
-.ws-strip > .ws-tab.is-dragged:not(.is-active) {
+.ws-strip .ws-tab.is-dragged:not(.is-active) {
   background:
     linear-gradient(rgba(var(--tint), 0.05), rgba(var(--tint), 0.05)),
     var(--ws-strip-bg);
 }
-.ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+.ws-strip.is-dragging .ws-tab:not(.is-dragged) {
   transition:
     transform 150ms var(--ease-out),
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+  .ws-strip.is-dragging .ws-tab:not(.is-dragged) {
     transition: none;
   }
 }
@@ -741,11 +792,11 @@
    (`left/right: -r` from the padding box), so the curve starts on it. Above
    its neighbours (z-index) — the flare reaches over the 2px gap onto them,
    as Chrome's does; the strip keeps the flare's room at its ends. */
-.ws-strip > .ws-tab.is-active {
+.ws-strip .ws-tab.is-active {
   z-index: 1;
 }
-.ws-strip > .ws-tab.is-active::before,
-.ws-strip > .ws-tab.is-active::after {
+.ws-strip .ws-tab.is-active::before,
+.ws-strip .ws-tab.is-active::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -760,11 +811,11 @@
   --flare: transparent calc(var(--ws-tab-r) - 1.5px), var(--flare-rule) calc(var(--ws-tab-r) - 1px),
     var(--flare-rule) var(--ws-tab-r), var(--chrome-toolbar-bg) calc(var(--ws-tab-r) + 0.5px);
 }
-.ws-strip > .ws-tab.is-active::before {
+.ws-strip .ws-tab.is-active::before {
   left: calc(-1 * var(--ws-tab-r));
   background: radial-gradient(circle at 0 0, var(--flare));
 }
-.ws-strip > .ws-tab.is-active::after {
+.ws-strip .ws-tab.is-active::after {
   right: calc(-1 * var(--ws-tab-r));
   background: radial-gradient(circle at 100% 0, var(--flare));
 }
@@ -839,7 +890,7 @@
 .ws-tab-close {
   position: absolute;
   /* On the label's centre line: the content box's middle, half the 1px
-     bottom padding above the padding box's (`.ws-strip > .ws-tab`). */
+     bottom padding above the padding box's (`.ws-strip .ws-tab`). */
   top: calc(50% - 0.5px);
   right: 5px;
   transform: translateY(-50%);
@@ -986,12 +1037,13 @@
 }
 
 /* A ROW TOO NARROW FOR THE TABS' 320px AND THE PANEL'S FLOOR (WS-17): the
-   panel covers the whole row up to the rail, the tabs keeping the whole
-   row under it. Width and the rail's
-   offset come from WorkspacePanel's measure. */
+   panel covers the row up to the rail, the tabs keeping the whole row under
+   it — BELOW THE TAB STRIP (D1687): the strip stays on screen over it, so the
+   tabs, the + and the chevron are still there to pick from. Width and the
+   rail's offset come from WorkspacePanel's measure. */
 .ws-panel.is-overlay {
   position: absolute;
-  top: 0;
+  top: var(--chrome-head-h);
   bottom: 0;
   z-index: 3;
   min-width: 0;
