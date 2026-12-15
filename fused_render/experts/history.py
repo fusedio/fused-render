@@ -305,9 +305,51 @@ def turn_ended(target: str, session_id: str) -> bool:
     return True
 
 
+def keep_unread(repo: str, rel: str, handled: str) -> list[str]:
+    """Put back the memory lines a chat turn dropped without ever naming them; answers the lines put back.
+
+    A chat that rewrites `rel` (a memory.md of the repository `repo`) from what it remembers drops the lines it
+    never read: a learning run's, the user's own from the pane. So a fact line of the last commit that is gone
+    now stays gone only when the conversation NAMED it: its words are in something the session passed to a tool or
+    got back from one (`handled`, transcripts.handled): the Edit that took it out, the command that rewrote it, the
+    file as it read it. Any other is appended again as it was. A deliberate "forget this" is an Edit on that line,
+    which names it (home.PLACE_CHARTER says so)."""
+    from fused_render.experts import place_learn
+    if not available():
+        return []
+    try:
+        got = _git(repo, "show", f"HEAD:{rel}")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if got.returncode != 0:  # not committed yet: nothing to compare with
+        return []
+
+    def said(line: str) -> str:
+        m = hm.FACT.match(line)
+        return " ".join(m.group(2).lower().split()) if m else ""
+
+    path = os.path.join(repo, rel)
+    with place_learn.MEMORY_LOCK:
+        now = hm.read_text(path)
+        have = {said(ln) for ln in hm.fact_lines(now)}
+        back = [ln for ln in hm.fact_lines(got.stdout) if said(ln) and said(ln) not in have and said(ln) not in handled]
+        if back:
+            hm.write_text(path, now + ("" if now.endswith("\n") or not now else "\n") + "\n".join(back) + "\n")
+            logger.info("experts: put %d memory line(s) back in %s that a chat dropped unread", len(back), path)
+    return back
+
+
 def place_turn(spec, place, session_id: str) -> None:
     """A clean turn of a place's chat ended: commit what it changed in its own folder, and in the expert's memory
-    and skills, as "Chat in <folder>: <first words of the prompt>"."""
+    and skills, as "Chat in <folder>: <first words of the prompt>". First, the memory lines it dropped without
+    having read them are put back (`keep_unread`), in the folder's memory and in the expert's own."""
+    from fused_render.experts import transcripts
+    try:
+        handled = transcripts.handled(chat.transcript(place.home, session_id))
+        for rel in (os.path.join(os.path.relpath(place.home, spec.home), "memory.md"), "memory.md"):
+            keep_unread(spec.home, rel, handled)
+    except Exception:  # noqa: BLE001 — the turn is committed either way
+        logger.warning("experts: could not check %s's memory after its chat turn", place.name, exc_info=True)
     msgs, _ = chat.messages(chat.transcript(place.home, session_id))
     users = [m for m in msgs if m["role"] == "user"]
     only = [os.path.relpath(place.home, spec.home),

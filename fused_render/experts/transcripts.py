@@ -94,6 +94,42 @@ def _result_text(content) -> str:
     return " ".join(str(b.get("text") or "") for b in content or () if isinstance(b, dict))
 
 
+def handled(p: str) -> str:
+    """Every string the session at `p` passed to a tool or got back from one, as one lower-case text with single
+    spaces: what the conversation itself read or wrote, as opposed to what it only had in its instructions.
+    (`history.keep_unread` asks it whether a memory line the session dropped was one it ever named.)"""
+    out: list[str] = []
+
+    def walk(v) -> None:
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or row.get("type") not in ("user", "assistant"):
+                    continue
+                content = (row.get("message") or {}).get("content")
+                for b in content if isinstance(content, list) else ():
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        walk(b.get("input"))
+                    elif isinstance(b, dict) and b.get("type") == "tool_result":
+                        walk(b.get("content"))
+    except OSError:
+        return ""
+    return " ".join(" ".join(out).lower().split())
+
+
 def read(p: str, start: int = 0) -> dict:
     """`{lines, total, title, skills, users, errors}` for the transcript at `p` from line `start` on. `lines` is the
     excerpt; `total` the file's line count; `title` the first words of the first thing the user typed (of the whole

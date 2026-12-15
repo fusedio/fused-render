@@ -1441,6 +1441,15 @@ learning run (§6) then weighs those lessons like notes. A failed run changes no
 `scheduler.tick` runs due digests (something waits, 24 h since the place's last) before `update.due`; Learn now
 runs every waiting digest, then the update.
 
+**A chat cannot drop what it never read.** The place's chat edits its memory itself, and a chat that rewrites the
+file from what it remembers would drop the lines a learning run or the user added since. So when a place's chat
+turn ends, before its commit, `history.keep_unread` compares each memory file the chat may write (the place's and
+the expert's own) with the last commit: a fact line that is gone stays gone only when the conversation named it,
+that is, its words are in something the session passed to a tool or got back from one (`transcripts.handled`: the
+Edit that took it out, the command that rewrote it, the file as it read it). Any other line is appended again as
+it was. The charter tells the chat to change the file a line at a time; a "forget this" done as an Edit on that
+line names it. Not there: a line taken out by a command that never spells it (a `sed` pattern) comes back.
+
 **HTTP**, under `/api/experts` (§10's rules):
 
 | route | answer |

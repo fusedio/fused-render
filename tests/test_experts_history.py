@@ -61,6 +61,35 @@ def test_a_chat_turn_leaves_only_real_place_folders_to_their_own_chats(transcrip
     assert "places/rome.md" in _git(s.home, "show", "--name-only", "--format=", "HEAD")
 
 
+def test_a_chat_that_rewrites_a_memory_keeps_the_lines_it_never_read(transcript):
+    """A chat rewrote a memory.md from what it remembered: the lines a learning run added, which the conversation
+    never named, come back; one it took out with an Edit, and one it reworded itself, stay as it left them."""
+    s = make_expert()
+    rel = "places/proj-0a1b2c3d/memory.md"
+    _edit(s.home, rel, "- [4 · 2026-12-15] Amounts are in US dollars.\n- [3 · 2026-12-15] Tasks here never run commands.\n"
+                       "- [2 · 2026-12-15] The old region list is East and West.\n- [1 · 2026-12-15] Regions are only North and South.\n")
+    history.commit(s.home, "Folder memory: proj", ["places"])
+    transcript([
+        _row("user", "Forget the old region list, and remember the rule about dollars."),
+        _row("assistant", [{"type": "tool_use", "name": "Edit", "input": {
+            "file_path": "memory.md", "old_string": "- [2 · 2026-12-15] The old region list is   East and West.\n", "new_string": ""}}]),
+        _row("user", [{"type": "tool_result", "content": [{"type": "text", "text": "ok"}]}]),
+        _row("assistant", [{"type": "tool_use", "name": "Bash", "input": {
+            "command": "cat > memory.md <<'X'\n- [1 · 2026-12-15] Amounts are in US dollars.\n- [1 · 2026-12-15] The only regions are North and South.\nX"}}]),
+        _row("assistant", [{"type": "text", "text": "Done."}])])
+    _edit(s.home, rel, "- [1 · 2026-12-15] Amounts are in US dollars.\n- [1 · 2026-12-15] The only regions are North and South.\n")
+    from fused_render.experts import transcripts
+    handled = transcripts.handled(chat.transcript(s.home, "sid"))
+    assert history.keep_unread(s.home, rel, handled) == ["- [3 · 2026-12-15] Tasks here never run commands.",
+                                                         "- [1 · 2026-12-15] Regions are only North and South."]
+    text = open(os.path.join(s.home, rel)).read()
+    assert text.count("\n") == 4 and "East and West" not in text and text.endswith("Regions are only North and South.\n")
+    assert history.keep_unread(s.home, rel, handled) == []  # nothing twice
+    # A file never committed has nothing to compare with.
+    _edit(s.home, "places/new-11112222/memory.md", "- a fact\n")
+    assert history.keep_unread(s.home, "places/new-11112222/memory.md", "") == []
+
+
 def test_a_learning_run_removes_only_its_files_and_is_listed_even_when_it_changed_nothing(transcript, tmp_path):
     s = make_expert()
     _edit(s.home, "inbox/a.md", '# Breakout from "Fix the canvas"\n\nTranscript: /t/b.jsonl\nFrom line: 1\n')
