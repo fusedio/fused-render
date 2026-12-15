@@ -3276,27 +3276,34 @@ export function ComposerCard({
               fixed={!!controls.backendFixed}
             />
           ) : null}
-          <ModelSelect
-            backend={controls.backend}
-            value={controls.model}
-            onChange={controls.setModel}
-            disabled={settingsFixed}
-            loading={controls.ready === false}
-          />
-          <EffortSelect
-            backend={controls.backend}
-            model={controls.model}
-            value={controls.effort}
-            onChange={controls.setEffort}
-            disabled={settingsFixed}
-            loading={controls.ready === false}
-          />
-          <PermissionSelect
-            backend={controls.backend}
-            value={controls.permission}
-            onChange={controls.setPermission}
-            compact={fit !== "full"}
-          />
+          {/* AN EXPERT'S MODEL, EFFORT AND MODE ARE FIXED (`settingsFixed`: the first two in its
+              settings, the mode always auto): a pill that cannot be picked only invites the
+              click, so all three are left out. */}
+          {settingsFixed ? null : (
+            <>
+              <ModelSelect
+                backend={controls.backend}
+                value={controls.model}
+                onChange={controls.setModel}
+                loading={controls.ready === false}
+              />
+              <EffortSelect
+                backend={controls.backend}
+                model={controls.model}
+                value={controls.effort}
+                onChange={controls.setEffort}
+                loading={controls.ready === false}
+              />
+            </>
+          )}
+          {settingsFixed ? null : (
+            <PermissionSelect
+              backend={controls.backend}
+              value={controls.permission}
+              onChange={controls.setPermission}
+              compact={fit !== "full"}
+            />
+          )}
           {/* WHEN, right after Mode (Akshil, 2026-11-29): the last of the
               words that describe the run — and the one that decides whether
               Send runs it now or schedules it. In place of the calendar
