@@ -182,6 +182,14 @@ a.context-menu-item {
   margin-left: 12px;
 }
 
+/* A Beta tag on a menu row (the Settings menu's AI models): Preferences'
+   `.settings-badge-beta`, at the row's end like the trailing slot. */
+.context-menu-item .settings-badge-beta {
+  border-color: var(--accent);
+  color: var(--accent);
+  margin-left: 12px;
+}
+
 .context-menu-arrow {
   font-size: 14px;
   line-height: 1;
