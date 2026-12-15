@@ -207,7 +207,7 @@ describe('Preferences', () => {
 
     await browser.locator(PLUS).hover();
 
-    await expect(browser.locator('.hint-panel.is-on')).toContainText('New tab');
+    await expect(browser.locator('.hint-panel.is-on')).toContainText('New task');
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 

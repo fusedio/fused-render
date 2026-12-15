@@ -3067,8 +3067,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // nothing from, which is the same non-answer a missing pane gives.
     // …or, for a chat with no pane, only the file it was opened on
     // (`startFileBlock`): the server's one durable record of a FILE target.
-    const live = (await appStateBlock()) || startFileBlock();
-    const hintParam = await terminalHintParam();
+    // Side by side, not one after the other: neither read needs the other, and
+    // the hint's wait (TERMINAL_HINT_WAIT_MS) must not add to the app state's.
+    const [liveBlock, hintParam] = await Promise.all([appStateBlock(), terminalHintParam()]);
+    const live = liveBlock || startFileBlock();
     // THROUGH `composeBlocks`, never appended: the tray's `<pane-shot>` is
     // already in `blocks`, and `[...blocks, live]` put the state AFTER the
     // pictures — §D's reading order is state → pane-shot → annotations → text.
@@ -3319,8 +3321,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // `appStatePush()` from `sendFollowUp` too (T:16101), and a message typed
     // three tool calls into a turn is describing a pane that has moved since
     // the opening one.
-    const live = await appStateBlock();
-    const hintParam = await terminalHintParam();
+    const [live, hintParam] = await Promise.all([appStateBlock(), terminalHintParam()]);
     // THE READER MAY HAVE LEFT DURING THAT AWAIT. `newChat` (Back) cleared the
     // transcript and the queue while the app-state block was being built, and a
     // bubble posted now would land in the LANDING — a conversation this text

@@ -183,22 +183,30 @@ export function useRefreshOnReturn(cb: () => void): void {
 // Never while the page is hidden, window or tab: the tab's own "shown" event
 // is the catch-up. Coalesced like `useRefreshOnReturn`, and floored at
 // `minGapMs` (counted from mount) so a burst of app switches does not stack
-// fetches. Does NOT fire on mount.
+// fetches: a return inside the gap is not dropped, it runs once the gap has
+// passed (if the page is still shown). Does NOT fire on mount.
 export function useRefreshOnPageReturn(cb: () => void, minGapMs = 5_000): void {
   const ref = useRef(cb);
   ref.current = cb;
   useEffect(() => {
     let queued = false;
+    let timer: number | undefined;
     let last = Date.now();
     const refresh = () => {
       if (queued || isPageHidden()) return;
       queued = true;
-      window.setTimeout(() => {
+      const attempt = () => {
+        const wait = last + minGapMs - Date.now();
+        if (wait > 0) {
+          timer = window.setTimeout(attempt, wait);
+          return;
+        }
         queued = false;
-        if (isPageHidden() || Date.now() - last < minGapMs) return;
+        if (isPageHidden()) return;
         last = Date.now();
         ref.current();
-      }, 0);
+      };
+      timer = window.setTimeout(attempt, 0);
     };
     let top: Window | null = null;
     try {
@@ -213,6 +221,7 @@ export function useRefreshOnPageReturn(cb: () => void, minGapMs = 5_000): void {
     window.addEventListener(TAB_VISIBILITY_EVENT, refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener(TAB_VISIBILITY_EVENT, refresh);
       document.removeEventListener("visibilitychange", refresh);

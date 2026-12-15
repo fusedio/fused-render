@@ -71,8 +71,10 @@ export interface PlaceTagsProps {
   secondaryOnly?: boolean;
   /** ONE SEAT'S TAGS (the unified head): `"place"` — the place's own name;
    *  `"where"` — where in it, drawn with its icon. Omitted: both, a chevron
-   *  between (the two-row head). */
-  part?: "place" | "where";
+   *  between (the two-row head). `"joined"` — ONE pill, `folder/file`, whose
+   *  press opens the deepest tag with a door (the file, the node) — the panel
+   *  composer's place-switch row (D1689). */
+  part?: "place" | "where" | "joined";
 }
 
 /** The where-tag's icon — CANVASES ONLY (Akshil, 2026-11-16: "the icons for
@@ -83,6 +85,37 @@ function whereIcon(tag: PlaceTag) {
   if (tag.kind === "canvas") return <CanvasIcon />;
   if (tag.kind === "node") return nodeTypeIcon(tag.file ?? tag.label);
   return null;
+}
+
+/** WHERE A LONG NAME IS CUT (D1689; Akshil, 2026-12-15: "if it has long
+ *  names i can't make them out"): in the MIDDLE — names that differ, differ at
+ *  the end (`_satellite`, `_v2.html`), so the end stays whole and the start
+ *  gives width. The tail starts at a word break (`_ - . space`) 4–12 letters
+ *  from the end, the longest such; else it is the last six. A short name is
+ *  not split. */
+export function midSplit(name: string): [string, string] {
+  if (name.length <= 14) return [name, ""];
+  let cut = -1;
+  for (let i = name.length - 12; i <= name.length - 4; i += 1) {
+    if (i > 0 && /[_\-.\s]/.test(name[i]!)) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut === -1) cut = name.length - 6;
+  return [name.slice(0, cut), name.slice(cut)];
+}
+
+/** A name that, short of room, ellipsises in its middle (`midSplit`). */
+export function MidName({ name }: { name: string }) {
+  const [head, tail] = midSplit(name);
+  if (!tail) return <span className="mid-name">{name}</span>;
+  return (
+    <span className="mid-name">
+      <span className="mid-name-head">{head}</span>
+      <span className="mid-name-tail">{tail}</span>
+    </span>
+  );
 }
 
 /** A door's page alone: its query and hash dropped. */
@@ -111,7 +144,7 @@ export function withoutSession(href: string): string {
 export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
-  const tags = part
+  const tags = part && part !== "joined"
     ? all.filter((t) => (t.kind === "place") === (part === "place"))
     : secondaryOnly
       ? all.slice(-1)
@@ -140,6 +173,50 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     if (onNavigate) onNavigate(door.href, { keyboard: e.detail === 0, ...(door.isDir === undefined ? {} : { isDir: door.isDir }) });
     else void navigateUrl(door.href, door.isDir === undefined ? undefined : { isDir: door.isDir });
   };
+  if (part === "joined") {
+    // The deepest tag that goes somewhere: the file over its folder.
+    const target = [...tags].reverse().find((t) => t.door) ?? null;
+    const leaf = tags.length > 1 ? tags[tags.length - 1]! : null;
+    const icon = leaf ? whereIcon(leaf) : null;
+    const face = (
+      <>
+        <span className="place-tag-dir">
+          <MidName name={tags[0]!.label} />
+        </span>
+        {leaf ? (
+          <>
+            <span className="place-tag-slash" aria-hidden="true">
+              /
+            </span>
+            {icon}
+            <span className={`place-tag-leaf is-${leaf.kind}`}>
+              <MidName name={leaf.label} />
+            </span>
+          </>
+        ) : null}
+      </>
+    );
+    const path = tags.map((t) => t.label).join("/");
+    return (
+      <span className="place-tags is-joined" role="group" aria-label="Where this chat lives">
+        {target?.door ? (
+          <a
+            href={target.door.href}
+            className={"place-tag is-joined is-door" + (icon ? " has-icon" : "")}
+            data-hint={target.door.title}
+            aria-label={target.door.title}
+            onClick={(e) => press(target, e)}
+          >
+            {face}
+          </a>
+        ) : (
+          <span className={"place-tag is-joined" + (icon ? " has-icon" : "")} aria-label={path}>
+            {face}
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <span className={"place-tags" + (part ? ` is-${part}` : "")} role="group" aria-label="Where this chat lives">
       {tags.map((tag, i) => {
@@ -148,10 +225,12 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
         const face = icon ? (
           <>
             {icon}
-            <span className="place-tag-word">{tag.label}</span>
+            <span className="place-tag-word">
+              <MidName name={tag.label} />
+            </span>
           </>
         ) : (
-          tag.label
+          <MidName name={tag.label} />
         );
         return (
           <span key={tag.kind} className="place-tags-seat">

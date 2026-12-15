@@ -259,8 +259,22 @@ def failure_payload(ctx: dict, keys: list[str]) -> dict:
 
 # The e2e scenario suite (test.yml's e2e job, run by verify or, with
 # ignore_test_failures, verify-nonblocking). Report-only: it never gates.
-E2E_JOB_KEYS = ("verify / e2e", "verify-nonblocking / e2e", "e2e")
-_E2E_TESTS = re.compile(r"^\s*Tests\s+(.+\(\d+\))\s*$")
+# Sharded, so one job per shard: "verify / e2e (2/4)".
+_E2E_JOB = re.compile(r"^(?:(?:verify|verify-nonblocking) / )?e2e(?: \(\d+/\d+\))?$")
+_E2E_TESTS = re.compile(r"^\s*Tests\s+(.+)\((\d+)\)\s*$")
+_E2E_COUNT = re.compile(r"(\d+)\s+([a-z]+)")
+# Worst first: the line names the worst shard's conclusion.
+_E2E_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")
+
+
+def _e2e_counts(log: str) -> tuple[dict[str, int], int] | None:
+    """The last "Tests  2 failed | 30 passed (32)" line of one shard's log."""
+    found = None
+    for raw in log.splitlines():
+        m = _E2E_TESTS.match(_ANSI.sub("", _TS.sub("", raw)))
+        if m:
+            found = ({k: int(n) for n, k in _E2E_COUNT.findall(m.group(1))}, int(m.group(2)))
+    return found
 
 
 def e2e_line(ctx: dict) -> str | None:
@@ -271,24 +285,36 @@ def e2e_line(ctx: dict) -> str | None:
         return None
     try:
         jobs = run_jobs(ctx["repo"], ctx["run_id"], ctx["attempt"], ctx["token"])
-        job = next((j for j in jobs if j.get("name") in E2E_JOB_KEYS), None)
-        if job is None:
+        shards = [j for j in jobs if _E2E_JOB.match(j.get("name") or "")]
+        if not shards:
             return None
-        link = f"<{job['html_url']}|E2E tests>"
-        conclusion = job.get("conclusion")
-        if conclusion == "skipped":
+        link = f"<{shards[0]['html_url']}|E2E tests>"
+        conclusions = [j.get("conclusion") or "unknown" for j in shards]
+        if all(c == "skipped" for c in conclusions):
             return f"{link}: did not run"
+        conclusion = min(
+            conclusions, key=lambda c: _E2E_RANK.index(c) if c in _E2E_RANK else 0
+        )
+        tally: dict[str, int] = {}
+        total, read = 0, 0
+        for job in shards:
+            try:
+                got = _e2e_counts(job_log(ctx["repo"], job["id"], ctx["token"]))
+            except (urllib.error.URLError, TimeoutError):
+                got = None
+            if got:
+                read += 1
+                total += got[1]
+                for k, n in got[0].items():
+                    tally[k] = tally.get(k, 0) + n
         counts = None
-        try:
-            for raw in job_log(ctx["repo"], job["id"], ctx["token"]).splitlines():
-                m = _E2E_TESTS.match(_ANSI.sub("", _TS.sub("", raw)))
-                if m:
-                    counts = m.group(1)
-        except (urllib.error.URLError, TimeoutError):
-            pass
+        if read:
+            counts = " | ".join(f"{n} {k}" for k, n in tally.items()) + f" ({total})"
+            if read < len(shards):
+                counts += f", {len(shards) - read} shard(s) unreported"
         if conclusion == "success":
             return f"{link}: {esc(counts or 'passed')}"
-        return f":warning: {link}: {esc(counts or conclusion or 'unknown')} (report-only, did not gate)"
+        return f":warning: {link}: {esc(counts or conclusion)} (report-only, did not gate)"
     except (urllib.error.URLError, TimeoutError, KeyError, ValueError):
         return None
 

@@ -740,6 +740,12 @@ export interface ComposerCardProps {
    */
   camera?: ReactNode;
   /**
+   * THE CARD'S FIRST ROW, above the box (PlaceSwitchRow: the chat is for
+   * another place than the active tab's). The card grows from the top; the
+   * box and the tool row stay where they were.
+   */
+  lead?: ReactNode;
+  /**
    * Anything OUTSIDE this row whose arrival changes the row's geometry — the
    * chip row growing, the camera seat filling. T watches for those with a
    * MutationObserver on the rows' subtree `hidden` and on the body/chat classes
@@ -891,6 +897,7 @@ export function ComposerCard({
   onAttachFiles,
   dictate,
   camera,
+  lead,
   fitRevision,
   heldKey,
   heldForm,
@@ -3123,6 +3130,7 @@ export function ComposerCard({
             onHover={setMenuIdx}
           />
         ) : null}
+        {lead ?? null}
         <textarea
           ref={boxRef}
           rows={variant === "home" ? 2 : 1}
