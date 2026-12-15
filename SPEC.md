@@ -14593,7 +14593,7 @@ off side.
   stays. Listed bots stay as tasks do: while a Bots tab is open, read or
   not, and the Bots tab's bot is listed; read ones go once none is open.
   A listed bot's click opens its Bots tab (no card).
-  AS OF D1689, over the inbox above: a New task draft's ring and its row in
+  AS OF D1691, over the inbox above: a New task draft's ring and its row in
   the count item's list open as a task's do: its folder in the left tab and
   its new chat in the right panel, its words and settings in the composer;
   its hover says its title. An old unsent chat's draft, and a draft whose

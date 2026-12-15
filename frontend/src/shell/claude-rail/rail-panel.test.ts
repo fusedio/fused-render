@@ -73,7 +73,7 @@ describe("panelShowsTask", () => {
   });
 });
 
-describe("panelTakesDraft (D1689)", () => {
+describe("panelTakesDraft (D1691)", () => {
   test("a New task draft with its record, not an old unsent chat, a chat or nothing", () => {
     expect(panelTakesDraft({ kind: "draft", draft_kind: "task", draft_id: "d1" })).toBe(true);
     // A server before the two kinds: every draft row is a task draft.

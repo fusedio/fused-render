@@ -2589,6 +2589,10 @@ select.c-pill {
 .c-place-switch-seat:has(.mid-name-head) {
   min-width: 76px;
 }
+/* …but not for a folder half rung 3 hides: then only the file counts. */
+.c-place-switch[data-rung="3"] .c-place-switch-seat:has(.place-tag-leaf):not(:has(.place-tag-leaf .mid-name-head)) {
+  min-width: max-content;
+}
 .c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
   max-width: none;
 }
