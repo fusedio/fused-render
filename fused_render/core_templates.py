@@ -261,7 +261,8 @@ _RENAME_BACKOFF = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 def _rename_dir(src: str, dst: str) -> bool:
     for delay in (*_RENAME_BACKOFF, None):
         try:
-            # timeout=0: the backoff above owns the waiting, not the seam's.
+            # timeout=0: the backoff above does the waiting (the seam still
+            # retries once on Windows, after 5 ms, before raising).
             _platform.replace(src, dst, timeout=0)
             return True
         except PermissionError:

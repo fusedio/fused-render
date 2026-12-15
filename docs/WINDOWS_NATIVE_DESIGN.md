@@ -182,7 +182,7 @@ Effort: S = days, M = 1–2 weeks, L = more.
 | Clipboard file refs, deep links, file associations | `CF_HDROP`; `HKCU\Software\Classes` (the tables already live in `file_associations.py`) | supervisor | S |
 | Share upload, `fused` CLI wrapper, packaged-interpreter wrapper | Three shell scripts (`share_file.py:421`, `fusedcli.py:437`, `engine.py:330`) become Python launchers | — | S |
 | Auto-update | New `update/windows.py` subclass of `_manager.py` (section 5.3) | installer | M |
-| Launcher + global hotkey, recording pill, menu-bar Dock flyout | Unsupported: they need native windows. Linux ships without them too | capabilities | — |
+| Launcher + global hotkey, recording pill, menu-bar Dock flyout | Unsupported: AppKit panels with no WebView2 counterpart yet. Linux ships without them too | capabilities | — |
 | iMessage, Apple Notes/Calendar, `mac` presets | Never. Hide via the capability table (the Phone tab is not hidden on Linux today either) | capabilities | S |
 
 ## 5. Build, signing and release
