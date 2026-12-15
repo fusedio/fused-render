@@ -44,7 +44,8 @@ import type { AnnPage } from "@apps/claude";
 import { onDragLost } from "@platform/lib/dragEnd";
 import { WS_SEAM_DRAG_CLASS } from "@platform/lib/workspace-bridge";
 import { usePanelDetach } from "./panel-detach";
-import { detachTaskKey } from "./panel-detach-lib";
+import { detachTaskKey, PANEL_HEAD_SELECTOR } from "./panel-detach-lib";
+import { DRAG_TO_PIN_HINT, MOVE_CONTROL_SELECTOR } from "@shell/claude-rail/rail-move-lib";
 import { useTasksPulseRows } from "@shell/tasksPulse";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 
@@ -333,6 +334,10 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-label="Side panel"
       aria-hidden={closed ? true : undefined}
       role="complementary"
+      // Nothing it covers captions a point on it (platform/lib/hints
+      // `data-hint-box`): over the tabs (`overlay`), its empty space and its
+      // head's away-from-grab parts showed the covered tab's title (D1688).
+      data-hint-box=""
     >
       {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div
@@ -344,7 +349,17 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className={"ws-panel-col" + (detachable ? " is-detachable" : "")} onPointerDown={onHeadDown}>
+      <div
+        className={"ws-panel-col" + (detachable ? " is-detachable" : "")}
+        onPointerDown={onHeadDown}
+        // …AND ITS CAPTION (D1688; owner: a hint for "click and drag to pin"
+        // on the expanded window): where the grab cursor shows, the rail
+        // windows' own words (useCardMove `grabHint`) — on the head row only,
+        // never on its controls (platform/lib/hints `data-hint-grab`).
+        {...(detachable
+          ? { "data-hint": DRAG_TO_PIN_HINT, "data-hint-grab": PANEL_HEAD_SELECTOR, "data-hint-grab-not": MOVE_CONTROL_SELECTOR }
+          : {})}
+      >
         {drawOrder(p.chats).map((seat) => {
           const shown = v?.kind === "chat" && seat.id === p.chats.shown;
           const q = new URLSearchParams(seat.query);
