@@ -7358,10 +7358,13 @@ function ChatBody(props: ChatBodyProps) {
       : switchToneOf(
           switchAt.at,
           props.pageRoot,
-          inChat ? head.task?.target : null,
+          // …and a new chat that kept its draft after the tab moved within
+          // its place (Akshil, 2026-12-15: an app's index.html home while the
+          // tab shows its CLAUDE.md) — its target is the home's (D1698).
+          inChat ? head.task?.target : (homeAt?.target ?? null),
           props.newTaskHere.target,
           // the node the server resolved, not the target's spelling (D1698)
-          inChat ? head.task?.canvas?.file : null,
+          inChat ? head.task?.canvas?.file : (homeAt?.canvas?.file ?? null),
         );
   const placeSwitch =
     switchTone && switchAt && props.newTaskHere ? (
