@@ -2830,7 +2830,18 @@ export default function WorkspaceHost({
     railPlace.kind === "canvas" && railNewTask.target && /\.(py|json|md|html)$/.test(railNewTask.target)
       ? nodeName(railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1))
       : null;
-  const newTaskWord = !railNewTask.target ? null : newTaskNode ? `${newTaskTag}/${newTaskNode}` : newTaskTag;
+  // THE ROW SAYS WHERE IT LANDS (Akshil, 2026-12-15: "+ new task in
+  // what?"): a page with a place whose folder is not known yet (a canvas
+  // whose clone is not here, or synced by another process) opens the default
+  // folder — so it says "Fused", not the canvas. Only a page with no place
+  // of its own (Home, Tasks, Bots…) leaves the name off.
+  const newTaskWord = railNewTask.target
+    ? newTaskNode
+      ? `${newTaskTag}/${newTaskNode}`
+      : newTaskTag
+    : railRoot === placeRoot(NO_PLACE)
+      ? null
+      : "Fused";
   // …AND TO THE PANEL'S CHAT SUCH A PAGE STANDS ON THAT DEFAULT FOLDER
   // (D1689; Akshil, 2026-12-15: "empty state fused on home, tasks etc …
   // if i click on new task here it takes me nowhere"): a Fused chat there is
