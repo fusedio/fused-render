@@ -2579,10 +2579,15 @@ select.c-pill {
      ~8 letters; whole up to a cap while the sentence stands. */
   flex: 0 1 auto;
   gap: 1px;
-  min-width: 76px;
+  /* A short name is never cut (and leaves no empty seat behind it); a long
+     one keeps ~8 letters, cut in its middle. */
+  min-width: max-content;
   /* Cut in the middle at 240px while the sentence stands, so a long name is
      cut before the words go; free once the sentence is down to the pill. */
   max-width: 240px;
+}
+.c-place-switch-seat:has(.mid-name-head) {
+  min-width: 76px;
 }
 .c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
   max-width: none;

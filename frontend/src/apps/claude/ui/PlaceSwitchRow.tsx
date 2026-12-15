@@ -26,8 +26,8 @@ const VARIANTS: { id: PlaceSwitchVariant; label: string }[] = [
   { id: "quiet", label: "Always show, accent while the side panel has focus" },
 ];
 const listeners = new Set<() => void>();
-/** The row's rungs (composer.css `[data-rung]`): 0 the whole sentence, 1 "For
- *  [pill]. + New Task in X", 2 "⇆ [pill]. + New Task", 3 the pill's file
+/** The row's rungs (composer.css `[data-rung]`): 0 the whole sentence, 1 "Task
+ *  for [pill]. + New Task in X", 2 "⇆ [pill]. + New Task", 3 the pill's file
  *  alone. */
 const RUNGS = 4;
 
@@ -96,7 +96,7 @@ export function PlaceSwitchRow({ place, placePath, here, onNewTask }: PlaceSwitc
   // line"), and A LADDER WHEN IT IS SHORT OF ROOM ("think about how we can
   // break it into pieces … hover click … to show parts of information when
   // space is less"): the panel's width picks the rung (container queries,
-  // composer.css) — the words go first ("This task is for" → "For", then
+  // composer.css) — the words go first ("This task is for" → "Task for", then
   // "Create"), then "in <place>" (it moves into the action's hint), then the
   // pill's folder half; the names cut in the middle and never below a few
   // letters. Whatever a rung leaves out, the row's hint says whole, at once.
@@ -151,7 +151,7 @@ export function PlaceSwitchRow({ place, placePath, here, onNewTask }: PlaceSwitc
       <div className="c-place-switch-line">
         <ArrowLeftRight className="c-place-switch-icon" size={13} strokeWidth={2} aria-hidden="true" />
         <span className="c-place-switch-words is-long">This task is for</span>
-        <span className="c-place-switch-words is-short">For</span>
+        <span className="c-place-switch-words is-short">Task for</span>
         {/* The full stop hugs the pill (no gap between them). */}
         <span className="c-place-switch-seat">
           {place}
