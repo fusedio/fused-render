@@ -126,8 +126,8 @@ import { Archive, ArchiveRestore, Star } from "lucide-react";
 import { notify } from "@platform/lib/notifications";
 import { archiveTask, setTaskFavourite, unarchiveTask, type Task } from "@platform/lib/api";
 import { pokeTasks } from "@shell/tasksPulse";
-import { readerMoved, useReaderHere } from "@platform/lib/reader-here";
-import { useHoldOpenTask } from "@shell/task-open-read";
+import { readerMoved } from "@platform/lib/reader-here";
+import { readFromMenu, useHeadUnread, useHoldOpenTask } from "@shell/task-open-read";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { shortTaskId } from "@platform/lib/task-id";
 import { ChatMount, draftHref } from "@apps/claude";
@@ -158,7 +158,7 @@ import { PlaceTags } from "./PlaceTags";
 // THE ONE TASK HEAD (design.md "One task head, everywhere").
 import { TaskHead } from "@shell/TaskHead";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { railTaskMenu, readFromMenu } from "./rail-task-menu";
+import { railTaskMenu } from "./rail-task-menu";
 import { CANVAS_FOCUS_PARAM } from "@apps/canvases/api";
 import {
   PEEK_MAX_HEIGHT,
@@ -914,11 +914,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   useEffect(() => {
     if (reading) readerMoved();
   }, [reading]);
-  // THE HEAD'S UNREAD IS THE RING'S (D1631): the press that opened this card
-  // cleared the ring's dot at once (ClaudeRail `clearUnread`), and the head
-  // went on showing the pulse's count until the next poll. A chat the reader
-  // has open in front of them is read, in the head as on the ring.
-  const readerIsHere = useReaderHere();
+  // THE HEAD'S UNREAD IS THE RING'S (D1631, D1693): `headUnread` below.
   // The host that places another card around this one hears where it is.
   const onBoxRef = useRef(onBox);
   onBoxRef.current = onBox;
@@ -1174,7 +1170,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   };
 
   const head = view ? seatFacts(view, where) : null;
-  const headUnread = head && !(reading && readerIsHere && head.t.key === shownKey) ? head.unread : 0;
+  // One unread state with the ring (task-open-read `useHeadUnread`, D1693):
+  // read while open, but a hand-made unread mark on this chat shows.
+  const headUnread = useHeadUnread(head?.t, reading && head?.t.key === shownKey);
   // The Open's ↗ (`openIcon`): only for a door that leaves the page on screen.
   const openArrow = !!head?.href && !!openIcon?.(head.href);
 
@@ -1501,10 +1499,9 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       // read mark.
       star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
       // BOTH WAYS (D1640; owner, 2026-12-13: "give option to make tasks
-      // unread in kebab menu of tasks"). This window holds the chat open, and
-      // the open chat reads its news again — so the unread mark is KEPT while
-      // it stays open (task-open-read `keepTaskUnread`; until D1640 only
-      // "Mark as read" stood here, CodeRabbit on #2850).
+      // unread in kebab menu of tasks"). This window holds the chat open; the
+      // unread mark holds while it does, and past its close, until the next
+      // open or something new (task-open-read, the unread rule, D1693).
       read: { unread: head.t.unread > 0, onToggle: () => readFromMenu(head.t.key, !(head.t.unread > 0)) },
     });
     return (

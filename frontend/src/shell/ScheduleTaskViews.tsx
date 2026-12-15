@@ -86,6 +86,10 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
+import { railTaskMenu } from "./claude-rail/rail-task-menu";
+import { chatOnScreen, readFromMenu } from "./task-open-read";
+import { TaskContextMenu } from "@apps/claude/ui/Kebab";
+import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { Task, TaskMessage } from "@platform/lib/api";
@@ -2423,7 +2427,10 @@ function performOpen(
   /** A search result's landing (task-transcript-search `searchLanding`). */
   anchor: string | null = null,
 ): void {
-  if (intent.markRead) {
+  // …unless its chat is on screen already (the peek showing it): that press
+  // opens nothing, so it reads nothing (task-open-read, the unread rule,
+  // D1693) — a "Mark as unread" made there holds.
+  if (intent.markRead && !chatOnScreen(task.key)) {
     marks.clearAll(task, held);
     void markWholeTaskRead(task.key)
       .then((answer) => marks.settleAll(task.key, held, answer))
@@ -4603,7 +4610,7 @@ function TaskNode({
    * — the landing adopts the conversation in place.
    */
   const openBorrowed = () => {
-    if (chat?.markRead) {
+    if (chat?.markRead && !chatOnScreen(task.key)) {
       const wrote = unread;
       setChatCleared(wrote);
       void markWholeTaskRead(task.key).catch(() =>
@@ -4653,6 +4660,55 @@ function TaskNode({
    * not gone out, so there is nothing there to have seen. The chat arm's mark is
    * openThreadIntent's decision, not this function's.
    */
+  /**
+   * THE ROW'S RIGHT-CLICK (D1693; owner, 2026-12-15: "in kebab menu everywhere
+   * for tasks let's have mark as unread options"): the task's own ⋮ rows at
+   * the pointer (`TaskContextMenu`, the rail ring's right-click and every chat
+   * head's ⋮ — one builder, `railTaskMenu`), on the Tasks page's rows, Home's
+   * and the chat landing's alike. A row with a session only: the menu is about
+   * a chat. Its read row clears or relights THIS row's own marks first — the
+   * List's read set and a borrowed row's `chatCleared` outrank the poll — then
+   * spends the one action (task-open-read `readFromMenu`).
+   */
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; at: Element; seq: number } | null>(null);
+  const closeRowMenu = useCallback(() => setRowMenu(null), []);
+  const rowMenuNode = (() => {
+    if (!rowMenu || !task.session_id) return null;
+    const menu = railTaskMenu(task, task, {
+      onFiled: () => onReload?.(),
+      onOpenInTasks: (to) => void navigateUrl(to),
+      read: {
+        unread: unread > 0,
+        onToggle: () => {
+          if (unread > 0) {
+            if (!chatVariant) {
+              void markSeen();
+              return;
+            }
+            const wrote = unread;
+            setChatCleared(wrote);
+            readFromMenu(task.key, false);
+            return;
+          }
+          setChatCleared(null);
+          onUnreadAll(task.key, held);
+          readFromMenu(task.key, true, onReload);
+        },
+      },
+    });
+    return (
+      <AgentProvider key={rowMenu.seq} backend={menu.backend}>
+        <TaskContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          anchorEl={rowMenu.at}
+          onDone={closeRowMenu}
+          {...menu.props}
+        />
+      </AgentProvider>
+    );
+  })();
+
   const activate = () => {
     // A BORROWED ROW HAS EXACTLY ONE ARM, and it is the host's (see `variant`).
     // Every arm below is about state this row was not given — a draft form to
@@ -4875,6 +4931,7 @@ function TaskNode({
   return (
     <div className="tasks-node" ref={nodeRef}>
       {archiveAsk.node}
+      {rowMenuNode}
       <div
         className={"tasks-row tasks-row--ab" + (open ? " is-open" : "")
           + (selected ? " is-selected" : "") + (pressable ? "" : " is-inert")
@@ -4948,6 +5005,17 @@ function TaskNode({
         // while the flag is down, because a handler that appears and disappears
         // with the state it clears is a re-render race waiting to be read about.
         onMouseLeave={() => setRefiled(false)}
+        {...(task.session_id && !task.provisional
+          ? {
+              onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
+                // A modified right-click, and one on a field, stay the browser's.
+                if (e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                const at = e.currentTarget;
+                setRowMenu((m) => ({ x: e.clientX, y: e.clientY, at, seq: (m?.seq ?? 0) + 1 }));
+              },
+            }
+          : {})}
       >
         {/* The disclosure gutter is drawn WHETHER OR NOT there is a chevron in it.
             `--tasks-caret-w` is the first term of `--tasks-rail-x`, which every

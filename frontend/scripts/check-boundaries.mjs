@@ -184,6 +184,11 @@ const SHELL_OPEN_TO_APPS = new Set([
   // the same counts the rail's Git door says, said once. Pure — it imports
   // one platform type, so no cycle.
   "shell/git-dock-lib",
+  // THE UNREAD RULE (shell/task-open-read, D1693): the chat's ⋮ offers Mark
+  // as read / unread like every task menu, through the one action the rail's
+  // menus spend, so the mark holds by the same rule everywhere. It imports
+  // platform, the peek store and the pulse — none reaches back into apps.
+  "shell/task-open-read",
 ]);
 
 const violations = [];

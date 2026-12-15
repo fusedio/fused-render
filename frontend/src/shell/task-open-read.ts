@@ -3,21 +3,24 @@
 // Read state used to be set only on a click-through, so a message that arrived
 // while the task sat open in the peek (or in a page on its chat) stayed unread
 // and the row, the sidebar badge and the notice all kept calling for a task the
-// reader was looking at. The rule here: while a task is open AND the reader is
-// here (platform/lib/reader-here: the window visible and the app in front),
-// every unread message on it is marked read as the poll reports it. A hidden,
+// reader was looking at. The rule here: a task opened on screen while the
+// reader is here (platform/lib/reader-here: the window visible and the app in
+// front) is read, and so is what lands in it while it stays open. A hidden,
 // backgrounded or unfocused window marks nothing, so what arrives while you
-// are away is still news when you come back (D1631).
+// are away is still news when you come back (D1631). The whole rule, every
+// surface, is THE UNREAD RULE below (D1693).
 //
-// The decisions are pure (`openTaskKeys`, `unreadOpenKeys`); the hook at the
+// The decisions are pure (`openTaskKeys`, `autoReadKeys`); the hook at the
 // foot only feeds them the peek store, the URL and the visibility state, and
 // spends the answer on the one whole-task read call the List's Mark read button
 // already makes.
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { markWholeTaskRead } from "@platform/lib/api";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { markTaskUnread, markWholeTaskRead } from "@platform/lib/api";
 import type { TaskPulseTask } from "@platform/lib/api";
+import { notify } from "@platform/lib/notifications";
 import { useReaderHere } from "@platform/lib/reader-here";
-import { usePeekedKey } from "@shell/task-peek-store";
+import { peekedKeyNow, usePeekedKey } from "@shell/task-peek-store";
+import { pokeTasks } from "@shell/tasksPulse";
 
 export interface OpenContext {
   /** The task the side peek shows, if any (`usePeekedKey`). */
@@ -54,12 +57,6 @@ export function openTaskKeys(tasks: readonly TaskPulseTask[], ctx: OpenContext):
     if (peeked || onPage || held.has(t.key)) out.push(t.key);
   }
   return out;
-}
-
-/** Of the open keys, those whose row still reports unread messages. */
-export function unreadOpenKeys(tasks: readonly TaskPulseTask[], open: readonly string[]): string[] {
-  const want = new Set(open);
-  return tasks.filter((t) => want.has(t.key) && t.unread > 0).map((t) => t.key);
 }
 
 /** Is the reader here (platform/lib/reader-here, D1631): the window visible,
@@ -152,76 +149,188 @@ export function useHoldOpenTask(key: string | null, by: HoldBy = "pane"): void {
   useEffect(() => (key ? holdOpenTask(key, by) : undefined), [key, by]);
 }
 
-/** The open-and-visible keys, recomputed on every poll. */
+/** The open-and-visible keys, recomputed on every poll: what raises no
+ *  "finished" notice (useTaskStatusNotify). */
 export function useOpenTaskKeys(tasks: readonly TaskPulseTask[]): string[] {
-  const peekedKey = usePeekedKey();
+  const shown = useShownTaskKeys(tasks);
   const visible = useDocumentVisible();
+  return visible ? shown : [];
+}
+
+/** The keys whose chat is on screen in this document, the reader here or
+ *  not: what the open-chat reader (`useAutoReadOpenTasks`) is handed, so a
+ *  chat that stays open while the reader is away is not "opened" again by
+ *  their return (D1693). */
+export function useShownTaskKeys(tasks: readonly TaskPulseTask[]): string[] {
+  const peekedKey = usePeekedKey();
   const held = useSyncExternalStore(subscribeHeld, readHeldOpenTasks, readHeldOpenTasks);
   const search = typeof location === "undefined" ? "" : location.search;
-  return openTaskKeys(tasks, { peekedKey, search, visible, held });
+  return openTaskKeys(tasks, { peekedKey, search, visible: true, held });
 }
 
-// MARKED UNREAD BY HAND (D1640; owner, 2026-12-13: "give option to make tasks
-// unread in kebab menu of tasks and on right"). An open chat reads its news
-// as it lands (above), which would undo an unread mark put on it while it is
-// on screen — so until D1640 the menus offered no such mark there. A key
-// marked unread by hand is now left alone by the open-task reader until its
-// chat leaves the screen: the mark stands while the reader looks at it, and
-// the NEXT open reads it as any other.
-const keptUnread = new Set<string>();
-const keptListeners = new Set<(key: string) => void>();
+// THE UNREAD RULE (D1693; owner, 2026-12-15: "have a clear unread definition
+// and follow it everywhere"). A task is unread while a message of it has
+// happened that the reader has not seen. It turns read in three ways only:
+//
+//   1. OPENED: its chat comes on screen — a press on its ring, row or menu,
+//      its window, the panel, its page, the Tasks page's panel — with the
+//      reader here (platform/lib/reader-here). A press that CLOSES, keeps or
+//      raises a chat already on screen opens nothing, so reads nothing
+//      (`chatOnScreen`).
+//   2. NEWS ON SCREEN: something new happens (`happened_count` moves: a
+//      message typed, a scheduled one firing) in a chat that stays open, with
+//      the reader here — or while they were away, on their return.
+//   3. BY HAND: "Mark as read", "Mark all as read".
+//
+// Nothing else: not a close (by its ring, ×, Esc or an outside press), not a
+// hover, not a scroll, not a chat that merely stays open. So "Mark as unread"
+// (`readFromMenu`) holds until 1 or 2 — the next open AFTER the mark, or
+// something new — in every tab: each tab's reader compares the pulse's own
+// counter, never a mark held in one document (until D1693 a tab-local set,
+// which another tab with the chat open overruled).
 
-/** `key` was marked unread by hand: the open-task reader leaves it be until
- *  it is no longer open, and whoever holds a local read mark for it (the
- *  rail's hollow ring) hears so. */
-export function keepTaskUnread(key: string): void {
-  keptUnread.add(key);
-  for (const fn of keptListeners) fn(key);
+/** What says something new happened in a task: how many of its messages have
+ *  happened (`happened_count`, D1693) — a hand-made unread mark never moves
+ *  it, nor does a reply still streaming. An older server's row has no such
+ *  field: the message count and the last happening stand in. */
+export function newsMark(t: TaskPulseTask): string {
+  if (typeof t.happened_count === "number") return `n${t.happened_count}`;
+  return `${(t as { message_count?: number }).message_count ?? ""}:${t.happened_at ?? 0}`;
 }
 
-/** `key` was marked read by hand: no longer kept. */
-export function letTaskRead(key: string): void {
-  keptUnread.delete(key);
-}
+/** Per shown chat: the news mark as of the reader's last look at it while
+ *  here, or `null` — opened (or opened while they were away) and not looked
+ *  at yet. A chat that leaves the screen leaves this map: its next showing is
+ *  a fresh open. */
+export type SeenMarks = Map<string, string | null>;
 
-/** Hears every hand-made unread mark; returns the unsubscribe. */
-export function onTaskKeptUnread(fn: (key: string) => void): () => void {
-  keptListeners.add(fn);
-  return () => {
-    keptListeners.delete(fn);
-  };
-}
-
-/** The open keys the reader should mark read: unread, and not kept unread by
- *  hand. A kept key whose chat is no longer open is let go — only while the
- *  reader is `here`: away, nothing counts as open (`openTaskKeys`), and a
- *  chat still on screen must keep its mark for their return. */
-export function autoReadKeys(tasks: readonly TaskPulseTask[], open: readonly string[], here = true): string[] {
-  if (here) {
-    const isOpen = new Set(open);
-    for (const key of [...keptUnread]) if (!isOpen.has(key)) keptUnread.delete(key);
+/**
+ * The shown keys the reader should mark read now (the rule above): unread,
+ * and either opened since the last look (rule 1) or with news since it
+ * (rule 2). `shown` is every chat on screen in this document, the reader here
+ * or not; `here` gates the reads, never the showing — a chat that stays open
+ * while the reader is away is not opened again by their return, so a hand
+ * mark on it holds. Updates `seen` in place.
+ */
+export function autoReadKeys(
+  tasks: readonly TaskPulseTask[],
+  shown: readonly string[],
+  here: boolean,
+  seen: SeenMarks,
+): string[] {
+  const isShown = new Set(shown);
+  for (const key of [...seen.keys()]) if (!isShown.has(key)) seen.delete(key);
+  const out: string[] = [];
+  for (const t of tasks) {
+    if (!isShown.has(t.key)) continue;
+    if (!seen.has(t.key)) seen.set(t.key, null);
+    if (!here) continue;
+    const was = seen.get(t.key) ?? null;
+    const now = newsMark(t);
+    seen.set(t.key, now);
+    if (t.unread > 0 && (was === null || was !== now)) out.push(t.key);
   }
-  return unreadOpenKeys(tasks, open).filter((key) => !keptUnread.has(key));
+  return out;
 }
 
-/** Marks every unread message of an open, visible task read. One request per
- *  task at a time: the next poll reports the new count, and a still-unread
- *  answer after a failed write is simply asked again. */
+/** Marks read what the rule above says, for the chats this host shows (see
+ *  `autoReadKeys`). One request per task at a time; a failed write forgets
+ *  the look, so the next poll asks again. */
 export function useAutoReadOpenTasks(
   tasks: readonly TaskPulseTask[],
-  open: readonly string[],
+  shown: readonly string[],
 ): void {
   const inFlight = useRef<Set<string>>(new Set());
+  const seen = useRef<SeenMarks>(new Map());
   const here = useReaderHere();
   useEffect(() => {
-    for (const key of autoReadKeys(tasks, open, here)) {
+    for (const key of autoReadKeys(tasks, shown, here, seen.current)) {
       if (inFlight.current.has(key)) continue;
       inFlight.current.add(key);
       void markWholeTaskRead(key)
-        .catch(() => {})
+        .catch(() => {
+          if (seen.current.has(key)) seen.current.set(key, null);
+        })
         .finally(() => {
           inFlight.current.delete(key);
         });
     }
-  }, [tasks, open.join("\u0000"), here]);
+  }, [tasks, shown.join("\u0000"), here]);
+}
+
+/** THE UNREAD A CHAT'S OWN HEAD SHOWS (D1693: one unread state, the ring's).
+ *  An open chat is read (rule 1), so while the reader is here its head says
+ *  read at once — not the pulse's count until the next poll — and so it does
+ *  when news lands in it (rule 2, being read). But a "Mark as unread" made on
+ *  it while it shows holds, and the head says so like every ring: once the
+ *  pulse has said "read" for this showing, an unread count with no news
+ *  since is a hand mark, and is shown. Away, the pulse's count stands. */
+export function useHeadUnread(t: TaskPulseTask | null | undefined, open: boolean): number {
+  const here = useReaderHere();
+  const key = t?.key ?? null;
+  const mark = t ? newsMark(t) : "";
+  const unread = t?.unread ?? 0;
+  const [settled, setSettled] = useState<{ key: string; mark: string } | null>(null);
+  useEffect(() => {
+    if (!open || !key) {
+      setSettled(null);
+      return;
+    }
+    if (unread === 0) setSettled((s) => (s && s.key === key && s.mark === mark ? s : { key, mark }));
+  }, [open, key, mark, unread]);
+  if (!t) return 0;
+  if (!open || !here) return unread;
+  return settled && settled.key === key && settled.mark === mark ? unread : 0;
+}
+
+/** Is `key`'s chat on screen in this document right now: held open by a card
+ *  or the panel, or in the Tasks page's side peek? A press on such a chat's
+ *  ring or row closes, keeps or raises it — it opens nothing, so it reads
+ *  nothing (rule 1). */
+export function chatOnScreen(key: string): boolean {
+  return heldOpen.has(key) || peekedKeyNow() === key;
+}
+
+// WHO HEARS A HAND-MADE UNREAD MARK: whoever holds a local read mark for the
+// task (the rail's hollow ring, ClaudeRail `marks`) lets it go, so the dot
+// comes back with the pulse that says so.
+const unreadListeners = new Set<(key: string) => void>();
+
+/** Hears every hand-made unread mark; returns the unsubscribe. */
+export function onTaskMarkedUnread(fn: (key: string) => void): () => void {
+  unreadListeners.add(fn);
+  return () => {
+    unreadListeners.delete(fn);
+  };
+}
+
+/** THE MENUS' READ MARK, both ways — every task ⋮ and right-click (rule 3,
+ *  and its undo): the whole task read, or its newest message unread again
+ *  (`/api/tasks/read` `unread`); the pulse poked to say so. An unread mark
+ *  holds until the next open or something new (rule above), wherever its chat
+ *  is shown. `after` runs once the server has answered. */
+export function readFromMenu(key: string, unread: boolean, after?: () => void): void {
+  if (!unread) {
+    void markWholeTaskRead(key)
+      .catch(() => {})
+      .finally(() => {
+        after?.();
+        pokeTasks();
+      });
+    return;
+  }
+  for (const fn of unreadListeners) fn(key);
+  // A task with nothing that has happened yet (a scheduled one still
+  // pending) has no message to take back: the server changes nothing, and
+  // says so with a count of zero — said here, not passed off as done
+  // (CodeRabbit, PR #2850).
+  void markTaskUnread(key)
+    .then((res) => {
+      if (res.unread === 0) notify({ title: "Nothing to mark unread yet — no message has arrived" });
+    })
+    .catch(() => {})
+    .finally(() => {
+      after?.();
+      pokeTasks();
+    });
 }

@@ -65,7 +65,7 @@ import {
   registerPeekCard,
   type CardPeek,
 } from "@shell/task-peek-store";
-import { useAutoReadOpenTasks, useDocumentVisible } from "@shell/task-open-read";
+import { useAutoReadOpenTasks } from "@shell/task-open-read";
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
 import { setTasksCardSeed, tasksCardStore, tasksSeedUrl, useTasksCard, useTasksCardSeed } from "./tasks-peek-store";
@@ -220,8 +220,8 @@ export function TasksPeek() {
   // card shows it and the window is in view.
   const chatKey = chat?.key ?? null;
   const pulseRows = useTasksPulseRows(mounted);
-  const docVisible = useDocumentVisible();
-  const readKeys = useMemo(() => (visible && chatKey && docVisible ? [chatKey] : []), [visible, chatKey, docVisible]);
+  // What the card SHOWS; the reader's own gate is the hook's (D1693).
+  const readKeys = useMemo(() => (visible && chatKey ? [chatKey] : []), [visible, chatKey]);
   useAutoReadOpenTasks(pulseRows, readKeys);
 
   const claim = useCallback(() => notePressInCard(token.current), []);

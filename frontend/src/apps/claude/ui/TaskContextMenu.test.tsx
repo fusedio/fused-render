@@ -108,3 +108,63 @@ test("Archive on a Done task still holding a live background job asks first (the
   });
   expect(r.root.findAllByProps({ title: "Archive task" }).length).toBeGreaterThan(0);
 });
+
+// EVERY TASK MENU HAS THE READ ROW (D1693): a host that hands none in (the
+// panel's chat, a chat page, the Tasks page's panel) gets it off the pulse,
+// by the chat's session, and its press is the one read action.
+test("with no read row handed in, the menu finds the task in the pulse and offers its mark both ways", async () => {
+  const { publishTasks } = await import("@shell/tasksPulse");
+  const calls: { url: string; body: unknown }[] = [];
+  const realFetch = globalThis.fetch;
+  const pulseRow = (unread: number) => ({
+    key: "task-k", session_id: SID, unread, status: "done", last_active: 0, happened_at: 1, happened_count: 2,
+    project: "/tmp", task_id: "T1", title: "t", target: "/tmp/x",
+  });
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
+    // Only the read answers; the pulse's own poll never settles, so the rows
+    // are the ones published here (useTaskStatusNotify.test's stub).
+    if (!String(url).includes("/api/tasks/read")) return new Promise<Response>(() => {});
+    return new Response(JSON.stringify({ ok: true, unread: 1 }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    primeTaskMenu(SID, { archived: false, running: false, taskId: "T1" });
+    publishTasks([pulseRow(1)] as never);
+    let menu!: ReturnType<typeof useTaskMenu>;
+    function Probe() {
+      menu = useTaskMenu({ file: "/tmp/x", sessionId: SID, running: false }, true);
+      return menu.dialogs as never;
+    }
+    let r!: ReactTestRenderer;
+    act(() => {
+      r = create(createElement(Probe));
+    });
+    renderers.push(r);
+    expect(row(menu.rows, "read")?.label).toBe("Mark as read");
+    act(() => publishTasks([pulseRow(0)] as never));
+    expect(row(menu.rows, "read")?.label).toBe("Mark as unread");
+    await act(async () => {
+      row(menu.rows, "read")!.onClick!();
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(calls.some((c) => c.url.includes("/api/tasks/read") && (c.body as { unread?: boolean })?.unread === true)).toBe(true);
+    act(() => r.unmount());
+    renderers = renderers.filter((x) => x !== r);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a menu with no session (the landing) has no read row", () => {
+  let menu!: ReturnType<typeof useTaskMenu>;
+  function Probe() {
+    menu = useTaskMenu({ file: "/tmp/x", sessionId: "", running: false, landing: true }, true);
+    return menu.dialogs as never;
+  }
+  let r!: ReactTestRenderer;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+  renderers.push(r);
+  expect(row(menu.rows, "read")).toBeUndefined();
+});

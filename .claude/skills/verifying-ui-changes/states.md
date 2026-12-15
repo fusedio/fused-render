@@ -17,4 +17,5 @@
 - Question/approval card open: composer disappears (a task asks a question)
 - New tab, panel closed vs open, native window vs browser (+ menu, Open from a card)
 - Two tabs on one server: unread dot, task state, draft or pref not synced (act in tab A, watch tab B)
+- Marked unread, then closed by its own ring: the close read it (⋮ → Mark as unread, click the ring)
 - Many items (1,000+ tasks), empty list, loading, server error (seeded home, stop the server)

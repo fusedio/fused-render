@@ -1724,6 +1724,13 @@ function peekKey(): string | null {
   return state.key;
 }
 
+/** Which task this document's peek shows right now, outside React (a press
+ *  asking whether its chat is already on screen, task-open-read
+ *  `chatOnScreen`). */
+export function peekedKeyNow(): string | null {
+  return state.key;
+}
+
 /** Which task is open — what each of the four views asks to draw the halo.
  *  Inside the rail's Tasks card, the card's own chat (`CardPeekContext`). */
 export function usePeekedKey(): string | null {
