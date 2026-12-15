@@ -1358,8 +1358,12 @@ decides which folders it can show on", and "for the edits, i don't think we need
 should be able to just spawn and manage tasks in that project on their own" (D1689). This is the per-folder half of
 the "characters" prototype folded into experts; nothing else of that prototype is here.
 
-**Patterns.** `expert.json` gains `places`: at most 20 patterns of at most 300 characters (`places.clean`; the
-dialog's "Lives in" field, one per line). An expert lives in a folder when any matches (`places.matches`):
+**Patterns.** An expert has `places`: at most 20 patterns of at most 300 characters (`places.clean`; the
+dialog's "Lives in" field, one per line). The ones that count are those the user saved through the app,
+kept in `<root>/.state/lives.json` (`places.approve`, `places.approved`); `expert.json` carries a copy for
+reading only, because it sits in the home, where the expert's own sessions write, and a pattern grants a
+card-free read and card-free task starts. An expert lives in a folder when any pattern matches
+(`places.matches`):
 
 | form | matches |
 |---|---|
@@ -1368,9 +1372,12 @@ dialog's "Lives in" field, one per line). An expert lives in a folder when any m
 | anything else | a glob on the absolute path: `~` expanded, `*` within one segment, `**` any number of segments, `?` one character; one that does not start with `/` or `~` matches trailing segments (`projects/*`) |
 
 `places.root_of(expert, path)` starts at `path`'s folder and walks up at most 40 levels; the first ancestor that
-matches is the place's folder, so a file or subfolder of a place belongs to it. Never a place: the filesystem
-root, the user's home directory itself, anything inside the experts root, the app's state folder, `~/.claude`, a
-folder that does not exist. No patterns: the expert lives nowhere and nothing in this section applies to it.
+matches is the place's folder, so a file or subfolder of a place belongs to it. Never a place (`places._never`):
+the filesystem root; the user's home directory and anything above it; the experts root, the app's state folder
+and `~/.claude`, anything inside one of them and anything that holds one (a place's folder is granted for
+reading, and its own memory must stay writable); a folder that does not exist. Refused when saved: a `re:` that
+repeats a group that itself repeats (`(a+)+`), which can take minutes to match, and a glob with more than three
+`**`. No patterns: the expert lives nowhere and nothing in this section applies to it.
 
 **On disk**, inside the expert's home, never in the folder:
 
@@ -1382,13 +1389,14 @@ folder that does not exist. No patterns: the expert lives nowhere and nothing in
       .expert/state.json    app state, not in git: {main, folded, sources, tasks, task_notes, last_digest, run}
     <root>/.state/digest/<id>-<pid>/   the scratch folder a place's learning run works in
 
-A place is known by its folder's path: a folder that moved is a new place, and the old one stays listed with
-`exists: false` until the user removes it. `places.ensure` makes one (commit "Moved into <name>"); `places.leave`
+A place is its folder: its id is eight hex of the folder's normalised path (`places.pid_of`), so a folder that
+moved is a new place, and the old one stays listed with `exists: false` until the user removes it. `places.ensure` makes one (commit "Moved into <name>"); `places.leave`
 ends its sessions and moves it to `.state/trash/`. The home's `CLAUDE.md`, memory and `.claude/skills` are
 ancestors of the place's folder, so Claude Code loads the expert's charter, its own memory and its skills in a
 place chat by itself (checked live with the CLI). `place.json` sits where the place's own session can write, so
-the folder it names is never trusted as read: `places.checked_dir` answers it only while the patterns still put
-the expert exactly there, and every grant, refusal and task start asks `checked_dir`.
+the folder it names is never trusted as read: one whose `dir` no longer hashes to its id is no place at all
+(`places._load`; its session's token is then refused), and `places.checked_dir` answers the folder only while
+the patterns still put the expert exactly there. Every grant, refusal and task start asks `checked_dir`.
 
 **Sessions** (`launch._place_spec`). Two start keys join §3's:
 
@@ -1416,8 +1424,9 @@ continues the recorded chat (`routers/claude_agent._expert_main_resume`); Clear 
 missing; the memory is its newest lines up to 4000 characters). The task prompt says the expert lives in the
 folder, gives those notes between `---` rules as reference material (the user's request and the folder's own
 files win), tells it to call `expert_pull` first, and to send a note only for a rule that should hold beyond the
-folder. Such a task is not also queued in the expert's own inbox (`update.point`): the folder's learning run reads
-it.
+folder. A task that works in the place's folder itself is not also queued in the expert's own inbox
+(`update.point`, `place_learn.covers`): the folder's learning run reads it. A task on a file in a subfolder runs
+in the subfolder, whose transcripts no place reads, so that one stays the expert's own to learn from.
 
 **Learning** (`place_learn.py`, `transcripts.py`). A place's sources are its chat and the tasks whose working
 folder is its folder, each a record in its state (`{path, line, kind, title, at, waiting}`), noted when a turn

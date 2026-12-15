@@ -20,7 +20,11 @@ export function PaneTabs<T extends string>({ label, tabs, tab, onTab, uid }: {
   // chosen tab is brought into it.
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    strip.current?.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // Only the strip moves, and only when it overflows: `scrollIntoView` would scroll the pane's ancestors too.
+    const el = strip.current, on = el?.querySelector?.<HTMLElement>('[aria-selected="true"]');
+    if (!el || !on || el.scrollWidth <= el.clientWidth) return;
+    if (on.offsetLeft < el.scrollLeft) el.scrollLeft = on.offsetLeft;
+    else if (on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = on.offsetLeft + on.offsetWidth - el.clientWidth;
   }, [tab, tabs.length]);
   return (
     <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey} ref={strip}>

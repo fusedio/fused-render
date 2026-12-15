@@ -21,7 +21,9 @@ export function seedChat(s: Expert, sessionId: string | null, text: string) {
 
 export const when = (at: number) => <span className="xp-when" title={fmtWhen(at)}>{agoShort(at, undefined, fmtWhenShort)}</span>;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND: Record<string, string> = { note: "Note", task: "Task", breakout: "Breakout", chat: "Chat", app: "App" };
+const KIND: Record<string, string> = { note: "Note", task: "Task", breakout: "Breakout", chat: "Chat", app: "App", lessons: "Lessons" };
+/** An inbox entry that holds its own text (a task's note, what a folder's learning run sent up), not a pointer to a conversation. */
+const isText = (kind: string) => kind === "note" || kind === "lessons";
 
 export const I = {
   file: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" /><path d="M14 3v5h5" /></svg>,
@@ -302,14 +304,14 @@ export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNo
     else if (x.kind === "quiet") rows.push({ quiet: [x], key: x.c.sha });
     else rows.push(x);
   }
-  const n = waiting.length, convs = waiting.every((w) => w.kind !== "note");
+  const n = waiting.length, convs = waiting.every((w) => !isText(w.kind));
   // Conversations in the folders it lives in (platform/lib/expert-places.ts) wait too: each folder's own run reads
   // them, and Learn now starts those first. 0 for an expert that lives nowhere.
   const inFolders = s.waiting || 0, all = n + inFolders;
   const dueAt = s.last_update ? s.last_update + 86400 : null, due = dueAt ? fmtIn(dueAt) : "";
   const title = s.updating ? "Learning now" : n ? `${plural(n, convs ? "conversation" : "entry", convs ? "conversations" : "entries")} waiting`
     : inFolders ? `${plural(inFolders, "conversation")} waiting in its folders` : "Nothing waiting";
-  const sub = s.updating ? (n ? `Reading ${plural(n, "entry", "entries")}…` : "Reading what is new…") : !all ? "Learns once a day from new tasks, breakouts and chats"
+  const sub = s.updating ? (n || !(s.places?.length || s.place_count) ? `Reading ${plural(n, "entry", "entries")}…` : "Reading what is new in its folders…") : !all ? "Learns once a day from new tasks, breakouts and chats"
     : due.startsWith("in ") ? `Learns on its own ${due}` : "Learns on its own soon";
   const part = s.updating ? 0.6 : all && s.last_update ? (Date.now() / 1000 - s.last_update) / 86400 : 0;
   return (
@@ -324,12 +326,12 @@ export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNo
           <li key={w.name} className={`xp-wait${openEntry === w.name ? " open" : ""}`}>
             <div className="xp-wait-row">
               <button type="button" className="xp-wait-main" aria-expanded={openEntry === w.name} onClick={() => setOpenEntry(openEntry === w.name ? "" : w.name)}>
-                <span className={`xp-ov-kind k-${w.kind === "note" ? "app" : w.kind}`}>{KIND[w.kind]}</span><span className="xp-origin">{w.title}</span>{when(w.at)}
+                <span className={`xp-ov-kind k-${isText(w.kind) ? "app" : w.kind}`}>{KIND[w.kind] || "Note"}</span><span className="xp-origin">{w.title}</span>{when(w.at)}
               </button>
               <button type="button" className="xp-x" aria-label={`Remove ${w.title} from waiting`} title="Remove from waiting" onClick={() => onDelete(w.name)}><span className="xp-ico">{I.x}</span></button>
             </div>
             {openEntry === w.name ? <div className="xp-wait-detail">
-              {w.kind === "note" ? <div className="xp-md"><MdDoc text={w.text.split("\n").slice(1).join("\n")} /></div>
+              {isText(w.kind) ? <div className="xp-md"><MdDoc text={w.text.split("\n").slice(1).join("\n")} /></div>
                 : <p className="xp-none">It will read this conversation from where it last stopped.</p>}
             </div> : null}
           </li>

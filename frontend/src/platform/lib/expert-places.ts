@@ -126,7 +126,7 @@ const n = (count: number, one: string, many = `${one}s`) => `${count} ${count ==
 /** The card's one line under the name: what it knows of this folder, or that it is new here. */
 export function knowsLine(p: Pick<ExpertPlace, "facts"> | null | undefined): string {
   const k = p?.facts || 0;
-  return k > 0 ? `Knows ${n(k, "thing")} about this folder` : "New here: ask me about this folder";
+  return k > 0 ? `Knows ${n(k, "thing")} about this folder` : "New here";
 }
 
 /** A folder row's small counts: what it knows, what waits for learning, the tasks running there. Empty parts are

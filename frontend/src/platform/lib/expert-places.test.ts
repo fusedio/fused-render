@@ -25,8 +25,8 @@ test("the Lives in field is one pattern per line: trimmed, blanks and repeats dr
 test("the card's line says what it knows of the folder, or that it is new there", () => {
   expect(knowsLine({ facts: 12 })).toBe("Knows 12 things about this folder");
   expect(knowsLine({ facts: 1 })).toBe("Knows 1 thing about this folder");
-  expect(knowsLine({ facts: 0 })).toBe("New here: ask me about this folder");
-  expect(knowsLine(null)).toBe("New here: ask me about this folder");
+  expect(knowsLine({ facts: 0 })).toBe("New here");
+  expect(knowsLine(null)).toBe("New here");
 });
 
 test("a folder row counts only what is there", () => {
