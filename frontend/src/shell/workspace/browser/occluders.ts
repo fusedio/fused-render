@@ -426,7 +426,6 @@ export function scanOcclusion(input: OcclusionInput): Occlusion {
     for (const el of Array.from(fdoc.body.children)) {
       if (slotEl && el.contains(slotEl)) continue;
       walkRoot(el, fview, frameOrigin.x, frameOrigin.y, slotEl, overInFrame);
-
     }
   }
 

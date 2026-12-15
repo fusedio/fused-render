@@ -6218,4 +6218,4 @@ Amends D1689.
 
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
-- **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls". An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
+- **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.

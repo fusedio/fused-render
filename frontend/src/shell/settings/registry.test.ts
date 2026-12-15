@@ -231,10 +231,8 @@ describe("visibility", () => {
     expect(drawn(engine(true, "ready"))).toEqual(["chromium-windows", "browser-tabs"]);
     expect(drawn(engine(true, "missing"))).toEqual(["chromium-windows"]);
     expect(drawn(engine(false, "ready"))).toEqual(["chromium-windows"]);
-
     expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
     // Without a capability its row is simply missing, and so is the group.
-
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
     const ids = SETTINGS.map((s) => s.id as string);
     expect(ids).not.toContain("tasks-left");

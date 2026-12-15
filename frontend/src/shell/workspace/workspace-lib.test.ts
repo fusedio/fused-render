@@ -1707,7 +1707,6 @@ describe("browser tabs (SPEC §58)", () => {
     expect(planOpen(["/home", A], A, 1)).toEqual({ kind: "append" });
     expect(planOpen(["/home", A], BROWSER_URL, 0)).toEqual({ kind: "append" });
     expect(planOpen(["/home", BROWSER_URL], BROWSER_URL)).toEqual({ kind: "append" });
-
   });
 
   test("a tab going where another browser tab is never yields to it", () => {

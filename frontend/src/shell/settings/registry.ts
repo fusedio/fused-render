@@ -533,11 +533,9 @@ const ENTRIES = [
       id: "chromium-windows",
       on: (prefs) => prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready",
     },
-
   },
   {
     id: "spotlight-apps",
-
     group: "features",
     section: "Other",
     label: "Show apps in Spotlight",

@@ -15038,7 +15038,6 @@ links go to the default browser (§12), and nothing of this section is drawn.
   anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
   (WS-44), under Files: a blank tab with the keyboard in its address field;
   the left bar's copy of the menu (WS-62) has no such row. (c)
-
   A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
   middle click, the right-click menu's "Open Link in New Tab" — one per press
   of the reader's in that page (a key or a mouse button, within 5 s; a

@@ -517,7 +517,6 @@ export function showNavigates(at: string, url: string): boolean {
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
   if (isBrowserUrl(url)) return { kind: "append" };
   if (oneTabPerPage(url)) {
-
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
