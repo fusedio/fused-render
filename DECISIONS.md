@@ -6226,5 +6226,11 @@ Amends D1689.
 - **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".
 
 ## D1705: Shared pages load community viewers as `public/<slug>`, not by `UDF_` token (2026-12-15)
+Amended by D1706.
 - **Decision.** The wrapper UDF a shared app or file page runs loads its viewer by the community handle: `fused.load("public/Fused_App_File")` for an app, `public/<slug>` for a community file-preview rule in the `default` collection. A team viewer, a community viewer in another collection, and a rule from a cache that predates this keep their shared token. The rule cache moves to `share_file_rules.v2.json`, because publish serves a cached table for up to a year.
 - **Why.** A deployment mints `UDF_<name>` tokens for community UDFs only when it has a public environment. On one without, `fused.load("UDF_Fused_App_File")` answers 404 and every shared page errored, though the share itself reported success. The community UDFs are synced everywhere with public read, so the handle path reaches them on any deployment.
+
+## D1706: Sharing refuses a viewer UDF the deployment does not serve (2026-12-15)
+Amends D1705.
+- **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
+- **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.

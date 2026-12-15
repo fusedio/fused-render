@@ -260,6 +260,49 @@ def _mint_session(api, token: str) -> tuple[str, object]:
     return session.session_token, session.expires_at
 
 
+def _http_status(exc: Exception) -> int | None:
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+_OLD_TOKEN = re.compile(r"^[a-f0-9]{64}$")
+
+
+def _is_udf_token(viewer: str) -> bool:
+    """The SDK's own test for a shared token (`is_udf_token`), which
+    `fused.load` uses to choose the token lookup over the by-name one."""
+    return bool(_OLD_TOKEN.match(viewer)) or viewer.startswith(("UDF_", "fsh_", "fc_"))
+
+
+def _check_viewer(api, viewer: str) -> None:
+    """Refuse a share whose page could not load its viewer UDF.
+
+    Asks the server the same lookup the wrapper's `fused.load(viewer)` makes,
+    without running the viewer's code: by owner handle and slug for a
+    `<handle>/<slug>` reference, by token for a shared token. A 403 or 404
+    means this deployment does not serve that viewer to this account. Any
+    other failure (network, a dead sign-in) is raised as it is, so it reads
+    as that failure and not as a missing viewer.
+    """
+    try:
+        if _is_udf_token(viewer):
+            api._get_udf_by_token(viewer)
+        else:
+            owner, sep, udf_name = viewer.partition("/")
+            if not sep or not owner or not udf_name:
+                raise ShareError(f"unrecognised viewer reference {viewer!r}")
+            api._get_udf(owner, udf_name)
+    except ShareError:
+        raise
+    except Exception as exc:
+        if _http_status(exc) in (403, 404):
+            raise ShareError(
+                f"This Fused deployment does not provide the viewer UDF {viewer}, which the "
+                "shared page needs to display it, so nothing was shared. Ask your Fused "
+                "administrator to make it available.") from exc
+        raise
+
+
 def publish(req: dict) -> dict:
     """Upload (unless a caller already did — `s3_uri` handed in means the
     canvas work only, bounded and safe under PUBLISH_TIMEOUT even for a file
@@ -284,6 +327,9 @@ def publish(req: dict) -> dict:
     _shared_udf_base_url()
 
     api = get_api()
+    # So does a viewer this deployment cannot serve: the share would succeed
+    # and every page it hands out would error (D1706).
+    _check_viewer(api, viewer)
     handle = _handle()
     cname = canvas_name(share_id)
     slug = udf_slug(share_id)
