@@ -34,7 +34,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
+import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGuard } from "@platform/lib/router";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
@@ -208,7 +208,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -6708,6 +6708,27 @@ function ChatBody(props: ChatBodyProps) {
     // Read LIVE at the knock: a round that ended a moment ago asks nothing.
     return registerLeaveGuard(() => leaveQuestion.guard(leaveNow.current()));
   }, [leaveGuarded, leaveQuestion]);
+  // A FIRST SEND ON ITS WAY IS A TASK, NOT AN EMPTY CHAT (2026-12-15). The
+  // panel's home follows the active tab only while it is empty ("if there is a
+  // task then don't switch", owner 2026-12-07), and the host reads "empty" off
+  // `_right`, which names no session until `start` answers. Between the send
+  // and that answer the words have left the box (the Home's draft hold, D1663,
+  // went with it) and sit in this chat's bubble: a tab switch then re-pointed
+  // the panel at the other folder's home and this chat, naming nothing yet,
+  // was not kept — the message ran on, out of sight. So this chat holds its
+  // folder the way a draft does while its send is out. Read off the send latch
+  // (`sendLocked`), not `inChat`: a refused start, a chat queued behind a
+  // limit or a Stop before the answer releases the latch, and none of them may
+  // pin the panel to this folder for good. The WHOLE latch, not only until the
+  // session id lands: that id reaches `_right` through the throttled params
+  // store (up to 400 ms later), and the latch lifts only once the run is live.
+  // A follow-up holds too, harmlessly: `_right` already names its session, so
+  // the home-follow never asks.
+  const firstSendOut = foreign && !seatHidden && sendLocked;
+  useEffect(() => {
+    if (!firstSendOut || !file) return;
+    return registerDraftHold(file, () => true);
+  }, [firstSendOut, file]);
   // A question left up when this chat goes or is hidden (the browser's Back
   // took it): the door that asked does nothing.
   useEffect(() => {
@@ -7329,9 +7350,23 @@ function ChatBody(props: ChatBodyProps) {
       : !inChat && homeOwn && homeScope
         ? { at: homeOwn, scope: homeScope, sessionId: null }
         : null;
+  // TWO TONES (D1698): another PLACE than the tab's is the warning; the same
+  // place but another part of it (a node, a file, the whole) the quiet note.
+  const switchTone =
+    !props.newTaskHere || !props.placeInHead || !switchAt
+      ? null
+      : switchToneOf(
+          switchAt.at,
+          props.pageRoot,
+          inChat ? head.task?.target : null,
+          props.newTaskHere.target,
+          // the node the server resolved, not the target's spelling (D1698)
+          inChat ? head.task?.canvas?.file : null,
+        );
   const placeSwitch =
-    props.newTaskHere && props.placeInHead && switchAt && props.pageRoot != null && !standsOn(switchAt.at, props.pageRoot) ? (
+    switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
+        tone={switchTone}
         place={
           <PlaceTags
             scope={switchAt.scope}

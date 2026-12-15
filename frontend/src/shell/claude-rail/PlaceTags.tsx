@@ -189,7 +189,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
               /
             </span>
             {icon}
-            <span className="place-tag-leaf">
+            <span className={`place-tag-leaf is-${leaf.kind}`}>
               <MidName name={leaf.label} />
             </span>
           </>
