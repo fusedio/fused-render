@@ -57,7 +57,7 @@ import {
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, isSettingsModalHref, openSettingsModal } from "@platform/lib/settings-modal";
-import { focusAnyChatComposer } from "@platform/lib/chat-focus";
+import { focusAnyChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
@@ -2240,7 +2240,7 @@ export default function WorkspaceHost({
   const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
   live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
-  const openHomeRef = useRef<(overTab?: boolean) => void>(noop);
+  const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
@@ -2630,7 +2630,7 @@ export default function WorkspaceHost({
   };
   // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21): the
   // place's target, else the default Fused folder.
-  openHomeRef.current = (overTab = false) => {
+  openHomeRef.current = (overTab = false, carry = "", landed?: () => void) => {
     const file = railNewTask.target || config.fused_dir;
     if (!file) return;
     // THE KEYBOARD GOES TO ITS COMPOSER: a chat focuses itself only as its
@@ -2651,7 +2651,13 @@ export default function WorkspaceHost({
       // screen, not the reader.
       const cameWithTab = overTab && at instanceof HTMLIFrameElement && at.classList.contains("ws-frame");
       if (at && at !== asker && at !== document.body && !cameWithTab) return;
-      if (focusAnyChatComposer() || left <= 0) return;
+      if (focusAnyChatComposer()) {
+        // …WITH THE WORDS IT WAS HANDED (D1689: the place-switch row's
+        // "+ New Task"), and the giver told once they are in.
+        if (carry && writeBoxText(document.activeElement, carry, "append")) landed?.();
+        return;
+      }
+      if (left <= 0) return;
       window.setTimeout(() => hand(left - 1), 100);
     };
     void openRightView({ kind: "chat", file, query: "" }).then((ok) => {
@@ -2794,7 +2800,13 @@ export default function WorkspaceHost({
 
   // THE PANEL CHAT'S "Create New Task for <place>" (ui/PlaceSwitchRow): the
   // + menu's new task, named as the menu names it. One object per name.
-  const newTaskHere = useMemo(() => ({ word: newTaskTag, open: () => doors.openHome() }), [newTaskTag, doors]);
+  // A page with no place of its own (Home, Tasks, Bots…) still opens the
+  // default folder's, but the row names none (Akshil, 2026-12-15).
+  const newTaskWord = railNewTask.target ? newTaskTag : null;
+  const newTaskHere = useMemo(
+    (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
+    [newTaskWord],
+  );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
   // it and its hovers say the title only; closed, the rail reads what the

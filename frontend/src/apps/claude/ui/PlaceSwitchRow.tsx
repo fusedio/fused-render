@@ -2,8 +2,8 @@
 // chat is open when they switch tab and talk and then find out they were
 // talking to another session"). The right panel's chat stays on its task when
 // the tab on the left moves to another place, so its composer says so in its
-// first row — "This task is for [place]. Create [New Task] for <tab's place>"
-// — and the card grows from the top; the box and the tool row stay put.
+// first row — "This task is for [folder/file]. Create + New Task in <tab's
+// place>" — and the card grows from the top; the box and the tool row stay put.
 //
 // WHEN THE ROW SHOWS is a trial (owner, same day: "try out variants like
 // hiding it unless we click on composer … or when focus on right sidebar then
@@ -59,11 +59,14 @@ export function usePlaceSwitchVariant(): PlaceSwitchVariant {
 }
 
 export interface PlaceSwitchRowProps {
-  /** The chat's own place, as a door to it (PlaceTags `part="place"`). */
+  /** The chat's own place, as one `folder/file` door (PlaceTags `joined`). */
   place: ReactNode;
-  /** The active tab's place, by name (WorkspaceHost `newTaskTag`). */
-  here: string;
-  /** Opens a new chat on the active tab's place (the panel's Claude home). */
+  /** The active tab's place by name — null on a page with no place of its own
+   *  (Home, Tasks, Bots…), where the new task still opens on the default
+   *  folder but the row does not name it (Akshil, 2026-12-15). */
+  here: string | null;
+  /** Opens a new chat on the active tab's place (the panel's Claude home),
+   *  carrying the words in this box. */
   onNewTask: () => void;
 }
 
@@ -80,6 +83,9 @@ export function PlaceSwitchRow({ place, here, onNewTask }: PlaceSwitchRowProps) 
     e.stopPropagation();
     setMenu({ x: e.clientX, y: e.clientY });
   };
+  // ONE LINE, ALWAYS (Akshil, 2026-12-15: "should be one line only, never two
+  // line … truncation also helps"): the pill and the tab's name give width,
+  // the words and the action never wrap.
   return (
     <div
       className={`c-place-switch is-${variant}`}
@@ -88,27 +94,25 @@ export function PlaceSwitchRow({ place, here, onNewTask }: PlaceSwitchRowProps) 
       onContextMenu={onContextMenu}
       // A press anywhere on the row keeps the keyboard where it is: the box
       // keeps its focus (the "composer" variant hides the row on blur), and
-      // the pills still answer their click.
+      // the pill and the action still answer their click.
       onMouseDown={(e) => e.preventDefault()}
     >
       <span className="c-place-switch-words">This task is for</span>
-      {/* The full stop hugs the pill (no row gap between them). */}
+      {/* The full stop hugs the pill (no gap between them). */}
       <span className="c-place-switch-seat">
         {place}
         <span className="c-place-switch-words">.</span>
       </span>
       <span className="c-place-switch-words">Create</span>
-      <button
-        type="button"
-        className="c-place-switch-new"
-        onClick={onNewTask}
-        data-hint={`New task in ${here}`}
-      >
-        New Task
+      <button type="button" className="c-place-switch-new" onClick={onNewTask}>
+        + New Task
       </button>
-      <span className="c-place-switch-words">
-        for <span className="c-place-switch-here">{here}</span>
-      </span>
+      {here ? (
+        <>
+          <span className="c-place-switch-words">in</span>
+          <span className="c-place-switch-here">{here}</span>
+        </>
+      ) : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} /> : null}
     </div>
   );

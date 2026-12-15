@@ -33,6 +33,7 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
+import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
@@ -102,7 +103,7 @@ export interface WorkspacePanelProps {
   pageRoot: string | null;
   /** The active tab's place by name and the new chat there (ChatView
    *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
-  newTaskHere: { word: string; open: () => void };
+  newTaskHere: NewTaskHere;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */

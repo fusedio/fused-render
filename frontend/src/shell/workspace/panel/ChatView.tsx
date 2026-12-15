@@ -16,6 +16,7 @@
 // composer's draft is written now (RailPeek "LEAVING A CHAT SAVES ITS
 // DRAFT"). Showing it again is the arrival a new mount's `autoFocus` was:
 // the composer takes the keyboard.
+import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { memo, useEffect, useRef, useState } from "react";
 import { ChatMount, type AnnPage } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
@@ -64,7 +65,7 @@ export interface ChatViewProps {
   pageRoot?: string | null;
   /** The active tab's place by name and its new chat (ClaudeChat
    *  `newTaskHere`): a chat on another place says so in its composer. */
-  newTaskHere?: { word: string; open: () => void };
+  newTaskHere?: NewTaskHere;
 }
 
 // MEMO (2026-12-03): the panel re-renders on every frame of a seam drag (its

@@ -36,7 +36,7 @@ import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
-import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus";
+import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
@@ -355,7 +355,7 @@ export interface ClaudeChatProps {
   /** THE ACTIVE TAB'S NEW TASK (the workspace's panel; ui/PlaceSwitchRow):
    *  its place's name and the press that opens a new chat there. Given, a
    *  chat whose place is not the active tab's says so in its composer. */
-  newTaskHere?: { word: string; open: () => void };
+  newTaskHere?: NewTaskHere;
   /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
    *  back button … no need"): the panel shows one thing at a time and the
    *  rail's + is the way to the folder's chats, so the × alone stands. */
@@ -7315,11 +7315,18 @@ function ChatBody(props: ChatBodyProps) {
             at={switchAt.at}
             pageRoot={props.pageRoot ?? null}
             sessionId={switchAt.sessionId}
-            part="place"
+            part="joined"
           />
         }
         here={props.newTaskHere.word}
-        onNewTask={props.newTaskHere.open}
+        onNewTask={() => {
+          // THE WORDS GO WITH IT (Akshil, 2026-12-15: "new task should carry
+          // my words"): handed to the new chat's box, and taken out of this
+          // one only once they have landed there.
+          const box = boxRef.current;
+          const words = box?.value.trim() ? box.value : "";
+          props.newTaskHere?.open(words, () => writeBoxText(box, "", "replace"));
+        }}
       />
     ) : null;
   const homePlace = homeScope && homeOwn ? (
