@@ -1,4 +1,4 @@
-"""The loopback server's Host check while browser tabs can load web pages.
+"""The loopback server's Host check while browser tabs can load web pages (D1698).
 
 Why: a browser tab is a real Chromium view showing arbitrary web content, and
 its navigations can be driven by an agent that a page prompt-injected. The

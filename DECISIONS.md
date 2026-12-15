@@ -6194,6 +6194,7 @@ Amends D1614, D1632.
 - **Why.** Owner: "we need ability to maintain different profiles."; "retireing can be done later". CEF accepts a context folder only under its one root, and the spike (139 and 156) showed per-context cookie jars.
 
 ## D1692: A profile is sealed only at zero open tabs, after the engine let go of its files (2026-12-15)
+Amended by D1702.
 - **Decision.** With `encrypt` on (off by default, as for bots) the last tab's close waits, at most 10 s, until the engine reports the context released (`isProfileInUse:` NO, then 0.5 s; elsewhere an fd or `lsof` probe), then seals with the bots' Keychain key and openssl command. A folder still held is never sealed: it stays plaintext, marked pending, and is retried on the next open or close and at the next start. Opening a tab unseals.
 - **Why.** Archiving a folder the engine still writes loses data. The spike measured every handle released 0.3 s after the last browser closed, other profiles running; one scheme keeps one key.
 
@@ -6206,13 +6207,43 @@ Amends D1614, D1632.
 - **Why.** A logged-in profile handed to a task that has a shell and the user's files is a large grant, and page text is untrusted input to it.
 
 ## D1695: Browser tools for tasks and experts; a risky action asks every time (2026-12-15)
+Amended by D1699.
 - **Decision.** Tasks get `browser_*` inside the `fused_render` permission server, the run named by a per-run secret the server reads back; experts get an `expert_browser` session server. Names follow the bots' tools; `upload`, `login` and `tab` are left out. A click, type, press or select the bots' risk rule flags raises an approval card each time, and is refused when nobody can be asked. Not in a task's breakout, an unattended run or an expert's learning run.
 - **Why.** Every backend forwards the permission server; a run id alone must not name a task. `upload` is an exfiltration path no card makes safe.
 
 ## D1696: Tab content gets no door into the app (2026-12-15)
+Amended by D1698, D1701.
 - **Decision.** A tab's pages get no shims and their script messages are dropped. Requests to a loopback host on the app's port, `file:` and the app's deep-link scheme are refused by the engine (navigations, subresources, redirects) and by `normalize_url` at the API. Permission prompts are denied; downloads go to the profile's own folder; a popup with a user gesture opens as a new tab in the same profile, without an opener; the user agent drops the app's marker.
 - **Why.** Any site could otherwise post to `fusedWorkspace` or call the local server. A marker invites "embedded browser" refusals such as Google's sign-in block.
 
 ## D1697: Known gaps accepted for the first browser tabs (2026-12-15)
 - **Decision.** Tabs ship (behind D1688's flag) with `no_sandbox`, Chromium's mock keychain (a profile's cookies are protected by file mode `0700` unless it is sealed), one browser process for the shell and every profile (a crash ends them all), and no `window.opener` for popups. Each is recorded as open work, not fixed here.
 - **Why.** The macOS sandbox needs `cef_sandbox.a` linked; the real keychain item threw an access prompt shared by every CEF app; CEF initialises once per process and cannot restart. Fixing any of them is its own task, and none blocks trying tabs behind the flag.
+
+## D1698: While tabs can load pages, the loopback server refuses any Host but its own loopback literal (2026-12-15)
+Extends D1696.
+- **Decision.** While `browser_tabs_enabled` is on and a tab host is usable, every HTTP request and WebSocket handshake to the loopback server whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` is refused (403; a socket closes with 1008). Requests through the LAN listener keep its own allow-list; with the flag off or no engine nothing changes. `normalize_url` refuses a loopback or unspecified host in any spelling, or a name resolving to one, on this server's port only: other ports and LAN ranges stay open. The app's other loopback listeners (the canvas embed proxy) are not covered yet.
+- **Why.** The engine's block and the URL check judge the URL, and a public name rebound to 127.0.0.1 reaches the API same-origin; its `Host` header is what it cannot hide. Gating on the flag keeps forwarded names (Codespaces, port forwards) working; a router or NAS page is legitimate.
+
+## D1699: A tab action is judged on the element as it is now, and the rule's known holes are recorded (2026-12-15)
+Amends D1695.
+- **Decision.** Besides the bots' rule, a card is raised for a click whose element, re-read from the page just before acting, has a commit word in a label (`TAB_RISKY_WORDS`, English), submits a form or is an unlabelled non-field; `type` with submit unless into a search field; Enter, Return or Space unless it goes to a search field or to no control. `goto`, hover and scroll are never judged, `select` only by the agent's `risky` flag. The card names the element (and hashes typed text); after the answer the re-read must give the same card on the same page, and an allow is spent once (`perm/<req>.spent`). Accepted holes: the moment between re-read and input, other words ("Continue") and languages, forms that submit on change, GET links with side effects.
+- **Why.** The bots' label check read the agent's cached view, which a page can change afterwards; a shared tab is signed in as the user, so its "Allow" or "Yes" is theirs.
+
+## D1700: Secret fields' values never reach an agent from a browser tab (2026-12-15)
+- **Decision.** In a tab (`TabBrowser.hide_secrets`) the observation, `read` and the element facts the risk rule reads never carry the value of a password field or one marked `autocomplete` current-password, new-password, one-time-code or `cc-*`; the agent sees only that it is filled or empty. Screenshots are unchanged. The bots' own Chrome keeps the plain scripts.
+- **Why.** The user types passwords into the same tab the agent reads, and a transcript is no place for them. Not caught: a password revealed by a "show password" toggle (it is then a text field) and custom one-time-code widgets.
+
+## D1701: A popup belongs to the user, and exactly one window claims each tab nobody shows yet (2026-12-15)
+Extends D1696.
+- **Decision.** A popup opens only with a user gesture, as a tab with no opener and no driver whoever drives its source; `source` names that tab. Popup tabs and an agent's `browser_open` tabs start `surfaced: false`; windows see them in the tab list and `POST …/claim` one, first caller wins. The window holding the source claims a popup at once and shows it; otherwise the focused window does after 1.5 s (an agent's tab at once, in the background), and any window 2.5 s later.
+- **Why.** The click was the user's, so an agent gets no tab out of it. Without a claim every window, or none, would add the tab to its strip.
+
+## D1702: A seal deletes the plaintext only after the archive reads back; encrypted profiles are sealed at quit (2026-12-15)
+Amends D1692.
+- **Decision.** tar's exit 1 counts as success only for GNU tar; the archive is decrypted and listed before it replaces `profile.enc`; the plaintext is then renamed aside and deleted, leftover trash going on the profile's next use or at start, where `sweep_orphans` also removes a deleted profile's re-written folder. Deleting a profile first waits up to 5 s for the engine's release. At quit, after the engine is down, `seal_at_quit` seals every encrypted profile whose folder is released, whatever the counts say, within 15 s.
+- **Why.** macOS's bsdtar exits 1 on failure, so the old check could delete logins behind a broken archive; a half-done delete under the live name would be trusted over the archive; quitting with tabs open left cookies in plaintext until the next launch.
+
+## D1703: One poll of the browser tab list per window (2026-12-15)
+- **Decision.** A window's top document long-polls `GET /api/browser-tabs/tabs?since=<rev>&wait=25` on the registry-wide revision and hands each list to the browser tab pages in its frames over the bridge; a page polls only when no host holds it. The held request is shared across documents at the same revision and dropped while the document is hidden. The per-tab long-poll stays in the API; the UI no longer uses it.
+- **Why.** One held request per tab page took one of WebKit's six sockets per host, shared by every window, and a handful of browser tabs starved the rest of the app.

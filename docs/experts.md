@@ -1349,6 +1349,12 @@ the same name written here (the package's replaces it; the home's history keeps 
 While the `browser_tabs_enabled` flag is on, a main chat and a breakout get one more session MCP server,
 `expert_browser` (`launch.session_servers(browser=True)`, served through the same session door as §8): the
 browser-tab tools of docs/BROWSER_TABS.md §6, on the browser profiles the user granted this expert (none until
-they do, D1694). A risky click or submit raises the card in the chat on every agent and in every mode
-(`launch.ask_card(..., always=True)`); with no run to ask in, it is refused. A learning run does not get the
-server: nobody is there to approve (D1695).
+they do, D1694). A risky action raises the card in the chat on every agent and in every mode
+(`launch.ask_card(..., always=True)`); with no run to ask in, it is refused. What is risky is the tabs' rule
+(D1699, docs/BROWSER_TABS.md §6): the `risky` flag or a commit label on a click, judged on the element as the page
+has it right before acting (a commit word, a form's submit control, an unlabelled element), a type with Enter or an
+Enter/Space press outside a search field; the card names the element (`element`, plus `text_sha256` for typed text),
+and after an allow the same re-read must give the same card on the same page. The expert never sees the value of a
+password, one-time-code or card field (D1700), and a popup from the tab is the user's, not the expert's (D1701).
+When the user takes the tab over, every call answers that the user has it and a running action stops at its next
+step. A learning run does not get the server: nobody is there to approve (D1695).

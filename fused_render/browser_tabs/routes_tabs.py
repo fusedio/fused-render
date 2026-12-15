@@ -17,7 +17,7 @@ every other router's blocking work behind them. Instead the registry wakes an
 `tabs.wait_changed(..., 0)`. The listeners are bounded (`tabs.MAX_LISTENERS`):
 past that a poll answers at once.
 
-`GET /api/browser-tabs/tabs[?since=<rev>&wait=<s>]` is the same for the whole
+`GET /api/browser-tabs/tabs[?since=<rev>&wait=<s>]` (D1703) is the same for the whole
 registry: `{tabs, engine, rev}`, at once without `since` (or when the
 registry's revision differs from it), else once anything changes or after
 `wait` seconds. A window follows it to add the tabs a popup or an agent

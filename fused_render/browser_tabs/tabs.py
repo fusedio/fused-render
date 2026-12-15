@@ -13,7 +13,7 @@ asks "anything other than the rev I hold" (a restart then answers at once).
 The registry as a whole has a revision too (`registry_rev`, bumped by every
 change to any tab, a tab appearing or going): the list's long-poll.
 
-Surfacing: a tab the user opened from the UI (`POST /tabs`) is `surfaced`: a
+Surfacing (D1701): a tab the user opened from the UI (`POST /tabs`) is `surfaced`: a
 window shows it. A tab a popup or an agent opened is not, until some window
 `claim`s it (first caller wins), so exactly one window adds it to its strip.
 `source` is the tab a popup came from.
@@ -29,7 +29,7 @@ only) and `profiles.release`, which can wait a few seconds for the engine to let
 go of the folder before sealing it, so it runs on a thread of its own, never
 under the registry lock and never on the host's thread. `{"popup_url": url}`
 (window.open, target=_blank, with a user gesture: the engine drops the rest)
-opens a new tab in the same profile that belongs to the USER (no opener, no
+opens a new tab in the same profile that belongs to the USER (D1701; no opener, no
 driver), whoever drives the source: the click was the user's.
 
 Driver: one at a time per tab, the user wins, the agent is told (D1694). `take_over`

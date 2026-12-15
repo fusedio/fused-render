@@ -260,6 +260,9 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
     <PrefToggleRow
       id="browser-tabs"
       checked={prefs.browser_tabs?.enabled === true}
+      // Drawn here while on even where no tab can show (so it can be turned off): say so, or the switch reads as
+      // working and the + menu's "New browser tab" only ever lands on "need the desktop app".
+      status={prefs.browser_tabs?.available === false ? prefs.browser_tabs.reason || "Browser tabs cannot open on this computer." : undefined}
       put={putBrowserTabsEnabled}
       after={(next) => publishBrowserTabsEnabled(next.browser_tabs?.enabled === true)}
       onChange={onChange}

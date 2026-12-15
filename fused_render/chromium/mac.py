@@ -678,7 +678,7 @@ class _TabDelegate(NSObject):
     @_sig(b"@@:@ZZ")
     def chromiumView_runOpenPanelAllowingMultiple_directories_(self, view, multiple, directories):
         # The user's own picker, and only on a tab they can see: a background
-        # tab (an agent's) never pops a modal panel. Agents upload with CDP.
+        # tab (an agent's) never pops a modal panel. Agents have no upload tool (D1695).
         if not self._tell("may_open_panel"):
             return None
         try:

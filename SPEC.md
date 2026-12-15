@@ -14748,9 +14748,11 @@ off side.
   only when it changed, at most once per animation frame. It sends
   `rect: null` — the view goes back to the app's hidden window, alive — for a
   tab that is not the shown one, a hidden window, a dragged seam, any shell
-  overlay (menu, popover, dialog, listbox, tooltip, hint card, modal) whose
-  box meets the view's, the page's own profile popover, a page with nothing to
-  show, and when the frame or the host goes. The native side places a view
+  overlay (menu, popover, dialog, listbox, tooltip, hint card, modal, toast
+  or notification card, live status or alert region) whose box meets the
+  view's, counted with its resting box while its exit or entrance animation
+  runs, the page's own profile popover, a page with nothing to show, and
+  when the frame or the host goes. The native side places a view
   only in a window that is a host and only for a tab the registry knows; a
   hide is always taken; a window that closes, or whose page boots again,
   moves its views back to the hidden window first. Without the desktop app's
@@ -14759,10 +14761,14 @@ off side.
 - **WS-65 Closing and reopening a browser tab** (D1687). A browser tab the
   reader closes in the strip closes its view and its record; a close the host
   makes on its own does not. Reopened from the recently closed list (WS-60,
-  WS-61), its page says "This browser tab is closed" with Open again (a new
-  tab in the same profile on the URL this page last saw, remembered in local
-  storage, the newest 50) and Open in your browser. A record whose view is
-  gone (after a restart) is opened again at its last URL when its page shows.
+  WS-61), the page finds the id gone and makes a new tab at once, in the same
+  profile on the URL it last saw (remembered in local storage, the newest
+  50), and moves to the new id; a tab closed while its page showed it says
+  "This browser tab is closed" with Open again (the same, on a click) and
+  Open in your browser, and one whose profile was deleted says so. A record
+  whose view is gone (after a restart) is opened again at its last URL when
+  its page shows. A tab a popup or an agent opened appears in the strip of
+  the one window that claims it (§58 BT-4).
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 
@@ -15011,7 +15017,7 @@ has both.
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.
 
-## 58. Browser Tabs — Real Chromium Views, Profiles, And Agents That Drive Them (D1687, D1688, D1689, D1690, D1691, D1692, D1693, D1694, D1695, D1696, D1697)
+## 58. Browser Tabs — Real Chromium Views, Profiles, And Agents That Drive Them (D1687, D1688, D1689, D1690, D1691, D1692, D1693, D1694, D1695, D1696, D1697, D1698, D1699, D1700, D1701, D1702, D1703)
 
 A browser tab shows any web page inside the app window, beside files and
 canvases, in a profile of its own (its own cookies and sign-ins), and the
@@ -15029,6 +15035,11 @@ not yet verified on a Mac are in `docs/BROWSER_TABS.md`; the engine side is
   Silicon Mac", and a tab's page says so with its URL and "Open in your
   browser". Everything under `/api/browser-tabs` answers 404 while
   `browser_tabs_enabled` is off (default off; only a stored `true` is on).
+  `GET /api/prefs` carries `browser_tabs: {enabled, available, reason}`;
+  `available` needs the macOS app with a ready engine AND Chromium windows on
+  (the engine is only loaded for them), and `reason` says which is missing.
+  The Settings row is drawn where it is available or already on. Turning the
+  flag off closes every live view (records stay).
 - **BT-2 Profiles** (D1691). A profile is a name (60 characters at most), an
   `encrypt` flag (default off), the agents it is granted to and the time it
   was made, id `bp_` + 12 hex. Its sign-ins live in the engine's folder
@@ -15038,37 +15049,58 @@ not yet verified on a Mac are in `docs/BROWSER_TABS.md`; the engine side is
   `<base home>/browser_tabs/downloads/<id>/`. A row also says the sites it is
   signed in to (read from its cookie jar with the bots' table; a sealed
   profile answers the list recorded when it was sealed), whether it is open
-  and how many tabs, sealed, and seal pending. Delete removes the folder,
-  the archive, the downloads and the metadata, and is refused (409) while any
-  of its tabs is open. Profiles are not the bots' browsers, and bots are
-  unchanged.
-- **BT-3 Encrypted at rest** (D1692). With `encrypt` on, a profile is sealed
-  when its last tab closes, once the engine has let go of its files (bounded
-  at 10 s); a folder still in use stays plaintext, marked pending, and is
-  retried on the next tab open or close and when the app starts. Opening a
-  tab unseals it first; its page says "Unlocking <name>…" meanwhile.
+  and how many tabs, sealed, and seal pending. Delete waits (at most 5 s)
+  for the engine to let go of the folder, then removes the folder, the
+  archive, the downloads, the metadata and the profile's tab records, and is
+  refused (409) while any of its tabs is open; a folder the engine wrote again
+  afterwards is removed at the next start. Profiles are not the bots'
+  browsers, and bots are unchanged.
+- **BT-3 Encrypted at rest** (D1692, D1702). With `encrypt` on, a profile is
+  sealed when its last tab closes, once the engine has let go of its files
+  (bounded at 10 s), and at quit, after the engine has shut down, whatever
+  tabs were open (bounded at 15 s in all); a folder still in use stays
+  plaintext, marked pending, and is retried on the next tab open or close and
+  when the app starts. A seal deletes the plaintext only after the archive
+  has been decrypted and listed back (tar's exit 1 is success only for GNU
+  tar), and renames it aside before deleting it, so a half-done delete never
+  leaves a half-empty folder under the live name. Opening a tab unseals it
+  first; its page says "Unlocking <name>…" meanwhile.
   Turning `encrypt` on seals a closed profile at once (or marks it pending);
   turning it off unseals. A seal or unseal that fails is a 400 and the flag
   stays as it was. The key and command are the bots' (one Keychain key per
   machine).
-- **BT-4 Tabs** (D1687). A tab is `id` (`bt_` + 12 hex), `profile`, `url`,
-  `title`, `loading`, `can_back`, `can_forward`, `driver` (`user`, `agent` or
-  `none`), `agent`, `opener` (the agent that opened it, or none for the
-  user), `created`, `rev` and `live`. Records outlive the app
-  (`<base home>/browser_tabs/tabs.json`); views do not: after a restart a
-  record reads `live: false` until something opens it, which makes the view
-  again at its last URL. At most 200 tabs. A tab opens only `http`, `https`
-  and `about:blank`; an address without a scheme gets `https://`; this
-  server's own pages are refused. Every change moves `rev`, and the page
-  follows it with a long-poll. A page's `window.open` or `target=_blank`
-  with a user gesture opens a new tab in the same profile (driven by the
-  agent that drove its source, if any); a script's own popup is dropped.
-  The page closing itself, or its renderer dying twice, removes the tab.
+- **BT-4 Tabs** (D1687, D1701, D1703). A tab is `id` (`bt_` + 12 hex),
+  `profile`, `url`, `title`, `loading`, `can_back`, `can_forward`, `driver`
+  (`user`, `agent` or `none`), `agent` (the agent driving, or the last one),
+  `opener` (the agent that opened it, or none for the user), `source` (the
+  tab a popup came from), `surfaced` (a window shows it), `error` (a failed
+  load's sentence, never the URL), `created`, `rev` and `live`. Records
+  outlive the app (`<base home>/browser_tabs/tabs.json`); views do not: after
+  a restart a record reads `live: false` until something opens it, which
+  makes the view again at its last URL. At most 200 live tabs; at most 500
+  stored records that are not live, the oldest dropped first. A tab opens
+  only `http`, `https` and `about:blank`; an address without a scheme gets
+  `https://`; this server's own pages are refused: on this server's port, a
+  loopback or unspecified host in any spelling or a name resolving to one
+  (other ports and the LAN stay open). Every change moves the tab's `rev`
+  and the registry's; each window follows the list with ONE long-poll on the
+  registry's revision and hands it to its browser tab pages, which do not
+  poll for themselves. A page's `window.open`, `target=_blank` or ⌘-click
+  opens a new tab in the same profile only with a user gesture (a script's
+  own popup is dropped); that tab is the user's (no opener, no driver) even
+  when an agent drives its source. A popup's tab and a tab an agent opened
+  start `surfaced: false`; exactly one window claims each (the window holding
+  a popup's source at once; else the focused one; after a while any) and
+  adds it to its strip. The page closing itself, or its renderer dying twice,
+  removes the tab.
 - **BT-5 One driver** (D1694). An agent that acts on a tab becomes its
   driver (the last agent to act; agents never lock each other out, one
-  action at a time per tab). Take over makes the user the driver; until Hand
-  back every agent call on that tab answers that the user has it. The page
-  says who drives and greys its own controls while an agent does.
+  action at a time per tab). Take over makes the user the driver and keeps
+  the agent; until Hand back (to that agent, or to nobody) every agent call
+  on that tab answers that the user has it, and an action already running
+  stops at its next step. The page says who drives, with Take over or Hand
+  back; its controls stay usable, and using them while an agent drives takes
+  the tab over first. Input inside the web page itself does not take it over.
 - **BT-6 HTTP API** (D1688). JSON; every POST, PATCH, PUT and DELETE needs
   `X-Fused: 1`; errors are `{"error": "<sentence>"}`.
 
@@ -15077,12 +15109,13 @@ not yet verified on a Mac are in `docs/BROWSER_TABS.md`; the engine side is
       PATCH  /api/browser-tabs/profiles/{pid} {name?, encrypt?}
       DELETE /api/browser-tabs/profiles/{pid}             409 while its tabs are open
       PUT    /api/browser-tabs/profiles/{pid}/grants {grants: [{kind, id}]}
-      GET    /api/browser-tabs/tabs                      {tabs, engine}
+      GET    /api/browser-tabs/tabs?since=<rev>&wait=<s ≤ 25>   {tabs, engine, rev}; long-poll when both given
       POST   /api/browser-tabs/tabs {profile, url?}      409 without an engine
-      GET    /api/browser-tabs/tabs/{tid}?since=<rev>&wait=<s ≤ 25>
+      GET    /api/browser-tabs/tabs/{tid}?since=<rev>&wait=<s ≤ 25>   (served; the UI uses the list)
       DELETE /api/browser-tabs/tabs/{tid}
       POST   /api/browser-tabs/tabs/{tid}/navigate {url}
       POST   /api/browser-tabs/tabs/{tid}/back | forward | reload | stop | take-over | hand-back
+      POST   /api/browser-tabs/tabs/{tid}/claim          {claimed: true, tab} to the first caller only
       POST   /api/browser-tabs/agent/tool                the task sessions' tools (BT-7)
 
   An unknown id is a 404, the user holding the tab or no engine a 409,
@@ -15101,25 +15134,40 @@ not yet verified on a Mac are in `docs/BROWSER_TABS.md`; the engine side is
   while the flag is off, in a task's breakout, in an unattended run, or in
   an expert's learning run. Every call checks, in order: the flag, the
   engine, the tab exists and its profile is granted to the caller (else "no
-  such tab, or you have no access"), the user does not hold it, then the
-  risk rule. A ref names an element of the caller's last view of that tab;
-  if the page moved since, nothing is done and the fresh view comes back.
-- **BT-8 Approval** (D1695). A click on a button whose label usually
-  commits something ("Buy", "Send", "Delete", …), or a click, type, press
-  or select the agent flags `risky`, raises an approval card in the
-  caller's chat (site, action, why, tab) every time, in every permission
-  mode. Allowed, it runs only if the page is still the page judged;
-  declined, the agent is told not to retry; with nobody to ask it is
-  refused, never run.
+  such tab, or you have no access"), the user does not hold it, the element
+  re-read now is still the one the caller saw, then the risk rule. A ref
+  names an element of the caller's last view of that tab; if the page moved,
+  or anyone observed or acted on it, since, nothing is done and the fresh
+  view comes back. In a tab the value of a password, one-time-code or card
+  field (`autocomplete` current-password, new-password, one-time-code,
+  `cc-*`) never reaches an agent: it sees only filled or empty (D1700).
+  Screenshots are unchanged.
+- **BT-8 Approval** (D1695, D1699). An approval card is raised in the
+  caller's chat every time, in every permission mode, for: a click, type,
+  press or select the agent flags `risky`; a click on an element whose
+  label, read from the page right before acting, holds a commit word
+  ("Buy", "Send", "Delete", "Confirm", "Allow", "Yes", "Save", …), or that
+  submits a form, or that has no label and is not a text field; a type
+  with Enter after it, unless into a search field; a press of Enter,
+  Return or Space, unless it goes to a search field or to no control.
+  `goto`, hover and scroll are never judged. The card is site, action,
+  why, tab and element (and a hash of typed text). Allowed, it runs only
+  if the page is still the page judged and the same re-read gives the same
+  card; each allow is used once; declined, the agent is told not to retry;
+  with nobody to ask it is refused, never run. Not caught: other words and
+  languages ("Continue"), forms that submit on change, links with side
+  effects, the instant between the re-read and the input.
 - **BT-9 Grants** (D1694). Default deny: no agent may use a profile until
   the user allows it. A grant is `{kind: expert | task, id}`, `*` meaning
   every agent of that kind. Settings › Experimental flags › Browser
   profiles lists each profile (rename in place, signed-in sites, open tabs,
   Encrypt at rest, "Any task" and one box per expert, Delete with a
   confirmation, refused while tabs are open) and New profile.
-- **BT-10 What a page in a tab gets** (D1696). Nothing of the app: no
-  shims, no script messages, no request to this server on a loopback host,
-  no `file:` and no app scheme, no permission (camera, microphone, location,
+- **BT-10 What a page in a tab gets** (D1696, D1698). Nothing of the app: no
+  shims, no script messages, no request to this server on a loopback host
+  (and, while the flag is on and the engine usable, the server answers 403
+  to any request whose `Host` is not its own loopback literal and port, so a
+  name rebound to 127.0.0.1 reaches nothing), no `file:` and no app scheme, no permission (camera, microphone, location,
   notifications, clipboard, local network: all denied), no JavaScript dialog
   (alert dismissed, confirm Cancel, prompt cancelled), no file picker unless
   the tab is shown. Downloads land in the profile's downloads folder. The
@@ -15127,5 +15175,7 @@ not yet verified on a Mac are in `docs/BROWSER_TABS.md`; the engine side is
 - **BT-11 Known gaps** (D1697). No sandbox for the engine; cookies under
   the mock keychain (file mode `0700` unless sealed); one browser process for
   the shell and every profile; no `window.opener` (OAuth flows that post back
-  to their opener fail); no full-screen; nothing native verified on a Mac
-  yet (docs/BROWSER_TABS.md lists it).
+  to their opener fail); no full-screen; the app's other loopback listeners
+  (the canvas embed proxy) are reachable from a tab; grants and cards do not
+  bind a task session that already has an unrestricted shell; nothing native
+  verified on a Mac yet (docs/BROWSER_TABS.md lists it).

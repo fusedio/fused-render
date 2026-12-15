@@ -30,7 +30,7 @@ is NEVER sealed: it stays plaintext, is marked `seal_pending`, and a later
 scheme (`bots/browser.py` `profile_key`, `SEAL_SKIP`, the openssl command):
 one Keychain key per machine, `tar | openssl enc -aes-256-cbc`.
 
-Sealing never loses the plaintext before the archive is proven: the archive
+Sealing never loses the plaintext before the archive is proven (D1702): the archive
 is written to a temporary file, decrypted and listed, put in place, and only
 then is the plaintext folder renamed aside (`trash-tab-<id>-<hex>`, a name
 nothing reads as a profile) and deleted; a leftover trash folder is removed on
@@ -38,7 +38,7 @@ the profile's next use or the start-up sweep. A deleted profile's engine
 folder that came back (the engine still writing as it was deleted) is removed
 by the same sweep (`sweep_orphans`).
 
-At quit, after the engine shut down, `seal_at_quit` seals every encrypted
+At quit (D1702), after the engine shut down, `seal_at_quit` seals every encrypted
 profile whose folder exists, bounded in time, whatever the in-memory counts
 say (the host's shutdown closes views without telling the registry).
 

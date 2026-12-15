@@ -27,7 +27,7 @@ an ordinary result, not an error); then, holding the tab's lock: the user does n
 from this agent's current view, the target element re-read from the page now (`TabBrowser.inspect`) is the
 one the view described, and the risk rule on it -> `approve(card)`; then the action.
 
-The risk rule (`judge_risk`) is the bots' `browser_risk` (the agent's `risky` flag, a click on a RISKY_BTN
+The risk rule (`judge_risk`, D1699) is the bots' `browser_risk` (the agent's `risky` flag, a click on a RISKY_BTN
 label) plus a stricter rule for tabs, on the element as it is now: a click on a form's submit control, on an
 unlabeled non-field element, or on anything whose label holds a commit word (TAB_RISKY_WORDS: confirm,
 approve, allow, yes, accept, save, delete…); `type` with submit, and a press of Enter / Return / Space (any

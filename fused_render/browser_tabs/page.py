@@ -124,7 +124,7 @@ def normalize_url(url, *, resolve: bool = True) -> str:
     https:// (the bots' rule, `_with_scheme`). Only http, https and about:blank pass: file:, javascript:,
     data:, chrome:, the app's own schemes are refused (D1696). So is this server's own origin, whose pages carry
     the app's full power (a tab showing them would be a way around the per-profile grants): on this server's
-    port, a loopback/unspecified host in ANY spelling (`localhost.`, `x.localhost`, `[::ffff:127.0.0.1]`,
+    port, a loopback/unspecified host in ANY spelling (D1698: `localhost.`, `x.localhost`, `[::ffff:127.0.0.1]`,
     `2130706433`, `0x7f.1`, `0.0.0.0`, `[::]`) is refused, and with `resolve` a name that resolves to one
     (`localtest.me`; bounded, a failure lets it through). Other ports stay open (a dev server on localhost:3000),
     and so does the LAN. This is a courtesy check: the guard is the server's own Host check
@@ -166,7 +166,7 @@ def normalize_url(url, *, resolve: bool = True) -> str:
 
 class TabBrowser(PageActions):
     shoot_actions = False
-    hide_secrets = True  # the user types passwords in the same tab: their values never reach an agent
+    hide_secrets = True  # the user types passwords in the same tab: their values never reach an agent (D1700)
     #: Called by `_checkpoint` (under the tab's lock, before an action touches the page and between its input
     #: steps) while set: the agent tools (browser_tabs/tools.py) set it for one action, under the lock, so the
     #: action stops as soon as the user takes the tab over. It raises to stop.

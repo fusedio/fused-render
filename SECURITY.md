@@ -151,24 +151,38 @@ and the user's files read pages a third party controls. What guards it:
   and by the API and agent tools, which open only `http`, `https` and
   `about:blank` and never this server's own pages. The engine's block matches
   literal loopback forms only; a public name that resolves to 127.0.0.1
-  (`localtest.me`, DNS rebinding) is refused by the **server**: while the flag
-  is on and the tab engine is usable, every HTTP request and WebSocket
-  handshake to the loopback server whose `Host` is not `127.0.0.1:<port>`,
-  `localhost:<port>` or `[::1]:<port>` gets a 403 (`server/loopback_guard.py`;
-  requests through the LAN listener keep its own Host allow-list). The API and
-  agent tools also refuse this server's port under any loopback spelling or a
-  name resolving to loopback. Mutating routes still need `X-Fused: 1` (D36). Every permission prompt is denied, downloads go to the
-  profile's own folder, and no remote debugging port is ever opened: agents use
-  CDP in-process (D1693).
+  (`localtest.me`, DNS rebinding) is refused by the **server** (D1698): while
+  the flag is on and the tab engine is usable, every HTTP request to the
+  loopback server whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>`
+  or `[::1]:<port>` gets a 403 and every such WebSocket handshake is closed
+  (`server/loopback_guard.py`; requests through the LAN listener keep its own
+  Host allow-list; with the flag off, forwarded names keep working). The API
+  and agent tools also refuse this server's port, and only this port, under
+  any loopback or unspecified spelling or for a name resolving to one. Mutating
+  routes still need `X-Fused: 1` (D36). Every permission prompt is denied,
+  downloads go to the profile's own folder, a popup opens only with a user
+  gesture and is the user's tab, never an agent's (D1701), and no remote
+  debugging port is ever opened: agents use CDP in-process (D1693).
 - **Profiles are separate request contexts (D1691).** Never the shell's global
   context, which holds the app's own state; each profile's cookies sit in its
   own folder (`0700`), sealed with the bots' Keychain key when its last tab
-  closes if the user turned **Encrypt at rest** on (D1692).
+  closes and at quit if the user turned **Encrypt at rest** on; the plaintext
+  is deleted only after the archive has been read back (D1692, D1702).
 - **Agents need a grant (D1694, D1695).** No expert or task may use a profile
-  until the user allows it in Preferences; a risky click or submit raises an
-  approval card every time and is refused when nobody can answer; agents
-  cannot upload local files into a page; page text reaches them marked as
-  untrusted. The user can take a tab over at any moment. These grants and
+  until the user allows it in Preferences. A risky action raises an approval
+  card every time and is refused when nobody can answer (D1699): the element
+  is re-read from the page right before acting, and a click on a commit word
+  ("Confirm", "Allow", "Send", …), a form's submit control or an unlabelled
+  element, a typed text with Enter, or an Enter/Space on a control asks
+  (search fields aside); after
+  the answer the same element must still be there on the same page, and each
+  allow is spent once. The rule is not airtight: other words and languages
+  ("Continue"), forms that submit on change, links with side effects and the
+  instant between the re-read and the input get through. Password, one-time
+  code and card fields' values never reach an agent (screenshots aside, D1700);
+  agents cannot upload local files into a page; page text reaches them marked
+  as untrusted. The user can take a tab over at any moment, which stops an
+  agent's action at its next step. These grants and
   cards bind **experts** and **tasks whose shell needs approval**. They do not
   bind a task session that already has an unrestricted shell: such a session
   can read its run's browser secret from disk or call the local API directly,

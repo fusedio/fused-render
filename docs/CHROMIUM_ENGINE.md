@@ -174,7 +174,10 @@ contract is in `FRChromiumView.h`; the rules:
 * **Asynchronous creation only.** The browser is created on `about:blank`
   (`CefBrowserHost::CreateBrowser`, never `CreateBrowserSync`); the first URL
   loads once the user-agent override is in place, so KVO sees `about:blank`
-  first.
+  first. The Python host (`browser_tabs/host_logic.py` `TabCore`) therefore
+  holds a tab's `callDevToolsMethod:` calls until the view's `URL` is no
+  longer empty or `about:blank`, at most 4 s (unverified on a Mac: it assumes
+  `URL` changes only once the first URL commits).
 * **No shims.** The browser carries `fused.webTab` in its `extra_info`; the
   renderer (`FRCefApp::OnContextCreated`) installs no
   `window.webkit.messageHandlers`, pointer-lock or resize shim for it, and the
@@ -193,15 +196,17 @@ contract is in `FRChromiumView.h`; the rules:
   resolves to loopback (`localtest.me`, DNS rebinding) is not refused here,
   nor are the machine's LAN addresses, and whether WebSocket handshakes go
   through the resource handler is unverified. What refuses a rebound name is
-  the server: while the `browser_tabs_enabled` flag is on and the tab host is
-  usable, `server/loopback_guard.py` answers 403 to every HTTP request and
-  WebSocket handshake whose `Host` is not `127.0.0.1:<port>`,
-  `localhost:<port>` or `[::1]:<port>` (the name a tab used travels in
-  `Host`). `browser_tabs.page.normalize_url` also refuses, for the API and
-  agents, a loopback host on the app's port in any spelling and a name that
-  resolves to loopback (bounded lookup; a courtesy, since a name can resolve
-  differently by the time the page loads). The LAN listener keeps its own Host
-  allow-list.
+  the server (D1698): while the `browser_tabs_enabled` flag is on and the tab
+  host is usable, `server/loopback_guard.py` answers 403 to every HTTP request
+  whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or
+  `[::1]:<port>`, and closes such a WebSocket handshake (the name a tab used
+  travels in `Host`); off otherwise, so forwarded names keep working.
+  `browser_tabs.page.normalize_url` also refuses, for the API and agents, a
+  loopback or unspecified host on the app's port in any spelling and a name
+  that resolves to one (bounded lookup; a courtesy, since a name can resolve
+  differently by the time the page loads); other ports and LAN ranges stay
+  open. The LAN listener keeps its own Host allow-list. Not covered by
+  either: the app's other loopback listeners (the canvas embed proxy).
 * **A clean user agent.** Shell views keep the `FusedRender/<version>`
   marker. A tab's first step, once `about:blank` has loaded, is
   `Emulation.setUserAgentOverride`: either `tabUserAgentOverrideJSON`, or the
@@ -218,7 +223,9 @@ contract is in `FRChromiumView.h`; the rules:
   turn): `window.open`, `target=_blank`, ⌘-click and the menu's "Open Link in
   New Tab". The native popup is cancelled, so `window.open` answers null and
   the new tab has no `window.opener` — OAuth-style popups that post back to
-  their opener do not work.
+  their opener do not work. The app opens a tab only for a popup with a user
+  gesture (a script's own `window.open` is dropped), and that tab is the
+  user's, never the agent's that drives the source (D1701).
 * **Downloads** go to `downloadsPath` (created when needed) without a save
   panel, named `name.ext`, `name (1).ext` … with in-flight names reserved,
   unless the delegate implements
@@ -247,8 +254,11 @@ implements the method is the event copied; it is delivered on a later
 main-queue turn, in order with the results of `callDevToolsMethod:`, and
 nothing in CEF's callback waits for the delegate.
 `chromiumViewDevToolsAgentDidDetach:` reports `OnDevToolsAgentDetached`:
-pending calls fail with `devtools agent detached`, and the caller re-enables
-the domains it needs. Which events cause a detach on CEF 156 is unverified.
+pending calls fail with `devtools agent detached`. The Python host turns it
+into the protocol's own `Inspector.detached` event; the transport
+(`browser_tabs/transport.py`) then stops its waits and, before its next call,
+enables again every domain it had on. Which events cause a detach on CEF 156
+is unverified.
 
 ### Known gaps, kept on purpose
 
@@ -304,7 +314,9 @@ Not yet exercised:
   windowless Linux CEF 156 spike (blocked port never reached; the override
   applied with identical client hints). Nothing has been compiled or run on
   a Mac: windowed tab views, the tab close path, reparenting, focus,
-  downloads and popups are untested;
+  downloads and popups are untested, and so are the first-URL hold, the
+  server's Host guard against a real tab's requests and the quit-time seal
+  of encrypted profiles after `shutdown` (docs/BROWSER_TABS.md section 10);
 * ⌘-click / `window.open` popups, downloads, `alert()`/`confirm()`/`prompt()`,
   `<input type=file>`, the right-click menu, ⌘P, `requestFullscreen`;
 * `requestPointerLock` — CEF refuses it for this kind of browser, so the

@@ -1687,8 +1687,8 @@ export interface Prefs {
   // browser tab" and the Profiles settings. `available`: this process can
   // show one (the macOS app with its Chromium engine, Apple Silicon only).
   // OPTIONAL: an older server answers without it (browser-tabs-flag.ts reads
-  // absence as off).
-  browser_tabs?: { enabled: boolean; available: boolean };
+  // absence as off). `reason`: why it is not available ("" when it is).
+  browser_tabs?: { enabled: boolean; available: boolean; reason?: string };
   // The Community is always offered since 2026-10-29 (it was the opt-in
   // `marketplace_enabled` switch); the server still sends the key, always
   // true. Nothing reads it any more.

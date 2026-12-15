@@ -117,7 +117,12 @@ fused_render/bots/            the backend package (in-process; no daemon, no fus
                   `Browser` is `BrowserTargets` (the debugging-port half: process, windows, tabs, `_connect`) +
                   `PageActions` (every page action and the snapshot, over any object with `WS`'s interface;
                   `CdpEvents`/`NavSettle` are the shared event bookkeeping). Native browser tabs reuse
-                  `PageActions` over their own transport (docs/BROWSER_TABS.md, D1693); bots are otherwise unchanged
+                  `PageActions` over their own transport (docs/BROWSER_TABS.md, D1693); bots are otherwise unchanged.
+                  Hooks a tab sets and bots leave off: `hide_secrets` (the `*_HIDING` scripts keyed on `SECRET_JS`:
+                  password, one-time-code and card fields give no value, D1700) and `_checkpoint()` (called before
+                  an action touches the page and between its input steps; a tab stops there when the user takes
+                  it over). `tools.browser_risk` is the page-action half of the bots' risk rule, which the tabs'
+                  stricter rule builds on (D1699)
   bot.py          class Bot: lifecycle, memory, skills, artifacts/inbox, routines, offers, builds, send/pause/resume/stop,
                   takeover/giveback/popout/dock, file inbox (botsend), summary(); the engine-neutral half of agents.py
   steps_engine.py the OpenBot JSON-action loop (agents.py Bot._run/_prompt/_parse/_risk/_describe/_execute), via fused_ai

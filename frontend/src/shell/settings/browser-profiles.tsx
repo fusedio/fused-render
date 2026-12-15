@@ -26,6 +26,8 @@ import { SettingRow, type PrefControlProps } from "./SettingRow";
 
 export function BrowserProfilesControl(_: PrefControlProps) {
   const [profiles, setProfiles] = useState<BrowserProfile[] | null>(null);
+  // Whether a tab can open here: the empty state's "your first browser tab makes one" is true only then.
+  const [canOpen, setCanOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<BrowserProfile | null>(null);
@@ -35,6 +37,7 @@ export function BrowserProfilesControl(_: PrefControlProps) {
     try {
       const r = await listProfiles();
       setProfiles(r.profiles);
+      setCanOpen(r.engine.usable);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -93,7 +96,7 @@ export function BrowserProfilesControl(_: PrefControlProps) {
       )}
       {profiles?.length === 0 && (
         <div className="settings-subrow">
-          <span className="settings-subrow-main">No profiles yet. Your first browser tab makes one.</span>
+          <span className="settings-subrow-main">{canOpen ? "No profiles yet. Your first browser tab makes one." : "No profiles yet."}</span>
         </div>
       )}
       {profiles?.map((p) => (

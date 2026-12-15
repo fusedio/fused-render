@@ -141,7 +141,9 @@ function useNativePlace(id: string | null, want: boolean, box: React.RefObject<H
 
 function Notice({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <Empty className="h-full">
+    // `border-0`: Empty carries shadcn's `border-dashed`, and with Tailwind's preflight off (styles/tailwind.css) the
+    // UA's medium border width shows it as a white dashed frame round the whole box.
+    <Empty className="h-full border-0">
       <EmptyHeader>
         <EmptyTitle>{title}</EmptyTitle>
         {children && <EmptyDescription>{children}</EmptyDescription>}
