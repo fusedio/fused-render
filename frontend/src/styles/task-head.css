@@ -1125,11 +1125,6 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-/* The folder half dim, the file half in full (Akshil, 2026-12-15: "different
-   colors help showing what this is"). */
-.task-head .task-head-crumb.is-joined > .task-head-place {
-  opacity: 0.75;
-}
 .task-head .task-head-crumb.is-joined .place-tag.has-icon {
   gap: 3px;
 }

@@ -2539,9 +2539,10 @@ select.c-pill {
 .c-place-switch {
   margin: -12px -14px 10px;
   padding: 7px 14px;
-  border-bottom: 1px solid rgba(var(--warning-rgb), 0.35);
+  /* No warning tint (Akshil, 2026-12-15: "remove the orange bg"): the
+     card's own surface, a full-width line under it; warning words. */
+  border-bottom: 1px solid var(--border);
   border-radius: 19px 19px 0 0;
-  background: rgba(var(--warning-rgb), 0.12);
   color: var(--warning-soft);
   font-size: 12.5px;
   line-height: 20px;
@@ -2733,7 +2734,6 @@ select.c-pill {
   flex: 0 3 auto;
   min-width: 3ch;
   overflow: hidden;
-  opacity: 0.75;
 }
 .place-tag.is-joined .place-tag-slash {
   flex: 0 0 auto;
