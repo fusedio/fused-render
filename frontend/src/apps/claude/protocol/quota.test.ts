@@ -15,7 +15,9 @@ import {
   retryPressTimes,
   untilText,
   isPlanLimitText,
+  limitResetOf,
 } from "./quota";
+import type { Turn } from "./controller-api";
 import type { Quota } from "./types";
 
 // 2026-09-10T18:30:00Z — the reset off the real 429 (run 20260910-195317).
@@ -219,5 +221,26 @@ describe("isPlanLimitText", () => {
     expect(isPlanLimitText("API Error: 529 Overloaded")).toBe(false);
     expect(isPlanLimitText("Command exceeded the 1-hour limit")).toBe(false);
     expect(isPlanLimitText("Command exceeded the 15-hour limit")).toBe(false);
+  });
+});
+
+// D1695: the banner's reset comes off the failed turn — the window it carried,
+// else the older CLI's "|<epoch>" marker; the `|9999999999` placeholder is none.
+describe("limitResetOf", () => {
+  const err = (text: string, quota?: Quota): Turn =>
+    ({ role: "error", key: "e", text, kind: "limit", ...(quota ? { quota } : {}) }) as Turn;
+  test("reads the window the failure carried", () => {
+    const q = { status: "rejected", type: "five_hour", resets_at: 1_900_000_000, utilization: null, windows: {} } as unknown as Quota;
+    expect(limitResetOf([err("You've hit your session limit", q)])).toBe(1_900_000_000);
+  });
+  test("else the marker, with the placeholder read as unknown", () => {
+    const soon = Math.floor(Date.now() / 1000) + 3600;
+    expect(limitResetOf([err("Claude AI usage limit reached|" + soon)])).toBe(soon);
+    expect(limitResetOf([err("Claude AI usage limit reached|9999999999")])).toBe(0);
+  });
+  test("only when the newest row is the failure", () => {
+    const soon = Math.floor(Date.now() / 1000) + 3600;
+    expect(limitResetOf([err("Claude AI usage limit reached|" + soon), { role: "note", key: "n", text: "x" } as Turn])).toBe(0);
+    expect(limitResetOf([])).toBe(0);
   });
 });

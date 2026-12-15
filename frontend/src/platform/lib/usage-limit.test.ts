@@ -9,7 +9,13 @@
 import { describe, expect, it } from "bun:test";
 import {
   isUsageLimited,
+  parseLimitMarker,
+  plausibleReset,
+  readableLimitText,
+  resetClock,
+  resetPhrase,
   resumesClock,
+  usageLimitBanner,
   usageLimitCaption,
   usageLimitStatusWord,
   USAGE_LIMIT_REASON,
@@ -91,5 +97,87 @@ describe("the two sentences", () => {
     expect(usageLimitStatusWord(limited())).toBe("paused · resumes 4:00 AM");
     expect(usageLimitStatusWord(limited({ resumes_at: 0 }))).toBe("paused");
     expect(usageLimitStatusWord({ status: "in_progress" })).toBe("");
+  });
+});
+
+// D1695 / QA tasks-13: the older CLI's "Claude AI usage limit reached|<epoch>"
+// was printed as it came, `|9999999999` included.
+describe("the raw limit marker is read, never printed", () => {
+  const now = new Date(2026, 8, 12, 13, 0, 0, 0).getTime();
+  const inTwoHours = Math.floor(now / 1000) + 2 * 3600 + 15 * 60; // 3:15 PM
+
+  it("parses the epoch after the pipe, and calls the placeholder unknown", () => {
+    expect(parseLimitMarker("Claude AI usage limit reached|" + inTwoHours, now)).toBe(inTwoHours);
+    expect(parseLimitMarker("Claude AI usage limit reached|9999999999", now)).toBe(0);
+    expect(parseLimitMarker("Claude AI usage limit reached|", now)).toBe(0);
+    expect(parseLimitMarker("Claude AI usage limit reached|12", now)).toBe(0);
+    // Inside `_account_error`'s rewrite, in its parenthetical.
+    expect(parseLimitMarker("Your Claude plan's usage limit was reached. Help: https://x/#t-limit (Claude AI usage limit reached|9999999999)", now)).toBe(0);
+    // No marker at all: not a limit line this reads.
+    expect(parseLimitMarker("You've hit your session limit · resets 7:20pm", now)).toBeNull();
+    expect(parseLimitMarker("", now)).toBeNull();
+  });
+
+  it("reads the marker out in words", () => {
+    expect(readableLimitText("Claude AI usage limit reached|9999999999", now)).toBe(
+      "Claude AI usage limit reached · reset time unknown",
+    );
+    expect(readableLimitText("Claude AI usage limit reached|" + inTwoHours, now)).toBe(
+      "Claude AI usage limit reached · resets 3:15 PM",
+    );
+    expect(readableLimitText("Claude AI usage limit reached|" + (Math.floor(now / 1000) - 60), now)).toBe(
+      "Claude AI usage limit reached · has reset",
+    );
+    // Anything else is left exactly as it was.
+    expect(readableLimitText("API Error: 500 a|1234567890", now)).toBe("API Error: 500 a|1234567890");
+  });
+
+  it("a reset no plan window could be is no time", () => {
+    expect(plausibleReset(9999999999, now)).toBe(0);
+    expect(plausibleReset(0, now)).toBe(0);
+    expect(plausibleReset(Number.NaN, now)).toBe(0);
+    expect(plausibleReset(inTwoHours, now)).toBe(inTwoHours);
+    expect(resetPhrase(null, now)).toBe("reset time unknown");
+  });
+
+  it("names the day once the reset is not today's", () => {
+    const tomorrow = Math.floor(new Date(2026, 8, 13, 9, 30).getTime() / 1000);
+    expect(resetClock(tomorrow, now)).toMatch(/^[A-Z][a-z]{2} 9:30 AM$/);
+    const farOut = Math.floor(new Date(2026, 9, 1, 9, 30).getTime() / 1000);
+    expect(resetClock(farOut, now)).toBe("Oct 1, 9:30 AM");
+  });
+});
+
+describe("the limited task's banner", () => {
+  // The clause after the dot is kept whole with no-break spaces; read it with
+  // plain ones.
+  const plain = (b: { line: string; detail: string }) => ({ ...b, line: b.line.replace(/\u00a0/g, " ") });
+  const now = new Date(2026, 8, 12, 13, 0, 0, 0).getTime();
+  const s = Math.floor(now / 1000);
+
+  it("says what happened, when it resets and what Retry now does", () => {
+    const b = plain(usageLimitBanner({ resetsAt: s + 3 * 3600 }, now));
+    expect(b.line).toBe("Usage limit reached · resets 4:00 PM");
+    expect(b.detail).toBe("Retry now continues this task where it stopped, once the limit resets or after switching Claude accounts.");
+  });
+
+  it("with the continuation booked, says it picks up by itself", () => {
+    const b = plain(usageLimitBanner({ resetsAt: s + 3 * 3600, resumesAt: s + 3 * 3600 + 60 }, now));
+    expect(b.line).toBe("Usage limit reached · resets 4:00 PM");
+    expect(b.detail).toBe("It continues by itself then. Retry now continues it sooner — e.g. after switching Claude accounts.");
+    // No reset from the CLI: the booked time stands in.
+    expect(plain(usageLimitBanner({ resumesAt: s + 3600 }, now)).line).toBe("Usage limit reached · continues by itself at 2:00 PM");
+  });
+
+  it("says plainly when the reset time is not known — the placeholder included", () => {
+    for (const resetsAt of [0, 9999999999, null]) {
+      expect(plain(usageLimitBanner({ resetsAt }, now)).line).toBe("Usage limit reached · reset time unknown");
+    }
+  });
+
+  it("a reset already behind says so", () => {
+    const b = plain(usageLimitBanner({ resetsAt: s - 60 }, now));
+    expect(b.line).toBe("Usage limit reached · the limit has reset");
+    expect(b.detail).toBe("Retry now continues this task where it stopped.");
   });
 });

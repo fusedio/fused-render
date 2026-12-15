@@ -92,7 +92,9 @@ test("the rewrite comes apart into the parts it was assembled from", () => {
   const limit = splitTroubleMessage(LIMIT);
   expect(limit.lead).toBe("Your Claude plan's usage limit was reached.");
   expect(limit.action).toBe("Wait for it to reset, or upgrade the plan, then try again.");
-  expect(limit.raw).toBe("Usage limit reached|1751200000");
+  // The older CLI's "|<epoch>" is read, never printed (D1695): this one is
+  // long behind any clock running the suite.
+  expect(limit.raw).toBe("Usage limit reached · has reset");
 });
 
 test("the error row puts the instruction on its own line, with the raw text demoted", () => {

@@ -46,7 +46,7 @@ import { runAgent } from "../protocol/agent";
 import { CardStack, type CardActions } from "./CardStack";
 import { useHoldTail } from "./cardPolicy";
 import { TroubleView } from "./TroubleView";
-import { LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
+import { LIMIT_RETRY_BUSY, LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import type { Viewable } from "./attachApi";
 import { Turn } from "./Turn";
 import { isLiveLastTurn, lastRowRunningTool, planExchanges, type TurnPlan } from "../protocol/exchanges";
@@ -1469,7 +1469,7 @@ export const Transcript = memo(function Transcript({
                 {...(what ? { what } : {})}
                 {...(comebackPending !== undefined ? { comebackPending } : {})}
                 {...(state.trouble.kind === "limit" && onLimitRetry
-                  ? { onRetry: onLimitRetry, retryLabel: limitRetrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL }
+                  ? { onRetry: onLimitRetry, retryLabel: limitRetrying ? LIMIT_RETRY_BUSY : LIMIT_RETRY_LABEL }
                   : {})}
               />
             ) : null}

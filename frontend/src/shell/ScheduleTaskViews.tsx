@@ -71,7 +71,7 @@ import {
   archiveTask,
   unarchiveTask,
 } from "@platform/lib/api";
-import { isUsageLimited, LIMIT_RETRY_HINT, LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
+import { isUsageLimited, LIMIT_RETRY_BUSY, LIMIT_RETRY_HINT, LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
 import { notify } from "@platform/lib/notifications";
 import { useNow } from "@platform/lib/clock";
 import { EraseTaskModal } from "./EraseTaskModal";
@@ -5456,7 +5456,7 @@ function TaskNode({
               void retryLimit();
             }}
           >
-            {retrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL}
+            {retrying ? LIMIT_RETRY_BUSY : LIMIT_RETRY_LABEL}
           </button>
         )}
         {SHOW_ROW_ACTIONS && seen && (
@@ -7696,7 +7696,7 @@ function TaskCard({
                 });
               }}
             >
-              {retrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL}
+              {retrying ? LIMIT_RETRY_BUSY : LIMIT_RETRY_LABEL}
             </button>
           )}
           {/* The List row's quick door, in the card's own hover strip — same

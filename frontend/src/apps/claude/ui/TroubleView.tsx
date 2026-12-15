@@ -18,6 +18,7 @@ import { fixTarget } from "@platform/lib/fixes";
 import { FixButton } from "@platform/ui/FixButton";
 
 import { limitExplain } from "../protocol/quota";
+import { readableLimitText } from "@platform/lib/usage-limit";
 import { useAgent } from "./agent-context";
 
 import type { Trouble, TroubleKind } from "../protocol/controller-api";
@@ -218,7 +219,7 @@ export function TroubleView({
            printed all three of them a second time, in a monospace box, as if the
            CLI had said them. `raw` is the part that is genuinely verbatim, and
            the part `troubleKind` classifies on either way. */
-        error={lines.raw ?? trouble.message}
+        error={lines.raw ?? readableLimitText(trouble.message)}
         /* THE CLASSIFICATION WE ALREADY MADE. `protocol/trouble.ts` decided
            this when the failure arrived and `platformKindOf` translates our
            vocabulary back to the card's — so the card no longer re-derives it

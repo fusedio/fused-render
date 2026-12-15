@@ -23,6 +23,7 @@ import {
   type TroubleKind as PlatformTroubleKind,
 } from "@platform/lib/trouble";
 import type { HttpError } from "@platform/lib/api";
+import { readableLimitText } from "@platform/lib/usage-limit";
 
 import { AgentError } from "./agent";
 import type { Trouble, TroubleKind } from "./controller-api";
@@ -228,7 +229,11 @@ const SENTENCE = /\.\s+/;
  * CLI or a traceback wrote.
  */
 export function splitTroubleMessage(message: string): TroubleLines {
-  const text = String(message || "").trim();
+  // THE OLDER CLI'S "…limit reached|<epoch>" IS READ, NEVER PRINTED (D1695,
+  // QA tasks-13): "· resets 4:15 PM", or "· reset time unknown" for its
+  // `|9999999999` placeholder — in the lead of a bare row and in the
+  // demoted CLI words of a rewrite alike.
+  const text = readableLimitText(String(message || "").trim());
   const tail = HELP_TAIL.exec(text);
   if (!tail) return { lead: text };
   const head = text.slice(0, tail.index).trim();
