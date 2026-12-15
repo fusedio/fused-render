@@ -2539,9 +2539,10 @@ select.c-pill {
 .c-place-switch {
   margin: -12px -14px 10px;
   padding: 7px 14px;
-  border-bottom: 1px solid rgba(var(--warning-rgb), 0.35);
+  /* No warning tint (Akshil, 2026-12-15: "remove the orange bg"): the
+     card's own surface, a full-width line under it; warning words. */
+  border-bottom: 1px solid var(--border);
   border-radius: 19px 19px 0 0;
-  background: rgba(var(--warning-rgb), 0.12);
   color: var(--warning-soft);
   font-size: 12.5px;
   line-height: 20px;
@@ -2647,12 +2648,15 @@ select.c-pill {
   height: 20px;
   min-width: 0;
   max-width: 100%;
-  padding: 0 8px;
+  /* The head's pill, to the pixel (Akshil, 2026-12-15: "padding not same in
+     component we are using in composer and top left"): task-head.css
+     `.task-head-crumb.is-joined`. */
+  padding: 0 9px;
   border: 1px solid rgba(var(--accent-rgb), 0.45);
-  border-radius: 10px;
+  border-radius: 9px;
   background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent-soft);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 18px;
   text-decoration: none;
 }
@@ -2702,16 +2706,28 @@ select.c-pill {
 .ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-new {
   color: var(--fg-muted);
 }
+/* THE SAME PLACE, ANOTHER PART OF IT (`tone-where`; D1698): the same row,
+   at the same size (Akshil, 2026-12-15: "there is also size diff between
+   two warnings let's avoid that"), only quieter — muted words and mark; the
+   pill and + New Task keep the accent. */
+.c-place-switch.tone-where {
+  color: var(--fg-muted);
+}
+.c-place-switch.tone-where .c-place-switch-icon {
+  color: var(--fg-muted);
+}
+.ws-panel:not(:focus-within) .c-place-switch.tone-where.is-quiet {
+  background: none;
+}
 
 /* ONE `folder/file` PILL (PlaceTags `joined`; the row above, and — by the
-   same classes — any head that asks for it): the folder dim, the slash
-   spaced, the file in full; the folder gives width first. */
+   same classes — any head that asks for it): one colour, the slash
+   spaced; the folder gives width first. */
 .place-tag.is-joined .place-tag-dir {
   display: inline-flex;
   flex: 0 3 auto;
   min-width: 3ch;
   overflow: hidden;
-  opacity: 0.75;
 }
 .place-tag.is-joined .place-tag-slash {
   flex: 0 0 auto;
@@ -2724,10 +2740,17 @@ select.c-pill {
   min-width: 6ch;
   overflow: hidden;
 }
+.place-tags .place-tag.is-joined {
+  gap: 0;
+}
+/* A file's or node's name in the head's type (claude-rail.css `.is-file`). */
+.place-tag.is-joined .place-tag-leaf:is(.is-file, .is-node) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .place-tag.is-joined > svg {
   flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   margin-right: 3px;
 }
 
