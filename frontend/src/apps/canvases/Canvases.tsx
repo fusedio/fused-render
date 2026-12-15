@@ -51,6 +51,7 @@ import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { useRefreshOnPageReturn } from "@platform/lib/hooks";
+import { announceWorkbenchAuth, onWorkbenchAuth } from "@platform/lib/workbench-auth";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
@@ -303,6 +304,8 @@ export default function Canvases() {
   // When this page started the browser sign-in: tells a child that died at
   // the server's deadline from one that ended early (refused, tab closed).
   const loginStartedRef = useRef<number | null>(null);
+  // Names this page in sign-in announcements: it does not re-read its own.
+  const authOwner = useRef({}).current;
   // The dropdown's pick (null = none, use the default). Mirrored in a ref so
   // `refresh` reads the current pick without re-creating itself on a change.
   // With no `?env=`, the remembered pick stands in on trust until the first
@@ -654,6 +657,10 @@ export default function Canvases() {
   // button, and a sign-in finished elsewhere is picked up. The cards on
   // screen stay up while the fresh list is fetched (`refresh`'s baseline).
   useRefreshOnPageReturn(() => void refresh());
+  // A sign-in started, finished or signed out of in another document
+  // (Settings, the Share dialog, another window): read it now, which also
+  // watches one still out.
+  useEffect(() => onWorkbenchAuth(() => void refresh(), authOwner), [refresh, authOwner]);
 
   // A named deployment that cannot be used: a config problem in its
   // `[envs.<key>]` table, or a fused CLI too old for named deployments. Its
@@ -709,10 +716,12 @@ export default function Canvases() {
         if (completed) {
           setLoggingIn(false);
           setError(null);
+          announceWorkbenchAuth(authOwner);
           void refresh();
         } else if (!s.login_in_flight) {
           setLoggingIn(false);
           setError(s.login_error || loginOutcome(loginStartedRef.current));
+          announceWorkbenchAuth(authOwner);
         }
       });
     }, LOGIN_POLL_MS);
@@ -720,7 +729,7 @@ export default function Canvases() {
       cancelled = true;
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
     };
-  }, [loggingIn, refresh]);
+  }, [loggingIn, refresh, authOwner]);
 
   // Both continuations are dropped if the env changed while the request was
   // out: the sign-in started (a server-side child, not cancelled here) is
@@ -730,7 +739,7 @@ export default function Canvases() {
     const gen = envGenRef.current;
     try {
       loginStampRef.current = status?.creds_stamp ?? null;
-      await startLogin(env);
+      await startLogin(env, authOwner);
       if (gen !== envGenRef.current) return;
       loginStartedRef.current = Date.now();
       setLoggingIn(true);
@@ -755,7 +764,7 @@ export default function Canvases() {
     setLoggingIn(false);
     setError(null);
     try {
-      await cancelLogin();
+      await cancelLogin(authOwner);
     } catch (e) {
       setError((e as Error).message, e);
     }
