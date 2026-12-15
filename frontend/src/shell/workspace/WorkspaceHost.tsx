@@ -2784,7 +2784,7 @@ export default function WorkspaceHost({
         void now.current.openRightView({ kind: "chat", file, query: "queued=" + encodeURIComponent(queued) });
         return true;
       }
-      // A DRAFT (D1687): the panel's new chat on the draft's target, its
+      // A DRAFT (D1689): the panel's new chat on the draft's target, its
       // words, settings and time handed into that landing's box
       // (held-draft-handoff) — what the New task card's Open does, without
       // the card. Only a draft the landing can hold (rail-panel

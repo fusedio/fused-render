@@ -435,10 +435,10 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // …AND A DRAFT'S RING AND ROW (D1687): its new chat in the panel, the
+  // …AND A DRAFT'S RING AND ROW (D1689): its new chat in the panel, the
   // draft in the composer, as a task's; an old unsent-chat draft (`new:<file>`,
   // which no landing holds) keeps its New task card.
-  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1687)", async () => {
+  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1689)", async () => {
     const draftRow = (key: string, title: string, over: Partial<Task> = {}) =>
       chat(key, { kind: "draft", session_id: "", status: "upcoming", title, happened_at: 9_500, last_active: 9_500, ...over } as Partial<Task>);
     const form = draftRow("draft:f1", "Form draft", { draft_kind: "task", draft_id: "f1" } as Partial<Task>);
