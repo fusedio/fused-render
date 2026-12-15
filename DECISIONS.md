@@ -5894,7 +5894,7 @@ Amended by D1624.
 
 ## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
 Amends D1616, D1619.
-Amended by D1622, D1624, D1629, D1660 (no hover preview: a click only).
+Amended by D1622, D1624, D1629, D1660 (no hover preview: a click only), D1701 (a list with nothing recent).
 - **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
 - **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.
 
@@ -6208,3 +6208,8 @@ Amends D1640, D1673, D1685.
 Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.
+
+## D1701: The + menu's Canvases and Local apps list the newest when none is recent (2026-12-15)
+Amends D1621.
+- **Decision.** When the desk holds no canvas (or no app), the tab bar's + menu lists the kind's whole list instead: the account's canvases by last update, every app recently opened first (as Home reads them), up to eight, then "See all" (the kind's page) when there are more. "No canvases yet" / "No apps yet" shows only when that read is empty; otherwise "Loading…", "Couldn't load …" or "Sign in to see your canvases". With a recent one, the list is the recent ones, as before.
+- **Why.** QA (tabs-7, files-19): "No canvases yet" over six canvases and "No apps yet" over thirty apps; the lists held only recent ones.

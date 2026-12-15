@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  NEW_TAB_MENU_FILL_MAX,
   NEW_TAB_SECTION_MAX,
   addRowKey,
   filterNewTabRows,
   homeRelative,
   moreRowKey,
+  newTabEmptyText,
   newTabNestMenu,
   newTabMenu,
   newTabOrder,
@@ -12,6 +14,7 @@ import {
   newTabSections,
   parentLocation,
   stepNewTab,
+  type NewTabCatalogItem,
   type NewTabDeskItem,
   type NewTabFavourite,
   type NewTabInput,
@@ -353,6 +356,75 @@ describe("the + menu", () => {
     expect(nest.canvases?.map((r) => r.name)).toEqual(["cv"]);
     expect(nest.favourites.map((r) => r.name)).toEqual(["f1"]);
     expect(newTabNestMenu({ ...i, canvasesOn: false }).canvases).toBeNull();
+  });
+
+  const app = (n: number): NewTabCatalogItem => ({
+    path: `${HOME}/Fused/demos/app${n}`,
+    name: "app" + n,
+    href: `/explorer/view/Users/me/Fused/demos/app${n}/index.html`,
+    iconUrl: n === 1 ? "/api/fs/raw?path=icon.svg" : null,
+    canvas: null,
+  });
+  const cv = (n: number): NewTabCatalogItem => ({
+    path: "unstable/cv" + n,
+    name: "cv" + n,
+    href: "/canvases/unstable/cv" + n,
+    iconUrl: null,
+    canvas: { envLabel: "Unstable" },
+  });
+
+  test("nested, nothing recent but some exist (D1701): the newest of each kind, capped, then See all", () => {
+    const many = Array.from({ length: NEW_TAB_MENU_FILL_MAX + 1 }, (_, i) => app(i + 1));
+    const nest = newTabNestMenu(input({ catalog: { apps: many, canvases: [cv(1), cv(2)] } }));
+    expect(nest.apps.map((r) => r.name)).toEqual(many.slice(0, NEW_TAB_MENU_FILL_MAX).map((a) => a.name));
+    expect(nest.apps[0]).toMatchObject({
+      key: "projects:" + many[0].path,
+      location: "~/Fused/demos",
+      href: many[0].href,
+      icon: { kind: "app", src: "/api/fs/raw?path=icon.svg" },
+    });
+    expect(nest.canvases?.map((r) => [r.name, r.location])).toEqual([
+      ["cv1", "Unstable"],
+      ["cv2", "Unstable"],
+    ]);
+    expect(nest.canvases?.[0].icon).toEqual({ kind: "canvas", src: null, canvas: "cv1" });
+    // Eight of nine apps: the rest are behind See all; both canvases shown: none.
+    expect(nest.seeAll).toEqual({ apps: true, canvases: false });
+    // Exactly the cap: nothing more to see.
+    expect(newTabNestMenu(input({ catalog: { apps: many.slice(0, NEW_TAB_MENU_FILL_MAX) } })).seeAll.apps).toBe(false);
+  });
+
+  test("nested (D1701): a recent app or canvas keeps its kind's list the recent ones, without See all", () => {
+    const many = Array.from({ length: NEW_TAB_MENU_FILL_MAX + 1 }, (_, i) => app(i + 1));
+    const i = input({
+      desk: [desk("mine"), desk("c", { canvas: { envLabel: "Unstable" } })],
+      catalog: { apps: many, canvases: [cv(1)] },
+    });
+    const nest = newTabNestMenu(i);
+    expect(nest.apps.map((r) => r.name)).toEqual(["mine"]);
+    expect(nest.canvases?.map((r) => r.name)).toEqual(["c"]);
+    expect(nest.seeAll).toEqual({ apps: false, canvases: false });
+    // A desk app whose folder is gone is no recent app: the list fills.
+    expect(newTabNestMenu({ ...i, desk: [desk("gone", { exists: false })] }).apps.map((r) => r.name)).toEqual(
+      many.slice(0, NEW_TAB_MENU_FILL_MAX).map((a) => a.name),
+    );
+    // Canvases off: none listed, whatever the catalog holds.
+    const off = newTabNestMenu(input({ canvasesOn: false, catalog: { canvases: [cv(1), cv(2)] } }));
+    expect(off.canvases).toBeNull();
+    expect(off.seeAll.canvases).toBe(false);
+  });
+
+  test("an empty list says it has none only when that is known (D1701)", () => {
+    expect(newTabEmptyText("apps", "read")).toBe("No apps yet");
+    expect(newTabEmptyText("canvases", "read")).toBe("No canvases yet");
+    expect(newTabEmptyText("apps", "loading")).toBe("Loading…");
+    expect(newTabEmptyText("canvases", "failed")).toBe("Couldn't load canvases");
+    expect(newTabEmptyText("canvases", "signed-out")).toBe("Sign in to see your canvases");
+  });
+
+  test("flat menu (D1701): the Apps kind is not dimmed over a catalog of apps", () => {
+    const { kinds } = newTabMenu(input({ catalog: { apps: [app(1), app(2)] } }));
+    expect(kinds.find((k) => k.id === "projects")?.rows.map((r) => r.name)).toEqual(["app1", "app2"]);
   });
 
   test("no pages and no Settings: only the + rows and the four kinds", () => {

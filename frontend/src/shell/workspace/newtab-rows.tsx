@@ -2,7 +2,9 @@
 // + menu (NewTabMenu, the host's document) and the `/new-tab` page (NewTab, a
 // tab's document): the stores read into newtab-lib's plain input, a row's
 // glyph, and the desk stamp an opened app or canvas leaves (the host's).
-import { openCurrentApp, openCurrentAppEntry } from "@platform/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { appIconUrl, getHomeApps, openCurrentApp, openCurrentAppEntry } from "@platform/lib/api";
+import { hrefFor } from "@platform/lib/appEntry";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { allBookmarks, isBookmarkMissing } from "@platform/lib/bookmarks";
 import { useBookmarksVersion } from "@platform/lib/hooks";
@@ -10,13 +12,29 @@ import { VIEW_PREFIX } from "@platform/lib/router";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { AppStar } from "@platform/ui/AppStar";
 import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
-import { FIXED_WORKBENCH_ENVS, canvasNameFromPath, envInfo, isEnvSlug } from "@apps/canvases/api";
+import {
+  FIXED_WORKBENCH_ENVS,
+  canvasNameFromPath,
+  canvasPagePath,
+  envInfo,
+  getCanvasesStatus,
+  isEnvSlug,
+  isKnownEnv,
+  listCanvases,
+} from "@apps/canvases/api";
 import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { announceDeskChanged, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl } from "@shell/current-apps-lib";
 import { TabIcon } from "./TabStrip";
-import type { NewTabIcon, NewTabInput } from "./newtab-lib";
+import {
+  NEW_TAB_MENU_FILL_MAX,
+  type NewTabCatalog,
+  type NewTabCatalogItem,
+  type NewTabCatalogState,
+  type NewTabIcon,
+  type NewTabInput,
+} from "./newtab-lib";
 import { favouritePageUrl, type DeskStamp } from "./workspace-lib";
 
 /** The environment label of a canvas address, else null. */
@@ -67,6 +85,77 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
       };
     }),
     recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
+  };
+}
+
+/** The newest of EVERY app, as Home's apps row reads them (recently opened
+ *  first, then the workspace's by recency), one past the + menu's cap. */
+async function readAppsCatalog(): Promise<{ state: NewTabCatalogState; items: NewTabCatalogItem[] }> {
+  const { apps } = await getHomeApps(NEW_TAB_MENU_FILL_MAX + 1);
+  return {
+    state: "read",
+    items: apps.map((a) => ({
+      path: a.path,
+      // The folder's name, as its desk row will read once it is opened.
+      name: a.name,
+      href: hrefFor(a),
+      iconUrl: a.icon ? appIconUrl(a.icon, a.icon_mtime) : null,
+      canvas: null,
+    })),
+  };
+}
+
+/** The account's canvases in the default environment, newest update first,
+ *  as Home's Canvases card reads them; signed out, none can be listed. */
+async function readCanvasesCatalog(): Promise<{ state: NewTabCatalogState; items: NewTabCatalogItem[] }> {
+  const status = await getCanvasesStatus();
+  const env = isKnownEnv(status, status.workbench_env) ? status.workbench_env : null;
+  // No CLI or no environment: there are no canvases to list here.
+  if (!status.cli_found || !env) return { state: "read", items: [] };
+  if (!status.logged_in) return { state: "signed-out", items: [] };
+  const { canvases } = await listCanvases(env);
+  const label = envInfo(env, status).tag;
+  return {
+    state: "read",
+    items: canvases
+      .slice()
+      .sort((a, b) => (b.updated_at ?? b.mtime ?? 0) - (a.updated_at ?? a.mtime ?? 0))
+      .slice(0, NEW_TAB_MENU_FILL_MAX + 1)
+      .map((c) => ({ path: env + "/" + c.name, name: c.name, href: canvasPagePath(env, c.name), iconUrl: null, canvas: { envLabel: label } })),
+  };
+}
+
+type CatalogKind = "apps" | "canvases";
+const READERS: Record<CatalogKind, typeof readAppsCatalog> = { apps: readAppsCatalog, canvases: readCanvasesCatalog };
+
+/** THE + MENU'S LISTS PAST THE DESK (D1701): for each kind `want` names (the
+ *  desk holds none of it), its whole list, read again on each new `nonce`
+ *  (each opening of the menu). The last answer stays while the next is
+ *  read, so only the first read says "loading". */
+export function useNewTabCatalog(
+  want: { apps: boolean; canvases: boolean },
+  nonce: number,
+): { catalog: NewTabCatalog; state: Record<CatalogKind, NewTabCatalogState> } {
+  const [got, setGot] = useState<Partial<Record<CatalogKind, { state: NewTabCatalogState; items: NewTabCatalogItem[] }>>>({});
+  const asked = useRef<Record<CatalogKind, number>>({ apps: 0, canvases: 0 });
+  useEffect(() => {
+    let alive = true;
+    for (const kind of ["apps", "canvases"] as const) {
+      if (!want[kind]) continue;
+      const seq = ++asked.current[kind];
+      READERS[kind]().then(
+        (r) => alive && seq === asked.current[kind] && setGot((g) => ({ ...g, [kind]: r })),
+        () => alive && seq === asked.current[kind] && setGot((g) => ({ ...g, [kind]: { state: "failed", items: [] } })),
+      );
+    }
+    return () => {
+      alive = false;
+    };
+    // `want` is two flags: read again when one turns on, or on a new opening.
+  }, [want.apps, want.canvases, nonce]);
+  return {
+    catalog: { apps: want.apps ? (got.apps?.items ?? null) : null, canvases: want.canvases ? (got.canvases?.items ?? null) : null },
+    state: { apps: got.apps?.state ?? "loading", canvases: got.canvases?.state ?? "loading" },
   };
 }
 
