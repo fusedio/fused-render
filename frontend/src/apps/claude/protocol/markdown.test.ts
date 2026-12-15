@@ -56,6 +56,24 @@ test("the fenced, indented and inline cases now AGREE — which is the report", 
   }
 });
 
+test("a bare <br> is a line break, not text — in a table cell and mid-line", () => {
+  const cell = md("| a |\n| --- |\n| one<br>two |\n");
+  expect(cell).toContain("one<br>two");
+  expect(cell).not.toContain("&lt;br");
+  expect(md("one<br/>two and <BR />three\n")).not.toContain("&lt;");
+});
+
+test("a paragraph that is only <br> disappears instead of printing the tag", () => {
+  const html = md("first paragraph\n\n<br>\n\nsecond paragraph\n");
+  expect(html).not.toContain("&lt;br");
+  expect(html).not.toContain("<br>");
+});
+
+test("a <br> with attributes, or inside code, is still text", () => {
+  expect(md('a <br class="x"> b\n')).toContain("&lt;br class");
+  expect(md("use `<br>` here\n")).toContain("&lt;br&gt;");
+});
+
 test("markdown's OWN markup is untouched: the rule is about the model's input", () => {
   const html = md("**bold** and `code` and [a](https://x.test)\n");
   expect(html).toContain("<strong>bold</strong>");
