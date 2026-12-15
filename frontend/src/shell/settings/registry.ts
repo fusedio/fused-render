@@ -516,8 +516,9 @@ const ENTRIES = [
   // BROWSER TABS (SPEC §58, D1578): web links as tabs of the window, each
   // drawn by a second Chromium view. It lives in the desktop app's Chromium
   // windows only, so the row exists where that engine does and is drawn
-  // while it is on. Off by default; read once per window load, so the switch
-  // reloads the window.
+  // while its switch reads on (the preference on AND the engine loadable,
+  // as `ChromiumWindowsControl` checks it). Off by default; read once per
+  // window load, so the switch reloads the window.
   {
     id: "browser-tabs",
     group: "features",
@@ -528,7 +529,11 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
-    parent: { id: "chromium-windows", on: (prefs) => prefs.chromium_windows?.enabled === true },
+    parent: {
+      id: "chromium-windows",
+      on: (prefs) => prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready",
+    },
+
   },
   {
     id: "spotlight-apps",

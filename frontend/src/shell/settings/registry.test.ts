@@ -223,9 +223,15 @@ describe("visibility", () => {
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
     expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
-    // Browser tabs (SPEC §58) live in Chromium windows: drawn under that row, only while it is on.
-    const engineOn = ctx({}, { chromium_windows: { available: true, enabled: true } } as unknown as Partial<Prefs>);
-    expect(sectionsOf(visibleSettings(engineOn), "features")[0].entries.map((e) => e.id)).toEqual(["chromium-windows", "browser-tabs"]);
+    // Browser tabs (SPEC §58) live in Chromium windows: drawn under that row, only while its switch reads on
+    // (the preference on and the engine loadable).
+    const engine = (enabled: boolean, state: string) =>
+      ctx({}, { chromium_windows: { available: true, enabled, engine: { state } } } as unknown as Partial<Prefs>);
+    const drawn = (c: ReturnType<typeof ctx>) => sectionsOf(visibleSettings(c), "features")[0].entries.map((e) => e.id);
+    expect(drawn(engine(true, "ready"))).toEqual(["chromium-windows", "browser-tabs"]);
+    expect(drawn(engine(true, "missing"))).toEqual(["chromium-windows"]);
+    expect(drawn(engine(false, "ready"))).toEqual(["chromium-windows"]);
+
     expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
     // Without a capability its row is simply missing, and so is the group.
 
