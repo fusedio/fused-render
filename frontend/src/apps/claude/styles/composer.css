@@ -2648,12 +2648,15 @@ select.c-pill {
   height: 20px;
   min-width: 0;
   max-width: 100%;
-  padding: 0 8px;
+  /* The head's pill, to the pixel (Akshil, 2026-12-15: "padding not same in
+     component we are using in composer and top left"): task-head.css
+     `.task-head-crumb.is-joined`. */
+  padding: 0 9px;
   border: 1px solid rgba(var(--accent-rgb), 0.45);
-  border-radius: 10px;
+  border-radius: 9px;
   background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent-soft);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 18px;
   text-decoration: none;
 }
@@ -2737,10 +2740,17 @@ select.c-pill {
   min-width: 6ch;
   overflow: hidden;
 }
+.place-tags .place-tag.is-joined {
+  gap: 0;
+}
+/* A file's or node's name in the head's type (claude-rail.css `.is-file`). */
+.place-tag.is-joined .place-tag-leaf:is(.is-file, .is-node) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .place-tag.is-joined > svg {
   flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   margin-right: 3px;
 }
 

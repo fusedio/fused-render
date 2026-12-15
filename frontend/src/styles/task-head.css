@@ -1120,15 +1120,18 @@
 /* ONE COLOUR FOR BOTH HALVES (Akshil, 2026-12-15: "why is this not same
    color"): a half that is a door and a half that is not (the tab's own
    place) read alike — the pill's colour, not each tag's. */
-.task-head .task-head-crumb.is-joined {
+.task-head .task-head-crumb {
+  /* Greyish, door or not (Akshil, 2026-12-15: "text color should be
+     greyish"); a door brightens under the pointer. The accent (another
+     place) is set below. */
   color: var(--fg-muted);
 }
-.task-head .task-head-crumb.is-joined:has(a.place-tag.is-door) {
-  color: var(--fg);
-}
-.task-head .task-head-crumb.is-joined .place-tag,
-.task-head .task-head-crumb.is-joined .task-head-crumb-slash {
+.task-head .task-head-crumb .place-tag,
+.task-head .task-head-crumb .task-head-crumb-slash {
   color: inherit;
+}
+.task-head .task-head-crumb a.place-tag.is-door:is(:hover, :focus-visible) {
+  color: var(--fg);
 }
 .task-head .task-head-crumb.is-joined a.place-tag.is-door:is(:hover, :focus-visible) {
   background: none;
