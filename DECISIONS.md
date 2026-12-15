@@ -6172,3 +6172,47 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1687: Browser tabs are native Chromium views over a shell page, beside files and canvases (2026-12-15)
+- **Decision.** A browser tab is a CEF view over a same-origin shell page, `/browser/<tab id>`, which draws the chrome and an empty box; the web page's URL is tab state, never the frame's `src`. The top document posts `browser:{id, rect}` and the native side moves the view over the box; `rect: null` hides it whenever the tab is not shown or shell UI would be covered.
+- **Why.** Owner: "the goal is to add native browser support of some sort to fused-render. Users can have broser tabs open along with files and canvases. Experts and tasks can have control over those tabs." A screencast costs CPU per watcher; the strip keeps its same-origin rule.
+
+## D1688: Browser tabs ship behind `browser_tabs_enabled`, off by default (2026-12-15)
+- **Decision.** The preference `browser_tabs_enabled` (only a stored `true` is on) gates the tab kind's + menu row, the Profiles settings, the `/browser/` page and every route under `/api/browser-tabs`, which answer 404 while it is off. Task and expert sessions get no browser tools while it is off. The Settings row is drawn only where the app can show a tab (the macOS app with a ready engine) or where it is already on.
+- **Why.** The native half has not been compiled or run on a Mac yet; nobody should meet it by accident, and a 404 keeps the API invisible until the user opts in.
+
+## D1689: The engine is CEF 156, Apple Silicon only (2026-12-15)
+- **Decision.** `manifest.json` pins CEF `156.0.35+gee5e2fa+chromium-156.0.8078.149`, fetched as `.tar.xz` (the CDN's only format from 156 on) and built as C++20, CEF's compiler flags applied to the Objective-C++ sources too; the framework and helper need macOS 13.0. Intel stays `x86_64: null`: no engine, so no browser tabs. Tracking current Chromium is a release commitment once tabs browse the open web.
+- **Why.** Owner: "we will use the latest cef"; "don't ship on intel mac yet". The pinned 139 was Chromium from August 2025, too old for logged-in browsing of arbitrary sites.
+
+## D1690: Browser tabs live only in the app's CEF engine: no WebKit path, no headless Chrome (2026-12-15)
+- **Decision.** Nothing is built for `WKWebView` or WebKitGTK. A tab no window shows keeps its view in one hidden, off-screen window of the app, so an agent drives it unseen; there is no second engine. Without the desktop app (a CLI server, Linux, Intel) the host is `NullHost`: the API answers 409 and the page says tabs need the desktop app on Apple Silicon.
+- **Why.** Owner: "shell window to be webkit should be depreciated. no need to think about it"; "do we need headless chrome, or that can be done within the cef framework also". The spike drove windowless CEF browsers with profiles and CDP.
+
+## D1691: A browser-tab profile is a CEF request context, separate from the bots' browsers (2026-12-15)
+- **Decision.** A profile (`bp_<12 hex>`) is one `CefRequestContext` whose folder is `<engine root>/tab-<id>`, a direct child of `root_cache_path`; its `profile.json` and sealed `profile.enc` live outside that root, under `<base home>/browser_tabs/profiles/<id>/`. Tabs never use the global context. Profiles are new: the bots' browsers keep their folders and behaviour, and are not retired. The user and the agents granted a profile share its logins.
+- **Why.** Owner: "we need ability to maintain different profiles."; "retireing can be done later". CEF accepts a context folder only under its one root, and the spike (139 and 156) showed per-context cookie jars.
+
+## D1692: A profile is sealed only at zero open tabs, after the engine let go of its files (2026-12-15)
+- **Decision.** With `encrypt` on (off by default, as for bots) the last tab's close waits, at most 10 s, until the engine reports the context released (`isProfileInUse:` NO, then 0.5 s; elsewhere an fd or `lsof` probe), then seals with the bots' Keychain key and openssl command. A folder still held is never sealed: it stays plaintext, marked pending, and is retried on the next open or close and at the next start. Opening a tab unseals.
+- **Why.** Archiving a folder the engine still writes loses data. The spike measured every handle released 0.3 s after the last browser closed, other profiles running; one scheme keeps one key.
+
+## D1693: Agents drive tabs by in-process CDP; the bots' `Browser` splits into targets and page actions (2026-12-15)
+- **Decision.** An agent's actions reach a tab through the view's `callDevToolsMethod:` and its DevTools events; no remote debugging port is opened. `bots.browser.Browser` is now `BrowserTargets` (the debugging-port half) plus `PageActions` (every page action, transport-agnostic); a tab's `TabBrowser` is `PageActions` over `CefTransport`, which keeps `WS`'s interface. Bots run the same code as before.
+- **Why.** The spike showed a debugging port exposes every browser in the process, shell windows included, and automation switches are what sites detect. The bots' snapshot-and-refs actions already are the agent interface; only the transport was new.
+
+## D1694: Agent access to a profile is a grant, default deny; the user wins a tab (2026-12-15)
+- **Decision.** An expert or task uses a profile's tabs only when the profile's grants name it (`{kind, id}`; `*` covers every agent of that kind); to anyone else its tabs do not exist. One driver per tab: an agent that acts becomes the driver; Take over makes the user the driver, and every agent call answers that the user has the tab until Hand back. An agent closes only tabs it opened.
+- **Why.** A logged-in profile handed to a task that has a shell and the user's files is a large grant, and page text is untrusted input to it.
+
+## D1695: Browser tools for tasks and experts; a risky action asks every time (2026-12-15)
+- **Decision.** Tasks get `browser_*` inside the `fused_render` permission server, the run named by a per-run secret the server reads back; experts get an `expert_browser` session server. Names follow the bots' tools; `upload`, `login` and `tab` are left out. A click, type, press or select the bots' risk rule flags raises an approval card each time, and is refused when nobody can be asked. Not in a task's breakout, an unattended run or an expert's learning run.
+- **Why.** Every backend forwards the permission server; a run id alone must not name a task. `upload` is an exfiltration path no card makes safe.
+
+## D1696: Tab content gets no door into the app (2026-12-15)
+- **Decision.** A tab's pages get no shims and their script messages are dropped. Requests to a loopback host on the app's port, `file:` and the app's deep-link scheme are refused by the engine (navigations, subresources, redirects) and by `normalize_url` at the API. Permission prompts are denied; downloads go to the profile's own folder; a popup with a user gesture opens as a new tab in the same profile, without an opener; the user agent drops the app's marker.
+- **Why.** Any site could otherwise post to `fusedWorkspace` or call the local server. A marker invites "embedded browser" refusals such as Google's sign-in block.
+
+## D1697: Known gaps accepted for the first browser tabs (2026-12-15)
+- **Decision.** Tabs ship (behind D1688's flag) with `no_sandbox`, Chromium's mock keychain (a profile's cookies are protected by file mode `0700` unless it is sealed), one browser process for the shell and every profile (a crash ends them all), and no `window.opener` for popups. Each is recorded as open work, not fixed here.
+- **Why.** The macOS sandbox needs `cef_sandbox.a` linked; the real keychain item threw an access prompt shared by every CEF app; CEF initialises once per process and cannot restart. Fixing any of them is its own task, and none blocks trying tabs behind the flag.

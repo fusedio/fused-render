@@ -3,7 +3,7 @@
 The server never talks to CEF itself. Whatever process owns the engine (the
 macOS app, where CEF is in-process with Python) installs a `TabHost` with
 `set_host()`; everything else (`tabs`, `transport`, the routes) reaches the
-engine only through `get_host()`. With no host installed, `NullHost` answers:
+engine only through `get_host()`. With no host installed (no desktop app, D1690), `NullHost` answers:
 `usable()` says why there is no engine, every other method raises
 `HostUnavailable`, and the routes turn that into a 409 the page can show.
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, Protocol
 
+# Apple Silicon only: the Intel app ships no engine (D1689).
 NO_ENGINE = "Browser tabs need the Fused Render desktop app on an Apple Silicon Mac"
 
 

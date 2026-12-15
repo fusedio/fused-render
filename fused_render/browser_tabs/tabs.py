@@ -20,7 +20,7 @@ go of the folder before sealing it, so it runs on a thread of its own, never
 under the registry lock and never on the host's thread. `{"popup_url": url}`
 (window.open, target=_blank) opens a new tab in the same profile.
 
-Driver: one at a time per tab, the user wins, the agent is told. `take_over`
+Driver: one at a time per tab, the user wins, the agent is told (D1694). `take_over`
 makes the user the driver; until `hand_back`, `begin_agent_action` raises
 `TabDriverError` with a sentence the agent can act on. An agent that acts
 becomes the driver (the last agent to act holds it; agents never lock each

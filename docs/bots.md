@@ -113,7 +113,11 @@ fused_render/bots/            the backend package (in-process; no daemon, no fus
   store.py        bot.json (public half, PUBLIC_KEYS) + .fused/state.json (the rest), split at read_meta/write_meta so
                   Bot.meta stays one dict; events.jsonl, usage.jsonl ledger + summary
   migrate_v3.py   one-shot lift of the legacy home-side trees into ~/Fused/bots/<folder>/, backup first (section 17)
-  browser.py      per-bot Chrome over CDP (port of OpenBot browser.py) + AX-tree snapshot + change report
+  browser.py      per-bot Chrome over CDP (port of OpenBot browser.py) + AX-tree snapshot + change report.
+                  `Browser` is `BrowserTargets` (the debugging-port half: process, windows, tabs, `_connect`) +
+                  `PageActions` (every page action and the snapshot, over any object with `WS`'s interface;
+                  `CdpEvents`/`NavSettle` are the shared event bookkeeping). Native browser tabs reuse
+                  `PageActions` over their own transport (docs/BROWSER_TABS.md, D1693); bots are otherwise unchanged
   bot.py          class Bot: lifecycle, memory, skills, artifacts/inbox, routines, offers, builds, send/pause/resume/stop,
                   takeover/giveback/popout/dock, file inbox (botsend), summary(); the engine-neutral half of agents.py
   steps_engine.py the OpenBot JSON-action loop (agents.py Bot._run/_prompt/_parse/_risk/_describe/_execute), via fused_ai
@@ -608,8 +612,10 @@ copied). `browsers.sweep` at `registry.start` removes folders no bot names.
 
 A browser has a name (browser.json `name`, the creating bot's; `browsers.rename`)
 and reports the sites it is signed in to (`browsers.sites`: the cookie jar's
-`host_key`/`name` pairs against SIGNED_IN, read off a copy, never a value).
-The Browsers dialog (Bots page header) lists them with rename, sign-in (pops
+`host_key`/`name` pairs against SIGNED_IN, read off a copy, never a value;
+the uncached reader, `browsers.jar_sites(jar)`, also serves the native browser
+tabs' profiles, which are a separate thing from these browsers: D1691,
+docs/BROWSER_TABS.md). The Browsers dialog (Bots page header) lists them with rename, sign-in (pops
 one bot's window), encrypt, Chrome-profile import and delete. Super Bot's
 browser is named "Super Bot" and is the default choice in New bot: the seeded
 Super Bot carries `meta["setup"]` (SUPER_SETUP) until Claude is linked

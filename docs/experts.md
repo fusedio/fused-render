@@ -1343,3 +1343,12 @@ place pack writes) and says what it wrote, what it refused, or that the expert i
 Not there: memory in a packed file that pack writes (apply installs a new expert with the memory a package
 carries, which only a hand-made file has), an apply that stops a turn, a merge of an app's update into a skill of
 the same name written here (the package's replaces it; the home's history keeps the old one).
+
+## 20. Browser tabs
+
+While the `browser_tabs_enabled` flag is on, a main chat and a breakout get one more session MCP server,
+`expert_browser` (`launch.session_servers(browser=True)`, served through the same session door as §8): the
+browser-tab tools of docs/BROWSER_TABS.md §6, on the browser profiles the user granted this expert (none until
+they do, D1694). A risky click or submit raises the card in the chat on every agent and in every mode
+(`launch.ask_card(..., always=True)`); with no run to ask in, it is refused. A learning run does not get the
+server: nobody is there to approve (D1695).

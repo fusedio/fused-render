@@ -13,7 +13,7 @@ bots' entry of the same name with a `tab` argument added, and runs through the b
 read exactly like a bot's ("ok, now at …", the change report, the compact page). Lifecycle tools are new:
 `browser_tabs` (granted profiles and the tabs in them), `browser_open`, `browser_close` (own tabs only).
 
-Left out on purpose:
+Left out on purpose (D1695):
 - `upload`: it sends a local file into a web page, and a task or expert has the user's files; a page that
   talks the agent into uploading one is an exfiltration path with no card that could make it safe.
 - `login`: the user is at the same tab. When they take it over, every call answers that the user has the

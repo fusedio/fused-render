@@ -59,6 +59,7 @@ ALLOWED = {
     "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
     # ---- apps -------------------------------------------------------------
     "apps/ai_models/local/HubSearchScreen.tsx": "cache",
+    "apps/browser/BrowserTabPage.tsx": "cache",     # last url/title/profile of browser tabs seen here, for "Open again" when the server no longer has the record
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
     "platform/lib/canvas-open.ts": "cache",   # last fused whoami handle per env

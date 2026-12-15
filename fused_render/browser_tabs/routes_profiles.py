@@ -1,6 +1,6 @@
 """`/api/browser-tabs/profiles*`: the browser-tab profiles' HTTP API.
 
-Behind the `browser_tabs_enabled` preference: while it is off every route here
+Behind the `browser_tabs_enabled` preference (D1688): while it is off every route here
 answers 404, as if the feature did not exist. Reads are plain GETs; every
 POST/PATCH/PUT/DELETE needs `X-Fused: 1` (D36: a custom header forces a CORS
 preflight, so a foreign page, a browser tab's own content included, cannot fire

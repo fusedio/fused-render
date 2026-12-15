@@ -2,7 +2,7 @@
 them, and their encryption at rest.
 
 A profile is NEW and separate from the bots' browsers (`bots/browsers.py`):
-bots keep their own folders and behaviour. Under CEF a profile is one request
+bots keep their own folders and behaviour (D1691). Under CEF a profile is one request
 context, and CEF initialises once per process with one `root_cache_path`, so a
 context's folder MUST be a direct child of that root:
 
@@ -20,7 +20,7 @@ Grants: which agents may drive this profile's tabs. Default deny; an entry is
 every agent of that kind. Agents get a logged-in profile only when the user
 said so.
 
-Seal state machine (encrypt on): the engine calls `acquire` before it creates a
+Seal state machine (encrypt on, D1692): the engine calls `acquire` before it creates a
 tab's view (unseals a sealed profile, counts the tab) and `release` after the
 view closed. At zero open tabs, `release` waits, bounded, until no file under
 the engine folder is held open (measured on CEF: released within 0.3 s of the
@@ -347,7 +347,7 @@ def set_grants(pid, grants: list[dict]) -> dict:
 
 
 def allowed(pid, agent: dict) -> bool:
-    """May `agent` ({kind, id}) drive tabs of profile `pid`? Default deny: an unknown profile, a
+    """May `agent` ({kind, id}) drive tabs of profile `pid`? Default deny (D1694): an unknown profile, a
     malformed agent or no matching grant is False."""
     if not isinstance(agent, dict):
         return False
@@ -613,6 +613,7 @@ def _process_tree(top: int) -> list[int] | None:
 def _lsof_busy(path: str) -> bool | None:
     try:
         r = subprocess.run(["lsof", "-t", "+D", path], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
                            stdin=subprocess.DEVNULL, timeout=LSOF_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
         return None

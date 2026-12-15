@@ -66,6 +66,7 @@ fused-render/
 │   ├── health.py               # boot_id, outages.jsonl writer, ResourceTrail -> resources.jsonl (SPEC §50.2/§50.4)
 │   ├── diagnostics.py          # build_bundle: the diagnostics zip, files only, no server needed (SPEC §50.5)
 │   ├── jobs.py                 # the background-job registry itself (in-memory, swept) — the download manager's model
+│   ├── browser_tabs/           # native browser tabs: profiles, tab registry, engine seam, agent tools (docs/BROWSER_TABS.md, SPEC §58)
 │   ├── static/
 │   │   ├── shell-dist/         # Vite build of frontend/ (gitignored, D54; built by dev / packaging hook)
 │   │   └── runtime.js          # injected into every rendered HTML (plain JS, NOT part of the React app)

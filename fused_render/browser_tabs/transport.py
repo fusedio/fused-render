@@ -1,5 +1,5 @@
 """`CefTransport`: the bots' `WS` interface over CDP sent in-process through
-the engine's view of one browser tab.
+the engine's view of one browser tab (no debugging port, D1693).
 
 The page actions (`bots.browser.PageActions`) need an object that behaves like
 `bots.browser.WS`: `call` returns a command's result or raises

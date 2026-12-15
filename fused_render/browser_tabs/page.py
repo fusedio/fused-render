@@ -51,7 +51,7 @@ def _own_port() -> int | None:
 def normalize_url(url) -> str:
     """The URL a tab should load for what the user or an agent typed. "" is about:blank; no scheme gets
     https:// (the bots' rule, `_with_scheme`). Only http, https and about:blank pass: file:, javascript:,
-    data:, chrome:, the app's own schemes are refused. So is this server's own origin, whose pages carry
+    data:, chrome:, the app's own schemes are refused (D1696). So is this server's own origin, whose pages carry
     the app's full power (a tab showing them would be a way around the per-profile grants)."""
     if url is None:
         url = ""

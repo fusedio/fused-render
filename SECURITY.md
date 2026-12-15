@@ -135,6 +135,43 @@ can pick the result's format and a tile for those runs, and can read back the
 bytes of results it was handed a handle for in its current document (by that
 handle only, through the host; the results route allows no other origin).
 
+## Native browser tabs
+
+Browser tabs (docs/BROWSER_TABS.md, behind the opt-in `browser_tabs_enabled`
+flag, macOS on Apple Silicon only) show **arbitrary web pages** in the app's own
+Chromium engine, signed in to whatever the user signs in to, and let experts
+and tasks act on them. That is the first time content the user did not write
+runs inside the app process's engine, and the first time agents with a shell
+and the user's files read pages a third party controls. What guards it:
+
+- **No door from a page to the app (D1696).** A tab's page gets none of the
+  shell's script-message shims and its messages are dropped; requests to a
+  loopback host on the app's port, `file:` and the app's deep-link scheme are
+  refused by the engine (navigations, subresources, fetch, workers, redirects)
+  and by the API and agent tools, which open only `http`, `https` and
+  `about:blank` and never this server's own pages. Mutating routes still need
+  `X-Fused: 1` (D36). Every permission prompt is denied, downloads go to the
+  profile's own folder, and no remote debugging port is ever opened: agents use
+  CDP in-process (D1693).
+- **Profiles are separate request contexts (D1691).** Never the shell's global
+  context, which holds the app's own state; each profile's cookies sit in its
+  own folder (`0700`), sealed with the bots' Keychain key when its last tab
+  closes if the user turned **Encrypt at rest** on (D1692).
+- **Agents need a grant (D1694, D1695).** No expert or task may use a profile
+  until the user allows it in Preferences; a risky click or submit raises an
+  approval card every time and is refused when nobody can answer; agents
+  cannot upload local files into a page; page text reaches them marked as
+  untrusted. The user can take a tab over at any moment.
+
+Still open (D1697): the engine runs without the macOS sandbox (`no_sandbox`);
+it uses Chromium's mock keychain, so an unsealed profile's cookies are readable
+by anything that can read the folder; the shell and every profile share one
+browser process; the loopback block does not cover DNS rebinding or the
+machine's LAN addresses (the server's own Host/Origin checks remain the guard);
+page text is still untrusted input to an agent that has a shell (prompt
+injection); and the engine must be kept current with Chromium's security
+releases. None of the native code has been run on a Mac yet.
+
 ## Hosted deploy via the `fused` CLI
 
 Publishing a page to a hosted URL is a manual, terminal-only workflow: export
