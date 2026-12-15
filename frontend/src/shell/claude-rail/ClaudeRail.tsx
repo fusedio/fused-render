@@ -401,7 +401,7 @@ import {
   registerBotsDoor,
   useBotsCard,
 } from "./bots-peek-store";
-import { doorLook, panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
+import { doorLook, panelShowsTask, panelTakesDraft, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
@@ -3533,6 +3533,10 @@ export function ClaudeRail({
    *  place in the left tab comes with it (owner, 2026-12-07: "click from
    *  dropdown +9 one doesn't open the active tab"; `showPlaceTab`). */
   const openInPanel = (t: TaskPulseTask, row: Task | null): boolean => {
+    // ONE COMPOSER PER DRAFT (D1692): a draft whose New task card stands is
+    // the card's, from every door — a ring, a count-list row or the + menu's
+    // rows, seated or not (Bugbot on #2992).
+    if (row && isDraftTask(row) && !!card?.pop && card.door === t.key) return false;
     if (panel.open && panelShowsTask(panel.shows, t)) {
       showPlaceTab(t);
       return true;
@@ -3545,7 +3549,8 @@ export function ClaudeRail({
    *  UNDER THE INBOX FLAG a row is a list ring's one click (D1684; owner,
    *  2026-12-14: "like the rail inbox items they should directly open single
    *  click"): its tab and its chat, no card — bar a pinned task (its window
-   *  is raised) and a draft (its New task card), as the ring. */
+   *  is raised), as the ring; a draft opens in the panel too, its words in
+   *  the composer (D1692). */
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
@@ -3564,7 +3569,10 @@ export function ClaudeRail({
     hideHint();
     clearUnread(t);
     setLastChat(lastChatId(t));
-    if (!cardFirst && !(row && isDraftTask(row)) && openInPanel(t, row)) return;
+    // A draft opens its New task card — bar one the panel holds (D1692,
+    // rail-panel `panelTakesDraft`), when no card stands on it already.
+    const cardDraft = !!row && isDraftTask(row) && (!panelTakesDraft(row) || (!!card?.pop && card.door === t.key));
+    if (!cardFirst && !cardDraft && openInPanel(t, row)) return;
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
   };
@@ -4073,9 +4081,16 @@ export function ClaudeRail({
               // moment: it still gets its ring, the press waits for the
               // listing.
               const draft = !!row && isDraftTask(row);
+              // A DRAFT'S RING IN THE INBOX (D1692; owner: "draft rings should
+              // open the item directly — tab on the left, chat panel on the
+              // right"): a listed ring like any other — its click shows its
+              // folder's tab and its new chat in the panel, the draft in the
+              // composer (rail-panel `panelTakesDraft`); its hover says its
+              // title. An old unsent-chat draft keeps its card.
+              const panelDraft = inbox && !foot && panelTakesDraft(row);
               // A list draft's ring, with the nav doors: the popover's door
               // (`enterDraftDoor`), not window A's.
-              const popDoor = !foot && draft && !!row;
+              const popDoor = !foot && draft && !!row && !panelDraft;
               const href = seatHref({ pulse: t, row });
               // No door, no ring (as before): a form-scheduled row with no
               // session, or a pulse-only draft the listing has not named yet.
@@ -4345,7 +4360,11 @@ export function ClaudeRail({
                     // (its New task card) nor a pinned task (its window is
                     // raised): `pressRing` below keeps those, and a chat the
                     // panel cannot take.
-                    if (inbox && !foot && !draft && !pinnedRing) {
+                    // A draft too (D1692): the panel's new chat on its
+                    // target holds it — unless its New task card is up on
+                    // it, which the press below shuts (one composer).
+                    const cardOnIt = !!card?.pop && card.door === t.key;
+                    if (inbox && !foot && (!draft || (panelDraft && !cardOnIt)) && !pinnedRing) {
                       hideHint();
                       if (openInPanel(t, row ?? null)) {
                         intent.dismiss();

@@ -435,6 +435,60 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
+  // …AND A DRAFT'S RING AND ROW (D1692): its new chat in the panel, the
+  // draft in the composer, as a task's; an old unsent-chat draft (`new:<file>`,
+  // which no landing holds) keeps its New task card.
+  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1692)", async () => {
+    const draftRow = (key: string, title: string, over: Partial<Task> = {}) =>
+      chat(key, { kind: "draft", session_id: "", status: "upcoming", title, happened_at: 9_500, last_active: 9_500, ...over } as Partial<Task>);
+    const form = draftRow("draft:f1", "Form draft", { draft_kind: "task", draft_id: "f1" } as Partial<Task>);
+    const unsent = draftRow(`new:${DIR}`, "Unsent words", { draft_kind: "chat", draft_id: "" } as Partial<Task>);
+    const openChat = (asked: string[]) =>
+      ((t: TaskPulseTask) => (asked.push(t.key), true)) as unknown as () => boolean;
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      const r = await mountRail({ chats: [form, unsent], panel: { open: false, openChat: openChat(asked) } });
+      await press(r, "Form draft");
+      expect(asked).toEqual([form.key]);
+      expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      await press(r, "Unsent words");
+      expect(asked).toEqual([form.key]);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
+    }
+    // The count item's list: a draft hidden behind it, then picked.
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      // Drafts rank first (Upcoming): newer ones fill the five rings.
+      const many = [1, 2, 3, 4, 5].map((i) =>
+        draftRow(`draft:m${i}`, `Draft ${i}`, { draft_kind: "task", draft_id: `m${i}`, happened_at: 9_000 - i, last_active: 9_000 - i } as Partial<Task>),
+      );
+      const late = draftRow("draft:f2", "Late draft", { draft_kind: "task", draft_id: "f2", happened_at: 1, last_active: 1 } as Partial<Task>);
+      const r = await mountRail({ chats: [...many, late], panel: { open: false, openChat: openChat(asked) } });
+      const more = r.root.find((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string");
+      await act(async () => {
+        more.props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1, currentTarget: fakeEl() });
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      const list = r.root.findByType(RailMoreList);
+      expect(list.props.items.some((it: { key: string }) => it.key === late.key)).toBe(true);
+      await act(async () => {
+        list.props.onPick(late.key);
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      expect(asked).toEqual([late.key]);
+      expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
+    }
+  });
+
   test("a ring press pins the card and opens no door (owner, 2026-11-08)", async () => {
     const opened: string[] = [];
     const r = await mountRail({
