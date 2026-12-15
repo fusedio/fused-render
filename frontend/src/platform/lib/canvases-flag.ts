@@ -11,8 +11,12 @@
 // so a reader of this module hears it at once.
 //
 // Default OFF, like the canvases flag itself: null/unread renders as off.
+//
+// Another document's PUT (the Settings frame, another window) arrives through
+// the prefs channel (api.ts `onPrefsWrittenElsewhere`), as in feature-flag.ts:
+// a document that never imports the canvases app still follows the switch.
 import { useEffect, useState } from "react";
-import { getPrefsShared } from "@platform/lib/api";
+import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 
 let enabled: boolean | null = null;
 let reading: Promise<void> | null = null;
@@ -45,6 +49,12 @@ export function publishCanvasesFlag(next: boolean) {
   generation += 1;
   reading = Promise.resolve();
   set(next);
+}
+
+if (typeof window !== "undefined") {
+  onPrefsWrittenElsewhere((p) => {
+    if (p?.canvases) publishCanvasesFlag(p.canvases.enabled);
+  });
 }
 
 /** Subscribe. Off until the first read lands. */
