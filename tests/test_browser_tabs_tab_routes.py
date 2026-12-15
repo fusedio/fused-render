@@ -114,33 +114,62 @@ def test_long_poll_answers_on_change_and_caps_the_wait(env, monkeypatch):
     tid, rev = t["id"], t["rev"]
     # Already different: at once.
     assert client.get(f"/api/browser-tabs/tabs/{tid}?since={rev - 1}&wait=25").json()["rev"] == rev
-    # The wait handed to the registry is capped at 25 s (asserted on the bound, not by a stopwatch).
+    # The wait is capped at 25 s (asserted on the bound handed to the wait, not by a stopwatch).
     seen = []
-    real = tabs.wait_changed
-    monkeypatch.setattr(tabs, "wait_changed", lambda tab, since, w: seen.append(w) or real(tab, since, 0))
+    real = routes_tabs._wait_changed
+
+    async def capped(tab, since, w):
+        seen.append(w)
+        return await real(tab, since, 0)
+
+    monkeypatch.setattr(routes_tabs, "_wait_changed", capped)
     r = client.get(f"/api/browser-tabs/tabs/{tid}?since={rev}&wait=600")
     assert r.status_code == 200 and r.json()["rev"] == rev and seen == [25.0]
     client.get(f"/api/browser-tabs/tabs/{tid}?since={rev}&wait=-3")
     assert seen[-1] == 0.0
-    monkeypatch.setattr(tabs, "wait_changed", real)
+    monkeypatch.setattr(routes_tabs, "_wait_changed", real)
 
-    # A change made while the poll waits answers it with the new rev.
-    entered = threading.Event()
+    # A change made while the poll waits answers it with the new rev; the wait holds no thread, it is
+    # woken through the registry's listener.
+    listening = threading.Event()
+    real_add = tabs.add_listener
 
-    def spy(tab, since, w):
-        entered.set()
-        return real(tab, since, w)
+    def spy(fn):
+        real_add(fn)
+        listening.set()
 
-    monkeypatch.setattr(tabs, "wait_changed", spy)
+    monkeypatch.setattr(tabs, "add_listener", spy)
     out = {}
     th = threading.Thread(target=lambda: out.setdefault(
         "r", client.get(f"/api/browser-tabs/tabs/{tid}?since={rev}&wait=20")))
     th.start()
-    assert entered.wait(10)
+    assert listening.wait(10)
     fake.state(tid, title="New title")
     th.join(15)
     assert out["r"].status_code == 200
     assert out["r"].json()["title"] == "New title" and out["r"].json()["rev"] == rev + 1
+    assert tabs._listeners == []  # removed once answered
+
+
+def test_long_poll_404s_when_the_tab_closes_meanwhile(env, monkeypatch):
+    client, fake, prof = env
+    t = client.post("/api/browser-tabs/tabs", json={"profile": PID}, headers=H).json()
+    listening = threading.Event()
+    real_add = tabs.add_listener
+
+    def spy(fn):
+        real_add(fn)
+        listening.set()
+
+    monkeypatch.setattr(tabs, "add_listener", spy)
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault(
+        "r", client.get(f"/api/browser-tabs/tabs/{t['id']}?since={t['rev']}&wait=20")))
+    th.start()
+    assert listening.wait(10)
+    fake.state(t["id"], closed=True)
+    th.join(15)
+    assert out["r"].status_code == 404
 
 
 def test_long_poll_rejects_garbage_parameters(env):

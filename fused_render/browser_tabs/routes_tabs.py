@@ -9,8 +9,12 @@ sentence) or the user holding the tab -> 409; anything else refused -> 400.
 
 `GET /api/browser-tabs/tabs/{tid}?since=<rev>&wait=<s>` is a long-poll: it
 answers once the tab's rev differs from `since`, or after `wait` seconds (at
-most 25) with the unchanged tab. The wait runs on a worker thread, off the
-event loop.
+most 25) with the unchanged tab. Every open tab's frame keeps one of these
+waiting, so the wait holds no thread: `asyncio.to_thread` would park each poll
+on the loop's small shared pool (cpu + 4 workers) for up to 25 s and stall
+every other router's blocking work behind them. Instead the registry wakes an
+`asyncio.Event` (`tabs.add_listener`) and each check is a non-blocking
+`tabs.wait_changed(..., 0)`.
 """
 from __future__ import annotations
 
@@ -50,17 +54,54 @@ def engine_state() -> dict:
     return {"usable": bool(usable), "reason": "" if usable else str(reason or "")}
 
 
+def _as_error(e: Exception):
+    """The JSON error for an exception the registry raises on purpose, None for anything else."""
+    if isinstance(e, tabs.TabNotFound):
+        return _error(str(e) or "no such browser tab", 404)
+    if isinstance(e, profiles.UnknownProfile):
+        return _error(str(e) or "no such browser profile", 404)
+    if isinstance(e, (tabs.TabDriverError, HostUnavailable)):
+        return _error(str(e), 409)
+    if isinstance(e, (tabs.TabError, BadUrl, profiles.ProfileError)):
+        return _error(str(e), 400)
+    return None
+
+
 def _errors(fn):
     try:
         return fn()
-    except tabs.TabNotFound as e:
-        return _error(str(e) or "no such browser tab", 404)
-    except profiles.UnknownProfile as e:
-        return _error(str(e) or "no such browser profile", 404)
-    except (tabs.TabDriverError, HostUnavailable) as e:
-        return _error(str(e), 409)
-    except (tabs.TabError, BadUrl, profiles.ProfileError) as e:
-        return _error(str(e), 400)
+    except Exception as e:
+        resp = _as_error(e)
+        if resp is None:
+            raise
+        return resp
+
+
+async def _wait_changed(tid: str, rev: int, wait_s: float):
+    """`tabs.wait_changed` without a thread: woken by the registry, bounded by `wait_s`."""
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()
+
+    def wake():
+        loop.call_soon_threadsafe(changed.set)
+
+    tabs.add_listener(wake)
+    try:
+        deadline = loop.time() + wait_s
+        while True:
+            changed.clear()
+            t = tabs.wait_changed(tid, rev, 0)  # after clear(): a change from here on sets the event
+            if t is not None:
+                return t
+            left = deadline - loop.time()
+            if left <= 0:
+                return None
+            try:
+                await asyncio.wait_for(changed.wait(), left)
+            except asyncio.TimeoutError:
+                return None
+    finally:
+        tabs.remove_listener(wake)
 
 
 def _handled(fn):
@@ -108,9 +149,13 @@ async def tabs_get(tid: str, since: str | None = Query(default=None), wait: str 
             return _error("since must be a whole number and wait a number of seconds", 400)
         if wait_s != wait_s:  # NaN
             wait_s = 0.0
-        res = await asyncio.to_thread(_errors, lambda: tabs.wait_changed(tid, rev, wait_s))
-        if not isinstance(res, dict) and res is not None:
-            return res  # an error response
+        try:
+            await _wait_changed(tid, rev, wait_s)
+        except Exception as e:
+            resp = _as_error(e)
+            if resp is None:
+                raise
+            return resp
     t = tabs.get(tid)
     if t is None:
         return _error("no such browser tab", 404)

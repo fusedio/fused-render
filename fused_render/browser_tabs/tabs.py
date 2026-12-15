@@ -82,6 +82,7 @@ _loaded = False
 _sink_host = None                  # the host our state sink is installed on
 _create_lock = threading.Lock()    # one view creation at a time (open_tab / ensure_live)
 _workers: list[threading.Thread] = []   # profile releases and popup opens in flight
+_listeners: list = []              # callables run on every change (the async long-poll's wake-up)
 
 
 # -- persistence ---------------------------------------------------------------
@@ -145,7 +146,32 @@ def _save_locked() -> None:
 
 def _bump_locked(t: dict) -> None:
     t["rev"] += 1
+    _changed_locked()
+
+
+def _changed_locked() -> None:
+    """Wake `wait_changed` and the listeners (a tab's rev moved, or a tab went away)."""
     _cv.notify_all()
+    for fn in list(_listeners):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            log.exception("a browser tab change listener failed")
+
+
+def add_listener(fn) -> None:
+    """Call `fn()` (no arguments, any thread, under the registry lock: it must only signal) on every change.
+    The route's long-poll waits this way, holding no thread."""
+    with _cv:
+        _listeners.append(fn)
+
+
+def remove_listener(fn) -> None:
+    with _cv:
+        try:
+            _listeners.remove(fn)
+        except ValueError:
+            pass
 
 
 def _public(t: dict) -> dict:
@@ -273,7 +299,7 @@ def open_tab(profile_id, url="", *, opener: dict | None = None) -> dict:
         except BaseException:
             with _cv:
                 _tabs.pop(tab_id, None)
-                _cv.notify_all()
+                _changed_locked()
             raise
     with _cv:
         _save_locked()
@@ -290,7 +316,7 @@ def _forget(tab_id: str) -> tuple[dict | None, bool]:
         _browsers.pop(tab_id, None)
         if t is not None:
             _save_locked()
-            _cv.notify_all()
+            _changed_locked()
         return t, held
 
 
