@@ -25,7 +25,7 @@
 import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
 import type { TaskPulseTask } from "@platform/lib/api";
 import { taskColumn } from "@shell/tasks-lib";
-import { SECTION_SLOTS, type RailItem, type RailRow } from "./claude-rail-lib";
+import { LIST_FLOOR, type RailItem, type RailRow } from "./claude-rail-lib";
 import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
 import { isBlockedChat } from "./rail-peek-lib";
 
@@ -193,9 +193,10 @@ export const INBOX_MAX = 5;
 
 /** THE LIST, CAPPED: `seats` (in `inboxSeatOrder`) and `bots` mixed in the
  *  one order, `INBOX_MAX` of them at most — fewer where the bar has no room
- *  for that many and the count item (never fewer than `SECTION_SLOTS` seats
- *  in all, `capList`'s floor). The order's tail, tasks and bots alike, goes
- *  behind ONE count item at the list's foot. */
+ *  for that many and the count item (never fewer than `LIST_FLOOR` slots in
+ *  all, one ring and the count item, which the list's box always holds:
+ *  D1697). The order's tail, tasks and bots alike, goes behind ONE count
+ *  item at the list's foot. */
 export function inboxItems(seats: readonly RailRow[], bots: readonly BotPulseRow[], slots: number): InboxItem[] {
   const mixed = mixMenuRows<{ rank: number; at: number; item: InboxItem }>([
     ...seats.map((seat) => ({
@@ -205,7 +206,7 @@ export function inboxItems(seats: readonly RailRow[], bots: readonly BotPulseRow
     })),
     ...bots.map((bot) => ({ item: { kind: "bot" as const, bot }, rank: menuRank(botColumn(bot.status)), at: botAt(bot) })),
   ]).map((x) => x.item);
-  const room = Math.max(slots, SECTION_SLOTS);
+  const room = Math.max(slots, LIST_FLOOR);
   if (mixed.length <= Math.min(INBOX_MAX, room)) return mixed;
   // One seat is the count item's.
   const drawn = Math.min(INBOX_MAX, room - 1);

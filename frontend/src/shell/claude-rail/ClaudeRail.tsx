@@ -270,6 +270,7 @@ import {
   placeRoot,
   heldThroughTab,
   capList,
+  listFloor,
   flatRail,
   moreLabel,
   moreWords,
@@ -4960,6 +4961,10 @@ export function ClaudeRail({
                 // A capped list is as tall as its two sections at their
                 // fullest (`SECTION_SLOTS_MAX` each, the hairline's row).
                 "--list-rows": SECTION_SLOTS_MAX * 2 + 1,
+                // …and NEVER SHORTER THAN ITS CAP'S FLOOR (claude-rail-lib
+                // `listFloor`, D1697): in a short window the favourites and
+                // pinned bots give way, and the count item is never clipped.
+                "--list-floor": listFloor(railItems.length, inbox),
                 "--fade-top": listEdges.up ? "12px" : "0px",
                 "--fade-bottom": listEdges.down ? "12px" : "0px",
               } as CSSProperties

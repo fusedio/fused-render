@@ -141,6 +141,20 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
     expect(kinds(inboxItems(seats, [], 4))).toEqual(["a", "b", "c", "+2"]);
   });
 
+  // D1697 (QA left-1): a short bar's list never draws more slots than its box
+  // holds — one ring and the count item at the least — so the count item is
+  // never the slot that is clipped.
+  test("a short bar: as many slots as fit, down to one ring and the count item", () => {
+    const seats = inboxSeatOrder(["a", "b", "c", "d", "e"].map((k, i) => seat(k, { status: "in_progress", last_active: 50 - i })));
+    expect(kinds(inboxItems(seats, [], 3))).toEqual(["a", "b", "+3"]);
+    expect(kinds(inboxItems(seats, [], 2))).toEqual(["a", "+4"]);
+    // Unmeasured (0) or under the floor: still one ring and the count item.
+    expect(kinds(inboxItems(seats, [], 1))).toEqual(["a", "+4"]);
+    expect(kinds(inboxItems(seats, [], 0))).toEqual(["a", "+4"]);
+    // Two items in two slots are two rings.
+    expect(kinds(inboxItems(seats.slice(0, 2), [], 0))).toEqual(["a", "b"]);
+  });
+
   // D1640: five rings at most, tasks and bots together; the rest behind the
   // count item, bots included.
   test("five rings at most, whatever the room: the rest is the count item's", () => {
@@ -176,7 +190,7 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   // every listed item is a ring or a row of its list — none lost, none twice.
   test("every listed item is a ring or behind the count item, and the count is exactly those behind it", () => {
     for (const n of [0, 1, 5, 6, 9, 10, 14, 30]) {
-      for (const slots of [0, 3, 4, 6, 12]) {
+      for (const slots of [0, 1, 2, 3, 4, 6, 12]) {
         const seats = inboxSeatOrder(Array.from({ length: n }, (_, i) => seat("t" + i, { status: i % 3 ? "done" : "in_progress", unread: 1, last_active: 1000 - i })));
         const bots = Array.from({ length: n }, (_, i) => bot({ id: "b" + i, status: i % 2 ? "running" : "error", last_ts: 999 - i }));
         const items = inboxItems(seats, bots, slots);

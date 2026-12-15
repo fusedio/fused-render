@@ -840,9 +840,27 @@ export function flatRail(seats: readonly RailRow[], now: number = Date.now()): R
   });
 }
 
+/** THE LEFT BAR'S LIST FLOOR IN A SHORT WINDOW (D1697; QA left-1: at
+ *  1000x440 no ring or count item showed, at 700x500 the count item stood
+ *  behind a favourite): one ring and the count item. The inbox never draws
+ *  more slots than its box holds, and its box never shrinks under this many
+ *  slots (`--list-floor`, claude-rail.css) — the favourites and pinned bots
+ *  give way and scroll in their own boxes instead. VS Code's activity bar
+ *  and Teams' app bar do the same: what does not fit goes behind the
+ *  overflow item, and that item always stays on screen. Was `SECTION_SLOTS`
+ *  (three), more than a short bar's box held, so the count item was the slot
+ *  clipped. */
+export const LIST_FLOOR = 2;
+
+/** How many slots the list's box keeps at the least for `items` drawn: its
+ *  cap's floor — `LIST_FLOOR` on the left bar's inbox, `SECTION_SLOTS` on the
+ *  classic rail (`capList`) — or every item when fewer. */
+export const listFloor = (items: number, inbox: boolean): number => Math.min(items, inbox ? LIST_FLOOR : SECTION_SLOTS);
+
 /** THE ONE LIST, CAPPED (`flatRail`): up to `slots` seats drawn whole; a
  *  longer list keeps its first `slots - 1` and ends in one count item for the
- *  rest — `capSections`' rule, for a single section. */
+ *  rest — `capSections`' rule, for a single section. Its box keeps the floor
+ *  (`listFloor`), so the count item is never clipped. */
 export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
   const n = Math.max(slots, SECTION_SLOTS);
   if (seats.length <= n) return seats.map((seat) => ({ kind: "seat", seat }));

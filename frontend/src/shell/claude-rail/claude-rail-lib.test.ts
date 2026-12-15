@@ -36,6 +36,7 @@ import {
   placeTabHref,
   queuedEditHref,
   capSections,
+  listFloor,
   moreLabel,
   sectionSlots,
   slotsThatFit,
@@ -728,6 +729,10 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(shape(capSections([...mk(5, A), ...mk(3, B, true)]))).toEqual(["a0", "a1", "active+3", "b0", "b1", "b2"]);
     expect(shape(capSections([...mk(1, A), ...mk(7, B, true)]))).toEqual(["a0", "b0", "b1", "others+5"]);
     expect(shape(capSections(mk(4, B, true)))).toEqual(["b0", "b1", "others+2"]);
+  });
+  it("the list's box keeps its cap's floor: two on the left bar's inbox, three on the classic rail (D1697)", () => {
+    expect([0, 1, 2, 7].map((n) => listFloor(n, true))).toEqual([0, 1, 2, 2]);
+    expect([0, 1, 2, 3, 7].map((n) => listFloor(n, false))).toEqual([0, 1, 2, 3, 3]);
   });
   it("the slots follow the rail's height: five tasks and a count at most, the other tabs' give way first", () => {
     // Room for both at their fullest: six slots each.

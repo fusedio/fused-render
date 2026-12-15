@@ -1733,8 +1733,12 @@ html.ws-panel-detaching * {
    10px and 5px on top and bottom"): the same gap and box as the list above,
    and their floor (claude-rail.css `--fav-floor`) counted in this measure's
    40px rows. */
+/* …and the list's floor (claude-rail.css `--list-floor`, D1697) in them. */
 :root.ws-host.tasks-left #sidebar .claude-rail-favs {
   min-height: calc(var(--fav-floor, 3) * 40px);
+}
+:root.ws-host.tasks-left #sidebar .claude-rail-chats {
+  min-height: calc(var(--list-floor, 0) * 40px);
 }
 /* The list is as tall as its rows at this measure (claude-rail.css
    `--list-rows`), and NO FADE at its edges (owner, 2026-12-13: "we have fade
