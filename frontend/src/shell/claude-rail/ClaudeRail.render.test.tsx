@@ -1043,3 +1043,36 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
     }
   });
 });
+
+describe("ClaudeRail's rings on a chat running again after its run broke (2026-12-15)", () => {
+  const rings = (r: ReactTestRenderer) =>
+    r.root.findAll((n) => n.type === "span" && typeof n.props.className === "string" && n.props.className.startsWith("schedule-ring "));
+
+  // The panel head said In progress (its own run); the left rail's inbox and
+  // favourites, off the row's raw `failed`, said Blocked.
+  test("in_progress with `failed` still on the row: no Blocked red, on either rail, listed or a favourite", async () => {
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        const r = await mountRail({
+          chats: [chat("a", { status: "in_progress", failed: true }), chat("f", { status: "in_progress", failed: true, starred: true })],
+        });
+        const ring = rings(r);
+        expect(ring.length).toBeGreaterThan(0);
+        for (const one of ring) {
+          expect(one.props.className).not.toContain("schedule-ring--failed");
+          expect(one.props.className).toContain("schedule-ring--in_progress");
+        }
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
+    }
+  });
+
+  test("settled with `failed`: the ring stays red", async () => {
+    const r = await mountRail({ chats: [chat("a", { status: "blocked", failed: true })] });
+    expect(rings(r).some((one) => one.props.className.includes("schedule-ring--failed"))).toBe(true);
+  });
+});
