@@ -3268,21 +3268,25 @@ export function ComposerCard({
               fixed={!!controls.backendFixed}
             />
           ) : null}
-          <ModelSelect
-            backend={controls.backend}
-            value={controls.model}
-            onChange={controls.setModel}
-            disabled={settingsFixed}
-            loading={controls.ready === false}
-          />
-          <EffortSelect
-            backend={controls.backend}
-            model={controls.model}
-            value={controls.effort}
-            onChange={controls.setEffort}
-            disabled={settingsFixed}
-            loading={controls.ready === false}
-          />
+          {/* AN EXPERT'S MODEL AND EFFORT ARE FIXED in its settings (`settingsFixed`): a pill
+              that cannot be picked only invites the click, so both are left out. */}
+          {settingsFixed ? null : (
+            <>
+              <ModelSelect
+                backend={controls.backend}
+                value={controls.model}
+                onChange={controls.setModel}
+                loading={controls.ready === false}
+              />
+              <EffortSelect
+                backend={controls.backend}
+                model={controls.model}
+                value={controls.effort}
+                onChange={controls.setEffort}
+                loading={controls.ready === false}
+              />
+            </>
+          )}
           <PermissionSelect
             backend={controls.backend}
             value={controls.permission}
