@@ -5736,6 +5736,7 @@ Superseded by D1597 (centring of a tab's label on the header line).
 ## D1585: Tabs mode: cross-page opens are a new tab or the exact-address tab; in-page hops stay (2026-12-04)
 Superseded by D1591 ("a file opened from a listing or a search is cross-page").
 Amended by D1596 (an exception to its exact-address rule).
+Amended by D1671 (of several tabs on the page, the right-most).
 - **Relation.** Supersedes WS-5's "the active tab goes there", WS-4/WS-46's page-level match for opens, and D1576's page-level match.
 - **Decision.** `planOpen` never takes over the tab on screen: a tab on the identical address (`sameUrl`: path and query exact, hash aside) is shown, else a new tab. One-tab pages whatever their query: Home, Tasks, Bots, a canvas editor (two frames would write one clone), and the settings pages, AI Models and Community (`singletonPage`). A frame's hop stays in its tab when `hopStaysInTab` says it is the same page, a section's sub-page, an explorer folder, or a replace; a file from a listing is cross-page.
 - **Why.** Owner: "anything that will be opened in left side ... should be new tab, unless it is already open"; cross-page only, exact URL, in-page navigation stays like Chrome. Preferences writes `?s=` into its address, so exact match duplicated it, hence singletons.
@@ -5788,6 +5789,7 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 
 ## D1596: A bare open of a rendered `.html` page shows the tab already on it, whatever its query (2026-12-07)
 Amends D1585 (an exception to its exact-address rule).
+Amended by D1671 (with the shown tab not among them, the right-most, not the newest).
 - **Decision.** In `planOpen`, an open of an `.html` explorer view with no query and no hash shows a tab already rendering that page (no `_mode` or `_render`), whatever its query; the shown tab wins, else the newest. Opens with a query or hash keep the exact rule; code/Git/chat views never match. Uninstall goes to the hub when the page on screen is under the app's folder.
 - **Why.** After D1595 quick links send a bare entry URL, but apps write state into their address (pin-remake's `?d=01-tokyo`), so every Recent click opened a new tab. A hash navigates the tab it lands on and would drop that tab's query.
 
@@ -6099,6 +6101,7 @@ Amended by D1673, D1684.
 Amends the panel's home-follows-tab rule (2026-12-07).
 - **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
 - **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+
 ## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
@@ -6172,3 +6175,12 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1670: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
+- **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. Back / Forward inside a tab stays in it when the page it lands on may be duplicated; a one-tab page still yields (WS-46). Home has no tab menu. On Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed and reads "One tab only" (tooltip: "This page opens in one tab only").
+- **Why.** Owner, 2026-12-14: "every tab should have duplicate tab in right click … NOTHING else should change". The one-tab pages stay one tab (D1585): a second one would never be found by an open, and two frames on one canvas would both write its clone (WS-46).
+
+## D1671: Of several tabs an open matches, the one on screen stays, else the right-most is shown (2026-12-14)
+Amends D1585, D1596.
+- **Decision.** Wherever an open finds more than one tab on its page (two duplicates, D1670): when the tab on screen is one of them, nothing moves, and a place chip naming its page stays a plain label (not a door), as with no duplicate; otherwise the one nearest the + is shown. This holds for every open (rows, favourites, the + menu, the inbox, search, notifications, chat links and place tags), an app's entry page, a note chip's page, and a rail chat's place. Hops, mode switches, reopens and pins from another window take the right-most.
+- **Why.** Owner, 2026-12-14: "the right most [closer to + button] tab should be active … when i click for new task in Fused, or click on Fused in right side claude sidebar it should open right most tab in tabbar". Same day: "if i am already on the same tab … navigation shouldn't go. if i am on a different tab … go to the right most tab"; the chip keeps its look.

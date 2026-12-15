@@ -194,13 +194,16 @@ describe("findTabByPageKey — a chip of another page's door", () => {
   ];
 
   test("finds the open tab by the page's key, ignoring non-document params", () => {
-    expect(findTabByPageKey(tabs, annotatePageKey("/explorer/view/w/b.html"))).toBe("b");
+    expect(findTabByPageKey(tabs.slice(0, 2), annotatePageKey("/explorer/view/w/b.html"))).toBe("b");
   });
 
-  test("two tabs on one page: the active one wins, else the first", () => {
+  test("two tabs on one page: the right-most wins (D1671)", () => {
     const key = annotatePageKey("/explorer/view/w/b.html");
-    expect(findTabByPageKey(tabs, key, "c")).toBe("c");
-    expect(findTabByPageKey(tabs, key, "a")).toBe("b");
+    expect(findTabByPageKey(tabs, key)).toBe("c");
+    // The active one stays: the chip never switches away from where it is.
+    expect(findTabByPageKey(tabs, key, "b")).toBe("b");
+    expect(findTabByPageKey(tabs, key, "a")).toBe("c");
+    expect(findTabByPageKey(tabs.slice(0, 2), key)).toBe("b");
   });
 
   test("no tab shows it: null, so the host opens the note's url instead", () => {
@@ -241,15 +244,16 @@ describe("annotatePlaceKey — a page whatever its view", () => {
     expect(tabNoteCounts([{ id: "t", url: "/explorer/view/w/d.html?_snapshot=abc" }], counts).size).toBe(0);
   });
 
-  test("findTabByPlace: the tab on the same file in another view, the active one first", () => {
+  test("findTabByPlace: the tab on the same file in another view, the right-most of several (D1671)", () => {
     const tabs = [
       { id: "a", url: "/explorer/view/w/d.html" },
       { id: "b", url: "/explorer/view/w/d.html?_mode=code" },
       { id: "c", url: "/explorer/view/w/d.html?_snapshot=abc" },
     ];
     const key = annotatePageKey("/explorer/view/w/d.html?_mode=code");
-    expect(findTabByPlace(tabs, key)).toBe("a");
-    expect(findTabByPlace(tabs, key, "b")).toBe("b");
+    expect(findTabByPlace(tabs, key)).toBe("b");
+    expect(findTabByPlace(tabs, key, "a")).toBe("a");
+    expect(findTabByPlace([tabs[0], tabs[2]], key)).toBe("a");
     expect(findTabByPlace([tabs[2]], key)).toBeNull();
   });
 });

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-14T17:50:43.902Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "secondaryTap",
+        "summary": "secondary-tap tab \"Tasks\"",
+        "target": {
+          "role": "tab",
+          "name": "Tasks"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tabs-duplicate.e2e.ts::Duplicate%20tab::Duplicate%20is%20greyed%20in%20the%20menu%20of%20a%20page%20that%20is%20one%20tab%20only",
+      "targetId": "chromium",
+      "instructionDigest": "546aef568e102c2513c1549a1b579bfd77fb52cfa464ad2948088a46feab7c0a",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Right-clicked the Tasks tab (#n12); a context menu opened with items Pin, Duplicate (disabled), and Close.",
+    "startPath": "/tasks?_tabs=%2Fhome,.",
+    "endPath": "/tasks?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "Close Tasks"
+      },
+      {
+        "text": "Pin"
+      },
+      {
+        "text": "Duplicate"
+      },
+      {
+        "text": "Close"
+      },
+      {
+        "role": "tab",
+        "name": "Tasks Close Tasks",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "menuitem",
+        "name": "Pin"
+      },
+      {
+        "role": "menuitem",
+        "name": "Duplicate"
+      },
+      {
+        "role": "menuitem",
+        "name": "Close"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "tab",
+        "name": "Tasks",
+        "states": [
+          "selected"
+        ]
+      }
+    ],
+    "endWaitMs": 14024,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

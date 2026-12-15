@@ -445,6 +445,32 @@ function oneTabPerPage(url: string): boolean {
   return isHomeUrl(url) || ownTabKind(url) !== null || isCanvasPage(url) || singletonPage(url) !== null;
 }
 
+/** CAN A TAB ON `url` BE DUPLICATED (the tab's menu, D1670)? Every page but
+ *  the ones that are one tab by rule (`oneTabPerPage`): a second Home, Tasks
+ *  or Bots tab, settings page or section would be found by nothing, and two
+ *  frames on one canvas would both write its clone (WS-46). */
+export function canDuplicateTab(url: string): boolean {
+  return !oneTabPerPage(url);
+}
+
+/** THE RIGHT-MOST TAB WINS (D1671; owner, 2026-12-14: "the right most
+ *  [closer to + button] tab should be active"): the highest index of `list`
+ *  that `pred` holds for, else -1. Every pick of a tab among several on one
+ *  page asks this, never the first. */
+export function lastIndexWhere<T>(list: readonly T[], pred: (item: T, index: number) => boolean): number {
+  for (let i = list.length - 1; i >= 0; i--) if (pred(list[i], i)) return i;
+  return -1;
+}
+
+/** THE TAB ON SCREEN FIRST, THEN THE RIGHT-MOST (D1671; owner, 2026-12-14:
+ *  "if i am already on the same tab … navigation shouldn't go; if i am on a
+ *  different tab … go to the right most tab"): `active` when `pred` holds for
+ *  it, else `lastIndexWhere`. */
+export function shownElseRightmost<T>(list: readonly T[], active: number, pred: (item: T, index: number) => boolean): number {
+  if (active >= 0 && active < list.length && pred(list[active], active)) return active;
+  return lastIndexWhere(list, pred);
+}
+
 /**
  * TWO TAB ADDRESSES ARE THE SAME (D1585, the owner's "exact URL match"): the
  * path decoded segment by segment as the router reads it, `/` the same as
@@ -494,26 +520,32 @@ export function showNavigates(at: string, url: string): boolean {
  *     except a BARE open of an `.html` explorer view (an app's entry page,
  *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
- * leave guard is never asked.
+ * leave guard is never asked. Of several tabs a rule finds (a duplicate,
+ * D1670): the tab on screen (`active`) when it is one of them — nothing
+ * moves — else the right-most (D1671).
  */
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
+  // OF SEVERAL TABS ON THE PAGE (a duplicate, D1670): the one on screen stays
+  // when it is on the page, else the one nearest the + is shown (D1671).
   if (oneTabPerPage(url)) {
-    const hit = urls.findIndex((u) => sameTab(u, url));
+    const hit = shownElseRightmost(urls, active, (u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  let hit = urls.findIndex((u) => sameUrl(u, url));
+  // A bare entry open asks by PAGE from the start (below): the tab on screen
+  // or the right-most tab rendering it, its bare tab or one whose page wrote
+  // a query since — an exact bare tab further left must not win over it
+  // (D1671; CodeRabbit on #2949).
+  const entry = isBareRenderedHtml(url);
+  let hit = entry ? -1 : shownElseRightmost(urls, active, (u) => sameUrl(u, url));
   // A BARE open of a page shown rendered (a quick link to an app: its entry
   // page, D1595) shows the tab already on that page even when the page has
   // written its own state into the address since (`?d=…`, a chat pane's
   // `_side`) — else every Recent click on such an app made another tab
   // (owner, 2026-12-07, PR #2723). An open that carries a query or a hash
   // keeps the exact-address rule (a hash navigates the tab it lands on, which
-  // would drop that tab's own query). Of several tabs on the page: the one on
-  // screen (`active`), else the newest — the one the reader opened last.
-  if (hit === -1 && isBareRenderedHtml(url)) {
-    if (active >= 0 && active < urls.length && sameRenderedPage(urls[active], url)) hit = active;
-    else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
-  }
+  // would drop that tab's own query). Of several tabs on the page: the one
+  // on screen, else the right-most (D1671).
+  if (entry) hit = shownElseRightmost(urls, active, (u) => sameRenderedPage(u, url));
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
 }
 
@@ -627,7 +659,8 @@ export function tabAlreadyOn(urls: readonly string[], self: number, url: string)
   // The Bots tab going to another of its own pages is not moving either; any
   // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
   if (own === undefined || sameTab(own, url)) return -1;
-  return urls.findIndex((u, i) => i !== self && sameTab(u, url));
+  // Of several, the right-most (D1671).
+  return lastIndexWhere(urls, (u, i) => i !== self && sameTab(u, url));
 }
 
 /** `url` with its `_mode` made `mode`'s ("" drops it) — `shown`, the mode
@@ -666,7 +699,7 @@ export function planModeSwitch(
 ): { index: number; mode: string | null; navigate: string | null } | null {
   const own = urls[self];
   if (own === undefined || !samePath(own, url) || samePage(own, url)) return null;
-  const index = urls.findIndex((u, i) => i !== self && samePage(u, url));
+  const index = lastIndexWhere(urls, (u, i) => i !== self && samePage(u, url));
   if (index === -1) return null;
   const want = modeOf(url);
   const same = (want || defaultMode) === (modeOf(urls[index]) || defaultMode);
@@ -714,11 +747,14 @@ export function modeOnlyHop(other: string, url: string): string | null {
 /**
  * Where a tab that LANDED on a page another tab shows is put back (WS-46):
  * the page it stood on (`urls[self]`), or nowhere — it closes — when that is
- * no page of its own either (empty, or one another tab shows).
+ * no page of its own either (empty, or a one-tab page another tab shows).
+ * A page that may be duplicated (D1670) is kept even when another tab shows
+ * it too: a duplicate that yields goes back to where it stood.
  */
 export function landingReturn(urls: readonly string[], self: number): string | null {
   const prev = urls[self];
-  if (!prev || urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
+  if (!prev) return null;
+  if (!canDuplicateTab(prev) && urls.some((u, i) => i !== self && sameTab(u, prev))) return null;
   return prev;
 }
 
@@ -1251,40 +1287,23 @@ export function annotatePageOf(
 
 /**
  * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-55): what a chip of
- * another page's note switches to. `tabs` carry each tab's CURRENT address;
- * the first in strip order wins, the active one first when two show the same
- * page (so the chip never "switches" away from where it already is).
+ * another page's note switches to. `tabs` carry each tab's CURRENT address,
+ * in strip order; of two on the same page the active one (the chip never
+ * "switches" away from where it already is), else the right-most (D1671).
  */
-export function findTabByPageKey(
-  tabs: Iterable<{ id: string; url: string }>,
-  key: string,
-  active?: string,
-): string | null {
-  let first: string | null = null;
-  for (const t of tabs) {
-    if (annotatePageKey(t.url) !== key) continue;
-    if (t.id === active) return t.id;
-    if (first === null) first = t.id;
-  }
-  return first;
+export function findTabByPageKey(tabs: readonly { id: string; url: string }[], key: string, active?: string): string | null {
+  const at = tabs.findIndex((t) => t.id === active);
+  return tabs[shownElseRightmost(tabs, at, (t) => annotatePageKey(t.url) === key)]?.id ?? null;
 }
 
 /** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
  *  while the note was made in its Code view), or null: the door switches that
- *  tab's view rather than opening the file a second time. */
-export function findTabByPlace(
-  tabs: Iterable<{ id: string; url: string }>,
-  key: string,
-  active?: string,
-): string | null {
-  const place = annotatePlaceKey;
-  let first: string | null = null;
-  for (const t of tabs) {
-    if (place(annotatePageKey(t.url)) !== place(key)) continue;
-    if (t.id === active) return t.id;
-    if (first === null) first = t.id;
-  }
-  return first;
+ *  tab's view rather than opening the file a second time. Of several, the
+ *  active one, else the right-most (D1671). */
+export function findTabByPlace(tabs: readonly { id: string; url: string }[], key: string, active?: string): string | null {
+  const place = annotatePlaceKey(key);
+  const at = tabs.findIndex((t) => t.id === active);
+  return tabs[shownElseRightmost(tabs, at, (t) => annotatePlaceKey(annotatePageKey(t.url)) === place)]?.id ?? null;
 }
 
 /** THE UNSENT NOTES EACH PANEL CHAT MOUNT REPORTED, by its mount id (SPEC §56
@@ -1497,6 +1516,19 @@ export function readFrameLoc(frame: { contentWindow: Window | null } | null | un
     return loc.pathname + loc.search;
   } catch {
     return null;
+  }
+}
+
+/** A tab frame's live `#fragment` ("" when none, not loaded, cross-origin or
+ *  gone). Kept apart from `readFrameLoc`, whose hashless address every match
+ *  and the persisted strip read; only a Duplicate (D1670) carries it. */
+export function readFrameHash(frame: { contentWindow: Window | null } | null | undefined): string {
+  try {
+    const loc = frame?.contentWindow?.location;
+    if (!loc || loc.href === "about:blank") return "";
+    return loc.hash;
+  } catch {
+    return "";
   }
 }
 

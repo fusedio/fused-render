@@ -150,9 +150,11 @@ import {
   parseRight,
   openMovesTab,
   planOpen,
+  canDuplicateTab,
   hopStaysInTab,
   showNavigates,
   type HopHint,
+  readFrameHash,
   readFrameLoc,
   annotatePageOf,
   findTabByPageKey,
@@ -718,8 +720,17 @@ export default function WorkspaceHost({
     // that bypassed it (a plain anchor, a location.assign): open that page as
     // a tab, put the pinned one back where it stood.
     // Not on a traversal: Back / Forward within the tab is the reader's own
-    // history, wherever it was before the pin.
-    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc) && !panelPinLanding(t.url, loc)) {
+    // history, wherever it was before the pin. Nor on a Back that comes as a
+    // whole-document load onto a page that may stand in two tabs (D1670): it
+    // is the same step (CodeRabbit on #2949).
+    if (
+      t.pinned &&
+      !traversed &&
+      !(replayed && loc && canDuplicateTab(loc)) &&
+      loc &&
+      !samePinnedPage(t.url, loc) &&
+      !panelPinLanding(t.url, loc)
+    ) {
       const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
         iframe.contentWindow?.location.replace(back);
@@ -751,14 +762,24 @@ export default function WorkspaceHost({
     if (loc) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.indexOf(id);
-      const hit = tabAlreadyOn(urls, self, loc);
+      const on = tabAlreadyOn(urls, self, loc);
+      // BACK / FORWARD INSIDE A TAB STAYS IN IT when the page it lands on may
+      // stand in two tabs (`canDuplicateTab`, D1670): a copy that walked into
+      // a subfolder goes Back to the page it was copied on, although its
+      // source still shows it — that step is the tab's own history. (It was
+      // handed to the other tab, and Forward then did nothing.) A page that
+      // is one tab by rule (a canvas, Tasks, …) still yields. `replayed`,
+      // not `traversed` alone: a Back that comes as a whole-document load (a
+      // page that is not the SPA's, `/render`) is that same step (CodeRabbit
+      // on #2949).
+      const hit = replayed && canDuplicateTab(loc) ? -1 : on;
       // A retired `_panel` pin that redirected onto a page another tab shows:
       // going back would restore the sentinel, which redirects again. The pin
       // migrates to the landing, this tab goes (a host close, no unpin), and
       // the tab already there takes the pin (`applyPins`; once the list is
       // read, if it is not yet).
-      if (hit !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
-        const keep = st.order[hit];
+      if (on !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
+        const keep = st.order[on];
         const wasActive = id === st.active;
         migratePanelPin(t.url, loc);
         close(id);
@@ -1176,6 +1197,31 @@ export default function WorkspaceHost({
     if (riding) pend(t.id, riding, null);
     activate(t.id, "push");
     shut();
+  };
+
+  // DUPLICATE (the tab's menu; D1670, owner, 2026-12-14: "every tab should
+  // have duplicate tab in right click … NOTHING else should change"): a new
+  // tab on the address the tab stands on NOW (its frame's own location: a
+  // query, a mode), at the strip's end beside the +, shown — one history
+  // step, as an open. Its own id and frame; the source keeps its seat, pin
+  // and scroll, the panel stays. Never pinned (one pin per page, WS-58), no
+  // desk stamp (no app was opened). Not on a page that is one tab by rule
+  // (`canDuplicateTab`). Its title, icon and place come along, so the strip
+  // never draws it untitled while it loads.
+  const duplicate = (id: string) => {
+    const t = st.tabs.get(id);
+    if (!t || st.order.indexOf(id) <= 0) return;
+    const frame = frames.get(id);
+    const url = splitArrival(readFrameLoc(frame) ?? t.url).keep;
+    if (!canDuplicateTab(url)) return;
+    // The frame's `#fragment` comes along (a section it scrolled to): it
+    // rides the copy's `src` only, `makeTab` keeping its `url` hashless as
+    // every match and the persisted strip read it.
+    const copy = makeTab(url + readFrameHash(frame), undefined, t.docTitle, t.place, false);
+    copy.icon = t.icon;
+    st.tabs.set(copy.id, copy);
+    st.order = [...st.order, copy.id];
+    activate(copy.id, "push");
   };
 
   // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
@@ -2540,6 +2586,7 @@ export default function WorkspaceHost({
       // No × on a pinned tab (owner, 2026-12-02), Home's among them; the last
       // other tab has one.
       closable: !t.pinned,
+      duplicable: i > 0 && canDuplicateTab(t.url),
       ...(notes ? { notes } : {}),
     };
   });
@@ -2738,8 +2785,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, duplicate, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, duplicate, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -2751,6 +2798,7 @@ export default function WorkspaceHost({
     onMenuClose: (id: string) => now.current.closeByUser(id),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
+    onDuplicate: (id: string) => now.current.duplicate(id),
     onHide: () => void now.current.openRightView(null),
     onDragClose: () => now.current.openRightView(null),
     // The chat's head dragged out into a floating window (WorkspacePanel
@@ -3005,6 +3053,7 @@ export default function WorkspaceHost({
           onClose={doors.onClose}
           onMenuClose={doors.onMenuClose}
           onPin={doors.onPin}
+          onDuplicate={doors.onDuplicate}
           onReorder={doors.onReorder}
           plus={plus}
           onEmptyMenu={openNewMenuFromStrip}
