@@ -6384,6 +6384,9 @@ export function provisionalTasks(rows: TaskPulseTask[]): Task[] {
     last_active: row.last_active,
     happened_at: row.happened_at,
     message_count: 0,
+    // The open-chat reader's news counter (D1693): carried, so the listing
+    // landing over a provisional row is no news.
+    ...(row.happened_count !== undefined ? { happened_count: row.happened_count } : {}),
     // From pulse since 2026-09-09: the Board's Upcoming lane sorts by it, and a
     // default of 0 put every provisional card at the bottom of that lane until
     // the listing landed and moved it (review, #1079). BOTH fields: namedNextRun

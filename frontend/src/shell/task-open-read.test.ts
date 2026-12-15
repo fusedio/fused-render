@@ -3,7 +3,16 @@
 // carry unread messages that should be marked as they arrive.
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
-import { holdOpenTask, openTaskKeys, readCardHeldTasks, readHeldOpenTasks, unreadOpenKeys } from "@shell/task-open-read";
+import {
+  autoReadKeys,
+  chatOnScreen,
+  holdOpenTask,
+  newsMark,
+  openTaskKeys,
+  readCardHeldTasks,
+  readHeldOpenTasks,
+  type SeenMarks,
+} from "@shell/task-open-read";
 
 function task(over: Partial<TaskPulseTask> = {}): TaskPulseTask {
   return {
@@ -105,13 +114,91 @@ describe("who holds a chat open (D1648)", () => {
   });
 });
 
-describe("unreadOpenKeys", () => {
-  test("only open tasks with unread messages are returned", () => {
-    const rows = [task({ unread: 2 }), task({ key: "s2", session_id: "s2", unread: 3 })];
-    expect(unreadOpenKeys(rows, ["s1"])).toEqual(["s1"]);
+// THE UNREAD RULE (D1693): a task turns read when its chat is opened on
+// screen, or when something new happens while it is shown — never because it
+// closed, or merely stayed open. So "Mark as unread" on a chat on screen holds
+// until the next open or the next news, in this tab and in any other.
+describe("autoReadKeys (the unread rule)", () => {
+  const row = (over: Partial<TaskPulseTask> = {}) => task({ unread: 1, happened_count: 2, ...over } as Partial<TaskPulseTask>);
+
+  test("an unread chat that opens with the reader here is read", () => {
+    const seen: SeenMarks = new Map();
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual(["s1"]);
   });
 
-  test("an open task with nothing unread is left alone", () => {
-    expect(unreadOpenKeys([task({ unread: 0 })], ["s1"])).toEqual([]);
+  test("a read chat that opens asks nothing", () => {
+    expect(autoReadKeys([row({ unread: 0 })], ["s1"], true, new Map())).toEqual([]);
+  });
+
+  test("Mark as unread on a chat that stays open holds", () => {
+    const seen: SeenMarks = new Map();
+    expect(autoReadKeys([row({ unread: 0 })], ["s1"], true, seen)).toEqual([]);
+    // The hand mark: unread again, nothing new happened.
+    for (let poll = 0; poll < 3; poll++) expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual([]);
+  });
+
+  test("…until something new happens in it", () => {
+    const seen: SeenMarks = new Map();
+    autoReadKeys([row({ unread: 0 })], ["s1"], true, seen);
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual([]);
+    expect(autoReadKeys([row({ unread: 2, happened_count: 3 } as Partial<TaskPulseTask>)], ["s1"], true, seen)).toEqual(["s1"]);
+  });
+
+  test("closing reads nothing; the next open after the mark reads it", () => {
+    const seen: SeenMarks = new Map();
+    autoReadKeys([row({ unread: 0 })], ["s1"], true, seen);
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual([]);
+    // Closed (by its ring, ×, Esc, an outside press): nothing is asked.
+    expect(autoReadKeys([row()], [], true, seen)).toEqual([]);
+    expect(autoReadKeys([row()], [], true, seen)).toEqual([]);
+    // Opened again.
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual(["s1"]);
+  });
+
+  test("away, nothing is read; back, only what is new or newly opened is", () => {
+    const seen: SeenMarks = new Map();
+    autoReadKeys([row({ unread: 0 })], ["s1"], true, seen);
+    // Marked unread (here or in another tab) while the reader is away…
+    expect(autoReadKeys([row()], ["s1"], false, seen)).toEqual([]);
+    // …and their return to the chat that stayed open opens nothing.
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual([]);
+    // News that landed while away is read on return.
+    expect(autoReadKeys([row({ happened_count: 4 } as Partial<TaskPulseTask>)], ["s1"], false, seen)).toEqual([]);
+    expect(autoReadKeys([row({ happened_count: 4 } as Partial<TaskPulseTask>)], ["s1"], true, seen)).toEqual(["s1"]);
+  });
+
+  test("a chat opened while the reader is away is read on their return", () => {
+    const seen: SeenMarks = new Map();
+    expect(autoReadKeys([row()], ["s1"], false, seen)).toEqual([]);
+    expect(autoReadKeys([row()], ["s1"], true, seen)).toEqual(["s1"]);
+  });
+
+  test("two tabs agree: a mark made elsewhere holds in a tab that shows the chat", () => {
+    // Tab B has had the chat open and read; tab A marks it unread. B's next
+    // polls see the same counter, so B leaves the mark alone.
+    const tabB: SeenMarks = new Map();
+    autoReadKeys([row({ unread: 0 })], ["s1"], true, tabB);
+    expect(autoReadKeys([row()], ["s1"], true, tabB)).toEqual([]);
+  });
+
+  test("only shown chats are touched", () => {
+    const rows = [row(), row({ key: "s2", session_id: "s2" })];
+    expect(autoReadKeys(rows, ["s2"], true, new Map())).toEqual(["s2"]);
+  });
+
+  test("the news mark falls back to the message count and last happening on an older server", () => {
+    const old = task({ unread: 1, happened_at: 10, message_count: 2 } as Partial<TaskPulseTask>);
+    expect(newsMark(old)).toBe("2:10");
+    expect(newsMark(row())).toBe("n2");
+  });
+});
+
+describe("chatOnScreen", () => {
+  test("a chat held open by a card or the panel is on screen; let go, it is not", () => {
+    expect(chatOnScreen("x")).toBe(false);
+    const release = holdOpenTask("x", "card");
+    expect(chatOnScreen("x")).toBe(true);
+    release();
+    expect(chatOnScreen("x")).toBe(false);
   });
 });

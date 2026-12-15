@@ -61,7 +61,8 @@ import { forgetSessionSeed } from "./useRecentTasks";
 import { useAgent } from "./agent-context";
 import ContextMenu, { type MenuItem } from "@platform/ui/ContextMenu";
 import { archiveNeedsConfirm, useArchiveConfirm, type ArchiveFacts } from "@shell/archive-confirm";
-import { readListingOnce } from "@shell/tasksPulse";
+import { readListingOnce, readTasksRows, useTasksPulseRows } from "@shell/tasksPulse";
+import { readFromMenu } from "@shell/task-open-read";
 import { agentNamed, isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
 
 /** Live by the listing's own clock (T:13166-13169). `needs_attention` is NOT
@@ -353,7 +354,9 @@ export interface KebabProps {
    *   * `openChat`: the chat into the right panel — only where it is not on
    *     screen already (a right-clicked ring, never the ⋮ of its own head);
    *   * `favourite`: the head's star, as words;
-   *   * `unread`: read or unread, whichever the task is not.
+   *   * `unread`: read or unread, whichever the task is not. Absent, the
+   *     menu finds the task by `sessionId` in the pulse and offers the same
+   *     row (D1693: every task menu has it).
    */
   openChat?: (() => void) | undefined;
   favourite?: { on: boolean; onToggle: () => void } | undefined;
@@ -423,11 +426,24 @@ export function useTaskMenu(
     extraItems,
     openChat,
     favourite,
-    unread,
+    unread: unreadProp,
   }: KebabProps,
   startOpen: boolean,
 ) {
   const [open, setOpen] = useState(startOpen);
+  // MARK AS READ / UNREAD ON EVERY TASK MENU (D1693; owner, 2026-12-15:
+  // "in kebab menu everywhere for tasks let's have mark as unread options").
+  // A host that knows the task's read state better (the rail, whose press
+  // hollows a ring before the pulse agrees) hands it in; every other ⋮ — the
+  // panel's chat, a chat page, the Tasks page's panel, a card's — finds the
+  // task by its session in the shared pulse, read while the menu is open.
+  useTasksPulseRows(open && !unreadProp && !!sessionId);
+  const pulseRow = open && !unreadProp && sessionId
+    ? readTasksRows().find((r) => r.session_id === sessionId) ?? null
+    : null;
+  const unread = unreadProp ?? (pulseRow
+    ? { on: pulseRow.unread > 0, onToggle: () => readFromMenu(pulseRow.key, !(pulseRow.unread > 0)) }
+    : undefined);
   const [erasing, setErasing] = useState(false);
   /** Archive and download calls still out (`idle`). */
   const [working, setWorking] = useState(0);

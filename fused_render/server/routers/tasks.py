@@ -5284,6 +5284,10 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         "last_active": surfaced,
         "happened_at": happened,
         "message_count": total,
+        # …and how many of them have happened (`_happened_count`): the news
+        # counter the open-chat reader compares, so a hand-made unread mark on
+        # a chat on screen holds until something new happens (D1693).
+        "happened_count": _happened_count(total, unfired),
         # The next run, and the entry it belongs to — `min(at)` over every
         # pending entry, not over the window below. 0.0 / "" when the task has
         # nothing pending, which is how every other absent time on this row
@@ -5658,6 +5662,7 @@ def _draft_row(ident: str, record: dict, number: str = "",
         # reads this field and must not put an app on the desk over a form.
         "happened_at": 0.0,
         "message_count": 0,
+        "happened_count": 0,
         "next_run": 0.0,
         "next_run_entry": "",
         "next_run_repeats": False,
@@ -5758,6 +5763,7 @@ def _new_chat_draft_row(key: str, record: dict, number: str = "",
         "last_active": updated,
         "happened_at": 0.0,
         "message_count": 0,
+        "happened_count": 0,
         "next_run": 0.0,
         "next_run_entry": "",
         "next_run_repeats": False,
@@ -6304,6 +6310,18 @@ def _mark_unread(messages: list[dict], key: str, read: dict) -> int:
     return count
 
 
+def _happened_count(total: int, unfired: list[dict]) -> int:
+    """How many of a task's messages have HAPPENED: every message, less those
+    still waiting on the clock (pending, cancelled, skipped). It moves exactly
+    when one more message can be unread — a typed one, a scheduled one firing —
+    and never on a hand-made unread mark or a reply still streaming, which is
+    what lets the client tell news from a "Mark as unread" (D1693,
+    shell/task-open-read `autoReadKeys`)."""
+    waiting = sum(1 for entry in unfired
+                  if _entry_state(entry) in ("pending", "cancelled", "skipped"))
+    return max(0, total - waiting)
+
+
 def _unread_count(task: dict, total: int, unfired: list[dict],
                   read: dict) -> int:
     """How many of a task's messages are unread, WITHOUT reading the whole
@@ -6318,10 +6336,8 @@ def _unread_count(task: dict, total: int, unfired: list[dict],
     to resolve exactly. The Show-more endpoint is exact."""
     if not tasks_store.initialized(read):
         return 0  # the day-one baseline has not been stamped yet
-    waiting = sum(1 for entry in unfired
-                  if _entry_state(entry) in ("pending", "cancelled", "skipped"))
-    return max(0, total - tasks_store.read_count(read, task["key"], total)
-               - waiting)
+    return max(0, _happened_count(total, unfired)
+               - tasks_store.read_count(read, task["key"], total))
 
 
 # Which rows the listing puts at the top, ahead of recency. Two ranks and then
@@ -7762,6 +7778,10 @@ _PULSE_FIELDS = (
     # row's unread. `last_active` cannot stand in — a recurring task whose run
     # finished early keeps its due time there and the digest would not move.
     "happened_at",
+    # The open-chat reader's news counter (D1693, `_happened_count`): a chat on
+    # screen is read again only when this moves, so a "Mark as unread" on it
+    # holds — in every tab — until something new happens or it is opened again.
+    "happened_count",
     # The Tasks page paints these rows before its own listing answers
     # (shell/tasks-lib provisionalTasks), and the Board's Upcoming lane sorts by
     # the next run: without it a provisional card sat at the bottom of the lane

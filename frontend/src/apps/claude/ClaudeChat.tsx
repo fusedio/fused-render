@@ -202,6 +202,7 @@ import { TaskGitMenu } from "@shell/TaskGitMenu";
 // the strip and the identity line below are one head — the same one every
 // other task view draws.
 import { TaskHead } from "@shell/TaskHead";
+import { useHeadUnread } from "@shell/task-open-read";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import { TaskPeekProject } from "@shell/TaskPeekWho";
 import { StatusIcon } from "@shell/ScheduleTaskViews";
@@ -7626,6 +7627,9 @@ function ChatBody(props: ChatBodyProps) {
   // (2026-11-19's "PR first, then worktree" priority) are the git menu's rows
   // now, behind its one icon on the left (`gitMenu`); only a host's own
   // `headerExtra` keeps a chip seat.
+  // ONE UNREAD STATE WITH THE RING (D1693): read while open, but a
+  // "Mark as unread" made on this chat shows on its head as on every ring.
+  const headUnread = useHeadUnread(inChat ? head.task : null, inChat);
   const unifiedHead = headUnified ? (
     <TaskHead
       className="c-task-head"
@@ -7699,6 +7703,7 @@ function ChatBody(props: ChatBodyProps) {
             </>
       }
       kebab={kebabMenu}
+      {...(headUnread > 0 ? { ring: { unread: true } } : {})}
       // The ring's Archive leaves through the ⋮'s door (`onBack`, the
       // landing); an Unarchive stays on the chat.
       onFiled={(kind) => {

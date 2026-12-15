@@ -10,7 +10,7 @@
 ## Consistency
 - One word per concept everywhere; same status → same colour, icon and casing in every view.
 - Same element (row, card, chip, menu, head) → same look and behaviour wherever it shows. See twins.md.
-- One unread state: dots clear everywhere together. Open on screen counts as read; NEW only for unread.
+- One unread state: dots clear everywhere together. Opening counts as read; a close never does; Mark as unread holds until the next open or news (D1693). NEW only for unread.
 - Same task state shows the same ring on rail, card head and list row.
 - Tooltips on rail rings and doors: title only, one line, same form when active. (D1584)
 - Every column header: one band, one padding. (D1584)

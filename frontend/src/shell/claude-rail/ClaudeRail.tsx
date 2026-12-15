@@ -364,7 +364,7 @@ import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } fro
 import { botHasUnread, botsPulseAnswered, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
-import { onTaskKeptUnread, useCardHeldTasks } from "@shell/task-open-read";
+import { chatOnScreen, onTaskMarkedUnread, readFromMenu, useCardHeldTasks } from "@shell/task-open-read";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
 import { topWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -409,7 +409,7 @@ import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
 import { inboxBotKeep, inboxItems, inboxListBots, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
-import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
+import { railTaskMenu, starFromMenu } from "./rail-task-menu";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -1195,12 +1195,12 @@ export function ClaudeRail({
   useEffect(() => {
     setMarks((m) => keepMarks(m, rows));
   }, [rows]);
-  // A HAND-MADE UNREAD MARK (task-open-read `keepTaskUnread`, D1640) ends the
-  // ring's own read mark, whoever made it (this rail's menu, a window's ⋮):
-  // the dot comes back with the pulse that says so.
+  // A HAND-MADE UNREAD MARK (task-open-read `readFromMenu`, D1693) ends the
+  // ring's own read mark, whoever made it (this rail's menu, a window's ⋮,
+  // any chat head's ⋮): the dot comes back with the pulse that says so.
   useEffect(
     () =>
-      onTaskKeptUnread((key) =>
+      onTaskMarkedUnread((key) =>
         setMarks((m) => {
           if (!m.has(key)) return m;
           const next = new Map(m);
@@ -1242,6 +1242,14 @@ export function ClaudeRail({
     },
     [dropMark],
   );
+  /** A PRESS THAT OPENS reads (task-open-read, the unread rule's first way,
+   *  D1693): only a chat not on screen already. The ring of an open window
+   *  closes it, keeps it or raises it — and a chat the panel shows stays
+   *  where it is — so that press reads nothing: closing never marks read,
+   *  and a "Mark as unread" made on that chat holds. */
+  const readOnOpen = (t: TaskPulseTask) => {
+    if (!chatOnScreen(t.key)) clearUnread(t);
+  };
 
   // THE HOVER CARD (header; RailPeek.tsx). `peekKey` is what the card shows,
   // `kept` the chats that stay mounted behind it (newest first), both written
@@ -3567,7 +3575,7 @@ export function ClaudeRail({
     const t = seat.pulse;
     const row = seat.row;
     hideHint();
-    clearUnread(t);
+    readOnOpen(t);
     setLastChat(lastChatId(t));
     // A draft opens its New task card — bar one the panel holds (D1692,
     // rail-panel `panelTakesDraft`), when no card stands on it already.
@@ -3613,7 +3621,7 @@ export function ClaudeRail({
       // page. Never `pressRing`: a card pinned on a ring this rail does not
       // draw shows nothing and quiets the rings' hover.
       hideHint();
-      clearUnread(t);
+      readOnOpen(t);
       setLastChat(lastChatId(t));
       if (openInPanel(t, seat.row)) return;
       const href = seatHref(seat);
@@ -3885,15 +3893,14 @@ export function ClaudeRail({
         panel.open && panelShowsTask(panel.shows, t)
           ? undefined
           : () => {
-              clearUnread(t);
+              readOnOpen(t);
               setLastChat(lastChatId(t));
               openInPanel(t, seat.row);
             },
       star: { on: !!t.starred, onToggle: () => void starFromMenu(t.key, !t.starred, refreshListing) },
-      // BOTH WAYS, ON SCREEN OR NOT (D1640): a chat on screen (the right
-      // panel, a window holding it) reads its own news again, so until D1640
-      // only "Mark as read" stood there; the hand-made unread mark is now
-      // kept while its chat stays open (task-open-read `keepTaskUnread`).
+      // BOTH WAYS, ON SCREEN OR NOT (D1640, D1693): a hand-made unread mark
+      // holds until the chat's next open or something new in it, wherever it
+      // is shown (task-open-read, the unread rule).
       read: {
         unread,
         onToggle: () => {
@@ -4326,10 +4333,13 @@ export function ClaudeRail({
                     const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
                     if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
-                    // Opened, by either door below: read (header), and the
-                    // last ring pressed (header) — the favourites' own mark
-                    // for a ring in their section, the list's otherwise.
-                    clearUnread(t);
+                    // Opened, by either door below: read (header) — unless
+                    // its chat is on screen already, when this press closes,
+                    // keeps or raises it and reads nothing (`readOnOpen`,
+                    // D1693) — and the last ring pressed (header): the
+                    // favourites' own mark for a ring in their section, the
+                    // list's otherwise.
+                    readOnOpen(t);
                     if (foot || favRing) setLastFav(lastChatId(t));
                     else setLastChat(lastChatId(t));
                     // A DOUBLE-CLICK OPENS THE EXPANDED SIDEBAR (owner,

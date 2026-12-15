@@ -10,10 +10,9 @@
 // ring or on its row in the count item's list (ClaudeRail `openTaskMenu`)
 // both read `railTaskMenu`. The breakout row stays the window's: it needs the
 // chat on screen to pick from, which a ring is not.
-import { markTaskUnread, markWholeTaskRead, setTaskFavourite, type Task } from "@platform/lib/api";
+import { setTaskFavourite, type Task } from "@platform/lib/api";
 import { notify } from "@platform/lib/notifications";
 import { pokeTasks } from "@shell/tasksPulse";
-import { keepTaskUnread, letTaskRead } from "@shell/task-open-read";
 import type { KebabProps } from "@apps/claude/ui/Kebab";
 import { openInTasksItem } from "@platform/ui/openInTasks";
 import { taskColumn } from "@shell/tasks-lib";
@@ -81,30 +80,4 @@ export async function starFromMenu(key: string, on: boolean, after?: () => void)
   }
   after?.();
   pokeTasks();
-}
-
-/** THE MENU'S READ MARK, both ways (owner, 2026-12-11: "no option to …
- *  mark unread"): the whole task read, or its newest message unread again
- *  (`/api/tasks/read` `unread`); the pulse poked to say so. */
-export function readFromMenu(key: string, unread: boolean): void {
-  if (!unread) {
-    letTaskRead(key);
-    void markWholeTaskRead(key)
-      .catch(() => {})
-      .finally(() => pokeTasks());
-    return;
-  }
-  // A task with nothing that has happened yet (a scheduled one still
-  // pending) has no message to take back: the server changes nothing, and
-  // says so with a count of zero — said here, not passed off as done
-  // (CodeRabbit, PR #2850).
-  // A chat on screen keeps the mark: the open-task reader leaves it alone
-  // until the chat is closed (task-open-read `keepTaskUnread`, D1640).
-  keepTaskUnread(key);
-  void markTaskUnread(key)
-    .then((res) => {
-      if (res.unread === 0) notify({ title: "Nothing to mark unread yet — no message has arrived" });
-    })
-    .catch(() => {})
-    .finally(() => pokeTasks());
 }

@@ -572,8 +572,11 @@ def test_sidebar_pulse_is_the_compact_projection_of_the_task_rows(
     # listing answers, and the Board's Upcoming lane sorts by the next run.
     pulse_fields = (
         "key", "status", "unread", "last_active", "project",
-        "task_id", "icon_slot", "icon_picked", "title", "target", "session_id", "happened_at", "next_run",
-        "next_run_entry", "next_run_repeats",
+        "task_id", "icon_slot", "icon_picked", "title", "target", "session_id", "happened_at",
+        # The open-chat reader's news counter (D1693): a hand-made unread mark
+        # on a chat on screen holds until it moves.
+        "happened_count",
+        "next_run", "next_run_entry", "next_run_repeats",
         # ...and where the row stands in its folder's line (2026-09-12): the
         # sidebar's Current apps section prints "n queued" beside "n running",
         # and a queued row has to be able to say whether it runs next — plus the
@@ -4262,6 +4265,35 @@ def test_mark_unread_takes_back_the_newest_message_alone(client, projects_dir,
     # Alone, never with message_id or all.
     assert client.post("/api/tasks/read", headers={"X-Fused": "1"},
                        json={"key": "sess-a", "unread": True, "all": True}).status_code == 400
+
+
+def test_happened_count_moves_on_news_and_never_on_a_read_mark(
+        client, projects_dir, state_dir):
+    """D1693: the open-chat reader tells news from a "Mark as unread" by
+    `happened_count` — every message that has happened (a pending scheduled
+    one has not). A hand-made unread mark leaves it alone; a new message, or
+    a scheduled one firing, moves it. On the row and on the pulse alike."""
+    _already_using(state_dir)
+    path = _write_transcript(projects_dir, "sess-a", "/p", [
+        _user("one", T9, uuid="u1"),
+        _user("two", T10, uuid="u2"),
+    ])
+    _seed_schedule([_entry("e1", "later", T12, claude_session_id="sess-a")])
+    task = _by_key(client)["sess-a"]
+    assert task["message_count"] == 3
+    assert task["happened_count"] == 2
+    assert _pulse(client)[0]["happened_count"] == 2
+
+    client.post("/api/tasks/read", headers={"X-Fused": "1"}, json={"key": "sess-a", "all": True})
+    client.post("/api/tasks/read", headers={"X-Fused": "1"}, json={"key": "sess-a", "unread": True})
+    task = _by_key(client)["sess-a"]
+    assert task["unread"] == 1
+    assert task["happened_count"] == 2, "a hand-made unread mark is no news"
+
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(_user("three", T11, uuid="u3")) + "\n")
+    assert _by_key(client)["sess-a"]["happened_count"] == 3
+    assert _pulse(client)[0]["happened_count"] == 3
 
 
 def test_mark_unread_keeps_a_middle_message_s_neighbours_read(state_dir):

@@ -39,7 +39,7 @@ import { TaskHead } from "./TaskHead";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import { usePlusCardHidden } from "./claude-rail/plus-card-store";
-import { useAutoReadOpenTasks, useDocumentVisible } from "./task-open-read";
+import { useAutoReadOpenTasks } from "./task-open-read";
 import { useTasksPulseRows } from "./tasksPulse";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -4836,13 +4836,14 @@ export default function NewJobModal({
   // (routers/tasks.py `_PULSE_FIELDS`).
   const waitFacts: QueueFacts | null = liveChat
     ?? (pendingEntry ? chatPulse.find((t) => t.key === `pending:${pendingEntry}`) ?? null : null);
-  const docVisible = useDocumentVisible();
   // …and only while the card is SHOWN: not while a page hop has it hidden
   // (plus-card-store), when a reply would be marked read unseen.
   const cardHidden = usePlusCardHidden();
+  // What the card SHOWS, the reader here or not: the reader's own gate is
+  // the hook's (task-open-read, D1693 — a return opens nothing).
   const readKeys = useMemo(
-    () => (liveChat && docVisible && !cardHidden ? [liveChat.key] : []),
-    [liveChat, docVisible, cardHidden],
+    () => (liveChat && !cardHidden ? [liveChat.key] : []),
+    [liveChat, cardHidden],
   );
   useAutoReadOpenTasks(chatPulse, readKeys);
   const openFromLanding = (href: string | null): void | Promise<boolean> => {

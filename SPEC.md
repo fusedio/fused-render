@@ -13950,7 +13950,7 @@ off side.
 - **WS-33 The panel's chat is open.** While it shows, its task counts as
   open (marked read as replies land, no "finished" notice), as a held card's
   does: the row with its session, else the session; a not-yet-run chat its
-  `pending:` row.
+  `pending:` row. A "Mark as unread" made on it holds while it shows (D1693).
 - **WS-34 A canvas task's chat.** A canvas page naming a `session_id`
   stays a tab and, shown with no `_right`, also opens that task's chat once
   the listing has it — unless that tab was closed first. (This entry said
@@ -14660,6 +14660,20 @@ off side.
   pointer rests on its head's first row. The + menu's Search row is a field
   holding the keyboard as the menu opens; text typed or pasted there opens
   the window's search on it.
+  AS OF D1693, over D1631 and D1640 below: ONE UNREAD RULE for tasks
+  (`shell/task-open-read`). A task turns read only when its chat is opened
+  on screen with the reader here (a press on a ring, row or menu, a window,
+  the panel, its page), when something new happens in a chat still shown
+  (the row's `happened_count`, on `/api/tasks` and the pulse, moves; read on
+  the reader's return if away), or by hand. A close (by its own ring, ×,
+  Esc or an outside press), a hover, a scroll, a chat that merely stays
+  open and the reader's return to one read nothing; a press on a chat
+  already on screen reads nothing. "Mark as unread" holds until the next
+  open or something new, in every tab. Every task ⋮ and right-click offers
+  Mark as read / Mark as unread — the rail's, every chat head's (found by
+  session in the pulse), and a right-click on the Tasks page's, Home's and
+  the chat landing's task rows — and a chat's head shows a hand-made unread
+  mark as its ring does.
   AS OF D1648: a read inbox item keeps its seat on the left bar only under
   the bar's own card for it (or a pinned window), not while its chat merely
   sits in the right panel.

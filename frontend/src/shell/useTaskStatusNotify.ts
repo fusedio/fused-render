@@ -77,7 +77,7 @@ import { NO_SHELL_CHROME, IS_TOP_EMBED } from "@platform/lib/router";
 import { useTasksPulseRows } from "@shell/tasksPulse";
 import { noticeColumn, notificationForTransition } from "@shell/task-status-notify";
 import { useTaskNotifyTerminalSessions } from "@shell/task-notify-terminal-flag";
-import { useAutoReadOpenTasks, useOpenTaskKeys } from "@shell/task-open-read";
+import { useAutoReadOpenTasks, useOpenTaskKeys, useShownTaskKeys } from "@shell/task-open-read";
 
 // NOT EVEN SUBSCRIBED IN AN EMBED PANE (2026-10-08). The effect guard below
 // stopped an embed from RAISING, but `useTasksPulseRows()` above it still
@@ -113,7 +113,10 @@ export function useTaskStatusNotify(): void {
   // marked read as they arrive, and no notice is raised for it below. Hidden,
   // it is an ordinary task again.
   const open = useOpenTaskKeys(READS_TASK_ROWS ? tasks : []);
-  useAutoReadOpenTasks(READS_TASK_ROWS ? tasks : [], open);
+  // …read by the one rule (task-open-read, D1693), handed what is SHOWN, the
+  // reader here or not: their return opens nothing that stayed open.
+  const shown = useShownTaskKeys(READS_TASK_ROWS ? tasks : []);
+  useAutoReadOpenTasks(READS_TASK_ROWS ? tasks : [], shown);
   const openRef = useRef<string[]>(open);
   openRef.current = open;
 

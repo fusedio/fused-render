@@ -4499,6 +4499,12 @@ export interface Task {
   // projects table when it moves. Absent on an older server.
   happened_at?: number;
   message_count: number;
+  // HOW MANY OF THOSE MESSAGES HAVE HAPPENED (a pending scheduled one has
+  // not): the open-chat reader's news counter (D1693, shell/task-open-read
+  // `newsMark`). It moves when a message is typed or a scheduled one fires —
+  // never on a hand-made unread mark, nor while a reply streams. Absent on an
+  // older server.
+  happened_count?: number;
   // WHEN THIS NEXT RUNS, and WHICH schedule entry that run is: `min(at)` over
   // every PENDING entry the task has, epoch seconds, decided by the server
   // (tasks.py `_next_run`) over the whole set rather than over the three
@@ -4619,6 +4625,7 @@ export type TaskPulseTask = Pick<
   | "unread"
   | "last_active"
   | "happened_at"
+  | "happened_count"
   | "project"
   | "task_id"
   | "icon_slot"
