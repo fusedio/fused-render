@@ -11,6 +11,7 @@ import { navigate } from "@platform/lib/router";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
 import { isRemoteLocation } from "@platform/lib/path-url";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
+import { CRUMB_PATH_ATTR } from "@apps/explorer/topbar-menu";
 
 export const PathStatus = createContext<ReactNode>(null);
 
@@ -72,6 +73,8 @@ export function PathCrumbs({
       key="root"
       href="#"
       className={"path-crumb" + (parts.length === 0 ? " last" : "")}
+      // An ancestor names its folder to the bar's right-click (topbar-menu).
+      {...(parts.length === 0 ? {} : { [CRUMB_PATH_ATTR]: rootTarget })}
       onClick={(e) => {
         e.preventDefault();
         // `sel` lands the ancestor with the child we came out of highlighted —
@@ -108,6 +111,7 @@ export function PathCrumbs({
           href="#"
           className="path-crumb"
           title={part}
+          {...{ [CRUMB_PATH_ATTR]: target }}
           onClick={(e) => {
             e.preventDefault();
             // Same rule as the root crumb above: land on the ancestor with the

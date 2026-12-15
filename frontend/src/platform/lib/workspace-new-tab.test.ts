@@ -48,6 +48,18 @@ describe("openInNewTab", () => {
     }
   });
 
+  test("`copy` (an Explorer menu's Open in New Tab, D1702) reaches the host; without it, none is passed", () => {
+    const asked: unknown[] = [];
+    bootStubbedHost({ openPage() {}, openInNewTab: (u: string, o?: unknown) => (asked.push(o), true) });
+    try {
+      expect(b.openInNewTab("/explorer/view/a", { copy: true })).toBe(true);
+      expect(b.openInNewTab("/explorer/view/a")).toBe(true);
+      expect(asked).toEqual([{ copy: true }, undefined]);
+    } finally {
+      b.resetWorkspaceHostForTests();
+    }
+  });
+
   test("a host that says no (no in-app page) or throws: false, the caller opens it itself", () => {
     bootStubbedHost({ openPage() {}, openInNewTab: () => false });
     try {

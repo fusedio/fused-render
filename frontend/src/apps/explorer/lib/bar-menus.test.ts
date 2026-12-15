@@ -277,18 +277,31 @@ test("entryMenu never starts or ends on a divider, and is empty for nothing", ()
   }
 });
 
-test("crumbMenu is one Open in ▸ row holding New Tab and Finder", async () => {
+test("crumbMenu is one Open in ▸ row holding a folder's own elsewheres (D1702)", async () => {
   const called: string[] = [];
   const items = crumbMenu({
     onReveal: () => called.push("reveal"),
     onOpenInNewTab: () => called.push("newtab"),
+    onTerminal: () => called.push("terminal"),
   });
   expect(labels(items)).toEqual(["Open in"]);
   const sub = (await item(items, "Open in").submenu?.()) ?? [];
-  expect(labels(sub)).toEqual(["New Tab", "Finder"]);
+  expect(labels(sub)).toEqual(["New Tab", "Finder", "Terminal"]);
   item(sub, "New Tab").onClick?.();
   item(sub, "Finder").onClick?.();
-  expect(called).toEqual(["newtab", "reveal"]);
+  item(sub, "Terminal").onClick?.();
+  expect(called).toEqual(["newtab", "reveal", "terminal"]);
+  // No terminal drawer offered: New Tab and Finder.
+  const noShell = crumbMenu({ onReveal: () => {}, onOpenInNewTab: () => {} });
+  expect(labels((await item(noShell, "Open in").submenu?.()) ?? [])).toEqual(["New Tab", "Finder"]);
+});
+
+test("an S3 crumb's menu is the new tab alone, flattened as an S3 folder's own", () => {
+  const called: string[] = [];
+  const items = crumbMenu({ onOpenInNewTab: () => called.push("newtab") });
+  expect(labels(items)).toEqual(["Open in New Tab"]);
+  item(items, "Open in New Tab").onClick?.();
+  expect(called).toEqual(["newtab"]);
 });
 
 // -- canvasCloneOf -------------------------------------------------------------

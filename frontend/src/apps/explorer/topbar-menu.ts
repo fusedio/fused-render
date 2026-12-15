@@ -36,6 +36,16 @@
 // decides which crumb (it owns the strip); the owner still renders the menu.
 export type TopbarMenuOpener = (x: number, y: number, crumb?: string) => void;
 
+// THE ATTRIBUTE AN ANCESTOR CRUMB NAMES ITS FOLDER BY, for the right-click
+// above (Breadcrumb's onBarContextMenu). Every strip that draws crumbs sets it
+// on its ancestor links — the search field's resting crumbs (PathCrumbs), an
+// S3 location's (remote-crumbs) and the plain bar's own — never on the current
+// folder's crumb, which keeps the bar's whole menu. Its own attribute, not the
+// drop target's: S3 crumbs are no drop target, and the search field's crumbs
+// were none either, so a right-click on them opened the CURRENT folder's menu
+// and its "Open in ▸ New Tab" opened that folder, not the crumb (D1702).
+export const CRUMB_PATH_ATTR = "data-crumb-path";
+
 type Publisher = { open: TopbarMenuOpener };
 
 let publishers: Publisher[] = [];

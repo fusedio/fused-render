@@ -587,10 +587,12 @@ export function useFileOps({
   // instead of to history. No search string: `navigate` starts a destination on
   // a fresh query string too, so the new tab lands where a click would.
   // `noopener` because the opened tab has no business reaching back at us.
-  // In a workspace it is a tab of the host (§56 WS-51), not a browser tab.
+  // In a workspace it is a tab of the host (§56 WS-51), not a browser tab —
+  // a NEW one even when a tab already shows that folder, the one this menu
+  // was opened in included (`copy`, D1702: it used to just show that tab).
   const doOpenInNewTab = (path: string) => {
     const url = urlForFsPath(path);
-    if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+    if (!openInNewTab(url, { copy: true })) window.open(url, "_blank", "noopener");
   };
 
   const startNewFile = (dir: string) =>
@@ -965,11 +967,14 @@ export function useFileOps({
       x,
       y,
       items: crumb
-        ? readOnly
-          ? [{ label: "Open in New Tab", icon: MenuIcons.open, onClick: () => doOpenInNewTab(crumb) }]
-          : crumbMenu({
-            onReveal: () => doReveal(crumb),
+        ? crumbMenu({
             onOpenInNewTab: () => doOpenInNewTab(crumb),
+            ...(readOnly
+              ? {}
+              : {
+                  onReveal: () => doReveal(crumb),
+                  onTerminal: canRun ? () => openTerminal({ cwd: crumb }) : undefined,
+                }),
           })
         : barMenu(),
     });

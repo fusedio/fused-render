@@ -48,6 +48,8 @@ import {
   placeOfUrl,
   openMovesTab,
   planOpen,
+  planNewTabOpen,
+  canDuplicateTab,
   hopStaysInTab,
   sameUrl,
   reloadPendingArms,
@@ -129,6 +131,27 @@ describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
   });
   test("an asking tab no longer in the strip: the form goes, as before", () => {
     expect(openMovesTab(tabs, COMMUNITY, -1)).toBe(true);
+  });
+});
+
+describe("planNewTabOpen (D1702: an Explorer menu's Open in New Tab is a NEW tab)", () => {
+  test("a folder or file a tab already shows — the tab on screen included — gets a second tab", () => {
+    expect(planNewTabOpen(["/home", FOLDER], FOLDER, 1)).toEqual({ kind: "append" });
+    expect(planNewTabOpen(["/home", FOLDER, FILE], FOLDER, 2)).toEqual({ kind: "append" });
+    expect(planNewTabOpen(["/home", FILE], FILE, 1)).toEqual({ kind: "append" });
+    const S3 = "/explorer/view/s3%3A";
+    expect(planNewTabOpen(["/home", S3], S3, 1)).toEqual({ kind: "append" });
+    expect(planNewTabOpen(["/home", S3 + "/acme/team"], S3 + "/acme/team", 1)).toEqual({ kind: "append" });
+    // …where the plain open rules show the tab already there.
+    expect(planOpen(["/home", FOLDER], FOLDER, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
+  });
+  test("a page that is one tab by rule keeps it: its one tab is shown", () => {
+    expect(planNewTabOpen(["/home", "/tasks"], "/tasks", 0)).toEqual({ kind: "activate", index: 1, navigate: false });
+    const C = "/canvases/prod/my_canvas";
+    expect(planNewTabOpen(["/home", C], C, 0)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planNewTabOpen(["/home", FOLDER], "/home", 1)).toEqual({ kind: "activate", index: 0, navigate: false });
+    expect(canDuplicateTab(FOLDER)).toBe(true);
+    expect(canDuplicateTab("/preferences")).toBe(false);
   });
 });
 

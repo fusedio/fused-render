@@ -110,6 +110,7 @@ import {
   buildHostUrl,
   clampReorder,
   type ClosedTab,
+  canDuplicateTab,
   classifyNav,
   isPinnableUrl,
   keepLiveOrder,
@@ -151,6 +152,7 @@ import {
   placeOfUrl,
   parseRight,
   openMovesTab,
+  planNewTabOpen,
   planOpen,
   hopStaysInTab,
   showNavigates,
@@ -1109,7 +1111,9 @@ export default function WorkspaceHost({
   };
 
   // The open rules (workspace-lib planOpen).
-  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall }) => {
+  // `copy`: an explicit "Open in New Tab" (`openInNewTab`'s `copy`, D1702) —
+  // a new tab even on an address a tab already holds (`planNewTabOpen`).
+  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall; copy?: boolean }) => {
     // THE SIDEBAR'S ARM IS THIS OPEN'S OR NOBODY'S (WS-38, bookmarks
     // `takeArmedHandoff`): taken whatever this open turns out to be, so a
     // later open of the same address — the file tree, a search — follows no
@@ -1154,7 +1158,7 @@ export default function WorkspaceHost({
     const shuts = st.right !== null && (path === TASKS_PATH || isBotsPath(path));
     const shut = () => void (shuts && openRightView(null, "replace"));
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const plan = planOpen(urls, url, st.order.indexOf(st.active));
+    const plan = (opts?.copy ? planNewTabOpen : planOpen)(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       // Already there (the tab on screen, at that address): no arrival.
@@ -1715,7 +1719,10 @@ export default function WorkspaceHost({
   // lets its pin go (ClaudeRail `onOpenChat`); a page's hop answers nothing.
   // `from`: the window of the page that asked (workspace-bridge
   // `openInWorkspace`) — a hop on that tab's own page stays in it (D1585).
-  const openHref = (raw: string, opts?: { newTab?: boolean; call?: NavCall; from?: Window }): Promise<boolean> | void => {
+  const openHref = (
+    raw: string,
+    opts?: { newTab?: boolean; call?: NavCall; from?: Window; copy?: boolean },
+  ): Promise<boolean> | void => {
     // A HOP WHILE THE TASKS FORM IS UP is the form's own (it covers the
     // window): its task's chat, "Back to chat", Open in Tasks. The form goes
     // and the keyboard follows the hop, not back to its tab (WS-49) — ONCE
@@ -1762,7 +1769,9 @@ export default function WorkspaceHost({
     // only shows or appends ANOTHER tab (a sidebar link to an open tab), or a
     // foreign address (a browser window), leaves that tab on its page: the
     // form stays.
-    if (n && n.kind === "same" && (isWizard(n.url) || formAskerMovedBy(gitSideAsMode(n.url)))) leaveForm();
+    // A copy (`copy`) is always a tab of its own: it moves no tab.
+    const copies = !!opts?.copy && n?.kind === "same" && canDuplicateTab(gitSideAsMode(n.url));
+    if (n && n.kind === "same" && (isWizard(n.url) || (!copies && formAskerMovedBy(gitSideAsMode(n.url))))) leaveForm();
     // A HOP ON THE ASKING TAB'S OWN PAGE stays in that tab (D1585): App
     // Doctor's "Open in git" on a folder's listing is its Git mode.
     if (n && n.kind === "same" && opts?.from && !isWizard(n.url) && !ownTabKind(n.url)) {
@@ -1778,12 +1787,15 @@ export default function WorkspaceHost({
   // it always goes (the panel, WS-15); every other page by the open rules
   // with `newTab` (a tab already on it is shown; Tasks and Bots their own
   // tab). False for what is no in-app page: the caller keeps its own way.
-  const openInNewTab = (raw: string): boolean => {
+  // `copy` (an Explorer menu's "Open in New Tab", D1702): a new tab even when
+  // a tab already shows that address — the one on screen included — unless
+  // the page is one tab by rule (`planNewTabOpen`).
+  const openInNewTab = (raw: string, opts?: { copy?: boolean }): boolean => {
     const url = tabPageUrl(raw, location.href);
     if (url === null) return false;
     const place = classifyNav(url);
     if (place.side === "right" || (place.side === "session" && viewForSession(place.sessionId))) void openHref(url);
-    else void openHref(url, { newTab: true });
+    else void openHref(url, { newTab: true, copy: opts?.copy === true });
     return true;
   };
 
@@ -2377,7 +2389,7 @@ export default function WorkspaceHost({
     registerWorkspaceImpl({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab, from: opts?.from }),
-      openInNewTab: (url) => live.current.openInNewTab(String(url)),
+      openInNewTab: (url, opts) => live.current.openInNewTab(String(url), { copy: opts?.copy === true }),
       joinNextRight: () => {
         R.joinRightUntil = performance.now() + 1500;
       },

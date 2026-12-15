@@ -14388,7 +14388,11 @@ off side.
   chat door opens in the panel (WS-15), as it does anywhere. An in-app page
   is a page of the shell (an embed spelling included, WS-8) or a `/render`
   page; `/api/…` (raw bytes, downloads), the wizard, a static file and
-  another origin go where they always went. The doors: every "Open in New
+  another origin go where they always went. AN EXPLORER MENU'S "Open in New
+  Tab" (a row's, a folder's `⋮`, bar and background menus, a crumb's, a
+  file's, S3's) is a NEW tab even when a tab already shows that address, the
+  one on screen included; a page that is one tab by rule keeps its tab
+  (`planNewTabOpen`, D1702). The doors: every "Open in New
   Tab" (an explorer row's, a folder's, a crumb's, a file's menus, the S3
   file menu, a layout tab's and the explorer panel's "Open in a new tab"), a
   Tasks row's modified or middle press (its file and schedule marks too), a

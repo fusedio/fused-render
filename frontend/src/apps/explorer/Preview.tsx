@@ -212,32 +212,35 @@ export function shareRow(args: {
 }
 
 // "Open in New Tab": a tab of the host in a workspace (§56 WS-51), else a
-// browser tab (a native window in the desktop app).
-function openNewTab(url: string): void {
-  if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+// browser tab (a native window in the desktop app). `copy`: a menu's "Open in
+// New Tab" row — a new tab even on the file the tab already shows (D1702).
+function openNewTab(url: string, copy = false): void {
+  if (!openInNewTab(url, { copy })) window.open(url, "_blank", "noopener");
 }
 
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
 // terminal, the app rows — would act on (or show) that cache file, not on
-// anything the reader opened. What is left speaks the s3 address.
+// anything the reader opened. What is left speaks the s3 address — under the
+// names an S3 folder's menu gives the same two verbs (D1702: it said "Copy
+// Address" here and "Copy path" there).
 function remoteFileMenu(remoteUrl: string): MenuEntry[] {
   return entryMenu("file", {
     openIn: [
       {
         label: "New Tab",
         icon: MenuIcons.newTab,
-        onClick: () => openNewTab(urlForFsPath(remoteUrl)),
+        onClick: () => openNewTab(urlForFsPath(remoteUrl), true),
       },
     ],
     copyPath: [
       {
-        label: "Copy Address",
+        label: "Copy path",
         icon: MenuIcons.copyPath,
         onClick: () =>
           void copyToClipboard(remoteUrl).then((ok) => {
-            if (ok) notify({ title: "Address copied", tone: "info" });
+            if (ok) notify({ title: "Path copied", tone: "info" });
           }),
       },
     ],
@@ -520,7 +523,7 @@ function usePreviewFileMenu(
   // Rebuilt per call: `isAppEntry`/`shareEligibility` land after first paint.
   const barRows = (): EntryMenuRows => ({
     openIn: [
-      { label: "New Tab", icon: MenuIcons.newTab, onClick: () => openNewTab(urlForFsPath(fsPath)) },
+      { label: "New Tab", icon: MenuIcons.newTab, onClick: () => openNewTab(urlForFsPath(fsPath), true) },
       { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: () => doReveal() },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
@@ -596,18 +599,23 @@ function usePreviewFileMenu(
       x,
       y,
       // A remote location's crumbs are s3 prefixes, never local folders to
-      // reveal (Breadcrumb draws them without the crumb-path attribute, so
-      // `crumb` is undefined there anyway; checked here too).
-      items: crumb && !remoteUrl
+      // reveal or open a shell in: the new tab alone, as an S3 listing's
+      // crumbs have it (useFileOps).
+      items: crumb
         ? crumbMenu({
-            onReveal: () =>
-              revealPath(crumb).catch((e) =>
-                notify({
-                  title: friendlyFsError(e, { verb: "reveal", name: basename(crumb) }),
-                  tone: "error",
-                })
-              ),
-            onOpenInNewTab: () => openNewTab(urlForFsPath(crumb)),
+            onOpenInNewTab: () => openNewTab(urlForFsPath(crumb), true),
+            ...(remoteUrl
+              ? {}
+              : {
+                  onReveal: () =>
+                    void revealPath(crumb).catch((e) =>
+                      notify({
+                        title: friendlyFsError(e, { verb: "reveal", name: basename(crumb) }),
+                        tone: "error",
+                      })
+                    ),
+                  onTerminal: canRun ? () => openTerminal({ cwd: crumb }) : undefined,
+                }),
           })
         : barMenuItems(),
     });

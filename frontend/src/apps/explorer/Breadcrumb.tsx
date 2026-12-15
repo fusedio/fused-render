@@ -57,7 +57,7 @@ import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation, remoteParent } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
-import { openTopbarMenu } from "@apps/explorer/topbar-menu";
+import { CRUMB_PATH_ATTR, openTopbarMenu } from "@apps/explorer/topbar-menu";
 import { springDisarms } from "@apps/explorer/listing/drag-drop";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
 import { folderChromeClaimed, subscribeFolderChrome } from "@apps/explorer/listing/folder-chrome";
@@ -479,8 +479,8 @@ export function BreadcrumbBar(props: {
 function onBarContextMenu(e: React.MouseEvent): void {
   const target = e.target as HTMLElement | null;
   if (target?.closest("input, textarea")) return;
-  const crumb = target?.closest<HTMLElement>(`a.path-crumb:not(.last)[${DROP_PATH_ATTR}]`);
-  const crumbPath = crumb?.getAttribute(DROP_PATH_ATTR) || undefined;
+  const crumb = target?.closest<HTMLElement>(`a.path-crumb:not(.last)[${CRUMB_PATH_ATTR}]`);
+  const crumbPath = crumb?.getAttribute(CRUMB_PATH_ATTR) || undefined;
   if (!openTopbarMenu(e.clientX, e.clientY, crumbPath)) return;
   e.preventDefault();
 }
@@ -741,7 +741,7 @@ export function Breadcrumb({
       // Drop-only when the listing is already AT the root: this crumb is then the
       // current folder, and springing into the folder you are looking at would be
       // a pointless remount. An ancestor gets both roles.
-      {...(parts.length === 0 ? dropProps(rootTarget) : springProps(rootTarget))}
+      {...(parts.length === 0 ? dropProps(rootTarget) : { ...springProps(rootTarget), [CRUMB_PATH_ATTR]: rootTarget })}
       onClick={(e) => {
         e.preventDefault();
         // A top-bar hop always lands on the plain listing: `_mode` is dropped
@@ -794,6 +794,7 @@ export function Breadcrumb({
           className={cls + (armedTarget === target ? " spring-armed" : "")}
           title={part}
           {...springProps(target)}
+          {...{ [CRUMB_PATH_ATTR]: target }}
           onClick={(e) => {
             e.preventDefault();
             // Plain listing, no `_mode`; `sel` highlights the child we came

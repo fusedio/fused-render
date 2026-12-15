@@ -86,8 +86,10 @@ export interface WorkspaceHostApi {
   /** Open an IN-APP PAGE as a NEW TAB (§56 WS-51): a chat door in the panel
    *  (WS-15), every other page by the open rules with `newTab`. False when
    *  `url` is no in-app page (another origin, `/api/…`): the caller keeps its
-   *  own way of opening it. */
-  openInNewTab?(url: string): boolean;
+   *  own way of opening it. `copy` (an Explorer menu's "Open in New Tab",
+   *  D1702): a new tab even when a tab already shows that address, unless the
+   *  page is one tab by rule. */
+  openInNewTab?(url: string, opts?: { copy?: boolean }): boolean;
   /** The PANEL'S NEXT CHANGE rides on the history step a tab open just made
    *  (a rail chat's place tab, then its chat: claude-rail place-tab): one
    *  step, so Back takes both — the left tab first, then the panel — never
@@ -240,7 +242,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
   window._fusedWorkspace = {
     openPage: (url, opts) => (impl ? impl.openPage(url, opts) : fallback(url)),
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
-    openInNewTab: (url) => impl?.openInNewTab?.(url) ?? false,
+    openInNewTab: (url, opts) => impl?.openInNewTab?.(url, opts) ?? false,
     joinNextRight: () => impl?.joinNextRight?.(),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
@@ -712,8 +714,11 @@ export function topWorkspaceHost(): WorkspaceHostApi | null {
  *  of the host (a chat door in its panel) and the answer is true; anywhere
  *  else — no host (an embed window), another origin, `/api/…` — false, and the
  *  caller keeps its own `window.open`. Resolved against THIS document, so a
- *  relative url means what it means here. */
-export function openInNewTab(url: string): boolean {
+ *  relative url means what it means here. `copy`: the reader asked for a NEW
+ *  tab by name (an Explorer menu's "Open in New Tab", D1702) — one opens even
+ *  when a tab already shows that address, the asking tab included; without
+ *  it, a tab already there is shown. */
+export function openInNewTab(url: string, opts?: { copy?: boolean }): boolean {
   const host = topWorkspaceHost();
   if (!host?.openInNewTab) return false;
   let abs = String(url);
@@ -723,7 +728,7 @@ export function openInNewTab(url: string): boolean {
     /* the host refuses what it cannot read */
   }
   try {
-    return host.openInNewTab(abs) === true;
+    return (opts?.copy ? host.openInNewTab(abs, { copy: true }) : host.openInNewTab(abs)) === true;
   } catch {
     return false;
   }

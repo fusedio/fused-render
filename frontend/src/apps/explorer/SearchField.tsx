@@ -40,7 +40,7 @@ import { PathCrumbs } from "@apps/explorer/listing/path-crumbs";
 import { requestSearchFocus, subscribeSearchFocusRequest } from "@apps/explorer/listing/search-focus";
 import { searchBoxRestingForContextMenu } from "@apps/explorer/listing/search-box-context-menu";
 import { searchBoxBlurAction } from "@apps/explorer/listing/search-provisional";
-import { openTopbarMenu } from "@apps/explorer/topbar-menu";
+import { CRUMB_PATH_ATTR, openTopbarMenu } from "@apps/explorer/topbar-menu";
 import { type TypedAddress } from "@apps/explorer/listing/useTypedPathAddress";
 import { type Completion, type CompletionItem } from "@apps/explorer/listing/useCompletion";
 import { completionKeyAction, moveHighlight } from "@apps/explorer/listing/completion-keys";
@@ -624,10 +624,14 @@ export function SearchField({
         // argument resolves whatever the CURRENT view published for itself
         // (topbar-menu.ts) — the open folder's menu over a folder, the open
         // file's own menu over a file — so this needs no host-specific
-        // branch of its own.
+        // branch of its own. AN ANCESTOR CRUMB names its own folder
+        // (CRUMB_PATH_ATTR) and gets that folder's small menu instead: the
+        // current folder's list there answered for the wrong folder, its
+        // "Open in ▸ New Tab" opening the one on screen (D1702).
         onContextMenu={(e) => {
           if (!searchBoxRestingForContextMenu(query, pinnedOpen)) return;
-          if (!openTopbarMenu(e.clientX, e.clientY)) return;
+          const crumb = (e.target as Element | null)?.closest(`a.path-crumb:not(.last)[${CRUMB_PATH_ATTR}]`);
+          if (!openTopbarMenu(e.clientX, e.clientY, crumb?.getAttribute(CRUMB_PATH_ATTR) || undefined)) return;
           e.preventDefault();
         }}
       >

@@ -261,8 +261,11 @@ export function appSettingsUrl(dir: string, checks: AppCheck[] | null): string {
 }
 
 export interface CrumbActions {
-  onReveal: () => void;
   onOpenInNewTab: () => void;
+  // Absent on an S3 crumb: nothing local to reveal or to open a shell in.
+  onReveal?: () => void;
+  // Absent where no terminal drawer is offered (useCanRunInTerminal).
+  onTerminal?: () => void;
 }
 
 // Right-click on an ANCESTOR crumb in the path strip — a folder you are not in.
@@ -278,10 +281,15 @@ export interface CrumbActions {
 // The current folder's crumb keeps the bar menu: there the two are the same
 // folder, and the full list is right.
 export function crumbMenu(actions: CrumbActions): MenuEntry[] {
-  // The same "Open in ▸" row every other menu leads with, holding the two
-  // elsewheres an ancestor answers for.
+  // The same "Open in ▸" row every other menu leads with, holding the same
+  // elsewheres as a folder's own (New Tab · Finder · Terminal, D1702); on an
+  // S3 crumb that is the new tab alone, flattened to "Open in New Tab" as an
+  // S3 folder's own menu has it.
   return openInRow([
     { label: "New Tab", icon: MenuIcons.newTab, onClick: actions.onOpenInNewTab },
-    { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: actions.onReveal },
+    ...(actions.onReveal
+      ? [{ label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: actions.onReveal }]
+      : []),
+    ...(actions.onTerminal ? [{ label: "Terminal", icon: MenuIcons.terminal, onClick: actions.onTerminal }] : []),
   ]);
 }
