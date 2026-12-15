@@ -46,6 +46,7 @@ that 500s is worth less than one that says "I could not tell".
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -146,6 +147,27 @@ def augmented_path() -> str:
             seen.add(part)
             parts.append(part)
     return os.pathsep.join(parts)
+
+
+def is_vscode_shim(path_or_dir: str) -> bool:
+    """True for a path inside a directory named `copilot-shim`.
+
+    VS Code ships a `copilot-shim\\copilot.exe` launcher in its bin dir. It is
+    not the GitHub Copilot CLI and does not answer `--version`, yet on Windows
+    the system PATH (VS Code's dirs) precedes the user PATH (npm's), so it
+    would win over a real install. The immediate parent directory is matched,
+    case-insensitively, for either separator; a directory path itself counts.
+    """
+    parts = (path_or_dir, ntpath.dirname(path_or_dir))
+    return any(ntpath.basename(p.rstrip("\\/")).lower() == "copilot-shim"
+               for p in parts)
+
+
+def _which_copilot(path: Optional[str] = None) -> Optional[str]:
+    """`_wsl.which("copilot")` over PATH (or `path`) minus every `copilot-shim` dir."""
+    search = os.environ.get("PATH", "") if path is None else path
+    kept = [d for d in search.split(os.pathsep) if not is_vscode_shim(d)]
+    return _wsl.which("copilot", path=os.pathsep.join(kept))
 
 
 def _child_env(extra: Optional[dict] = None) -> dict:
@@ -262,7 +284,8 @@ def _shell_probe() -> Optional[str]:
         for line in (out or "").splitlines():
             cand = line.strip()
             # Under WSL the login shell's PATH carries the Windows one too.
-            if cand and executable(cand) and not _wsl.foreign(cand):
+            if (cand and executable(cand) and not _wsl.foreign(cand)
+                    and not is_vscode_shim(cand)):
                 return cand
     return None
 
@@ -307,17 +330,17 @@ def resolve(allow_shell: bool = True) -> tuple:
     if forced and forced != _ADOPTED:
         return forced, "override"
     if forced:
-        if executable(forced):
+        if executable(forced) and not is_vscode_shim(forced):
             return forced, "shell"
         _forget()
-    found = _wsl.which("copilot")
+    found = _which_copilot()
     if found:
         return found, "path"
     for candidate in candidates():
         path = os.path.expanduser(os.path.expandvars(candidate))
         if executable(path):
             return path, "candidate"
-    augmented = _wsl.which("copilot", path=augmented_path())
+    augmented = _which_copilot(augmented_path())
     if augmented:
         return augmented, "candidate"
     if allow_shell:
