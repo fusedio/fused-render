@@ -326,7 +326,7 @@ def _place_call(spec, place, name: str, d: dict) -> dict:
         mode = place_mode()
         r = tasktools.start(fields, mode)
         # `head`: how its brief begins, so the folder's learning run can tell that this conversation's opening
-        # message is the expert's own words, not the user's (place_learn._digest).
+        # message is the expert's own words, not the user's (place_learn.digest).
         rec = {"entry_id": r["entry_id"], "key": r["key"], "title": fields["title"], "dir": folder,
                "at": time.time(), "head": " ".join(str(fields["prompt"]).split())[:120]}
         if rec["entry_id"]:

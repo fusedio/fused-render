@@ -353,11 +353,13 @@ def modules(monkeypatch, tmp_path):
     store.for_folder = lambda p: ["Canvas"] if p == str(tmp_path / "proj") else []
     tools = types.ModuleType("tools")
     tools.task_context = lambda p: {"app": "", "mine": []}
+    places = types.ModuleType("places")
+    places.task_context = lambda p: []
     launch = types.ModuleType("launch")
     launch.calls = []
     launch.spec = lambda key, file: launch.calls.append((key, file)) or dict(
         SPEC, kind=key.split(":")[1], home=file)
-    for name, mod in (("paths", paths), ("store", store), ("tools", tools), ("launch", launch)):
+    for name, mod in (("paths", paths), ("store", store), ("tools", tools), ("launch", launch), ("places", places)):
         monkeypatch.setitem(sys.modules, "fused_render.experts." + name, mod)
     return types.SimpleNamespace(root=root, home=os.path.join(root, "canvas"), launch=launch, store=store,
                                  tools=tools)
@@ -366,7 +368,8 @@ def modules(monkeypatch, tmp_path):
 def test_a_task_records_the_root_and_its_folders_experts(agent, start, modules, tmp_path):
     _, run_dir = start(str(tmp_path / "proj"))
     assert json.load(open(os.path.join(run_dir, "experts.on"))) == {
-        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"], "app": "", "mine": []}
+        "root": modules.root, "all": [["Canvas", "Fused canvases"]], "here": ["Canvas"], "places": [], "app": "",
+        "mine": []}
     # No expert yet: the tools are there all the same, so a task can make the app's first one.
     modules.store.all = lambda: []
     modules.tools.task_context = lambda p: {"app": "/ws/local/budget", "mine": []}

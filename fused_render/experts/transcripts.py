@@ -9,7 +9,6 @@ keeps raw tool output (web pages, file contents, other programs' text) out of wh
 from __future__ import annotations
 
 import json
-import os
 
 USER_CAP = 2000
 SAID_CAP = 700

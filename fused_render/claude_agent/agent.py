@@ -7369,6 +7369,8 @@ def _popen_host(backend: str, argv: list, agent_path: str, **kwargs) -> tuple:
     argv cannot be executed (its files vanished since `_host_launch`), the runtime
     is dropped and the host starts once more from this package."""
     try:
+        # posix-spawn-exempt: `argv` is `_host_launch`'s `[interpreter, ..., host script]`, a session host and
+        # never git. The static sweep in tests/test_git_posix_spawn.py cannot see through the variable.
         return subprocess.Popen(argv, **kwargs), agent_path
     except OSError:
         if argv[0] == sys.executable:

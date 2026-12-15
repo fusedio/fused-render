@@ -169,6 +169,26 @@ def test_a_waiting_conversation_survives_the_folder_being_away(world):
     assert [c["sid"] for c in place_learn.conversations(s, p)] == ["task1"]
 
 
+@needs_git
+def test_each_chat_commits_its_own_turn(world):
+    w, s, p = world, world.s, world.p
+    _memory(p, "- [2026-12-15] parquet here\n")  # the place's chat wrote it; no page has polled that turn yet
+    w.say(s.home, "main1", _row("user", "Hello from the main chat"), _row("assistant", "Hi."))
+    chat.record_start(s.id, "main", "main1")
+    open(os.path.join(s.home, "memory.md"), "w").write("- [2026-12-15] a general fact\n")
+    history.turn_ended(s.home, "main1")
+    show = lambda: history._git(s.home, "show", "--format=%s", "--name-only", "HEAD").stdout.split()  # noqa: E731
+    assert show()[0] == "Chat:" and "memory.md" in show() and not any(n.startswith("places/") for n in show())
+    w.say(p.home, "chat1", _row("user", "Remember parquet"), _row("assistant", "Noted."))
+    assert history.turn_ended(p.home, "chat1") is True
+    rel = os.path.relpath(os.path.join(p.home, "memory.md"), s.home)
+    assert history._git(s.home, "log", "-1", "--format=%s").stdout.strip() == "Chat in proj: Remember parquet"
+    assert rel in show()
+    row = history.changes(s.home)[0]  # a place's memory is knowledge: listed in Learned
+    assert row["label"] == "Chat in proj: Remember parquet" and row["changed"] and row["facts"]["added"] == 1
+    assert history.learned(s.home, row["sha"]) == {}  # a chat's turn, not a learning run
+
+
 # ------------------------------------------------------------------ the run ---
 @needs_git
 def test_a_run_reads_excerpts_and_lands_memory_and_lessons(world):

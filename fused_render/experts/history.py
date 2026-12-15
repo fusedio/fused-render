@@ -341,8 +341,8 @@ def after_turn(home: str, session_id: str) -> None:
     msgs, _ = chat.messages(chat.transcript(home, session_id))
     users = [m for m in msgs if m["role"] == "user"]
     if users:
-        # inbox/ is left for the run's "Notes waiting" commit.
-        commit(home, "Chat: " + chat.words(users[-1]["text"]), (".", ":(exclude)inbox"))
+        # inbox/ is left for the run's "Notes waiting" commit; places/ for each place's own chat (`place_turn`).
+        commit(home, "Chat: " + chat.words(users[-1]["text"]), (".", ":(exclude)inbox", ":(exclude)places"))
 
 
 #: A memory line, `- [count · date] fact` (the count part optional): group 1 the count, group 2 the fact.

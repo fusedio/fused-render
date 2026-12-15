@@ -220,3 +220,39 @@ def test_a_task_in_the_folder_is_handed_what_the_expert_knows(tmp_path):
     assert len(memory) <= places.BRIEF_CAP + 40 and "fact 199" in memory and "fact 0 " not in memory  # the newest kept
     assert "---" not in memory and "fake rule" in memory  # carried text cannot close the prompt's fence
     assert len(places.of(s)) == 1
+
+
+# ------------------------------------------------------------------ shipped ---
+def test_the_shipped_canvas_expert_lives_in_canvases_on_a_new_install(monkeypatch, tmp_path):
+    from fused_render.experts import seed
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_CANVASES_DIR", str(tmp_path / "canvas"))
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    seed.seed()
+    by_name = {s.name: s for s in store.all()}
+    assert by_name["Canvas"].places == ["has:canvas.toml"] and by_name["Data"].places == []
+    clone = tmp_path / "canvas" / "sales"
+    clone.mkdir(parents=True)
+    (clone / "canvas.toml").write_text("")
+    assert [e.name for e, _ in places.living(str(clone / "node.py"))] == ["Canvas"]
+    # The user's own choice stands at the next start: an installed home is not rewritten.
+    store.update(by_name["Canvas"].id, places=[])
+    seed.seed()
+    assert store.get(by_name["Canvas"].id).places == []
+
+
+def test_an_expert_installed_before_places_keeps_living_nowhere(monkeypatch, tmp_path):
+    from fused_render.experts import seed
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_CANVASES_DIR", str(tmp_path / "canvas"))
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    seed.seed()
+    canvas = next(s for s in store.all() if s.name == "Canvas")
+    path = os.path.join(canvas.home, paths.MANIFEST)
+    m = json.load(open(path))
+    del m["places"]  # a manifest written by a build without the field
+    json.dump(m, open(path, "w"))
+    seed.seed()
+    assert store.get(canvas.id).places == []
