@@ -30,6 +30,7 @@ import glob
 import hashlib
 import os
 import shutil
+import time
 
 from fused_render import __version__, tasks_store
 from fused_render.shell.storage import home_dir
@@ -173,6 +174,34 @@ def _carry_venv(old: str, new: str) -> None:
             os.remove(os.path.join(new, ".venv", SIDECAR_NAME))
 
 
+def _swap_in(staging: str, core_dir: str) -> None:
+    # Directory rename on Windows fails with WinError 5 (PermissionError) while
+    # anything holds a handle inside the tree -- Defender / the indexer scanning
+    # the files copytree just wrote is the usual cause, and it is transient.
+    # Retry briefly; if the rename stays blocked, copy the tree into place
+    # instead (a copy only needs per-file access, not a rename of the dir).
+    delay = 0.05
+    for _ in range(8):
+        try:
+            os.replace(staging, core_dir)
+            return
+        except PermissionError:
+            if os.path.isdir(core_dir):
+                raise  # lost a swap race; the caller keeps the live tree
+            time.sleep(delay)
+            delay = min(delay * 2, 1.0)
+    try:
+        os.replace(staging, core_dir)
+    except PermissionError:
+        if os.path.isdir(core_dir):
+            raise
+        # Marker last: a copy that dies midway must not look complete.
+        marker_name = os.path.basename(_marker_path(staging))
+        shutil.copytree(staging, core_dir, ignore=shutil.ignore_patterns(marker_name))
+        shutil.copy2(_marker_path(staging), _marker_path(core_dir))
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def _stage(core_dir: str, expected: str) -> None:
     # Stage into a private sibling dir, then swap atomically. copytree never
     # targets the live dir, so a concurrent reader / a second instance can't
@@ -196,7 +225,7 @@ def _stage(core_dir: str, expected: str) -> None:
             _carry_venv(os.path.join(core_dir, name), os.path.join(staging, name))
     shutil.rmtree(core_dir, ignore_errors=True)
     try:
-        os.replace(staging, core_dir)
+        _swap_in(staging, core_dir)
     except OSError:
         if os.path.isdir(core_dir):
             # Lost a swap race: another instance already put this exact tree
