@@ -57,10 +57,10 @@ runs as it always did.
     lessons/                       candidates canvases sent up, waiting for the cross-canvas run
     lessons-archive/               candidates already read (kept 45 days; §5)
     residents/<canvas>-<rid>/      a resident's home
-      resident.json                id, character, canvas {id, env, name, dir}, created
+      resident.json                id, character, place {kind, id, env, name, dir}, created
       CLAUDE.md                    its charter: the app's text, rewritten before every session
       memory.md                    what it knows about this canvas
-      inbox/                       notes tasks sent (`canvas_bot_note`)
+      inbox/                       notes tasks sent (`character_note`)
       .resident/state.json         main session, folded sessions, sources (§5), the run in progress
     .character/state.json          last_cycle, the cycle in progress
   .state/                          never committed
@@ -68,6 +68,11 @@ runs as it always did.
     distill/<cid>/                 the cross-canvas run's folder
     plugin/<cid>/                  the built plugin: only the skills that are switched on
 ```
+
+Nothing stored is named after one kind of place (D1688). `place.kind` is `canvas` today and says what the rest
+of the record means; a kind the build does not know keeps its record and gets no folder. The home's history
+("<Kind> memory: <name>") and the lesson files ("# Lessons from the <kind> <name>") carry the kind in its own
+word and are read back for any kind. Prompts, the HTTP shapes and the pages still say canvas.
 
 Memory lines are the experts': `- [count · date] fact`, one sentence each (`home.MEMORY_RULES`). The whole root
 is closed to ordinary tasks: a keyless start inside it is refused (`agent._start`, reason `character_home`; the
@@ -86,7 +91,7 @@ expert: "res-<rid>:main", message}`. `agent._launch_module` sends keys that begi
 |---|---|
 | `model`, `effort` | pinned from the character |
 | `append` | which canvas this is, the task tools, and the character's cross-canvas memory (`GLOBAL_CAP` characters) |
-| `mcp_servers.canvasbot` | the task tools: `task_start` (always a card: `ask`), `task_list/read/send/stop` |
+| `mcp_servers.character_tasks` | the task tools: `task_start` (always a card: `ask`), `task_list/read/send/stop` |
 | `plugin_dirs` | the character's switched-on skills, as the Claude Code plugin `canvasbot` |
 | `read_dirs` | the canvas clone: read without asking |
 | `deny_dirs` | the canvas clone: `Edit`/`Write`/`NotebookEdit` there are denied |
@@ -110,7 +115,7 @@ A Claude Code task whose folder is a canvas clone gets, at spawn (`agent._record
 - the plugin of switched-on skills (`canvasbot:<name>` in its skills list);
 - a paragraph appended to its system prompt: the canvas's memory (`CANVAS_BRIEF_CAP`), the cross-canvas memory
   (`GLOBAL_CAP`), both framed as reference material that the user's request and the canvas's files outrank;
-- one tool on the permission server, `mcp__fused_render__canvas_bot_note`, which drops a sentence into the
+- one tool on the permission server, `mcp__fused_render__character_note`, which drops a sentence into the
   resident's inbox for the next learning run.
 
 The first task on a canvas makes its resident (`store.ensure_resident`), so a canvas learns from its tasks
@@ -163,7 +168,7 @@ Small and named, so the engine does not learn the concept:
 - `_launch_module(key)`: `experts.launch`, or `characters.launch` for a `res-`/`char-` key.
 - `_record_character(run_dir, file)`: writes `character.on` for a plain Claude task in a canvas.
 - `_claude_argv`: the spec's `read_dirs`, `deny_dirs`, `plugin_dirs`; `character.on`'s plugin, note and the env
-  `FUSED_RENDER_CHARACTER_ORIGIN` (which makes the permission server list `canvas_bot_note`).
+  `FUSED_RENDER_CHARACTER_ORIGIN` (which makes the permission server list `character_note`).
 - `_poll`: a clean turn also goes to `characters.history.turn_ended`.
 - `_UNATTENDED_KINDS` adds `digest` and `distill` to the experts' `update`.
 
@@ -192,8 +197,8 @@ GET   /api/characters/residents/{rid}/waiting {items: [{kind, title, at}]}
 POST  /api/characters/residents/{rid}/learn
 ```
 
-Two doors are for sessions, not pages: `/residents/{rid}/canvasbot/tools|tool` (the resident's task tools,
-behind a per-resident token; `launch.check_token`) and `/tools/note` (a task's `canvas_bot_note`, which names
+Two doors are for sessions, not pages: `/residents/{rid}/character_tasks/tools|tool` (the resident's task tools,
+behind a per-resident token; `launch.check_token`) and `/tools/note` (a task's `character_note`, which names
 its run; the run's own record says which folder it works in, and that folder's canvas gets the note).
 
 ## 8. The pages

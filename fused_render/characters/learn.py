@@ -106,7 +106,7 @@ def learning(c: store.Character) -> dict | None:
     cy = store.state(c).get("cycle")
     if not isinstance(cy, dict) or c.id not in _RUNNING:
         return None
-    return {k: cy.get(k) for k in ("phase", "canvas", "started", "done", "total")}
+    return {"phase": cy.get("phase"), "canvas": cy.get("place"), **{k: cy.get(k) for k in ("started", "done", "total")}}
 
 
 def targets(c: store.Character) -> list[store.Resident]:
@@ -143,7 +143,7 @@ def start(c: store.Character, only: str = "") -> bool:
         if not todo and (only or not sources.lessons(c)):
             return False
         stop = _RUNNING[c.id] = threading.Event()
-    store.change_state(c, lambda d: d.update(cycle={"phase": "digest", "canvas": todo[0].canvas.get("name") if todo else "",
+    store.change_state(c, lambda d: d.update(cycle={"phase": "digest", "place": todo[0].place.get("name") if todo else "",
                                                      "started": time.time(), "done": 0, "total": len(todo),
                                                      "only": only}))
     threading.Thread(target=_cycle, args=(c, todo, only, stop), daemon=True, name="character-learn").start()
@@ -192,13 +192,13 @@ def _cycle(c: store.Character, todo: list, only: str, stop_ev: threading.Event) 
         for i, r in enumerate(todo):
             if stop_ev.is_set():
                 break
-            store.change_state(c, lambda d: d["cycle"].update(phase="digest", canvas=r.canvas.get("name"), done=i))
+            store.change_state(c, lambda d: d["cycle"].update(phase="digest", place=r.place.get("name"), done=i))
             try:
                 _digest(c, r, stop_ev)
             except Exception:  # noqa: BLE001 — one canvas's failure must not stop the others'
-                logger.warning("characters: learning from %s failed", r.canvas.get("name"), exc_info=True)
+                logger.warning("characters: learning from %s failed", r.place.get("name"), exc_info=True)
         if not only and not stop_ev.is_set() and sources.lessons(c):
-            store.change_state(c, lambda d: d["cycle"].update(phase="distill", canvas="", done=len(todo)))
+            store.change_state(c, lambda d: d["cycle"].update(phase="distill", place="", done=len(todo)))
             try:
                 _distill(c, stop_ev)
             except Exception:  # noqa: BLE001
@@ -275,7 +275,7 @@ def _merge(path: str, base: str, new: str) -> bool:
 
 
 def _canvas_file(r: store.Resident) -> str:
-    clone = r.canvas.get("dir") or ""
+    clone = r.place.get("dir") or ""
     try:
         names = sorted(n for n in os.listdir(clone) if not n.startswith("."))
     except OSError:
@@ -283,7 +283,7 @@ def _canvas_file(r: store.Resident) -> str:
     toml = hm.read_text(os.path.join(clone, "canvas.toml"))
     if len(toml) > CANVAS_FILE_CAP:
         toml = toml[:CANVAS_FILE_CAP] + "\n[… cut …]\n"
-    return (f"# The canvas {r.canvas.get('name')} on disk\n\nFiles: {', '.join(names) or '(none)'}\n\n"
+    return (f"# The canvas {r.place.get('name')} on disk\n\nFiles: {', '.join(names) or '(none)'}\n\n"
             f"## canvas.toml\n\n```toml\n{toml}\n```\n")
 
 
@@ -306,7 +306,7 @@ def _digest(c: store.Character, r: store.Resident, stop_ev: threading.Event) -> 
     folder = paths.digest_dir(r.id)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(os.path.join(folder, "conversations"))
-    name = r.canvas.get("name") or "this canvas"
+    name = r.place.get("name") or "this canvas"
     mem_path = os.path.join(r.home, "memory.md")
     base = hm.read_text(mem_path)
     hm.write_text(os.path.join(folder, "CLAUDE.md"), hm.DIGEST_CHARTER.format(name=c.name, canvas=name))
@@ -369,7 +369,7 @@ def lesson_lines(text: str) -> list[str]:
 
 def _land_digest(c: store.Character, r: store.Resident, folder: str, base: str, lines: dict, notes: list,
                  said: str) -> None:
-    name = r.canvas.get("name") or "a canvas"
+    name = r.place.get("name") or "a canvas"
     rel = os.path.relpath(r.home, c.home)
     # What the chat wrote since its last commit stays a change of its own in the Learned feed (a chat turn's
     # commit waits for a page to poll its end; history.turn_ended), never folded into the run's.
@@ -379,7 +379,7 @@ def _land_digest(c: store.Character, r: store.Resident, folder: str, base: str, 
     if lessons:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         hm.write_text(os.path.join(c.home, "lessons", f"{stamp}-{r.id}.md"),
-                      f"# Lessons from the canvas {name} ({time.strftime('%Y-%m-%d')})\n\n" + "\n".join(lessons) + "\n")
+                      f"# Lessons from the {r.place.get('kind') or 'place'} {name} ({time.strftime('%Y-%m-%d')})\n\n" + "\n".join(lessons) + "\n")
     os.makedirs(os.path.join(r.home, "inbox-archive"), exist_ok=True)
     for n in notes:
         src = os.path.join(r.home, "inbox", n)
@@ -394,7 +394,8 @@ def _land_digest(c: store.Character, r: store.Resident, folder: str, base: str, 
                 rec["waiting"] = transcripts.grew(rec["path"], total)  # it went on while the run read it
         d["last_digest"] = time.time()
     store.change_res_state(r, fn)
-    history.commit(c.home, f"Canvas memory: {name}" + ("\n\n" + said if said else ""), [rel, "lessons"])
+    history.commit(c.home, history.memory_subject(r.place.get("kind"), name) + ("\n\n" + said if said else ""),
+                   [rel, "lessons"])
 
 
 def _distill(c: store.Character, stop_ev: threading.Event) -> None:
@@ -414,10 +415,10 @@ def _distill(c: store.Character, stop_ev: threading.Event) -> None:
         hm.write_text(os.path.join(folder, "skills", s["name"], "SKILL.md"), snap[s["name"]]["text"])
     for ls in lessons:
         hm.write_text(os.path.join(folder, "lessons", ls["file"]),
-                      f"# From the canvas {ls['canvas'] or 'unknown'}\n\n{ls['text']}\n")
+                      f"# From the {ls['kind'] or 'place'} {ls['canvas'] or 'unknown'}\n\n{ls['text']}\n")
     for ls in _earlier(c):
         hm.write_text(os.path.join(folder, "earlier", ls["file"]),
-                      f"# From the canvas {ls['canvas'] or 'unknown'}\n\n{ls['text']}\n")
+                      f"# From the {ls['kind'] or 'place'} {ls['canvas'] or 'unknown'}\n\n{ls['text']}\n")
     shipped = sorted(n for n, s in snap.items() if s["origin"] == "shipped")
     store.change_state(c, lambda d: d.update(run={"session": "", "dir": folder, "started": time.time()}))
     prompt = (DISTILL_PROMPT.replace("{rules}", hm.MEMORY_RULES).replace("{today}", time.strftime("%Y-%m-%d"))

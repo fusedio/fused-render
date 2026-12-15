@@ -16,7 +16,7 @@ def test_the_charter_says_who_it_is_where_and_never_to_edit_the_canvas():
     assert "the canvas **alpha** (environment prod), whose files are in `/Fused/canvas/prod/user/alpha`" in text
     # The never-edit rule, and the one way the canvas changes.
     assert "You never change the canvas yourself: writes into `/Fused/canvas/prod/user/alpha` are refused" in text
-    assert "start a task with\n  `mcp__canvasbot__task_start`" in text
+    assert "start a task with\n  `mcp__character_tasks__task_start`" in text
     assert "the user approves every task you start" in text
     # Its memory: the format, and the import that loads it.
     assert hm.MEMORY_RULES in text and "`- [3 · 2026-12-01] <the fact>`" in text

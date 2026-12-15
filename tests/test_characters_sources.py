@@ -273,7 +273,7 @@ def test_a_note_is_capped(world):
 
 def test_notes_of_a_resident_without_an_inbox():
     c = make_character()
-    r = store.Resident(id="gone", character=c.id, home=os.path.join(c.home, "residents", "gone"), canvas={})
+    r = store.Resident(id="gone", character=c.id, home=os.path.join(c.home, "residents", "gone"), place={})
     assert sources.notes(r) == [] and sources.count(r) == 0 and sources.waiting(r) == []
 
 
@@ -413,3 +413,7 @@ def test_lessons_are_the_files_canvases_sent_up(world):
     hm.write_text(os.path.join(archive, "20261101-010000-r1.md"), "# Lessons from the canvas alpha\n\n- [here] Old.\n")
     assert [(x["canvas"], x["text"]) for x in sources.lessons(c, archive)] == [("alpha", "- [here] Old.")]
     assert sources.lessons(c, os.path.join(c.home, "nope")) == []
+    # The header names the kind of place in its own word; any kind reads back.
+    assert [x["kind"] for x in got] == ["canvas", "canvas", ""]
+    hm.write_text(os.path.join(archive, "20261102-010000-r9.md"), "# Lessons from the project my site (2026-11-02)\n\n- [user] y\n")
+    assert [(x["kind"], x["canvas"]) for x in sources.lessons(c, archive)] == [("canvas", "alpha"), ("project", "my site")]

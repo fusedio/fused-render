@@ -4,7 +4,7 @@
     "Settings"                    the manifest, a charter
     "Moved into <canvas>"         a new resident
     "Chat in <canvas>: <words>"   a clean turn of a resident's chat that changed its files
-    "Canvas memory: <canvas>"     a canvas's learning run (learn.py), its reply as the body
+    "<Kind> memory: <place>"      a place's learning run (learn.py; "Canvas memory: <canvas>"), its reply as the body
     "Learned"                     the cross-canvas run, its reply as the body
     "You edited <what>"           a hand edit from the pane
 
@@ -26,7 +26,9 @@ from fused_render.experts.history import _git, _lock, _sanitize_repo, available,
 
 logger = logging.getLogger(__name__)
 
-KINDS = (("Learned", "learned"), ("Canvas memory: ", "canvas"), ("Chat in ", "chat"), ("You edited", "edit"))
+KINDS = (("Learned", "learned"), ("Chat in ", "chat"), ("You edited", "edit"))
+#: A place's learning run, whatever kind of place (D1688). The feed still calls its kind "canvas": the pane's word.
+_PLACE_MEMORY = re.compile(r"[A-Z][a-z]+ memory: ")
 _KNOWLEDGE = re.compile(r"^(memory\.md|skills/.+|skills\.json|residents/[^/]+/memory\.md)$")
 
 
@@ -95,13 +97,20 @@ def merge_lines(current: str, base: str, new: str) -> str | None:
         return res.stdout if res.returncode >= 0 and res.returncode < 127 else None
 
 
+def memory_subject(kind: str | None, name: str) -> str:
+    return f"{(kind or 'place').capitalize()} memory: {name}"
+
+
 def _kind(subject: str) -> str:
+    if _PLACE_MEMORY.match(subject):
+        return "canvas"
     return next((k for prefix, k in KINDS if subject.startswith(prefix)), "settings")
 
 
 def _canvas(subject: str) -> str:
-    if subject.startswith("Canvas memory: "):
-        return subject[len("Canvas memory: "):]
+    m = _PLACE_MEMORY.match(subject)
+    if m:
+        return subject[m.end():]
     m = re.match(r"Chat in (.+?): ", subject)
     return m.group(1) if m else ""
 
@@ -179,7 +188,7 @@ def turn_ended(target: str, session_id: str) -> bool:
             return True
         sources.note(r, session_id, r.home, "chat")
         words = sources.title(r, session_id)
-        commit(c.home, f"Chat in {r.canvas.get('name')}: {words}", [os.path.relpath(r.home, c.home)])
+        commit(c.home, f"Chat in {r.place.get('name')}: {words}", [os.path.relpath(r.home, c.home)])
         return True
     if paths.is_inside_root(target):
         return True

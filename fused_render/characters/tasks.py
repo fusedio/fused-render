@@ -1,6 +1,6 @@
 """A resident starts Claude tasks in its canvas and follows every task that works there.
 
-The resident never edits its canvas; a task does. Its chat gets one session MCP server, `canvasbot`, with the
+The resident never edits its canvas; a task does. Its chat gets one session MCP server, `character_tasks`, with the
 bots' task tools (`bots/tasktools.py`):
 
     reach     every task on this canvas, whoever started it (the row's canvas, or a folder inside the clone), and
@@ -28,7 +28,7 @@ from fused_render.characters import store
 
 logger = logging.getLogger(__name__)
 
-SERVER = "canvasbot"
+SERVER = "character_tasks"
 TOOLS = (tasktools.START, tasktools.LIST, tasktools.READ, tasktools.SEND, tasktools.STOP)
 #: `task_start` asks the user every time, in every permission mode.
 ASK = [f"mcp__{SERVER}__{tasktools.START}"]
@@ -50,7 +50,7 @@ def _result(text: str, ok: bool) -> dict:
 
 
 def mcp_tools(r: store.Resident) -> list[dict]:
-    where = (f"It always works in this canvas's folder ({r.canvas.get('dir')}); leave `folder` out. It is given "
+    where = (f"It always works in this canvas's folder ({r.place.get('dir')}); leave `folder` out. It is given "
              "what you know about this canvas and your learned skills when it starts, so the prompt carries the "
              "goal, not your whole memory.")
     specs = tasktools.specs(False, where)
@@ -73,9 +73,9 @@ def _is(rec: dict, row: dict) -> bool:
 def on_canvas(r: store.Resident, row: dict) -> bool:
     """`row` (a task listing row) works on this resident's canvas."""
     cv = row.get("canvas") if isinstance(row.get("canvas"), dict) else {}
-    if cv and (cv.get("env"), cv.get("name")) == (r.canvas.get("env"), r.canvas.get("name")):
+    if cv and (cv.get("env"), cv.get("name")) == (r.place.get("env"), r.place.get("name")):
         return True
-    clone = os.path.normpath(r.canvas.get("dir") or os.sep + "nowhere")
+    clone = os.path.normpath(r.place.get("dir") or os.sep + "nowhere")
     for key in ("project", "target"):
         p = os.path.normpath(str(row.get(key) or ""))
         if p == clone or p.startswith(clone + os.sep):
@@ -235,7 +235,7 @@ def call(r: store.Resident, name: str, args) -> dict:
     try:
         if name not in TOOLS:
             return _result(f"error: no such tool ({name})", False)
-        clone = r.canvas.get("dir") or ""
+        clone = r.place.get("dir") or ""
         if name == tasktools.START:
             if not os.path.isdir(clone):
                 return _result("error: this canvas's folder is not on this machine any more; nothing was started", False)

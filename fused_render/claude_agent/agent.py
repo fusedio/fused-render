@@ -3043,7 +3043,7 @@ _CHARACTER_BACKENDS = ("claude",)
 _UNATTENDED_KINDS = ("update", "digest", "distill")
 #: The task tool that sends the canvas's bot a note, and the env var that
 #: makes the permission server list it.
-CHARACTER_NOTE_TOOL = "canvas_bot_note"
+CHARACTER_NOTE_TOOL = "character_note"
 _CHARACTER_ORIGIN_ENV = "FUSED_RENDER_CHARACTER_ORIGIN"
 
 

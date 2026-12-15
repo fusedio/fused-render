@@ -682,7 +682,7 @@ def test_the_next_cycle_reads_only_what_was_said_since(c, runs, cycle):
     a, b = _two_canvases(c)
     cycle(c)
     assert cycle(c) is False and len(runs.calls) == 2  # nothing waits (no lessons were sent): no cycle at all
-    clone = a.canvas["dir"]
+    clone = a.place["dir"]
     write_transcript(clone, "task-aaaa1111", [user("One more thing: add a legend"), said("Added.")], mode="a")
     sources.note(a, "task-aaaa1111", clone, "task")  # the page polled the turn's end
     assert cycle(c) is True
@@ -944,7 +944,7 @@ def test_a_canvas_whose_folder_is_gone_still_learns_from_its_chat(c, runs, cycle
 def test_a_cycle_the_server_lost_is_settled(c):
     r, _ = resident_in(c)
     sources.add_note(r, "Note", "x")
-    store.change_state(c, lambda d: d.update(cycle={"phase": "digest", "canvas": "alpha", "started": 1.0, "done": 0,
+    store.change_state(c, lambda d: d.update(cycle={"phase": "digest", "place": "alpha", "started": 1.0, "done": 0,
                                                      "total": 1, "only": ""}))
     store.change_res_state(r, lambda d: d.update(run={"session": "learn-1", "dir": paths.digest_dir(r.id)}))
     _put(paths.digest_dir(r.id), "memory.md", "half")

@@ -122,7 +122,7 @@ def test_posting_a_resident_is_idempotent(api, c, tmp_path):
     row = out["resident"]
     assert set(row) == RESIDENT_KEYS
     assert row["key"] == f"res-{row['id']}:main" and row["character"] == c.id
-    assert row["canvas"] == {"id": "col-1", "env": "prod", "name": "alpha", "dir": clone, "exists": True}
+    assert row["canvas"] == {"kind": "canvas", "id": "col-1", "env": "prod", "name": "alpha", "dir": clone, "exists": True}
     assert (row["status"], row["session_id"], row["last"], row["memory_lines"], row["waiting"], row["tasks_running"]) == (
         "idle", None, None, 0, 0, 0)
     assert os.path.isdir(row["home"]) and row["created"] == row["updated"] > 0
@@ -541,7 +541,7 @@ def test_every_write_needs_x_fused(api, c):
         ("POST", f"{P}/residents/{r.id}/chat/clear", None),
         ("DELETE", f"{P}/residents/{r.id}", None),
         ("POST", f"{P}/tools/note", {"run_id": "run-1", "note": "x"}),
-        ("POST", f"{P}/residents/{r.id}/canvasbot/tool", {"token": token, "name": "task_list", "args": {}}),
+        ("POST", f"{P}/residents/{r.id}/character_tasks/tool", {"token": token, "name": "task_list", "args": {}}),
     ]
     routes.record_start(r.key, "sess-1")
     for method, path, body in writes:
@@ -568,13 +568,13 @@ def test_the_resident_s_tool_server_is_behind_its_token(api, c, monkeypatch):
     r, clone = resident_in(c)
     other, _ = resident_in(c, "beta")
     token = launch.new_token(r.id)
-    base = f"{P}/residents/{r.id}/canvasbot"
+    base = f"{P}/residents/{r.id}/character_tasks"
     status, out = api("GET", f"{base}/tools?token={token}", fused=False)  # botmcp's GET carries no header
     assert status == 200 and [t["name"] for t in out["tools"]] == ["task_start", "task_list", "task_read", "task_send", "task_stop"]
     refused = (403, {"error": "bad or expired session token"})
     assert api("GET", f"{base}/tools?token=guess") == refused and api("GET", f"{base}/tools") == refused
-    assert api("GET", f"{P}/residents/{other.id}/canvasbot/tools?token={token}") == refused  # one resident's token
-    assert api("GET", f"{P}/residents/nope/canvasbot/tools?token={token}")[0] == 404
+    assert api("GET", f"{P}/residents/{other.id}/character_tasks/tools?token={token}") == refused  # one resident's token
+    assert api("GET", f"{P}/residents/nope/character_tasks/tools?token={token}")[0] == 404
     assert api("GET", f"{P}/residents/{r.id}/expert_services/tools?token={token}") == (400, {"error": "unknown server"})
     monkeypatch.setattr(tasktools, "rows", lambda bot_id="": [
         {"entry_id": "e1", "key": "k1", "title": "Fix the join", "status": "in_progress", "target": clone},
@@ -584,7 +584,7 @@ def test_the_resident_s_tool_server_is_behind_its_token(api, c, monkeypatch):
     assert "Fix the join" in out["content"][0]["text"] and "Elsewhere" not in out["content"][0]["text"]
     assert api("POST", f"{base}/tool", {"token": "guess", "name": "task_list"}) == refused
     assert api("POST", f"{base}/tool", {"name": "task_list"}) == refused
-    assert api("POST", f"{P}/residents/{other.id}/canvasbot/tool", {"token": token, "name": "task_list"}) == refused
+    assert api("POST", f"{P}/residents/{other.id}/character_tasks/tool", {"token": token, "name": "task_list"}) == refused
     status, out = api("POST", f"{base}/tool", {"token": token, "name": "rm_rf", "args": "junk"})
     assert status == 200 and out["isError"] is True
 

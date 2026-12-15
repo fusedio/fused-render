@@ -3,7 +3,7 @@
 A conversation (the resident's own chat, or a task on the canvas) is a record in the resident's state, never a
 copy: `sources[session id] = {path, line, kind, title, at, waiting}`: its transcript, the lines already learned
 from, and whether it has grown since. A note is a file in `inbox/` (`<stamp>-<6 hex>.md`, a `# Note from …` line,
-then its text), written when a task calls `canvas_bot_note`.
+then its text), written when a task calls `character_note`.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _already_read(d: dict, p: str) -> int:
 def _folders(r: store.Resident) -> list[str]:
     """The transcript folders this resident learns from: its own chat's and its canvas's."""
     out = []
-    for target in (r.home, str(r.canvas.get("dir") or "")):
+    for target in (r.home, str(r.place.get("dir") or "")):
         if target:
             try:
                 out.append(os.path.dirname(transcripts.path(target, "x")))
@@ -92,7 +92,7 @@ def discover(r: store.Resident, force: bool = False) -> None:
     state = store.res_state(r)
     known = state["sources"]
     live = {str((state.get("run") or {}).get("session") or "")}
-    for target, kind in ((r.home, "chat"), (str(r.canvas.get("dir") or ""), "task")):
+    for target, kind in ((r.home, "chat"), (str(r.place.get("dir") or ""), "task")):
         if not target or not os.path.isdir(target):
             continue
         try:
@@ -177,7 +177,7 @@ def conversations(r: store.Resident) -> list[dict]:
     # while the clone folder is away (moved for a moment, pulled again): its transcripts cannot be told apart
     # from a stranger's then, so they are left out of the list and keep their mark for when it is back.
     mine = lambda rec: os.path.dirname(rec.get("path") or "") in folders  # noqa: E731
-    there = os.path.isdir(str(r.canvas.get("dir") or ""))
+    there = os.path.isdir(str(r.place.get("dir") or ""))
     gone = [sid for sid, rec in state["sources"].items() if rec.get("waiting")
             and (not os.path.isfile(rec.get("path") or "") or (there and not mine(rec)))]
     if gone:
@@ -209,8 +209,8 @@ def count(r: store.Resident) -> int:
 
 
 def lessons(c: store.Character, folder: str = "") -> list[dict]:
-    """The lessons canvases sent up that wait for the cross-canvas run: `[{file, canvas, at, text}]`, oldest
-    first. `folder`: read another folder of lesson files instead (the ones already read)."""
+    """The lessons canvases sent up that wait for the cross-canvas run: `[{file, kind, canvas, at, text}]`
+    (`kind` and `canvas`: the kind and the name of the place it came from), oldest first. `folder`: read another folder of lesson files instead (the ones already read)."""
     folder = folder or os.path.join(c.home, "lessons")
     try:
         names = sorted(n for n in os.listdir(folder) if _NAME.match(n))
@@ -220,10 +220,11 @@ def lessons(c: store.Character, folder: str = "") -> list[dict]:
     for n in names:
         text = hm.read_text(os.path.join(folder, n))
         first, _, rest = text.partition("\n")
-        m = re.match(r"# Lessons from the canvas (.+?)(?: \(|$)", first)
+        m = re.match(r"# Lessons from the (\w+) (.+?)(?: \(|$)", first)
         try:
             at = os.path.getmtime(os.path.join(folder, n))
         except OSError:
             at = 0.0
-        out.append({"file": n, "canvas": m.group(1) if m else "", "at": at, "text": rest.strip()})
+        out.append({"file": n, "kind": m.group(1) if m else "", "canvas": m.group(2) if m else "", "at": at,
+                    "text": rest.strip()})
     return out

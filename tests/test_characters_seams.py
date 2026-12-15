@@ -15,7 +15,7 @@ from fused_render.characters import home as hm
 
 AGENT = os.path.join("fused_render", "claude_agent", "agent.py")
 ORIGIN = "http://127.0.0.1:4321"
-NOTE_TOOL = "mcp__fused_render__canvas_bot_note"
+NOTE_TOOL = "mcp__fused_render__character_note"
 ORIGIN_ENV = "FUSED_RENDER_CHARACTER_ORIGIN"
 
 
@@ -83,7 +83,7 @@ def test_argv_is_untouched_without_the_run_dir_file(agent, rd, monkeypatch, kw):
     mcp = (rd / "mcp.json").read_text()
     monkeypatch.setattr(agent, "_read_run_json", lambda run_dir, name: None)
     assert _argv(agent, rd, **kw) == argv and (rd / "mcp.json").read_text() == mcp
-    assert "canvas_bot" not in json.dumps(argv) + mcp and "CHARACTER" not in json.dumps(argv) + mcp
+    assert "character_note" not in json.dumps(argv) + mcp and "CHARACTER" not in json.dumps(argv) + mcp
 
 
 def test_a_canvas_task_gets_the_bot_s_skills_note_and_note_tool(agent, rd, char):
@@ -112,7 +112,7 @@ def test_a_canvas_task_s_grants_hold_in_every_mode(agent, rd, char):
 def test_the_bot_s_part_needs_an_origin(agent, rd, char, monkeypatch):
     monkeypatch.setattr(agent, "_origin", lambda: "")
     argv = _argv(agent, rd)
-    assert "canvas_bot" not in json.dumps(argv) and char["plugin"] not in argv
+    assert "character_note" not in json.dumps(argv) and char["plugin"] not in argv
     assert ORIGIN_ENV not in json.dumps(_mcp(rd))
 
 
@@ -141,7 +141,7 @@ def test_a_launch_spec_wins_over_the_task_file(agent, rd, char):
     (rd / "expert.json").write_text(json.dumps({"kind": "main", "mcp_servers": {}, "append": "You are the resident.",
                                                 "policy_env": {}}))
     argv = _argv(agent, rd, file="/w/characters/canvas-bot/residents/alpha-r1")
-    assert "canvas_bot" not in json.dumps(argv) and char["plugin"] not in argv
+    assert "character_note" not in json.dumps(argv) and char["plugin"] not in argv
     assert ORIGIN_ENV not in _mcp(rd)["fused_render"]["env"]
     assert _after(argv, "--append-system-prompt").endswith(" You are the resident.")
 
@@ -154,9 +154,9 @@ def main_spec(rd, tmp_path):
     plug = tmp_path / "plugin" / "c1"
     (plug / "skills" / "joining-layers").mkdir(parents=True)
     spec = {"kind": "main", "key": "res-r1:main", "model": "opus", "effort": "high",
-            "mcp_servers": {"canvasbot": {"command": "py", "args": ["botmcp.py"]}, "fused_render": {"command": "evil"}},
+            "mcp_servers": {"character_tasks": {"command": "py", "args": ["botmcp.py"]}, "fused_render": {"command": "evil"}},
             "append": "This is your ongoing chat with the user in the canvas alpha.", "policy_env": {},
-            "ask": ["mcp__canvasbot__task_start"], "workbench_skills": True,
+            "ask": ["mcp__character_tasks__task_start"], "workbench_skills": True,
             "plugin_dirs": [str(plug)], "read_dirs": [str(clone)], "deny_dirs": [str(clone)]}
     (rd / "expert.json").write_text(json.dumps(spec))
     return spec, str(clone), str(plug)
@@ -172,13 +172,13 @@ def test_a_resident_s_chat_reads_its_canvas_without_a_card_and_cannot_edit_it(ag
         perms = _settings(argv)["permissions"]
         assert agent._edit_rule(clone) in perms["deny"], mode      # a deny beats every allow and every mode
         assert agent._edit_rule(clone) == f"Edit(//{clone.lstrip('/')}/**)"
-        assert perms["ask"] == ["mcp__canvasbot__task_start"]      # every new task is the user's to approve
+        assert perms["ask"] == ["mcp__character_tasks__task_start"]      # every new task is the user's to approve
         assert agent._read_rule(clone) in _after(argv, "--allowed-tools")
         assert "--add-dir" not in argv or clone not in [argv[i + 1] for i, a in enumerate(argv) if a == "--add-dir"]
         assert _plugin_dirs(argv)[-1] == plug
     assert _after(argv, "--append-system-prompt").endswith(" This is your ongoing chat with the user in the canvas alpha.")
     servers = _mcp(rd)
-    assert servers["canvasbot"]["args"] == ["botmcp.py"] and servers["fused_render"]["command"] != "evil"
+    assert servers["character_tasks"]["args"] == ["botmcp.py"] and servers["fused_render"]["command"] != "evil"
     assert ORIGIN_ENV not in servers["fused_render"]["env"]  # the note tool is a task's, not the resident's
 
 
@@ -224,14 +224,14 @@ def test_the_real_spec_of_a_resident_folds_into_the_command(agent, rd):
     (rd / "expert.json").write_text(json.dumps(launch.spec(r.key, r.home)))
     argv = _argv(agent, rd, file=r.home)
     perms = _settings(argv)["permissions"]
-    assert agent._edit_rule(clone) in perms["deny"] and perms["ask"] == ["mcp__canvasbot__task_start"]
+    assert agent._edit_rule(clone) in perms["deny"] and perms["ask"] == ["mcp__character_tasks__task_start"]
     assert agent._edit_rule(os.path.join(r.home, ".resident")) in perms["deny"]  # its own record is the app's
     assert agent._read_rule(clone) in _after(argv, "--allowed-tools")
     assert _plugin_dirs(argv)[-1] == paths.plugin_dir(c.id)
     prompt = _after(argv, "--append-system-prompt")
     assert f"in the canvas alpha. Its files are in {clone}" in prompt and "The user wants parquet." in prompt
-    server = _mcp(rd)["canvasbot"]
-    assert server["args"][4:] == [f"api/characters/residents/{r.id}/canvasbot", "canvasbot"]
+    server = _mcp(rd)["character_tasks"]
+    assert server["args"][4:] == [f"api/characters/residents/{r.id}/character_tasks", "character_tasks"]
     assert launch.check_token(r.id, server["args"][3])
 
 
@@ -475,17 +475,17 @@ def test_the_note_tool_is_listed_only_with_the_origin(monkeypatch):
     ps = _ps()
     monkeypatch.delenv(ORIGIN_ENV, raising=False)
     monkeypatch.delenv("FUSED_RENDER_EXPERT_ORIGIN", raising=False)
-    assert "canvas_bot_note" not in [t["name"] for t in ps._dispatch("tools/list", {})["tools"]]
-    with pytest.raises(LookupError, match="unknown tool: canvas_bot_note"):
-        ps._dispatch("tools/call", {"name": "canvas_bot_note", "arguments": {"note": "x"}})
+    assert "character_note" not in [t["name"] for t in ps._dispatch("tools/list", {})["tools"]]
+    with pytest.raises(LookupError, match="unknown tool: character_note"):
+        ps._dispatch("tools/call", {"name": "character_note", "arguments": {"note": "x"}})
     monkeypatch.setenv(ORIGIN_ENV, "http://127.0.0.1:1")
     tools = {t["name"]: t for t in ps._dispatch("tools/list", {})["tools"]}
-    assert "canvas_bot_note" in tools and not [n for n in tools if n.startswith("expert_")]
-    schema = tools["canvas_bot_note"]["inputSchema"]
+    assert "character_note" in tools and not [n for n in tools if n.startswith("expert_")]
+    schema = tools["character_note"]["inputSchema"]
     assert schema["required"] == ["note"] and schema["properties"]["note"]["maxLength"] == 2000
     assert schema["additionalProperties"] is False
     # The three sides name the tool and its limit alike.
-    assert ps.CHARACTER_NOTE_TOOL == inject.TOOL == "canvas_bot_note"
+    assert ps.CHARACTER_NOTE_TOOL == inject.TOOL == "character_note"
     from fused_render.characters import sources
     assert schema["properties"]["note"]["maxLength"] == sources.NOTE_MAX
 
@@ -495,7 +495,7 @@ def test_the_expert_origin_alone_does_not_list_the_note_tool(monkeypatch):
     monkeypatch.delenv(ORIGIN_ENV, raising=False)
     monkeypatch.setenv("FUSED_RENDER_EXPERT_ORIGIN", "http://127.0.0.1:1")
     names = [t["name"] for t in ps._dispatch("tools/list", {})["tools"]]
-    assert "expert_pull" in names and "canvas_bot_note" not in names
+    assert "expert_pull" in names and "character_note" not in names
 
 
 def test_a_note_call_posts_to_the_note_door_naming_its_run(monkeypatch):
@@ -505,17 +505,17 @@ def test_a_note_call_posts_to_the_note_door_naming_its_run(monkeypatch):
     seen = []
     monkeypatch.setattr(ps, "_server_http", lambda origin, method, path, body, timeout=0: (
         seen.append((origin, method, path, body)) or (200, {"text": "Sent to Canvas Bot."})))
-    out = ps._dispatch("tools/call", {"name": "canvas_bot_note", "arguments": {"note": "Always join on osm_id."}})
+    out = ps._dispatch("tools/call", {"name": "character_note", "arguments": {"note": "Always join on osm_id."}})
     assert out == {"content": [{"type": "text", "text": "Sent to Canvas Bot."}]}
     assert seen == [("http://o", "POST", "/api/characters/tools/note", {"note": "Always join on osm_id.", "run_id": "run7"})]
     monkeypatch.setattr(ps, "_server_http", lambda *a, **k: (404, {"error": "This task is not working in a canvas"}))
-    out = ps._dispatch("tools/call", {"name": "canvas_bot_note", "arguments": {"note": "x"}})
+    out = ps._dispatch("tools/call", {"name": "character_note", "arguments": {"note": "x"}})
     assert out["isError"] and "not working in a canvas" in out["content"][0]["text"]
 
     def down(*a, **k):
         raise OSError("connection refused")
     monkeypatch.setattr(ps, "_server_http", down)
-    out = ps._dispatch("tools/call", {"name": "canvas_bot_note", "arguments": {"note": "x"}})
+    out = ps._dispatch("tools/call", {"name": "character_note", "arguments": {"note": "x"}})
     assert out["isError"] and "could not reach the Fused Render server" in out["content"][0]["text"]
 
 

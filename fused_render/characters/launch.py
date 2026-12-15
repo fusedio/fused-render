@@ -82,7 +82,7 @@ def check_token(rid: str, token: str) -> bool:
 # ------------------------------------------------------------------ servers ---
 def session_servers(r: store.Resident) -> dict:
     """`{name: mcp entry}`: the resident's tool server, the bots' stdio pipe (`bots/botmcp.py`) pointed at
-    `/api/characters/residents/<rid>/canvasbot/` (routes.py)."""
+    `/api/characters/residents/<rid>/character_tasks/` (routes.py)."""
     from fused_render.bots import paths as bpaths
     from fused_render.claude_agent import agent_module
 
@@ -138,13 +138,13 @@ def spec(key: str, file: str) -> dict:
     if not c.enabled:
         return {"error": f"{c.name} is switched off", "reason": "character_off"}
     hm.ensure_settings(r.home)
-    if hm.rewrite_charter(r.home, c.name, c.about, r.canvas):
+    if hm.rewrite_charter(r.home, c.name, c.about, r.place):
         history.commit(c.home, "Settings", [os.path.relpath(r.home, c.home)])
     plug = plugin.build(c)
     text = known(c)
-    clone = r.canvas.get("dir") or ""
+    clone = r.place.get("dir") or ""
     there = os.path.isdir(clone)
-    append = (APPEND_MAIN.format(canvas=r.canvas.get("name"), dir=clone, tasks=tasks.NOTE)
+    append = (APPEND_MAIN.format(canvas=r.place.get("name"), dir=clone, tasks=tasks.NOTE)
               + (APPEND_KNOWN.format(text=text) if text else "")
               + (APPEND_SKILLS.format(plugin=c.plugin_name) if plug else ""))
     return {**base, "mcp_servers": session_servers(r), "append": append, "policy_env": {},

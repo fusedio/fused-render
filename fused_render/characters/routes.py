@@ -79,7 +79,7 @@ def resident_row(c: store.Character, r: store.Resident, task_rows: list | None =
     except (TypeError, ValueError):
         newest = 0.0
     return {"id": r.id, "character": c.id, "home": r.home, "key": r.key,
-            "canvas": {**r.canvas, "exists": os.path.isdir(r.canvas.get("dir") or "")},
+            "canvas": {**r.place, "exists": os.path.isdir(r.place.get("dir") or "")},
             "status": _status(r), "session_id": st["main"], "last": last,
             "updated": max(newest, float((last or {}).get("at") or 0), r.created), "created": r.created,
             "memory_lines": len(hm.fact_lines(hm.read_text(os.path.join(r.home, "memory.md")))),
@@ -291,7 +291,7 @@ def residents_memory_put(rid: str, body: dict = Body(...), x_fused: str | None =
         return guard
     c, r = _res(rid)
     text = _memory_put(os.path.join(r.home, "memory.md"), body)
-    history.commit(c.home, f"You edited what it knows about {r.canvas.get('name')}",
+    history.commit(c.home, f"You edited what it knows about {r.place.get('name')}",
                    [os.path.relpath(os.path.join(r.home, "memory.md"), c.home)])
     return {"text": text}
 

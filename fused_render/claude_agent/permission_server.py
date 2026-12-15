@@ -2486,7 +2486,7 @@ def _handle_expert(name: str, args: dict) -> dict:
 # sends the canvas's bot one or two sentences worth keeping. Listed only
 # when agent.py stamped `FUSED_RENDER_CHARACTER_ORIGIN` (a task in a canvas
 # that has a bot). Pre-allowed: it writes one file in the bot's own inbox.
-CHARACTER_NOTE_TOOL = "canvas_bot_note"
+CHARACTER_NOTE_TOOL = "character_note"
 CHARACTER_NOTE_SCHEMA = {
     "name": CHARACTER_NOTE_TOOL,
     "description": ("Send this canvas's bot a note to keep: a rule or preference the "

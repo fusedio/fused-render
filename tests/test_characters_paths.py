@@ -90,7 +90,7 @@ def test_only_an_id_the_app_mints_is_an_id(forged):
         os.makedirs(folder)
         with open(os.path.join(folder, manifest), "w") as fh:
             json.dump({"id": forged, "character": c.id,
-                       "canvas": {"id": "prod/x", "env": "prod", "name": "x", "dir": "/nowhere"}}, fh)
+                       "place": {"kind": "canvas", "id": "prod/x", "env": "prod", "name": "x", "dir": "/nowhere"}}, fh)
         paths._reset()
         assert folder not in scan().values(), (forged, manifest)
     assert paths.resident_of_path(os.path.join(c.home, paths.RESIDENTS, "forged")) is None
@@ -119,7 +119,7 @@ def test_resident_of_path_is_not_stuck_on_a_miss_and_forgets_on_reset():
     assert paths.resident_of_path(folder) is None  # asked before it exists: the miss is not kept
     os.makedirs(folder)
     with open(os.path.join(folder, paths.RESIDENT_MANIFEST), "w") as fh:
-        json.dump({"id": "9f9f9f9f", "character": c.id, "canvas": {"id": "prod/later", "env": "prod", "name": "later",
+        json.dump({"id": "9f9f9f9f", "character": c.id, "place": {"kind": "canvas", "id": "prod/later", "env": "prod", "name": "later",
                                                                  "dir": "/nowhere"}}, fh)
     assert paths.resident_of_path(folder) == "9f9f9f9f"
     os.remove(os.path.join(folder, paths.RESIDENT_MANIFEST))

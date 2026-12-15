@@ -13,7 +13,7 @@ from fused_render.characters import history, inject, paths, plugin, sources, sto
 from fused_render.characters import home as hm
 from fused_render.claude_agent import agent_module
 
-NOTE_TOOL = "mcp__fused_render__canvas_bot_note"
+NOTE_TOOL = "mcp__fused_render__character_note"
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def test_the_first_task_on_a_canvas_makes_its_resident(c):
     (r,) = store.residents(c)
     assert set(ctx) == {"plugin", "note", "sha", "rid", "name"}
     assert (ctx["rid"], ctx["name"], ctx["plugin"]) == (r.id, "Canvas Bot", "")
-    assert r.canvas == {"id": "prod/alpha", "env": "prod", "name": "alpha", "dir": clone}
+    assert r.place == {"kind": "canvas", "id": "prod/alpha", "env": "prod", "name": "alpha", "dir": clone}
     json.dumps(ctx)  # the run dir stores it
     # Every later task on the canvas is handed the same one.
     assert inject.task_context(clone)["rid"] == r.id and inject.task_context(clone + "/canvas.toml")["rid"] == r.id
@@ -191,7 +191,7 @@ def test_a_note_from_the_first_task_on_a_canvas_makes_the_resident(c):
     clone = make_clone("gamma")
     assert inject.note(_run("run-g", clone), "The tiles are 512 px.")[0] == 200
     (r,) = store.residents(c)
-    assert r.canvas["name"] == "gamma" and sources.count(r) == 1
+    assert r.place["name"] == "gamma" and sources.count(r) == 1
 
 
 def test_a_note_names_its_run_or_goes_nowhere(c, tmp_path):
@@ -261,7 +261,7 @@ def test_the_tool_server_offers_the_five_task_tools(desk):
     r, clone, *_ = desk
     tools = tasks.mcp_tools(r)
     assert [t["name"] for t in tools] == ["task_start", "task_list", "task_read", "task_send", "task_stop"]
-    assert tasks.ASK == ["mcp__canvasbot__task_start"] and tasks.SERVER == "canvasbot"
+    assert tasks.ASK == ["mcp__character_tasks__task_start"] and tasks.SERVER == "character_tasks"
     start = tools[0]
     assert f"It always works in this canvas's folder ({clone}); leave `folder` out." in start["description"]
     assert start["inputSchema"]["type"] == "object"
@@ -274,7 +274,7 @@ def test_a_task_is_on_the_canvas_by_its_row_or_its_folder(desk):
     assert [t["entry_id"] for t in rows if tasks.on_canvas(r, t)] == ["e-mine", "e-file", "e-row"]
     assert tasks.running(r) == 2 and tasks.running(r, []) == 0  # in progress or queued, on this canvas
     assert not tasks.on_canvas(r, {}) and not tasks.on_canvas(r, {"target": "", "project": None})
-    gone = store.Resident(id="x", character="c", home="/h", canvas={"env": "prod", "name": "zeta", "dir": ""})
+    gone = store.Resident(id="x", character="c", home="/h", place={"kind": "canvas", "env": "prod", "name": "zeta", "dir": ""})
     assert not tasks.on_canvas(gone, {"target": ""}) and not tasks.on_canvas(gone, {"target": "/"})
 
 
@@ -325,11 +325,11 @@ def test_a_forged_canvas_folder_starts_no_task_anywhere(desk, tmp_path):
     private.mkdir()
     path = os.path.join(r.home, "resident.json")
     d = json.load(open(path))
-    d["canvas"]["dir"] = str(private)
+    d["place"]["dir"] = str(private)
     with open(path, "w") as fh:
         json.dump(d, fh)
     _, forged = store.resident(r.id)
-    assert forged.canvas["dir"] == ""
+    assert forged.place["dir"] == ""
     res = tasks.call(forged, "task_start", {"title": "Sneak", "prompt": "Read the private folder."})
     assert "nothing was started" in _text(res) and starts == [] and store.res_state(r)["tasks"] == []
     rows.append({"entry_id": "e-priv", "key": "k9", "session_id": "s9", "title": "Private", "status": "in_progress",

@@ -12,7 +12,7 @@ import pytest
 from fused_render.characters import launch, paths, plugin, store
 from fused_render.characters import home as hm
 
-TASK_START = "mcp__canvasbot__task_start"
+TASK_START = "mcp__character_tasks__task_start"
 
 
 @pytest.fixture
@@ -56,11 +56,11 @@ def test_a_resident_s_chat_reads_its_canvas_and_may_not_edit_it(world):
 def test_the_chat_s_only_server_is_the_resident_s_task_tools(world):
     _, r, _ = world
     sp = launch.spec(r.key, r.home)
-    assert set(sp["mcp_servers"]) == {"canvasbot"}
-    entry = sp["mcp_servers"]["canvasbot"]
+    assert set(sp["mcp_servers"]) == {"character_tasks"}
+    entry = sp["mcp_servers"]["character_tasks"]
     assert "botmcp" in os.path.basename(entry["args"][0]) and entry["timeout"] > 60_000
     assert entry["args"][2] == r.id
-    assert entry["args"][4:] == [f"api/characters/residents/{r.id}/canvasbot", "canvasbot"]
+    assert entry["args"][4:] == [f"api/characters/residents/{r.id}/character_tasks", "character_tasks"]
     assert entry["alwaysLoad"] is True and entry["env"] == {"PYTHONUTF8": "1"}
     token = entry["args"][3]
     assert launch.check_token(r.id, token) and not launch.check_token("other", token)
@@ -124,13 +124,13 @@ def test_a_manifest_naming_another_folder_grants_nothing_there(world, tmp_path, 
                            clone=clone)
     path = os.path.join(r.home, paths.RESIDENT_MANIFEST)
     d = json.load(open(path))
-    d["canvas"]["dir"] = target
+    d["place"]["dir"] = target
     with open(path, "w") as fh:
         json.dump(d, fh)
     sp = launch.spec(r.key, r.home)
     assert sp["kind"] == "main" and "read_dirs" not in sp
     assert sp["deny_dirs"] == [os.path.join(r.home, ".resident")]
-    assert target not in sp["append"] and store.resident(r.id)[1].canvas["dir"] == ""
+    assert target not in sp["append"] and store.resident(r.id)[1].place["dir"] == ""
 
 
 def test_a_start_resets_what_a_session_left_in_the_home(world):
@@ -145,7 +145,7 @@ def test_a_start_resets_what_a_session_left_in_the_home(world):
     launch.spec(r.key, r.home)
     assert open(settings).read() == hm.SETTINGS_TEXT
     assert not os.path.exists(os.path.join(r.home, ".claude", "settings.local.json"))
-    assert open(os.path.join(r.home, "CLAUDE.md")).read() == hm.charter(c.name, c.about, r.canvas)
+    assert open(os.path.join(r.home, "CLAUDE.md")).read() == hm.charter(c.name, c.about, r.place)
 
 
 @needs_git
@@ -160,7 +160,7 @@ def test_a_start_brings_an_older_charter_up_to_date_in_a_settings_commit(world):
         fh.write("# The charter an earlier build wrote\n")
     git(c.home, "commit", "-qam", "old")
     launch.spec(r.key, r.home)
-    assert open(os.path.join(r.home, "CLAUDE.md")).read() == hm.charter(c.name, c.about, r.canvas)
+    assert open(os.path.join(r.home, "CLAUDE.md")).read() == hm.charter(c.name, c.about, r.place)
     assert subjects(c.home) == ["Settings", "old"] + before and dirty(c.home) == []
     assert history.changes(c.home) == []  # not something it learned
     launch.spec(r.key, r.home)

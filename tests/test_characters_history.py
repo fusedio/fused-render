@@ -112,6 +112,19 @@ def test_a_learning_run_s_commit_is_listed_even_when_it_moved_only_lessons(world
         ("canvas", "alpha", "Nothing new about this canvas.")]
 
 
+def test_a_learning_run_of_any_kind_of_place_is_read_back(world):
+    c, r, _ = world
+    assert history.memory_subject("canvas", "alpha") == "Canvas memory: alpha"
+    assert history.memory_subject("project", "site") == "Project memory: site"
+    assert history.memory_subject(None, "x") == "Place memory: x"
+    _put(r.home, "memory.md", "- x\n")
+    history.commit(c.home, history.memory_subject("project", "site: v2") + "\n\nIt said so.", [os.path.relpath(r.home, c.home)])
+    got = history.changes(c.home)[0]
+    assert (got["kind"], got["label"], got["canvas"], got["said"]) == ("canvas", "Project memory: site: v2", "site: v2", "It said so.")
+    # A subject that only looks alike is not a learning run.
+    assert history._kind("memory: x") == history._kind("Canvas Memory: x") == history._kind("My canvas memory: x") == "settings"
+
+
 def test_a_canvas_named_with_a_colon_is_read_back_whole(world):
     c, r, _ = world
     _put(r.home, "memory.md", "- x\n")
@@ -194,7 +207,7 @@ def test_a_task_s_turn_in_a_canvas_is_noted_for_that_canvas_and_left_to_the_agen
     rec = store.res_state(r)["sources"]["task-a"]
     assert (rec["kind"], rec["waiting"], rec["title"]) == ("task", True, "Fix the join")
     (other,) = [x for x in store.residents(c) if x.id != r.id]  # the first task on beta made its resident
-    assert other.canvas["name"] == "beta" and list(store.res_state(other)["sources"]) == ["task-b"]
+    assert other.place["name"] == "beta" and list(store.res_state(other)["sources"]) == ["task-b"]
     assert list(store.res_state(r)["sources"]) == ["task-a"]
     assert subjects(c.home) == ["Moved into beta"] + before  # noting is the app's state, never a commit
     assert sources.count(r) == 1 and sources.count(other) == 1

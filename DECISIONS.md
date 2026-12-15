@@ -6174,5 +6174,11 @@ Amends D1614, D1632.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1687: Characters: one bot that lives in every canvas, remembers each, and learns across them (2026-12-14)
+Amended by D1688.
 - **Decision.** A character (`fused_render/characters/`, docs/characters.md) has shared memory and skills; in each canvas it has one ongoing chat and that canvas's memory, kept outside the clone. It reads its canvas and never edits it: a change is a task the user approves. Tasks on a canvas get its skills and notes. Learning takes two runs: one per canvas, then one across canvases that reads only the lessons those sent up. Memory stays on this machine; learned skills land without approval, each with an off switch; it follows the Canvases switch; Claude Code only.
 - **Why.** Owner, 2026-12-14: "a single session of canvas bot [per canvas that] does not edit the canvas … maintains a memory for that canvas … a nightly global canvas bot task … distills global level learning and skills". Two runs, so no session ever holds two canvases' conversations and one canvas's data cannot ride a learned line into another.
+
+## D1688: What a character stores and the tools it adds are not named after canvases (2026-12-15)
+Amends D1687.
+- **Decision.** A resident's manifest holds `place: {kind, id, name, dir, …}` with `kind: "canvas"`, not a `canvas` record; a place of a kind the build does not know keeps its record and gets no folder. A place's learning run commits "<Kind> memory: <name>" and writes "# Lessons from the <kind> <name>", both read back for any kind. The resident's task tools are the server `character_tasks`, and a task's note tool is `character_note`. Prompts, the `/api/characters` wire shapes and the UI still say canvas.
+- **Why.** Owner, 2026-12-15: "let's do step 2", the rename of "the stored canvas record and the tool names to something neutral". Manifests, the home's git history and tool names in transcripts are what cannot be renamed cheaply once users have them; the rest can wait for a second kind of place.
