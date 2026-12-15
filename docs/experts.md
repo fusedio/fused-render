@@ -1420,7 +1420,7 @@ continues the recorded chat (`routers/claude_agent._expert_main_resume`); Clear 
 - Hearing back as §16, into the place's chat while its session is up. When it is not (a chat's session ends 30 s
   after its turn, and a task takes longer), the app starts the place's chat again with the update (`tasks._wake`:
   the same session, the place's key, the mode recorded for it or Auto), as an app's message to an expert does
-  (§17), so the place hears how its own tasks ended and tells the user. While a turn is open there the update
+  (§18), so the place hears how its own tasks ended and tells the user. While a turn is open there the update
   waits in the place's `task_notes` instead. The expert's own main chat is not woken (§16 stands).
 
 **What a task in the folder is handed** (`agent._record_experts`, `_experts_note`). `experts.on` gains
