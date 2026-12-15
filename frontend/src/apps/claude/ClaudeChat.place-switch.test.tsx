@@ -108,3 +108,79 @@ test("the very node the chat is on: no row, though the target spells it through 
   const r = await mountChat("canvas:unstable:c", `${CLONE}/udf_2.py`, []);
   expect(row(r)).toHaveLength(0);
 });
+
+// A NEW CHAT (no task yet) THAT KEPT ITS DRAFT while the tab moved within its
+// place — an app's index.html home, the tab on its CLAUDE.md (Akshil,
+// 2026-12-15): the quiet note too, read off the home's own target (D1698).
+async function mountHome(file: string, pageRoot: string, target: string) {
+  const params = createMemoryParamsStore();
+  let r!: ReturnType<typeof create>;
+  await act(async () => {
+    r = create(
+      <ClaudeChat
+        file={file}
+        chatOnly
+        compact={false}
+        peek={false}
+        autoFocus={false}
+        params={params}
+        placeInHead
+        pageRoot={pageRoot}
+        newTaskHere={{ word: "say-hi/CLAUDE.md", target, open: () => {} }}
+      />,
+    );
+  });
+  mounted.push(r);
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  return r;
+}
+
+test("a new chat's home on another file of the tab's folder: the quiet note; on the tab's own file, none", async () => {
+  const app = "/u/Fused/app/say-hi";
+  const other = await mountHome(`${app}/index.html`, `folder:${app}`, `${app}/CLAUDE.md`);
+  expect(tone(other)).toBe("where");
+  const same = await mountHome(`${app}/CLAUDE.md`, `folder:${app}`, `${app}/CLAUDE.md`);
+  expect(row(same)).toHaveLength(0);
+});
+
+test("the quiet note's pill is a door to the chat's own folder, though it is the tab's place", async () => {
+  const app = "/u/Fused/app/say-hi";
+  const SID = "sess-folder-1";
+  const folderChat = {
+    key: SID,
+    session_id: SID,
+    task_id: "TASK-102",
+    title: "Folder chat",
+    project: app,
+    target: app,
+    status: "in_progress",
+  } as unknown as Task;
+  seedSessionTask(folderChat);
+  let r!: ReturnType<typeof create>;
+  await act(async () => {
+    r = create(
+      <ClaudeChat
+        file={app}
+        chatOnly
+        compact={false}
+        peek={false}
+        autoFocus={false}
+        params={createMemoryParamsStore()}
+        initialSessionId={SID}
+        placeInHead
+        pageRoot={`file:${app}/index.html`}
+        newTaskHere={{ word: "say-hi/index.html", target: `${app}/index.html`, open: () => {} }}
+      />,
+    );
+  });
+  mounted.push(r);
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  expect(tone(r)).toBe("where");
+  const pill = row(r)[0]!.findAll((n) => n.type === "a" && String(n.props.className).includes("place-tag"))[0];
+  expect(pill).toBeDefined();
+  expect(String(pill!.props.href)).toContain("say-hi");
+});
