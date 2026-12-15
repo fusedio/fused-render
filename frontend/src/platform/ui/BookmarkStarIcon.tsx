@@ -7,6 +7,13 @@
 // another control, and at 16px it read as an oversized ornament. The button
 // keeps its 24px box (`.bookmark-star-btn` padding absorbs the 2px). The
 // half-pixel optical lift is a CSS nudge on `.bookmark-star-btn svg`.
+//
+// ONE WORDING FOR EVERY STAR (D1700): a star adds to, or removes from, the
+// favourites — the explorer's path star, the canvas strip's, the /apps
+// gallery card's and a task's (TaskStar) all say so in these words.
+export const FAVOURITE_ADD_TITLE = "Add to favourites";
+export const FAVOURITE_REMOVE_TITLE = "Remove from favourites";
+
 export function BookmarkStarIcon({ filled }: { filled: boolean }) {
   return (
     <svg

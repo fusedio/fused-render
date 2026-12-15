@@ -1169,6 +1169,22 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
         shutil.move(src, dst)
     except OSError as e:
         return _error(f"cannot rename {src} -> {dst}: {e}")
+    # A STAR FOLLOWS ITS FILE (D1700): every favourite naming `src` — the file
+    # itself, a folder, anything under a folder, an app by its page — now names
+    # `dst`. A folder's favourites were re-rooted by the settle below already
+    # (app_state_move), but only a folder's: renaming a starred FILE dropped
+    # its star without a word. Not for a trip into or out of the bin
+    # (`settle=False`, _fs_trash_move): a deleted file's star stays on its real
+    # path and reads as missing until it comes back. Idempotent, so the
+    # folder settle's own pass finds nothing left to do.
+    if settle:
+        try:
+            from fused_render import workspace_migration
+
+            workspace_migration.rewrite_bookmarks(os.path.abspath(src), os.path.abspath(dst))
+        except Exception:
+            logger.warning("rename %s -> %s: favourites did not follow",
+                           src, dst, exc_info=True)
     # A FOLDER moved: carry its Claude chats and app state along NOW (Akshil,
     # 2026-09-07 — "rename a folder, go into it, recent chats don't show up;
     # reload and they do"). The settle used to ride the next /render of the

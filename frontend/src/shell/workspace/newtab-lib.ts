@@ -9,6 +9,7 @@
 // router or the stores (a bookmark's fs path, a canvas's environment label,
 // a row's href) and hands in plain values.
 
+import { isAppStar } from "@platform/lib/app-star";
 import { tabCanvasName, tabKindOf, type TabKind } from "./workspace-lib";
 
 /** At most this many rows per section; the rest are behind its "See more"
@@ -143,10 +144,19 @@ export function moreRowKey(id: NewTabSectionId): string {
 }
 
 /** The app a favourite names: one whose entry page it was saved on, or
- *  whose app page it is. Null for anything else. */
+ *  whose app page it is — or, read through the one app-star normaliser
+ *  (D1700), whose folder it was starred on in the explorer. Null for
+ *  anything else. */
 function favouriteApp(b: NewTabFavourite, apps: readonly NewTabDeskItem[]): NewTabDeskItem | null {
   const page = b.url.split(/[?#]/)[0];
-  return apps.find((d) => (b.fsPath !== null && d.entry === b.fsPath) || d.href.split(/[?#]/)[0] === page) ?? null;
+  return (
+    apps.find(
+      (d) =>
+        (b.fsPath !== null && d.entry === b.fsPath) ||
+        d.href.split(/[?#]/)[0] === page ||
+        isAppStar(b.url, { folder: d.path, entry: d.entry }),
+    ) ?? null
+  );
 }
 
 /** Is `name` the name a ★ gives a favourite of `file` by default — the file's

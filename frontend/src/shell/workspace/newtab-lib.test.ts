@@ -202,6 +202,23 @@ describe("newTabSections", () => {
     ]);
   });
 
+  test("favourites: a star saved on the app's folder is the app too (D1700)", () => {
+    const folder = HOME + "/Fused/app/reel";
+    const reel = desk("reel", { iconUrl: "/icon/reel.svg" });
+    const [, , favs] = newTabSections(
+      input({
+        desk: [reel],
+        favourites: [
+          { id: "1", name: "reel", url: "/explorer/view" + folder, fsPath: folder, envLabel: null, missing: false },
+          // A saved view of the folder is a view, not the app.
+          { id: "2", name: "reel", url: "/explorer/view" + folder + "?_layout=x", fsPath: folder, envLabel: null, missing: false },
+        ],
+      }),
+    );
+    expect(favs.rows[0].icon).toEqual({ kind: "app", src: "/icon/reel.svg" });
+    expect(favs.rows[1].icon).not.toMatchObject({ kind: "app" });
+  });
+
   test("a favourite's default name is the file's own, or it made unique", () => {
     expect(isDefaultFavouriteName("index.html", "index.html")).toBe(true);
     expect(isDefaultFavouriteName("index.html-12", "index.html")).toBe(true);

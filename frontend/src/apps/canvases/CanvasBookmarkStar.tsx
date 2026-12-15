@@ -2,7 +2,7 @@
 import { useRef } from "react";
 import { addBookmark, allBookmarks, deleteBookmark, splitBookmarkUrl } from "@platform/lib/bookmarks";
 import { notifyBookmarksChanged, useBookmarksVersion } from "@platform/lib/hooks";
-import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
+import { BookmarkStarIcon, FAVOURITE_ADD_TITLE, FAVOURITE_REMOVE_TITLE } from "@platform/ui/BookmarkStarIcon";
 import { canvasWorkspacePath, type WorkbenchEnv } from "./api";
 
 export function CanvasBookmarkStar({ env, name }: { env: WorkbenchEnv; name: string }) {
@@ -13,6 +13,8 @@ export function CanvasBookmarkStar({ env, name }: { env: WorkbenchEnv; name: str
   const path = canvasWorkspacePath(env, name);
   const matching = allBookmarks().filter((b) => splitBookmarkUrl(b.url).pathname === path);
   const starred = matching.length > 0;
+  // The one star wording (D1700), as the explorer's and the gallery's.
+  const action = starred ? FAVOURITE_REMOVE_TITLE : FAVOURITE_ADD_TITLE;
 
   const onToggle = async () => {
     if (busyRef.current) return;
@@ -34,8 +36,8 @@ export function CanvasBookmarkStar({ env, name }: { env: WorkbenchEnv; name: str
       id="bookmark-btn"
       type="button"
       className={"bookmark-star-btn" + (starred ? " active" : "")}
-      title={starred ? "Remove bookmark" : "Bookmark this canvas"}
-      aria-label={starred ? "Remove bookmark" : "Bookmark this canvas"}
+      title={action}
+      aria-label={action}
       aria-pressed={starred}
       onClick={(e) => {
         e.stopPropagation();

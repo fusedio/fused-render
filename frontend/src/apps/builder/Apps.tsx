@@ -8,10 +8,11 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { AppPreviewCard } from "@platform/ui/AppPreviewCard";
 import { ChevronDown, Plus, Search, X } from "lucide-react";
 import { addBookmark, allBookmarks, bookmarksHydrated, deleteBookmark } from "@platform/lib/bookmarks";
-import { blockedCardHref, openTargetFor, projectHref } from "@platform/lib/appEntry";
-import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
+import { blockedCardHref, entryOf } from "@platform/lib/appEntry";
+import { appStarUrl, appStars, type StarApp } from "@platform/lib/app-star";
+import { BookmarkStarIcon, FAVOURITE_ADD_TITLE, FAVOURITE_REMOVE_TITLE } from "@platform/ui/BookmarkStarIcon";
 import { notifyBookmarksChanged, useBookmarksVersion, useNavEpoch } from "@platform/lib/hooks";
-import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { navigateUrl } from "@platform/lib/router";
 import { HeroComposer } from "./HomeHero";
 import { SkeletonLines } from "@platform/ui/Skeleton";
 import { FdaStrip } from "@platform/ui/FdaStrip";
@@ -69,7 +70,10 @@ export default function Apps({ config }: { config: Config }) {
   );
   const creating = composer === "open";
   const bookmarkVersion = useBookmarksVersion();
-  const saved = useMemo(() => new Map(allBookmarks().map(b => [b.url, b.id])), [bookmarkVersion]);
+  // Read once per store change; each card filters it through the app-star
+  // normaliser (D1700), so a star saved on the app's folder in the explorer
+  // lights this card's star too.
+  const saved = useMemo(() => allBookmarks(), [bookmarkVersion]);
   const favouritesVersion = starred ? bookmarkVersion : 0;
   const [saving, setSaving] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -100,11 +104,12 @@ export default function Apps({ config }: { config: Config }) {
     navigateUrl(location.pathname + (params.size ? "?" + params : ""));
   }
 
-  async function toggleStar(app: AppInfo, url: string, id?: string) {
+  async function toggleStar(app: AppInfo, star: StarApp, ids: string[]) {
     setSaving(true);
     try {
-      if (id) await deleteBookmark(id);
-      else await addBookmark(app.title || app.name, blockedCardHref(app) ?? url);
+      // Off removes every star of the app, whichever form it was saved in.
+      if (ids.length) for (const id of ids) await deleteBookmark(id);
+      else await addBookmark(app.title || app.name, blockedCardHref(app) ?? appStarUrl(star));
       setError(null);
       notifyBookmarksChanged();
     } catch (err) {
@@ -381,9 +386,10 @@ export default function Apps({ config }: { config: Config }) {
               <>
                 <div className="canvases-grid">
                   {page.apps.map((app) => {
-                    const url = viewUrlForFsPath(openTargetFor(app).path);
-                    const id = saved.get(url) ?? saved.get(projectHref(app));
-                    const action = id ? "Remove from favourites" : "Add to favourites";
+                    const star: StarApp = { folder: app.path, entry: entryOf(app) };
+                    const ids = appStars(saved, star).map((b) => b.id);
+                    const on = ids.length > 0;
+                    const action = on ? FAVOURITE_REMOVE_TITLE : FAVOURITE_ADD_TITLE;
                     return (
                       <div className="apps-tile" key={app.path}>
                         <AppPreviewCard
@@ -394,14 +400,14 @@ export default function Apps({ config }: { config: Config }) {
                         />
                         <button
                           type="button"
-                          className={"bookmark-star-btn apps-star" + (id ? " active" : "")}
-                          aria-pressed={!!id}
+                          className={"bookmark-star-btn apps-star" + (on ? " active" : "")}
+                          aria-pressed={on}
                           title={action}
                           aria-label={`${action} — ${app.title || app.name}`}
                           disabled={saving || !bookmarksHydrated()}
-                          onClick={() => void toggleStar(app, url, id)}
+                          onClick={() => void toggleStar(app, star, ids)}
                         >
-                          <BookmarkStarIcon filled={!!id} />
+                          <BookmarkStarIcon filled={on} />
                         </button>
                       </div>
                     );

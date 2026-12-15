@@ -9,6 +9,7 @@
 // components still subscribe via useBookmarksVersion (lib/hooks.ts) and call
 // notifyBookmarksChanged() after each mutation they trigger.
 import { getBookmarks, putBookmarks } from "@platform/lib/api";
+import { onFsMoved } from "@platform/lib/fs-moved";
 import {
   announceBookmarksWritten,
   announceTabArmed,
@@ -16,7 +17,7 @@ import {
   isWorkspaceHost,
   WS_ARM_BOOKMARK_EVENT,
 } from "@platform/lib/workspace-bridge";
-import { notifyArmedChanged } from "@platform/lib/hooks";
+import { notifyArmedChanged, notifyBookmarksChanged } from "@platform/lib/hooks";
 import { splitShellSearch } from "@platform/lib/layout-codec";
 import { IS_WS_FRAME, rewriteLegacyUrl } from "@platform/lib/router";
 
@@ -184,6 +185,21 @@ export function refreshBookmarks(): Promise<boolean> {
     }
   });
 }
+
+// A STAR FOLLOWS ITS FILE (D1700). A rename or move made in this document
+// (api.ts `renameEntry`) has already re-pointed the favourites on disk; read
+// them back now rather than at the next 30 s poll — the star must be on the
+// new name when the row lands there, and a mutation made before the poll
+// would otherwise PUT the old tree back over the rewrite. The window's other
+// documents (a workspace's sidebar and tabs) are told to do the same.
+export function followFsMove(): Promise<void> {
+  announceBookmarksWritten();
+  return refreshBookmarks().then((changed) => {
+    if (changed) notifyBookmarksChanged();
+  });
+}
+
+onFsMoved(() => void followFsMove());
 
 export function isFolder(item: BookmarkItem): item is BookmarkFolder {
   return item.type === "folder";

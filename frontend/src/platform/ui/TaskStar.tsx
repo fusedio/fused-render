@@ -33,6 +33,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { setTaskFavourite, type Task } from "@platform/lib/api";
 import { notify } from "@platform/lib/notifications";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
+import { FAVOURITE_ADD_TITLE, FAVOURITE_REMOVE_TITLE } from "./BookmarkStarIcon";
 import "./task-star.css";
 
 /** How long a local mark may stand at most (rail-peek-lib's STAR_MARK_MS). */
@@ -41,8 +42,8 @@ export const STAR_MARK_MS = 6000;
 /** Glyph size in px — one size in every view. */
 export const STAR_SIZE = 14;
 
-export const STAR_ON_TITLE = "Remove from favourites";
-export const STAR_OFF_TITLE = "Add to favourites";
+export const STAR_ON_TITLE = FAVOURITE_REMOVE_TITLE;
+export const STAR_OFF_TITLE = FAVOURITE_ADD_TITLE;
 
 export interface TaskStarProps {
   task: Pick<Task, "key" | "session_id" | "starred">;

@@ -67,6 +67,11 @@ _MARKER_NAME = "workspace_migrated.json"
 # bookmarks._VIEW_PREFIXES / recents._VIEW_PREFIXES.
 _VIEW_PREFIXES = ("/explorer/view/", "/explorer/embed/", "/view/", "/embed/")
 
+# A bookmark may also name an app by its app page, `/apps/<folder>` (the /apps
+# gallery saves one for a block-listed copy, D1700) — the same segments, so it
+# follows a move the same way.
+_BOOKMARK_PREFIXES = _VIEW_PREFIXES + ("/apps/",)
+
 
 def legacy_dir() -> str:
     """Absolute ``~/Documents/Fused``. Path only — no I/O."""
@@ -213,7 +218,8 @@ def _encode(path: str) -> str:
                     for seg in canonical_fs_path(path).lstrip("/").split("/") if seg)
 
 
-def _remap_url(url: object, src: str, dst: str) -> str | None:
+def _remap_url(url: object, src: str, dst: str,
+               prefixes: tuple[str, ...] = _VIEW_PREFIXES) -> str | None:
     """A shell view url re-rooted from `src` to `dst`, or None when it does not
     point into `src`. The query string is carried through untouched — it holds
     the page's params, and re-encoding it would rewrite bytes we do not own.
@@ -227,7 +233,7 @@ def _remap_url(url: object, src: str, dst: str) -> str | None:
         parts = urlsplit(url)
     except ValueError:
         return None
-    for prefix in _VIEW_PREFIXES:
+    for prefix in prefixes:
         if parts.path.startswith(prefix):
             rest = parts.path[len(prefix):]
             break
@@ -279,11 +285,22 @@ def _rewrite_state(src: str, dst: str) -> bool:
 
 
 def _rewrite_bookmarks(src: str, dst: str) -> None:
-    """The bookmark tree stores view urls; folders nest to any depth (D121)."""
+    rewrite_bookmarks(src, dst)
+
+
+def rewrite_bookmarks(src: str, dst: str) -> bool:
+    """The bookmark tree stores view urls; folders nest to any depth (D121).
+    Re-root every one naming `src` or anything under it at `dst`; True when
+    something changed.
+
+    Public because a star follows its file (D1700): the explorer's rename and
+    move (`fs_mutate._fs_rename`) call this for a FILE as well, which no app
+    or workspace move ever covered — renaming a starred file used to drop its
+    star silently."""
     path = os.path.join(storage.home_dir(), "bookmarks.json")
     items = storage.read_json(path)
     if not isinstance(items, list):
-        return
+        return False
     changed = False
 
     def walk(entries: list) -> None:
@@ -294,8 +311,18 @@ def _rewrite_bookmarks(src: str, dst: str) -> None:
             children = item.get("children")
             if isinstance(children, list):
                 walk(children)
-            remapped = _remap_url(item.get("url"), src, dst)
-            if remapped is not None:
+            remapped = _remap_url(item.get("url"), src, dst, _BOOKMARK_PREFIXES)
+            if remapped is not None and remapped != item.get("url"):
+                # A favourite of the moved item ITSELF that still wears its
+                # default name (the old basename, or that made unique:
+                # "notes.txt-2") takes the new one: a star left reading
+                # "notes.txt" after the rename reads as a star that did not
+                # follow. A name the user gave it stays.
+                if _url_names_exactly(item.get("url"), src) and \
+                        _is_default_name(item.get("name"), src):
+                    new_name = os.path.basename(dst.rstrip("/\\"))
+                    if new_name:
+                        item["name"] = new_name
                 item["url"] = remapped
                 changed = True
 
@@ -303,6 +330,36 @@ def _rewrite_bookmarks(src: str, dst: str) -> None:
     if changed:
         storage.write_json(path, items)
         logger.info("rewrote workspace paths in %s", path)
+    return changed
+
+
+def _url_names_exactly(url: object, src: str) -> bool:
+    """`url` names `src` itself (not something under it)."""
+    if not isinstance(url, str):
+        return False
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return False
+    for prefix in _BOOKMARK_PREFIXES:
+        if path.startswith(prefix):
+            segments = [unquote(s) for s in path[len(prefix):].split("/") if s]
+            # `_remap` onto an empty root leaves only what lies below `src`.
+            return bool(segments) and _remap(_rooted(segments), src, "") == ""
+    return False
+
+
+def _is_default_name(name: object, src: str) -> bool:
+    """The name a ★ gives a favourite of `src` by default: its basename, or
+    that made unique (`-1`, `-2`, D97) — the frontend's
+    `isDefaultFavouriteName` (shell/workspace/newtab-lib.ts)."""
+    base = os.path.basename(src.rstrip("/\\"))
+    if not isinstance(name, str) or not base:
+        return False
+    if name == base:
+        return True
+    tail = name[len(base) + 1:] if name.startswith(base + "-") else ""
+    return tail.isdigit()
 
 
 def _rewrite_recents(src: str, dst: str) -> None:
