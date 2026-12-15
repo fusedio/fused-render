@@ -6182,6 +6182,7 @@ Amends D1614, D1632.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
+Amended by D1698.
 - **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
 - **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
 ## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
@@ -6208,3 +6209,8 @@ Amends D1640, D1673, D1685.
 Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.
+
+## D1698: On the tab's own place, a panel chat on another part of it gets the same row, quiet (2026-12-15)
+Amends D1689.
+- **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words, an info mark; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
+- **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
