@@ -1088,7 +1088,7 @@ export function botRingRoute(o: { noRoom: boolean }): "door" | "card" {
 }
 
 /** THE BOT CARD'S STATUS WORDS (BotPeek's head, the ring's menu and label):
- *  every surface's one vocabulary (platform/lib/bot-status, D1687) — "" for
+ *  every surface's one vocabulary (platform/lib/bot-status, D1691) — "" for
  *  idle, so a card over a red error the reader ignored does not say "idle". */
 export { botStatusWords } from "@platform/lib/bot-status";
 

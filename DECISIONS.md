@@ -5744,6 +5744,7 @@ Amended by D1596 (an exception to its exact-address rule).
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
 Amended by D1625 (the cap is 235px).
+Amended by D1687 (past the tabs' floor the window's own tabs scroll, the shown one in view).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -5999,7 +6000,7 @@ Amended by D1643 (the name in the pill; no tag).
 - **Why.** Akshil, 2026-12-13: "it should show expert bots". D1630 left experts out on the ground that an expert's session would row as a task, but the server lists no expert session as a task (`_expert_session`), so an expert was nowhere in the menu.
 ## D1639: One status dot on every bot icon; no dot on Settings (2026-12-13)
 Amends D1630.
-Amended by D1687 (one status model and wording on every surface; Cmd+K and the launcher wear this dot too).
+Amended by D1691 (one status model and wording on every surface; Cmd+K and the launcher wear this dot too).
 - **Decision.** A bot's icon wears one dot by one rule (`platform/ui/BotDot`): blinking yellow while it works (`running`), red when blocked (`waiting`, `error`, or its browser handed to the reader), green when done with something unread, none when done and read. In progress outranks blocked outranks unread. The same dot is on the left +'s bot rows, the left bar's bot seats, the Bots page's list and cards' heads, and Home's Bots card. It replaces the Bots list's own colours (green running, amber "needs you", yellow paused, accent unread); the list's unread badge turns green too. The Settings icon wears no dot: an update waiting stays the status bar's Updates chip.
 - **Why.** Akshil, 2026-12-13: "in the bot icon, we have a dot green for unread. in progress blinking yellow dot. and if it is blocked then red. if it is done then no dot. fix this in list in + and in bots sidebar all places where we see bot icons"; "in settings icon there should be no dot, it doesn't make sense remove it". The Tasks hues, so a colour means one thing on a task and on a bot.
 
@@ -6174,7 +6175,12 @@ Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
-## D1687: A bot's status reads the same on every surface (2026-12-15)
+## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
+Amends D1586.
+- **Decision.** Tabs still shrink first (D1586). Once the window's own tabs are at their floor they scroll sideways instead of clipping: no scrollbar or arrows, the wheel or a trackpad moves them, a 20px fade marks an end with more tabs. Home and the pins stay put. The shown tab is scrolled into view, clear of the fades and the chevron, whenever it changes, a tab opens or closes, or the bar narrows; a wheel scroll is not undone by a re-render. The chevron's tab search still lists every tab. The panel's narrow-window drawer starts below the strip.
+- **Why.** QA: at 390, 900 and 1100px the shown tab sat past the bar's end or under the chevron, and at 390 the panel covered the strip. Chrome shrinks tabs (D1586) but leaves no answer past the floor. Firefox and VS Code scroll the strip and keep the selected tab in view, Firefox with pinned tabs fixed. A list-only overflow menu hides the shown tab; wrapping costs page height.
+
+## D1691: A bot's status reads the same on every surface (2026-12-15)
 Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.

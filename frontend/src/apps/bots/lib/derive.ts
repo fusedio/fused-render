@@ -53,7 +53,7 @@ export function activeHandoff(b: Pick<Bot, "handoffs">): Handoff | null {
 export const noBrowser = (b: Pick<Bot, "kind"> | undefined): boolean => b?.kind === "expert";
 
 /** "running · step 3", "waiting for you", "idle · browser off", … — every surface's words (platform/lib/bot-status
- *  `botStatusWords`, D1687) with the page's own detail: the step, and for idle (which says nothing elsewhere) the
+ *  `botStatusWords`, D1691) with the page's own detail: the step, and for idle (which says nothing elsewhere) the
  *  browser. */
 export const statusLabel = (b: Bot): string =>
   b.status === "running" ? `${botStatusWords(b.status)} · step ${b.step || 0}`

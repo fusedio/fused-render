@@ -4,7 +4,7 @@
 // this in list in + and in bots sidebar all places where we see bot icons").
 // In progress outranks blocked outranks unread: the dot says what the bot is
 // doing now before what it left behind. The rule itself is
-// platform/lib/bot-status `botDot` (D1687), which ⌘K and the launcher draw too.
+// platform/lib/bot-status `botDot` (D1691), which ⌘K and the launcher draw too.
 import "./bot-dot.css";
 import { botDot } from "@platform/lib/bot-status";
 

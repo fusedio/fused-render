@@ -13593,11 +13593,17 @@ off side.
   end, which fades out beneath it, so a tab never changes width under the
   pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
-  shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
+  shrinks"): it shrinks before it scrolls. A tab is
   exactly as wide as its icon and whole title, up to 235px (D1625; 320px before; cut past it); when the tabs no longer fit they share the bar equally, each stopped
   at its own title's width, so the widest give way first: an inactive tab
   down to its icon alone (28px at least), the shown one never under 56px;
-  past that the strip clips, and the tab search still reaches every tab. A
+  past that the window's own tabs SCROLL SIDEWAYS (D1687; the strip clipped
+  them before): no scrollbar and no arrows — the wheel or a trackpad moves
+  them, a 20px fade marks each end with more tabs past it — while Home and
+  the pinned tabs stand still before them, and THE SHOWN TAB IS ALWAYS IN
+  VIEW, clear of the fades and of the chevron beside the +: the run scrolls
+  to it whenever it changes (a click, the tab search, the keyboard), a tab
+  opens or closes, or the bar narrows; the tab search still lists every tab. A
   tab's title is cut at its edge with no "…" — the letters that fit, the
   rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
   title fits (26px of content or less) hides its label; a shrunk INACTIVE
@@ -13763,7 +13769,8 @@ off side.
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
   380 makes it a drawer over the whole row up to the rail (full width,
-  since no seam is drawn there), the tabs keeping the whole row under it. Its
+  since no seam is drawn there), the tabs keeping the whole row under it —
+  below the tab strip, which stays on screen over it (D1687). Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
@@ -14611,7 +14618,7 @@ off side.
   AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
-  AS OF D1687: a bot's status reads the same on every surface — the Bots
+  AS OF D1691: a bot's status reads the same on every surface — the Bots
   page, Home's Bots card, the left bar's faces, cards and menus, the left
   +'s list, Cmd+K, the native launcher and the Dock. One set of words
   ("running", "waiting for you", "paused", "error"; idle says nothing) and
@@ -14754,7 +14761,7 @@ has both.
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
   / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
-  dot instead, D1687), the name and its grey path
+  dot instead, D1691), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In

@@ -302,7 +302,7 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.kind === "canvas") return (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
   // "Create canvas <name>" (launcher.py `new_canvas_row`): where it will be made.
   if (app.kind === "new-canvas") return "New " + (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
-  // A bot has no path to show: its status in every surface's words (platform/lib/bot-status, D1687; idle says
+  // A bot has no path to show: its status in every surface's words (platform/lib/bot-status, D1691; idle says
   // nothing — the Dock bubble's rule, dock/lib bubbleText); an expert says so.
   if (app.kind === "bot") return botStatusWords(app.status) || (app.expert ? "Expert" : "");
   // A task: its number and where it stands.

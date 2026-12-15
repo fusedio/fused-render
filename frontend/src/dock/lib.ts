@@ -72,7 +72,7 @@ export const displayName = (r: Row): string => {
 };
 
 /** The bubble under a hovered tile: the name, and a bot's status when it is not idle, in every surface's words
- *  (platform/lib/bot-status, D1687). */
+ *  (platform/lib/bot-status, D1691). */
 export const bubbleText = (r: Row): string => {
   const words = r.kind === "bot" ? botStatusWords(r.status) : "";
   return displayName(r) + (words ? " · " + words : "");

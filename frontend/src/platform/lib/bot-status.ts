@@ -1,4 +1,4 @@
-// A BOT'S STATUS, ONE MODEL FOR EVERY SURFACE (D1687; owner, 2026-12-15:
+// A BOT'S STATUS, ONE MODEL FOR EVERY SURFACE (D1691; owner, 2026-12-15:
 // "status inconsistency should be fixed"). The Bots page, Home's Bots card,
 // the left bar's faces and their cards and menus, the left +'s list, ⌘K, the
 // ⌥Space launcher and the menu-bar Dock all read a bot's status through these

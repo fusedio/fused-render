@@ -324,7 +324,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       icon.appendChild(img);
     } else icon.appendChild(monogram(row.name || "?"));
     if (row.kind === "bot") {
-      // A BOT WEARS THE ONE BOT DOT (D1639, D1687): blinking yellow while it works, red when it waits on you or
+      // A BOT WEARS THE ONE BOT DOT (D1639, D1691): blinking yellow while it works, red when it waits on you or
       // ended in an error or handed you its browser (`needs_you`) — never the apps' green "open" dot, which read an
       // errored bot as running. No unread here.
       const kind = botDot(row.status, false, row.needs_you === true);

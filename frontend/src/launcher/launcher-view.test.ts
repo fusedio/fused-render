@@ -675,7 +675,7 @@ describe("the launcher view", () => {
       expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search s3…");
     });
 
-    test("a bot wears the one bot dot, never the apps' green running dot (D1687)", async () => {
+    test("a bot wears the one bot dot, never the apps' green running dot (D1691)", async () => {
       const m = mount({ palette: true });
       m.view.shown();
       m.net.waiting[0].reply(RECENTS);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { botDot, botStatusWords } from "./bot-status";
 
-describe("bot-status (D1687): one model, one wording", () => {
+describe("bot-status (D1691): one model, one wording", () => {
   it("says each status in the Bots page's words; idle says nothing", () => {
     expect(botStatusWords("running")).toBe("running");
     expect(botStatusWords("waiting")).toBe("waiting for you");

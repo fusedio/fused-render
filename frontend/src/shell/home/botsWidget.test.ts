@@ -7,7 +7,7 @@ const bot = (o: Record<string, unknown>) => ({ id: "a b", name: "Ada", status: "
 test("toItem: row opens that bot's chat", () => {
   expect(toItem(bot({})).href).toBe("/bots/a%20b");
 });
-test("toItem: the status says itself once, in every surface's words; idle says nothing (D1687)", () => {
+test("toItem: the status says itself once, in every surface's words; idle says nothing (D1691)", () => {
   const pill = (o: Record<string, unknown>) => toItem(bot(o)).pill;
   expect(pill({ status: "running" })).toEqual({ label: "running", tone: "ok" });
   expect(pill({ status: "waiting" })).toEqual({ label: "waiting for you", tone: "warn" });

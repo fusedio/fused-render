@@ -1,5 +1,5 @@
 """A bot's `running` flag in the Dock's and the launcher's rows (`dock._bot_rows`, read by ⌘K and the ⌥Space
-launcher too) is the one status every bot dot draws in progress — `running` alone (D1687). A bot in `error` once
+launcher too) is the one status every bot dot draws in progress — `running` alone (D1691). A bot in `error` once
 wore the green "running" dot there while every other surface drew it red."""
 from _bots_conftest import *  # noqa: F401,F403 — FusedBot's conftest fixtures (app_home, client, …)
 from test_bots_routes import make, ws  # noqa: F401 — `ws` is a fixture

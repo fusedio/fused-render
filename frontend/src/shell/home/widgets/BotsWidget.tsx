@@ -22,7 +22,7 @@ export function toItem(b: Bot): WidgetItem {
   const step = b.step && b.step_cap ? `step ${b.step}/${b.step_cap}` : "";
   const detail = b.status === "running" ? (step ? `${step} · ${b.title || b.note || ""}`.replace(/ · $/, "") : b.note)
     : b.status === "waiting" || b.status === "error" ? b.note : "";
-  // ONE STATUS, ONE WORD (D1687): the status says itself once, in the pill, in every surface's words
+  // ONE STATUS, ONE WORD (D1691): the status says itself once, in the pill, in every surface's words
   // (platform/lib/bot-status) — no "Something went wrong" under "error", no "Idle" beside "idle". Under the name,
   // like the Bots page's row: the detail, else the last thing said. Idle says nothing.
   const words = botStatusWords(b.status);
