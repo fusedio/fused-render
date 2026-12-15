@@ -319,6 +319,7 @@ _WINDOWS_CLI_CANDIDATES = {
                r"%APPDATA%\npm\claude.cmd",
                "~/.bun/bin/claude.exe"),
     "copilot": (r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
+                r"%PROGRAMFILES%\WinGet\Links\copilot.exe",
                 r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
                 "~/.local/bin/copilot.exe",
                 r"%APPDATA%\npm\copilot.cmd"),
