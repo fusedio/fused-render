@@ -43,8 +43,14 @@ const test = base.extend<{ canvasBot: Seeded }>({
     await call(url, 'PUT', '/api/prefs', { canvases_enabled: true });
     let rid = '';
     try {
-      const { characters } = await call(url, 'GET', '/api/characters');
-      const cid = characters[0].id as string;
+      // Turning Canvases on seeds the shipped characters off the request (prefs.py), so the bot arrives a moment later.
+      let cid = '';
+      for (let i = 0; i < 100 && !cid; i++) {
+        const { characters } = await call(url, 'GET', '/api/characters');
+        cid = (characters[0]?.id as string) || '';
+        if (!cid) await new Promise((r) => setTimeout(r, 200));
+      }
+      if (!cid) throw new Error('the Canvas Bot was not seeded within 20 s of Canvases turning on');
       const { resident } = await call(url, 'POST', `/api/characters/${cid}/residents`, { path: dir });
       rid = resident.id;
       await use({ cid, rid, dir });
