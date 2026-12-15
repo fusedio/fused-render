@@ -1,6 +1,6 @@
 // Pieces of a bot's preview column that shows files instead of a browser (ExpertPane.tsx): the tab strip, and a
 // memory diff read as a document.
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { diffDoc } from "../lib/memdiff";
 import { MdDoc } from "./MdDoc";
 
@@ -16,6 +16,9 @@ export function PaneTabs<T extends string>({ label, tabs, tab, onTab, uid }: {
     onTab(next);
     document.getElementById(`${uid}-${next}`)?.focus();
   };
+  // More tabs than the strip is wide (an expert with a folder open has six): the strip scrolls by itself, and the
+  // chosen tab is brought into it.
+  useEffect(() => { document.getElementById(`${uid}-${tab}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [uid, tab, tabs.length]);
   return (
     <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey}>
       {tabs.map(([t, l]) => (
