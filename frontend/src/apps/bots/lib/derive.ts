@@ -1,7 +1,7 @@
 // Per-bot derived values shared by the list, the chat header, the preview and the live view (OpenBot core.js
 // helpers). Pure: each takes the bot and, where needed, its merged event list from the store.
 import type { Bot, BotEvent, Handoff, Routine } from "./api";
-import { botStatusWords } from "@platform/lib/bot-status";
+import { botFailed, botStatusWords } from "@platform/lib/bot-status";
 import { fmtAgo, fmtIn } from "./format";
 
 /** The newest event of `role`'s seq, or -1. */
@@ -120,7 +120,7 @@ export function botStuck(
   b: Pick<Bot, "status" | "note" | "task"> | undefined,
   events: readonly BotEvent[] = [],
 ): { line: string; retry: string | null } | null {
-  if (!b || b.status !== "error") return null;
+  if (!b || !botFailed(b.status)) return null;
   const note = (b.note || "").replace(/\s+/g, " ").trim();
   return { line: note ? `Stopped with an error: ${note}` : "This bot stopped with an error.", retry: typedTask(b.task, events) };
 }

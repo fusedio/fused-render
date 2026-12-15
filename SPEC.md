@@ -14627,6 +14627,10 @@ off side.
   Mark as archived, a bot in error Retry and Ignore (its status becomes idle
   on the server). A task on a card, a usage-limited one and a waiting bot
   offer nothing there: their card or the limit's own Retry now is the way.
+  AS OF D1699: a bot in error also offers Retry and Ignore in its menus — a
+  left-bar face's right-click (after Open in Bots) and the Bots page's row
+  right-click and preview menu (first) — the banner's own presses, Retry
+  only when the banner would show it. In any other state neither row shows.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.

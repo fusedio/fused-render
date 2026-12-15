@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { botDot, botStatusWords } from "./bot-status";
+import { botDot, botFailed, botStatusWords } from "./bot-status";
 
 describe("bot-status (D1691): one model, one wording", () => {
   it("says each status in the Bots page's words; idle says nothing", () => {
@@ -15,5 +15,9 @@ describe("bot-status (D1691): one model, one wording", () => {
     expect(botDot("error", false)).toBe("blocked");
     expect(botDot("running", false)).toBe("progress");
     expect(botDot("paused", false)).toBe(null);
+  });
+  it("only `error` is the state Retry and Ignore act on (D1699)", () => {
+    expect(botFailed("error")).toBe(true);
+    for (const st of ["waiting", "running", "paused", "idle", "", null, undefined]) expect(botFailed(st)).toBe(false);
   });
 });

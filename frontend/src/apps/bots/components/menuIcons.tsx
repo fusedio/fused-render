@@ -8,7 +8,7 @@ const mi = (d: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
 
-export type MenuIcon = "live" | "settings" | "routines" | "skills" | "export" | "package" | "clone" | "pin" | "unpin" | "hide" | "unhide" | "read" | "delete";
+export type MenuIcon = "live" | "settings" | "routines" | "skills" | "export" | "package" | "clone" | "pin" | "unpin" | "hide" | "unhide" | "read" | "delete" | "retry" | "ignore";
 
 export const MI: Record<MenuIcon, ReactNode> = {
   live: mi(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>),
@@ -23,15 +23,28 @@ export const MI: Record<MenuIcon, ReactNode> = {
   hide: mi(<><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c5 0 8.5 4 10 7a15 15 0 0 1-2.6 3.4" /><path d="M6.6 6.6C4.5 8 3 10 2 12c1.5 3 5 7 10 7 1.5 0 2.9-.4 4.1-1" /></>),
   unhide: mi(<><path d="M2 12c1.5-3 5-7 10-7s8.5 4 10 7c-1.5 3-5 7-10 7S3.5 15 2 12z" /><circle cx="12" cy="12" r="3" /></>),
   read: mi(<path d="m3 12 5 5L21 6" />),
+  // Retry / Ignore (D1699): platform/ui/MenuIcons' refresh and close glyphs, in this table's weight.
+  retry: mi(<><path d="M20 8a8 8 0 0 0-14.5-1.5L4 8" /><path d="M4 4v4h4" /><path d="M4 16a8 8 0 0 0 14.5 1.5L20 16" /><path d="M20 20v-4h-4" /></>),
+  ignore: mi(<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>),
   delete: mi(<><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" /></>),
 };
 
-export type MenuAction = "live" | "settings" | "routines" | "skills" | "exportFile" | "export" | "clone" | "cloneCopy" | "pin" | "hide" | "read" | "delete";
-export type MenuItem = { a: MenuAction; label: string; icon: ReactNode; danger?: boolean } | "hr";
+export type MenuAction = "live" | "settings" | "routines" | "skills" | "exportFile" | "export" | "clone" | "cloneCopy" | "pin" | "hide" | "read" | "delete" | "retry" | "ignore";
+export type MenuItem = { a: MenuAction; label: string; icon: ReactNode; danger?: boolean; title?: string } | "hr";
+
+/** A RED BOT'S TWO ROWS (D1699; owner, 2026-12-15: "only add bots right click Ignore / Retry if it is in that state.
+ *  If not then we don't show those options"): the banner above its composer, as menu rows — Retry only when the
+ *  banner offers it (`stuck.retry`, lib/derive botStuck), Ignore whenever the bot is in `error`. `stuck` null (any
+ *  other status): none. The Bots page's menu and a left-bar face's (shell rail-menu-lib `botRingRows`) both. */
+export const STUCK_ROWS = {
+  retry: { label: "Retry", title: "Send the task that failed again" },
+  ignore: { label: "Ignore", title: "Stop showing this bot as failed; the error stays in the chat" },
+} as const;
 
 /** openMenu's rows, in order, the same wherever the menu opens (a row's right-click or the preview header's ☰, which
- *  alone leads with "Open live view"). Skills… and Routines… open Settings on that section. */
-export function menuItems(b: Bot, opts: { live?: boolean } = {}): MenuItem[] {
+ *  alone leads with "Open live view"). Skills… and Routines… open Settings on that section. A bot in error leads
+ *  with Retry and Ignore (`stuck`, D1699). */
+export function menuItems(b: Bot, opts: { live?: boolean; stuck?: { retry: string | null } | null } = {}): MenuItem[] {
   // An expert is not a bot of the bots backend: only what its own routes do.
   if (b.expert) return [{ a: "settings", label: "Settings…", icon: MI.settings },
     // Export expert… writes the `.fusedexpert` package (dialogs/ExportExpert.tsx).
@@ -40,6 +53,10 @@ export function menuItems(b: Bot, opts: { live?: boolean } = {}): MenuItem[] {
     "hr", { a: "delete", label: "Delete…", icon: MI.delete, danger: true }];
   const { live } = opts, out: MenuItem[] = [], ea = b.kind === "super";
   if (live) out.push({ a: "live", label: "Open live view", icon: MI.live }, "hr");
+  if (opts.stuck) {
+    if (opts.stuck.retry) out.push({ a: "retry", ...STUCK_ROWS.retry, icon: MI.retry });
+    out.push({ a: "ignore", ...STUCK_ROWS.ignore, icon: MI.ignore }, "hr");
+  }
   out.push({ a: "settings", label: "Settings…", icon: MI.settings });
   // There is one Super Bot per Mac: no clone (the backend refuses it).
   out.push({ a: "skills", label: "Skills…", icon: MI.skills });
