@@ -681,7 +681,7 @@ def test_the_host_request_keys_are_session_hosts_plus_two(agent, target, home,
     assert set(req) == {"agent", "run_dir", "file", "cwd", "pane", "cli_mode",
                         "session_id", "model", "effort", "extra_read_dirs",
                         "new_session_id", "argv", "backend", "strict_mcp",
-                        "canvas_clone"}
+                        "canvas_clone", "app_python"}
 
 
 # ------------------------------------------------------- the gate (D17, #10)
@@ -1907,7 +1907,7 @@ def test_a_fresh_codex_chat_learns_its_id_from_the_stream(
     assert set(req) == {"agent", "run_dir", "file", "cwd", "pane", "cli_mode",
                         "session_id", "model", "effort", "extra_read_dirs",
                         "new_session_id", "argv", "backend", "strict_mcp",
-                        "canvas_clone"}
+                        "canvas_clone", "app_python"}
     with open(os.path.join(run_dir, "launch.json")) as fh:
         assert json.load(fh)["backend"] == "codex"
     with open(os.path.join(run_dir, "meta.json")) as fh:

@@ -88,6 +88,7 @@ Actions:
   main(action="cancel", run_id=...)   -> {"cancelled": ...}
 """
 import datetime
+import glob
 import io
 import hashlib
 import json
@@ -100,6 +101,7 @@ import signal
 import stat
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -1927,6 +1929,18 @@ def _canvas_node_prompt(file: str) -> str:
     )
 
 
+#: The interpreter the app server runs on, as the server's spawn request
+#: names it. A session host sets it from `req["app_python"]`; "" means this
+#: process is the app server (or a test) and `sys.executable` is the answer.
+_APP_PYTHON = ""
+
+
+def _app_python() -> str:
+    """The app's own interpreter, which a prompt tells the model to invoke:
+    the server's, when a host was told it, else this process's."""
+    return _APP_PYTHON or sys.executable
+
+
 def _system_prompt(file: str) -> str:
     """The FILE target's prompt: what to work on, plus the same app-state
     disclosure the directory prompt makes (D235).
@@ -1958,7 +1972,7 @@ def _system_prompt(file: str) -> str:
     env_note = (
         f" For Python-based inspection of {name}, invoke the exact executable "
         # Shell-quoted: the bundle path holds a space (`Fused Render.app`).
-        f"`{shlex.quote(sys.executable)}`. Do not substitute `python` or `python3` from "
+        f"`{shlex.quote(_app_python())}`. Do not substitute `python` or `python3` from "
         "PATH; they may refer to a different environment."
     ) if custom_env is False else ""
     return (
@@ -5371,6 +5385,7 @@ def _prewarm_cursor(file: str) -> None:
             return
         key = os.path.realpath(cwd)
         argv = [_cursor_bin(), "acp"]
+        host_argv, host_agent = _host_launch("cursor")
         with _CURSOR_SPARES_LOCK:
             for k, e in list(_CURSOR_SPARES.items()):
                 if e["proc"].poll() is not None:
@@ -5386,8 +5401,8 @@ def _prewarm_cursor(file: str) -> None:
             host_err = os.open(os.path.join(spare_dir, "host.err.log"),
                                os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
-                proc = subprocess.Popen(
-                    [sys.executable, _HOST_FILES["cursor"]],
+                proc, host_agent = _popen_host(
+                    "cursor", host_argv, host_agent,
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                     stderr=host_err, env=_spawn_env(backend="cursor"),
                     **_HOST_SPAWN)
@@ -5397,7 +5412,8 @@ def _prewarm_cursor(file: str) -> None:
             finally:
                 os.close(host_err)
             entry = {"proc": proc, "argv": argv, "dir": spare_dir,
-                     "born": time.monotonic(), "timer": None}
+                     "born": time.monotonic(), "timer": None,
+                     "mounted": host_argv[0] == sys.executable}
             timer = threading.Timer(_CURSOR_SPARE_TTL_SECONDS,
                                     _retire_cursor_spare, args=(key, entry))
             timer.daemon = True
@@ -5408,7 +5424,7 @@ def _prewarm_cursor(file: str) -> None:
             _close_cursor_spare(e)
         try:
             proc.stdin.write((json.dumps({
-                "spare": True, "agent": os.path.abspath(__file__), "argv": argv,
+                "spare": True, "agent": host_agent, "argv": argv,
                 "cwd": cwd, "spare_dir": spare_dir}) + "\n").encode("utf-8"))
             proc.stdin.flush()
         except (OSError, ValueError):
@@ -5431,8 +5447,11 @@ def _prewarm_cursor(file: str) -> None:
 def _claim_cursor_spare(cwd: str, argv: list):
     """The ready spare for `cwd` running exactly `argv`, popped from the
     registry (so it serves one chat), or None. A spare still warming up
-    stays registered for the next chat; a dead one is dropped."""
+    stays registered for the next chat; a dead one is dropped. A spare that
+    runs from the app's own (vanishing) path is closed, not claimed, once the
+    stable runtime is ready, so the chat gets a host that survives the mount."""
     key = os.path.realpath(cwd)
+    stable_ready = _host_runtime() is not None
     with _CURSOR_SPARES_LOCK:
         entry = _CURSOR_SPARES.get(key)
         if entry is None:
@@ -5444,6 +5463,10 @@ def _claim_cursor_spare(cwd: str, argv: list):
                 os.path.join(entry["dir"], "ready")):
             return None
         del _CURSOR_SPARES[key]
+        mounted = entry["mounted"] and stable_ready
+    if mounted:
+        _close_cursor_spare(entry)
+        return None
     entry["timer"].cancel()
     return entry["proc"]
 
@@ -7008,6 +7031,302 @@ def _stable_python() -> str:
     return sys.executable
 
 
+# ------------------------------------------------- Host runtime off the mount
+#
+# A session host is meant to outlive the app. Run from an AppImage it would sit
+# on the mount's interpreter and load `agent.py` (and everything that file
+# loads by path) from the mount, and once the app exits and the mount goes the
+# host dies of SIGBUS the first time it touches a page it has not yet loaded.
+# So under a vanishing path the host is started from a per-user copy of the
+# interpreter and of the files a host process reads.
+
+#: Package files (relative to the `fused_render` dir) a host process loads, all
+#: stdlib-only and none importing `fused_render`: the `claude_agent` package,
+#: `templates/shared`, and the three files `agent.py` loads by path from outside
+#: those folders.
+_HOST_CODE_DIRS = ("claude_agent", os.path.join("templates", "shared"))
+_HOST_CODE_FILES = ("_wsl.py", "permission_risk.py", "claude_shell_prefix.sh",
+                    os.path.join("agent_backends", "opencode_config.py"))
+
+#: Stdlib folders a host never imports (left out of the interpreter copy).
+_STDLIB_SKIP = ("site-packages", "__pycache__", "test", "idlelib", "turtledemo")
+
+#: Modules the copied interpreter must import for the copy to count as usable:
+#: what the host files and the modules they load import, lazily ones included.
+_RUNTIME_PROBE = ("import json, os, subprocess, threading, importlib.util, "
+                  "urllib.request, difflib, queue, uuid, signal, itertools, re, "
+                  "ssl, hashlib, ctypes, fcntl, socket")
+
+#: Scratch (`.tmp-*`) directories older than this are removed by the
+#: background build.
+_HOST_RUNTIME_SCRATCH_TTL_SECONDS = 3600.0
+
+_HOST_RUNTIME_RETRY_SECONDS = 60.0
+_host_runtime_clock = time.monotonic
+_HOST_RUNTIME_LOCK = threading.Lock()
+_HOST_RUNTIME_MEMO = {"value": None, "failed_at": None, "building": False}
+#: Interpreter copies that ran the probe in this process.
+_PROBED_INTERPRETERS = set()
+
+
+def _publish_dir(tmp: str, dst: str) -> bool:
+    """Move the finished directory `tmp` to `dst` in one rename. False when `dst`
+    cannot be had; an existing `dst` (another process won the race, or an earlier
+    run) is kept and `tmp` discarded."""
+    try:
+        os.rename(tmp, dst)
+    except OSError:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return os.path.isdir(dst)
+    return True
+
+
+def _host_code_files() -> list:
+    """`(relative path, absolute path)` of every file in the host code set, sorted."""
+    root = os.path.dirname(HERE)
+    found = []
+    for rel in _HOST_CODE_DIRS:
+        for name in os.listdir(os.path.join(root, rel)):
+            if name.endswith(".py") and os.path.isfile(os.path.join(root, rel, name)):
+                found.append(os.path.join(rel, name))
+    found.extend(_HOST_CODE_FILES)
+    return [(rel, os.path.join(root, rel)) for rel in sorted(found)]
+
+
+def _stable_host_code() -> str:
+    """Root of a content-hashed copy of the host code set under
+    `~/.fused-render/host-runtime/`, "" when it cannot be made. It keeps the
+    package's relative layout, so `agent.py`'s `dirname(HERE)/templates/shared`
+    and every sibling-by-path load resolve inside it. Built in a scratch dir and
+    renamed into place; a directory already there is never touched, since a live
+    host may be running from it."""
+    try:
+        files = _host_code_files()
+        digest = hashlib.sha256()
+        blobs = []
+        for rel, src in files:
+            with open(src, "rb") as fh:
+                data = fh.read()
+            blobs.append((rel, data))
+            digest.update(rel.encode("utf-8") + b"\0" + data + b"\0")
+        base = _state_file("host-runtime")
+        dst = os.path.join(base, "code-" + digest.hexdigest()[:16])
+        if os.path.isdir(dst):
+            return dst
+        os.makedirs(base, exist_ok=True)
+        tmp = os.path.join(base, ".tmp-%s" % os.urandom(6).hex())
+        try:
+            for rel, data in blobs:
+                out = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                with open(out, "wb") as fh:
+                    fh.write(data)
+                if rel.endswith(".sh"):
+                    os.chmod(out, 0o755)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        return dst if _publish_dir(tmp, dst) else ""
+    except OSError:
+        return ""
+
+
+def _probe_interpreter(exe: str) -> bool:
+    """Whether the copied interpreter `exe` imports everything a host needs."""
+    try:
+        probe = subprocess.run([exe, "-I", "-c", _RUNTIME_PROBE],
+                               capture_output=True, timeout=60,
+                               env={"PATH": os.defpath})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return probe.returncode == 0
+
+
+def _stable_interpreter() -> str:
+    """Path of a per-user copy of this interpreter, "" when it cannot be made or
+    does not run: the binary, the stdlib without `site-packages`, and the
+    `libpython*.so*` beside it, laid out as `<dir>/bin`, `<dir>/lib` so the copy
+    finds its stdlib the way the original does. Only an interpreter whose stdlib
+    sits under its own prefix (`<prefix>/bin/python`, `<prefix>/lib/pythonX.Y`)
+    is copied; a system or distro python, whose libraries are shared with the
+    rest of the machine, gives "". Keyed by Python version and the binary's
+    content hash, built in a scratch dir, probed, then renamed into place. A
+    published copy is never moved or deleted (a live host runs from it): the
+    copy under the key and its `<key>-*` siblings are probed once per process,
+    the first that passes is used, and when none does a new copy is built at a
+    fresh `<key>-<rand>` path."""
+    try:
+        binary = os.path.realpath(sys.executable)
+        stdlib = os.path.realpath(sysconfig.get_path("stdlib"))
+        prefix = os.path.dirname(os.path.dirname(binary))
+        if not stdlib.startswith(prefix + os.sep):
+            return ""
+        libdir = os.path.dirname(stdlib)
+        digest = hashlib.sha256()
+        with open(binary, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        key = "python-%d.%d.%d-%s" % (*sys.version_info[:3], digest.hexdigest()[:16])
+        base = _state_file("host-runtime")
+        dst = os.path.join(base, key)
+        exe = os.path.join(dst, "bin", os.path.basename(binary))
+        name = os.path.basename(binary)
+        for cand in [dst] + sorted(glob.glob(glob.escape(dst) + "-*")):
+            cexe = os.path.join(cand, "bin", name)
+            if not (os.path.isdir(cand) and os.access(cexe, os.X_OK)):
+                continue
+            if cexe in _PROBED_INTERPRETERS:
+                return cexe
+            if _probe_interpreter(cexe):
+                _PROBED_INTERPRETERS.add(cexe)
+                return cexe
+        if os.path.isdir(dst):
+            dst = "%s-%s" % (dst, os.urandom(4).hex())
+            exe = os.path.join(dst, "bin", name)
+        os.makedirs(base, exist_ok=True)
+        tmp = os.path.join(base, ".tmp-%s" % os.urandom(6).hex())
+        try:
+            os.makedirs(os.path.join(tmp, "bin"))
+            shutil.copy2(binary, os.path.join(tmp, "bin", os.path.basename(binary)))
+            shutil.copytree(stdlib, os.path.join(tmp, "lib", os.path.basename(stdlib)),
+                            symlinks=True, ignore=shutil.ignore_patterns(*_STDLIB_SKIP))
+            for name in os.listdir(libdir):
+                src = os.path.join(libdir, name)
+                if (name.startswith("libpython") and ".so" in name
+                        and not os.path.isdir(src)):
+                    shutil.copy2(src, os.path.join(tmp, "lib", name), follow_symlinks=False)
+            if not _probe_interpreter(os.path.join(tmp, "bin", os.path.basename(binary))):
+                raise OSError("copied interpreter does not run")
+        except BaseException as exc:
+            shutil.rmtree(tmp, ignore_errors=True)
+            if isinstance(exc, (OSError, subprocess.SubprocessError)):
+                return ""
+            raise
+        if _publish_dir(tmp, dst) and os.access(exe, os.X_OK):
+            _PROBED_INTERPRETERS.add(exe)
+            return exe
+        return ""
+    except (OSError, KeyError):
+        return ""
+
+
+def _sweep_host_runtime_scratch() -> None:
+    """Remove `.tmp-*` directories under `host-runtime` that are
+    older than `_HOST_RUNTIME_SCRATCH_TTL_SECONDS`. Best effort."""
+    try:
+        base = _state_file("host-runtime")
+        cutoff = time.time() - _HOST_RUNTIME_SCRATCH_TTL_SECONDS
+        for name in os.listdir(base):
+            if not name.startswith(".tmp-"):
+                continue
+            path = os.path.join(base, name)
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _build_host_runtime() -> None:
+    """Make the stable interpreter and code copies and memoize them; a failure is
+    recorded so `_host_runtime` waits `_HOST_RUNTIME_RETRY_SECONDS` before the
+    next attempt. Runs on the build thread (`_kick_host_runtime_build`)."""
+    try:
+        _sweep_host_runtime_scratch()
+        code = _stable_host_code()
+        interp = _stable_interpreter() if code else ""
+        with _HOST_RUNTIME_LOCK:
+            if code and interp:
+                _HOST_RUNTIME_MEMO["value"] = (interp, code)
+                _HOST_RUNTIME_MEMO["failed_at"] = None
+            else:
+                _HOST_RUNTIME_MEMO["failed_at"] = _host_runtime_clock()
+    finally:
+        with _HOST_RUNTIME_LOCK:
+            _HOST_RUNTIME_MEMO["building"] = False
+
+
+def _kick_host_runtime_build() -> None:
+    """Start `_build_host_runtime` on a daemon thread unless one is running.
+    The caller holds `_HOST_RUNTIME_LOCK`."""
+    if _HOST_RUNTIME_MEMO["building"]:
+        return
+    _HOST_RUNTIME_MEMO["building"] = True
+    threading.Thread(target=_build_host_runtime, name="host-runtime-build",
+                     daemon=True).start()
+
+
+def _drop_host_runtime() -> None:
+    """Forget the memoized runtime (its files are gone or unusable); the next
+    `_host_runtime` call rebuilds it in the background."""
+    with _HOST_RUNTIME_LOCK:
+        _HOST_RUNTIME_MEMO["value"] = None
+        _HOST_RUNTIME_MEMO["failed_at"] = None
+
+
+def warm_host_runtime() -> None:
+    """Begin building the host runtime in the background when this process runs
+    from a vanishing path (the server calls it when it loads this module);
+    no-op otherwise."""
+    _host_runtime()
+
+
+def _host_runtime():
+    """`(interpreter, code root)` a session host is started from when the app
+    itself runs from a vanishing path, None otherwise. Never builds on the
+    caller's thread: until the background build has finished (or after it
+    failed, until `_HOST_RUNTIME_RETRY_SECONDS` have passed) the answer is None
+    and the host starts from where the app is. A memoized runtime whose files
+    have gone is dropped and rebuilt."""
+    if not (_vanishing_path(sys.executable) or _vanishing_path(HERE)):
+        return None
+    with _HOST_RUNTIME_LOCK:
+        memo = _HOST_RUNTIME_MEMO
+        value = memo["value"]
+        if value is not None:
+            interp, code = value
+            if (os.access(interp, os.X_OK)
+                    and os.path.isfile(os.path.join(code, "claude_agent", "agent.py"))):
+                return value
+            memo["value"] = None
+        failed = memo["failed_at"]
+        if failed is None or _host_runtime_clock() - failed >= _HOST_RUNTIME_RETRY_SECONDS:
+            _kick_host_runtime_build()
+        return None
+
+
+def _host_launch(backend: str) -> tuple:
+    """`(argv, agent_path)` that start the `backend` session host: the host file
+    and `agent.py` it loads, from the stable runtime when it is ready
+    (`_host_runtime`), from this package otherwise."""
+    runtime = _host_runtime()
+    if runtime is not None:
+        interp, code = runtime
+        rel = os.path.relpath(_HOST_FILES[backend], os.path.dirname(HERE))
+        host = os.path.join(code, rel)
+        if os.path.isfile(host):
+            return ([interp, "-I", host],
+                    os.path.join(code, "claude_agent", "agent.py"))
+        _drop_host_runtime()
+    return [sys.executable, _HOST_FILES[backend]], os.path.abspath(__file__)
+
+
+def _popen_host(backend: str, argv: list, agent_path: str, **kwargs) -> tuple:
+    """`(process, agent_path)` of a started session host. When the stable runtime's
+    argv cannot be executed (its files vanished since `_host_launch`), the runtime
+    is dropped and the host starts once more from this package."""
+    try:
+        return subprocess.Popen(argv, **kwargs), agent_path
+    except OSError:
+        if argv[0] == sys.executable:
+            raise
+    _drop_host_runtime()
+    return (subprocess.Popen([sys.executable, _HOST_FILES[backend]], **kwargs),
+            os.path.abspath(__file__))
+
+
 def _permission_server_path() -> str:
     """The MCP permission server / breakout hook script, as a `_stable_script`
     copy (it is stdlib-only); the packaged file itself when no copy can be
@@ -7931,7 +8250,11 @@ def _start(file: str, message: str, session_id: str, model: str,
     # rides the inbox instead, so there is no longer an argv-message form for
     # it to choose between.
     del message_via_stdin
-    req = {"agent": os.path.abspath(__file__), "run_dir": run_dir,
+    req = {"agent": "", "run_dir": run_dir,
+           # The interpreter the app itself runs on: the host builds the prompt,
+           # and under the stable runtime its own `sys.executable` is a stripped
+           # copy with none of the app's packages (`_app_python`).
+           "app_python": sys.executable,
            "file": file, "cwd": _workdir(file), "pane": pane,
            # The target is in a canvas clone the sync manages: a host with no
            # CLI hooks of its own (Copilot) tells the sync about the turn
@@ -7980,11 +8303,15 @@ def _start(file: str, message: str, session_id: str, model: str,
     # first-`session/new` cost. None falls through to the normal spawn.
     proc = _hand_to_cursor_spare(req) if backend == "cursor" else None
     if proc is None:
+        # Chosen after the spare claim: the stable runtime can be published
+        # while `_claim_cursor_spare` runs, and a cold host must start from it.
+        host_argv, host_agent = _host_launch(backend)
+        req["agent"] = host_agent
         host_err = os.open(os.path.join(run_dir, "host.err.log"),
                            os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            proc = subprocess.Popen(
-                [sys.executable, _HOST_FILES[backend]],
+            proc, req["agent"] = _popen_host(
+                backend, host_argv, host_agent,
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 stderr=host_err, env=_spawn_env(backend=backend, run_dir=run_dir),
                 **_HOST_SPAWN)

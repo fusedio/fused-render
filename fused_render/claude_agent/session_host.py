@@ -335,6 +335,7 @@ def main() -> None:
         sys.stderr.write("session_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
 
     argv = agent._claude_argv(
         run_dir, req["pane"], req["cli_mode"] or None, req["session_id"],
