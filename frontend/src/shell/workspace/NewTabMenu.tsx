@@ -306,6 +306,8 @@ function KindMenu({
         sideOffset={6}
         collisionBoundary={bound}
         aria-label={kind.title}
+        // Over the tabs, a row is not the covered tab's caption (D1687).
+        data-hint-stop=""
         className={className + " ws-newmenu-searchable"}
         style={heldWidth === null ? undefined : { width: heldWidth }}
         onKeyDown={(e) => {
@@ -479,6 +481,7 @@ function NestMenu({
         sideOffset={6}
         collisionBoundary={bound}
         aria-label={label}
+        data-hint-stop=""
         className={className + " ws-newmenu-nest"}
         onKeyDown={(e) => {
           // Esc closes this list only (`KindMenu`'s rule, above).
@@ -1078,6 +1081,10 @@ export default function NewTabMenu({
         sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
         {...(at ? { anchor: pointAnchor(at) } : {})}
         aria-label={plusWord}
+        // A right-click on the strip opens it over the tabs: its rows (and its
+        // lists', above) are not the covered tab's caption (platform/lib/hints
+        // `data-hint-stop`; D1687).
+        data-hint-stop=""
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >

@@ -334,6 +334,10 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-label="Side panel"
       aria-hidden={closed ? true : undefined}
       role="complementary"
+      // Nothing it covers captions a point on it (platform/lib/hints
+      // `data-hint-box`): over the tabs (`overlay`), its empty space and its
+      // head's away-from-grab parts showed the covered tab's title (D1687).
+      data-hint-box=""
     >
       {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div

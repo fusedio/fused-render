@@ -751,6 +751,8 @@ function TabStrip({
         <ContextMenu
           x={menu.x}
           y={menu.y}
+          // It opens over the tab: the tab's caption is not its rows' (D1687).
+          hintStop
           autoFocus={menu.kbd === true}
           onClose={() => {
             const m = menu;

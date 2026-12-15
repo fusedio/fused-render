@@ -1,9 +1,10 @@
 // The caption's rules that need no document: which part of a box a hint
 // belongs to (`grabVerdict`), where a hint opening to the right stands
-// (`besideRight`), how far from the pointer it stands (`pointerOffset`), and
-// that Escape only listens (`onKey`).
+// (`besideRight`), how far from the pointer it stands (`pointerOffset`), which
+// element of a point's stack captions it (`hintInStack`), and that Escape only
+// listens (`onKey`).
 import { afterEach, describe, expect, test } from "bun:test";
-import { besideRight, grabVerdict, onKey, pointerOffset } from "./hints";
+import { besideRight, grabVerdict, hintInStack, onKey, pointerOffset } from "./hints";
 import { LEFT_BAR_GAP, setRailOnLeft } from "./rail-side";
 
 afterEach(() => setRailOnLeft(false));
@@ -47,6 +48,52 @@ describe("grabVerdict (D1641: the drag hint is where a press drags)", () => {
   test("outside the head (the body) is away: the walk goes on", () => {
     const box = el({ attrs });
     expect(grabVerdict(box, el())).toBe("away");
+  });
+});
+
+describe("hintInStack (D1687: nothing covered captions what covers it)", () => {
+  // A stand-in node whose `closest` answers `[data-hint]` with its own hinted
+  // element and the stop / box selectors with what it lies in.
+  type F = Element & Fake;
+  const node = (o: { hint?: F; stop?: boolean; box?: F }): F =>
+    el({
+      up: {
+        "[data-hint]": o.hint,
+        ".modal-overlay, [data-hint-stop]": o.stop ? el() : undefined,
+        "[data-hint-box]": o.box,
+      },
+    });
+  const hinted = (text: string) => el({ attrs: { "data-hint": text } });
+
+  test("the topmost hinted element captions the point", () => {
+    const tab = hinted("Tab title");
+    expect(hintInStack([node({}), node({ hint: tab })])).toBe(tab);
+  });
+
+  test("a menu over a tab (`data-hint-stop`) ends the walk at its rows", () => {
+    const tab = hinted("Tab title");
+    expect(hintInStack([node({ stop: true }), node({ hint: tab })])).toBeNull();
+  });
+
+  test("a box (`data-hint-box`) still pierces its own layers", () => {
+    const title = hinted("A row's title");
+    const box = el();
+    const link = node({ box });
+    const inner = node({ hint: title, box });
+    box.holds = [link, inner];
+    expect(hintInStack([link, inner])).toBe(title);
+  });
+
+  test("…and ends where the walk leaves it: the tab under the panel says nothing", () => {
+    const tab = hinted("Tab title");
+    const box = el();
+    const blank = node({ box });
+    box.holds = [blank];
+    expect(hintInStack([blank, node({ hint: tab })])).toBeNull();
+  });
+
+  test("an empty caption is an opt-out that still decides", () => {
+    expect(hintInStack([node({ hint: hinted("") }), node({ hint: hinted("Below") })])).toBeNull();
   });
 });
 

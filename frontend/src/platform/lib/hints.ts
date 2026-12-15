@@ -132,10 +132,17 @@ function grabMiss(el: Element, node: Element): boolean {
  *
  *  A POPOVER THAT IS NOT A MODAL opts in with `data-hint-stop`: the Tasks
  *  tab editor's + menu hangs over the list, and hovering "PR" in it captioned
- *  the task row underneath (Akshil, 2026-10-16). Same rule, smaller surface. */
-function hintAt(x: number, y: number, target: EventTarget | null): Element | null {
-  if (typeof document.elementsFromPoint !== "function") return hintOf(target);
-  for (const node of document.elementsFromPoint(x, y)) {
+ *  the task row underneath (Akshil, 2026-10-16). Same rule, smaller surface.
+ *
+ *  A BOX THAT COVERS OTHERS BUT PIERCES INSIDE ITSELF: `data-hint-box`. The
+ *  walk goes on through the box's own layers (a stretched link over a title
+ *  in it still reaches the title) and ends where it would leave the box, so
+ *  nothing it covers captions a point on it — the side panel over the tab
+ *  strip (D1687: its empty space showed the covered tab's title). */
+export function hintInStack(stack: Iterable<Element>): Element | null {
+  let box: Element | null = null;
+  for (const node of stack) {
+    if (box && !box.contains(node)) return null;
     const el = node.closest("[data-hint]");
     if (el) {
       const verdict = grabVerdict(el, node);
@@ -146,8 +153,13 @@ function hintAt(x: number, y: number, target: EventTarget | null): Element | nul
       if (verdict === "hit") return (el.getAttribute("data-hint") || "").trim() ? el : null;
     }
     if (node.closest(".modal-overlay, [data-hint-stop]")) return null;
+    box ??= node.closest("[data-hint-box]");
   }
   return null;
+}
+function hintAt(x: number, y: number, target: EventTarget | null): Element | null {
+  if (typeof document.elementsFromPoint !== "function") return hintOf(target);
+  return hintInStack(document.elementsFromPoint(x, y));
 }
 
 /** THE TASK FORM FOLLOWS THE POINTER INSIDE THE MIDDLE 80% OF THE VIEWPORT
