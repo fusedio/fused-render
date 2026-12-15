@@ -46,6 +46,7 @@ that 500s is worth less than one that says "I could not tell".
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -66,7 +67,7 @@ from fused_render.claude_health import (
     parse_version,
     path_fix,
 )
-from fused_render import _wsl
+from fused_render import _platform, _wsl
 from fused_render.shell import storage
 
 # An explicit override beats every probe below. Same role as
@@ -92,6 +93,8 @@ POSIX_CANDIDATES = (
 WINDOWS_CANDIDATES = (
     r"%APPDATA%\npm\copilot.cmd",
     r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
+    # WinGet's machine scope: where the portable links when installed elevated.
+    r"%PROGRAMFILES%\WinGet\Links\copilot.exe",
     "~/.local/bin/copilot.exe",
 )
 
@@ -146,6 +149,27 @@ def augmented_path() -> str:
     return os.pathsep.join(parts)
 
 
+def is_vscode_shim(path_or_dir: str) -> bool:
+    """True for a path inside a directory named `copilot-shim`.
+
+    VS Code ships a `copilot-shim\\copilot.exe` launcher in its bin dir. It is
+    not the GitHub Copilot CLI and does not answer `--version`, yet on Windows
+    the system PATH (VS Code's dirs) precedes the user PATH (npm's), so it
+    would win over a real install. The immediate parent directory is matched,
+    case-insensitively, for either separator; a directory path itself counts.
+    """
+    parts = (path_or_dir, ntpath.dirname(path_or_dir))
+    return any(ntpath.basename(p.rstrip("\\/")).lower() == "copilot-shim"
+               for p in parts)
+
+
+def _which_copilot(path: Optional[str] = None) -> Optional[str]:
+    """`_wsl.which("copilot")` over PATH (or `path`) minus every `copilot-shim` dir."""
+    search = os.environ.get("PATH", "") if path is None else path
+    kept = [d for d in search.split(os.pathsep) if not is_vscode_shim(d)]
+    return _wsl.which("copilot", path=os.pathsep.join(kept))
+
+
 def _child_env(extra: Optional[dict] = None) -> dict:
     """The environment every probe and child here runs with.
 
@@ -162,12 +186,75 @@ def _child_env(extra: Optional[dict] = None) -> dict:
     return env
 
 
+def kill_tree(proc) -> None:
+    """End `proc` and, on Windows, everything it started. Raises OSError
+    like `Popen.kill`; every caller already catches it.
+
+    WHY WINDOWS IS DIFFERENT. An npm install's `copilot` is `copilot.cmd`, so
+    the process this app holds is cmd.exe, which runs node (`npm-loader.js`),
+    which runs the native `copilot.exe` — three processes, verified against
+    @github/copilot 1.0.126. `Popen.kill()` there is TerminateProcess on
+    cmd.exe ALONE: node and copilot.exe live on, still holding the pipes, so
+    the CLI keeps running and a reader waiting for EOF on them never gets one.
+    `taskkill /T /F` (`_platform.kill_tree`) ends the tree, walking it from
+    the root — which is why it must run while the root is still alive, i.e.
+    INSTEAD of `kill()`, never after it.
+
+    POSIX keeps the plain kill: these children are not group leaders
+    (`_acp_probe` has the fork argument), so a group kill reaches nothing more.
+    """
+    if sys.platform == "win32" and _platform.kill_tree(proc.pid):
+        return
+    proc.kill()
+
+
+#: How long a probe killed for its deadline gets to release its pipes.
+_REAP_TIMEOUT_S = 5
+
+
 def _run_probe(path: str, *args: str, timeout: float):
-    """Run a bounded probe, returning the completed process (or raising)."""
-    return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+    """Run a bounded probe, returning the completed process (or raising
+    `subprocess.TimeoutExpired` once the deadline passed and it was killed).
+
+    Not `subprocess.run(timeout=)`: on Windows its timeout path kills only the
+    direct child and then reads the pipes with NO deadline (CPython collects
+    the output in `communicate()` after `kill()`), so a `copilot.cmd` whose
+    copilot.exe hangs holds this read — and the health lock above it — for as
+    long as copilot.exe lives. Here the whole tree is killed (`kill_tree`) and
+    the drain after it is bounded."""
+    proc = subprocess.Popen(
+        [path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            kill_tree(proc)
+        except OSError:
+            pass
+        if sys.platform == "win32":
+            # Windows reads the pipes on helper threads; collect them, bounded
+            # (the tree is gone, so they close unless something escaped it).
+            try:
+                proc.communicate(timeout=_REAP_TIMEOUT_S)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        else:
+            # POSIX as `subprocess.run` does it: reap, and don't wait for a
+            # pipe an orphaned grandchild may still hold.
+            proc.wait()
+            for stream in (proc.stdout, proc.stderr):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        raise
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
 
 
 def _shell_probe() -> Optional[str]:
@@ -197,7 +284,8 @@ def _shell_probe() -> Optional[str]:
         for line in (out or "").splitlines():
             cand = line.strip()
             # Under WSL the login shell's PATH carries the Windows one too.
-            if cand and executable(cand) and not _wsl.foreign(cand):
+            if (cand and executable(cand) and not _wsl.foreign(cand)
+                    and not is_vscode_shim(cand)):
                 return cand
     return None
 
@@ -242,17 +330,17 @@ def resolve(allow_shell: bool = True) -> tuple:
     if forced and forced != _ADOPTED:
         return forced, "override"
     if forced:
-        if executable(forced):
+        if executable(forced) and not is_vscode_shim(forced):
             return forced, "shell"
         _forget()
-    found = _wsl.which("copilot")
+    found = _which_copilot()
     if found:
         return found, "path"
     for candidate in candidates():
         path = os.path.expanduser(os.path.expandvars(candidate))
         if executable(path):
             return path, "candidate"
-    augmented = _wsl.which("copilot", path=augmented_path())
+    augmented = _which_copilot(augmented_path())
     if augmented:
         return augmented, "candidate"
     if allow_shell:
@@ -262,21 +350,73 @@ def resolve(allow_shell: bool = True) -> tuple:
     return None, None
 
 
+#: Why the last `probe_version` on THIS thread came back None, as a clause the
+#: card can print ("timed out after 10 seconds"). Thread-local because the
+#: snapshot reads it right after its own probe, in the same thread, and a
+#: concurrent refresh must not hand it another read's reason. A side channel
+#: rather than a second return value so `probe_version` keeps its one-string
+#: contract for every caller and stub.
+_why = threading.local()
+
+#: Longest output tail quoted back; a stack trace is for the terminal.
+_WHY_TAIL_CHARS = 200
+
+
+def _tail(*texts: Optional[str]) -> str:
+    """The last non-empty line across `texts` (stderr first), trimmed."""
+    for text in texts:
+        lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+        if lines:
+            line = lines[-1]
+            return line if len(line) <= _WHY_TAIL_CHARS else line[:_WHY_TAIL_CHARS] + "…"
+    return ""
+
+
+def _exit_code(rc: int) -> str:
+    """A Windows NTSTATUS exit (0xC0000135, a missing DLL) reads in hex, as
+    every search result for it is spelled; anything small stays decimal."""
+    if sys.platform == "win32" and (rc < 0 or rc > 0xFFFF):
+        return f"0x{rc & 0xFFFFFFFF:08X}"
+    return str(rc)
+
+
+def version_failure() -> Optional[str]:
+    """Why this thread's last `probe_version` returned None, or None."""
+    return getattr(_why, "reason", None)
+
+
 def probe_version(path: str) -> Optional[str]:
     """What `path --version` says, or None if it would not tell us.
 
     1.0.98 prints `GitHub Copilot CLI 1.0.98.` then an update hint on a second
     line; parse_version takes the first dotted run and ignores the rest.
+
+    On None, `version_failure()` says which of the four ways it failed —
+    could not start, hung, exited non-zero, printed no version — with the
+    CLI's own last line where it had one. The snapshot carries it, because
+    "it did not report its version" alone is a dead end for the user and,
+    seen only on Windows so far, for us too.
     """
+    _why.reason = None
     try:
         res = _run_probe(path, "--version", timeout=_VERSION_TIMEOUT_S)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired:
+        _why.reason = f"it was still running after {_VERSION_TIMEOUT_S} seconds"
         return None
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _why.reason = f"it could not be started ({exc})"
+        return None
+    said = _tail(res.stderr, res.stdout)
     if res.returncode != 0:
+        _why.reason = (f"it exited with code {_exit_code(res.returncode)}"
+                       + (f" and said: {said}" if said else " and said nothing"))
         return None
     text = (res.stdout or "") + "\n" + (res.stderr or "")
     got = parse_version(text)
-    return ".".join(str(p) for p in got) if got else None
+    if not got:
+        _why.reason = ("it printed no version number" + (f", only: {said}" if said else ""))
+        return None
+    return ".".join(str(p) for p in got)
 
 
 def config_dir() -> str:
@@ -382,7 +522,8 @@ def _acp_probe(path: str, token: Optional[str]) -> Optional[bool]:
     history). --disable-builtin-mcps keeps the child from starting MCP servers
     of its own, so there is nothing a group kill would reach that a kill of the
     child does not. No `cwd=` for the same reason; the tempdir travels only in
-    the RPC params.
+    the RPC params. (Windows is the exception `kill_tree` makes: there the
+    child may be `copilot.cmd`, and the CLI is its grandchild.)
     """
     extra = ({"COPILOT_GITHUB_TOKEN": token}
              if token and not os.environ.get("COPILOT_GITHUB_TOKEN") else None)
@@ -439,7 +580,7 @@ def _acp_probe(path: str, token: Optional[str]) -> Optional[bool]:
                 proc.wait(2)
             except subprocess.TimeoutExpired:
                 try:
-                    proc.kill()
+                    kill_tree(proc)
                     proc.wait(5)
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -677,7 +818,7 @@ def _headless_session(path: str, token: Optional[str]) -> dict:
                 proc.wait(2)
             except subprocess.TimeoutExpired:
                 try:
-                    proc.kill()
+                    kill_tree(proc)
                     proc.wait(5)
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -859,16 +1000,83 @@ def cached_models() -> Optional[list]:
 #: claude_install already runs. Windows is not a target of this package.
 INSTALL_COMMAND_POSIX = "curl -fsSL https://gh.io/copilot-install | bash"
 
-#: Windows: the gh.io script is bash-only, and `winget install GitHub.Copilot`
-#: needs a source-agreement acceptance a headless button cannot give. npm is
-#: the same prerequisite Codex and Gemini already have there, and the line
-#: runs unchanged in the in-app PowerShell terminal.
+#: Windows has two lines, because the gh.io script is bash-only. npm first,
+#: when it can work: it is the same prerequisite Codex and Gemini already
+#: have there, it tracks the newest release, and it is what VS Code's own
+#: Copilot CLI shim tries first. But only with Node 22+ behind it (GitHub's
+#: stated floor): an npm on an older Node installs a CLI that cannot start.
 INSTALL_COMMAND_WINDOWS = "npm install -g @github/copilot"
+
+#: ...and WinGet when npm cannot: no Node at all is the commonest way a
+#: Windows setup failed. The package (winget-pkgs manifests/g/GitHub/Copilot,
+#: read 2026-12-15) is a zip around one portable `copilot.exe`, linked into
+#: `WinGet\Links` (`WINDOWS_CANDIDATES`) — a real executable, no Node, no
+#: `.cmd`. The two `--accept-*` flags answer the source and package agreements
+#: a button cannot, and `--disable-interactivity` makes anything else a
+#: failure rather than a prompt nobody sees. Two costs, which is why it is the
+#: fallback: its manifests trail npm by weeks (v1.0.104 there against 1.0.126
+#: on npm, both above MIN_VERSION), and the package depends on PowerShell 7,
+#: which WinGet installs alongside when missing (that may raise a UAC prompt).
+WINGET_ID = "GitHub.Copilot"
+_WINGET_FLAGS = (f"--id {WINGET_ID} --exact --source winget "
+                 "--accept-source-agreements --accept-package-agreements "
+                 "--disable-interactivity")
+INSTALL_COMMAND_WINDOWS_WINGET = f"winget install {_WINGET_FLAGS}"
+
+#: GitHub's stated Node floor for the npm install.
+NODE_MIN_MAJOR = 22
+_NODE_TIMEOUT_S = 5
+
+#: Where WinGet's App Execution Alias lives, for a PATH that lacks the dir.
+_WINGET_ALIAS = r"%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe"
+
+
+def _find_tool(name: str) -> Optional[str]:
+    """`name` on the augmented PATH (the registry's live PATH included), or
+    None. One seam for every Windows tool lookup here."""
+    return shutil.which(name, path=augmented_path())
+
+
+def _node_major() -> Optional[int]:
+    """The major version of the `node` an npm install would run, or None."""
+    node = _find_tool("node")
+    if not node:
+        return None
+    try:
+        res = subprocess.run([node, "--version"], capture_output=True,
+                             timeout=_NODE_TIMEOUT_S, env=_child_env(),
+                             **SUBPROCESS_KWARGS)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    got = parse_version(res.stdout or "") if res.returncode == 0 else None
+    return got[0] if got else None
+
+
+def _winget_available() -> bool:
+    if _find_tool("winget"):
+        return True
+    # An App Execution Alias is a reparse point `isfile` can reject; lexists
+    # is enough to know the alias is installed.
+    return os.path.lexists(os.path.expandvars(_WINGET_ALIAS))
+
+
+def windows_installer() -> str:
+    """Which Windows install line this machine can run: `npm` or `winget`.
+    npm when there is an npm AND a Node it supports; WinGet when not and
+    WinGet is here; npm otherwise, whose failure then names what is missing."""
+    if (_find_tool("npm")
+            and (_node_major() or 0) >= NODE_MIN_MAJOR):
+        return "npm"
+    if _winget_available():
+        return "winget"
+    return "npm"
 
 
 def install_command() -> str:
     """The install line, as a user would type it."""
     if sys.platform == "win32":
+        if windows_installer() == "winget":
+            return INSTALL_COMMAND_WINDOWS_WINGET
         return INSTALL_COMMAND_WINDOWS
     return INSTALL_COMMAND_POSIX
 
@@ -878,11 +1086,13 @@ def install_command() -> str:
 #: downloaded version applies "on standalone-binary installations" — that is
 #: the script install. A cask is Homebrew's to upgrade; an npm install is
 #: npm's, and `copilot update` on one is unverified, so it is named rather
-#: than offered. "system" is a package we cannot name a manager for.
+#: than offered. A WinGet portable is WinGet's: it tracks the version it
+#: installed. "system" is a package we cannot name a manager for.
 UPDATES_ITSELF = ("native",)
 MANAGED_UPDATE_COMMANDS = {
     "brew": "brew upgrade --cask copilot-cli",
     "npm": "npm install -g @github/copilot@latest",
+    "winget": f"winget upgrade {_WINGET_FLAGS}",
 }
 
 #: Path fingerprints — `(method, needles, anchored)` exactly as claude_health
@@ -890,12 +1100,16 @@ MANAGED_UPDATE_COMMANDS = {
 #: matches nearly every path). `/usr/local/bin` is absent on purpose: an npm
 #: prefix, an Intel-Mac cask link and a root-run script install all land
 #: there, and unknown keeps the update on offer where a wrong guess takes it
-#: away.
+#: away. Windows paths are matched with their backslashes turned forward
+#: (`install_method`): `WinGet\Links` and `WinGet\Packages` are WinGet's, and
+#: `%APPDATA%\npm` is npm's global prefix.
 _PATH_METHODS = (
+    ("winget", ("/microsoft/winget/", "/winget/links/", "/winget/packages/"),
+     False),
     ("brew", ("/opt/homebrew/", "/usr/local/cellar/", "/usr/local/caskroom/",
               "/home/linuxbrew/"), False),
     ("npm", ("/node_modules/", "/.npm-global/", "/library/pnpm/",
-             "/.bun/bin/"), False),
+             "/.bun/bin/", "/appdata/roaming/npm/"), False),
     ("native", ("/.local/bin/", "/.local/share/copilot/"), False),
     ("system", ("/usr/bin/", "/usr/lib/", "/bin/"), True),
 )
@@ -907,7 +1121,7 @@ def install_method(path: Optional[str]) -> Optional[str]:
     that never suppresses the update offer."""
     if not path:
         return None
-    lowered = path.lower()
+    lowered = path.lower().replace("\\", "/")
     for method, needles, anchored in _PATH_METHODS:
         match = lowered.startswith if anchored else lowered.__contains__
         if any(match(needle) for needle in needles):
@@ -1013,7 +1227,9 @@ def _measure(allow_shell: bool = True) -> dict:
     path, source = resolve(allow_shell=allow_shell)
     if source == "shell" and path:
         adopt(path)
+    _why.reason = None
     version = probe_version(path) if path else None
+    version_error = version_failure() if path and version is None else None
     usable = bool(path) and (source != "override" or executable(path))
     outdated = is_outdated(version, MIN_VERSION)
     method = install_method(path) if usable else None
@@ -1066,6 +1282,10 @@ def _measure(allow_shell: bool = True) -> dict:
         "min_version": MIN_VERSION,
         "outdated": outdated,
         "broken": broken,
+        # Why `--version` came back empty, when it did — the clause the broken
+        # card prints (`probe_version`). None when it answered, or when the
+        # probe was stubbed and could not say.
+        "version_error": version_error,
         "signed_in": signed,
         "account": acct,
         "config_dir": config_dir(),

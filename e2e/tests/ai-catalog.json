@@ -1,0 +1,128 @@
+{
+  "capabilities": [
+    {
+      "capability": "text-generation",
+      "runner": "mlx-text",
+      "runnerLabel": "MLX LM (Apple Silicon)",
+      "runnerShortLabel": "MLX LM",
+      "runnerNote": "Generates text on the GPU. Downloads the full checkpoint, including vision weights it doesn't use.",
+      "available": true,
+      "reason": null,
+      "default": "mlx-community/LFM2.5-1.2B-Instruct-4bit",
+      "models": [
+        {
+          "id": "mlx-community/LFM2.5-1.2B-Instruct-4bit",
+          "useCases": [
+            "writing"
+          ],
+          "params": "1.2B",
+          "quantization": "MLX 4-bit",
+          "label": "LFM2.5 1.2B Instruct (MLX 4-bit)",
+          "nickname": "Liquid 2.5",
+          "size_gb": 0.7,
+          "context": 32768,
+          "tool_family": "lfm",
+          "tools": true,
+          "note": "The smallest here and the one a bare call loads — quick to fetch and to answer, and weaker than every other row.",
+          "source": "curated",
+          "downloaded": false,
+          "repo": "mlx-community/LFM2.5-1.2B-Instruct-4bit",
+          "loaded": false,
+          "recommended": false,
+          "fit": {
+            "verdict": "easy",
+            "basis": "measured",
+            "footprintBytes": 903168000,
+            "score": 100.0,
+            "runMode": "gpu",
+            "poolBytes": 9179869184.0,
+            "poolName": "gpu"
+          },
+          "speedEstimate": {
+            "tokensPerSecond": 100.0,
+            "method": "bandwidth",
+            "backend": "metal-mlx",
+            "bandwidthGbS": 120.0,
+            "contextTokens": 8192,
+            "calibrated": false,
+            "calibrationFactor": null
+          },
+          "acceptsImage": false,
+          "tags": [],
+          "acceptsPaths": false,
+          "acceptsAudio": false,
+          "acceptsVideo": false,
+          "promptScheme": null
+        },
+        {
+          "id": "mlx-community/Qwen3.5-4B-OptiQ-4bit",
+          "useCases": [
+            "writing",
+            "coding",
+            "reasoning"
+          ],
+          "params": "4B",
+          "quantization": "OptiQ 4-bit",
+          "recommended": true,
+          "label": "Qwen3.5 4B (OptiQ 4-bit)",
+          "nickname": "Qwen 3.5",
+          "size_gb": 4.0,
+          "context": 32768,
+          "tool_family": "qwen",
+          "tools": true,
+          "note": "The best all-round pick: strong on reasoning and code, and comfortable on 16GB.",
+          "source": "curated",
+          "downloaded": false,
+          "repo": "mlx-community/Qwen3.5-4B-OptiQ-4bit",
+          "loaded": false,
+          "fit": {
+            "verdict": "easy",
+            "basis": "measured",
+            "footprintBytes": 5831442396,
+            "score": 100.0,
+            "runMode": "gpu",
+            "poolBytes": 9179869184.0,
+            "poolName": "gpu"
+          },
+          "speedEstimate": {
+            "tokensPerSecond": 16.5,
+            "method": "bandwidth",
+            "backend": "metal-mlx",
+            "bandwidthGbS": 120.0,
+            "contextTokens": 8192,
+            "calibrated": false,
+            "calibrationFactor": null
+          },
+          "acceptsImage": true,
+          "tags": [
+            "tool-use",
+            "vision"
+          ],
+          "acceptsPaths": false,
+          "acceptsAudio": false,
+          "acceptsVideo": false,
+          "promptScheme": null
+        }
+      ],
+      "videoTraits": null
+    }
+  ],
+  "unsupported": [],
+  "providers": {
+    "apple": {
+      "available": false,
+      "state": "unavailable",
+      "reason": "Not on this machine.",
+      "relevant": false,
+      "os": null,
+      "speechAvailable": false,
+      "models": []
+    },
+    "local": {
+      "available": true,
+      "state": "available",
+      "reason": null
+    }
+  },
+  "ramGb": 16
+}

@@ -1,0 +1,340 @@
+// BROWSER TABS, THE PURE HALF (SPEC §58): the `/browser` page's address codec,
+// what the address field turns typed text into, what it shows, and the
+// geometry the host's occlusion scan reports to native. DOM-free, so bun can
+// test it.
+//
+// A leaf: workspace-lib reads the web url of a tab from here, so nothing here
+// imports workspace-lib (its `BROWSER_URL` is this `BROWSER_PAGE`, a test
+// says so).
+
+/** The shell page a browser tab holds (workspace-lib `BROWSER_URL`). */
+export const BROWSER_PAGE = "/browser";
+/** The page's query param naming the web page. */
+export const WEB_URL_PARAM = "url";
+/** …and the one naming a view native already made for it (a popup with a
+ *  live opener): the page adopts that id instead of making one. */
+export const ADOPT_PARAM = "_v";
+
+const VIEW_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+/** Is `url` an http(s) address (the only kind a web view is ever given)? */
+export function isWebUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** The `/browser` page on `webUrl` (null: a blank browser tab), adopting
+ *  native's view `view` when given. */
+export function browserPageUrl(webUrl: string | null, view?: string | null): string {
+  const q: string[] = [];
+  if (webUrl) q.push(WEB_URL_PARAM + "=" + encodeURIComponent(webUrl));
+  if (view && VIEW_ID.test(view)) q.push(ADOPT_PARAM + "=" + encodeURIComponent(view));
+  return BROWSER_PAGE + (q.length ? "?" + q.join("&") : "");
+}
+
+function splitTabUrl(tabUrl: string): { path: string; query: string } {
+  const noHash = tabUrl.split("#", 1)[0];
+  const q = noHash.indexOf("?");
+  return { path: q === -1 ? noHash : noHash.slice(0, q), query: q === -1 ? "" : noHash.slice(q + 1) };
+}
+
+function rawParam(query: string, name: string): string | null {
+  for (const seg of query.split("&")) {
+    if (seg.startsWith(name + "=")) return seg.slice(name.length + 1);
+  }
+  return null;
+}
+
+function decoded(raw: string | null): string | null {
+  if (raw === null) return null;
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " "));
+  } catch {
+    return null;
+  }
+}
+
+/** The web page a `/browser` tab url names (path+query, or a full url), or
+ *  null: another page, no `url`, or one that is not http(s). */
+export function webUrlOf(tabUrl: string): string | null {
+  let path: string;
+  let query: string;
+  try {
+    // A full url (a frame's location.href) or a path+query.
+    const u = new URL(tabUrl, "http://x.invalid");
+    path = u.pathname;
+    query = u.search.slice(1);
+  } catch {
+    ({ path, query } = splitTabUrl(tabUrl));
+  }
+  if (path !== BROWSER_PAGE) return null;
+  const url = decoded(rawParam(query, WEB_URL_PARAM));
+  if (!isWebUrl(url)) return null;
+  // Canonical (a space becomes %20): native loads only an address with no
+  // raw space or control character in it.
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
+}
+
+/** The view id a `/browser` tab url asks its page to adopt, or null. */
+export function adoptIdOf(tabUrl: string): string | null {
+  let query: string;
+  try {
+    const u = new URL(tabUrl, "http://x.invalid");
+    if (u.pathname !== BROWSER_PAGE) return null;
+    query = u.search.slice(1);
+  } catch {
+    return null;
+  }
+  const id = decoded(rawParam(query, ADOPT_PARAM));
+  return id && VIEW_ID.test(id) ? id : null;
+}
+
+const SEARCH = "https://www.google.com/search?q=";
+// A scheme the field must never hand a web view (anything but http/https).
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d{1,5})?([/?#].*)?$/;
+
+function validIpv4(m: RegExpMatchArray): boolean {
+  return [m[1], m[2], m[3], m[4]].every((o) => Number(o) <= 255);
+}
+
+/** The address a parsed url string is, when it parses as http(s). */
+function asWeb(candidate: string): string | null {
+  try {
+    const u = new URL(candidate);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * WHAT THE ADDRESS FIELD LOADS for typed `input`: a full http(s) url as it
+ * is; a local address (`localhost`, an IPv4, `[::1]`, with a port or path; a
+ * bare host with a port) over http; anything else with a dot and no space
+ * over https; any other text
+ * a web search. Never another scheme (`javascript:`, `file:`, `data:` …):
+ * such text is searched for, not loaded. Empty: null.
+ */
+export function normalizeAddress(input: string): string | null {
+  const text = input.trim();
+  if (!text) return null;
+  const search = SEARCH + encodeURIComponent(text);
+  if (/^https?:\/\//i.test(text)) return asWeb(text) ?? search;
+  if (/\s/.test(text)) return search;
+  const lower = text.toLowerCase();
+  if (/^localhost(:\d{1,5})?([/?#].*)?$/.test(lower) || /^\[[0-9a-f:.]+\](:\d{1,5})?([/?#].*)?$/.test(lower)) {
+    return asWeb("http://" + text) ?? search;
+  }
+  const ip = text.match(IPV4);
+  if (ip) return validIpv4(ip) ? (asWeb("http://" + text) ?? search) : search;
+  // A bare host WITH A PORT (`devbox:8080/x`) is a dev server on the local
+  // network: over http, as loopback is. (Without the port it is a word.)
+  if (/^[a-z0-9-]+:\d{1,5}([/?#].*)?$/i.test(text)) return asWeb("http://" + text) ?? search;
+  // `example.com:8080/x` reads as a scheme `example.com:` to the URL parser;
+  // a host with a port is still an address. Any other `scheme:` is not.
+  if (SCHEME.test(text) && !/^[a-z0-9.-]+\.[a-z0-9-]+:\d{1,5}([/?#].*)?$/i.test(text)) return search;
+  const host = text.split(/[/?#]/, 1)[0].replace(/:\d{1,5}$/, "");
+  if (host.includes(".") && !host.startsWith(".") && !host.endsWith(".")) return asWeb("https://" + text) ?? search;
+  return search;
+}
+
+/** What the field shows at rest for a web url: the url as it is, minus a
+ *  trailing lone `/` (`https://example.com/` reads `https://example.com`), and
+ *  minus any `user:password@` — `https://www.paypal.com@evil.example/` is
+ *  evil.example and must not read as paypal (Chrome drops it too). Only the
+ *  display: what is loaded and kept is the url itself. */
+export function displayUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  let out = url;
+  try {
+    const u = new URL(url);
+    if ((u.protocol === "http:" || u.protocol === "https:") && (u.username || u.password)) {
+      u.username = "";
+      u.password = "";
+      out = u.href;
+    }
+    if (u.pathname === "/" && !u.search && !u.hash && out.endsWith("/")) return out.slice(0, -1);
+  } catch {
+    /* shown as it is */
+  }
+  return out;
+}
+
+/** WHAT THE FIELD SHOWS AT REST: where the view really is, as it last said
+ *  (`reported`, any scheme) — never the last web address once the view has
+ *  left it, or a page that sends its popup to `about:blank` (or a `blob:`)
+ *  and draws a sign-in form there would keep the real site's name in the
+ *  field. A web url reads as `displayUrl`; anything else verbatim; nothing
+ *  yet, or the `about:blank` of a tab that never had a web url (`hadWeb`), as
+ *  empty. */
+export function fieldAddress(reported: string | null | undefined, hadWeb: boolean): string {
+  if (!reported) return "";
+  if (isWebUrl(reported)) return displayUrl(reported);
+  if (reported === "about:blank" && !hadWeb) return "";
+  return reported;
+}
+
+/** The host name a tab is labelled by before its page has a title. */
+export function hostOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const h = new URL(url).hostname;
+    return h ? h.replace(/^www\./, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- where the keyboard goes when the frame gets it -------------------------
+
+/** What the page does when its frame's window takes the focus (the host
+ *  handed it back, a tab switch, a menu closed over it):
+ *   - "field": a blank tab still wants its address field (from mount until
+ *     the reader acts) and the field does not have it;
+ *   - "view": the view is on screen and nothing of the page's own has the
+ *     keyboard (body, or the slot) — the web view takes it;
+ *   - "none": a press is under way (a click on the bar's buttons or field
+ *     focuses those), the page is focusing its field itself, or something of
+ *     the page's has it. */
+export function frameFocusTarget(s: {
+  pressing: boolean;
+  addressing: boolean;
+  wantsField: boolean;
+  fieldActive: boolean;
+  restActive: boolean;
+  viewShown: boolean;
+}): "field" | "view" | "none" {
+  if (s.pressing || s.addressing) return "none";
+  if (s.wantsField) return s.fieldActive ? "none" : "field";
+  return s.viewShown && s.restActive ? "view" : "none";
+}
+
+// ---- what the field says when a page failed --------------------------------
+
+/** A failed load's reason in plain words (Chromium's net error codes). */
+export function failReason(code: number, text: string): string {
+  switch (code) {
+    case -105:
+    case -137:
+      return "The address could not be found";
+    case -102:
+      return "The site refused the connection";
+    case -106:
+      return "No internet connection";
+    case -118:
+    case -7:
+      return "The site took too long to respond";
+    default:
+      return text || "The page could not be loaded";
+  }
+}
+
+// ---- geometry for the occlusion scan ---------------------------------------
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A hole: a rect and its corner radius. */
+export interface Hole extends Rect {
+  r: number;
+}
+
+/** The most holes one view carries; past it the whole slot is one hole —
+ *  host UI is never left covered. */
+export const MAX_HOLES = 32;
+
+export function intersect(a: Rect, b: Rect): Rect | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const r = Math.min(a.x + a.width, b.x + b.width);
+  const btm = Math.min(a.y + a.height, b.y + b.height);
+  return r > x && btm > y ? { x, y, width: r - x, height: btm - y } : null;
+}
+
+export function translate<R extends Rect>(r: R, dx: number, dy: number): R {
+  return { ...r, x: r.x + dx, y: r.y + dy };
+}
+
+/** A page's slot (in its own viewport px) in HOST px, cut to every box it may
+ *  show in (its frame's client box, the frames' container): no page — and no
+ *  frame briefly larger than its container mid-resize — can lay the web view
+ *  over the strip, the rail or anything else of the window. Null: nothing
+ *  left (the view is hidden this frame). */
+export function slotInHost(slot: Rect, origin: { x: number; y: number }, bounds: readonly Rect[]): Rect | null {
+  let r: Rect | null = translate(slot, origin.x, origin.y);
+  for (const b of bounds) {
+    r = intersect(r, b);
+    if (!r) return null;
+  }
+  return r;
+}
+
+/** Does `outer` contain `inner` entirely? */
+export function contains(outer: Rect, inner: Rect): boolean {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.width <= outer.x + outer.width &&
+    inner.y + inner.height <= outer.y + outer.height
+  );
+}
+
+/** Rounded to the half pixel (what a 2x screen can show), so a sub-pixel
+ *  drift does not read as a change. */
+export function half(n: number): number {
+  return Math.round(n * 2) / 2;
+}
+
+/** Holes made fit to send: those that reach into the slot, each WHOLE — a
+ *  menu hanging into the slot from the bar above keeps its box and its corner
+ *  radius, so native rounds the corners that are inside the slot and cuts
+ *  straight where the box leaves it (clipped here, the radius would have to
+ *  go, and the page's backdrop showed in the menu's bottom corners) — rounded,
+ *  those inside another dropped, and past MAX_HOLES the whole slot as one. */
+export function finishHoles(holes: readonly Hole[], slot: Rect): Hole[] {
+  const clipped: Hole[] = [];
+  for (const h of holes) {
+    if (!intersect(h, slot)) continue;
+    const out = { x: half(h.x), y: half(h.y), width: half(h.width), height: half(h.height), r: half(Math.max(0, h.r)) };
+    if (out.width <= 0 || out.height <= 0) continue;
+    clipped.push(out);
+  }
+  const kept = clipped.filter(
+    // Inside a ROUNDED hole's bounds is not inside its shape (its corners):
+    // only a square-cornered hole swallows what its box holds — or a twin.
+    (h, i) => !clipped.some((o, j) => j !== i && contains(o, h) && (contains(h, o) ? j < i && o.r <= h.r : o.r === 0)),
+  );
+  if (kept.length > MAX_HOLES) return [{ x: half(slot.x), y: half(slot.y), width: half(slot.width), height: half(slot.height), r: 0 }];
+  return kept;
+}
+
+/** A rect as the protocol's `[x, y, w, h]`, rounded. */
+export function rectTuple(r: Rect): [number, number, number, number] {
+  // Rounded INWARD (the near edge up, the far edge down): the view never
+  // reaches past the box it was cut to by a fraction of a pixel.
+  const x = Math.ceil(r.x * 2) / 2;
+  const y = Math.ceil(r.y * 2) / 2;
+  const right = Math.floor((r.x + r.width) * 2) / 2;
+  const bottom = Math.floor((r.y + r.height) * 2) / 2;
+  return [x, y, Math.max(0, right - x), Math.max(0, bottom - y)];
+}
+
+/** A hole as the protocol's `[x, y, w, h, r]`. */
+export function holeTuple(h: Hole): [number, number, number, number, number] {
+  return [h.x, h.y, h.width, h.height, h.r];
+}

@@ -40,6 +40,11 @@
 //     the parent's keys are as before.
 // Each opening of a list starts it unfiltered.
 //
+// "BROWSER" closes the strip's menu where web pages open as tabs (SPEC §58;
+// the feature on, the desktop app's Chromium window): a row under Files, no
+// list behind it — a blank browser tab, its address field taking the
+// keyboard. Nowhere else, and never in the left bar's copy.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -107,12 +112,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Globe, Plus, Search, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { armBookmark } from "@platform/lib/bookmarks";
-import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
 import {
   DropdownMenu,
@@ -127,6 +131,7 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
+import { BROWSER_URL } from "./workspace-lib";
 import {
   filterNewTabRows,
   NEW_TAB_APPS_PAGE,
@@ -306,6 +311,8 @@ function KindMenu({
         sideOffset={6}
         collisionBoundary={bound}
         aria-label={kind.title}
+        // Over the tabs, a row is not the covered tab's caption (D1688).
+        data-hint-stop=""
         className={className + " ws-newmenu-searchable"}
         style={heldWidth === null ? undefined : { width: heldWidth }}
         onKeyDown={(e) => {
@@ -479,6 +486,7 @@ function NestMenu({
         sideOffset={6}
         collisionBoundary={bound}
         aria-label={label}
+        data-hint-stop=""
         className={className + " ws-newmenu-nest"}
         onKeyDown={(e) => {
           // Esc closes this list only (`KindMenu`'s rule, above).
@@ -531,6 +539,7 @@ function keyboardHolder(): HTMLElement | null {
 
 export default function NewTabMenu({
   home,
+  browser = false,
   open,
   onOpenChange,
   onOpenPage,
@@ -543,6 +552,8 @@ export default function NewTabMenu({
   at = null,
 }: {
   home: string;
+  /** Browser tabs are on (SPEC §58): a "Browser" row closes the strip's menu. */
+  browser?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
@@ -647,6 +658,10 @@ export default function NewTabMenu({
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
   const rail_ = nest && rail && open ? railMenuTasks() : null;
+  // WHAT THE + MAKES, IN ITS NAME (D1688): the left bar's + is the tasks list
+  // with "New task in …" at its head, so it says "New task"; the tab bar's +
+  // (and the left one without the nested menu) opens a tab.
+  const plusWord = nest && rail ? "New task" : "New tab";
   const taskRows = rail_ ? rail_.items() : [];
   // THE BOTS, AMONG THE TASKS (D1630): the left +'s list is one list — every
   // bot the Bots page lists, EXPERTS TOO (D1638; Akshil, 2026-12-13: "it
@@ -1026,7 +1041,7 @@ export default function NewTabMenu({
               type="button"
               data-rail-door="new-tab"
               className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" + (hovers && held ? " is-pinned" : "") : "")}
-              aria-label="New tab"
+              aria-label={plusWord}
               onPointerDown={() => {
                 pressOnPreview.current = hovers && openNow.current && !heldNow.current;
                 window.clearTimeout(pressTimer.current);
@@ -1040,9 +1055,9 @@ export default function NewTabMenu({
                 if (hovers && openNow.current && !heldNow.current) setHeld(true);
               }}
               // Its caption on a hover (D1660), gone while the menu stands.
-              data-hint={open ? "" : "New tab"}
+              data-hint={open ? "" : plusWord}
               data-hint-side={railOpensTo()}
-              {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+              {...(open ? {} : { "data-hint-row": "", "data-hint-title": plusWord, "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
             </button>
@@ -1054,7 +1069,9 @@ export default function NewTabMenu({
               className={"ws-strip-new" + (open ? " is-open" : "")}
               tabIndex={-1}
               aria-label="New tab"
-              title={open ? undefined : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
+              // The app's instant caption (platform/lib/hints), not the
+              // browser's slow `title` (D1688); gone while the menu stands.
+              data-hint={open ? "" : "New tab"}
             >
               <Plus size={14} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -1071,7 +1088,11 @@ export default function NewTabMenu({
         // At a right-click's point: right at it (`at`).
         sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
         {...(at ? { anchor: pointAnchor(at) } : {})}
-        aria-label="New tab"
+        aria-label={plusWord}
+        // A right-click on the strip opens it over the tabs: its rows (and its
+        // lists', above) are not the covered tab's caption (platform/lib/hints
+        // `data-hint-stop`; D1688).
+        data-hint-stop=""
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >
@@ -1262,6 +1283,20 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
+            {browser && (
+              <DropdownMenuItem
+                className={ITEM}
+                onClick={() => {
+                  picked.current = "page";
+                  onOpenPage(BROWSER_URL);
+                }}
+              >
+                <span className="ws-newtab-ico" aria-hidden="true">
+                  <Globe {...LUCIDE} />
+                </span>
+                <span className="ws-newmenu-name">Browser</span>
+              </DropdownMenuItem>
+            )}
           </>
         ) : (
           <>

@@ -509,6 +509,14 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
 
 
+def browser_tabs_enabled() -> bool:
+    """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
+    instead of the default browser — default off (opt-in). It only does
+    anything in the macOS app's Chromium windows; everywhere else links open
+    as before. Only a stored ``true`` turns it on."""
+    return read_prefs().get("browser_tabs_enabled") is True
+
+
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1311,6 +1319,8 @@ def _prefs_response() -> dict:
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
+        # Web links as browser tabs (`browser_tabs_enabled`; off by default).
+        "browser_tabs": {"enabled": browser_tabs_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1542,6 +1552,15 @@ def _canvases_on_for_experts() -> None:
         logger.exception("experts: seeding after Canvases turned on failed")
 
 
+def _start_canvases_on_for_experts() -> threading.Thread:
+    """`_canvases_on_for_experts` on a daemon thread. A first seed lays out each shipped expert's home with its own
+    git history (an init and a commit each, five git runs per expert), seconds of process spawns on Windows: the
+    Workbench switch waits on this PUT, so the seed never runs inside it."""
+    t = threading.Thread(target=_canvases_on_for_experts, name="experts-seed-canvases-on", daemon=True)
+    t.start()
+    return t
+
+
 @router.get("/api/prefs")
 def get_prefs():
     return _prefs_response()
@@ -1698,6 +1717,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'canvas_shot_slow_fallback_enabled' must be a boolean"},
                                     status_code=400)
             prefs["canvas_shot_slow_fallback_enabled"] = value
+            changed = True
+        if "browser_tabs_enabled" in body:
+            value = body.get("browser_tabs_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_tabs_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_tabs_enabled"] = value
             changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
@@ -2063,6 +2089,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
+                          "'browser_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2083,9 +2110,9 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             )
         _store(prefs)
     if body.get("canvases_enabled") is True:
-        # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).
-        _canvases_on_for_experts()
-    if body.get("canvases_enabled") is True:
+        # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases
+        # (experts/seed.py), and their first seed runs git in each new home.
+        _start_canvases_on_for_experts()
         # AFTER the write, best-effort: turning the canvas integration on is
         # what makes the account's S3 buckets searchable, so their indexes
         # is fetched now (remote_index.py; a daemon thread, idempotent, one

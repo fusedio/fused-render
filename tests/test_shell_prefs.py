@@ -141,6 +141,34 @@ def test_put_rejects_bad_reader_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+@pytest.fixture(autouse=True)
+def _no_expert_seed(monkeypatch):
+    """Turning Canvases on seeds the shipped experts on a thread of its own: a stray one would write experts into
+    whatever workspace a later test on this worker points at. The test about it installs its own."""
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", lambda: None)
+
+
+def test_canvases_enabled_answers_before_the_expert_seed_runs(tmp_path, monkeypatch):
+    # The seed runs git in each new expert home (seconds of spawns on Windows): the switch's PUT must not wait on
+    # it. Held on a gate the test opens only after the PUT answered, a seed run inside the request would wait out
+    # its 10 s and record False.
+    import threading
+
+    client, _ = _client(tmp_path, monkeypatch)
+    gate, finished, opened = threading.Event(), threading.Event(), []
+
+    def seed():
+        opened.append(gate.wait(10))
+        finished.set()
+
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", seed)
+    body = client.put("/api/prefs", json={"canvases_enabled": True}, headers=FUSED).json()
+    assert body["canvases"]["enabled"] is True
+    gate.set()
+    assert finished.wait(10)
+    assert opened == [True]
+
+
 def test_canvases_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off (D427): an existing install — signed in or not — has to opt in
@@ -1535,6 +1563,27 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     (home / "prefs.json").write_text(json.dumps({"canvas_shot_slow_fallback_enabled": 1}),
                                      encoding="utf-8")
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
+
+
+def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Web links as browser tabs: same opt-in idiom — only a
+    stored `true` is on — and /api/config carries it."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["browser_tabs"] == {"enabled": False}
+    body = client.put("/api/prefs", json={"browser_tabs_enabled": True},
+                      headers=FUSED).json()
+    assert body["browser_tabs"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["browser_tabs_enabled"] is True
+    assert prefs_mod.browser_tabs_enabled() is True
+    assert client.get("/api/config").json()["browser_tabs_enabled"] is True
+    bad = client.put("/api/prefs", json={"browser_tabs_enabled": "yes"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "browser_tabs_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.browser_tabs_enabled() is False
 
 
 def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):

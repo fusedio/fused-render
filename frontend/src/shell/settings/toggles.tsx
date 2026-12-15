@@ -8,6 +8,7 @@
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
+  putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -32,6 +33,8 @@ import {
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { navigateUrl } from "@platform/lib/router";
+import { ArrowRight } from "lucide-react";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -210,15 +213,49 @@ export function ContribRemixControl({ prefs, onChange }: PrefControlProps) {
 // "Enable Fused Workbench" (Preferences > Integrations > Fused Workbench; owner, 2026-11-26):
 // the old Canvases flag under a new name and page — turning Workbench on is
 // turning Canvases on, so there is one switch and one pref.
+//
+// "Open canvases →" beside the switch while it is on (owner, 2026-12-15): turn
+// it on and go straight to the catalog — the page the + tab's "+ Canvas"
+// opens. Settings is a frame; a hop to /canvases closes it and runs in the
+// window (settings-modal.ts).
 export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow
       id="canvases"
       checked={prefs.canvases.enabled}
+      controlLead={
+        prefs.canvases.enabled && (
+          <button type="button" className="wb-open" onClick={() => void navigateUrl("/canvases")}>
+            Open canvases
+            <ArrowRight aria-hidden="true" />
+          </button>
+        )
+      }
       put={putCanvasesEnabled}
       // The sidebar beside this page reads the flag from its own store; the
       // row and the Settings-menu entry appear (or go) with the switch.
       after={(next) => publishCanvasesEnabled(next.canvases.enabled)}
+      onChange={onChange}
+    />
+  );
+}
+
+// BROWSER TABS (SPEC §58, D1578): the shell reads it from /api/config once,
+// before its first render — so a saved change reloads the TOP window (this
+// page is itself a tab inside it).
+export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="browser-tabs"
+      checked={prefs.browser_tabs?.enabled === true}
+      put={putBrowserTabsEnabled}
+      after={() => {
+        try {
+          (window.top ?? window).location.reload();
+        } catch {
+          window.location.reload();
+        }
+      }}
       onChange={onChange}
     />
   );

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T07:23:44.617Z",
+  "createdAt": "2026-12-15T15:18:14.497Z",
   "payload": {
     "actions": [
       {
@@ -25,7 +25,7 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "I tapped the \"reports (1)\" group header. It now shows [expanded] and lists its task, \"Monthly report\" (T001). The billing group's \"Expand all\" button also changed to \"Collapse all\" as a side effect.",
+    "summary": "The \"reports (1)\" group header now shows [expanded], and its task row \"Monthly report\" (T001) is visible under it.",
     "startPath": "/tasks?view=project&_tabs=%2Fhome,.",
     "endPath": "/tasks?view=project&_tabs=%2Fhome,.",
     "endAnchors": [
@@ -56,8 +56,8 @@
         "text": "1"
       },
       {
-        "role": "link",
-        "name": "Super Bot — idle"
+        "role": "heading",
+        "name": "Select all in billing billing (1) New task in billing Collapse all"
       }
     ],
     "goneAnchors": [
@@ -74,7 +74,7 @@
         "name": "reports (1)"
       }
     ],
-    "endWaitMs": 13783,
+    "endWaitMs": 10119,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

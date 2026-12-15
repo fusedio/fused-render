@@ -718,19 +718,33 @@ export function Row({
  *  list whose rows have a second line — or that line's own empty shape when
  *  the real one is set in another face (a mono span grows the line box by a
  *  fraction of a pixel, which a list adds up); `lead` sized like the real
- *  lead (a thumbnail is taller than a checkbox and sets the row's height). */
+ *  lead (a thumbnail is taller than a checkbox and sets the row's height).
+ *
+ *  Each line draws a bar and the lead is dimmed: blank rows beside a live
+ *  checkbox read as options with no names, not as a list on its way. */
 export function RowSkeleton({ sub = false, lead }: { sub?: boolean | ReactNode; lead?: ReactNode }) {
   return (
     <div aria-hidden className="animate-pulse">
       <Row
         className="bg-[var(--ob-surface)]"
-        lead={lead}
+        lead={lead && <span className="flex shrink-0 opacity-40">{lead}</span>}
         // A non-breaking space is a real line box: the row's height is the
         // real row's to the pixel.
-        name={" "}
-        sub={sub !== true ? sub || undefined : " "}
+        name={<SkeletonBar width="40%">{" "}</SkeletonBar>}
+        sub={sub ? <SkeletonBar width="18%">{sub === true ? " " : sub}</SkeletonBar> : undefined}
       />
     </div>
+  );
+}
+
+/** One line of a skeleton row: its own line box (`children`, so the height is
+ *  the real line's) with a rounded bar laid over it. */
+function SkeletonBar({ width, children }: { width: string; children: ReactNode }) {
+  return (
+    <span className="relative block">
+      {children}
+      <span className="absolute top-1/2 left-0 h-2 -translate-y-1/2 rounded-full bg-[var(--ob-line)]" style={{ width }} />
+    </span>
   );
 }
 

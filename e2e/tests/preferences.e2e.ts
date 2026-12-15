@@ -129,7 +129,10 @@ describe('Preferences', () => {
   // the + alone — no Tasks door, no New task door, no Bots door (D1630:
   // "Open bots" is a row of the + menu); AI Models heads the Settings menu
   // as "AI models" (D1623) and Community is a row of the tab bar's + menu.
-  test('with Tasks on the left on, the bar reads + at its top and Settings at its foot with no Bots door, and Bots, Models and Community are in the menus', async ({ app, browser, prefs }) => {
+  // The + menu's rows and the Community row of the tab bar's + have their own
+  // tests below; opening and closing them here first raced the + door's
+  // press-to-hold timing and the Settings menu (flaky).
+  test('with Tasks on the left on, the bar reads + at its top and Settings at its foot with no Bots door, and Models heads the Settings menu', async ({ app, browser, prefs }) => {
     void prefs;
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const settings = browser.locator('nav#sidebar [aria-label="Preferences"]');
@@ -138,30 +141,6 @@ describe('Preferences', () => {
     await app.open('/');
     await plus.waitFor();
     const order = [await y(plus), await y(settings)];
-
-    await plus.click();
-    // The bar's + is the Tasks list itself (D1629): the list's head rows, and
-    // no row with a list behind it. No Search row either (D1631): that is the
-    // tab bar's.
-    // D1630: "Open bots" stands under "Open tasks" — the bar has no Bots door.
-    // The menu's OWN rows (its direct children): the list under the hairline
-    // holds tasks and bots, whose titles and messages can say any word.
-    for (const name of ['New task in', 'Open tasks', 'Open bots']) {
-      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toBeVisible();
-    }
-    for (const name of ['Search', 'Local apps', 'Files']) {
-      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
-    }
-    await plus.click();
-    await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
-    // Community is the Local apps list's second head row, in the tab bar's +.
-    await browser.locator('.ws-strip-new').click();
-    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').click();
-    const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
-    await community.waitFor();
-    await community.click();
-    // Wait for navigation to settle before opening another sidebar menu.
-    await browser.frameLocator('iframe[title="Community"]').getByRole('link', 'Installed').waitFor();
 
     await settings.click();
     const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
@@ -207,7 +186,7 @@ describe('Preferences', () => {
 
     await browser.locator(PLUS).hover();
 
-    await expect(browser.locator('.hint-panel.is-on')).toContainText('New tab');
+    await expect(browser.locator('.hint-panel.is-on')).toContainText('New task');
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 

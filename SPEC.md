@@ -648,7 +648,7 @@ const page = await fused.runPython("./reader.py",
 
 ## 12. macOS Distribution (DMG) — M3
 
-Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
+Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser — with browser tabs on (§58), a tab of the host window they were pressed in; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
 
 - **DM-1** **DECIDED (v2, D33):** the `.app` is built by **py2app** from a framework-build python (Homebrew `python@3.12`, bootstrapped by the build script). py2app ships a real re-invokable interpreter in-bundle (`Contents/MacOS/python`) — `sys.executable` subprocess executor works unchanged — and its compiled stub gives proper LaunchServices/AppKit process identity (the earlier hand-rolled bash-shim caused flaky NSStatusItem behavior under Finder launches).
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
@@ -13593,11 +13593,17 @@ off side.
   end, which fades out beneath it, so a tab never changes width under the
   pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
-  shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
+  shrinks"): it shrinks before it scrolls. A tab is
   exactly as wide as its icon and whole title, up to 235px (D1625; 320px before; cut past it); when the tabs no longer fit they share the bar equally, each stopped
   at its own title's width, so the widest give way first: an inactive tab
   down to its icon alone (28px at least), the shown one never under 56px;
-  past that the strip clips, and the tab search still reaches every tab. A
+  past that the window's own tabs SCROLL SIDEWAYS (D1687; the strip clipped
+  them before): no scrollbar and no arrows — the wheel or a trackpad moves
+  them, a 20px fade marks each end with more tabs past it — while Home and
+  the pinned tabs stand still before them, and THE SHOWN TAB IS ALWAYS IN
+  VIEW, clear of the fades and of the chevron beside the +: the run scrolls
+  to it whenever it changes (a click, the tab search, the keyboard), a tab
+  opens or closes, or the bar narrows; the tab search still lists every tab. A
   tab's title is cut at its edge with no "…" — the letters that fit, the
   rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
   title fits (26px of content or less) hides its label; a shrunk INACTIVE
@@ -13763,7 +13769,8 @@ off side.
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
   380 makes it a drawer over the whole row up to the rail (full width,
-  since no seam is drawn there), the tabs keeping the whole row under it. Its
+  since no seam is drawn there), the tabs keeping the whole row under it —
+  below the tab strip, which stays on screen over it (D1687). Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
@@ -13881,7 +13888,7 @@ off side.
   task sections" and `rail_section_cap_enabled` removed): each of the two
   sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
-  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  rest ("2" … capped "9+"; "2+" until D1690), faded in the other tabs' section. The slots
   FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
   door): on a rail too short for both sections at their fullest the other
   tabs' section gives up slots first, down to three (two tasks and the
@@ -14075,7 +14082,7 @@ off side.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
+  only, "New tab"); once the tabs fill the bar it stands at the bar's
   right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
@@ -14086,7 +14093,9 @@ off side.
   gone"). Then "+ New app" (the sidebar's composer in the window's modal)
   and "+ Canvas" (the Canvases page); a hairline; Apps, Canvases (only where
   the Canvases section is on), Recent files, Favourites, each an icon, its
-  name and a ›, with a submenu behind it (D1575). No page rows (Home, Tasks,
+  name and a ›, with a submenu behind it (D1575). Where web pages open as
+  tabs (§58, BT-2) the strip's menu ends with "Browser", a row with no list
+  behind it: a blank browser tab. No page rows (Home, Tasks,
   Bots, AI Models and Community are the rail's) and no Settings. A
   submenu's first row is a search field that filters that list, then every
   row of the kind in the page's
@@ -14586,10 +14595,28 @@ off side.
   stays. Listed bots stay as tasks do: while a Bots tab is open, read or
   not, and the Bots tab's bot is listed; read ones go once none is open.
   A listed bot's click opens its Bots tab (no card).
+  AS OF D1692, over the inbox above: a New task draft's ring and its row in
+  the count item's list open as a task's do: its folder in the left tab and
+  its new chat in the right panel, its words and settings in the composer;
+  its hover says its title. An old unsent chat's draft, and a draft whose
+  card already stands, keep the New task card.
+  AS OF D1690, over the inbox above: every bot the rule calls for reaches
+  the bar, as a ring or a row of the count item's list — a bot that handed
+  its browser to the reader counts as blocked whatever its status word, an
+  expert counts as a bot (at work = in progress; with a Bots tab open it is
+  listed like every bot); hidden bots never. The count item reads the exact
+  number it stands for up to nine ("4") and "9+" past that. Marking bots
+  read — the count list's "Mark all as read", a bot opened on the Bots page
+  — tells every other window at once, so their rings, list and count follow
+  without waiting for their next pulse.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
   to pin the chat".
+  AS OF D1688: the side panel's chat head, which a drag takes out as a
+  pinned window, shows the same caption on its first row's empty space; a
+  tab's whole title, its × and the strip's + show in the app's instant
+  caption, not the browser's `title`.
   AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
   apart; the starred tasks stand at the same measure; the Fused logo fills
   its seat at 30px.
@@ -14611,6 +14638,16 @@ off side.
   AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
+  AS OF D1691: a bot's status reads the same on every surface — the Bots
+  page, Home's Bots card, the left bar's faces, cards and menus, the left
+  +'s list, Cmd+K, the native launcher and the Dock. One set of words
+  ("running", "waiting for you", "paused", "error"; idle says nothing) and
+  the one bot dot: in Cmd+K and the launcher an errored or waiting bot wears
+  the red dot, a running one the yellow, never the apps' green "open" dot.
+  Home's Bots card says the status once, in its pill (none when idle), with
+  the bot's detail or its last message under the name — no "Something went
+  wrong", no "Idle". The Dock's and launcher's `running` flag is a running
+  task only.
   AS OF D1639 (with the preference on or off): every bot icon wears one
   status dot — blinking yellow in progress, red blocked, green unread, none
   when done — and the Settings icon wears none.
@@ -14678,7 +14715,8 @@ off side.
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
-  shows its caption "New tab", so what follows about its preview is history;
+  shows its caption "New task" (D1688: its name too, as its menu is
+  the tasks list), so what follows about its preview is history;
   D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
@@ -14743,7 +14781,8 @@ has both.
   from its theme (`--search-*` tokens, the native palette value for value), so
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
-  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
+  dot instead, D1691), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In
@@ -14972,3 +15011,120 @@ has both.
   `<pane-shot>` block.* In this posture its description of each kind is the
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.
+
+## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
+
+In the macOS app a web page can be a tab of the window (§56): a dev server, a
+pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
+Experimental › "Browser tabs", a row under "Chromium engine for windows",
+drawn only while that is on; the window reloads on the switch). It exists
+only in a Chromium window of the desktop app with the switch on: a plain
+browser, a WebKit window and Linux are exactly as before — their external
+links go to the default browser (§12), and nothing of this section is drawn.
+
+- **BT-1 What a browser tab is.** An ordinary tab (WS-3) whose frame holds
+  the shell page `/browser?url=<the web address>` (`shell/workspace/browser/
+  BrowserPage`; blank: `/browser`). The page draws the bar every tab's page
+  draws and an empty box under it (the slot); the native side lays a second
+  Chromium view exactly over the slot (`fused_render/browser_views.py`, its
+  rules in `browser_policy.py`). Not an iframe: most sites refuse to be
+  framed, and a framed site never gets its sign-in cookies. The view is a
+  real browser page; it shares the app's Chromium profile, so a sign-in
+  (GitHub) is kept across restarts.
+- **BT-2 What opens one.** (a) Every external http(s) link pressed anywhere in
+  the window — a chat's link, a PR or branch tag, a markdown file's, a
+  `window.open` — where it used to leave for the default browser: the host's
+  open rule, and under it the native window's own link policy, so a plain
+  anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
+  (WS-44), under Files: a blank tab with the keyboard in its address field;
+  the left bar's copy of the menu (WS-62) has no such row. (c)
+  A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
+  middle click, the right-click menu's "Open Link in New Tab" — one per press
+  of the reader's in that page (a key or a mouse button, within 5 s; a
+  right-click's menu within 2 minutes): a page opening windows from a timer
+  opens none. A link from the app to an address a browser tab is already on
+  shows that tab; a web page's own opens are always a new tab. A deep link
+  (`fused-render://…`, `mailto:`) is never one.
+- **BT-3 The bar.** Back, Forward, Reload (Stop while loading), the address
+  field, "Open in default browser". The field shows where the page really is
+  — a page moved to `about:blank` or a `blob:` address shows that, never the
+  address it had before, and a `user:password@` part is left out; a press
+  selects it all; ↩ goes there (a dotted name gets `https://`; a
+  loopback address, an IP or a bare host with a port `http://`; anything that
+  is no address a web search) and gives the keyboard to the page; Esc puts the address back. ⌘L puts the keyboard in it
+  from anywhere in the tab, the web page included. A thin line under the bar
+  runs while the page loads (still, under reduced motion).
+- **BT-4 The tab.** Its label is the page's title (the site's host before a
+  title arrives), its icon the site's own (a globe until it arrives, asked of
+  the page as soon as its head is read). Its address in the host URL follows
+  the page (`_tabs`), so a reload or a restart brings each browser tab back
+  on the page it was on — loaded when the tab is first shown, as every tab
+  is. Browser tabs are never matched to one another: two may show one site,
+  one going where another stands never hands over to it (WS-46 does not
+  apply), and a web page never takes over the tab on screen; a pinned one
+  browses freely (WS-7). ONE browser tab can be pinned at a time: the shared
+  pin list (WS-58) holds one pin per page and, as a pinned browser tab's
+  address moves with every page it opens, all browser tabs are one page to
+  it — Pin on a second one does nothing, as on a page pinned already.
+- **BT-5 The window's own chrome follows the page on screen.** With a browser
+  tab shown, Reload (⌘R), Print (⌘P), Copy URL and Open in Browser (⌘⇧L)
+  mean the web page; Back / Forward (⌘[ ⌘], the title bar's chevrons) walk
+  the page's history first and the window's own after it. A view that is
+  starting has not said where it is yet: Copy URL and Open in Browser then
+  mean the address asked of it, never the shell's own. When the HOST page's
+  process dies its browser tabs' views go with it (they would cover the dead
+  page and keep Reload for themselves); the reloaded host builds them again.
+- **BT-6 The app's own UI stays on top.** The view is native, above the
+  window's web contents, so every frame the host reports what it paints over
+  the slot — a rail card, a menu, a tooltip, a toast, the narrow window's
+  panel, the sidebar's resize handle, the page's own tooltip — and the view
+  is cut out there (a hole per box, its corner radius kept): the app's
+  element shows through and takes the pointer, the web page stays live around
+  it. A modal's scrim dims the page with its own colour and the whole page
+  gives the pointer up, so a press on the dimmed page closes the modal as it
+  does anywhere else. Past 32 boxes the whole page gives way: the app's UI is
+  never under a web page.
+- **BT-7 Keys.** A click gives the keyboard to what was clicked. While the
+  web page has it, the shell's own combos — ⌘T, ⌘W, ⌘L and the search key
+  (§57) — are taken before the page sees them and act as pressed in the
+  shell; one the shell does not use falls to the menu (⌘W with one tab left
+  closes the window, WS-6). Every other key is the page's — and so is a
+  search key set to anything but ⌘ or ⌃ with one printable key: an ⌥ chord
+  types a character on a Mac and a named key (Return) is the page's own, so
+  neither is ever taken from it. The keys are named once, when the window
+  loads (a search key read later than 1.5 s goes as ⌘K until the next load).
+  What such a key
+  opened (the + menu, the search) closed with nothing picked, the keyboard
+  goes back to the web page it was taken from. A view that goes off screen
+  with the keyboard (its tab switched away, its page failed) hands it to the
+  shell, never to nobody.
+- **BT-8 A page that does not load.** The slot says so in plain words with
+  the way out next to it: "Can't open this page" + the site and the reason +
+  Try again; a page whose process died: "This page stopped working" + Reload.
+  Where the page has no native half (a `/browser` address opened in a plain
+  browser, or with the switch off): "This web page can't be shown in a tab
+  here." + Open in browser.
+- **BT-9 What a web page may do.** Browse the web; open tabs (BT-2 c) with a
+  live opener — a sign-in popup talks to the page that opened it, and a tab a
+  script opened closes when the script closes it; download into ~/Downloads
+  (as the app's own) what the reader pressed for, plus one file per page
+  nobody pressed for; show `alert` / `confirm` / `prompt` under its host's
+  name, the second one on a page offering "Don't let this page show more
+  dialogs"; pick files. Camera, microphone, location and clipboard read are
+  asked of the reader once per site (scheme, host and port) and kind, for as
+  long as the window lives: the request that raised the question is refused
+  and the answer counts from the page's next try (the engine wants its
+  answer at once, and a panel inside its callback would freeze every
+  window); the camera's question names screen recording too, and the
+  microphone's the Mac's sound, since the engine reports them as one.
+  Notifications are refused. A link to another app (`mailto:`, `vscode:`)
+  asks first, and only on a click. It never reaches a local file, a
+  `javascript:` or `data:` address, or the engine's own pages.
+- **BT-10 What a web page may not reach.** The app. Only the window's own top
+  document drives views (one message channel, `fusedBrowser`, main frame
+  only); a web page's messages on that channel are read for one thing, the
+  address of its icon, and its title, address and icon are carried into the
+  shell as data, never as markup or script.
+- **BT-11 Not built.** Find in page, zoom, a history or bookmarks of web
+  pages, passkeys (the engine has no entitlement for them), an element's full
+  screen beyond the tab's own area, browser tabs in a WebKit window.

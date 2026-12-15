@@ -102,7 +102,7 @@
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
 import { TaskStar } from "@platform/ui/TaskStar";
@@ -937,10 +937,15 @@ function TaskHeadBody({
           // stands where the first would.
           <>
             {placeEl || where ? (
-              <span className="task-head-crumb">
+              // ONE PILL, `folder/file` (D1689; Akshil, 2026-12-15: "instead of
+              // Fused > index.html, we make it one single Fused/index.html"):
+              // each half keeps its own door inside it.
+              <span className={"task-head-crumb" + (placeEl && where ? " is-joined" : "")}>
                 {placeEl}
                 {placeEl && where ? (
-                  <ChevronRight className="task-head-crumb-sep" size={11} aria-hidden="true" data-fit-skip="" />
+                  <span className="task-head-crumb-slash" aria-hidden="true" data-fit-skip="">
+                    /
+                  </span>
                 ) : null}
                 {where ? <span className="task-head-where">{where}</span> : null}
               </span>

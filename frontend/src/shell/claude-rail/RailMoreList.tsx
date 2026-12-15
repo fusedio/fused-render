@@ -169,7 +169,7 @@ export function BotRowCells({ b }: { b: BotPulseRow }) {
 
 /** A bot row's hover words: its name, its state, the last thing said. */
 export function botRowTitle(b: BotPulseRow): string {
-  return `${b.name || b.id} — ${botStatusWords(b.status)}${b.last_text ? " — " + b.last_text : ""}`;
+  return [b.name || b.id, botStatusWords(b.status), b.last_text].filter(Boolean).join(" — ");
 }
 
 const NO_BOTS: readonly BotPulseRow[] = [];

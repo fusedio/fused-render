@@ -2441,6 +2441,7 @@ def _run_spare(req: dict) -> None:
             _kill_cli(cli)
     if not adopted:
         return
+    agent._APP_PYTHON = real.get("app_python", "")
     run_dir = real["run_dir"]
     if os.path.exists(os.path.join(run_dir, "cancelled")):
         sys.stderr.write("cursor_host: run cancelled before the spare was adopted\n")
@@ -2487,6 +2488,7 @@ def main() -> None:
         sys.stderr.write("cursor_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Cursor's env, not Claude's: the `CLAUDE_CODE_*` switches stripped,
     # `CURSOR_API_KEY` as found, and `NO_OPEN_BROWSER=1` (§3). No chat id:

@@ -99,6 +99,26 @@ test("a handed draft's Mode lands when the reader has not picked one", async () 
   spendHeldDraft("draft:d-card2");
 });
 
+test("a second handed draft does not keep the first one's settings (Bugbot, PR #2992)", async () => {
+  const { params, box, card } = await mountLanding();
+  act(() => handHeldDraft({ file: "/w/p", key: "draft:d-a", form: form("a words", "plan", "haiku"), version: 1 }));
+  await settle();
+  expect(params.get("permission")).toBe("plan");
+  expect(card().props.controls.model).toBe("haiku");
+  // The reader moves Mode while A is in the box; then the rail hands B, which
+  // states neither Mode nor model, and C, which states a Mode.
+  act(() => card().props.controls.setPermission("default"));
+  act(() => handHeldDraft({ file: "/w/p", key: "draft:d-b", form: form("b words", ""), version: 1 }));
+  await settle();
+  expect(box()).toBe("b words");
+  expect(params.get("permission") ?? null).toBeNull();
+  expect(card().props.controls.model).not.toBe("haiku");
+  act(() => handHeldDraft({ file: "/w/p", key: "draft:d-c", form: form("c words", "plan"), version: 1 }));
+  await settle();
+  expect(params.get("permission")).toBe("plan");
+  spendHeldDraft("draft:d-c");
+});
+
 test("a listing that has not caught up never overwrites the handed form (Bugbot, PR #2516)", async () => {
   // The card's write is v3; the listing still carries v1 of the same draft.
   rows = [newestRow, { ...newestRow, key: "draft:d-card3", draft_id: "d-card3", title: "stale words",
