@@ -107,8 +107,12 @@ Name: "{autoprograms}\Fused Render"; Filename: "{app}\payload\{#ExeName}"; Worki
 [Run]
 ; Warm-import the server now so the OS on-access scan of the bundled native
 ; extensions is paid at install, not at first launch. Best effort: Setup
-; ignores the exit code of a [Run] entry. Skipped with /NOWARM=1 (CI).
-Filename: "{app}\payload\python\python.exe"; Parameters: "-I -X utf8 -c ""import fused_render.server.app"""; StatusMsg: "Preparing FusedRender for first launch (one-time)..."; Flags: runhidden waituntilterminated; Check: WantsWarm
+; ignores the exit code of a [Run] entry. Skipped with /NOWARM=1 (CI and the
+; in-app updater), so only an interactive install runs it. Bounded: Setup
+; waits on it with no timeout of its own, so the import ends itself after
+; 120 s (a timer that calls os._exit) and exits hard when done, never held
+; by a thread it started.
+Filename: "{app}\payload\python\python.exe"; Parameters: "-I -X utf8 -c ""import os, threading; threading.Timer(120, os._exit, (0,)).start(); import fused_render.server.app; os._exit(0)"""; StatusMsg: "Preparing FusedRender for first launch (one-time)..."; Flags: runhidden waituntilterminated; Check: WantsWarm
 Filename: "{app}\payload\{#ExeName}"; WorkingDir: "{localappdata}"; Description: "Launch FusedRender"; Flags: nowait postinstall skipifsilent
 ; The in-app updater (fused_render/update/_windows_stage.py) runs Setup with
 ; /VERYSILENT /RELAUNCH=1: the postinstall entry above is skipped when silent,
