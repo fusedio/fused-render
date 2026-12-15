@@ -2552,6 +2552,11 @@ select.c-pill {
   min-width: 0;
 }
 .c-place-switch-here {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   font-weight: 500;
 }
 .c-place-switch .place-tags {

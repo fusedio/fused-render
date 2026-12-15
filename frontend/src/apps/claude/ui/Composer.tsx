@@ -3130,7 +3130,7 @@ export function ComposerCard({
             onHover={setMenuIdx}
           />
         ) : null}
-        {variant === "chat" && lead ? lead : null}
+        {lead ?? null}
         <textarea
           ref={boxRef}
           rows={variant === "home" ? 2 : 1}

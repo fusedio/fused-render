@@ -7285,32 +7285,6 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
-  // THE CHAT IS FOR ANOTHER PLACE THAN THE ACTIVE TAB'S (ui/PlaceSwitchRow;
-  // D1689): the test that makes the head's place tag a door (claude-rail-lib
-  // `standsOn`), so the row and the accent tag come and go together.
-  const offPlace =
-    !!props.newTaskHere &&
-    props.placeInHead &&
-    inChat &&
-    !!head.task &&
-    props.pageRoot != null &&
-    !standsOn(ownPlace(head.task), props.pageRoot);
-  const placeSwitch =
-    offPlace && head.task && props.newTaskHere ? (
-      <PlaceSwitchRow
-        place={
-          <PlaceTags
-            scope={railScope(head.task, ownPlace(head.task))}
-            at={ownPlace(head.task)}
-            pageRoot={props.pageRoot ?? null}
-            sessionId={head.task.session_id ?? null}
-            part="place"
-          />
-        }
-        here={props.newTaskHere.word}
-        onNewTask={props.newTaskHere.open}
-      />
-    ) : null;
   // THE HOME'S PLACE TAGS (owner, 2026-12-07: "these pills have them in
   // expanded sidebar as well, in new task chat page — folder pills, folder
   // and file pills"): a chat on no page with no task yet wears the tags its
@@ -7321,6 +7295,33 @@ function ChatBody(props: ChatBodyProps) {
   // 2026-12-07: "this should be in top left in the chat instead of below it").
   const homeOwn = homeAt ? ownPlace(homeAt) : null;
   const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  // THE CHAT IS FOR ANOTHER PLACE THAN THE ACTIVE TAB'S (ui/PlaceSwitchRow;
+  // D1689): the test that makes the head's place tag a door (claude-rail-lib
+  // `standsOn`), so the row and the accent tag come and go together.
+  // …and a new chat's home that kept its folder after the tab moved (a draft
+  // in its box, D1663): its place is its target's (`homeOwn`, below).
+  const switchAt: { at: ReturnType<typeof ownPlace>; scope: ReturnType<typeof railScope>; sessionId: string | null } | null =
+    inChat && head.task
+      ? { at: ownPlace(head.task), scope: railScope(head.task, ownPlace(head.task)), sessionId: head.task.session_id ?? null }
+      : !inChat && homeOwn && homeScope
+        ? { at: homeOwn, scope: homeScope, sessionId: null }
+        : null;
+  const placeSwitch =
+    props.newTaskHere && props.placeInHead && switchAt && props.pageRoot != null && !standsOn(switchAt.at, props.pageRoot) ? (
+      <PlaceSwitchRow
+        place={
+          <PlaceTags
+            scope={switchAt.scope}
+            at={switchAt.at}
+            pageRoot={props.pageRoot ?? null}
+            sessionId={switchAt.sessionId}
+            part="place"
+          />
+        }
+        here={props.newTaskHere.word}
+        onNewTask={props.newTaskHere.open}
+      />
+    ) : null;
   const homePlace = homeScope && homeOwn ? (
     <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
@@ -8181,6 +8182,7 @@ function ChatBody(props: ChatBodyProps) {
           </>
         ) : (
           <Home
+            {...(placeSwitch ? { lead: placeSwitch } : {})}
             snapInvalidation={snapNonce}
             {...card}
             name={name}
