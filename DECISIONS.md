@@ -6192,5 +6192,5 @@ Amends D1641, D1660.
 
 ## D1690: On the tab's own place, a panel chat on another part of it gets the same row, quiet (2026-12-15)
 Amends D1689.
-- **Decision.** When the panel chat's place is the active tab's but its task is on another part of it (the whole canvas or another node while the chat is a node's, another file, the folder's own chat on a file), the composer shows D1689's row in a quiet tone: the composer's background, a plain line, muted smaller words; the pill and + New Task keep the accent. The very target the tab would start a task on, or a new chat, shows no row. The head tag stays plain.
+- **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
 - **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
