@@ -39,7 +39,9 @@ def install_argv() -> tuple:
     request reaches it; `display` is that same line, shown before it runs."""
     display = copilot_health.install_command()
     if sys.platform == "win32":
-        # npm is `npm.cmd` there; PowerShell resolves it, a bare argv does not.
+        # npm is `npm.cmd` there and winget an App Execution Alias; PowerShell
+        # resolves both, a bare argv does not reliably. `display` is either
+        # line (copilot_health.windows_installer picks).
         return (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                  "-Command", display], display)
     return (["bash", "-c", display], display)
@@ -118,7 +120,10 @@ def _run(action: str, cmd, display: str) -> None:
     def _expire() -> None:
         timed_out.set()
         try:
-            proc.kill()
+            # The tree: on Windows the child is PowerShell, running npm.cmd or
+            # winget, and its own kill would leave those holding the pipe this
+            # thread reads to EOF (copilot_health.kill_tree).
+            copilot_health.kill_tree(proc)
         except OSError:
             pass
 

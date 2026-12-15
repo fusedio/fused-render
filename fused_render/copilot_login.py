@@ -245,8 +245,15 @@ def allow_plaintext() -> None:
 
 
 def _stop(login: _Login, force: bool) -> None:
+    """On Windows both spellings are the tree kill: there `terminate()` IS
+    `kill()` (TerminateProcess) and reaches cmd.exe alone, leaving the CLI
+    holding its loopback port and the pipe `_drain` waits on for EOF — a
+    cancel that never settles (copilot_health.kill_tree)."""
     try:
-        login.proc.kill() if force else login.proc.terminate()
+        if _platform.IS_WINDOWS or force:
+            copilot_health.kill_tree(login.proc)
+        else:
+            login.proc.terminate()
     except OSError:
         pass
 

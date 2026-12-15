@@ -7434,8 +7434,8 @@ def _popen_host(backend: str, argv: list, agent_path: str, **kwargs) -> tuple:
     argv cannot be executed (its files vanished since `_host_launch`), the runtime
     is dropped and the host starts once more from this package."""
     try:
-        # posix-spawn-exempt: argv is `_host_launch`'s python + host file, never
-        # git.
+        # posix-spawn-exempt: `argv` is the session host's Python argv from
+        # `_host_launch` (an interpreter and a host script), never git.
         return subprocess.Popen(argv, **kwargs), agent_path
     except OSError:
         if argv[0] == sys.executable:

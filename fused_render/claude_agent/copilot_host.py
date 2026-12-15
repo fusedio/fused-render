@@ -1745,9 +1745,24 @@ class _Host:
         rpc.result = {"stopReason": "cancelled"}
         self._on_prompt_reply(rpc)
         try:
-            self.agent._end_cli(self.cli)
+            self._kill_cli()
         except OSError:
             pass
+
+    def _kill_cli(self) -> None:
+        """Kill the CLI — on Windows, its whole tree. There an npm install's
+        `copilot` is `copilot.cmd`: `self.cli` is cmd.exe, the ACP server is
+        node's child copilot.exe, and `kill()` (TerminateProcess) would end
+        cmd.exe alone and leave the CLI running with our pipes open.
+        `taskkill /T /F` walks the tree from the still-live root, so it runs
+        INSTEAD of `kill()`, never after it. POSIX keeps the plain kill, as
+        before; a Stop from the page reaches the group through
+        `agent._kill_tree` anyway."""
+        platform = getattr(self.agent, "_platform", None)
+        if platform is not None and platform.IS_WINDOWS \
+                and platform.kill_tree(self.cli.pid):
+            return
+        self.cli.kill()
 
     def _remove_host_json(self) -> None:
         try:
@@ -1791,7 +1806,7 @@ class _Host:
             self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             try:
-                self.agent._end_cli(self.cli)
+                self._kill_cli()
                 self.cli.wait(timeout=_EXIT_WAIT_SECONDS)
             except (OSError, subprocess.TimeoutExpired):
                 pass

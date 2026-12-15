@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 import uuid
 
 import pytest
@@ -1557,3 +1558,34 @@ def test_a_session_outside_a_canvas_clone_posts_no_canvas_hook(start, agent):
         assert not [p for p, _ in seen if p == "/api/canvases/agent/hook"]
     finally:
         server.shutdown()
+
+
+# ------------------------------------------------- killing the CLI on Windows
+
+class _Cli:
+    pid = 4242
+
+    def __init__(self):
+        self.killed = False
+
+    def kill(self):
+        self.killed = True
+
+
+@pytest.mark.parametrize("windows,tree_ok,tree,killed", [
+    # copilot.cmd -> node -> copilot.exe: the whole tree, from the live root
+    (True, True, [4242], False),
+    (True, False, [4242], True),    # taskkill failed: the plain kill still runs
+    (False, True, [], True),        # POSIX unchanged
+])
+def test_the_host_kills_the_cli_tree_on_windows(host_mod, windows, tree_ok, tree, killed):
+    seen = []
+
+    def kill_tree(pid, sig=None):
+        seen.append(pid)
+        return tree_ok
+    platform = types.SimpleNamespace(IS_WINDOWS=windows, kill_tree=kill_tree)
+    host = types.SimpleNamespace(agent=types.SimpleNamespace(_platform=platform),
+                                 cli=_Cli())
+    host_mod._Host._kill_cli(host)
+    assert seen == tree and host.cli.killed is killed

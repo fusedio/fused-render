@@ -30,7 +30,8 @@ def _windows_path(path: str):
         return None
     try:
         out = subprocess.run([wslpath, "-w", path], capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=5, stdin=subprocess.DEVNULL)
+                             errors="replace", timeout=5,
+                             stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     win = out.stdout.strip()
