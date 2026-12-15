@@ -6012,6 +6012,7 @@ Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed)
 Amends D1635.
 Amended by D1644 (20px icons; the favourites too).
 Amended by D1659 (the resize border is the same line; the caption stands nearer).
+Amended by D1687 (the side panel's chat head says the same).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
@@ -6082,6 +6083,7 @@ Amended by D1664.
 
 ## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
 Amends D1621, D1622.
+Amended by D1687 (the + is named and captioned "New task").
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
 - **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
 
@@ -6172,3 +6174,8 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1687: The left bar's + is "New task"; tab titles and the strip's + use the app's caption; the panel chat's head says "Click and drag to pin the chat" (2026-12-15)
+Amends D1641, D1660.
+- **Decision.** The left bar's + (its menu is the tasks list) is named and captioned "New task"; the tab bar's + stays "New tab (⌘T)". A tab's whole title (with its notes), its × ("Close tab") and the strip's + show in the app's instant caption (`data-hint`, D474) instead of the browser's slow `title`; a tab being dragged shows none. The side panel's chat head, which a drag takes out as a pinned window, shows the rail windows' caption "Click and drag to pin the chat" on its first row's empty space only (`data-hint-grab`), while the chat can be taken out, and the rail's door cards wear it as the chat windows do; all read one string (`DRAG_TO_PIN_HINT`).
+- **Why.** Owner QA (you-3, you-4, you-5): hovering a tab should show its title and the strip's + should say New tab, at once rather than after the browser's delay; the left + makes a task, not a tab; the expanded window (the panel) had no hint that its head drags out to pin.

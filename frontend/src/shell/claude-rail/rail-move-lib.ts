@@ -90,6 +90,12 @@ export function serialisePos(pos: Pos | null): string | null {
 export const MOVE_CONTROL_SELECTOR =
   'button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]';
 
+/** THE CAPTION WHERE A HEAD DRAG PINS (D1641): a rail window's head row
+ *  (useCardMove `grabHint`) and the side panel's chat head, which a drag
+ *  takes out as a pinned window (D1687; WorkspacePanel). One string, so the
+ *  two say the same thing. */
+export const DRAG_TO_PIN_HINT = "Click and drag to pin the chat";
+
 /** WHAT GRABS: THE HEAD'S FIRST ROW ONLY (owner, 2026-11-17: "instead of whole
  *  header draggable now the colored part 1st of the header is draggable for
  *  pinned chats") — the row a pinned window draws on the hover row's ground

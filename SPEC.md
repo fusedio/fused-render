@@ -14590,6 +14590,10 @@ off side.
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
   to pin the chat".
+  AS OF D1687: the side panel's chat head, which a drag takes out as a
+  pinned window, shows the same caption on its first row's empty space; a
+  tab's whole title, its × and the strip's + show in the app's instant
+  caption, not the browser's `title`.
   AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
   apart; the starred tasks stand at the same measure; the Fused logo fills
   its seat at 30px.
@@ -14678,7 +14682,8 @@ off side.
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
-  shows its caption "New tab", so what follows about its preview is history;
+  shows its caption "New task" (D1687: its name too, as its menu is
+  the tasks list), so what follows about its preview is history;
   D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with

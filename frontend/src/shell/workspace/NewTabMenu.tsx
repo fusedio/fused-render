@@ -647,6 +647,10 @@ export default function NewTabMenu({
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
   const rail_ = nest && rail && open ? railMenuTasks() : null;
+  // WHAT THE + MAKES, IN ITS NAME (D1687): the left bar's + is the tasks list
+  // with "New task in …" at its head, so it says "New task"; the tab bar's +
+  // (and the left one without the nested menu) opens a tab.
+  const plusWord = nest && rail ? "New task" : "New tab";
   const taskRows = rail_ ? rail_.items() : [];
   // THE BOTS, AMONG THE TASKS (D1630): the left +'s list is one list — every
   // bot the Bots page lists, EXPERTS TOO (D1638; Akshil, 2026-12-13: "it
@@ -1026,7 +1030,7 @@ export default function NewTabMenu({
               type="button"
               data-rail-door="new-tab"
               className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" + (hovers && held ? " is-pinned" : "") : "")}
-              aria-label="New tab"
+              aria-label={plusWord}
               onPointerDown={() => {
                 pressOnPreview.current = hovers && openNow.current && !heldNow.current;
                 window.clearTimeout(pressTimer.current);
@@ -1040,9 +1044,9 @@ export default function NewTabMenu({
                 if (hovers && openNow.current && !heldNow.current) setHeld(true);
               }}
               // Its caption on a hover (D1660), gone while the menu stands.
-              data-hint={open ? "" : "New tab"}
+              data-hint={open ? "" : plusWord}
               data-hint-side={railOpensTo()}
-              {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+              {...(open ? {} : { "data-hint-row": "", "data-hint-title": plusWord, "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
             </button>
@@ -1054,7 +1058,9 @@ export default function NewTabMenu({
               className={"ws-strip-new" + (open ? " is-open" : "")}
               tabIndex={-1}
               aria-label="New tab"
-              title={open ? undefined : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
+              // The app's instant caption (platform/lib/hints), not the
+              // browser's slow `title` (D1687); gone while the menu stands.
+              data-hint={open ? "" : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
             >
               <Plus size={14} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -1071,7 +1077,7 @@ export default function NewTabMenu({
         // At a right-click's point: right at it (`at`).
         sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
         {...(at ? { anchor: pointAnchor(at) } : {})}
-        aria-label="New tab"
+        aria-label={plusWord}
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >
