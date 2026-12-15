@@ -203,6 +203,9 @@ def test_build_rules_traverses_a_udf_registry_not_a_list_of_dicts(monkeypatch):
     built = rules_mod.build_rules()
     assert [r["name"] for r in built] == ["default/Markdown_File"]
     assert built[0]["token"] == "UDF_Markdown_File"
+    # A community viewer is loaded by handle, without its collection prefix.
+    assert built[0]["load"] == "public/Markdown_File"
+    assert rules_mod.viewer_ref(built[0]) == "public/Markdown_File"
     # `fused:filePreviewMenuOrder` is a STRING in the real catalog ("1"); it
     # must come out coerced to an int so `_sort_key` can compare it.
     assert built[0]["order"] == 1
@@ -284,3 +287,40 @@ def test_build_rules_queries_both_team_and_community(monkeypatch):
 
     rules_mod.build_rules()
     assert set(seen_whose) == {"team", "community"}
+
+
+def test_team_viewer_keeps_its_shared_token(monkeypatch):
+    # A team UDF has no fixed owner handle to name, so its token stays the
+    # `fused.load` reference.
+    _install_fake_fused(monkeypatch, team={
+        "default/Team_Csv": _FakeUdf("default/Team_Csv", {
+            "fused:filePreview": True,
+            "fused:filePreviewExtensions": ["csv"],
+            "fused:sharedToken": "fsh_teamtoken",
+        }),
+    })
+    built = rules_mod.build_rules()
+    assert built[0]["load"] is None
+    assert rules_mod.viewer_ref(built[0]) == "fsh_teamtoken"
+
+
+def test_community_viewer_outside_the_default_collection_keeps_its_token():
+    # `fused.load("public/<slug>")` reads only the `default` collection.
+    rule = rules_mod._extract_rule(
+        {"name": "geo/Tile_Viewer",
+         "metadata": {"fused:filePreview": True, "fused:filePreviewExtensions": ["pmtiles"]}},
+        "community")
+    assert rule["load"] is None
+    assert rules_mod.viewer_ref(rule) == "UDF_geo/Tile_Viewer"
+
+
+def test_bare_community_name_and_builtin_load_by_handle():
+    rule = rules_mod._extract_rule(
+        {"name": "Markdown_File", "metadata": {"fused:filePreview": True}}, "community")
+    assert rule["load"] == "public/Markdown_File"
+    builtin = rules_mod._with_builtin([])
+    assert [rules_mod.viewer_ref(r) for r in builtin] == ["public/Fused_App_File"]
+
+
+def test_cached_rule_without_load_falls_back_to_its_token():
+    assert rules_mod.viewer_ref({"name": "x", "token": "UDF_x"}) == "UDF_x"

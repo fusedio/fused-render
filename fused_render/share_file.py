@@ -550,7 +550,7 @@ def api_share_file_publish(body: dict = Body(...), x_fused: str | None = Header(
         key = _record_key(file_id)
         name = os.path.basename(abspath)
         previous = get_record(key) or {}
-        request = {"action": "publish", "share_id": file_id, "viewer_token": rule["token"],
+        request = {"action": "publish", "share_id": file_id, "viewer": share_file_rules.viewer_ref(rule),
                    "name": name, "previous_remote": previous.get("remote"), "mode": mode}
         if s3_uri:
             request["remote"], request["s3_uri"] = remote, s3_uri
