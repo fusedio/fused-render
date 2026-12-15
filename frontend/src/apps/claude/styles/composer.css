@@ -2704,31 +2704,22 @@ select.c-pill {
   color: var(--fg-muted);
 }
 /* THE SAME PLACE, ANOTHER PART OF IT (`tone-where`; D1698): the same row,
-   quieter — the composer's own background, a plain line under it, muted
-   words a size down; the pill and + New Task keep the accent. */
+   at the same size (Akshil, 2026-12-15: "there is also size diff between
+   two warnings let's avoid that"), only quieter — muted words and mark; the
+   pill and + New Task keep the accent. */
 .c-place-switch.tone-where {
-  padding: 5px 14px;
-  border-bottom-color: var(--border);
-  background: none;
   color: var(--fg-muted);
-  font-size: 12px;
-  line-height: 18px;
 }
 .c-place-switch.tone-where .c-place-switch-icon {
   color: var(--fg-muted);
-}
-.c-place-switch.tone-where .place-tags .place-tag {
-  height: 18px;
-  font-size: 11.5px;
-  line-height: 16px;
 }
 .ws-panel:not(:focus-within) .c-place-switch.tone-where.is-quiet {
   background: none;
 }
 
 /* ONE `folder/file` PILL (PlaceTags `joined`; the row above, and — by the
-   same classes — any head that asks for it): the folder dim, the slash
-   spaced, the file in full; the folder gives width first. */
+   same classes — any head that asks for it): one colour, the slash
+   spaced; the folder gives width first. */
 .place-tag.is-joined .place-tag-dir {
   display: inline-flex;
   flex: 0 3 auto;
