@@ -754,8 +754,8 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
     expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
-  it("the count's words: the number then a plus, one digit at most", () => {
-    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
+  it("the count's words: the exact number up to nine, then 9+ (D1690)", () => {
+    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2", "3", "9", "9+", "9+"]);
   });
   it("placeProject: a folder, a file's folder, a canvas's own folder", () => {
     expect(placeProject(folder("/home/me/a/"))).toBe(A);
