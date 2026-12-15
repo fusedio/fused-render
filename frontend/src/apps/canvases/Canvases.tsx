@@ -51,6 +51,7 @@ import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { useRefreshOnPageReturn } from "@platform/lib/hooks";
+import { announceWorkbenchAuth, onWorkbenchAuthElsewhere } from "@platform/lib/workbench-auth";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
@@ -654,6 +655,10 @@ export default function Canvases() {
   // button, and a sign-in finished elsewhere is picked up. The cards on
   // screen stay up while the fresh list is fetched (`refresh`'s baseline).
   useRefreshOnPageReturn(() => void refresh());
+  // A sign-in started, finished or signed out of in another document
+  // (Settings, the Share dialog, another window): read it now, which also
+  // watches one still out.
+  useEffect(() => onWorkbenchAuthElsewhere(() => void refresh()), [refresh]);
 
   // A named deployment that cannot be used: a config problem in its
   // `[envs.<key>]` table, or a fused CLI too old for named deployments. Its
@@ -709,6 +714,7 @@ export default function Canvases() {
         if (completed) {
           setLoggingIn(false);
           setError(null);
+          announceWorkbenchAuth();
           void refresh();
         } else if (!s.login_in_flight) {
           setLoggingIn(false);

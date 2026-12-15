@@ -88,6 +88,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { exportAppFileToDisk, getJson, postJson, revealPath } from "@platform/lib/api";
+import { announceWorkbenchAuth } from "@platform/lib/workbench-auth";
 import { packedExpertLines, type PackedExperts } from "@platform/lib/experts";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { releaseDate, timeAgo } from "@platform/lib/format";
@@ -1936,6 +1937,7 @@ export function ShareAppModal({
       setLinkErr((e as Error).message);
       return;
     }
+    announceWorkbenchAuth();
     pollRef.current = window.setInterval(() => {
       void getJson<CanvasesStatusLite>("/api/canvases/status").then((s) => {
         setLoginUrl(s.login_url ?? null);
@@ -1945,6 +1947,7 @@ export function ShareAppModal({
           pollRef.current = null;
           setLoggingIn(false);
           setDenied(false);
+          announceWorkbenchAuth();
           // The same two reads the open does: a freshly signed-in account
           // may already hold a canvas for this app from another machine, and
           // the primary action must then be its link, not a second Create.

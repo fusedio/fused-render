@@ -26,6 +26,8 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
+import { announceWorkbenchAuth, onWorkbenchAuthElsewhere } from "@platform/lib/workbench-auth";
+import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import {
   cancelHfLogin,
   getHfAuth,
@@ -148,6 +150,20 @@ export function noteWorkbenchAuthChanged(): void {
   setWorkbenchShared({ authGen: workbenchShared.authGen + 1 });
 }
 
+// A sign-in started, finished or signed out of in ANOTHER document (the
+// Canvases page, the Share dialog, another window): every line here re-reads,
+// and a line whose store it is adopts the sign-in still out. One listener
+// for the module, armed by the first line.
+let authListening = false;
+function listenForAuthElsewhere(): void {
+  if (authListening) return;
+  authListening = true;
+  onWorkbenchAuthElsewhere(() => {
+    noteWorkbenchAuthChanged();
+    void reloadWorkbenchShared(true);
+  });
+}
+
 /** One environment's switch: whether it is on, whether it is the last one
  *  on (switching that off is Fused Workbench off), and the write. Shared by
  *  the fixed rows and the deployment rows — one store, one in-flight write,
@@ -268,6 +284,8 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   // or a read that left while signed in lands over the signed-out one.
   const refreshGenRef = useRef(0);
 
+  useEffect(listenForAuthElsewhere, []);
+
   const refresh = useCallback(async () => {
     const gen = ++refreshGenRef.current;
     const current = () => aliveRef.current && gen === refreshGenRef.current;
@@ -333,22 +351,20 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   }, [refresh, authGen]);
 
   // The shared status is re-read too: its `login_env` is what holds every
-  // OTHER sign-in button while this one's browser round trip is out.
+  // OTHER sign-in button while this one's browser round trip is out. Other
+  // documents hear it on the sign-in channel.
   const announce = () => {
     setWorkbenchShared({ authGen: workbenchShared.authGen + 1 });
     void reloadWorkbenchShared(true);
+    announceWorkbenchAuth();
   };
 
-  // Coming back to the window re-reads: a sign-in finishes in the browser,
-  // and one started on a row since switched off (or in another window, or a
-  // terminal) has nobody polling for it here.
-  useEffect(() => {
-    const onFocus = () => {
-      refresh().catch(() => undefined);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  // Coming back to the page re-reads: a sign-in finishes in the browser,
+  // and one whose watch ended early (the child gone before the credentials
+  // landed) or started in a terminal has nobody polling for it here.
+  // Settings is a frame: its own window gets no `focus` when the reader comes
+  // back to the host, so the top window's focus and visibility count too.
+  useRefreshOnPageReturn(() => void refresh().catch(() => undefined), 0);
 
   // Ends when the credentials file's stamp changes (a completed login), or
   // when the browser child exits without one (closed tab, denied).
@@ -447,10 +463,16 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
     });
 
   const signedIn = !!status?.logged_in && !locked;
+  const loginEnv = shared?.login_env ?? null;
+  // THIS store's sign-in is out and this line is not watching it (started
+  // by another line, dialog or document): re-read, which adopts it.
+  const adoptable = !loggingIn && !locked && !!env && !!loginEnv && sameLoginStore(loginEnv, env);
+  useEffect(() => {
+    if (adoptable) refresh().catch(() => undefined);
+  }, [adoptable, refresh]);
   // Another env's sign-in is out (the shared status's `login_env`): this one
   // waits. Prod and unstable share one store, so an unstable sign-in is not
   // another's for the prod line, and the env-less line waits on nobody.
-  const loginEnv = shared?.login_env ?? null;
   const waitingOn = !loggingIn && env && loginEnv && !sameLoginStore(loginEnv, env) ? loginEnv : null;
   // Nobody here announces the end of ANOTHER line's sign-in (a terminal, a
   // window, a timeout): while waiting on one, re-read the shared status so
