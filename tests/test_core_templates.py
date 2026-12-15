@@ -149,6 +149,50 @@ def test_a_dev_checkouts_venv_is_never_digested(staged, monkeypatch):
     assert staged.marker() == marker_before
 
 
+def _refuse_replace(monkeypatch, times):
+    """os.replace fails like Windows with a scanner holding the fresh files."""
+    real = os.replace
+    calls = []
+
+    def replace(src, dst):
+        calls.append(src)
+        if len(calls) <= times:
+            raise PermissionError(5, "Access is denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(core_templates.os, "replace", replace)
+    monkeypatch.setattr(core_templates.time, "sleep", lambda s: None)
+    return calls
+
+
+def test_a_rename_refused_for_a_moment_is_retried(staged, monkeypatch):
+    calls = _refuse_replace(monkeypatch, times=2)
+    ensure_core_templates()
+    assert len(calls) == 3
+    assert staged.served() == "<html>dark only</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
+def test_a_rename_never_allowed_falls_back_to_copying(staged, monkeypatch):
+    _refuse_replace(monkeypatch, times=10**6)
+    ensure_core_templates()
+    assert staged.served() == "<html>dark only</html>"
+    assert staged.marker() == core_templates._expected_marker()
+    assert not [n for n in os.listdir(os.path.dirname(staged.core)) if ".staging." in n]
+
+
+def test_a_leftover_old_tree_is_overwritten_in_place(staged, monkeypatch):
+    ensure_core_templates()
+    (staged.package / "csv" / "template.html").write_text("<html>new</html>", encoding="utf-8")
+    core_templates._reset_expected_marker_cache()
+    # Something holds the old tree, so it survives the wipe.
+    monkeypatch.setattr(core_templates.shutil, "rmtree",
+                        lambda path, ignore_errors=False: None)
+    ensure_core_templates()
+    assert staged.served() == "<html>new</html>"
+    assert staged.marker() == core_templates._expected_marker()
+
+
 def test_a_legacy_bare_version_marker_restages(staged):
     """Heals every install staged by the version-only marker logic."""
     from fused_render import __version__
