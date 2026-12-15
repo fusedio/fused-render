@@ -39,6 +39,12 @@
 // menu (the left sidebar's): Pin / Unpin and Close. What they mean is the
 // host's.
 //
+// CLOSE MANY (D1696; Chrome's): the menu also has "Close other tabs", "Close
+// tabs to the right" and "Close all tabs", after Close. Pinned tabs and Home
+// stay through all three; a row that would close nothing is greyed
+// (workspace-lib `bulkCloseTargets`). The menu's Close asks twice on a pinned
+// tab, as ⌘W does (the host's).
+//
 // DRAG A TAB TO MOVE IT (SPEC §56 WS-59; owner, 2026-12-05, Chrome's rules):
 // a press that travels past a few pixels lifts the tab, which follows the
 // pointer 1:1 along its own group — the pins, or the window's own tabs —
@@ -94,7 +100,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
-import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
+import { bulkCloseTargets, dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type BulkClose, type DragBox, type TabKind } from "./workspace-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -312,6 +318,7 @@ function TabStrip({
   onReorder,
   plus,
   onEmptyMenu,
+  onCloseMany,
   endGap = false,
   tail = null,
 }: {
@@ -320,7 +327,7 @@ function TabStrip({
   /** A × press, or Delete on the focused tab: the host decides (a pinned tab
    *  asks twice). */
   onClose: (id: string) => void;
-  /** The menu's Close: the tab goes, pinned or not. */
+  /** The menu's Close: the host decides (a pinned tab asks twice, D1696). */
   onMenuClose: (id: string) => void;
   /** The menu's Pin (true) / Unpin (false). */
   onPin: (id: string, pinned: boolean) => void;
@@ -331,6 +338,10 @@ function TabStrip({
   /** A right-click on the bar's empty space (not a tab, not a button): the
    *  host opens the + menu at that point. */
   onEmptyMenu?: (at: { x: number; y: number }) => void;
+  /** The menu's Close other tabs / Close tabs to the right / Close all tabs
+   *  (D1696), picked on tab `id`: the host closes every unpinned tab `kind`
+   *  names. Absent: the rows are not drawn. */
+  onCloseMany?: (id: string, kind: BulkClose) => void;
   /** THE BAR'S END (header, "THE END GAP"; D1624): keep 80px clear between
    *  the + and the bar's right edge, and show the chevron — beside the + —
    *  only once the tabs are down to 120px (D1626, D1680). */
@@ -373,6 +384,25 @@ function TabStrip({
   // own ContextMenu. `kbd`: opened from the keyboard, which gets the tab back.
   // Never Home's: it has nothing to offer (header).
   const [menu, setMenu] = useState<{ tab: StripTab; x: number; y: number; kbd?: boolean } | null>(null);
+  // THE MENU'S CLOSES, AFTER CLOSE (D1696): each greyed when it would close
+  // nothing — pinned tabs and Home stay (`bulkCloseTargets`).
+  const closeManyRows = (id: string) => {
+    const at = tabs.findIndex((t) => t.id === id);
+    const kept = tabs.map((t) => t.home || t.pinned);
+    const row = (kind: BulkClose, label: string) => ({
+      label,
+      disabled: bulkCloseTargets(kept, at, kind).length === 0,
+      onClick: () => {
+        setHold(null);
+        onCloseMany?.(id, kind);
+      },
+    });
+    return [row("others", "Close other tabs"), row("right", "Close tabs to the right"), row("all", "Close all tabs")];
+  };
+  // A menu opened from the keyboard gives the focus back to its tab (its
+  // `onClose`); a close it made took that tab away, so the strip's tab stop
+  // has it instead — never `body`.
+  const refocus = useRef<string | null>(null);
   // The strip's one tab stop: the shown tab (Home while it is the page — one
   // always is), else the first.
   const stopId = tabs.find((t) => t.active)?.id ?? tabs[0]?.id ?? null;
@@ -506,6 +536,15 @@ function TabStrip({
   useLayoutEffect(() => {
     revealShown.current();
   }, [shownId, order, holding, lifted]);
+  // The keyboard menu's tab closed (`refocus`): the tab stop takes the focus
+  // its going dropped on `body` (a frame the host focused keeps it).
+  useEffect(() => {
+    const gone = refocus.current;
+    refocus.current = null;
+    if (gone === null || tabs.some((t) => t.id === gone)) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (stopId) tabEls.get(stopId)?.focus({ preventScroll: true });
+  }, [order]);
   useEffect(() => {
     const strip = runEl.current;
     const bar = stripEl.current;
@@ -887,7 +926,9 @@ function TabStrip({
           onClose={() => {
             const m = menu;
             setMenu(null);
-            if (m.kbd) tabEls.get(m.tab.id)?.focus({ preventScroll: true });
+            if (!m.kbd) return;
+            tabEls.get(m.tab.id)?.focus({ preventScroll: true });
+            refocus.current = m.tab.id;
           }}
           items={[
             {
@@ -905,6 +946,7 @@ function TabStrip({
                 onMenuClose(menu.tab.id);
               },
             },
+            ...(onCloseMany ? closeManyRows(menu.tab.id) : []),
           ]}
         />
       )}
