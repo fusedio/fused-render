@@ -199,6 +199,8 @@ import ContextMenu from "@platform/ui/ContextMenu";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
+import { botFailed } from "@platform/lib/bot-status";
+import { loadStuck, stuckKnown } from "@apps/bots/state/stuck-actions";
 import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, markBotsRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
@@ -3344,15 +3346,20 @@ export function ClaudeRail({
             e.stopPropagation();
             hideHint();
             botIntent.forget(b.id);
-            setRailMenu({
-              kind: "bot",
-              id: b.id,
-              x: e.clientX,
-              y: e.clientY,
-              at: e.currentTarget,
-              seq: ++menuSeq.current,
-              kbd: fromKeyboard(e),
-            });
+            const seq = ++menuSeq.current;
+            const open = { kind: "bot" as const, id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq, kbd: fromKeyboard(e) };
+            // A RED BOT'S RETRY (D1699) is the banner's: only when its failed
+            // task's text is known, read off the bots store's events — which
+            // nothing may have fed yet off the Bots page. One poll first (a
+            // second at most), so the menu opens whole rather than growing a
+            // row under the pointer; a later right-click wins.
+            if (botFailed(b.status) && !b.expert && !stuckKnown(b.id, b.seq)) {
+              void loadStuck(b.id, b.seq).then(() => {
+                if (menuSeq.current === seq) setRailMenu(open);
+              });
+              return;
+            }
+            setRailMenu(open);
           }}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
