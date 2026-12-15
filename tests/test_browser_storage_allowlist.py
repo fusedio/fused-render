@@ -31,12 +31,12 @@ ALLOWED = {
     "platform/lib/bots-available.ts": "cache",     # last "server offers Bots" answer, re-read on boot
     "platform/lib/botsPulse.ts": "cache",          # pinned bot rows until the next poll lands
     "platform/lib/claude-defaults.ts": "signal",
+    "platform/lib/holiday-flag.ts": "cache",      # last "Holiday decorations" answer, re-read on boot; its storage event tells the window's other documents (D1683)
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
     "platform/lib/restart-store.ts": "signal",
-    "platform/lib/tasks-left-flag.ts": "cache",    # last "Tasks on the left" answer, re-read on boot; its storage event tells the window's other documents (D1614)
     "platform/lib/theme.ts": "display",
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
@@ -45,7 +45,7 @@ ALLOWED = {
     # ---- shell ------------------------------------------------------------
     "shell/CanvasFolder.tsx": "tab",               # last canvas view (Workbench or Listing) in this window
     "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
-    "shell/S3Home.tsx": "tab",                      # the dashboard fold left open, in this window (D1669)
+    "shell/S3Home.tsx": "tab",                      # the dashboard fold left open, in this window (D1672)
     "shell/ScheduleTaskViews.tsx": "tab",           # list memory, board lanes, group folds
     "shell/Scheduled.tsx": "import",
     "shell/TaskCards.tsx": "tab",

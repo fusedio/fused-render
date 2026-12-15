@@ -372,9 +372,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // POPUP FIRST BESIDE A RAIL ON THE LEFT (D1615; rail-panel.ts `railDrives`):
-  // the panel stands across the window there, so the rail never drives it.
-  test("beside the OPEN panel a ring's press is the panel's on the right rail, its card's on the left one; a double-click is the panel's on both", async () => {
+  // BESIDE A RAIL ON THE LEFT a listed ring is the inbox's (D1686: always on),
+  // and its one click is the panel's (D1661), as on the right rail (WS-21).
+  test("beside the OPEN panel a ring's press is the panel's on both rails, with no card; a double-click is the panel's on both", async () => {
     for (const left of [false, true]) {
       setRailOnLeft(left);
       columnLeft = left ? 0 : 1352;
@@ -386,17 +386,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
         });
         await press(r, "a");
         const peek = r.root.findAllByType(RailPeek);
-        if (left) {
-          // The card, held; the panel keeps what it shows.
-          expect(chats).toBe(0);
-          expect(peek).toHaveLength(1);
-          expect(peek[0]!.props.pinned).toBe(true);
-          expect(peek[0]!.props.shown.pulse.key).toBe(chat("a").key);
-        } else {
-          // WS-21: the press is its chat in the panel, and no card.
-          expect(chats).toBe(1);
-          expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
-        }
+        // WS-21 on the right, D1661 on the left: its chat in the panel, no card.
+        expect(chats).toBe(1);
+        expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
         // The second click of a double-click takes the chat to the panel
         // (owner, 2026-12-10), and the ring's own card goes with it.
         chats = 0;
@@ -410,9 +402,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: it opened the panel on both
-  // rails, the one click beside a left rail that skipped the card.
-  test("a row of the more list: the panel's on the right rail, the task's card on the left one (D1615)", async () => {
+  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: the panel's on both rails, the
+  // left one's as a listed ring's one click (D1684; the inbox is always on, D1686).
+  test("a row of the more list: the panel's on both rails, with no card (D1684)", async () => {
     const many = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
     for (const left of [false, true]) {
       setRailOnLeft(left);
@@ -434,15 +426,8 @@ describe("ClaudeRail's card beside the closed panel", () => {
         // The list goes either way.
         expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
         const cards = r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null);
-        if (left) {
-          expect(chats).toBe(0);
-          expect(cards).toHaveLength(1);
-          expect(cards[0]!.props.pinned).toBe(true);
-          expect(cards[0]!.props.shown.pulse.key).toBe(hidden);
-        } else {
-          expect(chats).toBe(1);
-          expect(cards).toHaveLength(0);
-        }
+        expect(chats).toBe(1);
+        expect(cards).toHaveLength(0);
       } finally {
         setRailOnLeft(false);
         columnLeft = 1352;

@@ -1,8 +1,8 @@
 // WHICH SIDE OF THE WINDOW THE TASK RAIL STANDS ON (Akshil and Isaac,
 // 2026-12-11: "see if we can move the task rail to the left side … under a
-// flag"). Right, as it always did; LEFT while the "Tasks on the left"
-// preference is on (platform/lib/tasks-left-flag, which is the only writer
-// here). On the left the rail's rings ride the left bar's own column; the
+// flag"). LEFT wherever platform/lib/tasks-left-flag is loaded — always on
+// since D1686, and the only writer here; right in a document that never loads
+// it (and in tests, by default). On the left the rail's rings ride the left bar's own column; the
 // chat panel keeps the window's right edge on either side (D1615).
 //
 // ONE GEOMETRY, TURNED OVER (D1614). Every rule the rail's windows have — where a

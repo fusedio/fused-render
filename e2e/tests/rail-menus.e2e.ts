@@ -10,13 +10,14 @@ import { test } from './shell-helpers.ts';
 
 describe('Rail menus', { tags: ['claude'] }, () => {
   test.skipIf(!appClaudeAuth)(
-    "a ring's right-click opens its menu, not its window; the Tasks door marks every task read",
+    "a ring's right-click opens its menu, not its window; its Mark as read reads the task",
     async ({ app, browser, screen, tasks }) => {
       const ran = await tasks.runNow('Pong check');
       const ring = browser.locator(`aside.claude-rail .claude-rail-chats a.claude-rail-chat[data-task-key="${ran.key}"]`);
       const menu = screen.getByRole('menu');
       const card = browser.locator('.claude-rail-peek.is-on');
-      // The right rail lists a folder's chats on that folder's tab.
+      // The left bar's rail lists a folder's chats on that folder's tab (D1686:
+      // the rail is always on the left, and it has no Tasks door, D1624).
       await app.open(`/explorer/view${ran.target}`);
       await ring.waitFor();
 
@@ -26,10 +27,7 @@ describe('Rail menus', { tags: ['claude'] }, () => {
       await expect(menu.getByRole('menuitem', 'Download transcript')).toBeVisible();
       await expect(card).toHaveCount(0);
 
-      // The press outside shuts the ring's menu; the door's opens.
-      await browser.locator('nav#sidebar a[aria-label^="Tasks"]').secondaryTap();
-      await expect(menu.getByRole('menuitem', 'Open')).toBeVisible();
-      await menu.getByRole('menuitem', 'Mark all as read').click();
+      await menu.getByRole('menuitem', 'Mark as read').click();
 
       await expect(menu).toBeHidden();
       await expect(async () => {

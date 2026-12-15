@@ -5857,7 +5857,7 @@ Amended by D1646.
 - **Why.** A headless Chrome registers as a regular app for its first ~15-150 ms, which put a second Chrome in the Dock and among the recent apps after every picture (owner report). Same picture (Chromium 0.003% of pixels differ, WebKit 0.6-0.8%) at the same or better speed. Rejected: `chrome-headless-shell` (a ~90 MB download), an `LSUIElement` wrapper around Chrome (breaks its signature).
 
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
-Amended by D1615, D1616, D1619, D1645.
+Amended by D1615, D1616, D1619, D1645, D1686.
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
 
@@ -5875,6 +5875,7 @@ Amended by D1617, D1619, D1621.
 
 ## D1617: Beside a rail on the left a "more tasks" row opens its card, and the bar's + is no door of the rail's windows (2026-12-11)
 Amends D1615, D1616.
+Amended by D1684.
 - **Decision.** With "Tasks on the left" on: a row of the count item's list opens that task's card in window A's place, held, as a ring's press does; the card's Open takes the chat to the panel. The task has no ring, so the count item is its door: the card's anchor, lit while that card stands, where Escape returns the keyboard, and its press brings the list back. The left bar's copy of the strip's + is a guest on the rail (`RAIL_GUEST_SELECTOR`): a press on it is a press outside the rail's windows, so a temp card closes and no window is raised. The held New task door wears one highlight, the bar's 28px box. With the rail on the right a row still opens the panel.
 - **Why.** Found testing D1615 and D1616 in the browser. The row was the one click on a left rail that opened the panel directly, against Akshil's "every hover and click will first open popup window". The +'s menu opened on top of a held card, because any press on the rail counted as inside the rail's view. Akshil on the held door's two boxes: "small css bug".
 
@@ -5922,7 +5923,7 @@ Amended by D1626 (Ask AI stays).
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -5931,6 +5932,9 @@ Amends D1626.
 - **Decision.** With "Tasks on the left" on, the tab bar's "Ask AI" is disabled and drawn at 40% while the side panel is open on the shown tab's new chat. It is live with the panel closed, on any chat, on a page mode, and on another folder's new chat.
 - **Why.** Akshil, 2026-12-12: "ask ai button, if sidebar is visible and in new chat mode, we grey it out. if it is not in new chat mode or collapsed we show it as is". A click there would open what already stands. Another folder's new chat is kept live because the click does change the panel.
 
+## D1683: Holiday decorations: a Santa hat on the rail's Fused mark and snow on the header band, Dec 1 – Jan 7 (2026-12-12)
+- **Decision.** A "Holiday decorations" switch under General › Appearance, on by default. While it is on and the local date is Dec 1 to Jan 7, the left rail's Fused mark wears Fused Workbench's Santa hat (onboarding's mark stays plain) and light snow falls across the tabs host's header band, never taking a click, and none under reduced motion. Off applies at once and holds across a reload.
+- **Why.** Akshil, 2026-12-12: match the workbench's holiday decorations (same hat art, same season rule), with a switch for anyone who does not want them.
 ## D1628: The MLX Whisper runner's venv installs no torch (2026-12-13)
 - **Decision.** `ai/runners/mlx_whisper/pyproject.toml` overrides `torch` away (`override-dependencies = ["torch; sys_platform == 'never'"]`). `mlx-whisper` declares it, but only its checkpoint converter (`torch_whisper.py`) imports it; the transcribe path never does. The venv drops from ~1.3GB to ~670MB and a rebuild no longer downloads the ~140MB torch wheel. `test_mlx_whisper_keeps_torch_out_of_its_venv` pins the override and that no runner body imports torch.
 - **Why.** Akshil, 2026-12-13: "everytime i update i have to wait for whisper download". Every rebuild of this venv (the `FusedRender.app` → `Fused Render.app` rename made every runner venv's interpreter dangle; a bundled-uv cache-format bump misses the wheels already cached) paid the torch download, seen as "Preparing MLX Whisper — downloading torch" on the first dictation. Verified by hand: a venv built with the bundled uv from this manifest transcribes a real recording on `mlx-community/whisper-tiny.en-8bit` with torch absent, and `worker.py`, `vad.py` and `diarize.py` import in it.
@@ -5958,6 +5962,8 @@ Amends D1624, D1630.
 Amended by D1640 (a week, five rings, the count list).
 Amended by D1648 (a chat in the right panel keeps no seat).
 Amended by D1661 (the open tabs' tasks and the unread; one click opens).
+Amended by D1673 (a pinned bot that calls for the reader is listed too).
+Amended by D1686.
 - **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
 
@@ -6010,7 +6016,7 @@ Amended by D1659 (the resize border is the same line; the caption stands nearer)
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
 ## D1642: Explorer search scope switch and an Up button (2026-12-13)
-Amended by D1669 (S3: Up, and "All S3 | <folder>").
+Amended by D1672 (S3: Up, and "All S3 | <folder>").
 - **Decision.** The folder bar opens with an Up arrow ("Up one folder") that goes to the parent; it is disabled at a root and absent on remote locations. While a search shows results, the "Path in …" header row holds a two-way switch: "This Mac" ("This computer" off a Mac) first, then the open folder's name, selected at first; "Path in …" shows for the folder only. "This Mac" re-runs the same query from the home root through the same `/api/index/rank` the home page's box uses; no new endpoint. The scope returns to the folder on navigation or when the search is cleared. No switch on remote locations, or inside home itself, where both would search the same tree.
 - **Why.** Owner, 2026-12-13: "the path we have in explorer doubles down as search as well, it should have a option of global search … like finder have option to switch to this mac … also left side of path have a up arrow button that goes up a directory". Home is the root the file index covers, so it is the machine-wide search we have.
 
@@ -6081,6 +6087,7 @@ Amends D1621, D1622.
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
+Amended by D1673, D1684.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6096,6 +6103,20 @@ Amends the panel's home-follows-tab rule (2026-12-07).
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
 - **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
+
+## D1680: The tab bar's chevron shows once the tabs are down to 120px, and Ask AI is then its mark alone (2026-12-14)
+Amends D1626.
+- **Decision.** With "Tasks on the left" on, the chevron comes up between the last tab and the + once the bar has shrunk its tabs (unpinned, cut below their own names) to 120px each or less, not when the + reaches the 80px end gap. It goes only when the tabs would still stand past 120px with its 26px handed back, or once none is shrunk, so it never flickers on the line; it still stays while its list is open. While it stands, "Ask AI" shows the agent's mark alone in a 24px square, named "Ask AI" for assistive tech. The 80px end gap is unchanged.
+- **Why.** Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron … between tab and +"; "when chevron comes up we show claude icon only, and hide 'ask ai' so it is much cleaner".
+
+## D1681: The tab bar's + menu and its lists stay over the tabs' column (2026-12-14)
+- **Decision.** The tab bar's + menu (not the left bar's) keeps inside the tabs' column (`.ws-left`): the menu slides left and its Canvases, Local apps, Files and kind lists open to the left rather than over the right panel. Only a column too narrow for them lets one spill over. Every other menu keeps the window as its bounds.
+- **Why.** Akshil, 2026-12-14: "the dropdown … shouldn't overlap with right panel … it opens only in left tab … unless there is width issue".
+
+## D1682: The panel's home on the active tab lists the open file's or selected node's chats first, then the rest of its folder or canvas (2026-12-14)
+- **Decision.** When the right panel shows the new chat of the active tab's own target, its Recent chats are two sections, the rail's narrowing: on a file (any kind, in an app or a folder), the file's chats under "Recent chats · <file>", five then "See more" (all, in place), then the folder's other chats under "Recent chats · <folder>"; on a canvas with a node selected, the node's chats, then the canvas's rest under its folder's name. An empty section is not drawn; with no first section the rest is the one list as before. A folder, an app page, a whole canvas and any other home keep one list.
+- **Why.** Akshil, 2026-12-14: "we show file associated first with a limit, and see more... and below it we show it of that folder … except the chats included in section above"; "the behaviour should be consistent in APP as well, py files and html files".
+- **Listing selection.** One file selected in a folder's listing splits the same way; the rail and the new chat stay the folder's. Akshil: "it should happen in file selection in listing".
 
 ## D1668: A failed task's chat offers Retry and Mark as archived above its composer (2026-12-14)
 - **Decision.** Every task in the Blocked lane (`showsStuckBanner`: not one parked on a card, which is `needs_attention`) shows one small banner directly above its composer, in every chat host: "This task stopped with an error." (a usage-limited one: "This task hit the usage limit."; its chat keeps its own Retry now) with Retry (exactly the Board's Blocked → In Progress drop, `stuckRetryAction` = `dropAction(task, "in_progress")`, performed by the Board's own `performRetry`: a message already waiting is fired, else the one whose run broke is sent again; hidden exactly when that drop is not offered) and Mark as archived (`archiveTask`). A press shows progress, holds both buttons, says a refusal in the banner, and the banner goes when it lands. Never over a running turn.
@@ -6126,7 +6147,28 @@ Amends D1666.
 - **Decision.** With nothing typed, the Apps, Canvases and Bots filters list every row of that type (recents first, in their recent order, then the rest in registry order, at most 20, the `:file` cap) instead of only the recents; Files, Tasks and S3 stay as they were and Pages already listed all. `launcher.search` drops its letters-in-order hits (score 30/31) whenever any row matched better (prefix, word start, keyword, substring); with no better hit they stay. Pages, apps, canvases, bots and the mixed list all rank through `search`, so one rule covers them.
 - **Why.** The Apps chip showed 4 rows empty, then "dis" showed more (Audio Share, HF Model Insights: d...i...s in order), so typing widened the list. Typing must only narrow, and weak letters-in-order hits padded a list that had real matches.
 
-## D1669: The `s3://` page is a folder of linked buckets, with the dashboard folded at the end (2026-12-14)
+## D1672: The `s3://` page is a folder of linked buckets, with the dashboard folded at the end (2026-12-14)
 Amends D1642.
 - **Decision.** The bare `s3://` page lists each linked bucket index as an explorer folder row (the listing's look and keys). A prefix index reads `bucket/prefix` and opens its prefix; one that cannot open yet is dimmed, its state in words, its remedy as tooltip. The old dashboard (totals, bucket table with Sync / Remove / Retry / Open, Refresh all) sits in one fold after the rows, closed unless no bucket opens. Search is the crumb bar's own field, as in a bucket (owner: "search should be like explorer"); matches replace the rows. In S3, D1642's scope switch reads "All S3 | <folder>": "All S3" opens this page on the query, with "All S3" selected and the folder's chip leading back. The bar has Up (disabled) and `⋮` (Open in New Tab, Copy path, Refresh all). No file operations on its rows.
 - **Why.** Owner: "s3:// is like a dashboard. what i want is a explorer view where folders are the s3 buckets … so i can easily navigate in and out of the main s3 'home'." The rows reuse the listing's markup, not the real Listing, which assumes a real folder (selection, drag, menus, in-folder search).
+
+## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
+Amends D1632, D1661.
+Amended by D1685.
+- **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
+- **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
+
+## D1684: Under the inbox flag a row of the count item's list opens its task in one click, as a listed ring (2026-12-14)
+Amends D1617, D1661.
+- **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
+- **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
+
+## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
+Amends D1673.
+- **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
+- **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
+
+## D1686: "Tasks on the left" and "Inbox on the left bar" are always on; their switches are gone (2026-12-14)
+Amends D1614, D1632.
+- **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
+- **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".

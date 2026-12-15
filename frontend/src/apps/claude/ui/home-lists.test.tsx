@@ -1009,6 +1009,40 @@ test("RECENT KEEPS STARRED CHATS: every row it was handed, in order", () => {
   expect(rowsOf(r).map((x) => x.key)).toEqual(["s1", "fav1", "s2", "old"]);
 });
 
+// ---- THE PANEL HOME'S TWO SECTIONS (D1682) --------------------------------
+// On the active tab's home a file's chats head the list, five of them before
+// "See more", and the folder's others follow under the folder's name.
+
+const { homeSplit } = await import("@shell/claude-rail/claude-rail-lib");
+const SPLIT = homeSplit({ kind: "file", file: "/repo/x.py", dir: "/repo" })!;
+
+test("TWO SECTIONS: the file's chats (five, then See more), then the folder's others", () => {
+  const mine = ["a", "b", "c", "d", "e", "f", "g"].map((id) => chat(id));
+  const folder = [chat("o1", { target: "/repo/y.py" }), chat("o2", { target: "/repo" })];
+  const r = mount(<Lists file="/repo/x.py" recent={[...mine, ...folder]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
+  const root = r.toJSON() as unknown as Json;
+  expect(all(root, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py", "Recent chats · repo"]);
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "o1", "o2"]);
+  const more = all(root, "tasks-group-more");
+  expect(more.map((n) => text(n))).toEqual(["See more"]);
+  act(() => (more[0]!.props as { onClick: () => void }).onClick());
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "f", "g", "o1", "o2"]);
+  expect(all(r.toJSON() as unknown as Json, "tasks-group-more")).toEqual([]);
+});
+
+test("TWO SECTIONS: five or fewer file chats draw no See more; an empty section is not drawn", () => {
+  const few = mount(<Lists file="/repo/x.py" recent={[chat("a"), chat("b")]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
+  const fewRoot = few.toJSON() as unknown as Json;
+  expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py"]);
+  expect(all(fewRoot, "tasks-group-more")).toEqual([]);
+  // No chat on the file: the folder's, as one list under Recent's heading.
+  const none = mount(
+    <Lists file="/repo/x.py" recent={[chat("o1", { target: "/repo/y.py" })]} split={SPLIT} artifacts={[]} onOpen={() => {}} />,
+  );
+  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats"]);
+  expect(rowsOf(none).map((x) => x.key)).toEqual(["o1"]);
+});
+
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {
   const r = mount(<Lists file="/repo/x.py" recent={[chat("fav1", { starred: true })]} artifacts={[]} onOpen={() => {}} />);
   expect(rowsOf(r).map((x) => x.key)).toEqual(["fav1"]);

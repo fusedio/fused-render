@@ -24,12 +24,13 @@ function DropdownMenuContent({
   side = "bottom",
   sideOffset = 4,
   anchor,
+  collisionBoundary,
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionBoundary"
   >) {
   return (
     <MenuPrimitive.Portal>
@@ -37,8 +38,9 @@ function DropdownMenuContent({
       <MenuPrimitive.Positioner
         className="isolate z-[1200] outline-none"
         // Off the Claude rail (platform/lib/rail-gutter): the right-edge
-        // padding grows by the rail's width while one stands.
-        collisionPadding={railCollisionPadding()}
+        // padding grows by the rail's width while one stands. A box of the
+        // caller's own (`collisionBoundary`) already ends before the rail.
+        collisionPadding={collisionBoundary ? 5 : railCollisionPadding()}
         align={align}
         alignOffset={alignOffset}
         side={side}
@@ -46,6 +48,10 @@ function DropdownMenuContent({
         // A menu with no trigger of its own stands by this element instead
         // (the shell's rail "more" button, GlobalSidebar).
         anchor={anchor}
+        // The box the menu keeps inside, flipping or sliding to stay in it
+        // (the tab bar's + keeps off the right panel, D1681); unset, Base
+        // UI's own (the clipping ancestors, the window).
+        {...(collisionBoundary ? { collisionBoundary } : {})}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"

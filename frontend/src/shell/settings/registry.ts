@@ -145,7 +145,7 @@ export interface SettingEntry {
 }
 
 /** The keys of `prefs.unavailable` (fused_render/shell/prefs.py). */
-export type DeviceFeature = "index" | "hf" | "fused" | "update" | "update_track" | "native_windows" | "terminal";
+export type DeviceFeature = "index" | "hf" | "fused" | "update" | "native_windows" | "terminal";
 
 export interface SettingsContext {
   prefs: Prefs;
@@ -181,6 +181,15 @@ const ENTRIES = [
     label: "Colour theme",
     description: "",
     keywords: "theme palette contrast high-contrast midnight color accessibility",
+  },
+  {
+    // D1683: on by default; the decorations show only Dec 1 – Jan 7.
+    id: "holiday-decorations",
+    group: "general",
+    section: "Appearance",
+    label: "Holiday decorations",
+    description: "Snow and a Santa hat, Dec 1 – Jan 7.",
+    keywords: "holiday christmas xmas snow santa hat festive season decorations winter",
   },
   {
     id: "native-windows",
@@ -219,16 +228,6 @@ const ENTRIES = [
     label: "Download updates automatically",
     description: "In the background. You still choose when to restart.",
     keywords: "update upgrade version download install auto release check now",
-  },
-  {
-    id: "beta-updates",
-    // Also steers the pip/uv install's update notice, which cannot install.
-    needs: "update_track",
-    group: "general",
-    section: "Windows & updates",
-    label: "Include beta releases",
-    description: "Try new builds early. Turn this off to wait for the next stable update without downgrading.",
-    keywords: "beta stable updates channel release preview",
   },
   {
     id: "rollback",
@@ -504,25 +503,6 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // Tasks on the left is an experiment, not an appearance choice (Akshil,
-  // 2026-12-11): it sits here, on every platform, so this group is always drawn.
-  {
-    id: "tasks-left",
-    group: "features",
-    section: "Other",
-    label: "Tasks on the left",
-    description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
-    keywords: "tasks rail left panel layout sidebar chat experimental",
-  },
-  // The left bar's list as an inbox (D1632): only drawn with the flag above.
-  {
-    id: "tasks-inbox",
-    group: "features",
-    section: "Other",
-    label: "Inbox on the left bar",
-    description: "With Tasks on the left: the list under the + shows every task of the open tabs, plus unread and blocked tasks and bots from anywhere. One click on a task opens its tab and its chat; a tab's task stays until the tab is closed.",
-    keywords: "inbox unread blocked in progress tasks bots left bar rail experimental",
-  },
   {
     id: "chromium-windows",
     group: "features",

@@ -175,14 +175,31 @@
   opacity: 0.4;
   cursor: default;
 }
-/* THE CHEVRON SHOWS ONLY ONCE THE TABS REACH THAT GAP (`.is-full`; D1626,
-   Akshil, 2026-12-12: "chevron should be on right end, show up when we hit
-   the 80px gap … in between"): with the end box (`.has-end`) it is not
-   drawn at the bar's start at all; when the tabs run out of room it comes
-   up between the last tab and the +, where the tabs it lists ran out. It
-   takes the +'s seat over the strip's flare gutter and the + stands 2px
-   after it. Coming up it takes 26px from the tabs, and going it gives them
-   back, so the two states cannot trade places (TabStrip `END_SLACK`).
+/* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1680, Akshil,
+   2026-12-14: "when chevron comes up we show claude icon only, and hide 'ask
+   ai' so it is much cleaner"): a 24px square, its mark centred, as the + and
+   the chevron are; its name stays the button's (`aria-label`). …and while the
+   chevron stays for its open list (`.is-open`, below), so the two never
+   stand side by side with the words. */
+.ws-strip-bar.is-full .ws-strip-ask,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask {
+  width: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.ws-strip-bar.is-full .ws-strip-ask-label,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask-label {
+  display: none;
+}
+/* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1680,
+   Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron …
+   between tab and +"; D1626 showed it at the 80px gap): with the end box
+   (`.has-end`) it is not drawn at the bar's start at all; once the bar has
+   shrunk its tabs to 120px it comes up between the last tab and the +,
+   where the tabs it lists ran out. It takes the +'s seat over the strip's
+   flare gutter and the + stands 2px after it. Coming up it takes 26px from
+   the tabs, and going it gives them back, so the two states cannot trade
+   places (workspace-lib `stripFull`, `CHEVRON_TAKE`).
    …AND STAYS WHILE ITS LIST IS OPEN (`.is-open`): closing tabs from the list
    makes room again, and the list must not lose the button it hangs from. */
 .ws-strip-bar.has-end:not(.is-full) > .ws-strip-search:not(.is-open) {
@@ -1074,6 +1091,54 @@
   border-color: var(--ws-strip-bg);
 }
 
+/* HOLIDAY SNOW ON THE BAND (D1683; platform/ui/HolidaySnow, Dec 1 – Jan 7):
+   one strip over the whole header band, above its rule, edge to edge. Never a
+   click target. z-index 0, last in #app: over the band's ground, under
+   anything stacked higher (the active tab, menus, tooltips). Blended so a
+   flake over a label only pushes it towards the label's own colour: the light foreground
+   screened on the dark band; on the light band (7% black) white would not
+   show, so the flakes are the foreground, multiplied. */
+.holiday-snow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--chrome-head-h) - 1px);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  mix-blend-mode: screen;
+  --snow: var(--fg);
+}
+:root[data-theme="light"] .holiday-snow {
+  mix-blend-mode: multiply;
+  --snow: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+.holiday-snow-flake {
+  position: absolute;
+  top: -8px;
+  border-radius: 50%;
+  background: var(--snow);
+  opacity: 0;
+  animation-name: holiday-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes holiday-snow-fall {
+  0% {
+    transform: translateY(0) translateX(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: var(--flake-o, 0.5);
+  }
+  100% {
+    transform: translateY(calc(var(--chrome-head-h) + 8px)) translateX(5px);
+    opacity: 0;
+  }
+}
+
 /* The views' heads: the task head's own height and paddings, so a switch
    between views does not jump. */
 .ws-panel-slimhead {
@@ -1380,8 +1445,8 @@ html.ws-panel-detaching * {
 }
 
 /* ---- "TASKS ON THE LEFT" (D1614, SPEC WS-62) --------------------------------
-   (platform/lib/tasks-left-flag: `tasks-left` on <html>, a Preferences switch,
-   off by default; Akshil with Isaac, 2026-12-11: "see if we can move the task
+   (platform/lib/tasks-left-flag: `tasks-left` on <html>, always on since
+   D1686; Akshil with Isaac, 2026-12-11: "see if we can move the task
    rail to the left side … under flag", "one column, we remove recent apps and
    move right rail into left one".) The task rail rides the left bar's column
    (SidebarFrame's seat, platform/lib/rail-seat) and its cards open beside it:

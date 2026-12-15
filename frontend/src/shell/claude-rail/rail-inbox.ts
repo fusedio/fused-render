@@ -1,8 +1,8 @@
 // THE LEFT BAR'S LIST AS AN INBOX (D1632; Akshil, 2026-12-13: "the left side
 // below tasks, we show blocked, in progress and unread. And once you read
 // those they disappear. Like an inbox … same for bots … tasks and bots
-// together"). Behind the `tasks_inbox_enabled` flag (platform/lib/
-// tasks-inbox-flag), with "Tasks on the left".
+// together"). Always on since D1686 (platform/lib/
+// tasks-inbox-flag), with the rail on the left.
 //
 // What is in it:
 //   a task or a bot that CALLS FOR THE READER — blocked (a task needing
@@ -99,6 +99,55 @@ export function inboxKeep<T>(
   });
 }
 
+/** THE BOTS TABS (D1673): what the workspace's open tabs say of the Bots
+ *  page — whether one is open, and the bot each names (`/bots/<id>`). */
+export interface BotsTabs {
+  open: boolean;
+  ids: readonly string[];
+}
+
+export const NO_BOTS_TABS: BotsTabs = { open: false, ids: [] };
+
+/** The Bots tabs among the tabs' URLs (`/bots`, `/bots/<id>`, query and hash
+ *  aside). A sub-page's word (`/bots/apps`) is read as an id too: it names no
+ *  bot, so it keeps none. */
+export function botsTabsOf(urls: readonly string[]): BotsTabs {
+  let open = false;
+  const ids: string[] = [];
+  for (const url of urls) {
+    const path = url.split(/[?#]/, 1)[0] ?? "";
+    if (path !== "/bots" && !path.startsWith("/bots/")) continue;
+    open = true;
+    const seg = path.slice("/bots/".length).split("/", 1)[0] ?? "";
+    if (!seg) continue;
+    let id = seg;
+    try {
+      id = decodeURIComponent(seg);
+    } catch {
+      /* a malformed escape names no bot */
+    }
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return { open, ids };
+}
+
+/** THE INBOX'S BOTS STAY AS ITS TASKS DO (D1673; owner, 2026-12-14: "there
+ *  is no difference between bots and tasks in left side"): a bot listed
+ *  stays, read or not, while a Bots tab is open — as a task stays while its
+ *  tab is — and the bot a Bots tab shows is listed whatever it says, as a
+ *  tab's task is. Once no Bots tab is open the read ones go. With the bot
+ *  whose card is open, what `inboxKeep` reads as open and as always kept. */
+export function inboxBotKeep(
+  was: ReadonlySet<string>,
+  tabs: BotsTabs,
+  cardKey: string | null,
+  pinned: readonly string[],
+): { open: Set<string>; pinned: Set<string> } {
+  const open = new Set<string>(tabs.open ? was : []);
+  if (cardKey !== null) open.add(cardKey);
+  return { open, pinned: new Set([...pinned, ...tabs.ids]) };
+}
+
 /** One slot of the inbox's list: a task's ring, a bot's face, or the count
  *  item for what does not fit — tasks (`seats`) and bots (`bots`). */
 export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
@@ -107,7 +156,8 @@ export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
  *  see, not only the foot's pinned ones — an inbox bot's ring opens the same
  *  card (BotCardHost), and a bot read under its open card is still its bot
  *  (CodeRabbit on #2902: the host knew the foot's bots alone, so an inbox
- *  bot's press opened nothing). */
+ *  bot's press opened nothing). Also the bots the inbox's list may draw:
+ *  a pinned one included, beside its foot seat (D1673). */
 export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(rows: readonly B[]): B[] {
   return rows.filter((b) => !b.hidden && !b.expert);
 }
