@@ -6,7 +6,7 @@ import { cloneBot, deleteBot, exportBot, exportBotFile } from "../dialogs/action
 import { askConfirm } from "../dialogs/ask";
 import { api, expertApi, type Bot } from "../lib/api";
 import { openLive } from "../lib/cdp";
-import { act, actExpert, botById, closeMenu, cur, getState, markSeen, openDialog, select, useBotsSelector } from "../state/store";
+import { act, actExpert, botById, closeMenu, cur, getState, markSeen, openDialog, select, setBotPinned, useBotsSelector } from "../state/store";
 import { menuItems, type MenuAction } from "./menuIcons";
 
 export { exportBot };
@@ -17,12 +17,12 @@ export function runMenuAction(a: MenuAction, b: Bot): void {
   if (b.expert) {
     if (a === "export") void exportBot(b);
     else if (a === "exportFile") openDialog({ kind: "exportBot", id });
-    else if (a === "pin") void actExpert(() => expertApi.pin(id, !b.pinned));
+    else if (a === "pin") setBotPinned(b, !b.pinned);  // at once, everywhere (D1698)
     else if (a === "delete") void askConfirm(`Delete "${b.name}"?`, "It leaves the Bots list, and its folder moves to the experts' trash folder.").then((ok) => { if (ok) void actExpert(() => expertApi.remove(id)); });
     else openDialog({ kind: "settings", id });
     return;
   }
-  if (a === "pin") { void act(() => api.flag(id, { pinned: !b.pinned })); return; }
+  if (a === "pin") { setBotPinned(b, !b.pinned); return; }
   if (a === "hide") { void act(() => api.flag(id, { hidden: !b.hidden })); return; }
   if (a === "read") { markSeen(id, b.seq); return; }
   if (a === "live") { openLive(id); return; }  // selects the bot, then OpenBot openFull()

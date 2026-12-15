@@ -9,7 +9,7 @@
 // with, and the Builds chip. The Tasks / Apps / Preferences pages are routes too (App.tsx reads them), not a slot.
 import { useSyncExternalStore } from "react";
 import { isLanHost } from "@platform/lib/host";
-import { api, apiHooks, isWorkspaceBusy, markBotSeen, type Bot, type BotEvent, type Face, type ImessageState, type SlowCall, type StatusReply, type UsageSummary, ApiError } from "../lib/api";
+import { api, apiHooks, expertApi, isWorkspaceBusy, markBotSeen, type Bot, type BotEvent, type Face, type ImessageState, type SlowCall, type StatusReply, type UsageSummary, ApiError } from "../lib/api";
 import { readBotsMissing } from "@platform/lib/bots-available";
 import { listExperts, type Expert } from "@platform/lib/experts";
 import { SEEN_KEY, newMarkFor, parseSeenMap, unreadOf, unviewedOf } from "../lib/unread";
@@ -20,7 +20,7 @@ import { lastUserTs, noBrowser, sentByYou } from "../lib/derive";
 import { chime, notifyEvents, notifyHandover, updateTitle } from "../lib/notify";
 import type { NewBotPick } from "../lib/presets";
 import { botsMounted } from "../lib/root";
-import { announceBotsChanged, expertPulseRow, publishBots } from "@platform/lib/botsPulse";
+import { BOT_PIN_HELD_EVENT, BOTS_ACTIVITY_KEY, BOTS_CHANGED_EVENT, announceBotsChanged, expertPulseRow, hearBotPins, heldPin, pinBotRow, publishBots } from "@platform/lib/botsPulse";
 import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { isPageHidden, isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
@@ -641,6 +641,7 @@ export async function pollOnce(): Promise<void> {
   // (`writeUrl` refuses off `/bots`, but its resets would still run). The page's own poll is unchanged: it only ever
   // ran mounted.
   const page = botsMounted();
+  const left = ++pollsLeft;
   try {
     // No bots on this server (Windows): the page lists the experts alone, and `/api/bots` (a 503 there) is
     // never asked — its failure would also take the experts' rows down with it. Off the page this poll is the
@@ -686,7 +687,7 @@ export async function pollOnce(): Promise<void> {
       // Nothing moved (and no bot left): keep the reference.
       if (seenSame && Object.keys(seen).length === Object.keys(S.seen).length) seen = S.seen;
       commit({
-        bots: [...r.bots, ...spec], events, cursors, seen, polled: true,
+        bots: withPendingPins([...r.bots, ...spec], left), events, cursors, seen, polled: true,
         ...(r.usage ? { usage: r.usage } : {}), ...(r.imessage ? { imessage: r.imessage } : {}),
       });
       // The sidebar's Bots entry: while this page polls, it is the one source, and the rail moves on the same tick
@@ -756,6 +757,64 @@ export async function pollOnce(): Promise<void> {
   }
 }
 
+// ------------------------------------------------------------------ pin ----
+// PIN TO TOP / UNPIN ANSWER AT ONCE, EVERYWHERE (D1698). The row moves on the press, and so does every face and
+// Pin/Unpin label this document draws (publishPulse); the write goes out (botsPulse `pinBotRow`), and once the server
+// has it every other window is told — the left bar in the tab's host document read it on a 30 s idle poll before. A
+// refusal puts the row back and says so in the banner.
+//
+// A poll that left before the server had the write may still carry the old pin: until one that left after it lands,
+// each answer wears the pressed value (`upTo`: the last poll that left before the write landed; Infinity in flight).
+// A press in ANOTHER document (the left bar's right-click, another tab) is held by botsPulse (`heldPin`) until its
+// server answers, and is worn the same way.
+const pinsPending = new Map<string, { pinned: boolean; upTo: number }>();
+/** Polls that have left, counted (pollOnce). */
+let pollsLeft = 0;
+function withPendingPins(rows: Bot[], left: number): Bot[] {
+  for (const [id, p] of pinsPending) if (left > p.upTo) pinsPending.delete(id);
+  return rows.map((b) => {
+    const want = heldPin(b.id) ?? pinsPending.get(b.id)?.pinned;
+    return want !== undefined && !!b.pinned !== want ? { ...b, pinned: want } : b;
+  });
+}
+export function setBotPinned(b: Bot, pinned: boolean): void {
+  const id = b.id, was = !!b.pinned, mine = { pinned, upTo: Infinity };
+  const flip = (v: boolean) => batch(() => {
+    commit({ bots: S.bots.map((x) => (x.id === id ? { ...x, pinned: v } : x)) });
+    publishPulse();
+  });
+  pinsPending.set(id, mine);
+  flip(pinned);
+  void pinBotRow(id, pinned, () => (b.expert ? expertApi.pin(id, pinned) : api.flag(id, { pinned }))).then(
+    () => {
+      mine.upTo = pollsLeft;
+      if (b.expert) specAt = 0;  // the experts' cached rows predate the pin
+    },
+    (e: unknown) => {
+      // A later press of the same bot holds its own value: only this press's is undone.
+      if (pinsPending.get(id) !== mine) return;
+      pinsPending.delete(id);
+      flip(was);
+      showBanner(`Could not ${pinned ? "pin" : "unpin"} ${b.name}: ${errMsg(e)}`);
+    },
+  );
+}
+
+/** ANOTHER WINDOW CHANGED A BOT (botsPulse `announceBotsChanged`: a pin, a read mark, an Ignore — here or in another
+ *  tab, or the tab's host document; and a pin the moment it is pressed, `BOT_PIN_HELD_EVENT`): poll now, the page's
+ *  loop or the rail's quiet feed, instead of waiting out the pending delay. Installed once, by the first loop. */
+let hearingChanges = false;
+function hearBotsChanged(): void {
+  if (hearingChanges || typeof window === "undefined") return;
+  hearingChanges = true;
+  const kick = () => { kickLoop(); kickQuiet(); };
+  window.addEventListener(BOTS_CHANGED_EVENT, kick);
+  // Another document's pin, as it is pressed and as it settles: the next poll wears it (withPendingPins).
+  hearBotPins();
+  window.addEventListener(BOT_PIN_HELD_EVENT, kick);
+  window.addEventListener("storage", (e: StorageEvent) => { if (e.key === BOTS_ACTIVITY_KEY) kick(); });
+}
+
 /** Run a mutation, then poll so the page shows its effect; errors land in the banner unless silent. Resolves undefined on failure. */
 export async function act<T>(call: () => Promise<T>, silent = false): Promise<T | undefined> {
   try { const r = await call(); await poll(); return r; }
@@ -820,6 +879,7 @@ async function quietLoop(gen: number): Promise<void> {
 }
 /** Hold the store fed for a bot card off the page; the answer releases it. Idempotent across readers: one loop. */
 export function feedBotQuietly(): () => void {
+  hearBotsChanged();
   quietReaders += 1;
   if (quietReaders === 1) { quietGen += 1; void quietLoop(quietGen); }
   let done = false;
@@ -831,6 +891,13 @@ export function feedBotQuietly(): () => void {
     quietGen += 1;  // a loop mid-await sees the moved generation and stops
     if (quietTimer) { clearTimeout(quietTimer); quietTimer = null; }
   };
+}
+/** The quiet feed's kickLoop: poll now rather than at its pending tick — never while the page's own loop runs. */
+function kickQuiet(): void {
+  if (loopGen > 0 || !quietTimer) return;
+  clearTimeout(quietTimer);
+  quietTimer = null;
+  void quietLoop(quietGen);
 }
 /** Test seam: whether the rail's quiet feed holds any reader. */
 export const quietFeedReaders = (): number => quietReaders;
@@ -846,6 +913,7 @@ export function startStore(): () => void {
   window.addEventListener("fused:navigate", syncFromUrl);
   window.addEventListener("fused:urlchange", syncFromUrl);
   window.addEventListener(OPEN_EVENT, onOpenEvent);
+  hearBotsChanged();
   const urlBot = urlSel();
   pageFirstPoll = true;
   markHeld = false;

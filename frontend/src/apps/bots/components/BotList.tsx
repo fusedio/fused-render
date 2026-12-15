@@ -105,6 +105,26 @@ export function listRows(S: BotsState, q: string): { shown: Bot[]; hidden: Bot[]
   };
 }
 
+/** THE LIST WHILE THE FIRST POLL IS OUT (D1698): ghost rows on the row's own grid (`.bot`: face, name, time, last
+ *  line), so the column has its final shape from the first paint and nothing moves when the rows land; the bars are
+ *  the shell's `.skel-bar` shimmer (platform/ui/Skeleton, shell/TasksSkeleton). Folded to the 72px rail, the rail's
+ *  rules leave the faces alone, as they do a real row's. Ragged widths: a column of equal bars reads as a table. */
+const GHOST_ROWS: [number, number][] = [[46, 78], [62, 58], [38, 84], [54, 66]];
+export function ListGhost() {
+  return (
+    <div className="bots-skel" role="status" aria-busy="true" aria-label="Loading bots">
+      {GHOST_ROWS.map(([name, sub], i) => (
+        <div key={i} className="bot ghost" aria-hidden="true">
+          <span className="av"><span className="skel-bar" /></span>
+          <div className="name"><span className="skel-bar" style={{ width: `${name}%` }} /></div>
+          <div className="meta"><span className="skel-bar time" /></div>
+          <div className="sub"><span className="skel-bar" style={{ width: `${sub}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function BotList({ onAddBot, onOpenUsage, onOpenBrowsers, onOpenBuilds, onOpenApps, onContextMenu }: BotListProps) {
   const S = useBots();
   const [q, setQ] = useState("");
@@ -168,7 +188,9 @@ export function BotList({ onAddBot, onOpenUsage, onOpenBrowsers, onOpenBuilds, o
       </label>
       <div className="listwrap">
       <div className="botlist" id="botlist" ref={listRef} onScroll={syncBar}>
-        {!S.bots.length ? (botsOff
+        {/* Before the first poll answers, the list is LOADING, not empty (D1698): "No bots yet" only once the
+            server has said so. */}
+        {!S.polled ? <ListGhost /> : !S.bots.length ? (botsOff
           ? <div className="empty">No experts yet.<br />Add one with + and teach it a subject.</div>
           : <div className="empty">No bots yet.<br />Add one and give it a task.</div>) : (<>
           {shown.map((b) => <Row key={b.id} b={b} S={S} onContextMenu={onContextMenu} />)}

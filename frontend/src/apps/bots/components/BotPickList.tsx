@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import "../styles/bots.css";
 import { feedBotQuietly, setShowHidden, useBots } from "../state/store";
-import { Row, listRows } from "./BotList";
+import { ListGhost, Row, listRows } from "./BotList";
 
 export interface BotPickListProps {
   /** The bot whose chat the card shows, drawn as the selected row. */
@@ -43,7 +43,7 @@ export default function BotPickList({ selected, onPick, onOrder }: BotPickListPr
   const [q, setQ] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const { shown, hidden, query } = listRows(S, q);
-  // A poll has landed (store `polled`): an empty answer is "No bots yet", not "Loading…" (Bugbot on #2206).
+  // A poll has landed (store `polled`): an empty answer is "No bots yet"; before it, the page's ghost rows (D1698).
   const polled = S.polled;
   const orderKey = [...shown, ...(S.showHidden ? hidden : [])].map((b) => b.id).join("\n");
   const onOrderRef = useRef(onOrder);
@@ -72,7 +72,7 @@ export default function BotPickList({ selected, onPick, onOrder }: BotPickListPr
         <div className="listwrap">
           <div className="botlist" ref={listRef} role="list" aria-label="Bots">
             {!polled ? (
-              <div className="empty">{S.banner.show ? S.banner.text : "Loading…"}</div>
+              S.banner.show ? <div className="empty">{S.banner.text}</div> : <ListGhost />
             ) : !S.bots.length ? (
               <div className="empty">
                 No bots yet.

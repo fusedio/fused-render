@@ -282,6 +282,14 @@ div.bots-page.lanim .bots header #add svg { width: 20px; height: 20px; }
 .bots-page .cmenu button:hover svg { color: var(--text); }
 .bots-page .cmenu button.danger, .bots-page .cmenu button.danger svg { color: var(--err); }
 .bots-page .cmenu hr { border: none; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); margin: 4px 6px; }
+/* The list while its first poll is out (BotList `ListGhost`, D1698): the real row's grid, bars where the face and the
+   text will be (the shell's `.skel-bar`), no hover or pointer. */
+.bots-page .bot.ghost, .bots-page .bot.ghost:hover { cursor: default; background: none; }
+.bots-page .bot.ghost .skel-bar { display: block; }
+.bots-page .bot.ghost .av .skel-bar { width: 44px; height: 44px; border-radius: 50%; }
+.bots-page .bot.ghost .name, .bots-page .bot.ghost .sub { height: 16px; align-items: center; }
+.bots-page .bot.ghost .sub { display: flex; }
+.bots-page .bot.ghost .time { width: 22px; }
 .bots-page .empty { padding: 28px 16px; color: var(--muted); text-align: center; line-height: 1.5; }
 .bots-page .empty.hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
 .bots-page .empty.hero .herotitle { font-size: 17px; font-weight: 600; color: var(--text); }

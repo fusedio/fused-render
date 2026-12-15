@@ -781,8 +781,12 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
     settleNow((ok || no || fv)!, () => act(() => (fv ? api.send(sel, "Approve, don't ask again", null, true) : api.send(sel, ok ? "approve" : "deny"))));
   };
 
-  let content: JSX.Element | JSX.Element[];
-  if (!b) {
+  let content: JSX.Element | JSX.Element[] | null;
+  if (!b && !S.polled) {
+    // The first poll is still out (D1698): the list says so with its ghost rows; the thread asks nothing of you yet —
+    // no "No bots yet" and no "+ New bot" before the server has said there are none.
+    content = null;
+  } else if (!b) {
     const first = !S.bots.length;
     content = (
       <div className="empty hero">
