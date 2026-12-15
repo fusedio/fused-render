@@ -11,7 +11,7 @@
 // browser (`localStorage`), read by every panel chat at once.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
-import { TriangleAlert } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
@@ -109,7 +109,11 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
   // couldn't show because of less space"): on the warning mark, and on the
   // row itself.
   const chatName = placePath.replace(/\/+$/, "").split("/").pop() || placePath;
-  const plain = `This chat is for ${chatName}, not the tab you're on. + New Task starts one in ${here ?? "Fused"}.`;
+  // The quiet tone (same place, another part of it) says so as gently.
+  const plain =
+    tone === "where"
+      ? `This chat is for ${chatName}, not what you have open. + New Task starts one in ${here ?? "Fused"}.`
+      : `This chat is for ${chatName}, not the tab you're on. + New Task starts one in ${here ?? "Fused"}.`;
   // THE RUNG IS MEASURED, NOT GUESSED FROM THE WIDTH: two short names fit the
   // whole sentence in a narrow panel, two long ones do not in a wide one. On
   // every resize (and new names) the row tries each rung from the fullest,
@@ -141,7 +145,9 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
     });
     ro.observe(row);
     return () => ro.disconnect();
-  }, [placePath, here]);
+    // …and on a change of tone: the quiet one is a size smaller (Bugbot on
+    // #3005).
+  }, [placePath, here, tone]);
   return (
     <div
       ref={rowRef}
@@ -159,7 +165,7 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
     >
       <div className="c-place-switch-line">
         <span className="c-place-switch-icon" data-hint={plain} aria-hidden="true">
-          <TriangleAlert size={14} strokeWidth={2} />
+          {tone === "where" ? <Info size={14} strokeWidth={2} /> : <TriangleAlert size={14} strokeWidth={2} />}
         </span>
         <span className="c-place-switch-words is-long">This task is for</span>
         <span className="c-place-switch-words is-short">Task for</span>
