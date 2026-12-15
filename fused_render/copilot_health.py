@@ -262,21 +262,73 @@ def resolve(allow_shell: bool = True) -> tuple:
     return None, None
 
 
+#: Why the last `probe_version` on THIS thread came back None, as a clause the
+#: card can print ("timed out after 10 seconds"). Thread-local because the
+#: snapshot reads it right after its own probe, in the same thread, and a
+#: concurrent refresh must not hand it another read's reason. A side channel
+#: rather than a second return value so `probe_version` keeps its one-string
+#: contract for every caller and stub.
+_why = threading.local()
+
+#: Longest output tail quoted back; a stack trace is for the terminal.
+_WHY_TAIL_CHARS = 200
+
+
+def _tail(*texts: Optional[str]) -> str:
+    """The last non-empty line across `texts` (stderr first), trimmed."""
+    for text in texts:
+        lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+        if lines:
+            line = lines[-1]
+            return line if len(line) <= _WHY_TAIL_CHARS else line[:_WHY_TAIL_CHARS] + "…"
+    return ""
+
+
+def _exit_code(rc: int) -> str:
+    """A Windows NTSTATUS exit (0xC0000135, a missing DLL) reads in hex, as
+    every search result for it is spelled; anything small stays decimal."""
+    if sys.platform == "win32" and (rc < 0 or rc > 0xFFFF):
+        return f"0x{rc & 0xFFFFFFFF:08X}"
+    return str(rc)
+
+
+def version_failure() -> Optional[str]:
+    """Why this thread's last `probe_version` returned None, or None."""
+    return getattr(_why, "reason", None)
+
+
 def probe_version(path: str) -> Optional[str]:
     """What `path --version` says, or None if it would not tell us.
 
     1.0.98 prints `GitHub Copilot CLI 1.0.98.` then an update hint on a second
     line; parse_version takes the first dotted run and ignores the rest.
+
+    On None, `version_failure()` says which of the four ways it failed —
+    could not start, hung, exited non-zero, printed no version — with the
+    CLI's own last line where it had one. The snapshot carries it, because
+    "it did not report its version" alone is a dead end for the user and,
+    seen only on Windows so far, for us too.
     """
+    _why.reason = None
     try:
         res = _run_probe(path, "--version", timeout=_VERSION_TIMEOUT_S)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired:
+        _why.reason = f"it was still running after {_VERSION_TIMEOUT_S} seconds"
         return None
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _why.reason = f"it could not be started ({exc})"
+        return None
+    said = _tail(res.stderr, res.stdout)
     if res.returncode != 0:
+        _why.reason = (f"it exited with code {_exit_code(res.returncode)}"
+                       + (f" and said: {said}" if said else " and said nothing"))
         return None
     text = (res.stdout or "") + "\n" + (res.stderr or "")
     got = parse_version(text)
-    return ".".join(str(p) for p in got) if got else None
+    if not got:
+        _why.reason = ("it printed no version number" + (f", only: {said}" if said else ""))
+        return None
+    return ".".join(str(p) for p in got)
 
 
 def config_dir() -> str:
@@ -1013,7 +1065,9 @@ def _measure(allow_shell: bool = True) -> dict:
     path, source = resolve(allow_shell=allow_shell)
     if source == "shell" and path:
         adopt(path)
+    _why.reason = None
     version = probe_version(path) if path else None
+    version_error = version_failure() if path and version is None else None
     usable = bool(path) and (source != "override" or executable(path))
     outdated = is_outdated(version, MIN_VERSION)
     method = install_method(path) if usable else None
@@ -1066,6 +1120,10 @@ def _measure(allow_shell: bool = True) -> dict:
         "min_version": MIN_VERSION,
         "outdated": outdated,
         "broken": broken,
+        # Why `--version` came back empty, when it did — the clause the broken
+        # card prints (`probe_version`). None when it answered, or when the
+        # probe was stubbed and could not say.
+        "version_error": version_error,
         "signed_in": signed,
         "account": acct,
         "config_dir": config_dir(),
