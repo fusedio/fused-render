@@ -108,3 +108,11 @@ test('part="joined" (D1689): one pill `folder/file`, its press the file\'s door'
   expect(text(n[0]!)).toBe("HLS_Data/hex");
   expect(cls(n[0]!)).toContain("has-icon");
 });
+
+test("midSplit (D1689): long names keep their end whole, cut at a word break", async () => {
+  const { midSplit } = await import("./PlaceTags");
+  expect(midSplit("Research")).toEqual(["Research", ""]);
+  expect(midSplit("fm_tile_error_oldnew_82259_satellite")).toEqual(["fm_tile_error_oldnew_82259", "_satellite"]);
+  expect(midSplit("analysis_notebook_final_v2.html")).toEqual(["analysis_notebook_final", "_v2.html"]);
+  expect(midSplit("abcdefghijklmnopqrstuvwxyz")).toEqual(["abcdefghijklmnopqrst", "uvwxyz"]);
+});

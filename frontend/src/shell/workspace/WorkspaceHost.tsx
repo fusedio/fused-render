@@ -2803,6 +2803,14 @@ export default function WorkspaceHost({
   // A page with no place of its own (Home, Tasks, Bots…) still opens the
   // default folder's, but the row names none (Akshil, 2026-12-15).
   const newTaskWord = railNewTask.target ? newTaskTag : null;
+  // …AND TO THE PANEL'S CHAT SUCH A PAGE STANDS ON THAT DEFAULT FOLDER
+  // (D1689; Akshil, 2026-12-15: "empty state fused on home, tasks etc …
+  // if i click on new task here it takes me nowhere"): a Fused chat there is
+  // not "another place", so its tag stays plain and its composer says
+  // nothing. The rail keeps `railRoot`.
+  const noPlaceRoot = placeRoot(NO_PLACE);
+  const panelRoot =
+    railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
   const newTaskHere = useMemo(
     (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
     [newTaskWord],
@@ -3000,7 +3008,7 @@ export default function WorkspaceHost({
       pageBarHost={pageBar}
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
-      pageRoot={railRoot}
+      pageRoot={panelRoot}
       newTaskHere={newTaskHere}
     />
   );

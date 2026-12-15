@@ -87,6 +87,37 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
+/** WHERE A LONG NAME IS CUT (D1689; Akshil, 2026-12-15: "if it has long
+ *  names i can't make them out"): in the MIDDLE — names that differ, differ at
+ *  the end (`_satellite`, `_v2.html`), so the end stays whole and the start
+ *  gives width. The tail starts at a word break (`_ - . space`) 4–12 letters
+ *  from the end, the longest such; else it is the last six. A short name is
+ *  not split. */
+export function midSplit(name: string): [string, string] {
+  if (name.length <= 14) return [name, ""];
+  let cut = -1;
+  for (let i = name.length - 12; i <= name.length - 4; i += 1) {
+    if (i > 0 && /[_\-.\s]/.test(name[i]!)) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut === -1) cut = name.length - 6;
+  return [name.slice(0, cut), name.slice(cut)];
+}
+
+/** A name that, short of room, ellipsises in its middle (`midSplit`). */
+export function MidName({ name }: { name: string }) {
+  const [head, tail] = midSplit(name);
+  if (!tail) return <span className="mid-name">{name}</span>;
+  return (
+    <span className="mid-name">
+      <span className="mid-name-head">{head}</span>
+      <span className="mid-name-tail">{tail}</span>
+    </span>
+  );
+}
+
 /** A door's page alone: its query and hash dropped. */
 export function bareHref(href: string): string {
   const cut = href.search(/[?#]/);
@@ -149,14 +180,18 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const icon = leaf ? whereIcon(leaf) : null;
     const face = (
       <>
-        <span className="place-tag-dir">{tags[0]!.label}</span>
+        <span className="place-tag-dir">
+          <MidName name={tags[0]!.label} />
+        </span>
         {leaf ? (
           <>
             <span className="place-tag-slash" aria-hidden="true">
               /
             </span>
             {icon}
-            <span className="place-tag-leaf">{leaf.label}</span>
+            <span className="place-tag-leaf">
+              <MidName name={leaf.label} />
+            </span>
           </>
         ) : null}
       </>
@@ -190,10 +225,12 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
         const face = icon ? (
           <>
             {icon}
-            <span className="place-tag-word">{tag.label}</span>
+            <span className="place-tag-word">
+              <MidName name={tag.label} />
+            </span>
           </>
         ) : (
-          tag.label
+          <MidName name={tag.label} />
         );
         return (
           <span key={tag.kind} className="place-tags-seat">

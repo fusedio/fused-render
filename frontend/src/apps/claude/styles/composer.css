@@ -2537,12 +2537,6 @@ select.c-pill {
    from the top; the box and the tool row keep their seats. When the row
    shows is a trial, picked with a right-click on it (`is-<variant>`). */
 .c-place-switch {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
   margin: -12px -14px 10px;
   padding: 7px 14px;
   border-bottom: 1px solid rgba(var(--warning-rgb), 0.35);
@@ -2553,22 +2547,81 @@ select.c-pill {
   line-height: 20px;
   white-space: nowrap;
 }
+.c-place-switch-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.c-place-switch-icon {
+  display: none;
+  flex: 0 0 auto;
+}
+.c-place-switch-words.is-short {
+  display: none;
+}
+.c-place-switch-in {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+}
 .c-place-switch-words {
   flex: 0 0 auto;
 }
 .c-place-switch-seat {
   display: inline-flex;
   align-items: center;
+  /* The chat's place matters most: it gives width last, and never below
+     ~8 letters; whole up to a cap while the sentence stands. */
   flex: 0 1 auto;
   gap: 1px;
-  min-width: 40px;
+  min-width: 76px;
+  /* Cut in the middle at 240px while the sentence stands, so a long name is
+     cut before the words go; free once the sentence is down to the pill. */
+  max-width: 240px;
+}
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
+  max-width: none;
+}
+.c-place-switch-in {
+  flex-shrink: 4;
 }
 .c-place-switch-here {
-  flex: 0 1 auto;
-  min-width: 24px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: inline-flex;
+  min-width: 48px;
+  max-width: 160px;
   font-weight: 600;
+}
+/* THE LADDER (PlaceSwitchRow `RUNGS`, measured): 1 drops "This task is" and
+   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⇆ mark;
+   3 keeps the pill's file alone. */
+.c-place-switch[data-rung="1"] .c-place-switch-words:is(.is-long, .is-create),
+.c-place-switch[data-rung="2"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
+.c-place-switch[data-rung="3"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-in {
+  display: none;
+}
+.c-place-switch[data-rung="1"] .c-place-switch-words.is-short {
+  display: inline;
+}
+.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-icon {
+  display: inline-block;
+}
+.c-place-switch[data-rung="3"] .place-tag.is-joined:has(.place-tag-leaf) :is(.place-tag-dir, .place-tag-slash) {
+  display: none;
+}
+/* While a rung is tried, nothing gives width (the caps above hold). */
+.c-place-switch.is-measuring .c-place-switch-line > * {
+  flex-shrink: 0;
+}
+/* …and the pill is tried at its cap on every rung: past it, the folder half
+   goes before the file is cut to nothing. */
+.c-place-switch.is-measuring .c-place-switch-seat {
+  max-width: 240px;
 }
 .c-place-switch .place-tags {
   display: inline-flex;
@@ -2642,9 +2695,10 @@ select.c-pill {
    same classes — any head that asks for it): the folder dim, the slash
    spaced, the file in full; the folder gives width first. */
 .place-tag.is-joined .place-tag-dir {
-  min-width: 0;
+  display: inline-flex;
+  flex: 0 3 auto;
+  min-width: 3ch;
   overflow: hidden;
-  text-overflow: ellipsis;
   opacity: 0.75;
 }
 .place-tag.is-joined .place-tag-slash {
@@ -2653,10 +2707,10 @@ select.c-pill {
   opacity: 0.6;
 }
 .place-tag.is-joined .place-tag-leaf {
+  display: inline-flex;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 6ch;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .place-tag.is-joined > svg {
   flex: 0 0 auto;
@@ -2664,3 +2718,4 @@ select.c-pill {
   height: 13px;
   margin-right: 3px;
 }
+
