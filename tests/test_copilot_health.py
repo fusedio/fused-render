@@ -11,6 +11,7 @@ import json
 import ntpath
 import os
 import stat
+import subprocess
 import shutil
 import sys
 import textwrap
@@ -75,6 +76,45 @@ def test_probe_version_reads_the_banner(monkeypatch):
         returncode, stdout, stderr = 0, "GitHub Copilot CLI 1.0.98.\nRun 'copilot update'\n", ""
     monkeypatch.setattr(copilot_health, "_run_probe", lambda *a, **k: R())
     assert copilot_health.probe_version("/x/copilot") == "1.0.98"
+
+
+def _probe_with(monkeypatch, result):
+    def run(*a, **k):
+        if isinstance(result, BaseException):
+            raise result
+        return result
+    monkeypatch.setattr(copilot_health, "_run_probe", run)
+    return copilot_health.probe_version("/x/copilot"), copilot_health.version_failure()
+
+
+def test_probe_version_says_why_it_failed(monkeypatch):
+    class Exit:
+        returncode, stdout, stderr = 1, "", "boot\nError: Node.js 22 or newer is required\n"
+
+    class Silent:
+        returncode, stdout, stderr = 0, "welcome\n", ""
+
+    class Ok:
+        returncode, stdout, stderr = 0, "GitHub Copilot CLI 1.0.98.\n", ""
+
+    got, why = _probe_with(monkeypatch, subprocess.TimeoutExpired(["copilot"], 10))
+    assert got is None and why == "it was still running after 10 seconds"
+    got, why = _probe_with(monkeypatch, OSError("[WinError 5] Access is denied"))
+    assert got is None and why == "it could not be started ([WinError 5] Access is denied)"
+    got, why = _probe_with(monkeypatch, Exit())
+    assert got is None
+    assert why == "it exited with code 1 and said: Error: Node.js 22 or newer is required"
+    got, why = _probe_with(monkeypatch, Silent())
+    assert got is None and why == "it printed no version number, only: welcome"
+    got, why = _probe_with(monkeypatch, Ok())
+    assert got == "1.0.98" and why is None
+
+
+def test_a_windows_status_exit_reads_in_hex(monkeypatch):
+    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    assert copilot_health._exit_code(0xC0000135) == "0xC0000135"
+    assert copilot_health._exit_code(-1073741515) == "0xC0000135"
+    assert copilot_health._exit_code(1) == "1"
 
 
 def test_the_declared_floor_admits_the_verified_version():
@@ -548,6 +588,19 @@ def test_snapshot_is_cached_then_served_from_disk(tmp_path, monkeypatch):
     assert second == first and len(calls) == 1
     assert copilot_health.cached()["version"] == "1.0.98"
     assert "fingerprint" not in first
+
+
+def test_the_snapshot_carries_why_the_version_probe_failed(tmp_path, monkeypatch):
+    cli = _fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", os.path.dirname(cli))
+
+    def hang(*a, **k):
+        raise subprocess.TimeoutExpired(["copilot"], 10)
+    monkeypatch.setattr(copilot_health, "_run_probe", hang)
+    monkeypatch.setattr(copilot_health, "_acp_probe", lambda p, t: None)
+    snap = copilot_health.summary_refreshed()
+    assert snap["broken"] is True
+    assert snap["version_error"] == "it was still running after 10 seconds"
 
 
 def test_an_upgraded_binary_or_a_moved_home_invalidates_the_cache(tmp_path, monkeypatch):
