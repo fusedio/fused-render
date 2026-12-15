@@ -446,3 +446,22 @@ def test_render_serves_a_theme_aware_tier_one_template(tmp_path, upgraded_instal
     assert re.search(
         r'<script src="/static/runtime\.js\?v=[0-9a-f]+-[0-9a-f]+"></script>', body)
     assert "data-fused-theme" in body
+
+
+def test_stage_survives_a_blocked_dir_rename(staged, monkeypatch):
+    """Windows: Defender holds handles inside the fresh staging dir, so
+    os.replace(dir) raises WinError 5. Retry, then fall back to a copy."""
+    real = os.replace
+    calls = {"n": 0}
+
+    def blocked(src, dst):
+        calls["n"] += 1
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(core_templates.os, "replace", blocked)
+    monkeypatch.setattr(core_templates.time, "sleep", lambda _s: None)
+    core = ensure_core_templates()
+    monkeypatch.setattr(core_templates.os, "replace", real)
+    assert calls["n"] > 1
+    assert os.path.isfile(os.path.join(core, "csv", "template.html"))
+    assert core_templates._read_marker(core_templates._marker_path(core)) == core_templates._expected_marker()
