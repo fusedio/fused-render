@@ -134,6 +134,9 @@ import {
   isSpaUrl,
   landingReturn,
   neighborAfterClose,
+  bulkCloseTargets,
+  shownAfterBulkClose,
+  type BulkClose,
   ownTabKind,
   normalizeOpenUrl,
   landPendingArms,
@@ -1373,6 +1376,38 @@ export default function WorkspaceHost({
     if (t?.pinned && index > 0) unshare(t.url);
   };
 
+  // CLOSE OTHER TABS / TABS TO THE RIGHT / ALL TABS (the tab's menu; D1696,
+  // Chrome's): every tab `kind` names goes at once — never a pinned one, never
+  // Home (`bulkCloseTargets`), so nothing is unpinned and no pinned tab asks
+  // twice. ONE history step, as one close: Back brings the strip back whole.
+  // Each goes on the recently closed list as a close the reader made (WS-60),
+  // the right-most first, so ⌥⇧T brings them back left to right, each at its
+  // own index. The shown tab stays when it stays, else the menu's tab is
+  // shown (`shownAfterBulkClose`).
+  const closeTabs = (id: string, kind: BulkClose) => {
+    const at = st.order.indexOf(id);
+    if (at < 0) return;
+    const kept = st.order.map((x, i) => i === 0 || !!st.tabs.get(x)?.pinned);
+    const closed = bulkCloseTargets(kept, at, kind);
+    if (!closed.length) return;
+    const show = st.order[shownAfterBulkClose(st.order.length, closed, st.order.indexOf(st.active), at)];
+    for (const i of [...closed].reverse()) {
+      const t = st.tabs.get(st.order[i]);
+      if (!t) continue;
+      const entry = { url: t.url, index: i, pinned: false, window: WINDOW_ID };
+      closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
+    }
+    const gone = new Set(closed.map((i) => st.order[i]));
+    st.order = st.order.filter((x) => !gone.has(x));
+    for (const x of gone) dropTab(x);
+    if (show && show !== st.active) activate(show, "none");
+    pushMirror();
+    rerender();
+  };
+  // Its own door (the strip's `onCloseMany`), read through a ref as `now`.
+  const bulkClose = useRef(closeTabs);
+  bulkClose.current = closeTabs;
+
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
   // "by double pressing ⌘W"), the first saying so; Home never (`closeAsk`).
@@ -1380,8 +1415,11 @@ export default function WorkspaceHost({
   // stand it is answered and does nothing — one ⌘W must not close the
   // window and every tab with it — and only on Home alone is it false, so
   // ⌘W falls through to the window's own Close.
-  // `keyName`: what to press again — ⌘W, or Delete on the strip.
-  const requestClose = (id: string, keyName: string = MOD_KEY): boolean => {
+  // `keyName`: what to press again — ⌘W, or Delete on the strip; null for the
+  // tab menu's Close, which asks the same way (D1696: it closed a pinned tab
+  // at once, the only close that did) — "Choose Close again". One ask arms
+  // them all: a menu Close then ⌘W closes too.
+  const requestClose = (id: string, keyName: string | null = MOD_KEY): boolean => {
     const t = st.tabs.get(id);
     if (!t) return false;
     const ask = closeAsk(st.order.indexOf(id), st.order.length);
@@ -1398,7 +1436,8 @@ export default function WorkspaceHost({
       return true;
     }
     if (armed) dismissPopup(armed.notice);
-    const notice = notify({ title: `Press ${keyName} again to close this pinned tab`, tone: "info" });
+    const again = keyName === null ? "Choose Close again" : `Press ${keyName} again`;
+    const notice = notify({ title: `${again} to close this pinned tab`, tone: "info" });
     R.pinClose = { id, at: Date.now(), notice };
     return true;
   };
@@ -2756,7 +2795,9 @@ export default function WorkspaceHost({
       // (Home).
       if (st.order.length <= 1) focusFrameAfterClose.current = true;
     },
-    onMenuClose: (id: string) => now.current.closeByUser(id),
+    // The menu's Close: a pinned tab asks twice, as ⌘W (D1696).
+    onMenuClose: (id: string) => void now.current.requestClose(id, null),
+    onCloseMany: (id: string, kind: BulkClose) => bulkClose.current(id, kind),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
@@ -3061,6 +3102,7 @@ export default function WorkspaceHost({
           onReorder={doors.onReorder}
           plus={plus}
           onEmptyMenu={openNewMenuFromStrip}
+          onCloseMany={doors.onCloseMany}
           endGap={tasksLeft}
           tail={stripTail}
         />

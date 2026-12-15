@@ -5624,6 +5624,7 @@ Amended by D1559.
 Amends D1558.
 Superseded by D1575 ("the last tab never closes").
 Superseded by D1586 ("never shrinks").
+Amended by D1696.
 - **Decision.** Right-click a tab for Pin/Unpin and Close (the app's ContextMenu, rail pin icon outlined/filled). Pinned tabs are an icon-only prefix group, cannot be closed by ×, and keep pages they open in new tabs; Home is pinned by default but unpinnable (no more Home-at-0 special cases; `_pinned=<n>` only when not default). The last tab never closes (no ×; ⌘W falls through to window Close). ⌘W closes the shown tab; a pinned tab needs a second ⌘W within 2.5 s. Scroll arrows float over the strip's ends.
 - **Why.** Owner: "pinned tabs can't be closed and we show only icon"; "by double pressing ⌘W"; "240px is too much ... just have fit name thing and a max width"; menu "consistent with ... the left sidebar"; "for unpin just fill that icon". Existing host URLs keep their meaning. A terminal keeps its own Ctrl+W. Not verified on the packaged app's native Close Window key.
 
@@ -6208,3 +6209,8 @@ Amends D1640, D1673, D1685.
 Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.
+
+## D1696: The tab menu closes other tabs, tabs to the right and all tabs; its Close asks twice on a pinned tab (2026-12-15)
+Amends D1559.
+- **Decision.** A tab's menu (right-click, or the menu key) lists after Close: "Close other tabs", "Close tabs to the right", "Close all tabs". As in Chrome, none closes a pinned tab or Home, and a row that would close nothing is greyed. One bulk close is one history step (Back brings the tabs back); each tab goes on Recently closed, so ⌥⇧T reopens them left to right at their places. The shown tab stays if it stays, else the menu's tab is shown, else the nearest one left. The menu's Close on a pinned tab now asks twice, as ⌘W and Delete do ("Choose Close again to close this pinned tab"); one ask arms all three. No "Copy link": a tab's address is this machine's local server, which opens nowhere else.
+- **Why.** QA (tabs2-6, files2-27): the menu had only Pin and Close; closing ten tabs took twelve ⌘W presses. Owner: a pinned tab's close should warn, as Chrome's "press again" does; the menu's Close was the one close that did not.

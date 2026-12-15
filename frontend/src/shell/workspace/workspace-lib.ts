@@ -755,6 +755,42 @@ export function neighborAfterClose(closed: number, count: number): number {
   return Math.min(closed, left - 1);
 }
 
+/** A BULK CLOSE from a tab's menu (D1696; Chrome's): "others" every tab but
+ *  the menu's, "right" every tab after it, "all" every tab. */
+export type BulkClose = "others" | "right" | "all";
+
+/**
+ * THE TABS A BULK CLOSE TAKES (D1696; Chrome's rules), as strip indices left
+ * to right, for `kind` picked in the menu of the tab at `at`. `kept[i]` marks
+ * a tab no bulk close takes: a pinned one — and Home, index 0, always. Empty:
+ * the menu greys the row. On a pinned tab "right" takes every unpinned tab
+ * (they all stand to its right), as "others" and "all" do.
+ */
+export function bulkCloseTargets(kept: readonly boolean[], at: number, kind: BulkClose): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < kept.length; i++) {
+    if (kept[i] || (kind === "others" && i === at) || (kind === "right" && i <= at)) continue;
+    out.push(i);
+  }
+  return out;
+}
+
+/**
+ * THE TAB SHOWN AFTER A BULK CLOSE (D1696), as a strip index BEFORE it
+ * (`closed`: the indices it takes, of `count`): the shown tab (`active`)
+ * when it stays; else the menu's tab (`at`) when it stays, as Chrome; else
+ * the nearest tab that stays right of the shown one, then left — Home (0)
+ * at worst.
+ */
+export function shownAfterBulkClose(count: number, closed: readonly number[], active: number, at: number): number {
+  const gone = new Set(closed);
+  if (active >= 0 && active < count && !gone.has(active)) return active;
+  if (at >= 0 && at < count && !gone.has(at)) return at;
+  for (let i = active + 1; i < count; i++) if (!gone.has(i)) return i;
+  for (let i = Math.min(active, count) - 1; i > 0; i--) if (!gone.has(i)) return i;
+  return 0;
+}
+
 /**
  * The `_tabs` value for `urls` with `active` shown: every other item
  * `encodeURIComponent`-ed, comma-joined, the active slot `.` (or `!<encoded>`

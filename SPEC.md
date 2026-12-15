@@ -13671,7 +13671,8 @@ off side.
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
   — by its ×, Delete on the focused strip, its menu's Close, or ⌘W (Ctrl+W)
   wherever the keyboard is in the window; a pinned tab only on a second ask
-  within 2.5 s, the first saying so. Home never closes. Closing the active
+  within 2.5 s, the first saying so (the menu's: "Choose Close again",
+  D1696); several at once from the menu (WS-53). Home never closes. Closing the active
   tab shows its right neighbour, else its left — Home when it was the last.
   ⌘W while Home is the page does nothing while the strip has tabs (one press
   must not close the window and every tab with it); with Home the only tab,
@@ -14446,7 +14447,13 @@ off side.
   WS-57), and so are the Linux app's WebKitGTK windows.
 - **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
   Right-click a tab: the app's context menu (the left sidebar's) with Pin, or
-  Unpin, and Close (any tab, the last too; a pinned one at once). Pinned tabs are
+  Unpin, and Close (any tab, the last too; a pinned one on a second ask, as
+  ⌘W — WS-6, D1696), then Close other tabs, Close tabs to the right and Close
+  all tabs (D1696; Chrome's): each closes the unpinned tabs it names — never
+  a pinned tab or Home — as one history step, each tab onto Recently closed
+  (WS-60) so ⌥⇧T brings them back left to right; a row that would close
+  nothing is greyed. The shown tab stays if it stays, else the menu's tab is
+  shown, else the nearest one left. Pinned tabs are
   the strip's first ones, each its icon alone at 36px, its name its tooltip,
   no close (WS-6); a tab pinned joins the end of that group, one unpinned
   goes to the start of the rest. Home is tab 0, always pinned, drawn first
@@ -14543,7 +14550,7 @@ off side.
   newest first, at most 25, kept on disk (`recently-closed.json` in the
   shell's state, `GET /api/workspace/closed`) so it survives a restart;
   paths only. A tab closed in a strip by its ×, ⌘W, Delete, its menu's
-  Close or the tab search's × goes on it with its page, its strip index,
+  Close or bulk closes (D1696) or the tab search's × goes on it with its page, its strip index,
   whether it was pinned and the window it came from; a desktop window the
   user closed (the red button, ⌘W on Home alone, File → Close Window) goes on
   it with its host path, its whole strip. The app closing its windows to
