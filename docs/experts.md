@@ -17,6 +17,9 @@ An app page reaches it too, through `fused.bots` (§18): its message is one more
 also own one: it names the expert in its entry page, carries it as a packed file, and installs it on every Mac the
 app goes to (§19).
 
+An expert can also **live in folders** (§20): its manifest lists patterns, and in every folder one of them
+matches it has a card on that folder's New task page, one ongoing chat there, and a memory of that folder.
+
 Three things reach it: the user, in its main chat (§3); tasks, through their expert tools (§4); and a learning run (the
 code's "update"), a background session once a day or on Learn now, that folds what waits in its inbox (notes, and
 pointers to the tasks, breakouts and chats that involved it) into memory and skills (§5, §6).
@@ -529,6 +532,8 @@ services and local app tools: the bots' roster (`bots/apptools.registry()`), wit
 
 - `canvas` — "Canvas": canvas folders, nodes, edges and folders, the `fused` CLI, running UDFs, live clones and
   reference copies. `"folder": "canvases"`: it gets the canvas copies folder (`canvases.canvases_base()`, created if missing), so a task in a canvas copy is told to pull its guidance.
+  `"places": ["has:canvas.toml"]`: it lives in every folder that holds a `canvas.toml` (§20), for a new install
+  only; an installed expert's patterns are the user's.
 - `data` — "Data": the datasets the user's tasks can reach (today the `fused-asset` bucket). No folder.
 
 **When they are created** (`seed.seed`): only while Canvases are on (their subjects need the
@@ -740,7 +745,7 @@ task's permission server) are the app's.
 
 - No undo link, no "Reverted" mark, no tracing a memory line to its note. The Learned list is the git log.
 - No limits on an expert's sessions, by the owner's decision: no allow or deny rules, no ask rule for sends (the one ask rule is a new canvas, §14), no
-  read-only folders. The main chat and breakouts start in Auto; the learning run always runs in Auto, unattended.
+  read-only folders (the one exception is an expert's chat in a folder it lives in, §20). The main chat and breakouts start in Auto; the learning run always runs in Auto, unattended.
   It acts on what it reads in transcripts, which is other programs' output, and it can use the connected services
   (send a message, create a page) without anyone approving; the only check is the CLI's own Auto classifier.
 - No reopening a closed breakout, and no stuck detector: the task decides when to offer one.
@@ -903,6 +908,8 @@ docs/bots.md §12, and the tool definitions, the listing and the calls are the s
   included (`tasks._news`). Watchers do
   not survive a restart: the next tool call catches up (`tasks._catch_up`: an ended task is reported then, one
   still going is watched again).
+- **In a folder it lives in** the rules differ (§20): no card on `task_start`, the task always works in that
+  folder in the user's default permission mode, and the reach is every task of that folder.
 - Not there: a tag on the task row saying which expert started it (the Tasks page shows it as any task), seeing
   or touching tasks it did not start, delete and erase, a wake-up of a closed main chat when a task ends.
 
@@ -1343,3 +1350,120 @@ place pack writes) and says what it wrote, what it refused, or that the expert i
 Not there: memory in a packed file that pack writes (apply installs a new expert with the memory a package
 carries, which only a hand-made file has), an apply that stops a turn, a merge of an app's update into a skill of
 the same name written here (the package's replaces it; the home's history keeps the old one).
+
+## 20. Living in folders (places)
+
+Owner, 2026-12-15: "the places can be a sort of regex or some else filter. we add one to each bot based on that it
+decides which folders it can show on", and "for the edits, i don't think we need approval cards. the experts
+should be able to just spawn and manage tasks in that project on their own" (D1689). This is the per-folder half of
+the "characters" prototype folded into experts; nothing else of that prototype is here.
+
+**Patterns.** `expert.json` gains `places`: at most 20 patterns of at most 300 characters (`places.clean`; the
+dialog's "Lives in" field, one per line). An expert lives in a folder when any matches (`places.matches`):
+
+| form | matches |
+|---|---|
+| `has:<name>` | a folder that directly holds a file or folder called `<name>` |
+| `re:<regex>` | `re.fullmatch` on the folder's absolute path, `/` separators |
+| anything else | a glob on the absolute path: `~` expanded, `*` within one segment, `**` any number of segments, `?` one character; one that does not start with `/` or `~` matches trailing segments (`projects/*`) |
+
+`places.root_of(expert, path)` starts at `path`'s folder and walks up at most 40 levels; the first ancestor that
+matches is the place's folder, so a file or subfolder of a place belongs to it. Never a place: the filesystem
+root, the user's home directory itself, anything inside the experts root, the app's state folder, `~/.claude`, a
+folder that does not exist. No patterns: the expert lives nowhere and nothing in this section applies to it.
+
+**On disk**, inside the expert's home, never in the folder:
+
+    <home>/places/<slug of the folder name>-<pid>/
+      place.json            {id, dir, name, created}
+      CLAUDE.md             the place's charter (home.PLACE_CHARTER), rewritten at each launch; ends `@memory.md`
+      memory.md             what it knows about THIS folder, one counted fact per line
+      .claude/settings.json autoMemoryEnabled false
+      .expert/state.json    app state, not in git: {main, folded, sources, tasks, task_notes, last_digest, run}
+    <root>/.state/digest/<id>-<pid>/   the scratch folder a place's learning run works in
+
+A place is known by its folder's path: a folder that moved is a new place, and the old one stays listed with
+`exists: false` until the user removes it. `places.ensure` makes one (commit "Moved into <name>"); `places.leave`
+ends its sessions and moves it to `.state/trash/`. The home's `CLAUDE.md`, memory and `.claude/skills` are
+ancestors of the place's folder, so Claude Code loads the expert's charter, its own memory and its skills in a
+place chat by itself (checked live with the CLI). `place.json` sits where the place's own session can write, so
+the folder it names is never trusted as read: `places.checked_dir` answers it only while the patterns still put
+the expert exactly there, and every grant, refusal and task start asks `checked_dir`.
+
+**Sessions** (`launch._place_spec`). Two start keys join §3's:
+
+| key | what | target | started by |
+|---|---|---|---|
+| `<id>:place.<pid>` | the place's one chat | the place's folder in the home | pages |
+| `<id>:digest.<pid>` | the place's learning run | the scratch folder | the server only (`agent._expert_server_key` drops a page's) |
+
+A place chat's spec has the services servers and `expert_tasks`, no `ask`, and three fields only it has, folded by
+`agent._claude_argv`: `read_dirs` (the folder, readable with no card), `deny_dirs` (the folder and the place's
+`.expert/`: every editing tool is refused there in every permission mode) and `allow` (the six task tools, called
+with no card). The chat itself runs in the user's permission mode like a main chat. A start with no `session_id`
+continues the recorded chat (`routers/claude_agent._expert_main_resume`); Clear folds it as a main chat's.
+
+**Tasks from a place chat** (`tasks._place_call`). The session token names the place (`launch.token_place`):
+
+- `task_start` always works in the place's folder (`folder` is ignored), raises no card, and the task runs in the
+  user's default permission mode (`tasks.place_mode`: Preferences › Approvals, as a task they start themselves).
+- Reach: every task that works in that folder (its target or project is the folder or inside it), whoever started
+  it, and the ones the place started. Send, stop and archive as §16.
+- Hearing back as §16, into the place's chat, else the place's `task_notes`.
+
+**What a task in the folder is handed** (`agent._record_experts`, `_experts_note`). `experts.on` gains
+`places: [{name, dir, memory}]` for every expert that lives at the task's target (the place is made when
+missing; the memory is its newest lines up to 4000 characters). The task prompt says the expert lives in the
+folder, gives those notes between `---` rules as reference material (the user's request and the folder's own
+files win), tells it to call `expert_pull` first, and to send a note only for a rule that should hold beyond the
+folder. Such a task is not also queued in the expert's own inbox (`update.point`): the folder's learning run reads
+it.
+
+**Learning** (`place_learn.py`, `transcripts.py`). A place's sources are its chat and the tasks whose working
+folder is its folder, each a record in its state (`{path, line, kind, title, at, waiting}`), noted when a turn
+ends (`history.turn_ended`) or found by listing the transcript folders (`discover`); a place first looked at reads
+14 days back. The run (`digest`) is a fresh unattended session with no servers in the scratch folder, which the
+app fills with a copy of the memory, `folder.md` (the folder's listing and the head of its README / CLAUDE.md)
+and one excerpt file per waiting conversation. It rewrites `memory.md` and writes `lessons.md`: what may hold
+outside the folder, one per line, tagged `user`, `here`, `worked` or `failed`. The app lands it (`_land`): the
+memory merged with what the place wrote meanwhile, the lessons as one note "Lessons from <folder>" in the
+expert's inbox (§5), one commit "Folder memory: <folder>" with the run's reply as its body. The expert's own
+learning run (§6) then weighs those lessons like notes. A failed run changes nothing and what waited still waits.
+`scheduler.tick` runs due digests (something waits, 24 h since the place's last) before `update.due`; Learn now
+runs every waiting digest, then the update.
+
+**HTTP**, under `/api/experts` (§10's rules):
+
+| route | answer |
+|---|---|
+| list row | `+ places` (patterns), `place_count`, `waiting` (conversations waiting across its places); `updating` is true while a digest runs too |
+| `POST /`, `PATCH /{id}` | accept `places`; a bad pattern is a 400 with a plain sentence |
+| `GET /here?path=` | `{experts: [{id, name, about, face, backend, model, effort, dir, place \| null}]}`: who lives at `path` |
+| `GET /{id}/places` | `{places: [PlaceRow]}`, latest activity first |
+| `POST /{id}/places` `{path}` | `{place}`: ensure; 400 when the expert does not live there |
+| `GET`, `DELETE /{id}/places/{pid}` | `{place}`; leave |
+| `GET …/chat`, `POST …/chat/clear` | the shapes of `/{id}/chat` and `/{id}/chat/clear` |
+| `GET`, `PUT …/memory` | `{text}`; `{text, base?}` (merged with `base` when the file moved on), commit "You edited what it knows about <name>" |
+| `GET …/waiting` | `{waiting: [{kind: "chat" \| "task", title, at}]}` |
+| `POST …/learn` | `{started}`: this place's digest now; 409 while one runs |
+
+    PlaceRow = {id, expert, key: "<id>:place.<pid>", home, dir, name, exists, created,
+                last: {text, at} | null, facts, waiting, working, tasks_running}
+
+**UI.**
+- The expert dialog's "Lives in" field (`ExpertDialog.tsx`, `#spplaces`).
+- The Claude panel's New task landing (`apps/claude/ui/Home.tsx`, `useExpertsOnLanding`, `ExpertPlaceCard`,
+  `PlaceChat`): one card per expert `/here` answers for the landing's folder, under the composer; a press ensures
+  the place and shows its chat in place of the landing, with a "New task" back button. The open chat survives a
+  reload of the panel (`sessionStorage` `fused.expertplace.open:<file>`).
+- The Bots page: an expert with patterns or places has a **Folders** tab (`ExpertFolders.tsx`); a folder opened
+  from it (`/bots/<id>/<pid>`) shows that place's chat in the middle column and a **This folder** tab: its memory
+  (edited as text), what waits, "Learn from this folder now", "Open folder" and "Remove".
+- Shared by both apps: `platform/lib/expert-places.ts`.
+
+**Not there.** Only the Claude backend folds `read_dirs`, `deny_dirs` and `allow`: on Copilot or Cursor a place
+chat has the charter's rules but no enforced edit refusal, no card-free read, and learning assumes Claude
+transcripts. The edit refusal covers the editing tools, not a shell command (the charter forbids that; nothing
+enforces it). A renamed or moved folder is a new place. Places are local to this machine: an exported
+`.fusedexpert` file (§17, built by member name) carries neither the patterns nor any place's memory. A `re:` pattern has no time limit.
+

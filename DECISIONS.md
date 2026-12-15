@@ -6172,3 +6172,8 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1689: An expert lives in the folders its patterns match, with one chat and one memory per folder (2026-12-15)
+- **Decision.** An expert's manifest lists patterns (`has:<name>`, `re:<regex>`, a path glob). In each matching folder it has a card on the New task page, one ongoing chat and a memory of that folder, kept in its home. That chat reads the folder but its editing tools are refused there; it starts and manages the folder's tasks with no approval card, in the user's default permission mode. Tasks in the folder are handed its notes; a per-folder learning run feeds the expert's own.
+- **Why.** Akshil, 2026-12-15: "the places can be a sort of regex or some else filter … based on that it decides which folders it can show on"; "i don't think we need approval cards. the experts should be able to just spawn and manage tasks in that project on their own". One bot architecture, not a second one beside experts.
+
