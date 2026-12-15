@@ -18,7 +18,7 @@ from fastapi.responses import (
 )
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
-from fused_render import netlog
+from fused_render import netlog, reveal
 from fused_render.server import dirpicker
 from fused_render.server.common import _error, _require_fused, logger
 from fused_render.server.gitignore import _git_ignored_cached, _is_repo_root
@@ -509,25 +509,12 @@ def api_fs_reveal(body: dict = Body(...), x_fused: str | None = Header(default=N
     # `select`: a directory too is shown selected in its parent folder (the
     # explorer's flat "Reveal in Finder" on an app or canvas), not opened.
     is_dir = os.path.isdir(path) and not body.get("select")
-    if sys.platform == "win32":
-        # A directory opens in Explorer via the shell verb; a file is revealed
-        # selected inside its folder (`explorer /select,` wants backslashes).
-        # Explorer exits 1 even on success, so the exit code is never read.
-        if is_dir:
-            os.startfile(path)  # type: ignore[attr-defined]
-            return JSONResponse({"ok": True})
-        cmd = ["explorer", f"/select,{os.path.normpath(path)}"]
-    elif sys.platform == "darwin":
-        cmd = ["open", path] if is_dir else ["open", "-R", path]
-    else:
-        # Trailing slash stripped first: dirname("/a/b/") is "/a/b" itself.
-        cmd = ["xdg-open", path if is_dir else os.path.dirname(os.path.normpath(path))]
-    # posix-spawn-exempt: `cmd` is assembled above as "open"/"xdg-open"/
-    # "explorer" — the OS's file-manager launcher, never git. The static sweep in
-    # tests/test_git_posix_spawn.py cannot see through the variable to know
-    # that, and this file's own `e["git"] = status` a few lines up (a JSON
-    # field name, not an argv) is enough to put it in the sweep's scope.
-    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        shown = reveal.open_path(path, open_dir=is_dir)
+    except OSError as e:
+        return _error(f"could not open the file manager: {e}", status=500)
+    if not shown:
+        return _error("no file manager to show this path in on this machine", status=501)
     return JSONResponse({"ok": True})
 
 
