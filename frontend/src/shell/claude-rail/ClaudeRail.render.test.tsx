@@ -435,10 +435,10 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // …AND A DRAFT'S RING AND ROW (D1689): its new chat in the panel, the
+  // …AND A DRAFT'S RING AND ROW (D1692): its new chat in the panel, the
   // draft in the composer, as a task's; an old unsent-chat draft (`new:<file>`,
   // which no landing holds) keeps its New task card.
-  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1689)", async () => {
+  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1692)", async () => {
     const draftRow = (key: string, title: string, over: Partial<Task> = {}) =>
       chat(key, { kind: "draft", session_id: "", status: "upcoming", title, happened_at: 9_500, last_active: 9_500, ...over } as Partial<Task>);
     const form = draftRow("draft:f1", "Form draft", { draft_kind: "task", draft_id: "f1" } as Partial<Task>);
@@ -743,8 +743,8 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const textOf = (n: { children: unknown[] }): string =>
       n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
     const r = await mountRail({ chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    // Eight in one list: two rings and "6+".
-    expect(mores(r)).toEqual([["active", "6+"]]);
+    // Eight in one list: two rings and "6" — the exact count, no plus (D1690).
+    expect(mores(r)).toEqual([["active", "6"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
     expect(slots.length).toBe(3);
     expect(seps(r)).toBe(0);

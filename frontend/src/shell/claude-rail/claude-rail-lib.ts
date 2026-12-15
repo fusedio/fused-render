@@ -858,11 +858,14 @@ export function moreWords(hidden: number, withBots = false): string {
   return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
 }
 
-/** The count item's words: how many tasks it stands for, then a plus —
- *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
- *  9+"). */
+/** The count item's words: how many tasks it stands for — never more than
+ *  one digit (owner, 2026-11-30: "two plus, have a cap at 9+"). THE PLUS
+ *  ONLY WHERE THE NUMBER IS CUT (D1690; QA: "with exactly four hidden items
+ *  the count reads 4+"): up to nine it is the exact count, "4"; past nine,
+ *  "9+". */
 export function moreLabel(hidden: number): string {
-  return `${Math.min(Math.max(hidden, 1), 9)}+`;
+  const n = Math.max(hidden, 1);
+  return n > 9 ? "9+" : String(n);
 }
 
 /** The folder a place's tasks are filed under on the Tasks page (its Project
