@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T06:21:34.660Z",
+  "createdAt": "2026-12-15T15:18:33.799Z",
   "payload": {
     "actions": [
       {
@@ -26,10 +26,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Typed \"Gamma\" into the Search tasks box. The list now shows only \"Gamma cleanup\" (T002); \"Beta digest\" (T001) was removed from the list.",
+    "summary": "Searched tasks for \"Gamma\": the search box holds \"Gamma\" and the list is filtered to \"1 task\", showing only \"Gamma cleanup\" (T002).",
     "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
     "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
     "endAnchors": [
+      {
+        "role": "status",
+        "name": "1 task"
+      },
       {
         "role": "searchbox",
         "name": "Search tasks",
@@ -37,16 +41,11 @@
         "value": "Gamma"
       },
       {
-        "role": "link",
-        "name": "Super Bot — idle"
+        "text": "1 task"
       },
       {
-        "role": "list",
-        "name": "Pinned bots"
-      },
-      {
-        "role": "listitem",
-        "name": "Super Bot — idle"
+        "role": "button",
+        "name": "Clear search"
       }
     ],
     "goneAnchors": [
@@ -66,7 +65,7 @@
         "text": "Beta digest"
       }
     ],
-    "endWaitMs": 12884,
+    "endWaitMs": 10110,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

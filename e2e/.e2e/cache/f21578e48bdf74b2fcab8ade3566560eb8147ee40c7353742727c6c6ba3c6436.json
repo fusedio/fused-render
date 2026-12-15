@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:32:02.966Z",
+  "createdAt": "2026-12-15T15:14:53.767Z",
   "payload": {
     "actions": [
       {
@@ -24,10 +24,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Tapped the \"Installed\" link in the Community iframe. The URL is now /marketplace/installed. The page shows an \"Installed\" heading and the empty state \"Nothing installed yet\" with a \"Browse apps\" button.",
+    "summary": "Installed section of Community is open (/marketplace/installed). The iframe shows the \"Installed\" heading with the \"Nothing installed yet\" empty state and a \"Browse apps\" button; the Installed link is focused.",
     "startPath": "/marketplace?_tabs=%2Fhome,.",
     "endPath": "/marketplace/installed?_tabs=%2Fhome,.",
     "endAnchors": [
+      {
+        "role": "link",
+        "name": "Super Bot"
+      },
       {
         "role": "heading",
         "name": "Installed"
@@ -43,19 +47,19 @@
         "name": "Browse apps"
       },
       {
-        "role": "link",
-        "name": "Super Bot — idle"
-      },
-      {
         "role": "list",
         "name": "Pinned bots"
       },
       {
         "role": "listitem",
-        "name": "Super Bot — idle"
+        "name": "Super Bot"
       }
     ],
     "goneAnchors": [
+      {
+        "role": "status",
+        "name": "Loading pinned bots"
+      },
       {
         "text": "All"
       },
@@ -79,16 +83,9 @@
       {
         "role": "toolbar",
         "name": "Categories"
-      },
-      {
-        "role": "button",
-        "name": "All 0",
-        "states": [
-          "pressed"
-        ]
       }
     ],
-    "endWaitMs": 13486,
+    "endWaitMs": 10109,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

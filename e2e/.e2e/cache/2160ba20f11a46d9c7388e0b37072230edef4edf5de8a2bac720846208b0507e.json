@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:16:59.567Z",
+  "createdAt": "2026-12-15T15:15:12.530Z",
   "payload": {
     "actions": [
       {
@@ -23,9 +23,9 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "A single click on \"notes\" opened the folder. The URL is now .../project/notes, the tab and breadcrumb read \"notes\", and the listing shows journal.md (10 B, 1 item).",
-    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/34ae9e4a-b622-41eb-9b2e-b722d17bb744/project?_tabs=%2Fhome,.",
-    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/34ae9e4a-b622-41eb-9b2e-b722d17bb744/project/notes?_tabs=%2Fhome,.",
+    "summary": "A single click on \"notes\" opened the folder. The URL now ends in /project/notes, the \"notes\" tab is selected, the breadcrumb ends at \"notes\", and the listing shows journal.md (1 item).",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/79a384d8-f652-4640-b802-7969c1b189f3/project?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/79a384d8-f652-4640-b802-7969c1b189f3/project/notes?_tabs=%2Fhome,.",
     "endAnchors": [
       {
         "role": "link",
@@ -42,14 +42,6 @@
         "name": "10 B"
       },
       {
-        "role": "button",
-        "name": "New task on notes"
-      },
-      {
-        "role": "link",
-        "name": "Super Bot — idle"
-      },
-      {
         "role": "document",
         "name": "notes – Fused Render"
       },
@@ -59,6 +51,14 @@
         "states": [
           "selected"
         ]
+      },
+      {
+        "role": "iframe",
+        "name": "notes"
+      },
+      {
+        "role": "cell",
+        "name": "journal.md"
       }
     ],
     "goneAnchors": [
@@ -67,10 +67,6 @@
       },
       {
         "text": "data"
-      },
-      {
-        "role": "button",
-        "name": "New task on project"
       },
       {
         "role": "document",
@@ -96,7 +92,7 @@
         "name": "notes"
       }
     ],
-    "endWaitMs": 12830,
+    "endWaitMs": 10116,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

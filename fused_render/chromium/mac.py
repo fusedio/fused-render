@@ -120,11 +120,15 @@ def _load() -> None:
     # the file mode is what guards the profile (cookies, local storage).
     os.makedirs(cache, mode=0o700, exist_ok=True)
     os.chmod(cache, 0o700)
+    from fused_render import browser_policy
     from fused_render.mac_window import THEME_HANDLER_NAME, USER_AGENT_MARKER
 
+    # Every page of every view gets these shims — a web page in a browser
+    # tab too (SPEC §58), whose messages go to that view's own delegate
+    # (`browser_views._BrowserDelegate`), never to a window's.
     engine = engine_cls.startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_(
         engine_dir, cache, USER_AGENT_MARKER,
-        [THEME_HANDLER_NAME, window_policy.WORKSPACE_HANDLER_NAME])
+        [THEME_HANDLER_NAME, window_policy.WORKSPACE_HANDLER_NAME, browser_policy.HANDLER_NAME])
     if engine is None:
         raise RuntimeError(engine_cls.lastError() or "CEF failed to start")
     with _lock:
@@ -156,6 +160,39 @@ def make_view(frame) -> object:
 
 def make_delegate(manager, window):
     return _ChromiumDelegate.alloc().initWithManager_window_(manager, window)
+
+
+def _open_external_from(manager, window, url) -> None:
+    """An external link of ``window``'s own page: a browser TAB of that
+    window while it has browser tabs on (SPEC §58, `browser_views`), else the
+    default browser as ever. Only a web address is a tab — a deep link
+    (`fused-render://`, `mailto:`) always leaves through LaunchServices."""
+    browser = getattr(window, "browser", None)
+    if browser is not None and window_policy.classify(url, manager.port) == "external":
+        try:
+            if browser.open_tab(url):
+                return
+        except Exception:  # noqa: BLE001 — the link still opens somewhere
+            logger.exception("could not open %s as a browser tab", url)
+    from fused_render.mac_window import _open_external
+
+    _open_external(url)
+
+
+def _drop_browser_views(window) -> None:
+    """The host page of ``window`` died: its browser tabs' views go with it
+    (SPEC §58). Left over a dead page they would cover it and keep the
+    window's Reload for themselves, so a second crash — the one no automatic
+    reload follows — could not be recovered with ⌘R. The reloaded host's
+    hello builds them again (`WindowManager.browser_message`)."""
+    browser = getattr(window, "browser", None)
+    if browser is None:
+        return
+    try:
+        browser.close_all()
+    except Exception:  # noqa: BLE001 — the window is recovering: nothing here may stop it
+        logger.debug("closing browser views after a renderer crash failed", exc_info=True)
+    window.browser = None
 
 
 # ---- the delegate -----------------------------------------------------------------
@@ -199,9 +236,7 @@ class _ChromiumDelegate(NSObject):
             # A tab of this window when it is a workspace host (tabs mode).
             self._manager.open_from(url, self._window)
         else:
-            from fused_render.mac_window import _open_external
-
-            _open_external(url)
+            _open_external_from(self._manager, self._window, url)
         return POLICY_CANCEL
 
     @_sig(_SIG_POLICY_RESPONSE)
@@ -222,6 +257,8 @@ class _ChromiumDelegate(NSObject):
         # Same contract as WebKit's: one automatic reload per window, ever.
         window = self._window
         label = (window.key or "home") if window is not None else "?"
+        if window is not None:
+            _drop_browser_views(window)
         if self._crash_reloaded or window is None:
             logger.warning("chromium renderer died under window %s again; not reloading", label)
             return
@@ -249,9 +286,7 @@ class _ChromiumDelegate(NSObject):
         if route in ("tab", "popup"):
             return self._manager.open_chromium_popup(url).webview
         if route == "external":
-            from fused_render.mac_window import _open_external
-
-            _open_external(url)
+            _open_external_from(self._manager, window, url)
         return None
 
     @_sig(b"v@:@")
@@ -398,6 +433,14 @@ class _ChromiumDelegate(NSObject):
                 # frame cannot clear the flag or ask for a window.
                 if window is not None:
                     self._manager.workspace_message(window, body)
+                return
+            from fused_render import browser_policy
+
+            if str(name) == browser_policy.HANDLER_NAME:
+                # The host document driving its browser tabs' views (SPEC
+                # §58). Main frame only, like the channel above.
+                if window is not None:
+                    self._manager.browser_message(window, body)
                 return
             if str(name) != THEME_HANDLER_NAME:
                 return

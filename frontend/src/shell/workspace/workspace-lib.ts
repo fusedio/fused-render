@@ -23,12 +23,16 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
+import { hostOf, webUrlOf } from "./browser/browser-lib";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
  *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
  *  only its own address. */
 export const NEW_TAB_URL = "/new-tab";
+/** A BROWSER TAB's page (SPEC §58): `/browser?url=<web url>`, its slot
+ *  covered by a native web view. Blank, `/browser` alone. */
+export const BROWSER_URL = "/browser";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 /** HOW MANY OF THE STRIP'S FIRST TABS ARE PINNED (Chrome's pinned tabs; owner,
@@ -119,6 +123,7 @@ const SHELL_ROUTES = new Set([
   "/skills",
   "/install",
   "/new-tab",
+  "/browser",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -208,6 +213,11 @@ function isLayoutSentinel(path: string): boolean {
   return /^\/explorer\/(view|embed)\/_(panel|tab)$/.test(path);
 }
 
+/** Is `url` a browser tab's page (`/browser`, any query)? */
+export function isBrowserUrl(url: string): boolean {
+  return splitUrl(url).path === BROWSER_URL;
+}
+
 /** `samePage` without the Git half: the same path (and, where the query is
  *  the page, the same query), whatever mode an explorer view is in. A PINNED
  *  tab's own page is this: it switches its modes in place, Git too, and any
@@ -217,7 +227,8 @@ export function samePath(a: string, b: string): boolean {
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
   if (norm(pa.path) !== norm(pb.path)) return false;
-  if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
+  // …and a browser tab's: its query names the web page it is on.
+  if (!isSpaUrl(a) || isLayoutSentinel(pa.path) || pa.path === BROWSER_URL) return pa.query === pb.query;
   return true;
 }
 
@@ -230,6 +241,9 @@ export function samePath(a: string, b: string): boolean {
  */
 export function samePinnedPage(pinned: string, url: string): boolean {
   if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  // A pinned BROWSER tab browses freely (SPEC §58): every web page it goes to
+  // is its own page, never one it is sent back from.
+  if (isBrowserUrl(pinned) && isBrowserUrl(url)) return true;
   // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
   // frame redirects itself to the split's first pane (App.tsx), and that is
   // still the pin's page — put back, it would redirect again, forever. The
@@ -495,8 +509,13 @@ export function showNavigates(at: string, url: string): boolean {
  *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked.
+ * A WEB PAGE (`/browser`, SPEC §58) is always a new tab at the end: it never
+ * reuses another browser tab (the host shows a tab already on that exact web
+ * url before it asks, browser-host), and the + menu's "Browser" is a new
+ * blank one each time.
  */
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
+  if (isBrowserUrl(url)) return { kind: "append" };
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
@@ -623,6 +642,9 @@ export function hopStaysInTab(from: string, to: string, hint?: HopHint, pinned =
  * Back / Forward inside the tab.
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
+  // Two browser tabs may show one site (SPEC §58): a browser tab going where
+  // another one is never yields to it.
+  if (isBrowserUrl(url)) return -1;
   const own = urls[self];
   // The Bots tab going to another of its own pages is not moving either; any
   // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
@@ -1025,6 +1047,7 @@ export type TabKind =
   | "settings"
   | "newtab"
   | "git"
+  | "web"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -1048,6 +1071,7 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
   [NEW_TAB_URL, "New tab", "newtab"],
+  [BROWSER_URL, "Browser", "web"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -1147,6 +1171,8 @@ export function tabLabel(
     // that interim title is no name (D1595 — the strip flashed it).
     if (bare && bare !== brand && !(fallback && bare === urlFileLeaf(url))) return bare;
   }
+  // A browser tab before its page has a title: the site it is on.
+  if (path === BROWSER_URL) return hostOf(webUrlOf(url)) ?? "Browser";
   const route = routeOf(path);
   if (route) return route[1];
   if (fallback) return fallback;

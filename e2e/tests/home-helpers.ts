@@ -14,6 +14,7 @@
 // - `offlineCatalog`: Community's catalog is fetched live from the network
 //   (`/api/marketplace/catalog`); the page is shown a fixed, empty one.
 // - `taskDetails`: the GET /api/tasks fields tasks.list() leaves out.
+import { readFileSync } from 'node:fs';
 import { expect } from 'e2e';
 import { test as base } from './explorer-helpers.ts';
 
@@ -82,6 +83,12 @@ const EMPTY_MODEL_CACHE = {
   repos: [],
 };
 
+/** A fixed model catalog, as GET /api/ai/catalog shapes it: one capability,
+ *  nothing downloaded, no Apple tier, 16 GB of RAM. The real one takes
+ *  seconds and depends on this machine (RAM, chip, OS, disk), so the Models
+ *  tab's recorded end screen never replayed. */
+const FIXED_AI_CATALOG = JSON.parse(readFileSync(new URL('./ai-catalog.json', import.meta.url), 'utf8')) as { capabilities: { capability: string }[] };
+
 /** A catalog with no apps, as GET /api/marketplace/catalog shapes it. */
 const EMPTY_CATALOG = {
   status: 'ok',
@@ -120,6 +127,9 @@ export const test = base.extend<{
   offlineModels: async ({ browser }, use) => {
     await browser.route({ method: 'GET', url: /\/api\/ai-models(\?.*)?$/ }, async (route) => {
       await route.fulfill({ json: EMPTY_MODEL_CACHE });
+    });
+    await browser.route({ method: 'GET', url: /\/api\/ai\/catalog(\?.*)?$/ }, async (route) => {
+      await route.fulfill({ json: FIXED_AI_CATALOG });
     });
     await browser.route({ method: 'GET', url: /\/api\/ai\/metrics(\?.*)?$/ }, async (route) => {
       const upstream = await route.fetch();

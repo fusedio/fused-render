@@ -285,6 +285,28 @@ def test_renderer_crash_reloads_once(mac):
     assert window.loads == ["http://127.0.0.1:1777/x"]
 
 
+def test_a_host_that_died_takes_its_browser_views_with_it(mac):
+    """SPEC §58: left over a dead host page the views would cover it and keep
+    the window's Reload — after the second crash (no automatic reload) ⌘R
+    could never bring the host back. Both crashes drop them; the reloaded
+    host's hello builds them again."""
+    d, manager, window, *_ = _delegate(mac, host=True)
+    closed = []
+    window.browser = types.SimpleNamespace(close_all=lambda: closed.append("first"))
+    d.chromiumViewRenderProcessDidTerminate_(None)
+    assert closed == ["first"] and window.browser is None
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+    def boom():
+        closed.append("second")
+        raise RuntimeError("view already gone")
+
+    window.browser = types.SimpleNamespace(close_all=boom)   # the reloaded host's views
+    d.chromiumViewRenderProcessDidTerminate_(None)            # no reload this time…
+    assert closed == ["first", "second"] and window.browser is None   # …and still dropped
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+
 def test_kvo_goes_through_the_shared_follow_page(mac):
     d, manager, window, *_ = _delegate(mac)
     d.observeValueForKeyPath_ofObject_change_context_("URL", None, None, None)
@@ -343,3 +365,62 @@ def test_loading_the_framework_does_not_scan_every_class(mac, monkeypatch, tmp_p
     (args, kwargs), = calls
     assert kwargs.get("scan_classes") is False
     assert looked_up == ["FRChromiumEngine"]
+
+
+# ---- browser tabs (SPEC §58) ------------------------------------------------------
+
+def test_an_external_link_is_a_browser_tab_while_the_window_has_them(mac):
+    """A window whose host turned browser tabs on (`BrowserViews.open_tab`
+    answers True) keeps its external links; one that has not, or whose
+    views say no, sends them to the default browser as ever."""
+    d, _manager, window, *_ = _delegate(mac)
+    tabs = []
+    window.browser = types.SimpleNamespace(open_tab=lambda url: tabs.append(url) or True)
+    assert d.chromiumView_decidePolicyForNavigationAction_(
+        None, _action("https://github.com/x")) == mac.POLICY_CANCEL
+    assert d.chromiumView_createViewForPopupWithURL_(None, _url("https://example.com/")) is None
+    assert tabs == ["https://github.com/x", "https://example.com/"]
+    assert mac._mw.opened_external == []
+    # A deep link is another app's, never a tab.
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("fused-render://relaunch"))
+    assert tabs == ["https://github.com/x", "https://example.com/"]
+    assert mac._mw.opened_external == ["fused-render://relaunch"]
+    # Browser tabs off in that window: the default browser.
+    window.browser = types.SimpleNamespace(open_tab=lambda url: False)
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("https://github.com/y"))
+    assert mac._mw.opened_external[-1] == "https://github.com/y"
+    # A tab that could not be asked for must not cost the link.
+    def boom(url):
+        raise RuntimeError("host gone")
+    window.browser = types.SimpleNamespace(open_tab=boom)
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("https://github.com/z"))
+    assert mac._mw.opened_external[-1] == "https://github.com/z"
+
+
+def test_the_browser_channel_goes_to_the_manager(mac):
+    from fused_render import browser_policy
+
+    d, manager, window, *_ = _delegate(mac)
+    got = []
+    manager.browser_message = lambda w, body: got.append((w, body))
+    d.chromiumView_didReceiveScriptMessage_body_(None, browser_policy.HANDLER_NAME, '{"op":"hello"}')
+    assert got == [(window, '{"op":"hello"}')]
+    assert manager.messages == [] and window.themes == []
+
+
+def test_every_page_gets_the_browser_channel(mac, monkeypatch, tmp_path):
+    from fused_render import browser_policy, chromium
+
+    started = []
+    engine = types.SimpleNamespace(cefVersion=lambda: "139")
+    engine_cls = types.SimpleNamespace(
+        startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_=(
+            lambda *a: started.append(a) or engine),
+        lastError=lambda: None)
+    monkeypatch.setattr(chromium, "is_ready", lambda *a, **k: True)
+    monkeypatch.setattr(chromium, "engine_dir", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(chromium, "framework_path", lambda *a, **k: str(tmp_path / "FusedChromium.framework"))
+    monkeypatch.setattr(chromium, "profile_dir", lambda *a, **k: str(tmp_path / "profile"))
+    monkeypatch.setattr(mac.objc, "lookUpClass", lambda name: engine_cls)
+    assert mac.available() is True
+    assert browser_policy.HANDLER_NAME in started[0][3]

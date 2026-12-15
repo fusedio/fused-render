@@ -40,6 +40,11 @@
 //     the parent's keys are as before.
 // Each opening of a list starts it unfiltered.
 //
+// "BROWSER" closes the strip's menu where web pages open as tabs (SPEC §58;
+// the feature on, the desktop app's Chromium window): a row under Files, no
+// list behind it — a blank browser tab, its address field taking the
+// keyboard. Nowhere else, and never in the left bar's copy.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -107,7 +112,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Globe, Plus, Search, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -126,6 +131,7 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
+import { BROWSER_URL } from "./workspace-lib";
 import {
   filterNewTabRows,
   NEW_TAB_APPS_PAGE,
@@ -533,6 +539,7 @@ function keyboardHolder(): HTMLElement | null {
 
 export default function NewTabMenu({
   home,
+  browser = false,
   open,
   onOpenChange,
   onOpenPage,
@@ -545,6 +552,8 @@ export default function NewTabMenu({
   at = null,
 }: {
   home: string;
+  /** Browser tabs are on (SPEC §58): a "Browser" row closes the strip's menu. */
+  browser?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
@@ -1274,6 +1283,20 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
+            {browser && (
+              <DropdownMenuItem
+                className={ITEM}
+                onClick={() => {
+                  picked.current = "page";
+                  onOpenPage(BROWSER_URL);
+                }}
+              >
+                <span className="ws-newtab-ico" aria-hidden="true">
+                  <Globe {...LUCIDE} />
+                </span>
+                <span className="ws-newmenu-name">Browser</span>
+              </DropdownMenuItem>
+            )}
           </>
         ) : (
           <>

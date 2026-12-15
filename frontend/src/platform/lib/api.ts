@@ -45,6 +45,10 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
+  // Do web links open as browser tabs (`browser_tabs_enabled`, SPEC §58)? Here,
+  // not only in Prefs, because the shell decides before its first render.
+  // Absent (older server) reads as off.
+  browser_tabs_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1713,6 +1717,9 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
+  // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
+  // default). Optional: absent (older server) reads as off.
+  browser_tabs?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2302,6 +2309,10 @@ export function putHolidayDecorationsEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
+}
+
+export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_tabs_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
