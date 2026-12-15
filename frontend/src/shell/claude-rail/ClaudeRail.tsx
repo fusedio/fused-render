@@ -3531,6 +3531,10 @@ export function ClaudeRail({
    *  place in the left tab comes with it (owner, 2026-12-07: "click from
    *  dropdown +9 one doesn't open the active tab"; `showPlaceTab`). */
   const openInPanel = (t: TaskPulseTask, row: Task | null): boolean => {
+    // ONE COMPOSER PER DRAFT (D1687): a draft whose New task card stands is
+    // the card's, from every door — a ring, a count-list row or the + menu's
+    // rows, seated or not (Bugbot on #2992).
+    if (row && isDraftTask(row) && !!card?.pop && card.door === t.key) return false;
     if (panel.open && panelShowsTask(panel.shows, t)) {
       showPlaceTab(t);
       return true;

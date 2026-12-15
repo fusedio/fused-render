@@ -6160,7 +6160,7 @@ Amended by D1685.
 
 ## D1684: Under the inbox flag a row of the count item's list opens its task in one click, as a listed ring (2026-12-14)
 Amends D1617, D1661.
-Amended by D1687 (an unsent chat opens so too).
+Amended by D1687 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
 
@@ -6174,7 +6174,7 @@ Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
-## D1687: An unsent chat's ring and count-list row open its tab and its chat in the panel (2026-12-15)
+## D1687: A New task draft's ring and count-list row open its tab and its new chat in the panel (2026-12-15)
 Amends D1661, D1684.
-- **Decision.** In the left bar's inbox, the ring of an unsent chat (a `new:<file>` draft row) and its row in the count item's list open as a task's do: the draft's folder as the active left tab and, in the right panel, the new chat on the file its key names, whose composer brings the saved words back. Its hover says its title, as every listed ring's; it no longer opens the New task popover. A New task form's draft (`draft:<id>`), which the panel cannot show, keeps its New task card, and so does an unsent chat whose card already stands (one composer per draft). Favourites and pinned windows are unchanged.
+- **Decision.** In the left bar's inbox, the ring of a New task draft (a `draft:<id>` row) and its row in the count item's list open as a task's do: the draft's folder as the active left tab and, in the right panel, the new chat on the draft's target, whose composer holds the draft's words and run settings (as the New task card's Open hands them). Its hover says its title, as every listed ring's; it no longer opens the New task popover. An old unsent chat (a `new:<file>` row), which no landing holds, keeps its New task card, and so does a draft whose card already stands, from any door (one composer per draft). A second draft handed into the same landing starts from the landing's settings, not the previous draft's. Favourites and pinned windows are unchanged.
 - **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.

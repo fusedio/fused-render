@@ -3584,9 +3584,32 @@ function ChatBody(props: ChatBodyProps) {
   // in this composer (`pickedHere`). On the landing these are this new chat's
   // own local picks (`useComposerDefaults`), never the global pair.
   const heldSettingsFor = useRef<object | null>(null);
+  /** The key of the last draft handed in whose settings were laid down. */
+  const heldSettingsKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (inChat) heldSettingsKey.current = null;
+  }, [inChat]);
   useEffect(() => {
     if (inChat || !handed || !handedHere || !heldForm || heldSettingsFor.current === handed) return;
     heldSettingsFor.current = handed;
+    // A SWAP TO ANOTHER HANDED DRAFT (Bugbot on #2992: the rail's draft rings
+    // hand one draft after another into the same landing): the box's earlier
+    // draft took its settings and the reader's picks with it, so this one
+    // starts from the landing's own — what it leaves unset is not the last
+    // draft's choice.
+    const swapped = heldSettingsKey.current !== null && heldSettingsKey.current !== handed.key;
+    heldSettingsKey.current = handed.key;
+    if (swapped) {
+      pickedHere.current = new Set();
+      if (!heldForm.backend && !defaults.backendFixed && params.get("backend")) {
+        params.set({ backend: null }, { history: "replace" });
+      }
+      if (!heldForm.model) defaults.setModel("");
+      if (!heldForm.effort) defaults.setEffort("");
+      if (!heldForm.permission && params.get("permission")) {
+        params.set({ permission: null }, { history: "replace" });
+      }
+    }
     const mine = pickedHere.current;
     const wantBackend = !!heldForm.backend && heldForm.backend !== defaults.backend;
     if (wantBackend && !mine.has("backend") && !defaults.backendFixed) {
