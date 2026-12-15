@@ -793,7 +793,9 @@ function TabStrip({
                 role="tab"
                 aria-selected={t.active}
                 tabIndex={t.id === stopId ? 0 : -1}
-                title={t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
+                // The whole title in the app's instant caption (platform/lib/hints),
+                // not the browser's slow `title` (D1688); none while a drag moves it.
+                data-hint={lift ? "" : t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
                 aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : t.pinned ? t.label : undefined}
                 className={
                   "ws-tab" +
@@ -851,7 +853,7 @@ function TabStrip({
                     className="ws-tab-close"
                     tabIndex={-1}
                     aria-label={`Close ${t.label}`}
-                    title="Close tab"
+                    data-hint="Close tab"
                     onPointerDown={(e) => {
                       closeBy.current = e.pointerType || "mouse";
                     }}
@@ -879,6 +881,8 @@ function TabStrip({
         <ContextMenu
           x={menu.x}
           y={menu.y}
+          // It opens over the tab: the tab's caption is not its rows' (D1688).
+          hintStop
           autoFocus={menu.kbd === true}
           onClose={() => {
             const m = menu;
