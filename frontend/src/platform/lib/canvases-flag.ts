@@ -16,7 +16,7 @@
 // the prefs channel (api.ts `onPrefsWrittenElsewhere`), as in feature-flag.ts:
 // a document that never imports the canvases app still follows the switch.
 import { useEffect, useState } from "react";
-import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
+import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 
 let enabled: boolean | null = null;
 let reading: Promise<void> | null = null;
@@ -29,12 +29,26 @@ function set(next: boolean) {
   for (const listener of listeners) listener(next);
 }
 
+/** The newest prefs `revision` applied here, from a read or another
+ *  document's PUT (holiday-flag.ts's rule): a broadcast older than the read
+ *  already taken must not put the old answer back. None = never outdated. */
+let newest = -Infinity;
+function outdated(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < newest;
+}
+function note(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
+}
+
 function read(): Promise<void> {
   if (reading) return reading;
   const departed = generation;
   reading = getPrefsShared()
     .then((p) => {
-      if (generation === departed) set(p.canvases.enabled);
+      if (generation === departed && !outdated(p)) {
+        note(p);
+        set(p.canvases.enabled);
+      }
     })
     .catch(() => {
       // A failed read is not an answer: stay off and let the next mount retry.
@@ -53,7 +67,9 @@ export function publishCanvasesFlag(next: boolean) {
 
 if (typeof window !== "undefined") {
   onPrefsWrittenElsewhere((p) => {
-    if (p?.canvases) publishCanvasesFlag(p.canvases.enabled);
+    if (!p?.canvases || outdated(p)) return;
+    note(p);
+    publishCanvasesFlag(p.canvases.enabled);
   });
 }
 

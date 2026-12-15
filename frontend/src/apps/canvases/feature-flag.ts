@@ -30,7 +30,7 @@
 // document's PUT arrives through the prefs channel (api.ts
 // `onPrefsWrittenElsewhere`) and lands here as a publish would.
 import { useEffect, useState } from "react";
-import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
+import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { publishCanvasesFlag } from "@platform/lib/canvases-flag";
 
 /** THE LAST ANSWER, REMEMBERED ACROSS A RELOAD (owner, 2026-12-03: "when I
@@ -90,12 +90,26 @@ function set(next: boolean) {
   for (const listener of listeners) listener(next);
 }
 
+/** The newest prefs `revision` applied here, from a read or another
+ *  document's PUT (holiday-flag.ts's rule): a broadcast older than the read
+ *  already taken must not put the old answer back. None = never outdated. */
+let newest = -Infinity;
+function outdated(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < newest;
+}
+function note(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
+}
+
 function read(): Promise<void> {
   if (reading) return reading;
   const departed = generation;
   reading = getPrefsShared() // single-flight across flag modules (api.ts)
     .then((p) => {
-      if (generation === departed) set(p.canvases.enabled);
+      if (generation === departed && !outdated(p)) {
+        note(p);
+        set(p.canvases.enabled);
+      }
     })
     .catch(() => {
       // A failed read is not an answer: leave `enabled` as it was (off, the
@@ -135,7 +149,9 @@ if (typeof window !== "undefined") {
   // any read in flight here. The channel drops a payload older than one this
   // page has already seen.
   onPrefsWrittenElsewhere((p) => {
-    if (p?.canvases) publishCanvasesEnabled(p.canvases.enabled);
+    if (!p?.canvases || outdated(p)) return;
+    note(p);
+    publishCanvasesEnabled(p.canvases.enabled);
   });
 }
 
