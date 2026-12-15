@@ -55,7 +55,8 @@ function useRead<T>(read: () => Promise<T>, deps: unknown[]): { data: T | null; 
 // ------------------------------------------------------------------------------------------------ Folders
 function FolderRow({ s, p, open }: { s: Expert; p: ExpertPlace; open: boolean }) {
   const counts = placeCounts(p), said = snippet(p.last?.text);
-  const chips = [...(p.exists ? [] : ["folder not found"]), ...counts];
+  // `exists` false: the folder is gone, or the expert's patterns no longer match it.
+  const chips = [...(p.exists ? [] : ["no longer lives here"]), ...counts];
   return (
     <li className="xp-row" data-folder={p.id}>
       <a className="xp-head xp-ov-link" title={`Open ${s.name}'s chat in ${p.dir}`} aria-current={open ? "page" : undefined} {...link(placeHref(s.id, p.id, location.search))}>
@@ -150,7 +151,7 @@ export function FolderTab({ s, p }: { s: Expert; p: ExpertPlace }) {
   };
   return (
     <div className="xp-tab" data-folder={p.id}>
-      <div className="xp-runhead"><b>{p.name}</b><span title={p.dir}>{[p.exists ? p.dir : "Folder not found", p.working ? "working" : "", p.tasks_running ? `${plural(p.tasks_running, "task")} running` : ""].filter(Boolean).join(" · ")}</span></div>
+      <div className="xp-runhead"><b>{p.name}</b><span title={p.dir}>{[p.exists ? p.dir : `No longer lives in ${p.dir}`, p.working ? "working" : "", p.tasks_running ? `${plural(p.tasks_running, "task")} running` : ""].filter(Boolean).join(" · ")}</span></div>
       <Section label="What it knows about this folder">
         {memory.data === null ? <p className="xp-none">{memory.err || "Loading…"}</p> : (
           <MemoryEditor text={memory.data.text} label={`What ${s.name} knows about ${p.name}`} empty="Nothing yet. It learns from the tasks and chats in this folder."

@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 SERVER = "expert_tasks"
 #: `task_start` asks the user every time, in every permission mode.
 ASK = [f"mcp__{SERVER}__{tasktools.START}"]
+#: A place's chat calls every task tool without a card (`launch.spec`'s `allow`).
+PLACE_ALLOW = [f"mcp__{SERVER}__{t}" for t in tasktools.TOOLS]
 MODE = "default"            # a task an expert starts asks before risky steps
 KEEP = 40                   # tasks the state remembers
 NOTES_KEEP = 20

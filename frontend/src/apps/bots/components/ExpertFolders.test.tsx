@@ -87,7 +87,7 @@ test("an expert that lives somewhere lists its folders, each a link to its chat 
   const t = text(r);
   expect(t).toContain("taxi");
   expect(t).toContain("Noted. Pickup times are local.");  // its last reply there, as one plain line
-  for (const chip of ["knows 3 things", "2 waiting to learn", "1 task running", "folder not found"]) expect(t).toContain(chip);
+  for (const chip of ["knows 3 things", "2 waiting to learn", "1 task running", "no longer lives here"]) expect(t).toContain(chip);
   expect(t).not.toContain("ab12cd34\"]");  // an id is never shown as text
   expect(rows[0].find((n) => n.type === "a").props.href).toBe("/bots/canvas/ab12cd34");
   // The Learning tab counts what waits in its folders, though its own inbox is empty.

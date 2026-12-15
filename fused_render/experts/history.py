@@ -406,7 +406,9 @@ def changes(home: str) -> list[dict]:
         head, _, files = block.partition("\n")
         sha, at, parents, subject = head.split("\x1f")
         names = [ln.split("\t") for ln in files.splitlines() if "\t" in ln]
-        changed = any(p.startswith(KNOWLEDGE) or _PLACE_MEMORY.fullmatch(p) for _, *ps in names for p in ps)
+        # A place's memory counts once it holds something: moving into a folder adds it empty, leaving removes it.
+        changed = any(p.startswith(KNOWLEDGE) or (st == "M" and _PLACE_MEMORY.fullmatch(p))
+                      for st, *ps in names for p in ps)
         if parents and (changed or _run(subject)):
             rows.append({"sha": sha, "at": float(at), "label": subject, "changed": changed,
                          "read": sum(st == "D" and ps[0].startswith("inbox/") for st, *ps in names),

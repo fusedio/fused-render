@@ -17,6 +17,7 @@ the answer to the run dir, and `_claude_argv` folds it into the CLI's argv:
     read_dirs   a place chat only: folders the session reads without a card (the folder it lives in)
     deny_dirs   a place chat only: folders every editing tool is refused in, in every permission mode (the same
                 folder: there a change is a task, which the place starts itself, with no `ask`)
+    allow       a place chat only: tools called with no card in any mode (its task tools, `tasks.PLACE_ALLOW`)
 
 A place chat starts in the place's own folder inside the home; its learning run in `paths.digest_dir`, with no
 servers, unattended like the update. The folder a place names is granted, refused and named only while the expert
@@ -253,5 +254,8 @@ def _place_spec(s: store.Expert, kind: str, pid: str, file: str) -> dict:
     folder = places.checked_dir(s, place)
     append = (PLACE_APPEND.format(name=place.name, dir=folder, tasks=tasks.PLACE_NOTE) if folder
               else PLACE_AWAY.format(name=place.name))
+    # No `ask`: a place starts and manages the tasks of its folder on its own, so its task tools are allowed
+    # outright (`allow`), with no card in any permission mode.
     return {**base, "mcp_servers": session_servers(s, task_tools=True, place=place.id), "append": append,
-            "policy_env": {}, **({"read_dirs": [folder], "deny_dirs": [folder]} if folder else {})}
+            "policy_env": {}, "allow": list(tasks.PLACE_ALLOW),
+            **({"read_dirs": [folder], "deny_dirs": [folder]} if folder else {})}

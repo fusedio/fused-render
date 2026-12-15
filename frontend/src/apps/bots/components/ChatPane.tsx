@@ -7,7 +7,6 @@
 // opens): the header then names the folder and carries the way back to the main chat.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceChat } from "@apps/claude/experts/PlaceChat";
-import { livesSomewhere } from "@platform/lib/expert-places";
 import { isLanHost } from "@platform/lib/host";
 import { navigateUrl } from "@platform/lib/router";
 import { screenContext } from "@platform/lib/screen-context";
@@ -52,7 +51,8 @@ export function ChatPane() {
   // The expert's folder the URL names (`/bots/<id>/<folder>`): its chat stands in the column in place of the main
   // one. `place` is its row once the folders are read; a folder that is not there (removed, a stale link, a bot
   // that lives nowhere) goes back to the main chat.
-  const { pid, place, places } = useOpenPlace(spec, !!spec && livesSomewhere(spec));
+  // Read only while a folder is open: the main chat needs none of it (the pane reads its own list).
+  const { pid, place, places } = useOpenPlace(spec, false);
   usePlacesWatch(spec?.id || "", !!pid);
   const specId = spec?.id;
   useEffect(() => {

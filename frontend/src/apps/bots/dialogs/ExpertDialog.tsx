@@ -150,9 +150,9 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
               <Textarea id="spplaces" rows={2} className="max-h-40 font-mono text-xs" spellCheck={false} value={livesIn} onChange={(e) => setLivesIn(e.target.value)}
                 placeholder={"~/projects/*\nhas:canvas.toml"} />
               <FieldDescription>
-                One per line. A folder path (<code>*</code> stands for any name), <code>has:name</code> for every folder that
-                holds a file or folder of that name, or <code>re:</code> and a regular expression for the whole path. In each
-                folder it lives in, it keeps one chat and remembers that folder. Empty: it lives nowhere.
+                One per line: a folder path (<code>*</code> matches any name), <code>has:name</code> for any folder that holds
+                a file or folder of that name, or <code>re:</code> and a regular expression. It keeps one chat and a memory
+                in each folder it lives in. Empty: it lives nowhere.
               </FieldDescription>
             </Field>
             {offered.length > 1 ? (

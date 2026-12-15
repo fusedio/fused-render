@@ -84,9 +84,11 @@ def _sources(d: dict) -> dict:
     """The state's `sources`, well-formed records only (the state file is in a folder the place's session can
     write)."""
     src = d.get("sources")
-    d["sources"] = {sid: rec for sid, rec in src.items() if isinstance(sid, str) and isinstance(rec, dict)
-                    and isinstance(rec.get("path"), str)} if isinstance(src, dict) else {}
-    return d["sources"]
+    if not isinstance(src, dict):
+        src = d["sources"] = {}
+    for sid in [k for k, rec in src.items() if not (isinstance(rec, dict) and isinstance(rec.get("path"), str))]:
+        del src[sid]  # in place: a caller's reference stays the state's own dict
+    return src
 
 
 def _line(rec: dict) -> int:

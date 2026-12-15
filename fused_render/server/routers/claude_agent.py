@@ -359,13 +359,15 @@ def _expert_main_resume(params: dict) -> None:
     a fresh start stays fresh."""
     if params.get("action") != "start" or params.get("session_id"):
         return
-    spec_id, _, kind = str(params.get("expert") or "").partition(":")
-    if kind != "main" or not spec_id:
+    key = str(params.get("expert") or "")
+    spec_id, _, kind = key.partition(":")
+    place = kind.startswith("place.")  # a place has one chat too (experts/places.py)
+    if not (kind == "main" or place) or not spec_id:
         return
     try:
-        from fused_render.experts import chat, paths
+        from fused_render.experts import chat, paths, places
 
-        main = chat.load(paths.home(spec_id)).get("main")
+        main = places.main_session(key) if place else chat.load(paths.home(spec_id)).get("main")
     except Exception:  # noqa: BLE001 - no record to continue: the start goes as sent
         return
     if main:
@@ -379,10 +381,13 @@ def _expert_after(params: dict, envelope: dict) -> None:
     res = envelope.get("result")
     if params.get("action") == "start" and params.get("expert") \
             and isinstance(res, dict) and res.get("session_id"):
-        from fused_render.experts import chat
+        from fused_render.experts import chat, places
 
         spec_id, _, kind = str(params["expert"]).partition(":")
-        chat.record_start(spec_id, kind, str(res["session_id"]))
+        if kind.startswith("place."):
+            places.record_start(str(params["expert"]), str(res["session_id"]))
+        else:
+            chat.record_start(spec_id, kind, str(res["session_id"]))
 
 
 async def agent_dispatch(body: dict, call: dict | None) -> Response:
