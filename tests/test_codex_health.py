@@ -523,7 +523,9 @@ def test_snapshot_keys_match_claude_s_and_copilot_s(monkeypatch):
     ours = set(codex_health._public(codex_health._measure(allow_shell=False)))
     assert theirs <= ours, theirs - ours
     copilots = set(copilot_health._public(copilot_health._measure(allow_shell=False)))
-    assert ours == copilots
+    # `version_error` is Copilot's alone so far (why its --version failed);
+    # the UI reads it as optional, so its absence here is the shared shape.
+    assert ours == copilots - {"version_error"}
 
 
 def test_a_missing_cli_snapshot(monkeypatch):
