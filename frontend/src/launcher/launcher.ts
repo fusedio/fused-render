@@ -13,6 +13,7 @@
 // kinds "home" and "bots"). The bottom rows sit under the list while the query is empty; a typed query ranks them
 // with everything else (launcher.py `results`), so the page keeps the server's `apps` order as it came.
 import "../styles/launcher-view.css";
+import "../platform/ui/bot-dot.css";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
 import type { LauncherRow } from "./launcher-lib";

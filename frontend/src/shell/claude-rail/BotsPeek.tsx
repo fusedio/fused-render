@@ -157,7 +157,7 @@ export function BotsPeek() {
                   {title}
                 </span>
                 <span className="claude-rail-peek-gap" aria-hidden="true" />
-                {bot && <span className={"claude-rail-peek-words" + (bot.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
+                {bot && words && <span className={"claude-rail-peek-words" + (bot.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
                 <button type="button" className="btn claude-rail-peek-open" onClick={() => api.openPage(botHref(chat))}>
                   Open
                 </button>

@@ -3299,7 +3299,7 @@ export function ClaudeRail({
             (peeked && botPinned ? " is-pinned" : "") +
             pinRing(botPinIds.includes(b.id))
           }
-          aria-label={`${name} — ${botStatusWords(b.status)}`}
+          aria-label={[name, botStatusWords(b.status)].filter(Boolean).join(" — ")}
           data-hint={hovers ? "" : name}
           data-hint-title={name}
           data-hint-side={railOpensTo()}
@@ -3845,7 +3845,7 @@ export function ClaudeRail({
             <Face b={subject} />
           </span>
           <span className="hint-row-title">{name}</span>
-          <span className="hint-row-time">{botStatusWords(b.status)}</span>
+          {botStatusWords(b.status) && <span className="hint-row-time">{botStatusWords(b.status)}</span>}
         </div>
       );
       return (

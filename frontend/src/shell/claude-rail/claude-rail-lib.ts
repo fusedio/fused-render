@@ -1104,26 +1104,10 @@ export function botRingRoute(o: { noRoom: boolean }): "door" | "card" {
   return o.noRoom ? "door" : "card";
 }
 
-/** THE BOT CARD'S STATUS WORDS (BotPeek's head): the Bots page's own
- *  vocabulary for the pulse's status string (apps/bots lib/derive
- *  `statusLabel`, which needs the full row this card does not hold) — one
- *  name for one state on the ring, in the rail and on the page. */
-export function botStatusWords(status: string): string {
-  switch (status) {
-    case "waiting":
-      return "waiting for you";
-    case "running":
-      return "running";
-    case "paused":
-      return "paused";
-    case "error":
-      return "error";
-    case "idle":
-      return "idle";
-    default:
-      return status;
-  }
-}
+/** THE BOT CARD'S STATUS WORDS (BotPeek's head, the ring's menu and label):
+ *  every surface's one vocabulary (platform/lib/bot-status, D1691) — "" for
+ *  idle, so a card over a red error the reader ignored does not say "idle". */
+export { botStatusWords } from "@platform/lib/bot-status";
 
 /** WHICH RING OF A SECTION WEARS THE ACTIVE WASH (owner, 2026-11-04: "in one
  *  section at a time only one item should be active"): the first of
