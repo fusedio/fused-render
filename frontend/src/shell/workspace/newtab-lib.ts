@@ -96,6 +96,26 @@ export interface NewTabRecent {
   openedAt: string;
 }
 
+/** One app or canvas of a kind's WHOLE list, as its own page lists it
+ *  (Home's apps row, the Canvases page) — not only the ones on the desk. */
+export interface NewTabCatalogItem {
+  path: string;
+  name: string;
+  href: string;
+  iconUrl: string | null;
+  /** A canvas: its environment's label. Null for an app. */
+  canvas: { envLabel: string } | null;
+}
+
+/** The + menu's lists past the desk (D1701): a kind's whole list, newest
+ *  first, read only while the desk holds none of that kind. Up to
+ *  NEW_TAB_MENU_FILL_MAX + 1 items (the one past the cap says "there are
+ *  more"); null or missing when not read, or not readable. */
+export interface NewTabCatalog {
+  apps?: readonly NewTabCatalogItem[] | null;
+  canvases?: readonly NewTabCatalogItem[] | null;
+}
+
 export interface NewTabInput {
   home: string;
   canvasesOn: boolean;
@@ -105,7 +125,14 @@ export interface NewTabInput {
   favourites: readonly NewTabFavourite[];
   /** The recent files, newest first. */
   recents: readonly NewTabRecent[];
+  /** What the + menu lists when nothing of a kind is recent (D1701). */
+  catalog?: NewTabCatalog;
 }
+
+/** How many of a kind's whole list the + menu shows when none of it is
+ *  recent (D1701): Home's row of apps holds about this many; "See all"
+ *  under them opens the kind's page for the rest. */
+export const NEW_TAB_MENU_FILL_MAX = 8;
 
 /** `~` for the home folder, as the sidebar spells a path. */
 export function homeRelative(fsPath: string, home: string): string {
@@ -213,6 +240,20 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
         bookmark: { id: b.id, url: b.url },
       };
     });
+  // NOTHING OF THE KIND IS RECENT, BUT THERE ARE SOME (D1701): the list is
+  // the kind's whole one, newest first and capped — never "No apps yet"
+  // over thirty apps.
+  const fill = (id: "projects" | "canvases", items: readonly NewTabCatalogItem[] | null | undefined): NewTabRow[] =>
+    (items ?? []).slice(0, NEW_TAB_MENU_FILL_MAX).map((c) => ({
+      key: id + ":" + c.path,
+      name: c.name,
+      location: c.canvas ? c.canvas.envLabel : parentLocation(c.path, home),
+      href: c.href,
+      at: null,
+      icon: c.canvas ? { kind: "canvas", src: null, canvas: tabCanvasName(c.href) } : { kind: "app", src: c.iconUrl },
+    }));
+  if (!projects.length) projects.push(...fill("projects", input.catalog?.apps));
+  if (input.canvasesOn && !canvases.length) canvases.push(...fill("canvases", input.catalog?.canvases));
   const recent: NewTabRow[] = input.recents.map((r) => ({
     key: "recent:" + r.fsPath,
     name: r.title || lastSegment(r.fsPath),
@@ -302,11 +343,16 @@ export function newTabMenu(input: NewTabInput): NewTabMenuShape {
 /** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): the lists behind
  *  its rows, each in its own order. */
 export interface NewTabNestMenu {
-  /** Recent canvases, last used first; null where the feature is off (no
-   *  Canvases row at all). */
+  /** Recent canvases, last used first — or, none being recent, the
+   *  account's newest (D1701); null where the feature is off (no Canvases
+   *  row at all). */
   canvases: NewTabRow[] | null;
-  /** Recent apps, last used first. */
+  /** Recent apps, last used first — or, none being recent, the newest of
+   *  every app (D1701). */
   apps: NewTabRow[];
+  /** A list that is the kind's whole one cut at NEW_TAB_MENU_FILL_MAX ends
+   *  in "See all", the kind's page (D1701). */
+  seeAll: { apps: boolean; canvases: boolean };
   /** The favourites, in the sidebar's order — one saved on an app's page
    *  wears the app's name and glyph (`newTabRows`). */
   favourites: NewTabRow[];
@@ -319,7 +365,36 @@ export interface NewTabNestMenu {
  *  Files lists hold. The Tasks list is the rail's own (rail-menu-tasks). */
 export function newTabNestMenu(input: NewTabInput): NewTabNestMenu {
   const rows = newTabRows(input);
-  return { canvases: input.canvasesOn ? rows.canvases : null, apps: rows.projects, favourites: rows.favourites };
+  const desk = (canvas: boolean) => input.desk.some((d) => (d.canvas !== null) === canvas && (canvas || d.exists));
+  const cut = (items: readonly NewTabCatalogItem[] | null | undefined) => (items?.length ?? 0) > NEW_TAB_MENU_FILL_MAX;
+  return {
+    canvases: input.canvasesOn ? rows.canvases : null,
+    apps: rows.projects,
+    favourites: rows.favourites,
+    seeAll: {
+      apps: !desk(false) && cut(input.catalog?.apps),
+      canvases: input.canvasesOn && !desk(true) && cut(input.catalog?.canvases),
+    },
+  };
+}
+
+/** What a list of the + menu says with no rows (D1701): that the kind has
+ *  none only when that is known — the desk holds none of it AND its whole
+ *  list was read empty. While that list is being read, "Loading…"; when it
+ *  could not be read, so; signed out of the workbench, how to see them. */
+export type NewTabCatalogState = "loading" | "failed" | "signed-out" | "read";
+
+export function newTabEmptyText(kind: "apps" | "canvases", state: NewTabCatalogState): string {
+  switch (state) {
+    case "loading":
+      return "Loading…";
+    case "failed":
+      return kind === "apps" ? "Couldn't load apps" : "Couldn't load canvases";
+    case "signed-out":
+      return "Sign in to see your canvases";
+    case "read":
+      return kind === "apps" ? "No apps yet" : "No canvases yet";
+  }
 }
 
 /** A submenu's search (NewTabMenu): the rows whose name — or place, the dim

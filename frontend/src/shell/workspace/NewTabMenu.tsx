@@ -84,8 +84,11 @@
 // tasks, rowed as its count item's list rows them (rail-menu-tasks,
 // RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
 // the recent canvases, the recent apps, the favourites (one saved on an
-// app's page wears the app's name and glyph). A list with nothing in it
-// says so under the hairline ("No apps yet"), and Files' head has a second
+// app's page wears the app's name and glyph). D1701: with nothing of its
+// kind recent, Canvases and Local apps list the kind's newest instead (the
+// account's canvases, every app), up to eight, then "See all" (its page); a
+// list says it has nothing ("No apps yet") only when there is none, and
+// "Loading…" while it is read. Files' head has a second
 // row, S3, the S3 home that Home's S3 tile leads to (Akshil, 2026-12-11: "if
 // empty show empty state below … and below home have another option s3 that
 // opens s3 thing like we have in home page"). Community is the apps' second
@@ -107,7 +110,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
+import { ChevronRight, Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -130,6 +133,7 @@ import {
   filterNewTabRows,
   NEW_TAB_APPS_PAGE,
   NEW_TAB_CANVASES_PAGE,
+  newTabEmptyText,
   newTabMenu,
   newTabNestMenu,
   type NewTabMenuKind,
@@ -144,7 +148,7 @@ import { botColumn, menuRank, mixMenuRows } from "@shell/claude-rail/rail-menu-r
 import { BotRowCells, MoreRowCells, botRowTitle, type MoreListItem } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
-import { RowIcon, useNewTabInput } from "./newtab-rows";
+import { RowIcon, useNewTabCatalog, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
 
@@ -645,7 +649,19 @@ export default function NewTabMenu({
   // COMMUNITY (header; D1619): the bar's icon, as a row.
   const community = useTasksLeft();
   // NESTED with the task rail on the left bar (header; D1621).
-  const nest = community ? newTabNestMenu(input) : null;
+  // NOTHING OF A KIND RECENT (D1701): the Canvases and Local apps lists hold
+  // the kind's whole list instead, newest first — read as the menu opens,
+  // only for a kind the desk holds none of, and not for the left bar's copy
+  // (its menu is the tasks list).
+  const lists = community && !rail && opens > 0;
+  const fill = useNewTabCatalog(
+    {
+      apps: lists && !input.desk.some((d) => d.canvas === null && d.exists),
+      canvases: lists && input.canvasesOn && !input.desk.some((d) => d.canvas !== null),
+    },
+    opens,
+  );
+  const nest = community ? newTabNestMenu({ ...input, catalog: fill.catalog }) : null;
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
   const rail_ = nest && rail && open ? railMenuTasks() : null;
@@ -981,6 +997,23 @@ export default function NewTabMenu({
     </DropdownMenuItem>
   );
 
+  // A list cut at its cap (D1701) ends in the kind's page, as Home's rows
+  // end in "See all".
+  const seeAllRow = (href: string) => (
+    <DropdownMenuItem
+      className={ITEM}
+      onClick={() => {
+        picked.current = "page";
+        onOpenPage(href);
+      }}
+    >
+      <span className="ws-newtab-ico" aria-hidden="true">
+        <ChevronRight {...LUCIDE} />
+      </span>
+      <span className="ws-newmenu-name">See all</span>
+    </DropdownMenuItem>
+  );
+
   return (
     <DropdownMenu
       open={open}
@@ -1170,7 +1203,7 @@ export default function NewTabMenu({
                 onLive={onLive("canvases")}
                 finalFocus={subFinalFocus}
                 rows={nest.canvases.length}
-                empty="No canvases yet"
+                empty={newTabEmptyText("canvases", fill.state.canvases)}
                 head={
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
@@ -1185,6 +1218,7 @@ export default function NewTabMenu({
                 }
               >
                 {nest.canvases.map(rowOf)}
+                {nest.seeAll.canvases && seeAllRow(NEW_TAB_CANVASES_PAGE)}
               </NestMenu>
             )}
             <NestMenu
@@ -1195,7 +1229,7 @@ export default function NewTabMenu({
               onLive={onLive("projects")}
               finalFocus={subFinalFocus}
               rows={nest.apps.length}
-              empty="No apps yet"
+              empty={newTabEmptyText("apps", fill.state.apps)}
               dot={marketWaits}
               head={
                 <>
@@ -1227,6 +1261,7 @@ export default function NewTabMenu({
               }
             >
               {nest.apps.map(rowOf)}
+              {nest.seeAll.apps && seeAllRow(NEW_TAB_APPS_PAGE)}
             </NestMenu>
             <NestMenu
               bound={bound}
