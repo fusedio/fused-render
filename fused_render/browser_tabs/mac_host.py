@@ -44,6 +44,7 @@ from fused_render.browser_tabs.host_logic import (
     OnceCallback,
     ReleaseProbe,
     TabCore,
+    safe_url,
 )
 
 log = logging.getLogger(__name__)
@@ -338,7 +339,7 @@ class _AppKitOps:
 
         nsurl = NSURL.URLWithString_(url)
         if nsurl is None:
-            log.warning("browser tab: not a URL the view can load: %s", str(url)[:200])
+            log.warning("browser tab: not a URL the view can load: %s", safe_url(url))
             return
         view.loadRequest_(NSURLRequest.requestWithURL_(nsurl))
 

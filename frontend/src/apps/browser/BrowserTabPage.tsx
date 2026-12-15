@@ -6,12 +6,16 @@
 // (shell/workspace/browser-place-host). The web page's URL is state of the tab, read from the API, never this
 // page's address.
 //
-// The tab's state is long-polled (`GET /api/browser-tabs/tabs/<id>?since=<rev>&wait=25`), with a growing pause after
-// failures (browser-lib `pollBackoffMs`); everything stops on unmount. The page has a plain answer for each state it
-// can be in: the feature off, no engine here (outside the desktop app on Apple Silicon — the page's URL with "Open in
-// your browser"), loading, a tab closed elsewhere (or from the strip: "Open again" from what this page last saw),
-// a stored tab whose view is gone (after a restart: reopened at its last URL), a profile still unlocking, a load that
-// failed, and lost contact with the app.
+// The tab's state comes from the window's ONE poll of the browser tabs list (tabs-feed `useBrowserTabsList`: the
+// workspace host's poll, handed over the bridge; a page with no host polls for itself), never from a poll per tab.
+// The page has a plain answer for each state it can be in: the feature off, no engine here (the server's reason,
+// with "Open in your browser"), loading, a tab closed (closed while shown here: "Open again"; opened on an id the
+// server does not know, such as a reopen from "recently closed": a new tab on the same address and profile, made at
+// once from what this browser remembered), its profile deleted, a stored tab whose view is gone (after a restart:
+// reopened at its last URL), a profile still unlocking, a load that failed, and lost contact with the app.
+//
+// Using the chrome while an agent drives (the address bar, back, forward, reload, stop) takes the tab over first:
+// direct input makes the user the driver. Clicks and keys inside the native view itself never reach this page.
 //
 // /browser/new makes a tab: the only profile, or the one asked for (`?profile=`), else a pick among several; with
 // none, a profile called "Personal" first. Then the page replaces its own address with the tab's.
@@ -25,7 +29,7 @@ import { useDocumentTitle } from "@platform/lib/hooks";
 import { navigateUrl } from "@platform/lib/router";
 import { addressTarget, showUrl } from "@platform/lib/url-bar";
 import { browserNativeHere, reportBrowserPlace } from "@platform/lib/workspace-bridge";
-import { useBrowserTabsFeature } from "@platform/lib/browser-tabs-flag";
+import { browserTabsAvailable, useBrowserTabsFeature } from "@platform/lib/browser-tabs-flag";
 import { useExperts } from "@platform/lib/experts";
 import {
   createProfile,
@@ -41,12 +45,17 @@ import {
   type BrowserTab,
   type TabAction,
 } from "./api";
-import { agentName, browserTabLabel, driverView, newTabPlan, pollBackoffMs } from "./browser-lib";
+import { agentName, browserTabLabel, driverView, loadErrorLine, newTabPlan, PROFILE_GONE_REASON, reopenPlan, tabsOpenLine } from "./browser-lib";
 import { browserRouteOf, browserTabUrl } from "./routes";
+import { useBrowserTabsList } from "./tabs-feed";
 
-/** Where the Profiles settings row lives (shell/settings registry `browser-profiles`). */
+/** Where the Profiles settings row lives (shell/settings registry `browser-profiles`: Preferences › Experimental
+ *  flags, under Browser tabs). */
 export const PROFILES_SETTINGS_URL = "/preferences?tab=features&s=browser-profiles";
+/** …and the Browser tabs switch (registry `browser-tabs`). */
+const FLAG_SETTINGS_URL = "/preferences?tab=features&s=browser-tabs";
 
+/** Said when the server gave no reason of its own. */
 const NO_ENGINE_TITLE = "Browser tabs need the Fused desktop app on an Apple Silicon Mac";
 
 // ---- what this page last saw of each tab, so a closed one can be opened again ----------------------------------
@@ -66,7 +75,7 @@ function readSeen(): Record<string, Seen> {
     return {};
   }
 }
-function remember(t: BrowserTab) {
+function remember(t: Pick<BrowserTab, "id" | "profile" | "url" | "title">) {
   try {
     const all = readSeen();
     all[t.id] = { profile: t.profile, url: t.url, title: t.title, at: Date.now() };
@@ -78,20 +87,19 @@ function remember(t: BrowserTab) {
     /* storage full or off: a closed tab just cannot offer "Open again" */
   }
 }
+function forget(id: string) {
+  try {
+    const all = readSeen();
+    if (!(id in all)) return;
+    delete all[id];
+    localStorage.setItem(MEMO_KEY, JSON.stringify(all));
+  } catch {
+    /* ditto */
+  }
+}
 
 function openOutside(url: string) {
   window.open(url, "_blank", "noopener");
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const t = window.setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      window.clearTimeout(t);
-      resolve();
-    });
-  });
 }
 
 // ---- the box the native view covers -------------------------------------------------------------------------------
@@ -213,7 +221,8 @@ function Chrome({
   tab: BrowserTab | null;
   profile: BrowserProfile | null;
   experts: readonly { id: string; name: string }[];
-  /** The tab can take the reader's input now (live, the engine usable, nobody else driving). */
+  /** The tab can take the reader's input now (live, the engine usable). While an agent drives, input takes the tab
+   *  over first (the page's `act` / `go`). */
   usable: boolean;
   onAction: (a: TabAction) => void;
   onNavigate: (url: string) => void;
@@ -227,8 +236,8 @@ function Chrome({
     if (f && document.activeElement !== f) f.value = showUrl(url);
   }, [url]);
   const driver = driverView(tab);
-  const agentDrives = driver?.kind === "agent";
-  const canAct = usable && !agentDrives;
+  const canAct = usable;
+  const driverName = driver?.agent ? agentName(driver.agent, experts) : null;
   return (
     <div className="flex flex-none items-center gap-1 border-b border-border px-2 py-1.5">
       <Button variant="ghost" size="icon-sm" aria-label="Back" title="Back" disabled={!canAct || !tab?.can_back} onClick={() => onAction("back")}>
@@ -250,7 +259,7 @@ function Chrome({
         ref={field}
         aria-label="Address"
         className="mx-1 h-7 flex-1"
-        placeholder={agentDrives ? "Take over to navigate" : "Search or enter an address"}
+        placeholder="Search or enter an address"
         disabled={!canAct}
         autoComplete="off"
         autoCorrect="off"
@@ -275,10 +284,18 @@ function Chrome({
         <span className="flex flex-none items-center gap-1.5 pl-1 text-xs text-muted-foreground">
           <Bot aria-hidden="true" className="size-3.5" />
           <span className="max-w-40 truncate">
-            {driver.kind === "agent" ? `${agentName(driver.agent, experts)} is driving` : "You're driving"}
+            {driver.kind === "agent" ? `${driverName ?? "An agent"} is driving` : "You're driving"}
           </span>
-          <Button variant="outline" size="sm" onClick={() => onAction(driver.kind === "agent" ? "take-over" : "hand-back")}>
-            {driver.kind === "agent" ? "Take over" : "Hand back"}
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-w-48"
+            title={driver.kind === "user" && driverName ? `Hand back to ${driverName}` : undefined}
+            onClick={() => onAction(driver.kind === "agent" ? "take-over" : "hand-back")}
+          >
+            <span className="truncate">
+              {driver.kind === "agent" ? "Take over" : driverName ? `Hand back to ${driverName}` : "Hand back"}
+            </span>
           </Button>
         </span>
       )}
@@ -290,67 +307,86 @@ function Chrome({
 // ---- one tab ------------------------------------------------------------------------------------------------------
 
 function BrowserTabView({ id }: { id: string }) {
-  const [tab, setTab] = useState<BrowserTab | null>(null);
+  const list = useBrowserTabsList();
+  // The tab as read by itself, while the list does not (yet) hold it: a tab made a moment ago, before the list's
+  // next answer.
+  const [direct, setDirect] = useState<BrowserTab | null>(null);
   const [gone, setGone] = useState(false);
-  const [lost, setLost] = useState(false);
-  const [engine, setEngine] = useState<BrowserEngine | null>(null);
-  const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
+  const [profiles, setProfiles] = useState<BrowserProfile[] | null>(null);
+  const [profilesEngine, setProfilesEngine] = useState<BrowserEngine | null>(null);
   const [chipOpen, setChipOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reopenError, setReopenError] = useState<string | null>(null);
   const [native] = useState(browserNativeHere);
   const experts = useExperts();
   const box = useRef<HTMLDivElement | null>(null);
+  // Was the tab alive while this page showed it? Then a close is one the reader (or an agent) made, and the page
+  // only offers "Open again"; never set, the page was opened on an id the server does not know.
+  const watched = useRef(false);
 
-  // The state, long-polled.
+  const listed = list.tabs.find((t) => t.id === id) ?? null;
+  const tab = gone ? null : (listed ?? direct);
+  if (tab) watched.current = true;
+
+  // In the list: the list is the record from now on.
   useEffect(() => {
-    const ac = new AbortController();
-    let rev: number | undefined;
-    let fails = 0;
-    void (async () => {
-      while (!ac.signal.aborted) {
-        const began = Date.now();
-        try {
-          const t = await getTab(id, rev === undefined ? { signal: ac.signal } : { since: rev, wait: 25, signal: ac.signal });
-          if (ac.signal.aborted) return;
-          fails = 0;
-          setLost(false);
-          setGone(false);
-          const same = rev === t.rev;
-          rev = t.rev;
-          setTab(t);
-          remember(t);
-          // A server that answers at once with nothing new must not be asked again at once.
-          if (same && Date.now() - began < 500) await sleep(1000, ac.signal);
-        } catch (e) {
-          if (ac.signal.aborted) return;
-          if (statusOf(e) === 404) {
-            setGone(true);
-            setTab(null);
-            return;
-          }
-          fails += 1;
-          if (fails >= 2) setLost(true);
-          await sleep(pollBackoffMs(fails), ac.signal);
-        }
-      }
-    })();
-    return () => ac.abort();
-  }, [id]);
+    if (listed) setDirect(null);
+  }, [listed]);
 
-  // The profiles (the chip, a profile still unlocking) and whether the engine can run here.
+  // Not in a list that answered: a tab it held before was closed; one it never held is asked for by itself once per
+  // list revision (made a moment ago, or a 404: no such tab).
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (list.state !== "ok" || listed || gone) return;
+    if (watched.current && !direct) {
+      setGone(true);
+      return;
+    }
+    if (asked.current === list.rev) return;
+    asked.current = list.rev;
+    const ac = new AbortController();
+    getTab(id, { signal: ac.signal })
+      .then((t) => setDirect(t))
+      .catch((e: unknown) => {
+        if (!ac.signal.aborted && statusOf(e) === 404) {
+          setDirect(null);
+          setGone(true);
+        }
+      });
+    return () => ac.abort();
+  }, [list.state, list.rev, listed, gone, direct, id]);
+
+  // What this browser remembers of the tab, for a reopen after it is gone.
+  useEffect(() => {
+    if (tab) remember(tab);
+  }, [tab?.id, tab?.url, tab?.title, tab?.profile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // An error from the chrome lasts until the page moves on.
+  useEffect(() => setActionError(null), [tab?.url]);
+
+  // The profiles (the chip, a profile still unlocking or deleted) and whether the engine can run here.
   const profileId = tab?.profile ?? null;
+  // Which tab profile the last read was asked for: a list read before the tab was known (a profile made a moment
+  // ago) must not read as "its profile was deleted".
+  const askedFor = useRef<string | null>(null);
+  askedFor.current = profileId;
+  const [profilesFor, setProfilesFor] = useState<string | null>(null);
   const loadProfiles = useCallback(() => {
+    const forProfile = askedFor.current;
     listProfiles()
       .then((r) => {
         setProfiles(r.profiles);
-        setEngine(r.engine);
+        setProfilesEngine(r.engine);
+        setProfilesFor(forProfile);
       })
       .catch(() => {
-        /* the tab's own poll says when the app is unreachable */
+        /* the list feed says when the app is unreachable */
       });
   }, []);
-  useEffect(loadProfiles, [loadProfiles, profileId]);
-  const profile = profiles.find((p) => p.id === profileId) ?? null;
+  useEffect(loadProfiles, [loadProfiles, profileId, gone]);
+  const engine = list.engine ?? profilesEngine;
+  const profile = profiles?.find((p) => p.id === profileId) ?? null;
+  const profileGone = !!tab && profiles !== null && profilesFor === tab.profile && !profile;
   const unlocking = !!profile?.sealed && !!tab?.live;
   // While its profile unlocks, look again every two seconds.
   useEffect(() => {
@@ -360,63 +396,106 @@ function BrowserTabView({ id }: { id: string }) {
   }, [unlocking, loadProfiles]);
 
   const usableHere = !!engine?.usable && native;
-  // A stored tab whose view is gone (a restart, a close from the strip): opened again at its last URL, once.
-  const reopened = useRef(false);
-  useEffect(() => {
-    if (!tab || tab.live || !usableHere || reopened.current) return;
-    reopened.current = true;
-    navigateTab(id, tab.url || "about:blank").catch((e: unknown) => setActionError((e as Error).message || "Could not open this tab again."));
-  }, [tab, usableHere, id]);
 
+  // A 404 from any call: the tab is gone.
+  const failed = (e: unknown, fallback: string) => {
+    if (statusOf(e) === 404) {
+      setGone(true);
+      return;
+    }
+    setActionError((e as Error).message || fallback);
+  };
+
+  // A stored tab whose view is gone (a restart): opened again at its last URL, once.
+  const reopened = useRef(false);
+  const [reopenFailed, setReopenFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!tab || tab.live || !usableHere || profileGone || reopened.current) return;
+    reopened.current = true;
+    navigateTab(id, tab.url || "about:blank").catch((e: unknown) => {
+      if (statusOf(e) === 404) setGone(true);
+      else setReopenFailed((e as Error).message || "Could not open this tab again.");
+    });
+  }, [tab, usableHere, profileGone, id]);
+
+  // DIRECT INPUT MAKES THE READER THE DRIVER: while an agent drives, the chrome takes the tab over first.
+  const takeOverFirst = async () => {
+    if (tab?.driver === "agent") await tabAction(id, "take-over");
+  };
   const act = (a: TabAction) => {
     setActionError(null);
-    tabAction(id, a).catch((e: unknown) => setActionError((e as Error).message || "That did not work."));
+    const first = a === "take-over" || a === "hand-back" ? Promise.resolve() : takeOverFirst();
+    first.then(() => tabAction(id, a)).catch((e: unknown) => failed(e, "That did not work."));
   };
   const go = (url: string) => {
     setActionError(null);
-    navigateTab(id, url).catch((e: unknown) => setActionError((e as Error).message || "Could not open that address."));
+    takeOverFirst()
+      .then(() => navigateTab(id, url))
+      .catch((e: unknown) => failed(e, "Could not open that address."));
   };
 
+  // A TAB THE SERVER DOES NOT KNOW (browser-lib `reopenPlan`): made again on its address and profile, once, when this
+  // page never saw it alive; else the closed state.
   const seen = gone ? readSeen()[id] : undefined;
+  const plan = gone ? reopenPlan({ seen, watched: watched.current, profiles, canShow: usableHere, tried: reopenError !== null }) : null;
+  const recreating = useRef(false);
+  useEffect(() => {
+    if (plan?.kind !== "recreate" || recreating.current) return;
+    recreating.current = true;
+    createTab(plan.profile, plan.url || undefined)
+      .then((t) => {
+        remember(t);
+        forget(id);
+        void navigateUrl(browserTabUrl(t.id), { replace: true });
+      })
+      .catch((e: unknown) => setReopenError((e as Error).message || "Could not open it again."));
+  }, [plan?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openAgain = (s: Seen) => {
+    setReopenError(null);
+    createTab(s.profile, s.url || undefined)
+      .then((t) => {
+        remember(t);
+        forget(id);
+        void navigateUrl(browserTabUrl(t.id), { replace: true });
+      })
+      .catch((e: unknown) => setReopenError((e as Error).message || "Could not open it again."));
+  };
+
   useDocumentTitle(browserTabLabel(tab ?? (seen ? { title: seen.title, url: seen.url } : null)));
 
-  const showsPage = !!tab && tab.live && usableHere && !unlocking && !gone;
+  const closed = gone || profileGone;
+  const showsPage = !!tab && tab.live && usableHere && !unlocking && !closed && !reopenFailed;
   useNativePlace(id, showsPage && !chipOpen, box);
 
   let body: ReactNode = null;
-  if (gone) {
+  if (gone && (plan?.kind === "recreate" || plan?.kind === "wait")) {
+    body = <Notice title="Opening…">{seen && <UrlLine url={seen.url} />}</Notice>;
+  } else if (closed) {
+    const reason = profileGone ? PROFILE_GONE_REASON : plan?.kind === "closed" ? plan.reason : null;
+    const url = tab?.url ?? seen?.url ?? "";
     body = (
       <Notice
         title="This browser tab is closed"
         actions={
-          seen && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  createTab(seen.profile, seen.url || undefined)
-                    .then((t) => {
-                      remember(t);
-                      void navigateUrl(browserTabUrl(t.id), { replace: true });
-                    })
-                    .catch((e: unknown) => setActionError((e as Error).message || "Could not open it again."));
-                }}
-              >
+          <>
+            {plan?.kind === "closed" && plan.openAgain && seen && (
+              <Button variant="outline" size="sm" onClick={() => openAgain(seen)}>
                 Open again
               </Button>
-              <OpenOutsideButton url={seen.url} />
-            </>
-          )
+            )}
+            <OpenOutsideButton url={url} />
+          </>
         }
       >
-        {seen ? <UrlLine url={seen.url} /> : "It was closed here or in another window."}
+        {reason ? <span className="block">{reason}</span> : !seen && !tab ? "It was closed here or in another window." : null}
+        {reopenError && <span className="block">{reopenError}</span>}
+        {url && <UrlLine url={url} />}
       </Notice>
     );
   } else if (engine && !engine.usable) {
+    // The server's reason is one sentence: said once, as the title.
     body = (
-      <Notice title={NO_ENGINE_TITLE} actions={tab && <OpenOutsideButton url={tab.url} />}>
-        {engine.reason && engine.reason !== NO_ENGINE_TITLE ? <span className="block">{engine.reason}</span> : null}
+      <Notice title={engine.reason || NO_ENGINE_TITLE} actions={tab && <OpenOutsideButton url={tab.url} />}>
         {tab && <UrlLine url={tab.url} />}
       </Notice>
     );
@@ -428,19 +507,35 @@ function BrowserTabView({ id }: { id: string }) {
     );
   } else if (!tab || !engine) {
     body = <Notice title="Loading…" />;
+  } else if (reopenFailed) {
+    body = (
+      <Notice
+        title="Could not open this tab again"
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setReopenFailed(null);
+              reopened.current = false;
+            }}
+          >
+            Try again
+          </Button>
+        }
+      >
+        <span className="block">{reopenFailed}</span>
+        <UrlLine url={tab.url} />
+      </Notice>
+    );
   } else if (!tab.live) {
     body = <Notice title="Opening…">{<UrlLine url={tab.url} />}</Notice>;
   } else if (unlocking) {
     body = <Notice title={`Unlocking ${profile?.name || "the profile"}…`}>Its sign-ins are encrypted until a tab opens.</Notice>;
   }
 
-  const band = actionError
-    ? actionError
-    : tab?.error
-      ? `This page did not load: ${tab.error}`
-      : lost
-        ? "Lost contact with the app. Trying again…"
-        : null;
+  const band =
+    (!closed && (actionError || loadErrorLine(tab))) || (list.state === "lost" ? "Lost contact with the app. Trying again…" : null);
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
@@ -520,7 +615,7 @@ function NewBrowserTab({ asked }: { asked: string | null }) {
   } else if (!engine || profiles === null || busy) {
     body = <Notice title="Opening a browser tab…" />;
   } else if (!engine.usable) {
-    body = <Notice title={NO_ENGINE_TITLE}>{engine.reason && engine.reason !== NO_ENGINE_TITLE ? engine.reason : null}</Notice>;
+    body = <Notice title={engine.reason || NO_ENGINE_TITLE} />;
   } else if (!native) {
     body = <Notice title="Browser tabs show only in the Fused desktop app window" />;
   } else {
@@ -533,7 +628,7 @@ function NewBrowserTab({ asked }: { asked: string | null }) {
               <Button key={p.id} variant="outline" onClick={() => open(p.id)}>
                 <UserRound aria-hidden="true" />
                 <span className="truncate">{p.name}</span>
-                {p.open > 0 && <span className="text-xs text-muted-foreground">{p.open} open</span>}
+                {p.open_count > 0 && <span className="text-xs text-muted-foreground">{tabsOpenLine(p.open_count)}</span>}
               </Button>
             ))}
             <Button variant="link" size="sm" onClick={() => void navigateUrl(PROFILES_SETTINGS_URL)}>
@@ -558,16 +653,21 @@ export default function BrowserTabPage({ path, search }: { path: string; search:
   if (!on) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
-        <Notice
-          title="Browser tabs are off"
-          actions={
-            <Button variant="outline" size="sm" onClick={() => void navigateUrl("/preferences?tab=features&s=browser-tabs")}>
-              Open Experimental flags
-            </Button>
-          }
-        >
-          Turn them on under Preferences › Experimental flags.
-        </Notice>
+        {browserTabsAvailable() === false ? (
+          // The switch is drawn only where a tab can be shown: pointing at it here would send the reader nowhere.
+          <Notice title="Browser tabs are off">{NO_ENGINE_TITLE}.</Notice>
+        ) : (
+          <Notice
+            title="Browser tabs are off"
+            actions={
+              <Button variant="outline" size="sm" onClick={() => void navigateUrl(FLAG_SETTINGS_URL)}>
+                Open Experimental flags
+              </Button>
+            }
+          >
+            Turn them on in Preferences › Experimental flags › Browser tabs.
+          </Notice>
+        )}
       </div>
     );
   }

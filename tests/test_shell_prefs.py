@@ -230,7 +230,7 @@ def test_browser_tabs_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     # Default off: browser tabs are opt-in, and the payload says whether this
     # process could show one at all (a test server has no native windows).
     got = client.get("/api/prefs").json()["browser_tabs"]
-    assert got == {"enabled": False, "available": False}
+    assert got["enabled"] is False and got["available"] is False and "desktop app" in got["reason"]
     body = client.put("/api/prefs", json={"browser_tabs_enabled": True}, headers=FUSED).json()
     assert body["browser_tabs"]["enabled"] is True
     stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
@@ -270,6 +270,36 @@ def test_browser_tabs_available_needs_the_app_and_a_ready_engine(tmp_path, monke
     for state, ok in ((chromium.READY, True), (chromium.MISSING, False), (chromium.UNSUPPORTED, False)):
         monkeypatch.setattr(chromium, "status", lambda *a, _s=state, **k: {"state": _s})
         assert client.get("/api/prefs").json()["browser_tabs"]["available"] is ok, state
+
+
+
+def test_browser_tabs_are_not_available_while_chromium_windows_are_off(tmp_path, monkeypatch):
+    """The engine is only loaded for Chromium windows: with that pref off no tab can ever open, so the row
+    must not say available, and it says what to turn on."""
+    from fused_render import chromium, window_policy
+
+    client, _ = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(window_policy, "native_hooks", {"apply": lambda *a: None})
+    monkeypatch.setattr(chromium, "status", lambda *a, **k: {"state": chromium.READY})
+    got = client.get("/api/prefs").json()["browser_tabs"]
+    assert got["available"] is True and got["reason"] == ""
+    client.put("/api/prefs", json={"chromium_windows_enabled": False}, headers=FUSED)
+    got = client.get("/api/prefs").json()["browser_tabs"]
+    assert got["available"] is False and "Chromium engine for windows" in got["reason"]
+
+
+def test_turning_browser_tabs_off_closes_their_live_views(tmp_path, monkeypatch):
+    from fused_render.browser_tabs import tabs as browser_tabs
+
+    client, _ = _client(tmp_path, monkeypatch)
+    closed = []
+    monkeypatch.setattr(browser_tabs, "close_all_views", lambda: closed.append(True) or 0)
+    client.put("/api/prefs", json={"browser_tabs_enabled": True}, headers=FUSED)
+    assert closed == []
+    client.put("/api/prefs", json={"reader_enabled": True}, headers=FUSED)
+    assert closed == []
+    client.put("/api/prefs", json={"browser_tabs_enabled": False}, headers=FUSED)
+    assert closed == [True]
 
 
 def test_tasks_left_and_inbox_are_always_on(tmp_path, monkeypatch):

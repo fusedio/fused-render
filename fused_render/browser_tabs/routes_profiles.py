@@ -18,13 +18,12 @@ import logging
 from fastapi import APIRouter, Body, Header
 
 from fused_render.browser_tabs import profiles
+from fused_render.browser_tabs.host import NO_ENGINE
 from fused_render.server.common import _error, _require_fused
 
 log = logging.getLogger(__name__)
 
 router = APIRouter()
-
-NO_ENGINE = "browser tabs need the desktop app on Apple Silicon"
 
 
 def _enabled() -> bool:

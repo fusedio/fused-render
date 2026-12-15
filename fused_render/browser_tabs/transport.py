@@ -30,6 +30,7 @@ from fused_render.bots.browser import _NAV_EVENTS, DIALOG_GRACE_S, CdpEvents, Na
 log = logging.getLogger(__name__)
 
 CLOSED = "the tab's connection is closed"
+DETACHED_EVENT = "Inspector.detached"
 
 
 class _Slot:
@@ -57,6 +58,11 @@ class CefTransport(CdpEvents):
         self._pending: dict[int, _Slot] = {}
         self._nav_seen = 0       # navigation events noted so far: wait_loaded's cursor (events is trimmed)
         self._closed = False
+        # The page's DevTools agent detached (`Inspector.detached`): the domains
+        # this connection enabled are off. Waits stop at once; the next call
+        # enables them again first (`_reenable`).
+        self._detached = False
+        self._enabled: list[str] = []   # domains enabled on this connection, in order
         host.set_event_sink(tab_id, self._on_event)
 
     # -- engine callbacks (any thread; never raise into the engine) ----------
@@ -64,6 +70,10 @@ class CefTransport(CdpEvents):
         try:
             with self._cv:
                 if self._closed:
+                    return
+                if method == DETACHED_EVENT:
+                    self._detached = True
+                    self._cv.notify_all()
                     return
                 self._note({"method": method, "params": params or {}})
                 if method in _NAV_EVENTS:
@@ -108,14 +118,38 @@ class CefTransport(CdpEvents):
             return RuntimeError(f"{slot.method}: {slot.error}")
         return slot.result if isinstance(slot.result, dict) else {}
 
+    def _reenable(self) -> None:
+        """After a detach: enable again, in order, every domain this connection had on (the page actions
+        enable Page, Runtime and sometimes DOM once per connection and rely on their events)."""
+        with self._cv:
+            if not self._detached:
+                return
+            self._detached = False
+            domains = list(self._enabled)
+        for method in domains:
+            try:
+                self._call(method, {}, None)
+            except (RuntimeError, OSError):
+                log.debug("browser tab %s: re-enabling %s after a detach failed", self.tab_id, method,
+                          exc_info=True)
+
     def notify(self, method, **params):
         """Send without waiting; the reply is dropped (pointer events)."""
+        self._reenable()
         self._send(method, params, want=False)
 
     def call(self, method, _timeout=None, **params):
         """One command, its result. `_timeout` bounds this call alone. While a JS dialog is open the renderer
         withholds replies, so a call other than the one that closes it gives up after DIALOG_GRACE_S
         (socket.timeout), as `WS.call` does, and `_run` settles the dialog."""
+        self._reenable()
+        out = self._call(method, params, _timeout)
+        if method.endswith(".enable") and method not in self._enabled:
+            with self._cv:
+                self._enabled.append(method)
+        return out
+
+    def _call(self, method, params, _timeout):
         base = _timeout or self.timeout
         mid, slot = self._send(method, params)
         t0 = time.monotonic()
@@ -146,6 +180,7 @@ class CefTransport(CdpEvents):
         """Pipeline [(method, params)…]: one item per call, the result dict or a RuntimeError (never raises for
         a single failed command). A chunk not answered within `timeout` raises socket.timeout, as `WS` does
         when its socket times out."""
+        self._reenable()
         out = []
         for i in range(0, len(calls), chunk):
             sent = [self._send(method, params) for method, params in calls[i:i + chunk]]
@@ -182,8 +217,8 @@ class CefTransport(CdpEvents):
                 while True:
                     until = t0 + timeout if settled.started or grace is None else min(t0 + timeout, t0 + grace)
                     left = until - time.monotonic()
-                    if left <= 0 or self._closed:
-                        return False
+                    if left <= 0 or self._closed or self._detached:
+                        return False  # detached: no load event can come on this connection
                     self._cv.wait(left)
                     if self.dialog:
                         return False

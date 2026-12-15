@@ -198,7 +198,18 @@ export interface WorkspaceHostApi {
    *  app's workspace channel)? A tab frame cannot see the channel itself: it
    *  lives on the window's top document only. */
   browserNative?(): boolean;
+  /** A BROWSER TAB'S PAGE (apps/browser tabs-feed) wants the browser tabs
+   *  list (`on`) or no longer does: the host runs the window's ONE poll of it
+   *  and dispatches `WS_BROWSER_TABS_EVENT` on `win` at every change. */
+  browserTabsWatch?(win: Window, on: boolean): void;
+  /** The list as the host's poll last read it, as JSON (apps/browser
+   *  tabs-feed `TabsSnapshot`); null before the host has one. */
+  browserTabsNow?(): string | null;
 }
+
+/** The event the host dispatches on a watching tab's window when the browser
+ *  tabs list changed (no detail: the tab asks `browserTabsNow`). */
+export const WS_BROWSER_TABS_EVENT = "fused:ws-browser-tabs";
 
 /** What the mounted host registers: the API, plus what only the host's own
  *  chrome asks of it. */
@@ -280,6 +291,8 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
     browserPlace: (win, id, rect) => impl?.browserPlace?.(win, id, rect) ?? false,
     browserNative: () => impl?.browserNative?.() ?? false,
+    browserTabsWatch: (win, on) => impl?.browserTabsWatch?.(win, on),
+    browserTabsNow: () => impl?.browserTabsNow?.() ?? null,
   };
 }
 

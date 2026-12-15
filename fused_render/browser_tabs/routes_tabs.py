@@ -14,7 +14,15 @@ waiting, so the wait holds no thread: `asyncio.to_thread` would park each poll
 on the loop's small shared pool (cpu + 4 workers) for up to 25 s and stall
 every other router's blocking work behind them. Instead the registry wakes an
 `asyncio.Event` (`tabs.add_listener`) and each check is a non-blocking
-`tabs.wait_changed(..., 0)`.
+`tabs.wait_changed(..., 0)`. The listeners are bounded (`tabs.MAX_LISTENERS`):
+past that a poll answers at once.
+
+`GET /api/browser-tabs/tabs[?since=<rev>&wait=<s>]` is the same for the whole
+registry: `{tabs, engine, rev}`, at once without `since` (or when the
+registry's revision differs from it), else once anything changes or after
+`wait` seconds. A window follows it to add the tabs a popup or an agent
+opened (`surfaced: false`), claiming each (`POST …/{tid}/claim`, first caller
+wins) so only one window shows it.
 """
 from __future__ import annotations
 
@@ -85,7 +93,8 @@ async def _wait_changed(tid: str, rev: int, wait_s: float):
     def wake():
         loop.call_soon_threadsafe(changed.set)
 
-    tabs.add_listener(wake)
+    if not tabs.add_listener(wake):
+        return tabs.wait_changed(tid, rev, 0)  # too many waiting already: answer now, the page polls again
     try:
         deadline = loop.time() + wait_s
         while True:
@@ -102,6 +111,45 @@ async def _wait_changed(tid: str, rev: int, wait_s: float):
                 return None
     finally:
         tabs.remove_listener(wake)
+
+
+async def _wait_registry(rev: int, wait_s: float) -> None:
+    """Until the registry's revision differs from `rev`, or `wait_s` passes. No thread, like `_wait_changed`."""
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()
+
+    def wake():
+        loop.call_soon_threadsafe(changed.set)
+
+    if not tabs.add_listener(wake):
+        return
+    try:
+        deadline = loop.time() + wait_s
+        while True:
+            changed.clear()
+            if tabs.list_since(rev) is not None:
+                return
+            left = deadline - loop.time()
+            if left <= 0:
+                return
+            try:
+                await asyncio.wait_for(changed.wait(), left)
+            except asyncio.TimeoutError:
+                return
+    finally:
+        tabs.remove_listener(wake)
+
+
+def _since_wait(since, wait) -> tuple[int | None, float] | None:
+    """(`since` as an int or None, `wait` clamped to [0, MAX_WAIT_S]); None when either is malformed."""
+    try:
+        rev = int(since) if since is not None else None
+        wait_s = min(max(0.0, float(wait)), MAX_WAIT_S) if wait is not None else 0.0
+    except ValueError:
+        return None
+    if wait_s != wait_s:  # NaN
+        wait_s = 0.0
+    return rev, wait_s
 
 
 def _handled(fn):
@@ -126,9 +174,17 @@ def _body(body) -> dict:
 
 
 @router.get("/api/browser-tabs/tabs")
-@_handled
-def tabs_list():
-    return {"tabs": tabs.list_tabs(), "engine": engine_state()}
+async def tabs_list(since: str | None = Query(default=None), wait: str | None = Query(default=None)):
+    if not _enabled():
+        return _error("not found", 404)
+    parsed = _since_wait(since, wait)
+    if parsed is None:
+        return _error("since must be a whole number and wait a number of seconds", 400)
+    rev, wait_s = parsed
+    if rev is not None and wait_s > 0:
+        await _wait_registry(rev, wait_s)
+    rev, rows = tabs.list_since(None)
+    return {"tabs": rows, "engine": engine_state(), "rev": rev}
 
 
 @router.post("/api/browser-tabs/tabs")
@@ -143,12 +199,10 @@ async def tabs_get(tid: str, since: str | None = Query(default=None), wait: str 
     if not _enabled():
         return _error("not found", 404)
     if since is not None and wait is not None:
-        try:
-            rev, wait_s = int(since), min(max(0.0, float(wait)), MAX_WAIT_S)
-        except ValueError:
+        parsed = _since_wait(since, wait)
+        if parsed is None:
             return _error("since must be a whole number and wait a number of seconds", 400)
-        if wait_s != wait_s:  # NaN
-            wait_s = 0.0
+        rev, wait_s = parsed
         try:
             await _wait_changed(tid, rev, wait_s)
         except Exception as e:
@@ -184,5 +238,5 @@ def _op_route(name: str, fn):
 
 
 for _name, _fn in (("back", tabs.back), ("forward", tabs.forward), ("reload", tabs.reload), ("stop", tabs.stop),
-                   ("take-over", tabs.take_over), ("hand-back", tabs.hand_back)):
+                   ("take-over", tabs.take_over), ("hand-back", tabs.hand_back), ("claim", tabs.claim)):
     _op_route(_name, _fn)

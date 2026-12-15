@@ -752,6 +752,50 @@ _SCROLL_FN = r"""function() { this.scrollIntoView({block: 'center'}); return tru
 
 _READ_FN = r"""function() { return (this.innerText || this.textContent || this.value || '').trim(); }"""
 
+# Secret fields, for a page shared with a person (browser tabs: `PageActions.hide_secrets`): a password, a
+# one-time code, a card number, whatever the page marks `autocomplete` current-password / new-password /
+# one-time-code / cc-*. Their value never leaves the page; the observation says only filled or empty.
+# The bots' own Chrome (no person typing in it) keeps the plain scripts above, unchanged.
+SECRET_JS = r"""(el => {
+    if (!el || el.nodeType !== 1) return false;
+    const t = el.tagName;
+    if (t !== 'INPUT' && t !== 'TEXTAREA' && t !== 'SELECT') return false;
+    if (t === 'INPUT' && String(el.type || '').toLowerCase() === 'password') return true;
+    return String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/)
+      .some(w => w === 'current-password' || w === 'new-password' || w === 'one-time-code' || w.startsWith('cc-'));
+  })"""
+
+
+def _hiding(js: str, edits) -> str:
+    """`js` with each (old, new) edit applied, each `old` found exactly once: a change to the plain script that
+    moves one of them fails at import, not silently in a shared tab."""
+    for old, new in edits:
+        if js.count(old) != 1:
+            raise RuntimeError(f"secret-hiding edit no longer matches the page script: {old[:60]!r}")
+        js = js.replace(old, new)
+    return js
+
+
+_SECRET_DEF = "const secret = " + SECRET_JS + ";\n  "
+_VALUE_IF = "if (v) o.value = v.slice(0, 40);"
+_VALUE_IF_HIDING = "if (v && !secret(el)) o.value = v.slice(0, 40);"
+SNAPSHOT_JS_HIDING = _hiding(SNAPSHOT_JS, [
+    ("(() => {\n  document.querySelectorAll('[data-sb-ref]')",
+     "(() => {\n  " + _SECRET_DEF + "document.querySelectorAll('[data-sb-ref]')"),
+    ("const text = (el.innerText || el.textContent || el.value || ",
+     "const text = ((secret(el) ? '' : (el.innerText || el.textContent || el.value)) || "),
+    ("if (tag === 'select' && el.selectedIndex >= 0) o.value",
+     "if (tag === 'select' && el.selectedIndex >= 0 && !secret(el)) o.value"),
+    (_VALUE_IF, _VALUE_IF_HIDING),
+])
+STAMP_FN_HIDING = _hiding(STAMP_FN, [
+    ("function(opts, ...els) {\n", "function(opts, ...els) {\n  " + _SECRET_DEF),
+    (_VALUE_IF, _VALUE_IF_HIDING),
+])
+_READ_FN_HIDING = (r"""function() { const secret = """ + SECRET_JS + r""";
+  if (secret(this)) return this.value ? '(a filled secret field; its value is hidden)' : '(an empty secret field)';
+  return (this.innerText || this.textContent || this.value || '').trim(); }""")
+
 _SELECT_FN = r"""function(value) {
   const sel = this.tagName === 'SELECT' ? this : this.querySelector('select');
   if (!sel) return {error: 'not a <select> element; click it and pick the option instead'};
@@ -2253,6 +2297,7 @@ class PageActions:
 
     shoot_actions = True  # a screenshot after every `_run` action (Browser sets it per instance)
     _ax_warned = False    # the AX snapshot failure is logged once per browser
+    hide_secrets = False  # True: the observation and `read` never carry a secret field's value (SECRET_JS)
 
     def _connect(self, timeout=30):
         """(ws, session) for one action: a connected transport on the driven page, Page and Runtime enabled,
@@ -2274,6 +2319,11 @@ class PageActions:
 
     def _note_page(self, url, title):
         """The page an action ended on (after every `_run`)."""
+
+    def _checkpoint(self):
+        """Called under `lock` before an action touches the page and between the input steps of one action
+        (before a click's mouse events, a type's text and its Enter, a press's keys). Raise to stop the action
+        there. No-op here; a browser tab stops when the user takes the tab over."""
 
     @staticmethod
     def _dom(ws):
@@ -2402,6 +2452,7 @@ class PageActions:
         if shoot is None:
             shoot = self.shoot_actions
         with self.lock:
+            self._checkpoint()
             ws, sess = self._connect(timeout)
             try:
                 clip = self._clipboard(ws)
@@ -2611,6 +2662,7 @@ class PageActions:
             ws.mark()
             box = self._on_element(ws, _CLICK_FN, (), selector, ref, text, x, y, backend)
             if not box.get("clicked"):
+                self._checkpoint()
                 for t in ("mouseMoved", "mousePressed", "mouseReleased"):
                     ws.call("Input.dispatchMouseEvent", type=t, x=box["x"], y=box["y"], button="left", clickCount=1)
             ws.wait_loaded(3, grace=ACTION_GRACE_S)
@@ -2620,8 +2672,10 @@ class PageActions:
     def type(self, text, ref="", selector="", label="", submit=False, x=None, y=None, backend=None):
         def f(ws):
             self._on_element(ws, _TYPE_FN, (), selector, ref, label, x, y, backend)
+            self._checkpoint()
             ws.call("Input.insertText", text=text)
             if submit:
+                self._checkpoint()
                 ws.mark()
                 for t in ("keyDown", "keyUp"):
                     ws.call("Input.dispatchKeyEvent", type=t, key="Enter", code="Enter",
@@ -2652,6 +2706,7 @@ class PageActions:
         def f(ws):
             if ref or text or backend is not None:
                 self._on_element(ws, _FOCUS_FN, (), "", ref, text, x, y, backend)
+            self._checkpoint()
             ws.mark()
             if events[0] == "insert":
                 ws.call("Input.insertText", text=events[1])
@@ -2705,7 +2760,8 @@ class PageActions:
         excerpt in the observation."""
         def f(ws):
             if ref or text or backend is not None:
-                r = self._on_element(ws, _READ_FN, (), "", ref, text, x, y, backend)
+                r = self._on_element(ws, _READ_FN_HIDING if self.hide_secrets else _READ_FN, (), "", ref, text,
+                                     x, y, backend)
                 return r or ""
             return self._eval(ws, "(document.body ? document.body.innerText : '')") or ""
         out, info = self._run(f)
@@ -2755,7 +2811,8 @@ class PageActions:
                         if isinstance(r, dict) and (r.get("object") or {}).get("objectId")]
                 for i in range(0, len(live), 300):
                     chunk = live[i:i + 300]
-                    r = ws.call("Runtime.callFunctionOn", objectId=chunk[0][1], functionDeclaration=STAMP_FN,
+                    r = ws.call("Runtime.callFunctionOn", objectId=chunk[0][1],
+                                functionDeclaration=STAMP_FN_HIDING if self.hide_secrets else STAMP_FN,
                                 arguments=[{"value": {"n": n, "vh": vh}}] + [{"objectId": o} for _, o in chunk],
                                 returnByValue=True)
                     if "exceptionDetails" in r:
@@ -2779,7 +2836,7 @@ class PageActions:
     def _snapshot(self, ws):
         """The observation's elements (docs §5): the DOM scan, then the AX
         pass, merged. The DOM scan alone when the AX pass fails."""
-        scan = self._eval(ws, SNAPSHOT_JS) or {}
+        scan = self._eval(ws, SNAPSHOT_JS_HIDING if self.hide_secrets else SNAPSHOT_JS) or {}
         dom = scan.get("elements") or []
         vw, vh = scan.get("vw") or VIEWPORT[0], scan.get("vh") or VIEWPORT[1]
         try:

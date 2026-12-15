@@ -64,8 +64,11 @@ import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
 import { createBrowserPlaces, type BrowserPlaces } from "./browser-place-host";
-import { browserRouteOf } from "@apps/browser/routes";
+import { createBrowserTabsHost, type BrowserTabsHost } from "./browser-tabs-host";
+import { browserRouteOf, browserTabUrl } from "@apps/browser/routes";
 import { closeBrowserTab } from "@apps/browser/api";
+import { browserTabsFeed } from "@apps/browser/tabs-feed";
+import { useBrowserTabsFeature } from "@platform/lib/browser-tabs-flag";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
@@ -1371,10 +1374,12 @@ export default function WorkspaceHost({
     if (t && index > 0) {
       const entry = { url: t.url, index, pinned: t.pinned, window: WINDOW_ID };
       closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
-      // A BROWSER TAB the reader closed closes its live view too (apps/browser
-      // api `closeBrowserTab`); its address stays on the recently closed list,
-      // and reopening it opens the page again where it was (the page's own
-      // "closed" state). Not on a close the host makes on its own.
+      // A BROWSER TAB the reader closed is closed on the server too (apps/browser
+      // api `closeBrowserTab`: its view goes and its record is dropped). Its
+      // address stays on the recently closed list; reopening it lands on an id
+      // the server no longer knows, and the page makes a new tab on the same
+      // web address and profile from what it remembered (BrowserTabPage).
+      // Not on a close the host makes on its own.
       const browser = browserRouteOf(t.url.split(/[?#]/, 1)[0]);
       if (browser?.kind === "tab") void closeBrowserTab(browser.id).catch(noop);
     }
@@ -1609,6 +1614,29 @@ export default function WorkspaceHost({
     st.order = order;
     if (plan.pinned) shareAt(t.url, plan.at - 1);
     activate(t.id, "push");
+  };
+
+  // A BROWSER TAB SURFACED HERE (browser-tabs-host): a popup this window
+  // claimed opens next to the tab it came from and is shown, as any new tab;
+  // an agent's tab opens at the end, in the BACKGROUND (no switch, no history
+  // step of its own), named by its page's title until its frame says its own.
+  // Never a second strip tab on one browser tab.
+  const openBrowserTab = (tab: { id: string; title: string }, how: { after: string | null; active: boolean }) => {
+    const url = browserTabUrl(tab.id);
+    const onTab = (x: string, id: string) => (st.tabs.get(x)?.url ?? "").split(/[?#]/, 1)[0] === browserTabUrl(id);
+    if (st.order.some((x) => onTab(x, tab.id))) return;
+    const t = makeTab(url, undefined, tab.title || undefined);
+    st.tabs.set(t.id, t);
+    const src = how.after ? st.order.findIndex((x) => onTab(x, how.after!)) : -1;
+    const at = src >= 0 ? Math.max(src + 1, pinnedCount()) : st.order.length;
+    const order = st.order.slice();
+    order.splice(at, 0, t.id);
+    st.order = order;
+    if (how.active) activate(t.id, "push");
+    else {
+      replaceMirror();
+      rerender();
+    }
   };
 
   // ---- the right panel (WS-16…WS-19) ------------------------------------------
@@ -2248,8 +2276,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
-  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, openBrowserTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, openBrowserTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean) => void>(noop);
   // The strip's + menu is up (NewTabMenu).
@@ -2390,6 +2418,30 @@ export default function WorkspaceHost({
     browserPlaces.current?.schedule();
   });
 
+  // THE BROWSER TABS LIST (browser-tabs-host): this window's one poll of it,
+  // handed to the browser tab pages in its frames, and — while the feature is
+  // on — the popups and agents' tabs no window shows yet, claimed and opened
+  // here when they are this window's to show.
+  const browserTabs = useRef<BrowserTabsHost | null>(null);
+  const browserTabsOn = useBrowserTabsFeature() === true;
+  useLayoutEffect(() => {
+    const host = createBrowserTabsHost({
+      feed: browserTabsFeed(),
+      stripUrls: () => st.order.map((id) => st.tabs.get(id)?.url ?? ""),
+      focused: () => document.hasFocus(),
+      open: (tab, how) => live.current.openBrowserTab(tab, how),
+      win: window,
+    });
+    browserTabs.current = host;
+    return () => {
+      host.dispose();
+      if (browserTabs.current === host) browserTabs.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    browserTabs.current?.setClaiming(browserTabsOn);
+  }, [browserTabsOn]);
+
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
     browserPlaces.current = createBrowserPlaces({
@@ -2443,6 +2495,8 @@ export default function WorkspaceHost({
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
       browserPlace: (win, id, rect) => browserPlaces.current?.report(win, id, rect) ?? false,
       browserNative: () => hasNativeWorkspaceChannel(),
+      browserTabsWatch: (win, on) => browserTabs.current?.watch(win, on === true),
+      browserTabsNow: () => browserTabs.current?.now() ?? null,
       pageUrl: () => {
         const t = st.tabs.get(st.active);
         return t ? t.url : pageUrlOf(location.pathname + location.search);

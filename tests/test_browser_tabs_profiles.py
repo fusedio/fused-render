@@ -254,7 +254,37 @@ def test_another_profiles_release_retries_a_pending_seal(monkeypatch):
     assert P.get(a)["seal_pending"] is True
     monkeypatch.setattr(P, "folder_released", lambda path: True)
     P.acquire(b)
+    assert P.wait_background(10)
     assert s.sealed == [P.cache_path(a)] and P.get(a)["sealed"] is True
+
+
+def test_opening_a_tab_never_waits_on_another_profiles_seal(monkeypatch):
+    s = FakeSealer(monkeypatch)
+    FakeClock(monkeypatch)
+    a = P.create("a", encrypt=True)["id"]
+    b = P.create("b")["id"]
+    _touch(P.acquire(a))
+    P.release(a, files_released=lambda: False, timeout_s=0.2, poll_s=0.1)  # left pending
+    monkeypatch.setattr(P, "folder_released", lambda path: True)
+    sealing, gate = threading.Event(), threading.Event()
+    real_seal = s.seal
+
+    def slow_seal(folder, enc):
+        sealing.set()
+        assert gate.wait(10)
+        real_seal(folder, enc)
+
+    monkeypatch.setattr(P, "seal_folder", slow_seal)
+    got = []
+    opener = threading.Thread(target=lambda: got.append(P.acquire(b)))
+    opener.start()
+    assert sealing.wait(10)   # the retry of a's seal is running ...
+    opener.join(10)
+    returned_while_sealing = list(got)  # ... and b's acquire is back already
+    gate.set()
+    assert P.wait_background(10)
+    assert returned_while_sealing == [P.cache_path(b)]
+    assert P.get(a)["sealed"] is True
 
 
 def test_reopen_during_the_wait_cancels_the_seal(monkeypatch):
@@ -411,16 +441,16 @@ def test_real_seal_round_trip_with_a_fixed_key(tmp_path, monkeypatch):
     monkeypatch.setattr(bbrowser, "profile_key", lambda: "ab" * 32)
     folder = tmp_path / "root" / "tab-bp_0123456789ab"
     (folder / "Local Storage").mkdir(parents=True)
-    (folder / "Cookies").write_bytes(b"jar")
+    (folder / "Cookies").write_bytes(b"cookie-jar-plaintext-marker")
     (folder / "Local Storage" / "x").write_text("ls")
     (folder / "Cache").mkdir()
     (folder / "Cache" / "big").write_bytes(b"0" * 100)
     enc = tmp_path / "meta" / "profile.enc"
     enc.parent.mkdir()
     P.seal_folder(str(folder), str(enc))
-    assert not folder.exists() and enc.is_file() and b"jar" not in enc.read_bytes()
+    assert not folder.exists() and enc.is_file() and b"cookie-jar-plaintext-marker" not in enc.read_bytes()
     P.unseal_folder(str(enc), str(folder))
-    assert (folder / "Cookies").read_bytes() == b"jar"
+    assert (folder / "Cookies").read_bytes() == b"cookie-jar-plaintext-marker"
     assert (folder / "Local Storage" / "x").read_text() == "ls"
     assert not (folder / "Cache").exists()  # SEAL_SKIP: CEF rebuilds caches
     assert not (enc.parent / "unseal.tmp").exists()
@@ -446,3 +476,194 @@ def test_folder_released_sees_this_process_holding_a_file(tmp_path):
     assert P.folder_released(str(folder)) is True
     assert P.folder_released(str(tmp_path / "missing")) is True
     assert os.getpid() in P._process_tree(os.getpid())
+
+
+# -- sealing never loses a login; delete, sweep and quit (review fixes) ------------------------
+
+needs_tools = pytest.mark.skipif(not (shutil.which("openssl") and shutil.which("tar") and os.name == "posix"),
+                                 reason="needs openssl, tar and a POSIX shell")
+
+
+def _fake_tar(tmp_path, monkeypatch, version: str, body: str):
+    """A `tar` first on PATH that reports `version` and runs `body` (sh; $REAL is the real tar)."""
+    real = shutil.which("tar")
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    script = bindir / "tar"
+    script.write_text(f"""#!/bin/sh
+REAL={real}
+if [ "$1" = "--version" ]; then echo "{version}"; exit 0; fi
+{body}
+""")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(P, "_gnu_tar", {}, raising=False)
+    monkeypatch.setattr(bbrowser, "profile_key", lambda: "ab" * 32)
+
+
+def _plain(tmp_path):
+    folder = tmp_path / "root" / "tab-bp_0123456789ab"
+    folder.mkdir(parents=True)
+    (folder / "Cookies").write_bytes(b"login")
+    enc = tmp_path / "meta" / "profile.enc"
+    enc.parent.mkdir()
+    return folder, enc
+
+
+# Exit 1 after a real run when creating an archive; otherwise the real tar's answer.
+_CREATE_EXITS_1 = '"$REAL" "$@"; rc=$?; case " $* " in *" -cf "*) exit 1;; esac; exit $rc'
+
+
+@needs_tools
+def test_bsdtar_exit_1_is_a_failure_and_the_plaintext_stays(tmp_path, monkeypatch):
+    _fake_tar(tmp_path, monkeypatch, "bsdtar 3.5.3 - libarchive 3.5.3", _CREATE_EXITS_1)
+    folder, enc = _plain(tmp_path)
+    with pytest.raises(RuntimeError, match="tar 1"):
+        P.seal_folder(str(folder), str(enc))
+    assert (folder / "Cookies").read_bytes() == b"login"
+    assert not enc.exists() and not os.path.exists(str(enc) + ".tmp")
+
+
+@needs_tools
+def test_gnu_tar_exit_1_means_a_file_changed_and_is_accepted(tmp_path, monkeypatch):
+    _fake_tar(tmp_path, monkeypatch, "tar (GNU tar) 1.34", _CREATE_EXITS_1)
+    folder, enc = _plain(tmp_path)
+    P.seal_folder(str(folder), str(enc))
+    assert not folder.exists() and enc.is_file()
+
+
+@needs_tools
+def test_an_archive_that_does_not_read_back_keeps_the_plaintext(tmp_path, monkeypatch):
+    _fake_tar(tmp_path, monkeypatch, "tar (GNU tar) 1.34",
+              'case " $* " in *" -tf "*) cat >/dev/null; exit 2;; esac; exec "$REAL" "$@"')
+    folder, enc = _plain(tmp_path)
+    with pytest.raises(RuntimeError, match="did not read back"):
+        P.seal_folder(str(folder), str(enc))
+    assert (folder / "Cookies").read_bytes() == b"login" and not enc.exists()
+
+
+@needs_tools
+def test_a_chatty_tar_does_not_stall_the_seal(tmp_path, monkeypatch):
+    # 300 KB on stderr before any output: a stderr pipe nobody drains while openssl is awaited fills up and
+    # tar never reaches its archive (a deadlock until the seal's timeout).
+    _fake_tar(tmp_path, monkeypatch, "tar (GNU tar) 1.34",
+              'head -c 300000 /dev/zero | tr "\\0" x >&2; exec "$REAL" "$@"')
+    folder, enc = _plain(tmp_path)
+    done = []
+    th = threading.Thread(target=lambda: (P.seal_folder(str(folder), str(enc)), done.append(True)), daemon=True)
+    th.start()
+    th.join(30)  # a liveness bound for the failing case
+    assert done and enc.is_file() and not folder.exists()
+
+
+@needs_tools
+def test_a_delete_that_stops_halfway_never_shadows_the_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(bbrowser, "profile_key", lambda: "ab" * 32)
+    monkeypatch.setattr(P, "folder_released", lambda path: True)
+    pid = P.create("enc", encrypt=True)["id"]
+    cache = P.acquire(pid)
+    _touch(cache, "Cookies")
+    with open(os.path.join(cache, "Cookies"), "wb") as f:
+        f.write(b"the-login")
+    _touch(cache, "Preferences")
+    real_rmtree = shutil.rmtree
+    partial = [True]
+
+    def half_rmtree(path, ignore_errors=False, **kw):
+        if partial[0] and "tab-bp_" in os.path.basename(str(path)):
+            os.remove(os.path.join(path, "Cookies"))  # stops after one file (a busy file, a crash)
+            return
+        real_rmtree(path, ignore_errors=ignore_errors, **kw)
+
+    monkeypatch.setattr(shutil, "rmtree", half_rmtree)
+    P.release(pid, files_released=lambda: True)
+    partial[0] = False
+    assert not os.path.exists(cache)          # nothing half-deleted under the live name
+    assert P.get(pid)["sealed"] is True
+    leftovers = [n for n in os.listdir(chromium.profile_dir()) if n.startswith("trash-")]
+    assert len(leftovers) == 1
+    P.acquire(pid)                            # next use: unsealed from the archive, trash cleaned
+    with open(os.path.join(cache, "Cookies"), "rb") as f:
+        assert f.read() == b"the-login"
+    assert [n for n in os.listdir(chromium.profile_dir()) if n.startswith("trash-")] == []
+
+
+class _ProbingHost:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.seen = []
+
+    def release_probe(self, cache_path):
+        def probe():
+            self.seen.append(os.path.isdir(cache_path))
+            return self.answers.pop(0) if self.answers else True
+        return probe
+
+
+def test_delete_waits_for_the_engine_to_let_go_then_removes(monkeypatch):
+    from fused_render.browser_tabs import host
+
+    clock = FakeClock(monkeypatch)
+    h = _ProbingHost([False, False, True])
+    monkeypatch.setattr(host, "get_host", lambda: h)
+    pid = P.create("p")["id"]
+    _touch(P.acquire(pid))
+    P.release(pid)
+    P.delete(pid)
+    assert h.seen == [True, True, True]  # asked while the folder was still there, until it said free
+    assert clock.sleeps == 2 and not os.path.exists(P.cache_path(pid))
+    # Bounded: an engine that never lets go does not hold the delete forever.
+    h2 = _ProbingHost([False] * 1000)
+    monkeypatch.setattr(host, "get_host", lambda: h2)
+    pid = P.create("q")["id"]
+    _touch(P.acquire(pid))
+    P.release(pid)
+    P.delete(pid, timeout_s=1.0)
+    assert not os.path.exists(P.cache_path(pid)) and P.get(pid) is None
+    assert len(h2.seen) <= 1.0 / P.POLL_S + 2
+
+
+def test_delete_forgets_the_profiles_tab_records(monkeypatch):
+    from fused_render.browser_tabs import tabs
+
+    gone = []
+    monkeypatch.setattr(tabs, "forget_profile", gone.append)
+    pid = P.create("p")["id"]
+    P.delete(pid)
+    assert gone == [pid]
+
+
+def test_the_sweep_removes_only_orphaned_engine_folders_and_trash(monkeypatch):
+    live = P.create("live")["id"]
+    _touch(P.cache_path(live))
+    root = chromium.profile_dir()
+    for n in ("tab-bp_aaaaaaaaaaaa", "trash-tab-bp_bbbbbbbbbbbb-0123abcd", "Default", "tab-bp_short",
+              "tab-bp_AAAAAAAAAAAA", "trash-something"):
+        _touch(os.path.join(root, n))
+    assert P.seal_pending() == 0
+    left = sorted(os.listdir(root))
+    assert left == sorted([f"tab-{live}", "Default", "tab-bp_short", "tab-bp_AAAAAAAAAAAA", "trash-something"])
+
+
+def test_quit_seals_every_encrypted_profile_whatever_the_counts_say(monkeypatch):
+    s = FakeSealer(monkeypatch)
+    FakeClock(monkeypatch)
+    monkeypatch.setattr(P, "folder_released", lambda path: True)
+    a = P.create("a", encrypt=True)["id"]
+    b = P.create("b")["id"]
+    c = P.create("c", encrypt=True)["id"]
+    _touch(P.acquire(a))   # still "open": the host's shutdown never released it
+    _touch(P.acquire(b))
+    assert P.seal_at_quit(5.0) == 1
+    assert s.sealed == [P.cache_path(a)] and P.get(a)["sealed"] is True
+    assert os.path.isdir(P.cache_path(b)) and not os.path.exists(P.cache_path(c))
+
+
+def test_quit_never_seals_a_held_folder_and_is_bounded(monkeypatch):
+    s = FakeSealer(monkeypatch)
+    clock = FakeClock(monkeypatch)
+    monkeypatch.setattr(P, "folder_released", lambda path: False)
+    a = P.create("a", encrypt=True)["id"]
+    _touch(P.acquire(a))
+    assert P.seal_at_quit(2.0) == 0
+    assert s.sealed == [] and os.path.isdir(P.cache_path(a)) and clock.now >= 2.0

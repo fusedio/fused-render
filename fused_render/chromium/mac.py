@@ -230,7 +230,8 @@ def shutdown() -> None:
     sit in the tab host's hidden window, which no window close reaches)."""
     import sys
 
-    if "fused_render.browser_tabs.mac_host" in sys.modules:
+    tabs_ran = "fused_render.browser_tabs.mac_host" in sys.modules
+    if tabs_ran:
         try:
             sys.modules["fused_render.browser_tabs.mac_host"].uninstall()
         except Exception:  # noqa: BLE001 — exiting regardless
@@ -241,6 +242,15 @@ def shutdown() -> None:
             eng.shutdown()
         except Exception:  # noqa: BLE001 — exiting regardless
             logger.debug("chromium shutdown failed", exc_info=True)
+    if tabs_ran:
+        # The engine has let go of every profile folder now: seal the encrypted ones (bounded), rather than
+        # leave their cookies in plaintext until the next launch. The tab records stay for the next start.
+        try:
+            from fused_render.browser_tabs import profiles
+
+            profiles.seal_at_quit()
+        except Exception:  # noqa: BLE001 — exiting regardless; the next start seals what is left
+            logger.debug("sealing browser profiles at quit failed", exc_info=True)
 
 
 def make_view(frame) -> object:

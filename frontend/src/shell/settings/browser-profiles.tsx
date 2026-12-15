@@ -1,4 +1,4 @@
-// Settings › Features › Browser profiles: the profiles browser tabs sign in
+// Preferences › Experimental flags › Browser profiles: the profiles browser tabs sign in
 // with. Each profile line: its name (rename in place), the sites it is signed
 // in to, its open tabs, encrypt at rest, which agents may use it, and delete.
 // Access is default-deny: an agent drives a profile's tabs only when it is
@@ -21,10 +21,8 @@ import {
   updateProfile,
   type BrowserProfile,
 } from "@apps/browser/api";
-import { anyTaskGranted, expertGranted, grantsWith } from "@apps/browser/browser-lib";
+import { anyTaskGranted, everyExpertGranted, expertGranted, grantsWith, tabsOpenLine } from "@apps/browser/browser-lib";
 import { SettingRow, type PrefControlProps } from "./SettingRow";
-
-const tabsLine = (n: number) => (n === 0 ? "No tabs open" : n === 1 ? "1 tab open" : `${n} tabs open`);
 
 export function BrowserProfilesControl(_: PrefControlProps) {
   const [profiles, setProfiles] = useState<BrowserProfile[] | null>(null);
@@ -161,6 +159,8 @@ function ProfileLine({
   const sites = p.sites ?? [];
   const encryptId = `browser-profile-encrypt-${p.id}`;
   const anyTaskId = `browser-profile-anytask-${p.id}`;
+  const everyExpertId = `browser-profile-everyexpert-${p.id}`;
+  const everyExpert = everyExpertGranted(p.grants);
 
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3" data-browser-profile={p.id}>
@@ -181,10 +181,10 @@ function ProfileLine({
               }
             }}
           />
-          <span>{tabsLine(p.open)}</span>
+          <span>{tabsOpenLine(p.open_count)}</span>
         </span>
-        <span title={p.open > 0 ? "Close its tabs first" : undefined} className="inline-flex">
-          <Button variant="ghost" size="sm" disabled={busy || p.open > 0} onClick={onDelete}>
+        <span title={p.open_count > 0 ? "Close its tabs first" : undefined} className="inline-flex">
+          <Button variant="ghost" size="sm" disabled={busy || p.open_count > 0} onClick={onDelete}>
             Delete
           </Button>
         </span>
@@ -224,27 +224,44 @@ function ProfileLine({
           onCheckedChange={(c) => onGrants(grantsWith(p.grants, { anyTask: !!c }))}
         />
       </div>
-      <div className="settings-subrow">
-        <span className="settings-subrow-main">
-          {experts.length === 0 ? (
-            "No experts to allow yet."
-          ) : (
-            <span className="flex flex-wrap gap-x-4 gap-y-1.5" role="group" aria-label="Experts allowed to use this profile">
-              <span>Experts allowed:</span>
-              {experts.map((x) => (
-                <label key={x.id} className="inline-flex items-center gap-1.5">
-                  <Checkbox
-                    checked={expertGranted(p.grants, x.id)}
-                    disabled={busy}
-                    onCheckedChange={(c) => onGrants(grantsWith(p.grants, { expert: x.id, on: !!c }))}
-                  />
-                  {x.name}
-                </label>
-              ))}
-            </span>
-          )}
-        </span>
-      </div>
+      {everyExpert ? (
+        // EVERY EXPERT (`{kind:"expert",id:"*"}`, set through the API): one switch, the truth. Per-expert ticks would all
+        // read on and none could be turned off while it stands.
+        <div className="settings-subrow">
+          <label className="settings-subrow-main" htmlFor={everyExpertId}>
+            <b>Every expert</b> may use this profile
+          </label>
+          <Switch
+            id={everyExpertId}
+            className="settings-switch"
+            checked
+            disabled={busy}
+            onCheckedChange={(c) => onGrants(grantsWith(p.grants, { anyExpert: !!c }))}
+          />
+        </div>
+      ) : (
+        <div className="settings-subrow">
+          <span className="settings-subrow-main">
+            {experts.length === 0 ? (
+              "No experts to allow yet."
+            ) : (
+              <span className="flex flex-wrap gap-x-4 gap-y-1.5" role="group" aria-label="Experts allowed to use this profile">
+                <span>Experts allowed:</span>
+                {experts.map((x) => (
+                  <label key={x.id} className="inline-flex items-center gap-1.5">
+                    <Checkbox
+                      checked={expertGranted(p.grants, x.id)}
+                      disabled={busy}
+                      onCheckedChange={(c) => onGrants(grantsWith(p.grants, { expert: x.id, on: !!c }))}
+                    />
+                    {x.name}
+                  </label>
+                ))}
+              </span>
+            )}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

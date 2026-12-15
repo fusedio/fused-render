@@ -30,8 +30,21 @@ is NEVER sealed: it stays plaintext, is marked `seal_pending`, and a later
 scheme (`bots/browser.py` `profile_key`, `SEAL_SKIP`, the openssl command):
 one Keychain key per machine, `tar | openssl enc -aes-256-cbc`.
 
+Sealing never loses the plaintext before the archive is proven: the archive
+is written to a temporary file, decrypted and listed, put in place, and only
+then is the plaintext folder renamed aside (`trash-tab-<id>-<hex>`, a name
+nothing reads as a profile) and deleted; a leftover trash folder is removed on
+the profile's next use or the start-up sweep. A deleted profile's engine
+folder that came back (the engine still writing as it was deleted) is removed
+by the same sweep (`sweep_orphans`).
+
+At quit, after the engine shut down, `seal_at_quit` seals every encrypted
+profile whose folder exists, bounded in time, whatever the in-memory counts
+say (the host's shutdown closes views without telling the registry).
+
 The counts live in this process's memory: only this process hosts the engine,
-and a restart has no open tab.
+and a restart has no open tab. A second server on the same home is not
+supported for tabs (its counts and `tabs.json` writes would not see this one's).
 """
 from __future__ import annotations
 
@@ -43,6 +56,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -65,6 +79,13 @@ CACHE_PREFIX = "tab-"
 QUIET_S = 3.0
 LSOF_TIMEOUT_S = 5.0
 POLL_S = 0.2
+# Sealing: how long tar | openssl may run, how long `delete` waits for the engine to let go of a folder, and
+# how long the quit-time seal may hold up the exit.
+SEAL_TIMEOUT_S = 600.0
+DELETE_WAIT_S = 5.0
+SEAL_AT_QUIT_S = 15.0
+CACHE_NAME_RE = re.compile(r"tab-(bp_[0-9a-f]{12})")
+TRASH_NAME_RE = re.compile(r"trash-tab-(bp_[0-9a-f]{12})-[0-9a-f]{8}")
 
 # Injectable for tests (no real sleeps): the release wait reads these through the module.
 _clock = time.monotonic
@@ -136,6 +157,7 @@ _open: dict[str, int] = {}       # pid -> open tabs
 _gen: dict[str, int] = {}        # pid -> acquires so far: a release wait outlived by a reopen stands down
 _pending: set[str] = set()       # pids left plaintext with encrypt on (folder was still busy, or sealing failed)
 _sites_cache: dict[str, tuple[float, list[str]]] = {}
+_workers: list[threading.Thread] = []   # pending-seal retries started by acquire
 
 
 def _plock(pid: str) -> threading.RLock:
@@ -147,7 +169,9 @@ def _plock(pid: str) -> threading.RLock:
 
 
 def reset_for_tests() -> None:
+    wait_background(10.0)
     with _state_lock:
+        _workers.clear()
         _plocks.clear()
         _open.clear()
         _gen.clear()
@@ -295,13 +319,35 @@ def set_encrypt(pid, on: bool) -> dict:
         return _public(pid, _require(pid))
 
 
-def delete(pid) -> None:
-    """Remove the profile: metadata, sealed archive, engine folder (its logins) and downloads."""
+def _engine_release_probe(pid: str):
+    """The engine's "no view holds this profile" probe (`release_probe` on the macOS host), or None when the
+    host has none (no engine: nothing can hold the folder)."""
+    try:
+        from fused_render.browser_tabs import host as tab_host  # lazy: the engine seam
+
+        probe = getattr(tab_host.get_host(), "release_probe", None)
+        return probe(cache_path(pid)) if probe is not None else None
+    except Exception:  # noqa: BLE001
+        log.debug("browser profile %s: no release probe", pid, exc_info=True)
+        return None
+
+
+def delete(pid, *, timeout_s: float = DELETE_WAIT_S) -> None:
+    """Remove the profile: metadata, sealed archive, engine folder (its logins) and downloads, then its tab
+    records. The last tab's close may leave the engine still writing the folder for a moment, so this waits
+    (bounded) for the engine to let go first; a folder that comes back anyway is removed by the next
+    `sweep_orphans` (start-up, `seal_pending`)."""
     with _plock(_check_id(pid)):
         _require(pid)
         if open_count(pid):
             raise ProfileBusy("close this profile's tabs first")
+        probe = _engine_release_probe(pid)
+        if probe is not None and os.path.isdir(cache_path(pid)):
+            deadline = _clock() + timeout_s
+            while not _probe_says_free(pid, probe) and _clock() < deadline:
+                _sleep(POLL_S)
         shutil.rmtree(cache_path(pid), ignore_errors=True)
+        _remove_trash(pid)
         shutil.rmtree(downloads_dir(pid), ignore_errors=True)
         with _meta_lock:
             shutil.rmtree(profile_dir(pid), ignore_errors=True)  # last: a half-done delete can be retried
@@ -309,6 +355,20 @@ def delete(pid) -> None:
             _pending.discard(pid)
             _gen.pop(pid, None)
         _sites_cache.pop(pid, None)
+    try:
+        from fused_render.browser_tabs import tabs as tab_registry  # lazy: tabs imports this module
+
+        tab_registry.forget_profile(pid)
+    except Exception:  # noqa: BLE001 — the profile is gone either way; its records read as closed
+        log.warning("browser profile %s: forgetting its tab records failed", pid, exc_info=True)
+
+
+def _probe_says_free(pid: str, probe) -> bool:
+    try:
+        return bool(probe())
+    except Exception:  # noqa: BLE001
+        log.debug("browser profile %s: release probe failed", pid, exc_info=True)
+        return False
 
 
 # ----------------------------------------------------------------- grants ---
@@ -410,8 +470,24 @@ def acquire(pid) -> str:
             _open[pid] = _open.get(pid, 0) + 1
             _gen[pid] = _gen.get(pid, 0) + 1
             _pending.discard(pid)  # in use again: sealed at its next last close
-    _retry_pending(skip=pid)
+            retry = bool(_pending)
+    if retry:
+        # Other profiles' retries seal (tar, openssl): never on the thread opening this tab.
+        th = threading.Thread(target=_retry_pending, args=(pid,), name="browser-profile-retry", daemon=True)
+        with _state_lock:
+            _workers[:] = [w for w in _workers if w.is_alive()] + [th]
+        th.start()
     return cache_path(pid)
+
+
+def wait_background(timeout_s: float = 10.0) -> bool:
+    """Join the pending-seal retries `acquire` started (tests). True when none is left running."""
+    deadline = time.monotonic() + timeout_s
+    with _state_lock:
+        todo = list(_workers)
+    for th in todo:
+        th.join(max(0.0, deadline - time.monotonic()))
+    return not any(th.is_alive() for th in todo)
 
 
 def release(pid, *, files_released=None, timeout_s: float = 10.0, poll_s: float = POLL_S) -> None:
@@ -488,7 +564,11 @@ def _seal_if_closed(pid: str) -> bool:
 def seal_pending() -> int:
     """Retry every closed profile with encrypt on whose folder is still plaintext (a timed-out
     release, a failed seal, a crash with tabs open). One probe each, no waiting. Returns how many
-    were sealed."""
+    were sealed. Sweeps orphaned engine folders and leftover trash first (`sweep_orphans`)."""
+    try:
+        sweep_orphans()
+    except Exception:  # noqa: BLE001
+        log.warning("browser profiles: sweeping orphaned folders failed", exc_info=True)
     done = 0
     for p in list_profiles():
         pid = p["id"]
@@ -497,6 +577,90 @@ def seal_pending() -> int:
         if _probe_once(pid) and _seal_if_closed(pid):
             done += 1
     return done
+
+
+def sweep_orphans() -> int:
+    """Remove, under the engine root, the engine folder of a profile that no longer exists (`tab-bp_<12
+    hex>` whose metadata folder is gone and that has no open tab: the engine wrote it again after `delete`)
+    and leftover trash from a seal (`trash-tab-bp_<12 hex>-<8 hex>`). Nothing else is touched. Returns how
+    many went."""
+    try:
+        names = os.listdir(chromium.profile_dir())
+    except OSError:
+        return 0
+    gone = 0
+    for n in names:
+        m = CACHE_NAME_RE.fullmatch(n)
+        if m is not None:
+            pid = m.group(1)
+            if open_count(pid) or os.path.exists(profile_dir(pid)):
+                continue
+            with _plock(pid):
+                if os.path.exists(profile_dir(pid)):
+                    continue
+                shutil.rmtree(os.path.join(chromium.profile_dir(), n), ignore_errors=True)
+            log.info("browser profiles: removed the engine folder of deleted profile %s", pid)
+            gone += 1
+        elif TRASH_NAME_RE.fullmatch(n):
+            shutil.rmtree(os.path.join(chromium.profile_dir(), n), ignore_errors=True)
+            gone += 1
+    return gone
+
+
+def _remove_trash(pid: str) -> None:
+    """Leftover plaintext of `pid` renamed aside by a seal whose delete did not finish."""
+    root_dir = chromium.profile_dir()
+    try:
+        names = os.listdir(root_dir)
+    except OSError:
+        return
+    for n in names:
+        m = TRASH_NAME_RE.fullmatch(n)
+        if m is not None and m.group(1) == pid:
+            shutil.rmtree(os.path.join(root_dir, n), ignore_errors=True)
+
+
+def seal_at_quit(timeout_s: float = SEAL_AT_QUIT_S) -> int:
+    """Quit, after the engine shut down: seal every profile with encrypt on whose folder exists, whatever
+    the in-memory open counts say (the host's shutdown closed the views without telling the registry, so
+    they are stale). Each folder is still probed (a process holding it is never sealed) and the whole
+    pass is bounded by `timeout_s`, on a thread of its own so the quit never waits longer. Returns how
+    many were sealed in time."""
+    deadline = _clock() + timeout_s
+    box = {"n": 0}
+
+    def run():
+        for p in list_profiles():
+            pid = p["id"]
+            if _clock() >= deadline:
+                return
+            if not p["encrypt"] or not os.path.isdir(cache_path(pid)):
+                continue
+            while not _probe_once(pid):
+                if _clock() >= deadline:
+                    return
+                _sleep(POLL_S)
+            lk = _plock(pid)
+            if not lk.acquire(timeout=max(0.0, deadline - _clock())):
+                continue
+            try:
+                if _seal(pid):
+                    box["n"] += 1
+                with _state_lock:
+                    _open.pop(pid, None)
+                    _pending.discard(pid)
+            except Exception:  # noqa: BLE001 — left plaintext, retried at the next start
+                log.warning("browser profile %s: sealing at quit failed", pid, exc_info=True)
+            finally:
+                lk.release()
+
+    th = threading.Thread(target=run, name="browser-profiles-seal-at-quit", daemon=True)
+    th.start()
+    th.join(max(0.0, timeout_s))
+    if th.is_alive():
+        log.warning("browser profiles: sealing at quit did not finish in %.0fs; the rest seal at the next start",
+                    timeout_s)
+    return box["n"]
 
 
 def _probe_once(pid: str) -> bool:
@@ -531,6 +695,7 @@ def _seal(pid: str) -> bool:
 
 def _unseal(pid: str) -> bool:
     folder, enc = cache_path(pid), sealed_path(pid)
+    _remove_trash(pid)
     if os.path.isdir(folder):  # plaintext is the newer state; a blob beside it is stale (as bots do)
         try:
             os.remove(enc)
@@ -636,51 +801,114 @@ def _quiet_for(path: str, seconds: float) -> bool:
 
 
 # --------------------------------------------------- seal / unseal a folder ---
+_gnu_tar: dict = {}   # tar's path -> is it GNU tar
+
+
+def _tar_is_gnu() -> bool:
+    """Is `tar` GNU tar? Only GNU's exit 1 means "a file changed while it was read" (harmless here); bsdtar
+    (macOS) exits 1 on a real failure. Asked once per tar binary."""
+    path = shutil.which("tar") or "tar"
+    hit = _gnu_tar.get(path)
+    if hit is None:
+        try:
+            r = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", stdin=subprocess.DEVNULL, timeout=5)
+            hit = "GNU tar" in r.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            hit = False
+        _gnu_tar[path] = hit
+    return hit
+
+
+def _pipe(first: list[str], second: list[str], env: dict, timeout_s: float, *, first_out=None):
+    """Run `first | second` and wait for both, bounded. stderr of each goes to a temporary FILE, never a pipe:
+    a pipe nobody reads while we wait on the other process fills up and stalls it (a deadlock until the
+    timeout, holding the profile lock). Returns (first rc, second rc, second's stdout bytes, stderr text)."""
+    with tempfile.TemporaryFile() as err1, tempfile.TemporaryFile() as err2:
+        p1 = subprocess.Popen(first, stdout=subprocess.PIPE, stderr=err1, stdin=subprocess.DEVNULL, env=env)
+        try:
+            p2 = subprocess.Popen(second, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=err2, env=env)
+        except BaseException:
+            p1.kill()
+            p1.wait()
+            raise
+        p1.stdout.close()  # the second process holds the read end
+        try:
+            out, _ = p2.communicate(timeout=timeout_s)
+            p1.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            for p in (p1, p2):
+                p.kill()
+                p.wait()
+            raise RuntimeError(f"{first[0]} | {second[0]} took longer than {timeout_s:g}s") from None
+        msgs = []
+        for f in (err2, err1):
+            f.seek(0)
+            text = f.read().decode(errors="replace").strip()
+            if text:
+                msgs.append(text[-500:])
+        return p1.returncode, p2.returncode, out, "; ".join(msgs)
+
+
+def _verify_archive(enc_path: str, name: str, env: dict) -> None:
+    """The archive decrypts and its listing holds the profile folder, or RuntimeError."""
+    dec_rc, tar_rc, listing, err = _pipe(bbrowser._openssl_cmd("-d", "-in", enc_path), ["tar", "-tf", "-"], env,
+                                         SEAL_TIMEOUT_S)
+    names = listing.decode(errors="replace").splitlines()
+    if dec_rc or tar_rc or not any(n.rstrip("/") == name or n.startswith(name + "/") for n in names):
+        raise RuntimeError(f"the sealed archive did not read back{': ' + err if err else ''}")
+
+
+def _discard_plaintext(folder: str) -> None:
+    """Rename the plaintext aside, then delete the renamed copy: a delete that stops halfway leaves a trash
+    folder (removed on the profile's next use or at start-up), never a half-empty folder under the live
+    name that `_unseal` would trust over the archive."""
+    parent, name = os.path.split(folder.rstrip(os.sep))
+    trash = os.path.join(parent, f"trash-{name}-{secrets.token_hex(4)}")
+    os.rename(folder, trash)
+    shutil.rmtree(trash, ignore_errors=True)
+
+
 def seal_folder(folder: str, enc_path: str) -> None:
     """Encrypt `folder` into `enc_path` and remove the plaintext, with the bots' key and command
-    (bots/browser.py). Caches and lock files (SEAL_SKIP) are left out; CEF rebuilds them."""
+    (bots/browser.py). Caches and lock files (SEAL_SKIP) are left out; CEF rebuilds them. The plaintext
+    goes only once the archive is in place and has been read back."""
     parent, name = os.path.split(folder.rstrip(os.sep))
-    key = bbrowser.profile_key()
+    env = {**os.environ, "BB_PROFILE_KEY": bbrowser.profile_key()}
     tmp = enc_path + ".tmp"
     skip = bbrowser.SEAL_SKIP
     excludes = [f"--exclude={name}/{n}" for n in skip] + [f"--exclude={name}/*/{n}" for n in skip]
-    tar = subprocess.Popen(["tar", "-C", parent, *excludes, "-cf", "-", name],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=False)
-    enc = subprocess.Popen(bbrowser._openssl_cmd("-out", tmp), stdin=tar.stdout, stderr=subprocess.PIPE,
-                           env={**os.environ, "BB_PROFILE_KEY": key}, close_fds=False)
-    tar.stdout.close()  # openssl holds the read end
-    _, err = enc.communicate(timeout=600)
-    _, tar_err = tar.communicate(timeout=60)
-    if enc.returncode or tar.returncode not in (0, 1):  # tar 1 = a file changed while reading; fine
+    try:
+        tar_rc, enc_rc, _, err = _pipe(["tar", "-C", parent, *excludes, "-cf", "-", name],
+                                       bbrowser._openssl_cmd("-out", tmp), env, SEAL_TIMEOUT_S)
+        # GNU tar's 1 = a file changed while it was read (fine: CEF rewrote a journal); bsdtar's 1 = failed.
+        tar_ok = tar_rc == 0 or (tar_rc == 1 and _tar_is_gnu())
+        if enc_rc or not tar_ok:
+            raise RuntimeError(f"encrypting the profile failed (tar {tar_rc}, openssl {enc_rc}): {err}")
+        _verify_archive(tmp, name, env)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, enc_path)
+    except BaseException:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        raise RuntimeError("encrypting the profile failed: "
-                           f"{err.decode(errors='replace').strip() or tar_err.decode(errors='replace').strip()}")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, enc_path)
-    shutil.rmtree(folder, ignore_errors=True)
+        raise
+    _discard_plaintext(folder)
 
 
 def unseal_folder(enc_path: str, folder: str) -> None:
     """Restore `folder` from `enc_path` (the caller removes the archive once this returns)."""
     parent, name = os.path.split(folder.rstrip(os.sep))
-    key = bbrowser.profile_key()
+    env = {**os.environ, "BB_PROFILE_KEY": bbrowser.profile_key()}
     tmpdir = os.path.join(os.path.dirname(enc_path), "unseal.tmp")
     shutil.rmtree(tmpdir, ignore_errors=True)
     _mkdir_private(tmpdir)
     try:
-        dec = subprocess.Popen(bbrowser._openssl_cmd("-d", "-in", enc_path), stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, env={**os.environ, "BB_PROFILE_KEY": key}, close_fds=False)
-        tar = subprocess.Popen(["tar", "-C", tmpdir, "-xf", "-"], stdin=dec.stdout, stderr=subprocess.PIPE,
-                               close_fds=False)
-        dec.stdout.close()
-        _, tar_err = tar.communicate(timeout=600)
-        _, dec_err = dec.communicate(timeout=60)
-        if dec.returncode or tar.returncode:
-            raise RuntimeError("decrypting the profile failed (wrong or missing Keychain key?): "
-                               f"{dec_err.decode(errors='replace').strip() or tar_err.decode(errors='replace').strip()}")
+        dec_rc, tar_rc, _, err = _pipe(bbrowser._openssl_cmd("-d", "-in", enc_path), ["tar", "-C", tmpdir, "-xf", "-"],
+                                       env, SEAL_TIMEOUT_S)
+        if dec_rc or tar_rc:
+            raise RuntimeError(f"decrypting the profile failed (wrong or missing Keychain key?): {err}")
         src = os.path.join(tmpdir, name)
         if not os.path.isdir(src):
             raise RuntimeError("the sealed archive holds no profile folder")

@@ -588,12 +588,14 @@ def test_a_popup_with_a_gesture_asks_the_registry_for_a_tab(core):
     assert core.states == [(TAB, {"popup_url": "https://b.test/"})]
 
 
-def test_window_close_from_the_page_closes_the_tab_through_the_registry(core):
+def test_window_close_from_the_page_closes_the_tab_through_the_registry_a_turn_later(core):
     core.create(TAB, "/r/t", "about:blank", "/dl")
     core.on_close_request(TAB)
-    assert core.states == [(TAB, {"closed": True})] and core.ops_.views[0].closed
+    # Inside the engine's own close callback nothing is torn down: a later main-thread turn does it.
+    assert core.states == [] and not core.ops_.views[0].closed
     core.on_close_request(TAB)
-    assert len(core.states) == 1
+    core.main.run()
+    assert core.states == [(TAB, {"closed": True})] and core.ops_.views[0].closed
 
 
 def test_a_renderer_crash_reloads_once_then_closes(core):
@@ -606,6 +608,8 @@ def test_a_renderer_crash_reloads_once_then_closes(core):
     assert v.loads[-1] == "https://a.test/page" and not v.closed
     assert got == [(None, "the page's renderer stopped")]
     core.on_crash(TAB)
+    assert not v.closed  # not inside the engine's callback
+    core.main.run()
     assert v.closed and core.states[-1] == (TAB, {"closed": True})
 
 
@@ -668,6 +672,8 @@ def test_host_calls_from_a_server_thread_return_before_the_main_thread_runs():
     main.run()
     v = ops.views[0]
     assert v.loads == ["https://a.test/", "https://b.test/"]
+    v.url = "https://a.test/"  # the first URL committed: the held call goes out
+    main.run_delayed()
     v.calls[0][2]("{}", None)
     assert got == [({}, None)]
 
@@ -925,6 +931,86 @@ def test_a_view_reported_closed_from_inside_create_still_releases_its_profile(re
             super().create(tab_id, cache_path, url, downloads_dir)
             self.state(tab_id, closed=True)  # the engine refused the folder
     host.set_host(RefusingHost())
-    tabs.open_tab(PID)
+    with pytest.raises(HostUnavailable):
+        tabs.open_tab(PID)
     assert tabs.wait_background(10)
     assert registry.count(PID) == 0
+
+
+# ---- review fixes: the first URL, load errors, logs -------------------------------------------
+
+def test_cdp_waits_for_the_first_url_before_reaching_the_view(core):
+    core.create(TAB, "/r/t", "https://a.test/", "/dl")
+    v = core.ops_.views[0]
+    got, cb = _result_box()
+    core.send(TAB, "Page.navigate", {"url": "https://b.test/"}, cb)
+    assert v.calls == [] and len(core.main.delayed) == 1  # still on about:blank: held, retried
+    core.main.run_delayed()
+    assert v.calls == []
+    v.url = "https://a.test/"  # the held first URL committed
+    core.main.run_delayed()
+    assert [c[0] for c in v.calls] == ["Page.navigate"]
+    core.send(TAB, "Runtime.evaluate", {}, _result_box()[1])
+    assert len(v.calls) == 2  # ready now: no more waiting
+
+
+def test_the_first_url_wait_is_bounded_and_skipped_for_about_blank(core):
+    core.create(TAB, "/r/t", "https://a.test/", "/dl")
+    v = core.ops_.views[0]
+    core.send(TAB, "Page.enable", {}, _result_box()[1])
+    assert v.calls == []
+    core.now = host_logic.FIRST_URL_WAIT_S  # the engine never committed it: go anyway
+    core.main.run_delayed()
+    assert [c[0] for c in v.calls] == ["Page.enable"]
+    core.create(TAB2, "/r/t", "about:blank", "/dl")
+    core.send(TAB2, "Page.enable", {}, _result_box()[1])
+    assert [c[0] for c in core.ops_.views[1].calls] == ["Page.enable"]
+
+
+def test_a_load_error_is_reported_then_cleared_by_the_next_good_load(core):
+    core.create(TAB, "/r/t", "about:blank", "/dl")
+    v = core.ops_.views[0]
+    v.url, v.loading = "https://nope.test/", True
+    core.on_nav_failed(TAB, -105, "https://nope.test/x?token=1", "ERR_NAME_NOT_RESOLVED")
+    assert core.states[-1] == (TAB, {"error": "The site's address could not be found."})
+    core.main.run()  # the failed load still settling: the error stays
+    v.loading = False
+    core.on_view_changed(TAB)
+    core.main.run()
+    assert "error" not in core.states[-1][1]
+    core.navigate(TAB, "https://ok.test/")
+    v.url, v.loading = "https://ok.test/", True
+    core.on_view_changed(TAB)
+    core.main.run()
+    assert "error" not in core.states[-1][1]
+    v.loading = False
+    core.on_view_changed(TAB)
+    core.main.run()
+    assert core.states[-1][1]["error"] == ""
+    assert host_logic.nav_error_sentence(-3, "ERR_ABORTED_X") == "The page could not be loaded (ERR_ABORTED_X)."
+    assert host_logic.nav_error_sentence(-202, "") == "The site's security certificate is not valid."
+
+
+def test_a_failed_load_followed_by_another_url_clears_the_error(core):
+    core.create(TAB, "/r/t", "about:blank", "/dl")
+    v = core.ops_.views[0]
+    v.url = "https://nope.test/"
+    core.on_nav_failed(TAB, -102, v.url, "ERR_CONNECTION_REFUSED")
+    core.main.run()
+    v.url = "https://elsewhere.test/"  # a link on the error page (no loading seen in between)
+    core.on_view_changed(TAB)
+    core.main.run()
+    assert core.states[-1][1].get("error") == ""
+
+
+def test_host_logs_name_the_site_never_the_path(core, caplog):
+    core.create(TAB, "/r/t", "https://a.test/", "/dl")
+    v = core.ops_.views[0]
+    v.url = "https://a.test/account?session=SECRET1"
+    with caplog.at_level("INFO", logger="fused_render.browser_tabs.host_logic"):
+        core.on_popup(TAB, "https://ads.test/p?token=SECRET2", False)
+        core.on_nav_failed(TAB, -105, "https://b.test/c?token=SECRET3", "ERR_NAME_NOT_RESOLVED")
+        core.on_crash(TAB)
+    assert "SECRET" not in caplog.text and "https://ads.test" in caplog.text and "https://a.test" in caplog.text
+    assert host_logic.safe_url("https://u:p@h.test:8/x?y") == "https://h.test"
+    assert host_logic.safe_url("about:blank") == "about:"

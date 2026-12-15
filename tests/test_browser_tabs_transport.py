@@ -240,3 +240,39 @@ def _raises(fn):
     except Exception as e:  # noqa: BLE001
         return e
     return None
+
+
+def test_a_detach_wakes_wait_loaded_at_once(monkeypatch):
+    fake, ws = _t()
+    ws.main_frame = "F1"
+    ws.mark()
+    waiting = threading.Event()
+    real_wait = ws._cv.wait
+
+    def spy(timeout=None):
+        waiting.set()
+        return real_wait(timeout)
+
+    monkeypatch.setattr(ws._cv, "wait", spy)
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("r", ws.wait_loaded(timeout=60)))
+    th.start()
+    assert waiting.wait(10)
+    fake.emit(TAB, "Inspector.detached", {"reason": "devtools agent detached"})
+    th.join(10)
+    assert out == {"r": False}  # not the full 60 s
+
+
+def test_the_next_call_after_a_detach_enables_the_domains_again():
+    fake, ws = _t()
+    ws.call("Page.enable")
+    ws.call("Runtime.enable")
+    ws.call("DOM.enable")
+    ws.call("Runtime.evaluate", expression="1")
+    fake.emit(TAB, "Inspector.detached", {"reason": "devtools agent detached"})
+    fake.cdp.clear()
+    ws.call("Runtime.evaluate", expression="2")
+    assert [m for _, m, _ in fake.sent()] == ["Page.enable", "Runtime.enable", "DOM.enable", "Runtime.evaluate"]
+    fake.cdp.clear()
+    ws.call("Runtime.evaluate", expression="3")  # once only
+    assert [m for _, m, _ in fake.sent()] == ["Runtime.evaluate"]

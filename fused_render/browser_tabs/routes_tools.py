@@ -15,8 +15,10 @@ run's session id>}` (`experts.tools.caller`), the id grants name (`*` covers eve
 
 An approval is not taken on the caller's word either: the request id must name a card in THAT run's `perm/`
 whose tool is this tool and whose input is exactly the card the action computes now, answered "allow" (the
-`.res.json` the page writes through `agent._decide`), and each card allows one call. A card that no longer
-matches (the page changed in between) asks again.
+`.res.json` the page writes through `agent._decide`), and each card allows one call: spending it creates
+`<request id>.spent` next to the answer (O_EXCL, so two concurrent calls cannot both spend it), which survives a
+restart of the server. The permission server and the transcript list only `*.req.json`, so the marker changes
+nothing else. A card that no longer matches (the page changed in between) asks again.
 
 Behind the `browser_tabs_enabled` preference like everything under `/api/browser-tabs`: 404 while it is off.
 """
@@ -26,7 +28,6 @@ import hmac
 import json
 import os
 import re
-import threading
 
 from fastapi import APIRouter, Body, Header
 
@@ -37,8 +38,7 @@ from fused_render.server.common import _error, _require_fused
 router = APIRouter()
 
 _REQ_ID_RE = re.compile(r"[0-9]{6}-[0-9]{3,}-[0-9a-f]{6}")
-_used: set[tuple[str, str]] = set()   # (run id, request id) of cards already spent on a call
-_used_lock = threading.Lock()
+SPENT_SUFFIX = ".spent"
 
 
 def _agent_module():
@@ -88,10 +88,19 @@ def card_answer(run_id: str, req_id, name: str, card: dict):
         raise tools.NeedsApproval(card)  # not answered: never an allow
     if res["decision"] != "allow":
         return False
-    with _used_lock:
-        if (run_id, req_id) in _used:
-            raise tools.NeedsApproval(card)
-        _used.add((run_id, req_id))
+    if not _spend(perm, req_id):
+        raise tools.NeedsApproval(card)
+    return True
+
+
+def _spend(perm: str, req_id: str) -> bool:
+    """Mark request `req_id` spent, on disk; False when it already was (or the mark cannot be written: an allow
+    that cannot be spent is not used)."""
+    try:
+        fd = os.open(os.path.join(perm, req_id + SPENT_SUFFIX), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError:
+        return False
+    os.close(fd)
     return True
 
 

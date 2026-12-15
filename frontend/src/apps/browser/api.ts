@@ -24,8 +24,10 @@ export interface BrowserProfile {
   grants: BrowserAgent[];
   /** Encrypted on disk right now: its first tab unseals it, which takes a moment. */
   sealed: boolean;
+  /** Whether any of its tabs is open now (`open_count` says how many). */
+  open: boolean;
   /** How many tabs it has open. */
-  open: number;
+  open_count: number;
   /** Sites it holds a sign-in for ("signed in to"). */
   sites?: string[];
 }
@@ -40,16 +42,22 @@ export interface BrowserTab {
   can_forward: boolean;
   /** Who acts on the page now: the user took it over, an agent drives it, or nobody has claimed it. */
   driver: "user" | "agent" | "none";
-  /** The agent that drives it (or drove it, while the user holds it). */
+  /** The agent that drives it, or drove it last: it stays set while the user holds the tab, and Hand back returns the
+   *  tab to it. */
   agent: BrowserAgent | null;
+  /** Who opened it: an agent (its `browser_open`), or null for the user (a popup is the user's too). */
   opener: BrowserAgent | null;
+  /** The tab a popup came from (⌘-click, `target=_blank`, "Open Link in New Tab"), else null. */
+  source?: string | null;
+  /** False for a popup or an agent-opened tab until a window has claimed it (`claimTab`) and shows it in its strip. */
+  surfaced?: boolean;
   created: number;
   /** Bumped on every change; the long poll waits for a newer one. */
   rev: number;
-  /** False: a stored record whose view does not exist (after a restart, or closed from the strip); opening it again
-   *  re-creates the view at its last URL. */
+  /** False: a stored record whose view does not exist (after a restart); opening it again re-creates the view at its
+   *  last URL. */
   live: boolean;
-  /** A load that failed, when the server reports one. */
+  /** Why the last main-frame load failed, in a few words; cleared by the next load that succeeds. */
   error?: string | null;
 }
 
@@ -91,18 +99,31 @@ export const deleteProfile = (pid: string) => call<unknown>("DELETE", `${BASE}/p
 export const setProfileGrants = (pid: string, grants: BrowserAgent[]) =>
   call<BrowserProfile>("PUT", `${BASE}/profiles/${encodeURIComponent(pid)}/grants`, { grants });
 
-export const listTabs = () => call<{ tabs: BrowserTab[]; engine: BrowserEngine }>("GET", `${BASE}/tabs`);
+/** Every tab, the engine's state and the registry's revision (`rev`, bumped on any change to any tab). The shared
+ *  feed (tabs-feed.ts) long-polls this with `?since=<rev>&wait=<s>`; nothing else should poll it. */
+export interface TabsList {
+  tabs: BrowserTab[];
+  engine: BrowserEngine;
+  rev: number;
+}
+export const TABS_URL = `${BASE}/tabs`;
+export const listTabs = () => call<TabsList>("GET", TABS_URL);
 export const createTab = (profile: string, url?: string) =>
   call<BrowserTab>("POST", `${BASE}/tabs`, url ? { profile, url } : { profile });
 
-/** A tab now, or — with `since` — once its rev is newer than `since`, waiting at most `wait` seconds (≤ 25) and then
- *  answering as it stands. */
-export function getTab(tid: string, opts: { since?: number; wait?: number; signal?: AbortSignal } = {}) {
-  const q = opts.since !== undefined && opts.wait ? `?since=${opts.since}&wait=${Math.min(25, opts.wait)}` : "";
-  return call<BrowserTab>("GET", `${BASE}/tabs/${encodeURIComponent(tid)}${q}`, undefined, opts.signal);
+/** One tab as it stands now (404: the server has no such tab). Its changes come from the shared list feed, never from
+ *  a poll of this. */
+export function getTab(tid: string, opts: { signal?: AbortSignal } = {}) {
+  return call<BrowserTab>("GET", `${BASE}/tabs/${encodeURIComponent(tid)}`, undefined, opts.signal);
 }
 
-/** Close the tab's live view. */
+/** A popup or an agent-opened tab is shown by ONE window: the first to claim it gets `{claimed: true, tab}`, every
+ *  later caller `{claimed: false}`. */
+export const claimTab = (tid: string) =>
+  call<{ claimed: boolean; tab?: BrowserTab }>("POST", `${BASE}/tabs/${encodeURIComponent(tid)}/claim`, {});
+
+/** Close the tab: its view goes and the server drops its record (the id is gone for good; reopening the strip tab
+ *  from "recently closed" makes a new tab on the same address and profile, BrowserTabPage). */
 export const closeBrowserTab = (tid: string) => call<unknown>("DELETE", `${BASE}/tabs/${encodeURIComponent(tid)}`);
 export const navigateTab = (tid: string, url: string) =>
   call<BrowserTab>("POST", `${BASE}/tabs/${encodeURIComponent(tid)}/navigate`, { url });

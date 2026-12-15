@@ -178,7 +178,7 @@ def test_a_risky_click_asks_and_runs_only_on_an_allow(env):
     res = call(TASK, "browser_click", approve=lambda c: cards.append(c) or False, tab=tid, ref="sb2")
     assert res["isError"] and text(res).startswith('DENIED by the user: click "Send" on a.test')
     assert cards == [{"site": "a.test", "action": 'click "Send"', "why": btools.browser_risk("click", {"ref": "sb2"},
-                      tools._view(tid), who="The agent"), "tab": tid}]
+                      tools._view(tid, TASK), who="The agent"), "tab": tid, "element": "Send"}]
     assert "Send" in cards[0]["why"] and mouse(fake) == []
     res = call(TASK, "browser_click", tab=tid, ref="sb2")  # nobody can be asked: refused, not run
     assert res["isError"] and "cannot be asked" in text(res) and mouse(fake) == []
@@ -330,3 +330,250 @@ def test_a_risky_call_through_the_door_comes_back_as_a_card_and_runs_on_its_allo
     # One card, one call: the same allow does not cover a second click.
     post(client, dict(base, name="browser_observe", args={"tab": tid}))
     assert "ask" in post(client, dict(base, approval="101010-005-eeeeee")).json()
+
+
+# ------------------------------------------------- the stricter tab rule ---
+def facts(**kw) -> dict:
+    out = {"tag": "button", "role": "", "type": "", "label": "", "labels": [], "submit": False, "search": False,
+           "control": True, "field": False, "frame": False}
+    out.update(kw)
+    if "label" in kw and "labels" not in kw:
+        out["labels"] = [kw["label"]] if kw["label"] else []
+    return out
+
+
+FIELD = facts(tag="input", type="text", field=True, label="Message")
+SEARCH = facts(tag="input", type="search", field=True, search=True, label="Search")
+BODY = facts(tag="body", control=False)
+
+
+@pytest.mark.parametrize("act,d,f,risky", [
+    # Clicks: tab-only words (not in the bots' RISKY_BTN), a submit control, an unlabeled control.
+    *[("click", {"ref": "sb1"}, facts(label=w), True) for w in (
+        "Confirm", "Yes", "Allow", "Approve", "Save", "Accept all", "Authorize app", "Grant access", "OK",
+        "Delete item", "Remove")],
+    ("click", {"ref": "sb1"}, facts(label="Go", submit=True), True),
+    ("click", {"ref": "sb1"}, facts(label=""), True),
+    ("click", {"ref": "sb1"}, facts(label="Close", labels=["Close", "Yes, delete it"]), True),  # any label source
+    ("click", {"ref": "sb1"}, facts(tag="a", label="Home"), False),
+    ("click", {"ref": "sb1"}, facts(label="Show more"), False),
+    ("click", {"ref": "sb1"}, dict(FIELD, label="", labels=[]), False),  # focusing an empty field
+    # type: submit is Enter, so risky unless the field is a search field.
+    ("type", {"ref": "sb1", "text": "hi", "submit": True}, FIELD, True),
+    ("type", {"ref": "sb1", "text": "hi", "submit": True}, SEARCH, False),
+    ("type", {"ref": "sb1", "text": "hi", "submit": True}, facts(tag="input", field=True, role="searchbox"), True),
+    ("type", {"ref": "sb1", "text": "hi"}, FIELD, False),
+    # press: Enter / Return / Space with or without modifiers, unless search or no control at all.
+    *[("press", {"key": k}, FIELD, True) for k in ("Enter", "Return", "Meta+Enter", "Control+Return", "Space",
+                                                   " ", "Shift+Space", "enter")],
+    ("press", {"text": "Enter"}, FIELD, True),  # the bots' executor reads `text` when there is no `key`
+    ("press", {"key": "Enter"}, SEARCH, False),
+    ("press", {"key": "Space"}, BODY, False),  # Space to scroll
+    ("press", {"key": "Enter"}, facts(tag="iframe", frame=True), True),  # focus inside a frame: cannot tell
+    ("press", {"key": "Enter"}, None, True),  # unreadable: risky
+    ("press", {"key": "Enter"}, facts(tag="a", label="Home"), True),
+    *[("press", {"key": k}, FIELD, False) for k in ("Tab", "Escape", "a", "Control+a", "ArrowDown")],
+    # select is not judged risky (whether a change submits cannot be known beforehand).
+    ("select", {"ref": "sb1", "value": "x"}, facts(tag="select", field=True, label="Plan"), False),
+])
+def test_the_tab_rule(act, d, f, risky):
+    assert bool(tools.judge_risk(act, d, {}, f)) is risky
+
+
+def test_the_tab_words_are_the_tabs_own_and_the_bots_rule_is_unchanged():
+    for w in ("Confirm", "Yes", "Allow", "Approve", "Save", "Accept", "Authorize", "Grant"):
+        assert not btools.RISKY_BTN.search(w) and tools.TAB_RISKY_WORDS.search(w)
+        assert btools.browser_risk("click", {"ref": "sb1"}, {"elements": [{"ref": "sb1", "text": w}]}) == ""
+
+
+def _deny(cards):
+    return lambda c: cards.append(c) or False
+
+
+def test_type_with_submit_asks_unless_it_is_a_search_box_and_the_card_binds_the_whole_text(env):
+    fake, page, work, bank = env
+    page.elements.append({"ref": "sb3", "tag": "input", "type": "text", "text": "", "x": 30, "y": 30})
+    page.facts["sb3"] = dict(FIELD)
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+    cards = []
+    head = "x" * 80
+    for tail in ("buy nothing", "buy everything"):
+        res = call(TASK, "browser_type", approve=_deny(cards), tab=tid, ref="sb3", text=head + tail, submit=True)
+        assert res["isError"] and text(res).startswith("DENIED")
+    one, two = cards
+    assert one["action"] == f'type "{head}…" (91 characters) into "Message" and press Enter'
+    assert one != two and one["text_sha256"] != two["text_sha256"] and one["element"] == "Message"
+    assert page.typed == []
+    page.facts["sb3"] = dict(FIELD, search=True)  # the same field, inside a role=search form
+    res = call(TASK, "browser_type", approve=_deny(cards), tab=tid, ref="sb3", text="cats", submit=True)
+    assert not res["isError"], text(res)
+    assert page.typed == ["cats"] and len(cards) == 2
+
+
+def test_enter_on_the_focused_field_asks_and_space_on_the_page_does_not(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    page.focused = dict(FIELD)
+    cards = []
+    res = call(TASK, "browser_press", approve=_deny(cards), tab=tid, key="Meta+Enter")
+    assert res["isError"] and cards[0]["action"] == 'press Meta+Enter in "Message"'
+    assert not fake.sent("Input.dispatchKeyEvent")
+    page.focused = dict(BODY)
+    res = call(TASK, "browser_press", approve=_deny(cards), tab=tid, key="Space")
+    assert not res["isError"], text(res)
+    assert len(cards) == 1 and fake.sent("Input.dispatchKeyEvent")
+
+
+def test_a_click_on_a_submit_button_or_an_unlabeled_one_asks(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+    cards = []
+    page.facts["sb1"] = dict(page.facts["sb1"], submit=True)  # "Home", but it submits the form it sits in
+    res = call(TASK, "browser_click", approve=_deny(cards), tab=tid, ref="sb1")
+    assert res["isError"] and "submit" in cards[-1]["why"] and mouse(fake) == []
+    page.elements[0]["text"] = ""  # an icon-only control
+    page.facts["sb1"] = dict(page.facts["sb1"], submit=False, label="", labels=[])
+    call(TASK, "browser_observe", tab=tid)
+    res = call(TASK, "browser_click", approve=_deny(cards), tab=tid, ref="sb1")
+    assert res["isError"] and "no label" in cards[-1]["why"] and mouse(fake) == []
+    assert cards[-1]["action"] == 'click "an unlabeled link"'
+
+
+def test_a_label_swapped_after_the_view_is_refused_with_the_fresh_page(env):
+    """The page renames the harmless link the agent picked: judged on the element as it is now, the click
+    does not happen and the agent gets the fresh page."""
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+    page.facts["sb1"] = dict(page.facts["sb1"], label="Pay now", labels=["Pay now"])
+    cards = []
+    res = call(TASK, "browser_click", approve=_deny(cards), tab=tid, ref="sb1")
+    assert res["isError"] and "changed since your last view" in text(res) and 'now "Pay now"' in text(res)
+    assert "CURRENT PAGE" in text(res) and cards == [] and mouse(fake) == []
+
+
+def test_an_element_that_changes_while_the_card_is_up_is_not_clicked(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+
+    def approve(card):
+        page.facts["sb2"] = dict(page.facts["sb2"], label="Send all", labels=["Send all"])
+        return True
+
+    res = call(TASK, "browser_click", approve=approve, tab=tid, ref="sb2")
+    assert res["isError"] and "no longer is what the user approved" in text(res) and mouse(fake) == []
+
+
+# ------------------------------------------------- the user takes over ---
+def test_taking_over_mid_action_stops_it_before_its_input(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+    page.on_lookup = lambda: tabs.take_over(tid)  # while the click finds its element
+    res = call(TASK, "browser_click", tab=tid, ref="sb1")
+    assert not res["isError"] and text(res) == tabs.USER_HOLDS and mouse(fake) == []
+    tabs.hand_back(tid)
+    page.on_lookup = None
+    call(TASK, "browser_observe", tab=tid)
+    page.on_inspect = lambda ref: tabs.take_over(tid)  # after the begin check, before the action starts
+    sent = len(fake.sent("Runtime.evaluate"))
+    res = call(TASK, "browser_click", tab=tid, ref="sb1")
+    assert text(res) == tabs.USER_HOLDS and mouse(fake) == []
+    exprs = [p["expression"] for _, _, p in fake.sent("Runtime.evaluate")[sent:]]
+    assert not any("data-sb-ref" in e and "sb-inspect" not in e for e in exprs)  # the click never looked
+
+
+# ------------------------------------------------------ views per agent ---
+def test_another_agent_s_newer_view_makes_this_agent_s_refs_stale(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(EXPERT, "browser_observe", tab=tid)
+    call(TASK, "browser_observe", tab=tid)  # re-stamps every ref on the page
+    res = call(EXPERT, "browser_click", tab=tid, ref="sb1")
+    assert res["isError"] and "changed since your last view" in text(res) and mouse(fake) == []
+    assert not call(EXPERT, "browser_click", tab=tid, ref="sb1")["isError"]  # its fresh view is current
+    res = call(TASK, "browser_click", tab=tid, ref="sb1")  # ... and the expert acted since the task looked
+    assert res["isError"] and "changed since your last view" in text(res)
+
+
+def test_views_of_a_tab_that_is_gone_are_dropped(env):
+    fake, page, work, bank = env
+    one, two = opened(TASK, "Work"), opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=one)
+    call(TASK, "browser_observe", tab=two)
+    tabs.close_tab(one)  # the user closes it
+    call(TASK, "browser_observe", tab=two)
+    assert {k[0] for k in tools._views} == {two} and set(tools._gens) == {two}
+
+
+# ---------------------------------------------------------------- close ---
+def test_closing_someone_else_s_tab_does_not_make_the_caller_its_driver(env):
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    res = call(EXPERT, "browser_close", tab=tid)
+    assert res["isError"] and "opened yourself" in text(res)
+    assert tabs.get(tid)["driver"] == "agent" and tabs.get(tid)["agent"] == TASK
+
+
+# --------------------------------------------------------------- errors ---
+def test_unexpected_failures_read_as_a_fixed_sentence_and_log_no_url_path(env, monkeypatch, caplog):
+    from fused_render.browser_tabs.page import TabBrowser
+
+    fake, page, work, bank = env
+    tid = opened(TASK, "Work")
+    call(TASK, "browser_observe", tab=tid)
+
+    def boom(self, *a, **k):
+        raise PermissionError(13, "Permission denied", "/Users/someone/Library/secret")
+
+    monkeypatch.setattr(TabBrowser, "click", boom)
+    res = call(TASK, "browser_click", tab=tid, ref="sb1")
+    assert "/Users" not in text(res) and tools.FAILED in text(res)
+
+    def broken(t):
+        raise ValueError("bad thing at https://bank.test/account/42?token=abc")
+
+    monkeypatch.setattr(tabs, "browser", broken)
+    with caplog.at_level("WARNING", logger=tools.log.name):
+        res = call(TASK, "browser_observe", tab=tid)
+    assert text(res) == "error: " + tools.FAILED
+    logged = caplog.text
+    assert "https://bank.test" in logged and "account" not in logged and "token" not in logged
+
+    def sealed(t):
+        try:
+            raise OSError("openssl: bad decrypt at /Users/someone/x")
+        except OSError as e:
+            raise profiles.ProfileError(f"could not unseal the profile: {e}") from e
+
+    monkeypatch.setattr(tabs, "browser", sealed)
+    res = call(TASK, "browser_observe", tab=tid)
+    assert text(res) == "error: " + tools.PROFILE_FAILED
+
+
+def test_scrub_keeps_scheme_and_host_only():
+    out = tools.scrub("at https://u:p@bank.test:8443/a/b?c=1#d and http://x.test")
+    assert out == "at https://bank.test and http://x.test"
+
+
+def test_a_spent_allow_stays_spent_across_a_restart(door, env):
+    """The spending is on disk next to the answer: a fresh server process (here: the module's state reset by
+    a reload) does not take the old allow again."""
+    import importlib
+
+    client, run_id, run_dir, token = door
+    fake = env[0]
+    tid = opened(TASK, "Work")
+    base = {"run_id": run_id, "token": token, "name": "browser_click", "args": {"tab": tid, "ref": "sb2"}}
+    post(client, dict(base, name="browser_observe", args={"tab": tid}))
+    card = post(client, base).json()["ask"]
+    _card_files(run_dir, "101010-006-ffffff", "mcp__fused_render__browser_click", card, "allow")
+    assert post(client, dict(base, approval="101010-006-ffffff")).json()["isError"] is False
+    assert os.path.isfile(os.path.join(run_dir, "perm", "101010-006-ffffff" + routes_tools.SPENT_SUFFIX))
+    importlib.reload(routes_tools)
+    post(client, dict(base, name="browser_observe", args={"tab": tid}))
+    assert post(client, dict(base, approval="101010-006-ffffff")).json() == {"ask": card}
+    assert mouse(fake) == ["mouseMoved", "mousePressed", "mouseReleased"]

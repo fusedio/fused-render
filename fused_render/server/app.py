@@ -1428,6 +1428,12 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # signals, so there it forwards (to no one) and answers 503 like a lean server.
     _bots_registry.set_lean(lean or _platform.IS_WINDOWS)
     app.middleware("http")(_bots_forward)
+    # Added last, so outermost: while browser tabs can load web pages, a request whose Host is not this
+    # server's loopback literal (a DNS name rebound to 127.0.0.1, typed into a tab) is refused before anything
+    # else runs (server/loopback_guard.py). Off without the flag and an engine; never judges the LAN door.
+    from fused_render.server.loopback_guard import LoopbackHostGuard
+
+    app.add_middleware(LoopbackHostGuard)
 
     # The bots' scheduler thread. `@on_startup`, so a lean `fused-render open`
     # starts none; and only on a machine that has used bots (else lazily, see below). Its first pass elects the owner; the winner then runs the

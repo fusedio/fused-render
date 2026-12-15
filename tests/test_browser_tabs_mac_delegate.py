@@ -317,5 +317,20 @@ def test_shutdown_closes_the_tabs_before_the_engine(mac, monkeypatch):
     eng = Engine()
     eng.log = log
     mac._loaded["engine"] = eng
+    from fused_render.browser_tabs import profiles
+
+    monkeypatch.setattr(profiles, "seal_at_quit", lambda *a, **k: log.append("seal"))
     mac.shutdown()
-    assert log == ["tabs", "engine"] and mac.engine() is None
+    # Encrypted profiles are sealed once the engine has let go of their folders.
+    assert log == ["tabs", "engine", "seal"] and mac.engine() is None
+
+
+def test_shutdown_seals_nothing_when_no_tab_host_ever_ran(mac, monkeypatch):
+    from fused_render.browser_tabs import profiles
+
+    log = []
+    monkeypatch.delitem(sys.modules, "fused_render.browser_tabs.mac_host", raising=False)
+    monkeypatch.setattr(profiles, "seal_at_quit", lambda *a, **k: log.append("seal"))
+    mac._loaded["engine"] = Engine()
+    mac.shutdown()
+    assert log == []

@@ -62,7 +62,9 @@ def test_409_with_the_hosts_reason_without_an_engine(env):
     fake.ok, fake.reason = False, "Browser tabs need the desktop app"
     r = client.get("/api/browser-tabs/tabs")
     assert r.status_code == 200
-    assert r.json() == {"tabs": [], "engine": {"usable": False, "reason": "Browser tabs need the desktop app"}}
+    body = r.json()
+    assert body["tabs"] == [] and isinstance(body["rev"], int)
+    assert body["engine"] == {"usable": False, "reason": "Browser tabs need the desktop app"}
     r = client.post("/api/browser-tabs/tabs", json={"profile": PID}, headers=H)
     assert r.status_code == 409 and r.json() == {"error": "Browser tabs need the desktop app"}
     host.set_host(None)  # the real default: no host at all
@@ -90,6 +92,8 @@ def test_crud_and_driver(env):
 
     assert client.post(f"/api/browser-tabs/tabs/{t['id']}/take-over", headers=H).json()["driver"] == "user"
     assert client.post(f"/api/browser-tabs/tabs/{t['id']}/hand-back", headers=H).json()["driver"] == "none"
+    assert t["surfaced"] is True  # the user opened it from the UI
+    assert client.post(f"/api/browser-tabs/tabs/{t['id']}/claim", headers=H).json() == {"claimed": False}
 
     assert client.delete(f"/api/browser-tabs/tabs/{t['id']}", headers=H).json() == {"ok": True}
     assert fake.called("close") == [(t["id"],)]
@@ -135,8 +139,9 @@ def test_long_poll_answers_on_change_and_caps_the_wait(env, monkeypatch):
     real_add = tabs.add_listener
 
     def spy(fn):
-        real_add(fn)
+        added = real_add(fn)
         listening.set()
+        return added
 
     monkeypatch.setattr(tabs, "add_listener", spy)
     out = {}
@@ -158,8 +163,9 @@ def test_long_poll_404s_when_the_tab_closes_meanwhile(env, monkeypatch):
     real_add = tabs.add_listener
 
     def spy(fn):
-        real_add(fn)
+        added = real_add(fn)
         listening.set()
+        return added
 
     monkeypatch.setattr(tabs, "add_listener", spy)
     out = {}
@@ -177,3 +183,64 @@ def test_long_poll_rejects_garbage_parameters(env):
     t = client.post("/api/browser-tabs/tabs", json={"profile": PID}, headers=H).json()
     assert client.get(f"/api/browser-tabs/tabs/{t['id']}?since=x&wait=1").status_code == 400
     assert client.get(f"/api/browser-tabs/tabs/{t['id']}?since=1&wait=nan").status_code == 200
+
+
+def test_the_list_long_polls_on_the_registry_revision(env, monkeypatch):
+    client, fake, prof = env
+    first = client.get("/api/browser-tabs/tabs").json()
+    assert first["tabs"] == [] and isinstance(first["rev"], int)
+    # Nothing changed and no wait: at once, same rev.
+    assert client.get(f"/api/browser-tabs/tabs?since={first['rev']}&wait=0").json()["rev"] == first["rev"]
+    seen = []
+    real = routes_tabs._wait_registry
+
+    async def capped(rev, w):
+        seen.append(w)
+        return await real(rev, 0)
+
+    monkeypatch.setattr(routes_tabs, "_wait_registry", capped)
+    client.get(f"/api/browser-tabs/tabs?since={first['rev']}&wait=600")
+    assert seen == [25.0]
+    monkeypatch.setattr(routes_tabs, "_wait_registry", real)
+    assert client.get("/api/browser-tabs/tabs?since=x&wait=1").status_code == 400
+
+    listening = threading.Event()
+    real_add = tabs.add_listener
+
+    def spy(fn):
+        added = real_add(fn)
+        listening.set()
+        return added
+
+    monkeypatch.setattr(tabs, "add_listener", spy)
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault(
+        "r", client.get(f"/api/browser-tabs/tabs?since={first['rev']}&wait=20")))
+    th.start()
+    assert listening.wait(10)
+    t = tabs.open_tab(PID, opener={"kind": "task", "id": "s1"})  # an agent's tab: no window shows it yet
+    th.join(15)
+    body = out["r"].json()
+    assert body["rev"] != first["rev"] and [x["id"] for x in body["tabs"]] == [t["id"]]
+    assert body["tabs"][0]["surfaced"] is False and body["tabs"][0]["source"] is None
+    assert tabs._listeners == []
+
+
+def test_claim_is_first_caller_wins_and_needs_the_header(env):
+    client, fake, prof = env
+    t = tabs.open_tab(PID, opener={"kind": "task", "id": "s1"})
+    assert client.post(f"/api/browser-tabs/tabs/{t['id']}/claim").status_code == 403
+    r = client.post(f"/api/browser-tabs/tabs/{t['id']}/claim", headers=H).json()
+    assert r["claimed"] is True and r["tab"]["surfaced"] is True
+    assert client.post(f"/api/browser-tabs/tabs/{t['id']}/claim", headers=H).json() == {"claimed": False}
+    assert client.post("/api/browser-tabs/tabs/bt_ffffffffffff/claim", headers=H).status_code == 404
+
+
+def test_a_crowd_of_polls_past_the_bound_answers_at_once(env, monkeypatch):
+    client, fake, prof = env
+    t = client.post("/api/browser-tabs/tabs", json={"profile": PID}, headers=H).json()
+    monkeypatch.setattr(tabs, "MAX_LISTENERS", 0)
+    r = client.get(f"/api/browser-tabs/tabs/{t['id']}?since={t['rev']}&wait=25")
+    assert r.status_code == 200 and r.json()["rev"] == t["rev"]
+    rev = client.get("/api/browser-tabs/tabs").json()["rev"]
+    assert client.get(f"/api/browser-tabs/tabs?since={rev}&wait=25").json()["rev"] == rev

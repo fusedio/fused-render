@@ -56,9 +56,60 @@ NO_BROWSER = "no browser"
 NO_BROWSER_RETRY_S = 0.1
 NO_BROWSER_WAIT_S = 10.0
 
+#: A tab view is born on about:blank and loads its first URL only after its
+#: user-agent override (the engine holds it, up to 3 s): a `Page.navigate`
+#: sent in that window is overwritten by the held URL, and an observe reads
+#: about:blank. So a tab's CDP calls wait (retried like "no browser") until
+#: its first URL has committed, or this long after the view was made.
+FIRST_URL_WAIT_S = 4.0
+FIRST_URL_RETRY_S = 0.1
+
 CLOSED = "the browser tab is closed"
 UNKNOWN = "no such browser tab"
 DETACHED = "devtools agent detached"
+
+
+def safe_url(url) -> str:
+    """`url` as it may be logged: scheme and host only (a path or query can
+    carry a token)."""
+    try:
+        p = urlsplit(str(url or ""))
+        host = p.hostname
+    except ValueError:
+        return "?"
+    if host:
+        return f"{p.scheme}://{host}"
+    return f"{p.scheme}:" if p.scheme else "?"
+
+
+#: Plain sentences for the commonest main-frame load errors (Chromium's net
+#: error codes); anything else names the engine's own description.
+_NAV_ERRORS = {
+    -105: "The site's address could not be found.",
+    -137: "The site's address could not be found.",
+    -106: "This computer is offline.",
+    -102: "The site refused the connection.",
+    -7: "The site took too long to answer.",
+    -118: "The site took too long to answer.",
+    -109: "The site could not be reached.",
+    -101: "The connection to the site was reset.",
+    -100: "The connection to the site was closed.",
+    -200: "The site's security certificate is not valid.",
+}
+
+
+def nav_error_sentence(code, description) -> str:
+    """A short plain sentence for a failed main-frame load (no URL in it)."""
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = 0
+    if code in _NAV_ERRORS:
+        return _NAV_ERRORS[code]
+    if -299 <= code <= -200:
+        return "The site's security certificate is not valid."
+    desc = " ".join(str(description or "").split())[:80]
+    return f"The page could not be loaded ({desc or code})."
 
 
 # ---- geometry -----------------------------------------------------------------
@@ -257,7 +308,8 @@ HIDDEN, PLACED, CLOSING = "hidden", "placed", "closing"
 
 class _Tab:
     __slots__ = ("tab_id", "view", "delegate", "state", "window", "rect", "parent", "pending",
-                 "next_id", "tracker", "url", "crash_reloaded", "flush_queued", "created_at")
+                 "next_id", "tracker", "url", "crash_reloaded", "flush_queued", "created_at", "ready",
+                 "err_phase", "err_url")
 
     def __init__(self, tab_id, view, delegate, url, now):
         self.tab_id = tab_id
@@ -274,6 +326,14 @@ class _Tab:
         self.crash_reloaded = False
         self.flush_queued = False
         self.created_at = now
+        # CDP calls wait for the first URL (FIRST_URL_WAIT_S); a tab opened on
+        # about:blank has nothing held back.
+        self.ready = (url or BLANK) == BLANK
+        # The load error the registry shows: None, "failed" (reported, the
+        # failed load may still be settling), "settled" (it has), "renav" (a
+        # load began since); a renav that finishes without a new error clears it.
+        self.err_phase = None
+        self.err_url = None
 
 
 class TabCore:
@@ -448,8 +508,26 @@ class TabCore:
         t.pending[mid] = cb
         self._dispatch(t, mid, method, params_json, self.clock() + NO_BROWSER_WAIT_S)
 
+    def _first_url_in(self, t: _Tab) -> bool:
+        """Has the tab's first URL committed (or has the wait for it run out)?"""
+        if t.ready:
+            return True
+        try:
+            u = t.view.URL()
+            url = str(u.absoluteString()) if u is not None else ""
+        except Exception:  # noqa: BLE001 — unreadable: keep waiting until the bound
+            url = ""
+        if url not in ("", BLANK) or self.clock() >= t.created_at + FIRST_URL_WAIT_S:
+            t.ready = True
+        return t.ready
+
     def _dispatch(self, t: _Tab, mid: int, method: str, params_json: str, give_up_at: float) -> None:
         if t.state == CLOSING or mid not in t.pending:
+            return
+        if not self._first_url_in(t):
+            # The view still holds its first URL back (user-agent step): a call
+            # now would act on about:blank. Asked again shortly.
+            self.later_after(FIRST_URL_RETRY_S, lambda: self._dispatch(t, mid, method, params_json, give_up_at))
             return
 
         def handler(result_json, error):
@@ -475,24 +553,35 @@ class TabCore:
                 cb(None, f"the engine refused the call ({e})")
 
     # -- navigation ---------------------------------------------------------------
+    @staticmethod
+    def _new_load(t: _Tab) -> None:
+        """A load the user or an agent started: a shown error goes once it
+        finishes without failing (see `_track_error`)."""
+        if t.err_phase is not None:
+            t.err_phase = "renav"
+
     def navigate(self, tab_id: str, url: str) -> None:
         t = self._live(tab_id)
         if t is not None:
+            self._new_load(t)
             self.ops.load(t.view, url)
 
     def back(self, tab_id: str) -> None:
         t = self._live(tab_id)
         if t is not None:
+            self._new_load(t)
             self.ops.go_back(t.view)
 
     def forward(self, tab_id: str) -> None:
         t = self._live(tab_id)
         if t is not None:
+            self._new_load(t)
             self.ops.go_forward(t.view)
 
     def reload(self, tab_id: str) -> None:
         t = self._live(tab_id)
         if t is not None:
+            self._new_load(t)
             self.ops.reload(t.view)
 
     def stop(self, tab_id: str) -> None:
@@ -576,11 +665,37 @@ class TabCore:
         if t.state == CLOSING or t.view is None:
             return
         try:
-            d = t.tracker.diff(view_state(t.view))
+            state = view_state(t.view)
+            d = t.tracker.diff(state)
         except Exception:  # noqa: BLE001
             log.exception("browser tab %s: reading its view failed", t.tab_id)
             return
+        if self._track_error(t, state):
+            d["error"] = ""
         self._emit_state(t.tab_id, d)
+
+    @staticmethod
+    def _track_error(t: _Tab, state: dict) -> bool:
+        """Whether this flush clears the tab's load error. The failure is
+        reported while its load is still running, so the error waits for that
+        load to settle, then for a new load (or another URL), and is cleared
+        when that one finishes without a newer failure."""
+        loading, url = bool(state.get("loading")), state.get("url")
+        if t.err_phase == "failed":
+            if not loading:
+                t.err_phase, t.err_url = "settled", url
+            return False
+        if t.err_phase == "settled":
+            if loading:
+                t.err_phase = "renav"
+            elif url != t.err_url:
+                t.err_phase = t.err_url = None
+                return True
+            return False
+        if t.err_phase == "renav" and not loading:
+            t.err_phase = t.err_url = None
+            return True
+        return False
 
     def on_event(self, tab_id: str, method, params_json) -> None:
         if self._live(tab_id) is None:
@@ -606,15 +721,25 @@ class TabCore:
             return
         if not user_gesture:
             # What a browser's popup blocker refuses: a script's own window.open.
-            log.info("browser tab %s: popup without a user gesture dropped (%s)", tab_id, str(url)[:200])
+            log.info("browser tab %s: popup without a user gesture dropped (%s)", tab_id, safe_url(url))
             return
         self._emit_state(tab_id, {"popup_url": str(url)})
+
+    def _close_later(self, t: _Tab) -> None:
+        """Close on a later main-thread turn: these reports arrive inside the
+        engine's own callback (DoClose, the renderer's termination), and
+        tearing the view down there would close a browser from inside its own
+        close (the shell's delegate defers its window close the same way)."""
+        def run():
+            if self.tabs.get(t.tab_id) is t:
+                self._close_by_engine(t)
+        self.later(run)
 
     def on_close_request(self, tab_id: str) -> None:
         t = self._live(tab_id)
         if t is not None:
             log.info("browser tab %s: the page closed itself", tab_id)
-            self._close_by_engine(t)
+            self._close_later(t)
 
     def on_crash(self, tab_id: str) -> None:
         """The renderer died: reloaded once (the shell windows' rule), closed
@@ -624,7 +749,7 @@ class TabCore:
             return
         if t.crash_reloaded:
             log.warning("browser tab %s: renderer died again; closing the tab", tab_id)
-            self._close_by_engine(t)
+            self._close_later(t)
             return
         t.crash_reloaded = True
         try:
@@ -633,7 +758,7 @@ class TabCore:
         except Exception:  # noqa: BLE001
             url = ""
         url = url or t.url
-        log.warning("browser tab %s: renderer died; loading %s once", tab_id, url[:200])
+        log.warning("browser tab %s: renderer died; loading %s once", tab_id, safe_url(url))
         self._fail_pending(t, "the page's renderer stopped")
         try:
             self.ops.load(t.view, url)
@@ -644,10 +769,15 @@ class TabCore:
         self.on_view_changed(tab_id)
 
     def on_nav_failed(self, tab_id: str, code, url, description) -> None:
-        if self._live(tab_id) is None:
+        """A main-frame load failed (the engine reports nothing else, and no
+        cancelled load): the registry shows a plain sentence until a later
+        load succeeds."""
+        t = self._live(tab_id)
+        if t is None:
             return
-        log.info("browser tab %s: navigation failed (%s) %s: %s", tab_id, code, str(url or "")[:200],
-                 description)
+        log.info("browser tab %s: navigation failed (%s) %s: %s", tab_id, code, safe_url(url), description)
+        t.err_phase, t.err_url = "failed", None
+        self._emit_state(tab_id, {"error": nav_error_sentence(code, description)})
         self.on_view_changed(tab_id)
 
     def may_open_panel(self, tab_id: str) -> bool:

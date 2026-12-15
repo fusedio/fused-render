@@ -6,7 +6,10 @@
 //   - it adds the frame's offset (window CSS px, never devicePixelRatio) and clips to the frame;
 //   - it sends `rect: null` for a tab that is not the shown one, a hidden frame, a hidden window, while the right
 //     panel's seam is dragged (`is-seam-drag`), and while any shell overlay that would sit UNDER the native view is up:
-//     a menu, a popover, a dialog, a listbox, a tooltip, a hint card, a modal (OVERLAYS) whose box meets the view's;
+//     a menu, a popover, a dialog, a listbox, a tooltip, a hint card, a modal, a toast or notification card, a live
+//     status or alert (OVERLAYS) whose box meets the view's. An overlay whose exit animation is running counts with
+//     the box it last had at rest until the animation ends (it is then removed, or at rest), so the view does not
+//     come back over a card still fading;
 //   - it sends `rect: null` when the page withdraws (its own popover, a state with nothing to show), when the frame
 //     goes (tab closed, page navigated away) and when the host unmounts;
 //   - it re-measures on every report, host render, window resize, the frames box's resize, any DOM change in the top
@@ -25,13 +28,31 @@ export const OVERLAYS = [
   '[role="menu"]',
   '[role="listbox"]',
   '[role="tooltip"]',
+  '[role="status"]',
+  '[role="alert"]',
   ".modal-overlay",
   ".hint-panel",
+  ".toast-slot",
+  ".native-sync-host",
   "[data-radix-popper-content-wrapper]",
 ].join(", ");
 
 /** After a DOM change, look again once fades have run: a closing card stays `visibility: visible` for its fade. */
 const SETTLE_MS = 350;
+
+/** Boxes this small are screen-reader-only text (a live region's 1 px box), never something a view could cover. */
+const MIN_OVERLAY_PX = 3;
+
+/** An overlay mid-animation (an exit, or an entrance): its own finite animations are running. An exit that shrinks
+ *  the card or turns it hidden before it is removed is still a card on screen. A spinner's endless pulse is no exit. */
+function animating(el: Element): boolean {
+  try {
+    if (typeof (el as HTMLElement).getAnimations !== "function") return false;
+    return (el as HTMLElement).getAnimations().some((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+  } catch {
+    return false;
+  }
+}
 
 export interface BrowserPlacesDeps {
   /** The tab frame whose window is `win`, else null (gone). */
@@ -52,7 +73,7 @@ interface Want {
 
 function visible(el: Element, win: Window): PlaceRect | null {
   const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return null;
+  if (r.width < MIN_OVERLAY_PX || r.height < MIN_OVERLAY_PX) return null;
   const cs = win.getComputedStyle(el);
   if (cs.visibility === "hidden" || cs.display === "none") return null;
   return { x: r.left, y: r.top, w: r.width, h: r.height };
@@ -74,11 +95,19 @@ export function createBrowserPlaces(deps: BrowserPlacesDeps) {
     if (deps.post(browserPlaceMessage(id, rect))) sent.set(id, rect);
   };
 
+  // The box each overlay last showed at rest, used while it animates (`animating`): an exit that shrinks it or turns
+  // it hidden before it is removed must not let the view back over it.
+  const lastBox = new WeakMap<Element, PlaceRect>();
+  let anyAnimating = false;
   const overlayRects = (): PlaceRect[] => {
     const out: PlaceRect[] = [];
     for (const el of Array.from(doc.querySelectorAll(OVERLAYS))) {
       const r = visible(el, win);
-      if (r) out.push(r);
+      const moving = animating(el);
+      if (moving) anyAnimating = true;
+      if (r && !moving) lastBox.set(el, r);
+      const box = moving ? (lastBox.get(el) ?? r) : r;
+      if (box) out.push(box);
     }
     return out;
   };
@@ -87,6 +116,7 @@ export function createBrowserPlaces(deps: BrowserPlacesDeps) {
 
   const measure = () => {
     raf = 0;
+    anyAnimating = false;
     const active = deps.activeFrame();
     const blocked = blockedNow();
     let overlays: PlaceRect[] | null = null;
@@ -121,6 +151,8 @@ export function createBrowserPlaces(deps: BrowserPlacesDeps) {
       sent.delete(id);
     }
     if (!wants.size) unwatch();
+    // An overlay still animating: look again next frame, so the view comes back the frame after it is gone.
+    else if (anyAnimating) schedule();
   };
 
   const schedule = () => {
@@ -140,9 +172,10 @@ export function createBrowserPlaces(deps: BrowserPlacesDeps) {
     win.addEventListener("resize", schedule);
     doc.addEventListener("visibilitychange", schedule);
     doc.addEventListener("transitionend", schedule, true);
+    doc.addEventListener("animationend", schedule, true);
     if (typeof MutationObserver !== "undefined") {
       mo = new MutationObserver(scheduleSettled);
-      mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "data-state"] });
+      mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "data-state", "data-ending-style"] });
     }
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(schedule);
@@ -157,6 +190,7 @@ export function createBrowserPlaces(deps: BrowserPlacesDeps) {
     win.removeEventListener("resize", schedule);
     doc.removeEventListener("visibilitychange", schedule);
     doc.removeEventListener("transitionend", schedule, true);
+    doc.removeEventListener("animationend", schedule, true);
     mo?.disconnect();
     ro?.disconnect();
     mo = ro = null;

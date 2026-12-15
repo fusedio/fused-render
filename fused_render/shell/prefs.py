@@ -1428,20 +1428,31 @@ def _chromium_windows_state() -> dict:
             "stale_windows": stale}
 
 
+#: Why `browser_tabs.available` is false on a Mac that could host the engine:
+#: the engine loads only for Chromium windows, so with that pref off no tab
+#: host is ever installed.
+BROWSER_TABS_NEED_CHROMIUM = ("Browser tabs need the Chromium engine: turn on "
+                              "\"Chromium engine for windows\" in Experimental flags")
+
+
 def _browser_tabs_state() -> dict:
     """`enabled`: the pref. `available`: whether this process can show a
     browser tab at all — the macOS app (native hooks installed) with a
     Chromium engine READY for this machine (Apple Silicon only; Intel ships
-    none). Everywhere else (a CLI in a browser, Linux, Intel) the tab page
-    says the tabs need the desktop app on Apple Silicon. Cheap: never loads
-    the engine, which only the main thread may do."""
+    none) AND Chromium windows on (the engine is only ever loaded for them).
+    `reason`: why not, as a sentence ("" when available): Chromium windows
+    off, or the tabs needing the desktop app on Apple Silicon. Cheap: never
+    loads the engine, which only the main thread may do."""
     from fused_render import chromium
     from fused_render import window_policy
+    from fused_render.browser_tabs.host import NO_ENGINE
 
     hooks = window_policy.native_hooks
-    available = ("apply" in hooks and chromium.status()["state"] == chromium.READY
-                 and hooks.get("usable", lambda: True)())
-    return {"enabled": browser_tabs_enabled(), "available": bool(available)}
+    host_ok = ("apply" in hooks and chromium.status()["state"] == chromium.READY
+               and hooks.get("usable", lambda: True)())
+    available = bool(host_ok) and chromium_windows_enabled()
+    reason = "" if available else (BROWSER_TABS_NEED_CHROMIUM if host_ok else NO_ENGINE)
+    return {"enabled": browser_tabs_enabled(), "available": available, "reason": reason}
 
 
 def _native_windows_state() -> dict:
@@ -2199,6 +2210,17 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import lan
 
         lan.apply_remote()
+    if body.get("browser_tabs_enabled") is False:
+        # AFTER the write: with the flag off every tab route answers 404 and no
+        # page can show or close a tab, so the live views close now (their
+        # records stay and reopen when it comes back). Lazy: the registry is
+        # only loaded by a server that has tabs.
+        try:
+            from fused_render.browser_tabs import tabs as browser_tabs
+
+            browser_tabs.close_all_views()
+        except Exception:  # noqa: BLE001 — the pref is written either way
+            logger.warning("closing browser tabs after the flag went off failed", exc_info=True)
     unloaded: list[str] | None = None
     if "engines" in body or "model_engines" in body:
         # AFTER the write, because the reconciliation reads the new preference

@@ -15,6 +15,9 @@ import { getPrefsShared } from "@platform/lib/api";
 /** The last answer, or `null` while nobody has asked yet. The menu treats null
  *  as OFF; the page holds on it (a reload must not flash "turned off"). */
 let enabled: boolean | null = null;
+/** Whether this process could show a browser tab at all (`browser_tabs.available`), from the same read; null before
+ *  it. The Settings row is drawn only where this is true (or the flag is on). */
+let available: boolean | null = null;
 let reading: Promise<void> | null = null;
 let generation = 0;
 const RETRY_MS = 3000;
@@ -32,6 +35,7 @@ function read(): Promise<void> {
   reading = getPrefsShared()
     .then((p) => {
       // `=== true`: opt-in, so a server that predates the field reads as off.
+      available = p.browser_tabs?.available === true;
       if (generation === departed) set(p.browser_tabs?.enabled === true);
     })
     .catch(() => {
@@ -50,6 +54,12 @@ export function publishBrowserTabsEnabled(next: boolean) {
   generation += 1;
   reading = Promise.resolve();
   set(next);
+}
+
+/** Whether this machine can show browser tabs at all, as the last read said (null: not read yet). Read it once
+ *  `useBrowserTabsFeature` has answered. */
+export function browserTabsAvailable(): boolean | null {
+  return available;
 }
 
 /** Subscribe. `null` until the one shared read lands, `true`/`false` after. */

@@ -1923,9 +1923,10 @@ def _routine_add(bot, d: dict) -> tuple[str, str]:
                                    "Tell the user it is set, in one line.")
 
 
-def execute(bot, act: str, d: dict, obs: dict) -> tuple[str, str]:
+def execute(bot, act: str, d: dict, obs: dict, *, on_error=None) -> tuple[str, str]:
     """Run one tool (OpenBot `_execute`); never raises. Control-flow tools
-    (ask, login, offer) are NOT here: each engine owns them."""
+    (ask, login, offer) are NOT here: each engine owns them. `on_error(act, exc) -> result text` words a failure
+    instead of `error: <exc>` (browser tabs: no local paths in a result); it may raise to stop. Bots pass none."""
     d = d or {}
     b = bot.browser
     try:
@@ -2138,4 +2139,6 @@ def execute(bot, act: str, d: dict, obs: dict) -> tuple[str, str]:
             return f"learn \"{(d.get('title') or d.get('name') or '')[:80]}\"", res
         return act or "(none)", "error: unknown action"
     except Exception as e:  # noqa: BLE001 — the model gets the sentence, never a traceback
+        if on_error is not None:
+            return act, on_error(act, e)
         return act, f"error: {e}"
