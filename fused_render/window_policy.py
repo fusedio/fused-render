@@ -535,13 +535,18 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     window loads it; ``("window", url)`` — a host reopening a closed WINDOW
     (SPEC §56 WS-61): a new window on ``url``, the asking window left as it
     is; ``("reopen", None)`` — a Reopen Closed Tab the host did not take: the
-    native side reopens the newest entry as a window; ``("ignore", None)``
-    for anything else, an ``open:``, ``tab:`` or ``window:`` naming no path
-    of this server's included."""
+    native side reopens the newest entry as a window; ``("browser",
+    {"id", "rect"})`` — where a browser tab's native view goes
+    (`browser_placement`); ``("ignore", None)`` for anything else, an
+    ``open:``, ``tab:`` or ``window:`` naming no path of this server's
+    included."""
     if not isinstance(body, str):
         return ("ignore", None)
     if body in ("host", "page", "reopen"):
         return (body, None)
+    if body.startswith(BROWSER_PLACE_PREFIX):
+        placement = browser_placement(body[len(BROWSER_PLACE_PREFIX):])
+        return ("browser", placement) if placement is not None else ("ignore", None)
     for verb in ("open", "tab", "window"):
         if not body.startswith(verb + ":"):
             continue
@@ -553,6 +558,72 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
         url = f"http://127.0.0.1:{port}{rest}"
         return (verb, url) if classify(url, port) == "app" else ("ignore", None)
     return ("ignore", None)
+
+
+# ---- browser tabs: where a tab's native view goes ----------------------------
+#
+# The workspace host (the window's top document, frontend
+# platform/lib/browser-place.ts) posts
+# ``"browser:" + JSON.stringify({id, rect: {x, y, w, h} | null})``: whole CSS
+# px from the window content's top-left, null = hide. The body is plain data
+# from a page, so it is read strictly: anything off-shape is ignored, never
+# guessed at.
+
+BROWSER_PLACE_PREFIX = "browser:"
+_BROWSER_TAB_ID = re.compile(r"bt_[0-9a-f]{12}")
+#: Longer than any honest message (~90 chars): a bigger one is not parsed.
+_BROWSER_PLACE_MAX = 512
+#: No window is this big; a coordinate past it is clamped, not trusted.
+BROWSER_PLACE_LIMIT = 100_000
+
+
+def _place_number(v) -> float | None:
+    # bool is an int in Python (JSON true); it is never a coordinate.
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        v = float(v)
+    except OverflowError:  # an int literal past a double: not a coordinate
+        return None
+    return v if v == v and v not in (float("inf"), float("-inf")) else None
+
+
+def browser_placement(text) -> dict | None:
+    """The JSON half of a ``browser:`` message as ``{"id": "bt_…", "rect":
+    {"x", "y", "w", "h"} | None}`` (ints), or None when it is not exactly
+    that shape: an object with only ``id`` (a browser tab id) and ``rect``
+    (null, or an object with only finite numbers ``x``, ``y``, ``w``, ``h``,
+    sizes not negative). Coordinates are rounded and clamped to
+    ±`BROWSER_PLACE_LIMIT`; a rect with no area is a hide."""
+    if not isinstance(text, str) or len(text) > _BROWSER_PLACE_MAX:
+        return None
+
+    def no_constants(name):
+        raise ValueError(name)  # NaN / Infinity are not JSON numbers
+
+    try:
+        data = json.loads(text, parse_constant=no_constants)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or set(data) != {"id", "rect"}:
+        return None
+    tab_id = data["id"]
+    if not isinstance(tab_id, str) or not _BROWSER_TAB_ID.fullmatch(tab_id):
+        return None
+    raw = data["rect"]
+    if raw is None:
+        return {"id": tab_id, "rect": None}
+    if not isinstance(raw, dict) or set(raw) != {"x", "y", "w", "h"}:
+        return None
+    nums = {k: _place_number(raw[k]) for k in ("x", "y", "w", "h")}
+    if any(v is None for v in nums.values()) or nums["w"] < 0 or nums["h"] < 0:
+        return None
+    lim = BROWSER_PLACE_LIMIT
+    rect = {k: int(round(max(-lim, min(lim, v)))) for k, v in nums.items()}
+    rect["w"], rect["h"] = max(0, rect["w"]), max(0, rect["h"])
+    if rect["w"] == 0 or rect["h"] == 0:
+        return {"id": tab_id, "rect": None}
+    return {"id": tab_id, "rect": rect}
 
 
 def response_action(

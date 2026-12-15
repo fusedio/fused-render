@@ -45,6 +45,9 @@ APPEND = {
     "update": "This is your learning run; nobody is watching it.",
 }
 _TOKENS_LOCK = threading.Lock()
+#: The browser-tab tools' server of a main chat or breakout (never a learning run: nobody is there to approve a
+#: risky click). Its tools and rules are browser_tabs/tools.py; routes.py answers it.
+BROWSER_SERVER = "expert_browser"
 
 
 # ------------------------------------------------------------------- tokens ---
@@ -80,7 +83,7 @@ def _write_private(path: str, data: dict) -> None:
         json.dump(data, fh)
 
 
-def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
+def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict, always: bool = False) -> bool:
     """Raise the approval card for `tool` (Claude's spelling, `mcp__<server>__<name>`) in run `run_id`'s chat and
     wait for the answer; True when the user allowed it. Only for a run that is one of this expert's own sessions
     (its run dir holds a launch spec and targets the home); anything else is refused without a card.
@@ -92,7 +95,8 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
     Auto, where Copilot asks for nothing: in any other mode Copilot asked for the call itself (the host's card),
     and this answers True without a second card. On Cursor (`agent._SERVER_CARD_BACKENDS`) the card is raised
     whatever the mode: its host answers Cursor's own card for a gated tool itself (cursor_host `server_asks`), so
-    this is the one ask."""
+    this is the one ask. `always` raises the card on every agent and mode (the browser server's risky click,
+    which no agent's own card can single out from the other calls of the same tool)."""
     from fused_render.claude_agent import agent_module
 
     agent = agent_module()
@@ -104,7 +108,7 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
             or os.path.realpath(str(meta.get("file") or "")) != os.path.realpath(spec.home):
         return False
     allow_all = hm.read_json(os.path.join(run_dir, "allow_all.json"), None)
-    if meta.get("backend") not in agent._SERVER_CARD_BACKENDS \
+    if not always and meta.get("backend") not in agent._SERVER_CARD_BACKENDS \
             and not (isinstance(allow_all, dict) and allow_all.get("on") is True):
         # Copilot asks for every tool call while its allow-everything switch
         # is off (copilot_host `ALLOW_ALL_FILE`): the host's own card asked
@@ -134,10 +138,22 @@ def ask_card(spec: store.Expert, run_id: str, tool: str, args: dict) -> bool:
 
 
 # ------------------------------------------------------------------ servers ---
-def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool = False) -> dict:
+def _browser_on() -> bool:
+    from fused_render.shell import prefs
+
+    try:
+        return prefs.browser_tabs_enabled()
+    except Exception:  # noqa: BLE001 — an unreadable prefs file reads as off, like the default
+        return False
+
+
+def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool = False,
+                    browser: bool = False) -> dict:
     """`{name: mcp entry}`, one per services server: the bots' stdio pipe (`bots/botmcp.py`) pointed at
     `/api/experts/<id>/<server>/` (routes.py). `canvas` adds the main chat's `expert_canvas` server
-    (show.py); `task_tools` the `expert_tasks` server of a main chat or breakout (tasks.py)."""
+    (show.py); `task_tools` the `expert_tasks` server of a main chat or breakout (tasks.py); `browser` the
+    `expert_browser` server (browser-tab tools, browser_tabs/tools.py), only while `browser_tabs_enabled` is
+    on."""
     from fused_render.bots import paths as bpaths
     from fused_render.claude_agent import agent_module
 
@@ -152,7 +168,8 @@ def session_servers(spec: store.Expert, canvas: bool = False, task_tools: bool =
                               f"api/experts/{spec.id}/{server}", server],
                      "env": {"PYTHONUTF8": "1"}, "timeout": timeout, **agent._ALWAYS_LOAD_KEYS["claude"]}
             for server in services.SERVERS + ((show.SERVER,) if canvas else ())
-            + ((tasks.SERVER,) if task_tools else ())}
+            + ((tasks.SERVER,) if task_tools else ())
+            + ((BROWSER_SERVER,) if browser and _browser_on() else ())}
 
 
 def pinned(key: str) -> dict | None:
@@ -190,7 +207,7 @@ def spec(key: str, file: str) -> dict:
     # The expert's fixed model and effort: `agent._start` runs the session on them whatever the request said,
     # and `_send` reads them again (`pinned`) so a settings change applies from the next message.
     return {"kind": kind, "key": f"{s.id}:{kind}", "model": s.model, "effort": s.effort,
-            "mcp_servers": session_servers(s, canvas, task_tools=not run),
+            "mcp_servers": session_servers(s, canvas, task_tools=not run, browser=not run),
             "append": APPEND[kind] + (" " + show.note(skills) if canvas else "") + ("" if run else " " + tasks.NOTE),
             "policy_env": {"FUSED_EXPERT_UNATTENDED": "1"} if run else {},
             **({"ask": ask} if ask else {}), **({"workbench_skills": True} if skills else {})}

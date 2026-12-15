@@ -1413,6 +1413,9 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # Browser tabs (browser_tabs/routes_tabs.py): same flag; 409 while no engine hosts tabs (no desktop app).
     from fused_render.browser_tabs.routes_tabs import router as browser_tabs_router
     app.include_router(browser_tabs_router)
+    # The task sessions' browser tools (browser_tabs/routes_tools.py): same flag; the run's secret names the task.
+    from fused_render.browser_tabs.routes_tools import router as browser_tab_tools_router
+    app.include_router(browser_tab_tools_router)
     # The iOS app's one route of its own (server/routers/phone_tasks.py): `POST /api/phone/tasks/new-app`,
     # the grid's "+". Everything else the phone draws is the desktop's own routes, allow-listed by the LAN
     # listener (lan.py `_DOORS`, docs/bots.md §14).

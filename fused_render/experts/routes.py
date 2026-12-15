@@ -495,7 +495,7 @@ def _session(spec_id: str, token: str, server: str):
     s = _spec(spec_id)
     if not launch.check_token(spec_id, token):
         return s, _error("bad or expired session token", 403)
-    if server not in services.SERVERS + (show.SERVER, tasks.SERVER):
+    if server not in services.SERVERS + (show.SERVER, tasks.SERVER, launch.BROWSER_SERVER):
         raise ValueError("unknown server")
     return s, None
 
@@ -508,6 +508,10 @@ def experts_session_tools(spec_id: str, server: str, token: str = Query("")):
         return refused
     if server == tasks.SERVER:
         return {"tools": tasks.mcp_tools(s)}
+    if server == launch.BROWSER_SERVER:
+        from fused_render.browser_tabs import tools as browser_tools
+
+        return {"tools": browser_tools.mcp_tools() if launch._browser_on() else []}
     return {"tools": show.mcp_tools() if server == show.SERVER else services.mcp_tools(server)}
 
 
@@ -529,6 +533,18 @@ def experts_session_tool(spec_id: str, server: str, body: dict = Body(...),
     run_id = str(body.get("run_id") or "")
     if run_id and name in _GATED.get(server, ()) and not launch.ask_card(s, run_id, f"mcp__{server}__{name}", args):
         return {"content": [{"type": "text", "text": launch.DECLINED}], "isError": True}
+    if server == launch.BROWSER_SERVER:
+        # Gated per CALL, not per tool: only a risky action (browser_tabs/tools.py) asks, through the same card,
+        # raised by the server on every agent (Claude's servers carry the run id too, agent._claude_argv). No
+        # run id: nobody can be asked, and the risky action is refused.
+        from fused_render.browser_tabs import tools as browser_tools
+
+        def approve(card: dict):
+            if not run_id:
+                return None
+            return launch.ask_card(s, run_id, f"mcp__{server}__{name}", card, always=True)
+
+        return browser_tools.handle({"kind": "expert", "id": s.id}, name, args, approve=approve)
     if server == tasks.SERVER:
         return tasks.call(s, name, args)
     return show.call(s, name, args) if server == show.SERVER else services.call(s, server, name, args)

@@ -213,11 +213,24 @@ def _release_later(pid: str) -> None:
     """`profiles.release` off the caller's thread: it may wait for the engine to let go of the folder."""
     def run():
         try:
-            profiles.release(pid)
+            profiles.release(pid, files_released=_engine_probe(pid))
         except Exception:  # noqa: BLE001
             log.exception("releasing browser profile %s failed", pid)
 
     _start_worker(run, f"browser-tab-release-{pid}")
+
+
+def _engine_probe(pid: str):
+    """The host's own "the engine let go of this profile" probe, when it has one
+    (`release_probe(cache_path)`, the macOS host); None: profiles' file probe."""
+    probe = getattr(get_host(), "release_probe", None)
+    if probe is None:
+        return None
+    try:
+        return probe(profiles.cache_path(pid))
+    except Exception:  # noqa: BLE001
+        log.warning("browser profile %s: the engine's release probe is unavailable", pid, exc_info=True)
+        return None
 
 
 def _start_worker(fn, name: str) -> None:
@@ -243,13 +256,19 @@ def _create_view(host, tab_id: str, pid: str, url: str) -> None:
     """acquire + host.create for one tab; the acquire is undone when the view could not be created."""
     cache = profiles.acquire(pid)
     downloads = profiles.downloads_dir(pid)
+    # Counted before create: a host may report the view closed (a refused profile folder) before create
+    # returns, and that report must release the count.
+    with _cv:
+        _acquired.add(tab_id)
     try:
         host.create(tab_id, cache, url, downloads)
     except BaseException:
-        _release_later(pid)
+        with _cv:
+            held = tab_id in _acquired
+            _acquired.discard(tab_id)
+        if held:
+            _release_later(pid)
         raise
-    with _cv:
-        _acquired.add(tab_id)
 
 
 # -- API -----------------------------------------------------------------------

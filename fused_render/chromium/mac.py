@@ -130,15 +130,111 @@ def _load() -> None:
     with _lock:
         _loaded["engine"] = engine
     logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
+    _apply_tab_rules()
 
 
 def engine():
     return _loaded.get("engine")
 
 
+# ---- browser tabs (web tab views, docs/CHROMIUM_ENGINE.md) ------------------------
+#
+# The engine's tab rules are process-wide and must be set before the first tab
+# opens: the server's port (a tab may not reach it on loopback) and the
+# schemes a tab may never load. The port is the window manager's, which can be
+# built before or after the engine starts (a canvas picture may start it
+# first), so whichever comes second applies the rules; only then is the tab
+# host installed, so no tab exists before its rules do.
+
+_TAB_INIT_SEL = b"initWithFrame:engine:profilePath:downloadsPath:"
+_server_port: dict = {}   # "port": int, set by WindowManager
+
+
+def set_server_port(port: int) -> None:
+    """The app server's port (WindowManager, at start). Main thread."""
+    _server_port["port"] = int(port)
+    if engine() is not None:
+        _apply_tab_rules()
+
+
+def tab_blocked_schemes() -> list[str]:
+    """What a web tab may never load: local files, and the app's deep links
+    (`fused-render://relaunch` and friends act on the app)."""
+    from fused_render import _flavor
+
+    return ["file", _flavor.scheme()]
+
+
+def tabs_supported(eng=None) -> bool:
+    """Does the loaded framework make web tab views? An engine unpacked by an
+    older app does not."""
+    eng = eng if eng is not None else engine()
+    if eng is None:
+        return False
+    try:
+        view_cls = objc.lookUpClass("FRChromiumView")
+        return bool(view_cls.instancesRespondToSelector_(_TAB_INIT_SEL)) and bool(
+            eng.respondsToSelector_(b"setTabBlockedLoopbackPort:"))
+    except Exception:  # noqa: BLE001 — any doubt: no tabs
+        return False
+
+
+def _apply_tab_rules() -> None:
+    """Once both the engine and the port are known: set the tab rules, then
+    install the tab host. Never raises (the shell windows must not pay for
+    the tabs)."""
+    eng = engine()
+    port = _server_port.get("port")
+    if eng is None or not port:
+        return
+    try:
+        if not tabs_supported(eng):
+            logger.info("chromium engine has no web tab views; browser tabs stay off")
+            return
+        eng.setTabBlockedLoopbackPort_(port)
+        eng.setTabBlockedSchemes_(tab_blocked_schemes())
+        from fused_render.browser_tabs import mac_host
+
+        mac_host.install()
+    except Exception:  # noqa: BLE001
+        logger.exception("setting up browser tabs failed; they stay off")
+
+
+def make_tab_view(frame, profile_path: str, downloads_path: str):
+    """A web tab view in the profile whose CEF cache folder is `profile_path`
+    (a direct child of the engine's root), or None when the engine refuses
+    the folder."""
+    eng = engine()
+    if eng is None:
+        return None
+    view_cls = objc.lookUpClass("FRChromiumView")
+    return view_cls.alloc().initWithFrame_engine_profilePath_downloadsPath_(
+        frame, eng, profile_path, downloads_path)
+
+
+def make_tab_delegate(sink, tab_id: str):
+    return _TabDelegate.alloc().initWithSink_tabId_(sink, tab_id)
+
+
+def profile_in_use(profile_path: str) -> bool | None:
+    """The engine's `isProfileInUse:` (main thread); None without an engine."""
+    eng = engine()
+    if eng is None:
+        return None
+    return bool(eng.isProfileInUse_(profile_path))
+
+
 def shutdown() -> None:
     """At quit, after every window closed: CEF wants an orderly shutdown or
-    it leaves helper processes behind."""
+    it leaves helper processes behind. Browser tabs close first (their views
+    sit in the tab host's hidden window, which no window close reaches)."""
+    import sys
+
+    if "fused_render.browser_tabs.mac_host" in sys.modules:
+        try:
+            sys.modules["fused_render.browser_tabs.mac_host"].uninstall()
+        except Exception:  # noqa: BLE001 — exiting regardless
+            logger.debug("closing browser tabs failed", exc_info=True)
     eng = _loaded.pop("engine", None)
     if eng is not None:
         try:
@@ -156,6 +252,18 @@ def make_view(frame) -> object:
 
 def make_delegate(manager, window):
     return _ChromiumDelegate.alloc().initWithManager_window_(manager, window)
+
+
+def _run_open_panel(multiple, directories):
+    """`<input type=file>`: the user's own pick (absolute paths), None for
+    cancel. Modal, main thread."""
+    panel = NSOpenPanel.openPanel()
+    panel.setCanChooseFiles_(True)
+    panel.setCanChooseDirectories_(bool(directories))
+    panel.setAllowsMultipleSelection_(bool(multiple))
+    if panel.runModal() == NSModalResponseOK:
+        return [str(u.path()) for u in panel.URLs()]
+    return None
 
 
 # ---- the delegate -----------------------------------------------------------------
@@ -320,13 +428,7 @@ class _ChromiumDelegate(NSObject):
 
     @_sig(b"@@:@ZZ")
     def chromiumView_runOpenPanelAllowingMultiple_directories_(self, view, multiple, directories):
-        panel = NSOpenPanel.openPanel()
-        panel.setCanChooseFiles_(True)
-        panel.setCanChooseDirectories_(bool(directories))
-        panel.setAllowsMultipleSelection_(bool(multiple))
-        if panel.runModal() == NSModalResponseOK:
-            return [str(u.path()) for u in panel.URLs()]
-        return None
+        return _run_open_panel(multiple, directories)
 
     @_sig(b"Z@:@@@")
     def chromiumView_allowPermission_forOrigin_(self, view, kind, origin):
@@ -444,3 +546,178 @@ class _ChromiumDelegate(NSObject):
         from fused_render.mac_window import frame_moved
 
         frame_moved(self._manager, self._window)
+
+
+# ---- the web tab delegate ------------------------------------------------------------
+
+class _TabDelegate(NSObject):
+    """`FRChromiumViewDelegate` + the KVO observer of one browser tab's view
+    (a web tab view, `make_tab_view`). Unlike `_ChromiumDelegate` it never
+    applies the shell's policy: a tab navigates in place (the engine's tab
+    rules already refuse this server's loopback port and the blocked
+    schemes), every permission is denied, JavaScript dialogs answer at once
+    without a panel (alert: dismissed, confirm: Cancel, prompt: cancelled; an
+    agent sees them as `Page.javascriptDialog*` events), script messages are
+    ignored, downloads land in the profile's downloads folder by themselves
+    (no destination method on purpose). Everything else goes to `sink`, the
+    tab host's `TabCore`, by tab id. Every method answers even when its body
+    fails: an exception inside an engine callback would end the app."""
+
+    def initWithSink_tabId_(self, sink, tab_id):
+        self = objc.super(_TabDelegate, self).init()
+        if self is None:
+            return None
+        self._sink = sink
+        self._tab_id = tab_id
+        return self
+
+    def _tell(self, name, *args):
+        sink = self._sink
+        if sink is None:
+            return None
+        try:
+            return getattr(sink, name)(self._tab_id, *args)
+        except Exception:  # noqa: BLE001
+            logger.exception("browser tab %s: %s failed", self._tab_id, name)
+            return None
+
+    # ---- navigation: in place --------------------------------------------------
+
+    @_sig(_SIG_POLICY_ACTION)
+    def chromiumView_decidePolicyForNavigationAction_(self, view, action):
+        return POLICY_ALLOW
+
+    @_sig(_SIG_POLICY_RESPONSE)
+    def chromiumView_decidePolicyForResponseWithMIMEType_isMainFrame_canShow_contentDisposition_(
+            self, view, mime, is_main, can_show, disposition):
+        try:
+            verdict = window_policy.response_action(
+                is_main_frame=bool(is_main), can_show_mime=bool(can_show),
+                content_disposition=str(disposition) if disposition else None)
+        except Exception:  # noqa: BLE001
+            verdict = "allow"
+        return POLICY_DOWNLOAD if verdict == "download" else POLICY_ALLOW
+
+    @_sig(b"v@:@q@@")
+    def chromiumView_didFailNavigationWithCode_URL_description_(self, view, code, url, desc):
+        try:
+            u = str(url.absoluteString()) if url is not None else ""
+        except Exception:  # noqa: BLE001
+            u = ""
+        self._tell("on_nav_failed", int(code), u, str(desc or ""))
+
+    @_sig(b"v@:@")
+    def chromiumViewRenderProcessDidTerminate_(self, view):
+        self._tell("on_crash")
+
+    @_sig(b"v@:@")
+    def chromiumViewDidRequestClose_(self, view):
+        self._tell("on_close_request")
+
+    # ---- popups: a new tab in the same profile ------------------------------------
+
+    @_sig(b"@@:@@")
+    def chromiumView_createViewForPopupWithURL_(self, view, url):
+        return None  # never asked for a web tab view; no popup view if it is
+
+    @_sig(b"v@:@@Z")
+    def chromiumView_didRequestPopupWithURL_userGesture_(self, view, url, gesture):
+        try:
+            u = str(url.absoluteString()) if url is not None else ""
+        except Exception:  # noqa: BLE001
+            u = ""
+        self._tell("on_popup", u, bool(gesture))
+
+    # ---- DevTools -----------------------------------------------------------------
+
+    @_sig(b"v@:@@@")
+    def chromiumView_didReceiveDevToolsEvent_paramsJSON_(self, view, method, params_json):
+        self._tell("on_event", str(method) if method is not None else "",
+                   str(params_json) if params_json is not None else "")
+
+    @_sig(b"v@:@")
+    def chromiumViewDevToolsAgentDidDetach_(self, view):
+        self._tell("on_detach")
+
+    # ---- downloads (the engine names and places them) -------------------------------
+
+    @_sig(b"v@:@@")
+    def chromiumView_downloadDidFinish_(self, view, path):
+        logger.info("browser tab %s: download saved", self._tab_id)
+
+    @_sig(b"v@:@@@")
+    def chromiumView_downloadDidFail_error_(self, view, path, message):
+        logger.warning("browser tab %s: download failed: %s", self._tab_id, message)
+
+    # ---- dialogs, pickers, permissions ------------------------------------------------
+
+    @_sig(b"v@:@@")
+    def chromiumView_runJavaScriptAlert_(self, view, message):
+        logger.info("browser tab %s: alert() dismissed", self._tab_id)
+
+    @_sig(b"Z@:@@")
+    def chromiumView_runJavaScriptConfirm_(self, view, message):
+        logger.info("browser tab %s: confirm() answered Cancel", self._tab_id)
+        return False
+
+    @_sig(b"@@:@@@")
+    def chromiumView_runJavaScriptPrompt_defaultText_(self, view, prompt, default_text):
+        logger.info("browser tab %s: prompt() cancelled", self._tab_id)
+        return None
+
+    @_sig(b"@@:@ZZ")
+    def chromiumView_runOpenPanelAllowingMultiple_directories_(self, view, multiple, directories):
+        # The user's own picker, and only on a tab they can see: a background
+        # tab (an agent's) never pops a modal panel. Agents upload with CDP.
+        if not self._tell("may_open_panel"):
+            return None
+        try:
+            return _run_open_panel(multiple, directories)
+        except Exception:  # noqa: BLE001
+            logger.exception("browser tab %s: file picker failed", self._tab_id)
+            return None
+
+    @_sig(b"Z@:@@@")
+    def chromiumView_allowPermission_forOrigin_(self, view, kind, origin):
+        try:
+            where = str(origin.absoluteString()) if origin is not None else "?"
+        except Exception:  # noqa: BLE001
+            where = "?"
+        logger.info("browser tab %s: %s permission request from %s -> deny", self._tab_id, kind, where)
+        return False
+
+    # ---- the right-click menu -----------------------------------------------------------
+
+    @_sig(b"@@:@@@@@@")
+    def chromiumView_titleForContextMenuItem_linkURL_imageURL_mediaURL_proposedTitle_(
+            self, view, identifier, link, image, media, title):
+        try:
+            from fused_render.browser_tabs.host_logic import tab_context_menu_title
+
+            def s(u):
+                return str(u.absoluteString()) if u is not None else None
+            return tab_context_menu_title(
+                str(identifier) if identifier else None, link_url=s(link), image_url=s(image),
+                media_url=s(media), proposed=title)
+        except Exception:  # noqa: BLE001 — never lose the whole menu to one item
+            logger.exception("browser tab context menu failed; keeping %s", identifier)
+            return title
+
+    # ---- what a tab never gets ------------------------------------------------------------
+
+    @_sig(b"v@:@@@")
+    def chromiumView_didReceiveScriptMessage_body_(self, view, name, body):
+        # A web page has no bridge to the app: the engine installs no shims in
+        # a tab and drops their messages; anything that arrives anyway is ignored.
+        return None
+
+    @_sig(b"v@:@Z")
+    def chromiumView_fullscreenDidChange_(self, view, on):
+        # The view is one rect of a shell window; making the window full screen
+        # would not make the page fill it. Not supported yet.
+        logger.info("browser tab %s: fullscreen %s (not applied)", self._tab_id, "on" if on else "off")
+
+    # ---- KVO: url, title, loading, back/forward ----------------------------------------
+
+    def observeValueForKeyPath_ofObject_change_context_(self, key, obj, change, ctx):
+        self._tell("on_view_changed")

@@ -1405,6 +1405,14 @@ class WindowManager:
     def __init__(self, port: int, quit, show_launcher=None) -> None:
         self.port = port
         self.home_url = f"http://127.0.0.1:{port}/"
+        # Browser tabs may never reach this server on loopback: the engine's
+        # tab rules need the port before the first tab (chromium.mac).
+        try:
+            from fused_render.chromium import mac as chromium_mac
+
+            chromium_mac.set_server_port(port)
+        except Exception:  # noqa: BLE001 — no engine module: no browser tabs
+            logger.debug("browser tab rules not set", exc_info=True)
         self.quit = quit
         # Set once the launcher exists (PR2); the View menu's item is a no-op
         # until then.
@@ -1559,12 +1567,23 @@ class WindowManager:
         it was sent was not taken, and a window opens instead. Main thread."""
         verdict, url = window_policy.workspace_message(
             str(body) if body is not None else None, self.port)
+        if verdict in ("host", "page"):
+            # Said once, at boot: whatever browser tab views the window's
+            # previous page showed are no longer anywhere on it.
+            from fused_render.browser_tabs import mac_host
+
+            mac_host.window_gone(win)
         if verdict == "host":
             win.set_workspace_host(True)
             self._flush_queued_tabs(win)
         elif verdict == "page":
             win.set_workspace_host(False)
             self._flush_queued_tabs(win)
+        elif verdict == "browser" and url:
+            # Where a browser tab's native view goes (the host page's report).
+            from fused_render.browser_tabs import mac_host
+
+            mac_host.place_from_window(win, url)
         elif verdict == "open":
             win.set_workspace_host(False)
             self._flush_queued_tabs(win)
@@ -2197,6 +2216,11 @@ class WindowManager:
         # be one (as the session counts it, `host_snapshot_urls`).
         closed_url = self._host_url(win) if by_user else None
         closed_frame = _frame_of(win) if closed_url else None
+        # Browser tab views it shows go back to their hidden window, alive,
+        # before its content is torn down.
+        from fused_render.browser_tabs import mac_host
+
+        mac_host.window_gone(win)
         win.teardown()
         if not by_user:
             return

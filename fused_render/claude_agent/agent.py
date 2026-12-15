@@ -2948,6 +2948,54 @@ def _s3_tools_supported() -> bool:
     return bool(_origin()) and _canvases_pref()
 
 
+# The browser-tab tools (permission_server.BROWSER_*; the server side is
+# fused_render/browser_tabs/tools.py, which pins these names to its table).
+BROWSER_TOOLS = ("browser_tabs", "browser_open", "browser_close", "browser_observe",
+                 "browser_screenshot", "browser_goto", "browser_click", "browser_type",
+                 "browser_press", "browser_select", "browser_hover", "browser_scroll",
+                 "browser_wait", "browser_read", "browser_back")
+#: The run's browser-tool secret (`_browser_token`), read back by the server
+#: (browser_tabs/routes_tools.py) to tell which task is calling.
+_BROWSER_TOKEN_FILE = "browser.json"
+
+
+def _browser_tabs_pref() -> bool:
+    """`browser_tabs_enabled` stored True in `<home>/prefs.json`, the rule
+    `shell/prefs.py::browser_tabs_enabled` keeps; a stdlib read for the
+    same reason as `_canvases_pref`."""
+    try:
+        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
+            prefs = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return isinstance(prefs, dict) and prefs.get("browser_tabs_enabled") is True
+
+
+def _browser_switch(handoff_dir: str = "", extra_servers=None, extra_env=None) -> bool:
+    """Whether a run gets the browser-tab tools on our server: an origin and
+    the flag, and not a breakout (research-only; its policy would refuse every
+    call), not an expert's own session (it has its own `expert_browser`
+    server, experts/launch.py) and not an unattended run (nobody to approve a
+    risky click). One predicate for the env switch and Claude's pre-allowance."""
+    return (bool(_origin()) and _browser_tabs_pref() and not handoff_dir
+            and not extra_servers and not (extra_env or {}).get("FUSED_EXPERT_UNATTENDED"))
+
+
+def _browser_token(run_dir: str) -> str:
+    """The run's secret for the browser tools, made once per run dir (a
+    respawn keeps it, so a permission server still running from the last spawn
+    is not locked out). The server compares it with what the permission
+    server sends, so a run id alone names no task: grants are per task."""
+    data = _read_run_json(run_dir, _BROWSER_TOKEN_FILE) or {}
+    tok = data.get("token")
+    if isinstance(tok, str) and len(tok) >= 32:
+        return tok
+    tok = os.urandom(24).hex()
+    with _private_open(os.path.join(run_dir, _BROWSER_TOKEN_FILE)) as fh:
+        json.dump({"token": tok}, fh)
+    return tok
+
+
 def _s3_cache_root() -> str:
     """fused-render's remote cache (`remote_fetch.cache_root`, spelled again
     here because this module never imports the package): where a whole
@@ -3017,6 +3065,9 @@ _EXPERT_BACKENDS = ("claude", "copilot", "cursor")
 #: the gated tools' card in that run itself (experts/launch.py `ask_card`),
 #: since neither has a `permissions.ask` rule.
 _EXPERT_RUN_ENV = "FUSED_RENDER_RUN_ID"
+#: An expert session's browser-tab server (experts/launch.py): told its run on
+#: every agent, Claude included (`_claude_argv`), for the risky-click card.
+_EXPERT_BROWSER_SERVER = "expert_browser"
 #: Of those, the agents whose host passes an expert's gated calls through
 #: (cursor_host `server_asks`: it answers Cursor's own card for such a call
 #: itself), so the server's card is the ONE ask whatever the mode, and the
@@ -3228,6 +3279,12 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         # shape as the terminal one, plus where this run's saved ranges go.
         server_env["FUSED_RENDER_S3_ORIGIN"] = _origin()
         server_env["FUSED_RENDER_S3_SCRATCH"] = _s3_scratch_dir(run_dir)
+    if _browser_switch(handoff_dir, extra_servers, extra_env):
+        # The switch for the browser-tab tools (permission_server.BROWSER_*),
+        # same shape as the terminal one, plus the run's secret: the server
+        # checks it to know which task calls, and so which grants apply.
+        server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
+        server_env["FUSED_RENDER_BROWSER_TOKEN"] = _browser_token(run_dir)
     if extra_env:
         # Experts: the task tools' origin, or a launch spec's policy env.
         server_env.update(extra_env)
@@ -5528,6 +5585,15 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     sp_mcp = ({"extra_servers": spec["mcp_servers"], "extra_env": spec["policy_env"]} if spec
               else {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin()}} if task else {})
+    if spec and isinstance(spec.get("mcp_servers"), dict) \
+            and isinstance(spec["mcp_servers"].get(_EXPERT_BROWSER_SERVER), dict):
+        # The expert's browser server is told its run (`_EXPERT_RUN_ENV`) on
+        # Claude too: a risky click's card is the server's to raise in this
+        # chat (experts/routes.py), since no ask rule can tell a risky click
+        # from a scroll.
+        srv = spec["mcp_servers"][_EXPERT_BROWSER_SERVER]
+        sp_mcp["extra_servers"] = {**spec["mcp_servers"], _EXPERT_BROWSER_SERVER: {
+            **srv, "env": {**(srv.get("env") or {}), _EXPERT_RUN_ENV: os.path.basename(run_dir)}}}
     cmd = [_claude_bin(), "-p", "--input-format", "stream-json",
            "--output-format", "stream-json",
            "--verbose", "--include-partial-messages",
@@ -5617,6 +5683,15 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                     + ([f"mcp__{PERMISSION_SERVER}__{t}"
                         for t in ("terminal_list", "terminal_read")]
                        if _terminal_tools_supported() else [])
+                    #   browser_* — the browser-tab tools have their own gate
+                    #     on the server: a per-profile grant on every call, and
+                    #     a card of the server's own for a risky click
+                    #     (browser_tabs/tools.py); a generic card per page
+                    #     action on top would ask about every scroll.
+                    + ([f"mcp__{PERMISSION_SERVER}__{t}" for t in BROWSER_TOOLS]
+                       if _browser_switch(_breakout_handoff_dir(file) if breakout else "",
+                                          sp_mcp.get("extra_servers"), sp_mcp.get("extra_env"))
+                       else [])
                     #   s3_search / s3_read — read-only reads of S3 files
                     #     through the server, and a Read rule on the
                     #     remote cache root they return paths under (whole
