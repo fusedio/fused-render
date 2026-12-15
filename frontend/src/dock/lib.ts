@@ -6,6 +6,7 @@
 // What the tiles ARE is the server's call (fused_render/dock.py): the user's apps, folders and exported .fused
 // files alike, THEN their bots. The page draws whichever rows arrive.
 import { BRANDS, FACE_SHAPES, faceOf } from "../apps/bots/lib/face";
+import { botStatusWords } from "../platform/lib/bot-status";
 
 export interface DockFace { shape?: string; color?: string; icon?: string }
 export interface BotRow {
@@ -70,9 +71,12 @@ export const displayName = (r: Row): string => {
   return (r.name || "").trim() || r.path.replace(/\/+$/, "").split("/").pop() || r.path;
 };
 
-/** The bubble under a hovered tile: the name, and a bot's status when it is not idle. */
-export const bubbleText = (r: Row): string =>
-  displayName(r) + (r.kind === "bot" && r.status && r.status !== "idle" ? " · " + r.status : "");
+/** The bubble under a hovered tile: the name, and a bot's status when it is not idle, in every surface's words
+ *  (platform/lib/bot-status, D1687). */
+export const bubbleText = (r: Row): string => {
+  const words = r.kind === "bot" ? botStatusWords(r.status) : "";
+  return displayName(r) + (words ? " · " + words : "");
+};
 
 /** POST /api/dock/open's body. */
 export const openBody = (r: Row): { kind: "bot"; id: string } | { kind: "app" | "appfile"; path: string } =>

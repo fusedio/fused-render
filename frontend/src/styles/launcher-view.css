@@ -125,6 +125,13 @@
   pointer-events: none;
 }
 
+/* A bot's status dot is the one bot dot (D1639, D1687; platform/ui/bot-dot.css, its hues and blink), not the
+   green "open" dot above; ringed in the panel's own ring colour, each host's. */
+.lv-icon .bot-dot {
+  border-color: var(--lv-dot-ring);
+  z-index: 2;
+}
+
 .lv-icon img {
   width: 100%;
   height: 100%;

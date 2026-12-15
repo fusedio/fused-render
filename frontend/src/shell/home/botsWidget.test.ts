@@ -7,15 +7,20 @@ const bot = (o: Record<string, unknown>) => ({ id: "a b", name: "Ada", status: "
 test("toItem: row opens that bot's chat", () => {
   expect(toItem(bot({})).href).toBe("/bots/a%20b");
 });
-test("toItem: empty sub falls back to a status phrase", () => {
-  expect(toItem(bot({ status: "running" })).sub).toBe("Working");
-  expect(toItem(bot({ status: "waiting" })).sub).toBe("Waiting on you");
-  expect(toItem(bot({ status: "error" })).sub).toBe("Something went wrong");
-  expect(toItem(bot({ status: "paused" })).sub).toBe("Paused");
-  expect(toItem(bot({ status: "idle" })).sub).toBe("Idle");
+test("toItem: the status says itself once, in every surface's words; idle says nothing (D1687)", () => {
+  const pill = (o: Record<string, unknown>) => toItem(bot(o)).pill;
+  expect(pill({ status: "running" })).toEqual({ label: "running", tone: "ok" });
+  expect(pill({ status: "waiting" })).toEqual({ label: "waiting for you", tone: "warn" });
+  expect(pill({ status: "error" })).toEqual({ label: "error", tone: "err" });
+  expect(pill({ status: "paused" })).toEqual({ label: "paused", tone: "idle" });
+  expect(pill({ status: "idle" })).toBeUndefined();
+  // No phrase repeats the pill under the name ("Something went wrong", "Idle").
+  for (const status of ["running", "waiting", "error", "paused", "idle"]) expect(toItem(bot({ status })).sub).toBeUndefined();
 });
-test("toItem: note text wins over the phrase", () => {
-  expect(toItem(bot({ status: "error", note: "Login failed" })).sub).toBe("Login failed");
+test("toItem: under the name, the detail, else the last thing said", () => {
+  expect(toItem(bot({ status: "error", note: "Login failed", last_text: "RuntimeError: x" })).sub).toBe("Login failed");
+  expect(toItem(bot({ status: "error", last_text: "RuntimeError: x" })).sub).toBe("RuntimeError: x");
+  expect(toItem(bot({ status: "idle", last_text: "Filed 7 receipts" })).sub).toBe("Filed 7 receipts");
 });
 test("homeBots: pinned first despite the oldest update, hidden dropped, input untouched", () => {
   const input = [
@@ -30,7 +35,7 @@ test("homeBots: pinned first despite the oldest update, hidden dropped, input un
   expect(input.map((x: any) => x.id)).toEqual(before);
 });
 test("toItem: an idle bot drops the stale step and page title", () => {
-  expect(toItem(bot({ status: "idle", step: 1, step_cap: 60, title: "Feed | LinkedIn" })).sub).toBe("Idle");
+  expect(toItem(bot({ status: "idle", step: 1, step_cap: 60, title: "Feed | LinkedIn" })).sub).toBeUndefined();
 });
 test("toItem: a running bot shows its step and page title", () => {
   expect(toItem(bot({ status: "running", step: 1, step_cap: 60, title: "Feed | LinkedIn" })).sub).toBe("step 1/60 · Feed | LinkedIn");
@@ -55,7 +60,7 @@ test("homeBots: a waiting bot jumps ahead only when never opened or carrying unr
 test("toItem: a just-started running bot shows its note, not the last run's page", () => {
   expect(toItem(bot({ status: "running", step: 0, step_cap: 60, title: "Old page", note: "Downloading model… 40%" })).sub).toBe("Downloading model… 40%");
 });
-test("toItem: paused shows only the phrase, waiting shows its note", () => {
-  expect(toItem(bot({ status: "paused", note: "stale note" })).sub).toBe("Paused");
+test("toItem: paused drops its stale note, waiting shows its note", () => {
+  expect(toItem(bot({ status: "paused", note: "stale note" })).sub).toBeUndefined();
   expect(toItem(bot({ status: "waiting", note: "Need your login" })).sub).toBe("Need your login");
 });

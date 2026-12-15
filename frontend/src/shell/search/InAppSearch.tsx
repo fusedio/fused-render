@@ -21,6 +21,7 @@ import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { popModal, pushModal } from "@platform/ui/modal/esc-stack";
 import type { LauncherRow } from "../../launcher/launcher-lib";
 import { mountLauncherView, prefetchLauncherRows, type LauncherView } from "../../launcher/launcher-view";
+import "@platform/ui/bot-dot.css"; // a bot row's status dot (launcher-view, D1687)
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
 import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, takeSearchSeed, useSearchOpen } from "./search-store";

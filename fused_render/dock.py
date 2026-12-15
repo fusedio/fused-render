@@ -322,8 +322,11 @@ def _bot_rows() -> list[dict]:
         if meta.get("hidden"):
             continue
         face = meta.get("face") if isinstance(meta.get("face"), dict) else {}
+        # `running` is a task at work — `running` alone, the one status every bot dot draws in progress
+        # (platform/lib/bot-status `botDot`, D1687). A bot in `error`, `waiting` or `paused` is not running: the
+        # Dock's and the launcher's green dot read an errored bot as working, red everywhere else.
         rows.append({"kind": "bot", "id": bid, "name": str(meta.get("name") or "Bot"),
-                     "face": face, "status": str(status), "running": str(status) != "idle",
+                     "face": face, "status": str(status), "running": str(status) == "running",
                      "updated": float(meta.get("updated") or 0), "pinned": bool(meta.get("pinned"))})
     return rows
 

@@ -14611,6 +14611,16 @@ off side.
   AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
+  AS OF D1687: a bot's status reads the same on every surface — the Bots
+  page, Home's Bots card, the left bar's faces, cards and menus, the left
+  +'s list, Cmd+K, the native launcher and the Dock. One set of words
+  ("running", "waiting for you", "paused", "error"; idle says nothing) and
+  the one bot dot: in Cmd+K and the launcher an errored or waiting bot wears
+  the red dot, a running one the yellow, never the apps' green "open" dot.
+  Home's Bots card says the status once, in its pill (none when idle), with
+  the bot's detail or its last message under the name — no "Something went
+  wrong", no "Idle". The Dock's and launcher's `running` flag is a running
+  task only.
   AS OF D1639 (with the preference on or off): every bot icon wears one
   status dot — blinking yellow in progress, red blocked, green unread, none
   when done — and the Settings icon wears none.
@@ -14743,7 +14753,8 @@ has both.
   from its theme (`--search-*` tokens, the native palette value for value), so
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
-  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
+  dot instead, D1687), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In

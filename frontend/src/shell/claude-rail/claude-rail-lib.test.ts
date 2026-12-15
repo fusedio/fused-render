@@ -453,10 +453,11 @@ describe("pinnedBots (owner, 2026-11-05)", () => {
     expect(botRingRoute({ noRoom: false })).toBe("card");
     expect(botRingRoute({ noRoom: true })).toBe("door");
   });
-  it("the bot card's status words are the page's", () => {
+  it("the bot card's status words are the page's; idle says nothing (D1687)", () => {
     expect(botStatusWords("waiting")).toBe("waiting for you");
     expect(botStatusWords("running")).toBe("running");
-    expect(botStatusWords("idle")).toBe("idle");
+    expect(botStatusWords("error")).toBe("error");
+    expect(botStatusWords("idle")).toBe("");
     expect(botStatusWords("odd")).toBe("odd");
   });
 });

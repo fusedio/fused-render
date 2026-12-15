@@ -2,6 +2,7 @@
 // and the shell's in-app search (shell/search/InAppSearch.tsx, React; SPEC §57). One copy of what a row IS on screen
 // — the list order, the subtitle, the digit hint, the section a row sits under, the empty copy and the glyphs — so
 // the two can never read differently. No DOM and no fetch here: both callers own their own.
+import { botStatusWords } from "../platform/lib/bot-status";
 import type { DockFace } from "../dock/lib";
 import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
@@ -298,9 +299,9 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.kind === "canvas") return (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
   // "Create canvas <name>" (launcher.py `new_canvas_row`): where it will be made.
   if (app.kind === "new-canvas") return "New " + (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
-  // A bot has no path to show: its status when it is not idle (the Dock bubble's rule, dock/lib bubbleText); an
-  // expert says so.
-  if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : app.expert ? "Expert" : "";
+  // A bot has no path to show: its status in every surface's words (platform/lib/bot-status, D1687; idle says
+  // nothing — the Dock bubble's rule, dock/lib bubbleText); an expert says so.
+  if (app.kind === "bot") return botStatusWords(app.status) || (app.expert ? "Expert" : "");
   // A task: its number and where it stands.
   if (app.kind === "task") return [app.id, taskStatusWord(app.status)].filter(Boolean).join(" · ");
   // A page: its path, or the settings it sits under.

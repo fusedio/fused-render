@@ -675,6 +675,26 @@ describe("the launcher view", () => {
       expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search s3…");
     });
 
+    test("a bot wears the one bot dot, never the apps' green running dot (D1687)", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      m.type(":bot ");
+      const bots = [
+        row({ kind: "bot", name: "Err", path: "b1", url: "/bots/b1", status: "error", running: true }),
+        row({ kind: "bot", name: "Run", path: "b2", url: "/bots/b2", status: "running", running: true }),
+        row({ kind: "bot", name: "Ask", path: "b3", url: "/bots/b3", status: "waiting" }),
+        row({ kind: "bot", name: "Off", path: "b4", url: "/bots/b4", status: "idle" }),
+      ];
+      m.net.waiting[1].reply({ bots });
+      await settle();
+      const rows = m.rows();
+      expect(rows.map((r) => r.querySelector(".bot-dot")?.getAttribute("data-bot-dot") ?? null)).toEqual(["blocked", "progress", "blocked", null]);
+      expect(rows.every((r) => !r.querySelector(".lv-dot"))).toBe(true);
+      expect(rows.map((r) => r.querySelector(".lv-sub")?.textContent ?? "")).toEqual(["error", "running", "waiting for you", ""]);
+    });
+
     test("recent tasks draw under a Tasks head after Apps, with the task glyph and status", async () => {
       const m = mount({ palette: true });
       m.view.shown();

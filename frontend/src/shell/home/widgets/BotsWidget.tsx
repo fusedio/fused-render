@@ -1,6 +1,7 @@
 import type { Bot } from "@apps/bots/lib/api";
 import { botHref, listHref } from "@apps/bots/routes";
 import { Face } from "@apps/bots/components/Face";
+import { botStatusWords } from "@platform/lib/bot-status";
 import { botHasUnread } from "@platform/lib/botsPulse";
 import { BotDot } from "@platform/ui/BotDot";
 import { useHomeBots } from "../data";
@@ -13,15 +14,6 @@ const TONE: Record<string, "ok" | "warn" | "err" | "idle"> = {
   waiting: "warn",
   error: "err",
   paused: "idle",
-  idle: "idle",
-};
-
-const STATUS_PHRASE: Record<string, string> = {
-  running: "Working",
-  waiting: "Waiting on you",
-  error: "Something went wrong",
-  paused: "Paused",
-  idle: "Idle",
 };
 
 export function toItem(b: Bot): WidgetItem {
@@ -30,7 +22,10 @@ export function toItem(b: Bot): WidgetItem {
   const step = b.step && b.step_cap ? `step ${b.step}/${b.step_cap}` : "";
   const detail = b.status === "running" ? (step ? `${step} · ${b.title || b.note || ""}`.replace(/ · $/, "") : b.note)
     : b.status === "waiting" || b.status === "error" ? b.note : "";
-  const sub = detail || STATUS_PHRASE[b.status] || undefined;
+  // ONE STATUS, ONE WORD (D1687): the status says itself once, in the pill, in every surface's words
+  // (platform/lib/bot-status) — no "Something went wrong" under "error", no "Idle" beside "idle". Under the name,
+  // like the Bots page's row: the detail, else the last thing said. Idle says nothing.
+  const words = botStatusWords(b.status);
   return {
     key: b.id,
     name: b.name,
@@ -42,9 +37,9 @@ export function toItem(b: Bot): WidgetItem {
         <BotDot status={b.status} unread={botHasUnread(b)} blocked={!!b.control && b.control_by === "bot"} />
       </span>
     ),
-    sub,
+    sub: detail || b.last_text || undefined,
     href: botHref(b.id),
-    pill: { label: b.status, tone: TONE[b.status] ?? "idle" },
+    pill: words ? { label: words, tone: TONE[b.status] ?? "idle" } : undefined,
   };
 }
 
