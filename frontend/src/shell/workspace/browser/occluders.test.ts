@@ -18,9 +18,11 @@ import {
   pointIn,
   radiusOf,
   samplePoints,
+  scanOcclusion,
   ScanScheduler,
   SCAN_SETTLE_FRAMES,
   shouldScan,
+  walksInto,
   type ClipStyle,
   type PaintStyle,
 } from "./occluders";
@@ -77,6 +79,12 @@ describe("paintsBox", () => {
     expect(paintsBox(PLAIN, "IMG")).toBe(true);
     expect(paintsBox(PLAIN, "svg")).toBe(true);
     expect(paintsBox(PLAIN, "canvas")).toBe(true);
+  });
+
+  test("and is never walked into: what is inside it is no box of the app's", () => {
+    expect(walksInto("svg")).toBe(false);
+    expect(walksInto("VIDEO")).toBe(false);
+    expect(walksInto("DIV")).toBe(true);
   });
 
   test("backgroundAlpha: a colour's alpha, an image opaque", () => {
@@ -292,5 +300,74 @@ describe("ScanScheduler", () => {
     } finally {
       g.MutationObserver = had;
     }
+  });
+});
+
+// The walk itself, on a stand-in DOM holding just what the scan reads.
+describe("scanOcclusion: one big root never hides the roots after it", () => {
+  const STYLE = {
+    ...PLAIN,
+    display: "block",
+    visibility: "visible",
+    opacity: "1",
+    position: "static",
+    pointerEvents: "auto",
+    borderTopLeftRadius: "0px",
+    overflowX: "visible",
+    overflowY: "visible",
+    transform: "none",
+    filter: "none",
+    perspective: "none",
+    contain: "none",
+    willChange: "auto",
+  };
+  type Fake = {
+    tagName: string;
+    style: typeof STYLE;
+    children: Fake[];
+    contains(other: unknown): boolean;
+    getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+  };
+  const el = (tagName: string, box: [number, number, number, number], style: Partial<typeof STYLE> = {}, children: Fake[] = []): Fake => {
+    const self: Fake = {
+      tagName,
+      style: { ...STYLE, ...style },
+      children,
+      contains: (other) => other === self || children.some((c) => c.contains(other)),
+      getBoundingClientRect: () => ({ left: box[0], top: box[1], width: box[2], height: box[3] }),
+    };
+    return self;
+  };
+  const SLOT = { x: 50, y: 90, width: 1000, height: 700 };
+  const scan = (...roots: Fake[]) => {
+    const iframe = el("IFRAME", [50, 40, 1000, 750]);
+    const body = el("BODY", [0, 0, 1100, 800], {}, [el("DIV", [0, 0, 1100, 800], { display: "contents" }, [iframe]), ...roots]);
+    const doc = {
+      body,
+      defaultView: { getComputedStyle: (e: Fake) => e.style },
+      // Nothing takes the pointer over the slot but the frame: the net finds nothing.
+      elementFromPoint: () => iframe,
+      querySelectorAll: () => [],
+    };
+    return scanOcclusion({
+      doc: doc as unknown as Document,
+      iframe: iframe as unknown as HTMLIFrameElement,
+      slot: SLOT,
+      frameOrigin: { x: 50, y: 40 },
+      slotEl: null,
+    });
+  };
+  // The rail's hover row: fixed over the page, painted, passing the pointer through.
+  const caption = () => el("DIV", [55, 118, 737, 56], { position: "fixed", pointerEvents: "none", backgroundColor: "rgb(38, 40, 44)", borderTopLeftRadius: "8px" });
+  const shapes = (tag: string) => Array.from({ length: 1000 }, () => el(tag, [0, 0, 0, 0], { display: "inline" }));
+
+  test("the inlined task sprite (a thousand shapes) ahead of a caption: the caption is still a hole", () => {
+    const sprite = el("svg", [0, 800, 0, 0], { position: "absolute" }, shapes("path"));
+    expect(scan(sprite, caption()).holes).toEqual([{ x: 55, y: 118, width: 737, height: 56, r: 8 }]);
+  });
+
+  test("a root past its node budget stops there, and the next root is walked afresh", () => {
+    const big = el("DIV", [0, 0, 0, 0], {}, shapes("SPAN"));
+    expect(scan(big, caption()).holes).toEqual([{ x: 55, y: 118, width: 737, height: 56, r: 8 }]);
   });
 });

@@ -12,7 +12,11 @@
 //      the frame document's own portals): hidden subtrees skipped, and an
 //      element that PAINTS a box over the slot becomes a hole as tight as its
 //      border box seen through its clipping ancestors (`Clips`), its children
-//      not visited. Capped in depth and nodes.
+//      not visited. Media is never walked into (`walksInto`), and the walk is
+//      capped in depth and, per root, in nodes: one big root (the inlined
+//      task sprite is a thousand shapes) must not keep the roots after it
+//      from being looked at — a caption that passes the pointer through is
+//      found by this walk alone.
 //   2. A SCRIM (a box over the whole slot, background alpha below 1: a modal's
 //      overlay, the search's) is no hole: the view is dimmed with its colour
 //      and ignores the pointer (`block`), and the walk goes on inside it so
@@ -98,6 +102,13 @@ export function paintsBox(cs: PaintStyle, tag: string): boolean {
   if (sides.some(([w, s]) => parseFloat(w) > 0 && s !== "none" && s !== "hidden")) return true;
   if (cs.boxShadow && cs.boxShadow !== "none") return true;
   return !!cs.backdropFilter && cs.backdropFilter !== "none";
+}
+
+/** Is an element with this tag walked into? Media is one box at most: what
+ *  is inside it (an inline SVG's shapes, a video's tracks, an object's
+ *  fallback) is no box of the app's UI. */
+export function walksInto(tag: string): boolean {
+  return !MEDIA_TAGS.has(tag.toUpperCase());
 }
 
 /** What a painted box over the slot is: a SCRIM (covers the whole slot, see-
@@ -383,7 +394,13 @@ export function scanOcclusion(input: OcclusionInput): Occlusion {
       // Clipped away entirely: nothing below can show.
       if (clipsEmpty(next)) return;
     }
+    if (!walksInto(el.tagName)) return;
     for (const child of Array.from(el.children)) walk(child, view, dx, dy, depth + 1, avoid, next, over);
+  };
+  // Each root has the node budget to itself (header).
+  const walkRoot = (el: Element, view: Window, dx: number, dy: number, avoid: Element | null, over: () => boolean) => {
+    nodes = 0;
+    walk(el, view, dx, dy, 0, avoid, NO_CLIPS, over);
   };
 
   // A box the net found: a hole — but an unpainted one over the whole slot
@@ -401,14 +418,15 @@ export function scanOcclusion(input: OcclusionInput): Occlusion {
   if (hostView && doc.body) {
     for (const el of Array.from(doc.body.children)) {
       if (el.contains(iframe)) continue;
-      walk(el, hostView, 0, 0, 0, iframe, NO_CLIPS, overInHost);
+      walkRoot(el, hostView, 0, 0, iframe, overInHost);
     }
-    for (const el of Array.from(doc.querySelectorAll(HOST_INLINE))) walk(el, hostView, 0, 0, 0, iframe, NO_CLIPS, overInHost);
+    for (const el of Array.from(doc.querySelectorAll(HOST_INLINE))) walkRoot(el, hostView, 0, 0, iframe, overInHost);
   }
   if (!full && fdoc?.body && fview) {
     for (const el of Array.from(fdoc.body.children)) {
       if (slotEl && el.contains(slotEl)) continue;
-      walk(el, fview, frameOrigin.x, frameOrigin.y, 0, slotEl, NO_CLIPS, overInFrame);
+      walkRoot(el, fview, frameOrigin.x, frameOrigin.y, slotEl, overInFrame);
+
     }
   }
 
