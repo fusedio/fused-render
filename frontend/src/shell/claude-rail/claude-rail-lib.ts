@@ -550,7 +550,16 @@ export function switchToneOf(
   if (pageRoot == null) return null;
   if (!standsOn(at, pageRoot)) return "place";
   if (!chatTarget || !tabTarget) return null;
-  return trimSlash(chatTarget) === trimSlash(tabTarget) ? null : "where";
+  return partOf(at, chatTarget) === partOf(at, tabTarget) ? null : "where";
+}
+
+/** Which part of the place a target is: on a canvas the NODE by name (its
+ *  `.py` and its `.html` are one node; Bugbot on #3005) — "" for the canvas
+ *  whole, whichever path names the clone — else the path itself. */
+function partOf(at: RailPlace, target: string): string {
+  const p = trimSlash(target);
+  if (at.kind !== "canvas") return p;
+  return /\.(py|json|md|html)$/.test(p) ? nodeName(p.slice(p.lastIndexOf("/") + 1)) : "";
 }
 
 export function placeName(place: RailPlace): string {

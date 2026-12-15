@@ -1305,6 +1305,9 @@ describe("switchToneOf (D1690)", () => {
   it("says nothing on the very thing the tab would start a task on, or for a new chat", () => {
     expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_2.py`)).toBe(null);
     expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/`, clone)).toBe(null);
+    // a node by name, whichever of its files; the whole by any path to it
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/widget.html`, `${clone}/widget.json`)).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/real/canvas/unstable/user/c", clone)).toBe(null);
     expect(switchToneOf(folder, "folder:/u/Fused/GOES", null, "/u/Fused/GOES/index.html")).toBe(null);
   });
 });
