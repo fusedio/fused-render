@@ -35,6 +35,7 @@ import {
   placeRoot,
   placeTabHref,
   queuedEditHref,
+  railRingFailed,
   capSections,
   moreLabel,
   sectionSlots,
@@ -1283,5 +1284,26 @@ describe("standsOn (D1689)", () => {
     expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
     expect(standsOn(folder, null)).toBe(false);
     expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
+  });
+});
+
+describe("railRingFailed (the ring's red off `failed`)", () => {
+  it("paints a settled row whose newest run broke", () => {
+    for (const status of ["blocked", "done", "archived"]) {
+      expect(railRingFailed({ failed: true }, status)).toBe(true);
+    }
+  });
+
+  it("never paints a chat that is running again: `failed` is history, the status is now", () => {
+    // The turn broke on an API error, then the session went on: the pulse
+    // says in_progress while the row still carries the old run's `failed`.
+    for (const status of ["in_progress", "queued", "needs_attention", "upcoming"]) {
+      expect(railRingFailed({ failed: true }, status)).toBe(false);
+    }
+  });
+
+  it("is false with no listing row held, or a row that did not fail", () => {
+    expect(railRingFailed(null, "blocked")).toBe(false);
+    expect(railRingFailed({ failed: false }, "done")).toBe(false);
   });
 });

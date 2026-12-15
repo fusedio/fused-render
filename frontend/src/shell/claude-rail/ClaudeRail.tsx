@@ -277,6 +277,7 @@ import {
   SECTION_SLOTS_MAX,
   type RailSection,
   queuedEditHref,
+  railRingFailed,
   railRows,
   railScope,
   readMark,
@@ -636,7 +637,9 @@ function ringFacts({ pulse: t, row }: RailRow, unread: boolean): RingFacts {
     // The red centre dot the List gives a draft row and a settled row holding
     // unsent words (tasks-lib.draftRing).
     draftHeld: !!row && draftRing(merged as Task),
-    ...(row?.failed ? { failed: true } : {}),
+    // Red off `failed` on a SETTLED row only (`railRingFailed`, the List's
+    // rule): a chat running again is not drawn Blocked.
+    ...(railRingFailed(row, t.status) ? { failed: true } : {}),
     // A face PICKED by hand whatever the star (2026-11-16); one that came with
     // the star only while starred, by the PULSE's word — the row the star
     // itself is read from: the listing row lags it, and its old slot would
@@ -4095,7 +4098,7 @@ export function ClaudeRail({
               // No door, no ring (as before): a form-scheduled row with no
               // session, or a pulse-only draft the listing has not named yet.
               if (!href) return null;
-              const words = draft ? "draft" : statusWords(unread ? t : { ...t, unread: 0 }, !!row?.failed);
+              const words = draft ? "draft" : statusWords(unread ? t : { ...t, unread: 0 }, railRingFailed(row, t.status));
               const peeked = foot ? favHoverKey === t.key : peekKey === t.key;
               // ONE ACTIVE RING PER SECTION, no persistent wash on a
               // favourite, no hover card on the open favourite's ring in
