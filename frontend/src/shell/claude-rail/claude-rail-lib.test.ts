@@ -10,7 +10,6 @@ import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
   standsOn,
-  switchToneOf,
   homeTask,
   activeRing,
   chipDoor,
@@ -1283,31 +1282,5 @@ describe("standsOn (D1689)", () => {
     expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
     expect(standsOn(folder, null)).toBe(false);
     expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
-  });
-});
-
-describe("switchToneOf (D1690)", () => {
-  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES", word: "Folder" };
-  const clone = "/u/.fused/canvas/unstable/user/c";
-  const canvas = { kind: "canvas" as const, env: "unstable" as const, name: "c", dir: clone };
-  it("warns on another place, and says nothing on a page with none", () => {
-    expect(switchToneOf(folder, "folder:/u/Fused/Research", "/u/Fused/GOES", "/u/Fused/Research")).toBe("place");
-    expect(switchToneOf(folder, null, "/u/Fused/GOES", null)).toBe(null);
-  });
-  it("is quiet on another part of the same place", () => {
-    // the whole canvas, another node, while the chat is a node's
-    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone)).toBe("where");
-    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_1.py`)).toBe("where");
-    // the folder's own chat on a file in it; a file's chat on its folder
-    expect(switchToneOf(folder, "file:/u/Fused/GOES/index.html", "/u/Fused/GOES", "/u/Fused/GOES/index.html")).toBe("where");
-    expect(switchToneOf(folder, "folder:/u/Fused/GOES", "/u/Fused/GOES/index.html", "/u/Fused/GOES")).toBe("where");
-  });
-  it("says nothing on the very thing the tab would start a task on, or for a new chat", () => {
-    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_2.py`)).toBe(null);
-    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/`, clone)).toBe(null);
-    // a node by name, whichever of its files; the whole by any path to it
-    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/widget.html`, `${clone}/widget.json`)).toBe(null);
-    expect(switchToneOf(canvas, "canvas:unstable:c", "/real/canvas/unstable/user/c", clone)).toBe(null);
-    expect(switchToneOf(folder, "folder:/u/Fused/GOES", null, "/u/Fused/GOES/index.html")).toBe(null);
   });
 });

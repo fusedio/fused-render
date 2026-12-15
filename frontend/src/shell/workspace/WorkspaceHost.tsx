@@ -2830,20 +2830,14 @@ export default function WorkspaceHost({
     railPlace.kind === "canvas" && railNewTask.target && /\.(py|json|md|html)$/.test(railNewTask.target)
       ? nodeName(railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1))
       : null;
-  // …and on a file's tab, the file: its new task works on it (D1690), so
-  // the row says `folder/file` as a canvas says `canvas/node`.
-  const newTaskFile =
-    railPlace.kind === "file" && railNewTask.target && railPlace.file.replace(/\/+$/, "") === railNewTask.target.replace(/\/+$/, "")
-      ? railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1) || null
-      : null;
   // THE ROW SAYS WHERE IT LANDS (Akshil, 2026-12-15: "+ new task in
   // what?"): a page with a place whose folder is not known yet (a canvas
   // whose clone is not here, or synced by another process) opens the default
   // folder — so it says "Fused", not the canvas. Only a page with no place
   // of its own (Home, Tasks, Bots…) leaves the name off.
   const newTaskWord = railNewTask.target
-    ? newTaskNode || newTaskFile
-      ? `${newTaskTag}/${newTaskNode || newTaskFile}`
+    ? newTaskNode
+      ? `${newTaskTag}/${newTaskNode}`
       : newTaskTag
     : railRoot === placeRoot(NO_PLACE)
       ? null
@@ -2857,12 +2851,8 @@ export default function WorkspaceHost({
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
   const newTaskHere = useMemo(
-    (): NewTaskHere => ({
-      word: newTaskWord,
-      target: railNewTask.target || null,
-      open: (carry, landed) => openHomeRef.current(false, carry, landed),
-    }),
-    [newTaskWord, railNewTask.target],
+    (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
+    [newTaskWord],
   );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives

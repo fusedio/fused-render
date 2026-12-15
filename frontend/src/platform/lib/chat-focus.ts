@@ -102,8 +102,5 @@ export function writeBoxText(box: Element | null | undefined, text: string, mode
  *  `landed` called once they are in it. */
 export interface NewTaskHere {
   word: string | null;
-  /** What a new task there works on — the selected node's file, the open
-   *  file, the folder — or null on a page with no place of its own. */
-  target: string | null;
   open: (carry?: string, landed?: () => void) => void;
 }

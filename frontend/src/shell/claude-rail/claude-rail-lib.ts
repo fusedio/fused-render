@@ -533,35 +533,6 @@ export function standsOn(place: RailPlace, pageRoot: string | null | undefined):
   return file.slice(0, Math.max(file.lastIndexOf("/"), 0)) === trimSlash(place.dir);
 }
 
-/** HOW LOUD THE PANEL COMPOSER'S PLACE-SWITCH ROW IS (D1689, D1690): another
- *  place than the active tab's is the warning (`place`); the same place but
- *  another part of it — the whole canvas or another node while the chat is a
- *  node's, another file, the folder's own chat on a file — the quiet note
- *  (`where`), as it may well be meant; the very thing the tab would start a
- *  task on, no row. `chatTarget` is the chat's task target (null for a new
- *  chat), `tabTarget` the tab's new-task target (null on a page with no
- *  place of its own). */
-export function switchToneOf(
-  at: RailPlace,
-  pageRoot: string | null | undefined,
-  chatTarget: string | null | undefined,
-  tabTarget: string | null | undefined,
-): "place" | "where" | null {
-  if (pageRoot == null) return null;
-  if (!standsOn(at, pageRoot)) return "place";
-  if (!chatTarget || !tabTarget) return null;
-  return partOf(at, chatTarget) === partOf(at, tabTarget) ? null : "where";
-}
-
-/** Which part of the place a target is: on a canvas the NODE by name (its
- *  `.py` and its `.html` are one node; Bugbot on #3005) — "" for the canvas
- *  whole, whichever path names the clone — else the path itself. */
-function partOf(at: RailPlace, target: string): string {
-  const p = trimSlash(target);
-  if (at.kind !== "canvas") return p;
-  return /\.(py|json|md|html)$/.test(p) ? nodeName(p.slice(p.lastIndexOf("/") + 1)) : "";
-}
-
 export function placeName(place: RailPlace): string {
   if (place.kind === "canvas") return place.file ? nodeName(place.file) : "this canvas";
   const path = trimSlash(place.kind === "folder" ? place.dir : place.file);
