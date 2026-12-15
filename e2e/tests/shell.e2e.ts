@@ -8,14 +8,19 @@ import { describe, expect } from 'e2e';
 import { test } from './shell-helpers.ts';
 
 describe('Tabs', () => {
-  test('a left-nav link opens its page in a new tab beside Home', async ({ app, agent, browser, screen }) => {
+  test('Open tasks in the left bar\'s New task menu opens Tasks in a new tab beside Home', async ({
+    app,
+    browser,
+    screen,
+  }) => {
     const tabs = screen.getByRole('tablist', 'Pages');
     await app.open('/home');
     await tabs.getByRole('tab', 'Home').waitFor();
 
-    // Tasks: Bots lands on a URL holding the Super Bot's id, and Preferences
-    // opens a menu (and then a modal), not a tab.
-    await agent.act('open Tasks from the left navigation sidebar');
+    // The left bar has no Tasks icon (D1624): its + ("New task") menu holds
+    // the Tasks page's row. Plain locators: the menu also lists the tasks.
+    await browser.locator('[data-rail-door="new-tab"]').click();
+    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Open tasks")').click();
 
     await expect(tabs.getByRole('tab')).toHaveCount(2);
     await expect(tabs.getByRole('tab', /^Tasks/)).toHaveAttribute('aria-selected', 'true');
@@ -23,20 +28,25 @@ describe('Tabs', () => {
     await expect(browser.frameLocator('iframe[title="Tasks"]').getByRole('heading', 'Tasks')).toBeVisible();
   });
 
-  test('Search tabs switches to the tab picked from it', async ({ app, agent, browser, screen }) => {
+  test('Search tabs switches to the tab picked from it', async ({ app, browser, screen }) => {
     const tabs = screen.getByRole('tablist', 'Pages');
-    // Home, Templates, Tasks: Tasks is selected.
-    await app.open('/tasks?_tabs=%2Fhome,%2Ftemplates,.');
+    // Search tabs shows once the tabs are down to their floor (D1680): six
+    // tabs in a narrow window. Home, Templates, Apps, Bots, AI Models, Tasks:
+    // Tasks is selected.
+    await browser.setViewport({ width: 480, height: 800 });
+    await app.open('/tasks?_tabs=%2Fhome,%2Ftemplates,%2Fapps,%2Fbots,%2Fai-models,.');
     await tabs.getByRole('tab', /^Tasks/).waitFor();
 
-    await agent.act('open Search tabs, type {query} and pick the Templates tab from the list', {
-      params: { query: 'Templ' },
-    });
+    // Plain locators, as in tabs-overflow.e2e.ts: the tabs' names at their
+    // floor depend on the window's width.
+    await screen.getByRole('button', 'Search tabs').click();
+    const field = screen.getByRole('dialog', 'Search tabs').getByRole('combobox', 'Search tabs');
+    await field.fill('Templ');
+    await field.press('Enter');
 
     await expect(screen.getByRole('dialog', 'Search tabs')).toBeHidden();
     await expect(tabs.getByRole('tab', /^Templates/)).toHaveAttribute('aria-selected', 'true');
-    await expect(tabs.getByRole('tab', /^Tasks/)).toHaveAttribute('aria-selected', 'false');
-    await expect(tabs.getByRole('tab')).toHaveCount(3);
+    await expect(tabs.getByRole('tab')).toHaveCount(6);
     await expect(browser.frameLocator('iframe[title="Templates"]').getByRole('heading', 'Templates')).toBeVisible();
   });
 
@@ -60,7 +70,9 @@ describe('Tabs', () => {
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
 
     await browser.locator('.ws-strip-new').click();
-    const appItem = browser.locator('.ws-newmenu-add:has-text("App")');
+    // "+ App" heads the menu's Local apps list (its submenu), not the menu itself.
+    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').hover();
+    const appItem = browser.locator('.ws-newmenu-nest .ws-newmenu-add:has-text("App")');
     await expect(appItem).toHaveText(/^\+\s*App$/);
     await appItem.click();
 
@@ -200,10 +212,12 @@ describe('Terminal drawer', () => {
   });
 });
 
-describe('Right rail', () => {
-  test('New task opens the side panel composer on the workspace folder', async ({ app, screen }) => {
+describe('Ask AI', () => {
+  // The tab bar's Ask AI is the panel's new chat on the shown tab's folder
+  // (D1624, D1626); the task rail on the left has no New task button of its own.
+  test('Ask AI opens the side panel composer on the workspace folder', async ({ app, screen }) => {
     const panel = screen.getByRole('complementary', 'Side panel');
-    const newTask = screen.getByRole('complementary', 'Claude').getByRole('button', 'New task');
+    const newTask = screen.getByRole('button', 'Ask AI');
     await app.open('/home');
     await newTask.waitFor();
 
@@ -213,7 +227,8 @@ describe('Right rail', () => {
 
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('combobox', 'Ask Claude about this folder…')).toBeVisible();
-    // The run's workspace is `<tmp>/ws` (e2e.config.ts).
-    await expect(panel.getByRole('group', 'Where this chat lives').getByRole('link')).toHaveText('ws');
+    // The run's workspace is `<tmp>/ws` (e2e.config.ts). Its tag is a plain
+    // label here, not a link: the chat is on the shown tab's own place.
+    await expect(panel.getByRole('group', 'Where this chat lives')).toHaveText('ws');
   });
 });
