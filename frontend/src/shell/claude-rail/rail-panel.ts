@@ -46,6 +46,7 @@
 // reached by a double-click or the card's own Open (`railDrives`).
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import { railOnLeft } from "@platform/lib/rail-side";
+import { isChatDraftTask, isDraftTask } from "@shell/tasks-lib";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
  *  it wears the open look, rests open no hover card, and a click on it does
@@ -60,8 +61,10 @@ export interface RailPanel {
   shows: RailPanelShows;
   /** Is the panel open? Closed, the rail drives nothing (WS-41, header). */
   open: boolean;
-  /** A list ring's click: that task's chat. False when the task has no chat
-   *  to open there (the rail then does what it always did). `first` runs
+  /** A list ring's click: that task's chat — a draft's (`panelTakesDraft`)
+   *  is the new chat on its target, its words in the composer (D1689). False
+   *  when the task has no chat to open there (the rail then does what it
+   *  always did). `first` runs
    *  just before the chat opens, once the panel will take it (the rail's
    *  place tab: the left side changes first). */
   openChat(t: TaskPulseTask, row: Task | null, first?: () => void): boolean;
@@ -72,6 +75,15 @@ export interface RailPanel {
   /** The panel button while the panel is open: hide it (the panel's own
    *  "Hide the panel"). */
   hide(): void;
+}
+
+/** CAN THE PANEL OPEN THIS DRAFT (D1689)? A New task draft (`draft:<id>`):
+ *  the panel's new chat on its target holds it in its box (ClaudeChat
+ *  `held`, handed by held-draft-handoff), as the New task card's Open does.
+ *  An unsent chat of the old `new:<file>` kind is no draft a landing holds,
+ *  so it keeps its New task card. */
+export function panelTakesDraft(row: Pick<Task, "kind" | "draft_kind" | "draft_id"> | null | undefined): boolean {
+  return !!row && isDraftTask(row) && !isChatDraftTask(row) && !!row.draft_id;
 }
 
 /** Does the panel show this task's chat? */
