@@ -2792,6 +2792,10 @@ export default function WorkspaceHost({
     hide: () => void now.current.openRightView(null),
   }).current;
 
+  // THE PANEL CHAT'S "Create New Task for <place>" (ui/PlaceSwitchRow): the
+  // + menu's new task, named as the menu names it. One object per name.
+  const newTaskHere = useMemo(() => ({ word: newTaskTag, open: () => doors.openHome() }), [newTaskTag, doors]);
+
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
   // it and its hovers say the title only; closed, the rail reads what the
   // panel shows and drives nothing — a click shows its card, held and
@@ -2985,6 +2989,7 @@ export default function WorkspaceHost({
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
       pageRoot={railRoot}
+      newTaskHere={newTaskHere}
     />
   );
 

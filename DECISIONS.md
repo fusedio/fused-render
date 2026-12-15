@@ -6172,3 +6172,7 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
+- **Decision.** While the right panel's chat belongs to a place other than the active tab's, its composer's first row reads "This task is for [place]. Create [New Task] for <tab's place>", both pills in the accent; New Task opens the panel's new chat on the active tab's place. The head's place tag wears the accent exactly while it is a door (the same test). Every task head draws `folder › file` as one pill, `folder/file`, each half still its own door. When the row shows is a trial picked by right-clicking it.
+- **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".

@@ -100,6 +100,9 @@ export interface WorkspacePanelProps {
    *  place), or null: a chat head's tag naming it reads as the rail windows'
    *  does (ChatView `pageRoot`; owner, 2026-12-04). */
   pageRoot: string | null;
+  /** The active tab's place by name and the new chat there (ChatView
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
+  newTaskHere: { word: string; open: () => void };
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -368,6 +371,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
                 pageRoot={p.pageRoot}
+                newTaskHere={p.newTaskHere}
               />
             </Keep>
           );

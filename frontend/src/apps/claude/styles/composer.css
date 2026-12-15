@@ -2526,3 +2526,78 @@ select.c-pill {
   color: var(--c-dim);
   font-size: calc(11px * var(--c-zoom, 1));
 }
+
+/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; Akshil, 2026-12-15) --
+   The card's first row, above the box: "This task is for [place]. Create
+   [New Task] for <tab's place>". The card grows from the top; the box and the
+   tool row keep their seats. Both pills wear the accent. When the row shows
+   is a trial, picked with a right-click on it (`is-<variant>`). */
+.c-place-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 2px 10px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--c-fg, var(--fg));
+}
+.c-place-switch-words {
+  white-space: nowrap;
+}
+.c-place-switch-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+.c-place-switch-here {
+  font-weight: 500;
+}
+.c-place-switch .place-tags {
+  display: inline-flex;
+  min-width: 0;
+}
+.c-place-switch .place-tags .place-tag,
+.c-place-switch-new {
+  box-sizing: border-box;
+  height: 20px;
+  max-width: 220px;
+  padding: 0 8px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent-soft);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.c-place-switch .place-tags a.place-tag.is-door:hover,
+.c-place-switch-new:hover {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+.c-place-switch-new:focus-visible,
+.c-place-switch a.place-tag:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.6);
+  outline-offset: 1px;
+}
+/* Show while typing: the row is gone unless the keyboard is in the card. */
+.c-composer:not(:focus-within) .c-place-switch.is-composer {
+  display: none;
+}
+/* Show while the side panel has focus. */
+.ws-panel:not(:focus-within) .c-place-switch.is-panel {
+  display: none;
+}
+/* Always there, but grey until the side panel has focus. */
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .place-tags .place-tag,
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-new {
+  border-color: var(--border);
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg-muted);
+}
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet {
+  color: var(--fg-muted);
+}

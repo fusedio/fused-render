@@ -194,6 +194,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { PlaceSwitchRow } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -207,7 +208,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -351,6 +352,10 @@ export interface ClaudeChatProps {
    *  its head names the place too, as a rail card's does, not only where in
    *  it — the pane's "a pane IS its place" does not hold there. */
   placeInHead?: boolean;
+  /** THE ACTIVE TAB'S NEW TASK (the workspace's panel; ui/PlaceSwitchRow):
+   *  its place's name and the press that opens a new chat there. Given, a
+   *  chat whose place is not the active tab's says so in its composer. */
+  newTaskHere?: { word: string; open: () => void };
   /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
    *  back button … no need"): the panel shows one thing at a time and the
    *  rail's + is the way to the folder's chats, so the × alone stands. */
@@ -7280,6 +7285,32 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
+  // THE CHAT IS FOR ANOTHER PLACE THAN THE ACTIVE TAB'S (ui/PlaceSwitchRow;
+  // D1689): the test that makes the head's place tag a door (claude-rail-lib
+  // `standsOn`), so the row and the accent tag come and go together.
+  const offPlace =
+    !!props.newTaskHere &&
+    props.placeInHead &&
+    inChat &&
+    !!head.task &&
+    props.pageRoot != null &&
+    !standsOn(ownPlace(head.task), props.pageRoot);
+  const placeSwitch =
+    offPlace && head.task && props.newTaskHere ? (
+      <PlaceSwitchRow
+        place={
+          <PlaceTags
+            scope={railScope(head.task, ownPlace(head.task))}
+            at={ownPlace(head.task)}
+            pageRoot={props.pageRoot ?? null}
+            sessionId={head.task.session_id ?? null}
+            part="place"
+          />
+        }
+        here={props.newTaskHere.word}
+        onNewTask={props.newTaskHere.open}
+      />
+    ) : null;
   // THE HOME'S PLACE TAGS (owner, 2026-12-07: "these pills have them in
   // expanded sidebar as well, in new task chat page — folder pills, folder
   // and file pills"): a chat on no page with no task yet wears the tags its
@@ -8118,6 +8149,7 @@ function ChatBody(props: ChatBodyProps) {
             {!compact ? (
               <Composer
                 {...card}
+                {...(placeSwitch ? { lead: placeSwitch } : {})}
                 {...(cardPlaceholder ? { cardPlaceholder } : {})}
                 answer={rcLive ? null : boxAnswer}
                 onBoxActivity={typingGuard.onActivity}

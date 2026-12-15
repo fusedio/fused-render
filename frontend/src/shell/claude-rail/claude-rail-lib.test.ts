@@ -9,6 +9,7 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsOn,
   homeTask,
   activeRing,
   chipDoor,
@@ -1263,5 +1264,23 @@ describe("placeTabHref (a ring's ⌘-click tab)", () => {
     expect(placeTabHref({ project: "", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "/a.py" })).toBe(urlForFsPath("/a.py"));
+  });
+});
+
+describe("standsOn (D1689)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES/", word: "Folder" };
+  it("is the tab's own root", () => {
+    expect(standsOn(folder, "folder:/u/Fused/GOES")).toBe(true);
+    expect(standsOn({ kind: "canvas", env: "prod", name: "c", dir: null }, "canvas:prod:c")).toBe(true);
+  });
+  it("counts a file tab directly in the folder as the folder", () => {
+    expect(standsOn(folder, "file:/u/Fused/GOES/index.html")).toBe(true);
+    expect(standsOn(folder, "file:/u/Fused/GOES/sub/index.html")).toBe(false);
+    expect(standsOn(folder, "file:/u/Fused/GOES2/index.html")).toBe(false);
+  });
+  it("is another place elsewhere, and with no page", () => {
+    expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
+    expect(standsOn(folder, null)).toBe(false);
+    expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
   });
 });
