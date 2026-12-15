@@ -51,7 +51,7 @@ import { Modal } from "@platform/ui/modal/Modal";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, Search, Upload, Workflow } from "lucide-react";
 import { timeAgo } from "@platform/lib/format";
 import { useRefreshOnPageReturn } from "@platform/lib/hooks";
-import { announceWorkbenchAuth, onWorkbenchAuthElsewhere } from "@platform/lib/workbench-auth";
+import { announceWorkbenchAuth, onWorkbenchAuth } from "@platform/lib/workbench-auth";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
@@ -658,7 +658,7 @@ export default function Canvases() {
   // A sign-in started, finished or signed out of in another document
   // (Settings, the Share dialog, another window): read it now, which also
   // watches one still out.
-  useEffect(() => onWorkbenchAuthElsewhere(() => void refresh()), [refresh]);
+  useEffect(() => onWorkbenchAuth(() => void refresh()), [refresh]);
 
   // A named deployment that cannot be used: a config problem in its
   // `[envs.<key>]` table, or a fused CLI too old for named deployments. Its
@@ -719,6 +719,7 @@ export default function Canvases() {
         } else if (!s.login_in_flight) {
           setLoggingIn(false);
           setError(s.login_error || loginOutcome(loginStartedRef.current));
+          announceWorkbenchAuth();
         }
       });
     }, LOGIN_POLL_MS);

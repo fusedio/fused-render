@@ -1959,6 +1959,7 @@ export function ShareAppModal({
           pollRef.current = null;
           setLoggingIn(false);
           setLinkErr("Sign-in was not completed — try again.");
+          announceWorkbenchAuth();
         }
       });
     }, LOGIN_POLL_MS);

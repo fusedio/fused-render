@@ -6,11 +6,14 @@ import { afterEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { createElement } from "react";
 import { useWorkbenchSignIn } from "@shell/settings/accounts";
+import { announceWorkbenchAuth, onWorkbenchAuth } from "@platform/lib/workbench-auth";
 
 type Line = ReturnType<typeof useWorkbenchSignIn>;
 
 // The server's side of the store: what /api/canvases/status answers.
 const server = { loggedIn: false, inFlight: false, stamp: null as number | null };
+// Holds the cancel POST's answer, so a test can look at the line while it is out.
+let cancelGate: Promise<void> = Promise.resolve();
 const realFetch = globalThis.fetch;
 
 function json(body: unknown): Response {
@@ -34,6 +37,11 @@ function stubFetch() {
     }
     if (url.includes("/api/canvases/whoami")) {
       return json({ handle: "tester", email: "tester@example.com" });
+    }
+    if (url.includes("/api/canvases/login/cancel")) {
+      await cancelGate;
+      server.inFlight = false;
+      return json({ ok: true });
     }
     // Nothing else is this test's: refuse it.
     return new Response("not stubbed", { status: 599 });
@@ -85,4 +93,61 @@ test("a sign-in started and finished in another document updates the line withou
   Object.assign(server, { loggedIn: true, inFlight: false, stamp: 1 });
   await until("the line shows the account", () => line?.signedIn === true && line?.loggingIn === false);
   expect(line!.handle).toBe("tester@example.com");
+}, 20_000);
+
+test("Cancel does not pick the sign-in back up while the cancel is out", async () => {
+  Object.assign(server, { loggedIn: false, inFlight: true, stamp: null });
+  stubFetch();
+  await act(async () => {
+    box = create(createElement(Probe));
+  });
+  await until("the line adopts the sign-in", () => line?.loggingIn === true);
+
+  let release!: () => void;
+  cancelGate = new Promise<void>((r) => (release = r));
+  let cancelled!: Promise<unknown>;
+  await act(async () => {
+    cancelled = line!.onCancel();
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  // The server still names this store while the POST is out: the line stays idle.
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 300));
+  });
+  expect(line!.loggingIn).toBe(false);
+
+  await act(async () => {
+    release();
+    await cancelled;
+  });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 300));
+  });
+  expect(line!.loggingIn).toBe(false);
+  expect(line!.error).toBeNull();
+  cancelGate = Promise.resolve();
+}, 20_000);
+
+test("an announce in this document runs this document's subscribers once, and does not loop", () => {
+  let heard = 0;
+  const off = onWorkbenchAuth(() => {
+    heard += 1;
+  });
+  announceWorkbenchAuth();
+  expect(heard).toBe(1);
+  off();
+  announceWorkbenchAuth();
+  expect(heard).toBe(1);
+});
+
+test("a sign-in announced in this document updates a line here", async () => {
+  Object.assign(server, { loggedIn: false, inFlight: false, stamp: null });
+  stubFetch();
+  await act(async () => {
+    box = create(createElement(Probe));
+  });
+  await until("the first read", () => line?.status?.logged_in === false);
+  Object.assign(server, { loggedIn: true, inFlight: false, stamp: 1 });
+  await act(async () => announceWorkbenchAuth());
+  await until("the line shows the account", () => line?.signedIn === true);
 }, 20_000);
