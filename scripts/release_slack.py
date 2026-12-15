@@ -293,15 +293,13 @@ def e2e_line(ctx: dict) -> str | None:
 
 
 def released_payload(ctx: dict, needs: dict) -> dict:
-    tag = ctx["tag"].removeprefix("stable-")
-    version = tag.lstrip("v")
-    track = "stable" if tag != ctx["tag"] else "beta"
-    release_url = f"{ctx['server']}/{ctx['repo']}/releases/tag/{tag}"
+    mac = (needs.get("build-sign-notarize-release") or {}).get("outputs") or {}
+    linux = (needs.get("build-linux-release") or {}).get("outputs") or {}
+    version = mac.get("version") or linux.get("version") or ctx["tag"].lstrip("v")
+    release_url = f"{ctx['server']}/{ctx['repo']}/releases/tag/{ctx['tag']}"
 
-    shipped, skipped = [f"{track} feeds"], []
+    shipped, skipped = [], []
     for key, label in RELEASE_PARTS:
-        if track == "stable" and key.startswith("build-"):
-            continue
         result = (needs.get(key) or {}).get("result")
         if result == "success":
             shipped.append(label)
@@ -316,7 +314,7 @@ def released_payload(ctx: dict, needs: dict) -> dict:
     links.append(f"<{ctx['run_url']}|Run>")
 
     lines = [
-        f":white_check_mark: *fused-render {esc(tag)} {track} released*",
+        f":white_check_mark: *fused-render {esc(ctx['tag'])} released*",
         "Shipped: " + (", ".join(shipped) or "nothing"),
     ]
     if skipped:
@@ -330,7 +328,7 @@ def released_payload(ctx: dict, needs: dict) -> dict:
     if e2e:
         lines.append(e2e)
     lines.append(" · ".join(links))
-    return {"text": f"fused-render {tag} {track} released", "blocks": [_section("\n".join(lines))]}
+    return {"text": f"fused-render {ctx['tag']} released", "blocks": [_section("\n".join(lines))]}
 
 
 def post(webhook: str, payload: dict) -> None:

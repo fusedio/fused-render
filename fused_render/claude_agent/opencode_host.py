@@ -1994,6 +1994,7 @@ def main() -> None:
         sys.stderr.write("opencode_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # OpenCode's env, not Claude's (§3, D19): the `CLAUDE_CODE_*` switches
     # stripped, and `OPENCODE_CONFIG_CONTENT` (the injected config: model,

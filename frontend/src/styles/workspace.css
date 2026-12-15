@@ -1445,8 +1445,8 @@ html.ws-panel-detaching * {
 }
 
 /* ---- "TASKS ON THE LEFT" (D1614, SPEC WS-62) --------------------------------
-   (platform/lib/tasks-left-flag: `tasks-left` on <html>, a Preferences switch,
-   off by default; Akshil with Isaac, 2026-12-11: "see if we can move the task
+   (platform/lib/tasks-left-flag: `tasks-left` on <html>, always on since
+   D1686; Akshil with Isaac, 2026-12-11: "see if we can move the task
    rail to the left side … under flag", "one column, we remove recent apps and
    move right rail into left one".) The task rail rides the left bar's column
    (SidebarFrame's seat, platform/lib/rail-seat) and its cards open beside it:

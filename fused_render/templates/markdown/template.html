@@ -174,7 +174,63 @@
 
   /* ---- surface ----------------------------------------------------------- */
   #split { flex: 1; display: flex; min-height: 0; position: relative; }
-  #surfaces { flex: 1; min-width: 0; min-height: 0; display: flex; }
+  #surfaces { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+
+  /* ---- the reading/editing toggle (MD-1a) --------------------------------
+     Obsidian's view-header button: a book while you are editing (click to
+     read), a pencil while you are reading (click to edit). It sits in the
+     DOCUMENT's top-right corner, inside #surfaces, so it belongs to the page it
+     switches rather than floating over a panel head (MD-2a) — and while the
+     side panel is closed it steps left of that panel's reopen chip, which
+     owns the same corner of #split. */
+  #mode-toggle {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
+  #mode-toggle[hidden] { display: none; }
+  #mode-toggle:hover, #mode-toggle:focus-visible { color: var(--fg); background: var(--bg-alt); outline: none; }
+  #split:has(#side-reopen:not([hidden])) #mode-toggle { right: 42px; }
+  #mode-toggle svg { width: 16px; height: 16px; display: block; }
+  #mode-toggle .icon-pencil { display: none; }
+  #mode-toggle.reading .icon-book { display: none; }
+  #mode-toggle.reading .icon-pencil { display: block; }
+  /* Instant, two-line tooltip under the button — the native `title` waits a
+     beat and cannot break lines. Anchored to the button's RIGHT edge so it
+     grows leftward into the document, never off the page. */
+  #mode-tip {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: max-content;
+    padding: 7px 11px;
+    border-radius: 7px;
+    background: var(--bg-alt);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 14px var(--shadow-ink);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    white-space: pre;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.06s;
+  }
+  #mode-toggle:hover #mode-tip, #mode-toggle:focus-visible #mode-tip { opacity: 1; visibility: visible; }
   #editor-wrap { flex: 1; min-width: 0; }
   #status { flex: 1; padding: 24px; color: var(--fg-muted); }
   #status[hidden] { display: none; }
@@ -1005,6 +1061,21 @@
         <div class="skel-bar" style="width:85%"></div>
       </div>
       <div id="status" hidden></div>
+      <!-- Hidden until load() knows the file is writable: an unwritable file
+           is always the reading view, with nothing to switch to. -->
+      <button id="mode-toggle" type="button" aria-label="Switch to reading view" hidden>
+        <svg class="icon-book" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 7v14" />
+          <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+        </svg>
+        <svg class="icon-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 21h8" />
+          <path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" />
+        </svg>
+        <span id="mode-tip" role="tooltip"></span>
+      </button>
       <div id="editor-wrap"></div>
       <!-- The selection format bubble (6c). Hidden while there is no
            selection — chrome for a subject that exists (§2). Positioned by
@@ -1172,6 +1243,11 @@
     let text = "";        // last text loaded from (or written to) disk
     let mtime = null;     // the optimistic-lock token
     let writable = true;  // stat.writable — the shell's persisted read_only (MD-15)
+    // The reading view (MD-1a): the `read=1` param, chosen by the corner
+    // toggle. Deliberately NOT folded into `writable` — saving, the conflict
+    // banner and the read-only badge all keep asking whether the FILE can be
+    // written, and an edit made a second before switching must still flush.
+    let reading = false;
     let dirty = false;
     let saving = false;
     let savePromise = null;
@@ -1224,11 +1300,22 @@
     function noteDir() { return file ? file.slice(0, file.lastIndexOf("/")) : ""; }
     function isNote(path) { return /\.(md|markdown)$/i.test(path || ""); }
 
-    // ---- read-only (MD-1a) --------------------------------------------------
-    // No mode: a writable note is editable, full stop. `writable` — read off
-    // the shell's persisted `stat.writable` (MD-15) — is the only gate, so a
-    // genuinely unwritable file (a snapshot, a read-only file) still opens
-    // locked with its floating read-only badge; that path is unchanged.
+    // ---- reading vs editing (MD-1a) ----------------------------------------
+    // Obsidian's two views, as ONE editor: the reading view is the same Live
+    // Preview over a locked buffer, which is also what an unwritable file
+    // always gets. Switching swaps the lock through a Compartment on the
+    // running view instead of rebuilding it, so the caret, the scroll and the
+    // undo history all survive the switch (the reason MD-1 once refused a
+    // mode at all). Every interaction gate asks canEdit(); only saving and the
+    // read-only badge ask `writable`.
+    function canEdit() { return writable && !reading; }
+    const lockCompartment = new CM.Compartment();
+    function lockFacets() {
+      return canEdit() ? [] : [
+        CM.EditorView.editable.of(false),
+        CM.EditorState.readOnly.of(true),
+      ];
+    }
 
     // ---- shell navigation ---------------------------------------------------
     // Mirrors frontend/src/lib/router.ts urlForFsPath + navigate, the same way
@@ -1266,8 +1353,13 @@
     // A link to `Note#Heading` navigates to the note and hands the heading over
     // as an ordinary param, so the target view can scroll to it and the URL
     // stays shareable — which is also how this view receives it (see load()).
+    // The reading view travels with you, as it does in an Obsidian tab: a
+    // link followed while reading opens the next note reading too.
     function openNote(path, heading) {
-      navigateShell(path, heading ? "heading=" + encodeURIComponent(heading) : "");
+      const search = [];
+      if (heading) search.push("heading=" + encodeURIComponent(heading));
+      if (reading) search.push("read=1");
+      navigateShell(path, search.join("&"));
     }
 
     // `Target#Heading|label` → [target, heading, label]. Both parts optional.
@@ -1371,7 +1463,7 @@
       // text selection inside a non-editable view still reaches the state's
       // selection, and swiping over a heading would un-render it. One guard
       // makes this deterministic instead of dependent on that.
-      if (!writable) return lines;
+      if (!canEdit()) return lines;
       for (const range of state.selection.ranges) {
         const first = state.doc.lineAt(range.from).number;
         const last = state.doc.lineAt(range.to).number;
@@ -1903,7 +1995,10 @@
     // document selection either, so the rest of the table stays rendered
     // while one cell shows raw source.
     function tableWidget(source) {
-      return new DomWidget("tb:" + source, (editorView) => {
+      // `canEdit()` is part of the key: DomWidget equality is the key, and a
+      // switch between reading and editing must rebuild the table with or
+      // without its editable cells rather than reuse the old DOM.
+      return new DomWidget("tb:" + (canEdit() ? "w:" : "r:") + source, (editorView) => {
         const lines = source.split("\n");
         // The alignment row sits BELOW the header it aligns, so it is read in
         // a pass of its own: the header's cells are built before the row loop
@@ -1912,7 +2007,7 @@
         const align = lines.reduce(
           (found, line) => found || (line.trim() ? rowAlignment(line) : null), null);
         const table = document.createElement("table");
-        table.className = "lp-table" + (writable ? " lp-table-live" : "");
+        table.className = "lp-table" + (canEdit() ? " lp-table-live" : "");
         let rowIndex = 0;
         const order = [];
 
@@ -1959,7 +2054,7 @@
         }
 
         function beginEdit(td, offset) {
-          if (!writable || td.isContentEditable) return;
+          if (!canEdit() || td.isContentEditable) return;
           const range = cellRange(td);
           if (!range) return;
           const raw = editorView.state.sliceDoc(range.from, range.to).trim();
@@ -2055,7 +2150,7 @@
             // opens, so suppressing the native selection would leave the
             // press with no effect at all and make the table's text
             // unselectable and uncopyable.
-            if (writable && !td.isContentEditable) event.preventDefault();
+            if (canEdit() && !td.isContentEditable) event.preventDefault();
             event.stopPropagation();
           });
           td.addEventListener("click", (event) => {
@@ -2710,6 +2805,7 @@
             writable ? "" : "Read-only",
             writable ? "" : "This file can't be written, so the editor opens locked.");
           buildEditor(fresh);
+          updateModeToggle();
         }
         await refreshLinks();
       } catch (err) {
@@ -2762,6 +2858,7 @@
       clearTimeout(saveTimer);
       fusedRoBadge.update(document.getElementById("ro"), "Read-only", message);
       if (view) buildEditor(view.state.doc.toString()); // rebuild with the lock on
+      updateModeToggle();
     }
 
     function wantsDark() {
@@ -3950,15 +4047,11 @@
           if (update.docChanged || update.selectionSet) updateFmtBubble(update.view);
         }),
       ];
-      if (!writable) {
-        // An UNWRITABLE file (MD-15): the server refuses the write anyway, and
-        // opening disabled is what makes the UI honest up front, so this reads
-        // stat.writable rather than guessing. A
-        // writable note is otherwise always editable (MD-1a): there is no mode
-        // to gate this a second way.
-        base.push(CM.EditorView.editable.of(false));
-        base.push(CM.EditorState.readOnly.of(true));
-      }
+      // Locked for an UNWRITABLE file (MD-15 — the server refuses the write
+      // anyway, so opening disabled keeps the UI honest) and in the reading
+      // view (MD-1a). A compartment, so setReading() can swap it in place; a
+      // full reconfigure (the theme observer) keeps its current content.
+      base.push(lockCompartment.of(lockFacets()));
       return base;
     }
 
@@ -4436,7 +4529,9 @@
       // widget opens on a plain click, same as a vault link always has.
       const link = event.target.closest("a.lp-link[href]");
       if (link) {
-        if (link.classList.contains("lp-bare-link") && !(event.metaKey || event.ctrlKey)) return;
+        // While reading there is no caret to place, so a plain click opens it.
+        if (link.classList.contains("lp-bare-link") && canEdit()
+            && !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
         openLinkHref(link.getAttribute("href"));
       }
@@ -5103,6 +5198,48 @@
       statusEl.innerHTML = html;
     }
 
+    // ---- the reading/editing toggle (MD-1a) ---------------------------------
+    const modeToggleEl = document.getElementById("mode-toggle");
+    const modeTipEl = document.getElementById("mode-tip");
+
+    function updateModeToggle() {
+      // An unwritable file has only the reading view: no toggle to offer.
+      modeToggleEl.hidden = !writable;
+      modeToggleEl.classList.toggle("reading", reading);
+      modeToggleEl.setAttribute("aria-label",
+        reading ? "Switch to editing view" : "Switch to reading view");
+      modeTipEl.textContent = reading
+        ? "Current view: reading\nClick to edit"
+        : "Current view: editing\nClick to read";
+    }
+
+    function setReading(next) {
+      if (next === reading) return;
+      reading = next;
+      updateModeToggle();
+      if (!view) return;
+      hideFmtBubble();
+      // One dispatch: swap the lock and re-decorate. `relinkEffect` is what
+      // makes livePreviewField rebuild — the reveal rule (selectedLines) and
+      // the table widget's key both read canEdit(), and neither the doc nor
+      // the selection changed to trigger it otherwise.
+      view.dispatch({
+        effects: [lockCompartment.reconfigure(lockFacets()), relinkEffect.of(null)],
+      });
+      if (!reading) view.focus();
+    }
+
+    modeToggleEl.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      // The param is the state (shareable, survives a reload); the
+      // onChange handler applies it. Applied here too so the click lands
+      // at once rather than after the shell's round-trip.
+      const next = !reading;
+      lastRead = next ? "1" : "0";
+      fused.params.set("read", next ? "1" : "0");
+      setReading(next);
+    });
+
     // ---- load --------------------------------------------------------------
     async function load() {
       file = fused.params.get("_file");
@@ -5130,8 +5267,10 @@
         writable ? "" : "Read-only",
         writable ? "" : "This file can't be written, so the editor opens locked.");
 
+      reading = fused.params.get("read") === "1";
       skelEl.hidden = true;
       buildEditor(text);
+      updateModeToggle();
       scrollToHeading();
       // The link scan runs alongside the first build; a failed or refused scan
       // degrades to plain markdown rather than blocking the document, and
@@ -5139,6 +5278,7 @@
       await refreshLinks();
       lastGraph = (fused.params.get("graph") || "0") + "/" + (fused.params.get("depth") || "1");
       lastOutline = outlineOn() ? "1" : "0";
+      lastRead = reading ? "1" : "0";
       applySidebar();
       applyRail();
     }
@@ -5148,7 +5288,13 @@
     // view URL-shareable, unlike Obsidian's.
     let lastGraph = null;
     let lastOutline = null;
+    let lastRead = null;
     fused.params.onChange((params) => {
+      const read = params.read === "1" ? "1" : "0";
+      if (lastRead !== null && read !== lastRead) {
+        lastRead = read;
+        setReading(read === "1");
+      }
       const key = (params.graph || "0") + "/" + (params.depth || "1");
       if (key !== lastGraph) {
         lastGraph = key;

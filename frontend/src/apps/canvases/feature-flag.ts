@@ -22,8 +22,15 @@
 // disappears the moment the checkbox settles. A hand-edited prefs.json is
 // picked up on the next load, which is the same deal every other pref on that
 // page offers.
+//
+// EVERY DOCUMENT FOLLOWS THE SWITCH: Settings is a frame of its own (settings-
+// modal.ts) while the strip's + menu and the sidebar are the host's, and each
+// document has its own copy of this module — a publish in the frame never
+// reached the host, so "+ Canvas" stayed missing until a reload. Another
+// document's PUT arrives through the prefs channel (api.ts
+// `onPrefsWrittenElsewhere`) and lands here as a publish would.
 import { useEffect, useState } from "react";
-import { getPrefsShared } from "@platform/lib/api";
+import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { publishCanvasesFlag } from "@platform/lib/canvases-flag";
 
 /** THE LAST ANSWER, REMEMBERED ACROSS A RELOAD (owner, 2026-12-03: "when I
@@ -83,12 +90,26 @@ function set(next: boolean) {
   for (const listener of listeners) listener(next);
 }
 
+/** The newest prefs `revision` applied here, from a read or another
+ *  document's PUT (holiday-flag.ts's rule): a broadcast older than the read
+ *  already taken must not put the old answer back. None = never outdated. */
+let newest = -Infinity;
+function outdated(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < newest;
+}
+function note(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
+}
+
 function read(): Promise<void> {
   if (reading) return reading;
   const departed = generation;
   reading = getPrefsShared() // single-flight across flag modules (api.ts)
     .then((p) => {
-      if (generation === departed) set(p.canvases.enabled);
+      if (generation === departed && !outdated(p)) {
+        note(p);
+        set(p.canvases.enabled);
+      }
     })
     .catch(() => {
       // A failed read is not an answer: leave `enabled` as it was (off, the
@@ -121,6 +142,17 @@ export function publishCanvasesEnabled(next: boolean) {
   // The platform-side copy (platform/lib/canvases-flag.ts) for readers that
   // may not import this app — the explorer's "S3" search group.
   publishCanvasesFlag(next);
+}
+
+if (typeof window !== "undefined") {
+  // Another document's PUT (the Settings frame, another window): newer than
+  // any read in flight here. The channel drops a payload older than one this
+  // page has already seen.
+  onPrefsWrittenElsewhere((p) => {
+    if (!p?.canvases || outdated(p)) return;
+    note(p);
+    publishCanvasesEnabled(p.canvases.enabled);
+  });
 }
 
 /** Subscribe. The first reader triggers the one read; later ones reuse it. */

@@ -1837,6 +1837,7 @@ def main() -> None:
         sys.stderr.write("copilot_host: run cancelled before the CLI spawned\n")
         return
     agent = _load_agent(req["agent"])
+    agent._APP_PYTHON = req.get("app_python", "")
     argv = list(req["argv"])
     # Copilot's env, not Claude's: the `CLAUDE_CODE_*` switches stripped and
     # `COPILOT_GITHUB_TOKEN` from `gh auth token` (D10). No chat id: there is

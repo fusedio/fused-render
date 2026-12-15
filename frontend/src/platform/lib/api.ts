@@ -1667,13 +1667,10 @@ export interface Prefs {
   // older server answers without it, and the reader (live-previews-flag.ts)
   // treats absence as off.
   live_previews?: { enabled: boolean };
-  // Whether the task rail and the chat panel stand on the LEFT of the window
-  // (opt-in, default off — shell/prefs.py `tasks_left_enabled`). OPTIONAL: an
-  // older server answers without it; tasks-left-flag.ts reads absence as off.
+  // Legacy, read by nobody: "Tasks on the left" and "Inbox on the left bar"
+  // are always on since D1686 (platform/lib/tasks-left-flag,
+  // tasks-inbox-flag). The server still answers `true` for older readers.
   tasks_left_enabled?: boolean;
-  // Whether the left bar's list under its + is an INBOX (opt-in, default off
-  // — shell/prefs.py `tasks_inbox_enabled`, D1632). OPTIONAL: an older server
-  // answers without it; tasks-inbox-flag.ts reads absence as off.
   tasks_inbox_enabled?: boolean;
   // Whether the process Monitor is OFFERED (opt-in, default off —
   // shell/prefs.py `monitor_enabled`): the status bar's System chip and the
@@ -1798,7 +1795,7 @@ export interface Prefs {
   git?: { auto_sync: boolean };
   // Download a found app update without a click (default OFF; shell/prefs.py's
   // `auto_download_updates`). Restart stays manual. OPTIONAL: older servers omit it.
-  update?: { auto_download: boolean; beta?: boolean };
+  update?: { auto_download: boolean };
   // The macOS launcher's shortcut (fused_render/launcher.py): the ⌥Space
   // panel hotkey. `available` is false off macOS, where the section is not
   // rendered; `bound` says whether the running app could register it (null
@@ -2255,14 +2252,6 @@ export function putLivePreviewsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { live_previews_enabled: enabled });
 }
 
-export function putTasksLeftEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { tasks_left_enabled: enabled });
-}
-
-export function putTasksInboxEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { tasks_inbox_enabled: enabled });
-}
-
 export function putMonitorEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { monitor_enabled: enabled });
 }
@@ -2530,10 +2519,6 @@ export async function setLanDeviceRemote(id: string, remote: boolean): Promise<{
 
 export function putIndexingEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { indexing_enabled: enabled });
-}
-
-export function putBetaUpdates(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { beta_updates: enabled });
 }
 
 export function putAutoDownloadUpdates(enabled: boolean): Promise<Prefs> {
