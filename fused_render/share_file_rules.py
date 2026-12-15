@@ -99,17 +99,20 @@ def _extract_rule(record: dict, whose: str | None = None) -> dict | None:
         "file_name": meta.get("fused:filePreviewFileName") or None,
         "regex": meta.get("fused:filePreviewRegex") or None,
         "order": order,
-        "load": _community_ref(name) if whose == "community" else None,
+        "load": (_community_ref(name, record.get("collection_name"))
+                 if whose == "community" else None),
     }
 
 
-def _community_ref(name: str) -> str | None:
-    """`public/<slug>` for a community catalog name. The catalog names a UDF
-    `<collection>/<slug>` (`default/Markdown_File`); `fused.load` reads the
-    community handle as the `default` collection only, so a viewer in any
-    other collection has no handle reference and keeps its token."""
-    collection, sep, slug = name.rpartition("/")
-    if sep and collection != "default":
+def _community_ref(name: str, collection_name: str | None = None) -> str | None:
+    """`public/<slug>` for a community catalog entry. The collection comes
+    from the record (`collection_name`) or a `<collection>/<slug>` name
+    (`default/Markdown_File`); `fused.load` reads the community handle as the
+    `default` collection only, so a viewer in any other collection has no
+    handle reference and keeps its token."""
+    prefix, sep, slug = name.rpartition("/")
+    collection = collection_name or (prefix if sep else None)
+    if collection and collection != "default":
         return None
     return f"{COMMUNITY_HANDLE}/{slug}" if slug else None
 
@@ -146,8 +149,28 @@ def _record_to_dict(name, record) -> dict:
     for it, so a plain-dict `.get` is only correct for the plain-dict
     fixture shape; a real record needs `getattr`."""
     if isinstance(record, dict):
-        return {"name": record.get("name", name), "metadata": record.get("metadata")}
-    return {"name": getattr(record, "name", name), "metadata": getattr(record, "metadata", None)}
+        out = {"name": record.get("name", name), "metadata": record.get("metadata"),
+               "collection_name": record.get("collection_name")}
+    else:
+        out = {"name": getattr(record, "name", name), "metadata": getattr(record, "metadata", None),
+               "collection_name": getattr(record, "collection_name", None)}
+    if not out["collection_name"] and isinstance(name, str) and "/" in name:
+        # The registry keys entries `<collection>/<name>`; a record that does
+        # not carry its collection still has it there.
+        out["collection_name"] = name.split("/", 1)[0]
+    return out
+
+
+class CatalogFetchError(Exception):
+    """A catalog read failed (network, server error), as opposed to a catalog
+    that is empty or that this caller has none of."""
+
+
+def _is_client_refusal(exc: Exception) -> bool:
+    """A 4xx other than 401: the server answered and declined. A 401 is a
+    dead sign-in, so it counts as a failed fetch."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return isinstance(status, int) and 400 <= status < 500 and status != 401
 
 
 def build_rules() -> list[dict]:
@@ -161,8 +184,19 @@ def build_rules() -> list[dict]:
     for whose in ("team", "community"):
         try:
             udfs = fused.api.get_udfs(whose=whose)
-        except Exception:
-            udfs = None
+        except Exception as exc:
+            if whose == "team" and _is_client_refusal(exc):
+                # A caller with no team has no team catalog: the endpoint
+                # refuses it with a 4xx. That is an empty catalog, not a
+                # failed fetch.
+                udfs = None
+            else:
+                # Anything else is a fetch that did not happen. Raising keeps
+                # `load_rules` from caching a table missing that catalog's
+                # viewers (publish keeps a table for a year), and fails the
+                # shim's `rules` action so the warm-up releases its guard
+                # and retries later.
+                raise CatalogFetchError(f"could not read the {whose} UDF catalog: {exc}") from exc
         if not udfs:
             continue
         for name, record in _iter_udf_records(udfs):
