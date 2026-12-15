@@ -250,7 +250,13 @@
      what is left. ClaudeRail `fit` measures this box plus the room. The gap
      is the items column's own. */
   flex: 0 1 auto;
-  min-height: 0;
+  /* ITS FLOOR (D1697): its cap's floor in slots (ClaudeRail sets
+     `--list-floor`: one ring and the count item on the left bar, three
+     slots here, fewer when it draws fewer), a seat being 28px and the
+     4px gap. The list still gives way first, but only down to this; the
+     favourites and pinned bots shrink and scroll under it, so the count
+     item is never clipped behind them. */
+  min-height: calc(var(--list-floor, 0) * 32px);
   width: 100%;
   display: flex;
   flex-direction: column;

@@ -14607,6 +14607,11 @@ off side.
   read — the count list's "Mark all as read", a bot opened on the Bots page
   — tells every other window at once, so their rings, list and count follow
   without waiting for their next pulse.
+  AS OF D1697, over the inbox above: in a short window the list draws only
+  the slots its box holds, and its box keeps one ring and the count item at
+  the least (every item when fewer); the favourites (down to three rings)
+  and then the pinned bots give way and scroll in their own boxes. At any
+  window 400px tall or more the count item and a ring are on screen.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
