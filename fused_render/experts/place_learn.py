@@ -429,9 +429,9 @@ def ended(spec_id: str, pid: str, session_id: str) -> None:
         places.change(place, lambda d: d["run"].update(done=True) if isinstance(d.get("run"), dict) else None)
 
 
-def _spawn(spec: store.Expert, folder: str, prompt: str, key: str, record) -> str:
-    """Run one learning session in `folder` to its end and answer its final message ("" when it failed or was
-    stopped). `record(session_id)` stores the session before the turn can end."""
+def _spawn(spec: store.Expert, folder: str, prompt: str, key: str, record) -> str | None:
+    """Run one learning session in `folder` to its end and answer its final message; None when it was still going
+    after the wait and had to be stopped. `record(session_id)` stores the session before the turn can end."""
     spec = store.settle_backend(spec)
     claude = spec.backend == "claude"
     # Claude Code: `acceptEdits` lets it edit the files of its own folder, and unattended refuses the rest at
@@ -447,7 +447,7 @@ def _spawn(spec: store.Expert, folder: str, prompt: str, key: str, record) -> st
     claude_spawn.record_session_when_ready(agent, res["run_id"])
     if any(r.get("run_id") == res["run_id"] for r in store.live_runs(folder)):
         agent._cancel_run(res["run_id"], interrupt_first=False)  # still going after the poll gave up
-        return ""
+        return None
     msgs, _ = chat.messages(chat.transcript(folder, sid))
     return next((m["text"] for m in reversed(msgs) if m["role"] == "assistant"), "")
 
@@ -566,7 +566,7 @@ def digest(spec: store.Expert, place: places.Place) -> bool:
     try:
         said = _spawn(spec, folder, prompt, f"{spec.id}:digest.{place.id}", record)
         run = places.state(place).get("run")
-        if isinstance(run, dict) and run.get("done") and os.path.isdir(place.home):
+        if said is not None and isinstance(run, dict) and run.get("done") and os.path.isdir(place.home):
             _land(spec, place, folder, base, lines, said)
             return True
         return False

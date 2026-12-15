@@ -138,17 +138,25 @@ class _NoPlace(LookupError):
     pass
 
 
+_TASK_ROWS_TTL_S = 5.0
+_TASK_ROWS: dict = {"at": 0.0, "rows": None}
+
+
 def _task_rows() -> list | None:
-    """The task listing, once per request that draws several places; None when it is down (no counts)."""
+    """The task listing for the places' `tasks_running`, kept a few seconds (the pages poll the places); None
+    when it is down (no counts)."""
+    if _TASK_ROWS["rows"] is not None and time.monotonic() - _TASK_ROWS["at"] < _TASK_ROWS_TTL_S:
+        return _TASK_ROWS["rows"]
     try:
-        return tasktools.rows()
+        rows = tasktools.rows()
     except Exception:  # noqa: BLE001
         return None
+    _TASK_ROWS.update(at=time.monotonic(), rows=rows)
+    return rows
 
 
-def place_row(s: store.Expert, p: places.Place, task_rows: list | None = None, counted: bool = True) -> dict:
-    """A place as the pages draw it. `exists`: the folder is there and the expert still lives exactly in it.
-    `counted` False leaves `tasks_running` at 0 without asking the task listing."""
+def place_row(s: store.Expert, p: places.Place) -> dict:
+    """A place as the pages draw it. `exists`: the folder is there and the expert still lives exactly in it."""
     st = chat.load(p.home)
     last = chat.last(p.home, st["main"] or (st["folded"][-1]["session_id"] if st["folded"] else ""))
     folder = places.checked_dir(s, p)
@@ -157,7 +165,7 @@ def place_row(s: store.Expert, p: places.Place, task_rows: list | None = None, c
             "last": {"text": last["text"], "at": last["at"]} if last else None,
             "facts": len(hm.fact_lines(hm.read_text(os.path.join(p.home, "memory.md")))),
             "waiting": place_learn.count(s, p), "working": bool(store.live_runs(p.home)),
-            "tasks_running": tasks.running(folder, task_rows) if counted and folder else 0}
+            "tasks_running": tasks.running(folder, _task_rows() or []) if folder else 0}
 
 
 @router.get(P)
@@ -485,8 +493,7 @@ def experts_update(spec_id: str, x_fused: str | None = Header(default=None)):
 def experts_places(spec_id: str):
     """`{places: [PlaceRow]}`, latest activity first."""
     s = _spec(spec_id)
-    task_rows = _task_rows()
-    rows = [place_row(s, p, task_rows, counted=task_rows is not None) for p in places.of(s)]
+    rows = [place_row(s, p) for p in places.of(s)]
     return {"places": sorted(rows, key=lambda r: (-max(float((r["last"] or {}).get("at") or 0), r["created"]),
                                                   r["id"]))}
 

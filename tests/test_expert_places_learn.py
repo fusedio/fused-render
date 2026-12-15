@@ -204,7 +204,7 @@ def test_a_run_reads_excerpts_and_lands_memory_and_lessons(world):
 
     assert _memory(p).endswith("- [2026-12-15] label the axes\n")
     (note,) = notes.list(s)
-    assert (note["kind"], note["title"]) == ("lessons", "Lessons from proj")
+    assert (note["kind"], note["title"]) == ("lessons", "proj") and note["text"].startswith("# Lessons from proj\n")
     assert "- [here] Label every chart's axes." in note["text"] and "- [worked] A legend" in note["text"]
     assert "guess" not in note["text"] and "not a lesson" not in note["text"] and w.proj in note["text"]
     st = places.state(p)
@@ -281,14 +281,14 @@ def test_a_failed_run_changes_nothing_and_what_waited_still_waits(world):
     for bad in ("- [2026-01-01] fact 0\n", "x" * (place_learn.MEMORY_CAP + 1)):
         w.act = _writes(memory=bad)
         assert place_learn.digest(s, p) is True and _memory(p) == big
+        w.say(w.proj, "task1", _row("user", "More"), age=30)  # read by now: something new for the next run
+        place_learn.note(s, p, "task1", w.proj, "task")
 
     def link(folder, prompt):
         os.remove(os.path.join(folder, "memory.md"))
         os.symlink("/etc/hostname", os.path.join(folder, "memory.md"))
         os.symlink("/etc/hostname", os.path.join(folder, "lessons.md"))
         return "Done."
-    w.say(w.proj, "task1", _row("user", "More"), age=30)
-    place_learn.note(s, p, "task1", w.proj, "task")
     w.act = link
     assert place_learn.digest(s, p) is True and _memory(p) == big and notes.list(s) == []
 
