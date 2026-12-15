@@ -6211,6 +6211,16 @@ Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.
 
+## D1694: Characters: one bot that lives in every canvas, remembers each, and learns across them (2026-12-14)
+Amended by D1695.
+- **Decision.** A character (`fused_render/characters/`, docs/characters.md) has shared memory and skills; in each canvas it has one ongoing chat and that canvas's memory, kept outside the clone. It reads its canvas and never edits it: a change is a task the user approves. Tasks on a canvas get its skills and notes. Learning takes two runs: one per canvas, then one across canvases that reads only the lessons those sent up. Memory stays on this machine; learned skills land without approval, each with an off switch; it follows the Canvases switch; Claude Code only.
+- **Why.** Owner, 2026-12-14: "a single session of canvas bot [per canvas that] does not edit the canvas … maintains a memory for that canvas … a nightly global canvas bot task … distills global level learning and skills". Two runs, so no session ever holds two canvases' conversations and one canvas's data cannot ride a learned line into another.
+
+## D1695: What a character stores and the tools it adds are not named after canvases (2026-12-15)
+Amends D1694.
+- **Decision.** A resident's manifest holds `place: {kind, id, name, dir, …}` with `kind: "canvas"`, not a `canvas` record; a place of a kind the build does not know keeps its record and gets no folder. A place's learning run commits "<Kind> memory: <name>" and writes "# Lessons from the <kind> <name>", both read back for any kind. The resident's task tools are the server `character_tasks`, and a task's note tool is `character_note`. Prompts, the `/api/characters` wire shapes and the UI still say canvas.
+- **Why.** Owner, 2026-12-15: "let's do step 2", the rename of "the stored canvas record and the tool names to something neutral". Manifests, the home's git history and tool names in transcripts are what cannot be renamed cheaply once users have them; the rest can wait for a second kind of place.
+
 ## D1698: On the tab's own place, a panel chat on another part of it gets the same row, quiet (2026-12-15)
 Amends D1689.
 - **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words, an info mark; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
@@ -6226,15 +6236,11 @@ Amends D1689.
 - **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".
 
 ## D1705: Shared pages load community viewers as `public/<slug>`, not by `UDF_` token (2026-12-15)
+Amended by D1706.
 - **Decision.** The wrapper UDF a shared app or file page runs loads its viewer by the community handle: `fused.load("public/Fused_App_File")` for an app, `public/<slug>` for a community file-preview rule in the `default` collection. A team viewer, a community viewer in another collection, and a rule from a cache that predates this keep their shared token. The rule cache moves to `share_file_rules.v2.json`, because publish serves a cached table for up to a year.
 - **Why.** A deployment mints `UDF_<name>` tokens for community UDFs only when it has a public environment. On one without, `fused.load("UDF_Fused_App_File")` answers 404 and every shared page errored, though the share itself reported success. The community UDFs are synced everywhere with public read, so the handle path reaches them on any deployment.
 
-## D1694: Characters: one bot that lives in every canvas, remembers each, and learns across them (2026-12-14)
-Amended by D1695.
-- **Decision.** A character (`fused_render/characters/`, docs/characters.md) has shared memory and skills; in each canvas it has one ongoing chat and that canvas's memory, kept outside the clone. It reads its canvas and never edits it: a change is a task the user approves. Tasks on a canvas get its skills and notes. Learning takes two runs: one per canvas, then one across canvases that reads only the lessons those sent up. Memory stays on this machine; learned skills land without approval, each with an off switch; it follows the Canvases switch; Claude Code only.
-- **Why.** Owner, 2026-12-14: "a single session of canvas bot [per canvas that] does not edit the canvas … maintains a memory for that canvas … a nightly global canvas bot task … distills global level learning and skills". Two runs, so no session ever holds two canvases' conversations and one canvas's data cannot ride a learned line into another.
-
-## D1695: What a character stores and the tools it adds are not named after canvases (2026-12-15)
-Amends D1694.
-- **Decision.** A resident's manifest holds `place: {kind, id, name, dir, …}` with `kind: "canvas"`, not a `canvas` record; a place of a kind the build does not know keeps its record and gets no folder. A place's learning run commits "<Kind> memory: <name>" and writes "# Lessons from the <kind> <name>", both read back for any kind. The resident's task tools are the server `character_tasks`, and a task's note tool is `character_note`. Prompts, the `/api/characters` wire shapes and the UI still say canvas.
-- **Why.** Owner, 2026-12-15: "let's do step 2", the rename of "the stored canvas record and the tool names to something neutral". Manifests, the home's git history and tool names in transcripts are what cannot be renamed cheaply once users have them; the rest can wait for a second kind of place.
+## D1706: Sharing refuses a viewer UDF the deployment does not serve (2026-12-15)
+Amends D1705.
+- **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
+- **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.
