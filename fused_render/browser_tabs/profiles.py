@@ -877,12 +877,22 @@ def _discard_plaintext(folder: str) -> None:
     shutil.rmtree(trash, ignore_errors=True)
 
 
+def _key_env() -> dict:
+    """The environment the openssl step reads the key from. The key lives in the macOS Keychain (`security`);
+    where that tool is missing (Linux, Windows) the failure is said plainly instead of as `[Errno 2] … 'security'`."""
+    try:
+        key = bbrowser.profile_key()
+    except OSError as e:
+        raise RuntimeError("encryption at rest needs the macOS Keychain, which this computer does not have") from e
+    return {**os.environ, "BB_PROFILE_KEY": key}
+
+
 def seal_folder(folder: str, enc_path: str) -> None:
     """Encrypt `folder` into `enc_path` and remove the plaintext, with the bots' key and command
     (bots/browser.py). Caches and lock files (SEAL_SKIP) are left out; CEF rebuilds them. The plaintext
     goes only once the archive is in place and has been read back."""
     parent, name = os.path.split(folder.rstrip(os.sep))
-    env = {**os.environ, "BB_PROFILE_KEY": bbrowser.profile_key()}
+    env = _key_env()
     tmp = enc_path + ".tmp"
     skip = bbrowser.SEAL_SKIP
     excludes = [f"--exclude={name}/{n}" for n in skip] + [f"--exclude={name}/*/{n}" for n in skip]
@@ -908,7 +918,7 @@ def seal_folder(folder: str, enc_path: str) -> None:
 def unseal_folder(enc_path: str, folder: str) -> None:
     """Restore `folder` from `enc_path` (the caller removes the archive once this returns)."""
     parent, name = os.path.split(folder.rstrip(os.sep))
-    env = {**os.environ, "BB_PROFILE_KEY": bbrowser.profile_key()}
+    env = _key_env()
     tmpdir = os.path.join(os.path.dirname(enc_path), "unseal.tmp")
     shutil.rmtree(tmpdir, ignore_errors=True)
     _mkdir_private(tmpdir)

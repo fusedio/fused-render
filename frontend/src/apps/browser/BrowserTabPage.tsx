@@ -21,7 +21,7 @@
 // none, a profile called "Personal" first. Then the page replaces its own address with the tab's.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Bot, ExternalLink, RotateCw, UserRound, X } from "lucide-react";
-import { Button } from "@platform/shadcn/ui/button";
+import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@platform/shadcn/ui/empty";
@@ -183,14 +183,21 @@ function ProfileChip({
   const grants = profile?.grants ?? [];
   return (
     <Popover onOpenChange={(open) => onOpenChange(open)}>
+      {/* A plain <button>, not the shadcn Button: that one is a function component without forwardRef (React 18),
+          so the trigger's ref never reached the element, the popover had no anchor and stayed unpositioned at
+          opacity 0 — open, focused and invisible. */}
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="sm" className="max-w-40 text-muted-foreground" title={`Profile: ${name}`}>
-            <UserRound aria-hidden="true" />
-            <span className="truncate">{name}</span>
-          </Button>
+          <button
+            type="button"
+            className={buttonVariants({ variant: "ghost", size: "sm", className: "max-w-40 text-muted-foreground" })}
+            title={`Profile: ${name}`}
+          />
         }
-      />
+      >
+        <UserRound aria-hidden="true" />
+        <span className="truncate">{name}</span>
+      </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
         <div className="text-sm font-medium">Profile: {name}</div>
         <div className="text-xs text-muted-foreground">
@@ -301,7 +308,8 @@ function Chrome({
           </Button>
         </span>
       )}
-      <ProfileChip profile={profile} experts={experts} onOpenChange={onChipOpenChange} />
+      {/* No tab (closed, an unknown id, loading): no chip, or it would read "Profile: Profile". */}
+      {tab && <ProfileChip profile={profile} experts={experts} onOpenChange={onChipOpenChange} />}
     </div>
   );
 }
@@ -362,6 +370,12 @@ function BrowserTabView({ id }: { id: string }) {
   useEffect(() => {
     if (tab) remember(tab);
   }, [tab?.id, tab?.url, tab?.title, tab?.profile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The chip is not drawn without a tab: an open one unmounted that way must not keep the view withdrawn.
+  const hasTab = !!tab;
+  useEffect(() => {
+    if (!hasTab) setChipOpen(false);
+  }, [hasTab]);
 
   // An error from the chrome lasts until the page moves on.
   useEffect(() => setActionError(null), [tab?.url]);

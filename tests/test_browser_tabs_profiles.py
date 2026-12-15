@@ -386,6 +386,22 @@ def test_a_seal_that_fails_when_turning_encrypt_on_keeps_the_flag_off(monkeypatc
     assert P.get(pid)["encrypt"] is False and os.path.isdir(P.cache_path(pid))
 
 
+def test_turning_encrypt_on_without_a_keychain_says_so_plainly_and_keeps_the_flag_off(monkeypatch):
+    # Linux and Windows have no `security` tool: the refusal names the missing Keychain, not "[Errno 2] … 'security'".
+    def no_security():
+        raise FileNotFoundError(2, "No such file or directory", "security")
+
+    monkeypatch.setattr(bbrowser, "profile_key", no_security)
+    monkeypatch.setattr(P, "folder_released", lambda path: True)
+    pid = P.create("s")["id"]
+    _touch(P.cache_path(pid))
+    with pytest.raises(P.ProfileError) as err:
+        P.set_encrypt(pid, True)
+    assert "macOS Keychain" in str(err.value) and "Errno" not in str(err.value)
+    assert P.get(pid)["encrypt"] is False and os.path.isfile(os.path.join(P.cache_path(pid), "Cookies"))
+    assert not os.path.exists(P.sealed_path(pid))
+
+
 def test_concurrent_acquires_all_count():
     pid = P.create("c")["id"]
     n = 8
