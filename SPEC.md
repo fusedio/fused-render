@@ -3129,13 +3129,10 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
 
 - **MD-1** **One surface, not a reading mode and a writing mode.** The **note
   view** (`markdown`, the `.md` default) is a **Live Preview editor and nothing
-  else**: always editable, markup rendered in place, and no mode switcher.
-  Obsidian splits Reading view from Editing view; this deliberately does not,
-  because a mode switch here is a *template swap* rather than a sub-mode of one
-  persistent editor — the caret and the undo history would not survive it, so
-  the toggle would cost more than it does in Obsidian and buy less. A read-only
-  file is the reading view: the same decorations over a locked buffer (MD-15),
-  which unifies that path instead of branching it. The **local graph** is a
+  else**: markup rendered in place, one editor whether reading or writing. Its
+  reading view (MD-1a) is NOT a second renderer or a template swap: it is the
+  same decorations over a locked buffer, which is also what a read-only file
+  gets (MD-15), so the caret and the undo history survive a switch. The **local graph** is a
   panel inside the view (MD-19), and the **folder graph** (`graph`) is a
   directory mode over every note under the folder you are standing in. All
   three read `templates/markdown/graph.py` — one module owns parsing,
@@ -3143,29 +3140,28 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   or where it points. The folder mode calls it as `../markdown/graph.py`
   (`/api/run` resolves a relative `py` against the page's directory) rather
   than shipping a second copy.
-- **MD-1a** **There is no mode. A writable note is editable, full stop** (D620,
-  reversing D186). `writable` — read off the shell's persisted `stat.writable`
-  (MD-15) — is the ONLY editability gate; `edit`/`editWanted()`/`editing()`/
-  `applyEditMode`/`#toggle-edit` are deleted outright, not merely hidden. A
-  genuinely unwritable file (a snapshot, a read-only file) still opens locked,
-  through the SAME mechanism it always used — CM's two read-only facets
-  (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`), the
-  shared read-only badge — so removing the mode cost nothing there: the locked
-  buffer was always its own path, not a state the mode toggle shared. There is
-  no different typography, no restyled surface and no second render pipeline
-  either way (MD-1/D158). `selectedLines` still gates reveal on `writable`
-  alone, for the reason it always did — a browser text selection inside a
-  non-editable view still reaches the state's selection and would un-render
-  whatever was swiped over. **The trade this reverses:** D186 put a note behind
-  a read-only-by-default lock because the surface autosaves 2s after the last
-  keystroke with no save button, so a stray keystroke on a note opened only to
-  look at it would silently rewrite it — that risk has not gone away, it is
-  now accepted, by owner call, in exchange for one editable surface with no
-  mode chrome at all.
+- **MD-1a** **Editing and reading views, Obsidian's corner toggle** (reverses
+  D620's "no mode"). A writable note opens in the editing view; the button in
+  the document's top-right corner (a book while editing, a pencil while
+  reading, with Obsidian's "Current view: … / Click to …" tooltip; no ⌘-click
+  split) switches to the reading view and back. Reading = CM's two read-only
+  facets (`EditorView.editable.of(false)` + `EditorState.readOnly.of(true)`)
+  swapped in through a `Compartment` on the RUNNING view, plus `relinkEffect`
+  to re-decorate — never a rebuild, so caret, scroll and undo survive.
+  `reading` (the `read=1` param, carried by `openNote` so a followed link opens
+  reading too) is kept apart from `writable`: every interaction gate asks
+  `canEdit()` (`writable && !reading`) — the reveal rule (`selectedLines`), the
+  table's editable cells (and its widget key, since `DomWidget` equality is the
+  key) — while saving, the conflict banner and the read-only badge ask
+  `writable`, so an edit made just before switching still flushes. A task
+  checkbox stays clickable while reading, as in Obsidian; a bare URL opens on a
+  plain click while reading (no caret to place). An unwritable file has only
+  the reading view: the toggle is hidden and the read-only badge shows. ⌘E
+  stays unbound.
 - **MD-2a** **No toolbar, and no floating corner cluster at all** (D620
   follow-up — this reverses the cluster's own earlier design). The shell's own
-  breadcrumb already names the open file, and Obsidian shows no save state, no
-  dirty indicator and no mode buttons — which left a corner cluster holding
+  breadcrumb already names the open file, and Obsidian shows no save state and
+  no dirty indicator — which left a corner cluster holding
   nothing of its own once the read/write mode (MD-1a) was removed and the
   sidebar toggle followed it into the panel it controls (MD-19a/MD-19b): a
   floating button belongs to neither the panel it opens nor the document it
@@ -3502,8 +3498,8 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   on the page (D189). Obsidian ships no default hotkey for strikethrough or
   inline code, so `⌘⇧X`/`⌘⇧E` match nothing and were chosen for being free of
   `markdownKeymap`, `basicSetup`'s default/search/close-brackets keymaps and the
-  completion keymap. `⌘E` specifically is left unbound: the read-only↔editing
-  mode (MD-1a) is the corner button only, by owner call.
+  completion keymap. `⌘E` specifically is left unbound: the reading↔editing
+  view (MD-1a) is the corner button only, by owner call.
   Two behaviours are Obsidian's rather than the naive form. A toggle with **no
   selection wraps the word under the caret** — `state.wordAt`, so there is no
   second definition of a word here — and toggles it off again from the same bare
@@ -13597,11 +13593,17 @@ off side.
   end, which fades out beneath it, so a tab never changes width under the
   pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
-  shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
+  shrinks"): it shrinks before it scrolls. A tab is
   exactly as wide as its icon and whole title, up to 235px (D1625; 320px before; cut past it); when the tabs no longer fit they share the bar equally, each stopped
   at its own title's width, so the widest give way first: an inactive tab
   down to its icon alone (28px at least), the shown one never under 56px;
-  past that the strip clips, and the tab search still reaches every tab. A
+  past that the window's own tabs SCROLL SIDEWAYS (D1687; the strip clipped
+  them before): no scrollbar and no arrows — the wheel or a trackpad moves
+  them, a 20px fade marks each end with more tabs past it — while Home and
+  the pinned tabs stand still before them, and THE SHOWN TAB IS ALWAYS IN
+  VIEW, clear of the fades and of the chevron beside the +: the run scrolls
+  to it whenever it changes (a click, the tab search, the keyboard), a tab
+  opens or closes, or the bar narrows; the tab search still lists every tab. A
   tab's title is cut at its edge with no "…" — the letters that fit, the
   rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
   title fits (26px of content or less) hides its label; a shrunk INACTIVE
@@ -13767,7 +13769,8 @@ off side.
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
   380 makes it a drawer over the whole row up to the rail (full width,
-  since no seam is drawn there), the tabs keeping the whole row under it. Its
+  since no seam is drawn there), the tabs keeping the whole row under it —
+  below the tab strip, which stays on screen over it (D1687). Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
@@ -13885,7 +13888,7 @@ off side.
   task sections" and `rail_section_cap_enabled` removed): each of the two
   sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
-  rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
+  rest ("2" … capped "9+"; "2+" until D1690), faded in the other tabs' section. The slots
   FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
   door): on a rail too short for both sections at their fullest the other
   tabs' section gives up slots first, down to three (two tasks and the
@@ -14079,7 +14082,7 @@ off side.
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
 - **WS-44 New tab (D1516).** A + stands right after the last tab (icon
-  only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
+  only, "New tab"); once the tabs fill the bar it stands at the bar's
   right end, never clipped (D1586). A click, or ⌘T with the
   keyboard anywhere in the window (the host or any of its frames), opens a
   MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
@@ -14562,9 +14565,9 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default until D1686: always on, no switch).
   AS OF D1632 and D1633, over what follows: a second preference, "Inbox on
-  the left bar" (`tasks_inbox_enabled`, Experimental, off by default), turns
+  the left bar" (`tasks_inbox_enabled`; always on since D1686, no switch), turns
   the list under the + into an inbox: every task that is blocked, in
   progress or unread and every bot that is waiting, in error, running or
   unread, in one list in the + menu's order; an item leaves once it is read
@@ -14590,10 +14593,28 @@ off side.
   stays. Listed bots stay as tasks do: while a Bots tab is open, read or
   not, and the Bots tab's bot is listed; read ones go once none is open.
   A listed bot's click opens its Bots tab (no card).
+  AS OF D1692, over the inbox above: a New task draft's ring and its row in
+  the count item's list open as a task's do: its folder in the left tab and
+  its new chat in the right panel, its words and settings in the composer;
+  its hover says its title. An old unsent chat's draft, and a draft whose
+  card already stands, keep the New task card.
+  AS OF D1690, over the inbox above: every bot the rule calls for reaches
+  the bar, as a ring or a row of the count item's list — a bot that handed
+  its browser to the reader counts as blocked whatever its status word, an
+  expert counts as a bot (at work = in progress; with a Bots tab open it is
+  listed like every bot); hidden bots never. The count item reads the exact
+  number it stands for up to nine ("4") and "9+" past that. Marking bots
+  read — the count list's "Mark all as read", a bot opened on the Bots page
+  — tells every other window at once, so their rings, list and count follow
+  without waiting for their next pulse.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
   to pin the chat".
+  AS OF D1688: the side panel's chat head, which a drag takes out as a
+  pinned window, shows the same caption on its first row's empty space; a
+  tab's whole title, its × and the strip's + show in the app's instant
+  caption, not the browser's `title`.
   AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
   apart; the starred tasks stand at the same measure; the Fused logo fills
   its seat at 30px.
@@ -14615,6 +14636,16 @@ off side.
   AS OF D1649: the Experimental preference "Folder after title in task rows"
   is removed; every task row (the rail's count list, a ring's hover row, the
   Tasks page) draws its folder pill before the title.
+  AS OF D1691: a bot's status reads the same on every surface — the Bots
+  page, Home's Bots card, the left bar's faces, cards and menus, the left
+  +'s list, Cmd+K, the native launcher and the Dock. One set of words
+  ("running", "waiting for you", "paused", "error"; idle says nothing) and
+  the one bot dot: in Cmd+K and the launcher an errored or waiting bot wears
+  the red dot, a running one the yellow, never the apps' green "open" dot.
+  Home's Bots card says the status once, in its pill (none when idle), with
+  the bot's detail or its last message under the name — no "Something went
+  wrong", no "Idle". The Dock's and launcher's `running` flag is a running
+  task only.
   AS OF D1639 (with the preference on or off): every bot icon wears one
   status dot — blinking yellow in progress, red blocked, green unread, none
   when done — and the Settings icon wears none.
@@ -14676,13 +14707,14 @@ off side.
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
   column, off the right panel, unless the column is too narrow (D1681).
-  Preferences → Experimental flags, "Tasks on the left"
-  (`tasks_left_enabled`, on only when stored `true`). On, the task rail
+  "Tasks on the left" (`tasks_left_enabled`; always on since D1686, no
+  switch; before it, Preferences → Experimental flags). The task rail
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
-  shows its caption "New tab", so what follows about its preview is history;
+  shows its caption "New task" (D1688: its name too, as its menu is
+  the tasks list), so what follows about its preview is history;
   D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
@@ -14747,7 +14779,8 @@ has both.
   from its theme (`--search-*` tokens, the native palette value for value), so
   the app's copy follows the app's light/dark, not the OS's. 680px wide, the
   22px field, 48px rows — an app's icon or letter tile, a bot's face, the file
-  / folder / S3 / canvas glyphs, the running dot, the name and its grey path
+  / folder / S3 / canvas glyphs, the running dot (a bot wears the one bot
+  dot instead, D1691), the name and its grey path
   (the home folder as `~`, Windows' included), the "Files" and "S3" heads,
   Home and Bots at the foot — and the foot's ↑↓ / ↩ hints with the shortcut at
   its right (the native page's click-to-record button; the app's label). In

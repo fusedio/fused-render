@@ -720,7 +720,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
                   {name}
                 </span>
                 <span className="claude-rail-peek-gap" aria-hidden="true" />
-                <span className={"claude-rail-peek-words" + (view.status === "waiting" ? " is-waiting" : "")}>{words}</span>
+                {words && <span className={"claude-rail-peek-words" + (view.status === "waiting" ? " is-waiting" : "")}>{words}</span>}
                 <button
                   type="button"
                   className="btn claude-rail-peek-open"

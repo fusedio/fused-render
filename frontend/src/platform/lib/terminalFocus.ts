@@ -41,18 +41,41 @@ export function reportFocusedTerminal(id: string | null, label?: string): void {
   });
 }
 
+/** HOW LONG A SEND WAITS FOR THE TERMINAL LIST (2026-12-15). The hint is read
+ * at send time, and the chat's `start` / `send` does not leave until it is in
+ * hand (run-controller `terminalHintParam`), so an unbounded wait here was a
+ * wait on every first message and follow-up: on a loaded machine `GET
+ * /api/terminal` answered after 35.5 s (2026-12-14 18:39Z) and 21.4 s
+ * (2026-12-15 10:53Z), and the chat sat that long on its bubble with no
+ * session, no "running" and no task — "it took quite a long time for the task
+ * to appear". The list normally answers in well under 200 ms; past this the
+ * message goes without the hint, which is metadata only (Claude can still
+ * `terminal_list` / `terminal_read`). */
+export const TERMINAL_HINT_WAIT_MS = 500;
+
 /** The metadata object for the focused live terminal, or null when the drawer
- * holds no live terminal (or the list is unreachable). With several live
- * terminals and none known to be focused there is no honest answer, so null. */
-export async function terminalHintObject(now: number = Date.now() / 1000): Promise<Record<string, unknown> | null> {
+ * holds no live terminal (or the list is unreachable, or slower than
+ * `waitMs`: the request is then abandoned). With several live terminals and
+ * none known to be focused there is no honest answer, so null. */
+export async function terminalHintObject(
+  now: number = Date.now() / 1000,
+  waitMs: number = TERMINAL_HINT_WAIT_MS,
+): Promise<Record<string, unknown> | null> {
   if (NO_SHELL_CHROME) return null;
   let sessions: ListedSession[];
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), waitMs);
   try {
-    sessions = ((await getJson<{ sessions?: ListedSession[] }>("/api/terminal")).sessions ?? []).filter(
-      (s) => s.alive !== false,
-    );
+    const listed = await getJson<{ sessions?: ListedSession[] }>("/api/terminal", { signal: late.signal });
+    sessions = (listed.sessions ?? []).filter((s) => s.alive !== false);
   } catch {
+    // LATE, NOT DOWN: the terminal the drawer last reported focused is still
+    // known here, so the hint keeps its id and label (no cwd or last command:
+    // those come with the list).
+    if (late.signal.aborted && focused) return { id: focused.id, title: focused.label || "terminal" };
     return null;
+  } finally {
+    clearTimeout(timer);
   }
   if (sessions.length === 0) return null;
   const pick =

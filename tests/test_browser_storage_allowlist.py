@@ -37,7 +37,6 @@ ALLOWED = {
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
     "platform/lib/restart-store.ts": "signal",
-    "platform/lib/tasks-left-flag.ts": "cache",    # last "Tasks on the left" answer, re-read on boot; its storage event tells the window's other documents (D1614)
     "platform/lib/theme.ts": "display",
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
@@ -68,6 +67,7 @@ ALLOWED = {
     "apps/claude/ClaudeChat.tsx": "signal",
     "apps/claude/feature-flag.ts": "signal",
     "apps/claude/protocol/run-controller.ts": "tab",
+    "apps/claude/ui/PlaceSwitchRow.tsx": "display",  # D1689 trial: which variant of the row shows (per viewer)
     "apps/claude/ui/AnnStrip.tsx": "display",       # the Comment/Annotate seat's last pick (per viewer; refused or empty reads as Comment)
     "apps/claude/ui/debug-sent.ts": "dev",
     "apps/claude/ui/outbox.ts": "tab",              # queued lines survive a reload of this tab

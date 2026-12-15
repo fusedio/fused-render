@@ -24,7 +24,6 @@ import posixpath
 import re
 import shutil
 import struct
-import subprocess
 import zipfile
 import zlib
 
@@ -251,5 +250,7 @@ def reveal(dir: str = "") -> dict:  # noqa: A002
     """Open an app's folder in Finder (the viewer's "Open in Finder")."""
     if not dir or not os.path.isabs(dir) or not os.path.isdir(dir):
         raise ValueError("revealapp needs an absolute path to an existing folder")
-    subprocess.Popen(["open", dir], close_fds=False)
+    from fused_render import reveal as _reveal
+    if not _reveal.open_path(dir):
+        raise ValueError("no file manager on this machine to show the folder in")
     return {"dir": dir}

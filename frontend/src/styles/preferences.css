@@ -1906,6 +1906,29 @@
   color: var(--fg);
 }
 
+/* "Open canvases →" left of the Enable Fused Workbench switch, while it is on. */
+.wb-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.wb-open svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wb-open:hover {
+  color: var(--fg);
+}
+
 /* A page: the column's content, sliding in from the right. */
 .wb-page {
   display: flex;
@@ -2243,13 +2266,20 @@
   border: 0;
   background: none;
   font: inherit;
-  color: var(--fg-muted);
+  font-weight: 600;
+  color: var(--fg);
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 
 .settings-link:hover:not(:disabled) {
-  color: var(--fg);
+  color: var(--accent);
+}
+
+.settings-link:disabled {
+  color: var(--fg-muted);
+  cursor: default;
 }
 
 .settings-warn {

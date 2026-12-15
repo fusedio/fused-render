@@ -9,6 +9,8 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsOn,
+  switchToneOf,
   homeTask,
   activeRing,
   chipDoor,
@@ -34,6 +36,7 @@ import {
   placeRoot,
   placeTabHref,
   queuedEditHref,
+  railRingFailed,
   capSections,
   moreLabel,
   sectionSlots,
@@ -453,10 +456,11 @@ describe("pinnedBots (owner, 2026-11-05)", () => {
     expect(botRingRoute({ noRoom: false })).toBe("card");
     expect(botRingRoute({ noRoom: true })).toBe("door");
   });
-  it("the bot card's status words are the page's", () => {
+  it("the bot card's status words are the page's; idle says nothing (D1691)", () => {
     expect(botStatusWords("waiting")).toBe("waiting for you");
     expect(botStatusWords("running")).toBe("running");
-    expect(botStatusWords("idle")).toBe("idle");
+    expect(botStatusWords("error")).toBe("error");
+    expect(botStatusWords("idle")).toBe("");
     expect(botStatusWords("odd")).toBe("odd");
   });
 });
@@ -752,8 +756,8 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
     expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
-  it("the count's words: the number then a plus, one digit at most", () => {
-    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
+  it("the count's words: the exact number up to nine, then 9+ (D1690)", () => {
+    expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2", "3", "9", "9+", "9+"]);
   });
   it("placeProject: a folder, a file's folder, a canvas's own folder", () => {
     expect(placeProject(folder("/home/me/a/"))).toBe(A);
@@ -1263,5 +1267,91 @@ describe("placeTabHref (a ring's ⌘-click tab)", () => {
     expect(placeTabHref({ project: "", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "" })).toBeNull();
     expect(placeTabHref({ project: "/", target: "/a.py" })).toBe(urlForFsPath("/a.py"));
+  });
+});
+
+describe("standsOn (D1689)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES/", word: "Folder" };
+  it("is the tab's own root", () => {
+    expect(standsOn(folder, "folder:/u/Fused/GOES")).toBe(true);
+    expect(standsOn({ kind: "canvas", env: "prod", name: "c", dir: null }, "canvas:prod:c")).toBe(true);
+  });
+  it("counts a file tab directly in the folder as the folder", () => {
+    expect(standsOn(folder, "file:/u/Fused/GOES/index.html")).toBe(true);
+    expect(standsOn(folder, "file:/u/Fused/GOES/sub/index.html")).toBe(false);
+    expect(standsOn(folder, "file:/u/Fused/GOES2/index.html")).toBe(false);
+  });
+  it("is another place elsewhere, and with no page", () => {
+    expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
+    expect(standsOn(folder, null)).toBe(false);
+    expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
+  });
+});
+
+describe("railRingFailed (the ring's red off `failed`)", () => {
+  const row = (status: Task["status"], failed = true) => ({ status, failed });
+
+  it("paints a settled row whose newest run broke", () => {
+    for (const status of ["blocked", "done", "archived"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(true);
+    }
+  });
+
+  it("never paints a chat that is running again: `failed` is history, the status is now", () => {
+    // The turn broke on an API error, then the session went on: the pulse
+    // says in_progress while the row still carries the old run's `failed`.
+    for (const status of ["in_progress", "queued", "needs_attention", "upcoming"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(false);
+    }
+  });
+
+  it("waits for the listing when the pulse runs ahead of it", () => {
+    // Pulse in_progress, listing still the old blocked row: not red.
+    expect(railRingFailed(row("blocked"), "in_progress")).toBe(false);
+    // Went on, then finished cleanly: pulse done, listing still the running
+    // row with the old failure — no red flash before the listing re-reads.
+    expect(railRingFailed(row("in_progress"), "done")).toBe(false);
+  });
+
+  it("is false with no listing row held, or a row that did not fail", () => {
+    expect(railRingFailed(null, "blocked")).toBe(false);
+    expect(railRingFailed(row("done", false), "done")).toBe(false);
+  });
+});
+
+describe("switchToneOf (D1698)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES", word: "Folder" };
+  const clone = "/u/.fused/canvas/unstable/user/c";
+  const canvas = { kind: "canvas" as const, env: "unstable" as const, name: "c", dir: clone };
+  it("warns on another place, and says nothing on a page with none", () => {
+    expect(switchToneOf(folder, "folder:/u/Fused/Research", "/u/Fused/GOES", "/u/Fused/Research")).toBe("place");
+    expect(switchToneOf(folder, null, "/u/Fused/GOES", null)).toBe(null);
+  });
+  it("is quiet on another part of the same place", () => {
+    // the whole canvas, another node, while the chat is a node's
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone)).toBe("where");
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_1.py`)).toBe("where");
+    // the folder's own chat on a file in it; a file's chat on its folder
+    expect(switchToneOf(folder, "file:/u/Fused/GOES/index.html", "/u/Fused/GOES", "/u/Fused/GOES/index.html")).toBe("where");
+    expect(switchToneOf(folder, "folder:/u/Fused/GOES", "/u/Fused/GOES/index.html", "/u/Fused/GOES")).toBe("where");
+  });
+  it("says nothing on the very thing the tab would start a task on, or for a new chat", () => {
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_2.py`)).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/`, clone)).toBe(null);
+    // a node by name, whichever of its files; the whole by any path to it
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/widget.html`, `${clone}/widget.json`)).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/real/canvas/unstable/user/c", clone)).toBe(null);
+    expect(switchToneOf(folder, "folder:/u/Fused/GOES", null, "/u/Fused/GOES/index.html")).toBe(null);
+  });
+  it("reads the chat's node off the server's canvas stamp, not the target's spelling", () => {
+    // a target reaching node udf_2 through a link named otherwise
+    const alias = "/u/links/my_udf.py";
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, `${clone}/udf_2.py`, "udf_2.py")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, clone, "udf_2.py")).toBe("where");
+    // the canvas's own chat through an alias: "" is the whole
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", clone, "")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", `${clone}/udf_1.py`, "")).toBe("where");
+    // no stamp: the target's own spelling, as before
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone, null)).toBe("where");
   });
 });

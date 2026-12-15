@@ -372,9 +372,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // POPUP FIRST BESIDE A RAIL ON THE LEFT (D1615; rail-panel.ts `railDrives`):
-  // the panel stands across the window there, so the rail never drives it.
-  test("beside the OPEN panel a ring's press is the panel's on the right rail, its card's on the left one; a double-click is the panel's on both", async () => {
+  // BESIDE A RAIL ON THE LEFT a listed ring is the inbox's (D1686: always on),
+  // and its one click is the panel's (D1661), as on the right rail (WS-21).
+  test("beside the OPEN panel a ring's press is the panel's on both rails, with no card; a double-click is the panel's on both", async () => {
     for (const left of [false, true]) {
       setRailOnLeft(left);
       columnLeft = left ? 0 : 1352;
@@ -386,17 +386,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
         });
         await press(r, "a");
         const peek = r.root.findAllByType(RailPeek);
-        if (left) {
-          // The card, held; the panel keeps what it shows.
-          expect(chats).toBe(0);
-          expect(peek).toHaveLength(1);
-          expect(peek[0]!.props.pinned).toBe(true);
-          expect(peek[0]!.props.shown.pulse.key).toBe(chat("a").key);
-        } else {
-          // WS-21: the press is its chat in the panel, and no card.
-          expect(chats).toBe(1);
-          expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
-        }
+        // WS-21 on the right, D1661 on the left: its chat in the panel, no card.
+        expect(chats).toBe(1);
+        expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
         // The second click of a double-click takes the chat to the panel
         // (owner, 2026-12-10), and the ring's own card goes with it.
         chats = 0;
@@ -410,9 +402,9 @@ describe("ClaudeRail's card beside the closed panel", () => {
     }
   });
 
-  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: it opened the panel on both
-  // rails, the one click beside a left rail that skipped the card.
-  test("a row of the more list: the panel's on the right rail, the task's card on the left one (D1615)", async () => {
+  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: the panel's on both rails, the
+  // left one's as a listed ring's one click (D1684; the inbox is always on, D1686).
+  test("a row of the more list: the panel's on both rails, with no card (D1684)", async () => {
     const many = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
     for (const left of [false, true]) {
       setRailOnLeft(left);
@@ -434,19 +426,66 @@ describe("ClaudeRail's card beside the closed panel", () => {
         // The list goes either way.
         expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
         const cards = r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null);
-        if (left) {
-          expect(chats).toBe(0);
-          expect(cards).toHaveLength(1);
-          expect(cards[0]!.props.pinned).toBe(true);
-          expect(cards[0]!.props.shown.pulse.key).toBe(hidden);
-        } else {
-          expect(chats).toBe(1);
-          expect(cards).toHaveLength(0);
-        }
+        expect(chats).toBe(1);
+        expect(cards).toHaveLength(0);
       } finally {
         setRailOnLeft(false);
         columnLeft = 1352;
       }
+    }
+  });
+
+  // …AND A DRAFT'S RING AND ROW (D1692): its new chat in the panel, the
+  // draft in the composer, as a task's; an old unsent-chat draft (`new:<file>`,
+  // which no landing holds) keeps its New task card.
+  test("beside a rail on the left a draft's ring and more-list row are the panel's; an old unsent chat's ring is not (D1692)", async () => {
+    const draftRow = (key: string, title: string, over: Partial<Task> = {}) =>
+      chat(key, { kind: "draft", session_id: "", status: "upcoming", title, happened_at: 9_500, last_active: 9_500, ...over } as Partial<Task>);
+    const form = draftRow("draft:f1", "Form draft", { draft_kind: "task", draft_id: "f1" } as Partial<Task>);
+    const unsent = draftRow(`new:${DIR}`, "Unsent words", { draft_kind: "chat", draft_id: "" } as Partial<Task>);
+    const openChat = (asked: string[]) =>
+      ((t: TaskPulseTask) => (asked.push(t.key), true)) as unknown as () => boolean;
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      const r = await mountRail({ chats: [form, unsent], panel: { open: false, openChat: openChat(asked) } });
+      await press(r, "Form draft");
+      expect(asked).toEqual([form.key]);
+      expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      await press(r, "Unsent words");
+      expect(asked).toEqual([form.key]);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
+    }
+    // The count item's list: a draft hidden behind it, then picked.
+    setRailOnLeft(true);
+    columnLeft = 0;
+    try {
+      const asked: string[] = [];
+      // Drafts rank first (Upcoming): newer ones fill the five rings.
+      const many = [1, 2, 3, 4, 5].map((i) =>
+        draftRow(`draft:m${i}`, `Draft ${i}`, { draft_kind: "task", draft_id: `m${i}`, happened_at: 9_000 - i, last_active: 9_000 - i } as Partial<Task>),
+      );
+      const late = draftRow("draft:f2", "Late draft", { draft_kind: "task", draft_id: "f2", happened_at: 1, last_active: 1 } as Partial<Task>);
+      const r = await mountRail({ chats: [...many, late], panel: { open: false, openChat: openChat(asked) } });
+      const more = r.root.find((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string");
+      await act(async () => {
+        more.props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1, currentTarget: fakeEl() });
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      const list = r.root.findByType(RailMoreList);
+      expect(list.props.items.some((it: { key: string }) => it.key === late.key)).toBe(true);
+      await act(async () => {
+        list.props.onPick(late.key);
+        await new Promise((res) => setTimeout(res, 0));
+      });
+      expect(asked).toEqual([late.key]);
+      expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
+    } finally {
+      setRailOnLeft(false);
+      columnLeft = 1352;
     }
   });
 
@@ -704,8 +743,8 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const textOf = (n: { children: unknown[] }): string =>
       n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
     const r = await mountRail({ chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    // Eight in one list: two rings and "6+".
-    expect(mores(r)).toEqual([["active", "6+"]]);
+    // Eight in one list: two rings and "6" — the exact count, no plus (D1690).
+    expect(mores(r)).toEqual([["active", "6"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
     expect(slots.length).toBe(3);
     expect(seps(r)).toBe(0);
@@ -1002,5 +1041,38 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
       w.addEventListener = add;
       w.removeEventListener = remove;
     }
+  });
+});
+
+describe("ClaudeRail's rings on a chat running again after its run broke (2026-12-15)", () => {
+  const rings = (r: ReactTestRenderer) =>
+    r.root.findAll((n) => n.type === "span" && typeof n.props.className === "string" && n.props.className.startsWith("schedule-ring "));
+
+  // The panel head said In progress (its own run); the left rail's inbox and
+  // favourites, off the row's raw `failed`, said Blocked.
+  test("in_progress with `failed` still on the row: no Blocked red, on either rail, listed or a favourite", async () => {
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        const r = await mountRail({
+          chats: [chat("a", { status: "in_progress", failed: true }), chat("f", { status: "in_progress", failed: true, starred: true })],
+        });
+        const ring = rings(r);
+        expect(ring.length).toBeGreaterThan(0);
+        for (const one of ring) {
+          expect(one.props.className).not.toContain("schedule-ring--failed");
+          expect(one.props.className).toContain("schedule-ring--in_progress");
+        }
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
+    }
+  });
+
+  test("settled with `failed`: the ring stays red", async () => {
+    const r = await mountRail({ chats: [chat("a", { status: "blocked", failed: true })] });
+    expect(rings(r).some((one) => one.props.className.includes("schedule-ring--failed"))).toBe(true);
   });
 });

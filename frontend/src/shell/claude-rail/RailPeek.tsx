@@ -151,7 +151,7 @@ import {
   taskChatTarget,
 } from "@shell/tasks-lib";
 import { NAV_EVENT, navigateUrl, rewriteLegacyUrl } from "@platform/lib/router";
-import { chipPlace, hasWhereTag, holdThroughTab, placeRoot, queuedEditHref, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
+import { chipPlace, hasWhereTag, holdThroughTab, placeRoot, queuedEditHref, railRingFailed, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
 import { queueCaption } from "@platform/lib/queue";
 import { ForceStartButton } from "@shell/ForceStartButton";
 import { PlaceTags } from "./PlaceTags";
@@ -298,7 +298,7 @@ function seatFacts(seat: RailRow, place: RailPlace): SeatFacts {
     id: draft ? "" : shortTaskId(t.task_id),
     scope: railScope(merged, at),
     at,
-    words: draft ? "draft" : statusWords(t, !!row?.failed),
+    words: draft ? "draft" : statusWords(t, railRingFailed(row, t.status)),
     count: Math.max(0, row?.message_count ?? 0),
     unread: t.unread > 0 ? t.unread : 0,
     // The List row's own clock and caption (tasks-lib `taskWhen`: "Last run
@@ -1641,7 +1641,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               ring={{
                 unread: headUnread > 0,
                 draftHeld: !!head.row && draftRing(head.merged as Task),
-                ...(head.row?.failed ? { failed: true } : {}),
+                ...(railRingFailed(head.row, head.t.status) ? { failed: true } : {}),
               }}
               // The last reply after the title, as the old title row drew it
               // — WHILE THE CARD IS A HOVER PREVIEW ONLY (Akshil, 2026-11-16):

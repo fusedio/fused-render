@@ -6,13 +6,10 @@
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
 import {
-  prefsSuperseded,
   putAppSharingEnabled,
   putCanvasesEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
-  putTasksInboxEnabled,
-  putTasksLeftEnabled,
   putMonitorEnabled,
   putProjectQueueEnabled,
   putReaderEnabled,
@@ -27,8 +24,6 @@ import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
-import { publishTasksInbox } from "@platform/lib/tasks-inbox-flag";
-import { publishTasksLeft } from "@platform/lib/tasks-left-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
 import {
   publishDefaultPermission,
@@ -37,6 +32,8 @@ import {
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { navigateUrl } from "@platform/lib/router";
+import { ArrowRight } from "lucide-react";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -189,46 +186,6 @@ export function LivePreviewsControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-// The task rail and the chat panel on the left of the window. OFF by default;
-// `=== true` because a server that predates the field has no such pref. The
-// publish moves the window's layout at once (it also reaches the parent
-// document through the memo's storage event: this page is an iframe). An
-// answer that comes back after a newer prefs write was heard — another
-// window's — is not published over it (CodeRabbit, #2856): the layout would
-// swing back to the older side in every window. The page drops that answer
-// too (Preferences follows the prefs channel), so the switch keeps saying what
-// the layout does.
-export function TasksLeftControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="tasks-left"
-      checked={prefs.tasks_left_enabled === true}
-      put={putTasksLeftEnabled}
-      after={(next) => {
-        if (!prefsSuperseded(next)) publishTasksLeft(next.tasks_left_enabled === true);
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
-// The left bar's list as an inbox (D1632). OFF by default; `=== true` because
-// a server that predates the field has no such pref. The publish reaches this
-// document's rail; the host's hears the prefs channel (tasks-inbox-flag).
-export function TasksInboxControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="tasks-inbox"
-      checked={prefs.tasks_inbox_enabled === true}
-      put={putTasksInboxEnabled}
-      after={(next) => {
-        if (!prefsSuperseded(next)) publishTasksInbox(next.tasks_inbox_enabled === true);
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
 // ── Community (preview) ────────────────────────────────────────────────────
 // Remix's switch. The contribution loop it rides on is always on since
 // 2026-10-29 (its own switch — four phase switches until 2026-10-22 — is
@@ -255,11 +212,24 @@ export function ContribRemixControl({ prefs, onChange }: PrefControlProps) {
 // "Enable Fused Workbench" (Preferences > Integrations > Fused Workbench; owner, 2026-11-26):
 // the old Canvases flag under a new name and page — turning Workbench on is
 // turning Canvases on, so there is one switch and one pref.
+//
+// "Open canvases →" beside the switch while it is on (owner, 2026-12-15): turn
+// it on and go straight to the catalog — the page the + tab's "+ Canvas"
+// opens. Settings is a frame; a hop to /canvases closes it and runs in the
+// window (settings-modal.ts).
 export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow
       id="canvases"
       checked={prefs.canvases.enabled}
+      controlLead={
+        prefs.canvases.enabled && (
+          <button type="button" className="wb-open" onClick={() => void navigateUrl("/canvases")}>
+            Open canvases
+            <ArrowRight aria-hidden="true" />
+          </button>
+        )
+      }
       put={putCanvasesEnabled}
       // The sidebar beside this page reads the flag from its own store; the
       // row and the Settings-menu entry appear (or go) with the switch.

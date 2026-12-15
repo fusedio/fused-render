@@ -141,6 +141,34 @@ def test_put_rejects_bad_reader_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+@pytest.fixture(autouse=True)
+def _no_expert_seed(monkeypatch):
+    """Turning Canvases on seeds the shipped experts on a thread of its own: a stray one would write experts into
+    whatever workspace a later test on this worker points at. The test about it installs its own."""
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", lambda: None)
+
+
+def test_canvases_enabled_answers_before_the_expert_seed_runs(tmp_path, monkeypatch):
+    # The seed runs git in each new expert home (seconds of spawns on Windows): the switch's PUT must not wait on
+    # it. Held on a gate the test opens only after the PUT answered, a seed run inside the request would wait out
+    # its 10 s and record False.
+    import threading
+
+    client, _ = _client(tmp_path, monkeypatch)
+    gate, finished, opened = threading.Event(), threading.Event(), []
+
+    def seed():
+        opened.append(gate.wait(10))
+        finished.set()
+
+    monkeypatch.setattr(prefs_mod, "_canvases_on_for_experts", seed)
+    body = client.put("/api/prefs", json={"canvases_enabled": True}, headers=FUSED).json()
+    assert body["canvases"]["enabled"] is True
+    gate.set()
+    assert finished.wait(10)
+    assert opened == [True]
+
+
 def test_canvases_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off (D427): an existing install — signed in or not — has to opt in
@@ -225,56 +253,21 @@ def test_put_rejects_bad_monitor_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
-def test_tasks_left_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
+def test_tasks_left_and_inbox_are_always_on(tmp_path, monkeypatch):
+    """The task rail on the left and its inbox stopped being switches on
+    2026-12-14 (D1686): the payload says on, a stored key is ignored, and a
+    PUT of the old keys is no known preference."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["tasks_left_enabled"] is False
-    body = client.put("/api/prefs", json={"tasks_left_enabled": True}, headers=FUSED).json()
-    assert body["tasks_left_enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["tasks_left_enabled"] is True
-    assert client.get("/api/prefs").json()["tasks_left_enabled"] is True
-    assert client.put("/api/prefs", json={"tasks_left_enabled": False}, headers=FUSED).json()[
-        "tasks_left_enabled"
-    ] is False
-
-
-def test_tasks_left_enabled_reads_a_hand_edited_junk_value_as_off(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
+    got = client.get("/api/prefs").json()
+    assert got["tasks_left_enabled"] is True and got["tasks_inbox_enabled"] is True
     home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"tasks_left_enabled": "yes"}), encoding="utf-8")
-    assert client.get("/api/prefs").json()["tasks_left_enabled"] is False
-    assert prefs_mod.tasks_left_enabled() is False
-
-
-def test_put_rejects_bad_tasks_left_enabled(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert (
-        client.put("/api/prefs", json={"tasks_left_enabled": "yes"}, headers=FUSED).status_code
-        == 400
-    )
-    assert not (home / "prefs.json").exists()
-
-
-def test_tasks_inbox_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is False
-    body = client.put("/api/prefs", json={"tasks_inbox_enabled": True}, headers=FUSED).json()
-    assert body["tasks_inbox_enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["tasks_inbox_enabled"] is True
-    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is True
-    assert client.put("/api/prefs", json={"tasks_inbox_enabled": False}, headers=FUSED).json()[
-        "tasks_inbox_enabled"
-    ] is False
-
-
-def test_put_rejects_bad_tasks_inbox_enabled(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    assert (
-        client.put("/api/prefs", json={"tasks_inbox_enabled": "yes"}, headers=FUSED).status_code
-        == 400
-    )
-    assert not (home / "prefs.json").exists()
+    (home / "prefs.json").write_text(json.dumps({"tasks_left_enabled": False, "tasks_inbox_enabled": False}),
+                                     encoding="utf-8")
+    assert prefs_mod.tasks_left_enabled() is True and prefs_mod.tasks_inbox_enabled() is True
+    got = client.get("/api/prefs").json()
+    assert got["tasks_left_enabled"] is True and got["tasks_inbox_enabled"] is True
+    for key in ("tasks_left_enabled", "tasks_inbox_enabled"):
+        assert client.put("/api/prefs", json={key: False}, headers=FUSED).status_code == 400
 
 
 def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
@@ -2011,9 +2004,8 @@ def test_update_unavailable_off_windows_names_pip(everything_present, monkeypatc
 
     monkeypatch.setattr(update, "manager", lambda: None)
     monkeypatch.setattr(update, "supported", lambda: False)
-    out = prefs_mod._unavailable_features()
-    assert "pip install -U fused-render" in out["update"]
-    assert "fused-render serve" in out["update_track"]
+    reason = prefs_mod._unavailable_features()["update"]
+    assert "pip install -U fused-render" in reason
 
 
 def test_update_unavailable_with_check_only_pypi_manager(everything_present,
@@ -2030,10 +2022,8 @@ def test_update_unavailable_with_check_only_pypi_manager(everything_present,
     monkeypatch.setattr(update, "manager", lambda: pypi.manager())
     monkeypatch.setattr(update, "supported", lambda: False)
     assert update.manager() is inst
-    out = prefs_mod._unavailable_features()
-    assert "pip install -U fused-render" in out["update"]
-    # The notice follows the beta track, so that switch stays live.
-    assert "update_track" not in out
+    reason = prefs_mod._unavailable_features()["update"]
+    assert "pip install -U fused-render" in reason
 
 
 def test_update_is_available_when_supported_but_not_started(everything_present,
@@ -2055,7 +2045,6 @@ def test_windows_reasons(everything_present, monkeypatch):
                         lambda: {"enabled": True, "available": False})
     out = prefs_mod._unavailable_features()
     assert out["update"] == "Not available on Windows"
-    assert out["update_track"] == "Not available on Windows"
     assert out["native_windows"] == "Not available on Windows"
 
 
@@ -2113,31 +2102,3 @@ def test_update_supported_follows_start_rules(monkeypatch):
     assert update.supported() is False
     monkeypatch.setenv(DEV_MANAGER_ENV, "1")
     assert update.supported() is True
-
-
-def test_beta_updates_persist_and_immediately_check_the_selected_feed(tmp_path, monkeypatch):
-    import threading
-    from fused_render.update import common, mac
-
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["update"]["beta"] is False
-    assert client.put("/api/prefs", json={"beta_updates": 1}, headers=FUSED).status_code == 400
-    manager = mac.UpdateManager(method="dmg", check_only=True)
-    monkeypatch.setattr(mac, "_manager", manager)
-    urls = []
-    done = threading.Event()
-
-    def fetch(url):
-        urls.append(url)
-        return {"version": "99.0.0" if url.endswith("beta.json") else "0.0.1"}
-
-    monkeypatch.setattr(common, "fetch_manifest", fetch)
-    monkeypatch.setattr(manager, "maybe_auto_install", done.set)
-    for enabled, feed in [(True, "/beta.json"), (False, "/latest.json")]:
-        done.clear()
-        result = client.put("/api/prefs", json={"beta_updates": enabled}, headers=FUSED)
-        assert result.json()["update"] == {"beta": enabled, "auto_download": False}
-        assert json.loads((home / "prefs.json").read_text())["beta_updates"] is enabled
-        assert done.wait(5)
-        assert urls[-1].endswith(feed)
-        assert manager.status()["latest_version"] == ("99.0.0" if enabled else None)

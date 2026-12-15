@@ -11,10 +11,12 @@ import json
 import ntpath
 import os
 import stat
+import subprocess
 import shutil
 import sys
 import textwrap
 import time
+import types
 
 import pytest
 
@@ -77,6 +79,134 @@ def test_probe_version_reads_the_banner(monkeypatch):
     assert copilot_health.probe_version("/x/copilot") == "1.0.98"
 
 
+class _Proc:
+    """A Popen stand-in that records how it was ended."""
+    pid = 4242
+
+    def __init__(self):
+        self.ended = []
+
+    def kill(self):
+        self.ended.append("kill")
+
+    def terminate(self):
+        self.ended.append("terminate")
+
+
+def _tree_kills(monkeypatch, answer=True):
+    seen = []
+
+    def kill_tree(pid, sig=None):
+        seen.append(pid)
+        return answer
+    monkeypatch.setattr(copilot_health._platform, "kill_tree", kill_tree)
+    return seen
+
+
+def test_on_windows_the_tree_is_killed_instead_of_the_child(monkeypatch):
+    """copilot.cmd -> node -> copilot.exe: a kill of cmd.exe alone leaves the
+    CLI running, so Windows gets `taskkill /T` from the live root."""
+    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    seen = _tree_kills(monkeypatch)
+    proc = _Proc()
+    copilot_health.kill_tree(proc)
+    assert seen == [4242] and proc.ended == []
+
+
+def test_a_tree_kill_that_fails_falls_back_to_the_child(monkeypatch):
+    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    seen = _tree_kills(monkeypatch, answer=False)
+    proc = _Proc()
+    copilot_health.kill_tree(proc)
+    assert seen == [4242] and proc.ended == ["kill"]
+
+
+def test_posix_keeps_the_plain_kill(monkeypatch):
+    monkeypatch.setattr(copilot_health.sys, "platform", "linux")
+    seen = _tree_kills(monkeypatch)
+    proc = _Proc()
+    copilot_health.kill_tree(proc)
+    assert seen == [] and proc.ended == ["kill"]
+
+
+def test_run_probe_answers_like_subprocess_run(tmp_path):
+    res = copilot_health._run_probe(_fake_cli(tmp_path), "--version", timeout=30)
+    assert res.returncode == 0
+    assert "1.0.98" in res.stdout
+
+
+def test_a_probe_past_its_deadline_is_tree_killed_and_raises(tmp_path, monkeypatch):
+    """Not `subprocess.run(timeout=)`, whose Windows timeout path kills the
+    direct child only and then reads the pipes with no deadline."""
+    hung = tmp_path / "copilot"
+    # By absolute path: the isolated PATH holds no `sleep`.
+    hung.write_text(f"#!/bin/sh\nexec '{sys.executable}' -c 'import time; time.sleep(30)'\n")
+    hung.chmod(0o755)
+    killed = []
+
+    def kill_tree(proc):
+        killed.append(proc.pid)
+        proc.kill()
+    monkeypatch.setattr(copilot_health, "kill_tree", kill_tree)
+    with pytest.raises(subprocess.TimeoutExpired):
+        copilot_health._run_probe(str(hung), "--version", timeout=0.2)
+    assert len(killed) == 1
+
+
+@pytest.mark.parametrize("platform,force,ended,tree", [
+    ("win32", False, [], [4242]),   # terminate() IS kill() there: the tree
+    ("win32", True, [], [4242]),
+    ("linux", False, ["terminate"], []),
+    ("linux", True, ["kill"], []),
+])
+def test_stopping_a_sign_in_ends_the_cli_not_just_its_wrapper(
+        monkeypatch, platform, force, ended, tree):
+    from fused_render import copilot_login
+    monkeypatch.setattr(copilot_health.sys, "platform", platform)
+    seen = _tree_kills(monkeypatch)
+    login = types.SimpleNamespace(proc=_Proc())
+    copilot_login._stop(login, force=force)
+    assert login.proc.ended == ended and seen == tree
+
+def _probe_with(monkeypatch, result):
+    def run(*a, **k):
+        if isinstance(result, BaseException):
+            raise result
+        return result
+    monkeypatch.setattr(copilot_health, "_run_probe", run)
+    return copilot_health.probe_version("/x/copilot"), copilot_health.version_failure()
+
+
+def test_probe_version_says_why_it_failed(monkeypatch):
+    class Exit:
+        returncode, stdout, stderr = 1, "", "boot\nError: Node.js 22 or newer is required\n"
+
+    class Silent:
+        returncode, stdout, stderr = 0, "welcome\n", ""
+
+    class Ok:
+        returncode, stdout, stderr = 0, "GitHub Copilot CLI 1.0.98.\n", ""
+
+    got, why = _probe_with(monkeypatch, subprocess.TimeoutExpired(["copilot"], 10))
+    assert got is None and why == "it was still running after 10 seconds"
+    got, why = _probe_with(monkeypatch, OSError("[WinError 5] Access is denied"))
+    assert got is None and why == "it could not be started ([WinError 5] Access is denied)"
+    got, why = _probe_with(monkeypatch, Exit())
+    assert got is None
+    assert why == "it exited with code 1 and said: Error: Node.js 22 or newer is required"
+    got, why = _probe_with(monkeypatch, Silent())
+    assert got is None and why == "it printed no version number, only: welcome"
+    got, why = _probe_with(monkeypatch, Ok())
+    assert got == "1.0.98" and why is None
+
+
+def test_a_windows_status_exit_reads_in_hex(monkeypatch):
+    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    assert copilot_health._exit_code(0xC0000135) == "0xC0000135"
+    assert copilot_health._exit_code(-1073741515) == "0xC0000135"
+    assert copilot_health._exit_code(1) == "1"
+
+
 def test_the_declared_floor_admits_the_verified_version():
     assert copilot_health.is_outdated("1.0.98", copilot_health.MIN_VERSION) is False
     assert copilot_health.is_outdated("1.0.1", copilot_health.MIN_VERSION) is True
@@ -123,6 +253,57 @@ def test_a_shell_only_install_is_adopted_as_the_override(tmp_path, monkeypatch):
     os.remove(cli)
     assert copilot_health.resolve(allow_shell=False) == (None, None)
     assert copilot_health.BIN_ENV not in os.environ
+
+
+def _shim_dir(tmp_path):
+    d = tmp_path / "vscode" / "bin" / "Copilot-Shim"
+    d.mkdir(parents=True)
+    p = d / "copilot"
+    p.write_text("#!/bin/sh\nexit 1\n")
+    p.chmod(0o755)
+    return str(d), str(p)
+
+
+def test_vscode_shim_predicate_reads_the_parent_dir_name():
+    for yes in (r"C:\VS Code\bin\copilot-shim\copilot.EXE", "/x/copilot-shim/copilot",
+                "/x/COPILOT-SHIM", "/x/copilot-shim/"):
+        assert copilot_health.is_vscode_shim(yes), yes
+    for no in ("/x/copilot-shim-2/copilot", "/x/bin/copilot", "/copilot-shim/x/copilot"):
+        assert not copilot_health.is_vscode_shim(no), no
+
+
+def test_a_shim_dir_ahead_on_path_does_not_hide_a_real_copilot(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    cli = _fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", os.pathsep.join([shim_dir, os.path.dirname(cli)]))
+    assert copilot_health.resolve(allow_shell=False) == (cli, "path")
+
+
+def test_shim_only_falls_through_to_the_install_candidate(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    cli = _fake_cli(tmp_path, name="npm-copilot")
+    monkeypatch.setenv("PATH", shim_dir)
+    monkeypatch.setattr(copilot_health, "candidates", lambda: (cli,))
+    assert copilot_health.resolve(allow_shell=False) == (cli, "candidate")
+
+
+def test_shim_only_is_missing_not_broken(tmp_path, monkeypatch):
+    shim_dir, _ = _shim_dir(tmp_path)
+    monkeypatch.setenv("PATH", shim_dir)
+    assert copilot_health.resolve(allow_shell=False) == (None, None)
+
+
+def test_an_adopted_shim_is_forgotten(tmp_path, monkeypatch):
+    _, shim = _shim_dir(tmp_path)
+    assert copilot_health.adopt(shim)
+    assert copilot_health.resolve(allow_shell=False) == (None, None)
+    assert copilot_health.BIN_ENV not in os.environ
+
+
+def test_a_user_forced_shim_override_is_honoured(tmp_path, monkeypatch):
+    _, shim = _shim_dir(tmp_path)
+    monkeypatch.setenv(copilot_health.BIN_ENV, shim)
+    assert copilot_health.resolve() == (shim, "override")
 
 
 def test_candidate_list_names_only_copilot():
@@ -499,6 +680,19 @@ def test_snapshot_is_cached_then_served_from_disk(tmp_path, monkeypatch):
     assert "fingerprint" not in first
 
 
+def test_the_snapshot_carries_why_the_version_probe_failed(tmp_path, monkeypatch):
+    cli = _fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", os.path.dirname(cli))
+
+    def hang(*a, **k):
+        raise subprocess.TimeoutExpired(["copilot"], 10)
+    monkeypatch.setattr(copilot_health, "_run_probe", hang)
+    monkeypatch.setattr(copilot_health, "_acp_probe", lambda p, t: None)
+    snap = copilot_health.summary_refreshed()
+    assert snap["broken"] is True
+    assert snap["version_error"] == "it was still running after 10 seconds"
+
+
 def test_an_upgraded_binary_or_a_moved_home_invalidates_the_cache(tmp_path, monkeypatch):
     cli = _fake_cli(tmp_path)
     monkeypatch.setenv("PATH", os.path.dirname(cli))
@@ -552,18 +746,64 @@ def test_refresh_re_probes_and_a_corrupt_cache_is_tolerated(tmp_path, monkeypatc
     ("/usr/bin/copilot", "system", False),
     ("/usr/local/bin/copilot", None, None),
     ("/opt/node22/bin/copilot", None, None),
+    (r"C:\Users\x\AppData\Local\Microsoft\WinGet\Links\copilot.exe", "winget", False),
+    (r"C:\Program Files\WinGet\Links\copilot.exe", "winget", False),
+    (r"C:\Users\x\AppData\Local\Microsoft\WinGet\Packages\GitHub.Copilot_x\copilot.exe",
+     "winget", False),
+    (r"C:\Users\x\AppData\Roaming\npm\copilot.cmd", "npm", False),
+    (r"C:\Users\x\.local\bin\copilot.exe", "native", True),
+    (r"C:\tools\copilot.exe", None, None),
 ])
 def test_install_method_and_update_plan(path, method, updatable):
     assert copilot_health.install_method(path) == method
     plan = copilot_health.update_plan(method)
     assert plan["updatable"] is updatable
     if updatable is False and method != "system":
-        assert plan["command"] and "copilot" in plan["command"]
+        assert plan["command"] and "copilot" in plan["command"].lower()
 
 
-def test_the_install_command_on_windows_is_npm(monkeypatch):
+def _windows_tools(monkeypatch, tmp_path, *, npm=False, node=None, winget=False,
+                   alias=False):
+    """A Windows machine with these tools: `npm`/`winget` on the PATH, a
+    `node` of major version `node`, WinGet's App Execution Alias present."""
     monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    found = {"npm": npm, "winget": winget}
+    monkeypatch.setattr(copilot_health, "_find_tool",
+                        lambda name: f"C:/bin/{name}" if found.get(name) else None)
+    monkeypatch.setattr(copilot_health, "_node_major", lambda: node)
+    alias_path = tmp_path / "winget.exe"
+    if alias:
+        alias_path.write_text("")
+    monkeypatch.setattr(copilot_health, "_WINGET_ALIAS", str(alias_path))
+
+
+def test_the_install_command_on_windows_is_npm_with_node_22(monkeypatch, tmp_path):
+    _windows_tools(monkeypatch, tmp_path, npm=True, node=22, winget=True)
     assert copilot_health.install_command() == copilot_health.INSTALL_COMMAND_WINDOWS
+
+
+@pytest.mark.parametrize("tools", [
+    {"winget": True},                          # no Node at all
+    {"npm": True, "node": 20, "winget": True},  # a Node npm's CLI can't start on
+    {"npm": True, "alias": True},              # npm without Node; WinGet off PATH
+])
+def test_the_install_command_on_windows_falls_back_to_winget(monkeypatch, tmp_path, tools):
+    _windows_tools(monkeypatch, tmp_path, **tools)
+    assert copilot_health.install_command() == copilot_health.INSTALL_COMMAND_WINDOWS_WINGET
+
+
+def test_the_install_command_on_windows_is_npm_when_nothing_else_is_there(monkeypatch, tmp_path):
+    _windows_tools(monkeypatch, tmp_path)
+    assert copilot_health.install_command() == copilot_health.INSTALL_COMMAND_WINDOWS
+
+
+def test_the_winget_lines_answer_every_prompt_up_front():
+    for line in (copilot_health.INSTALL_COMMAND_WINDOWS_WINGET,
+                 copilot_health.MANAGED_UPDATE_COMMANDS["winget"]):
+        assert "--id GitHub.Copilot --exact" in line
+        for flag in ("--accept-source-agreements", "--accept-package-agreements",
+                     "--disable-interactivity"):
+            assert flag in line
 
 
 def test_the_install_command_is_the_script(monkeypatch):
@@ -730,13 +970,18 @@ def test_install_has_its_own_slot_and_argv(monkeypatch):
     assert copilot_install.update_argv("/x/copilot") == (["/x/copilot", "update"], "copilot update")
 
 
-def test_install_argv_on_windows_is_powershell(monkeypatch):
+@pytest.mark.parametrize("installer,line", [
+    ("npm", copilot_health.INSTALL_COMMAND_WINDOWS),
+    ("winget", copilot_health.INSTALL_COMMAND_WINDOWS_WINGET),
+])
+def test_install_argv_on_windows_is_powershell(monkeypatch, installer, line):
     from fused_render import copilot_install
     monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    monkeypatch.setattr(copilot_health, "windows_installer", lambda: installer)
     argv, display = copilot_install.install_argv()
-    assert display == copilot_health.INSTALL_COMMAND_WINDOWS
+    assert display == line
     assert argv == ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-Command", copilot_health.INSTALL_COMMAND_WINDOWS]
+                    "-Command", line]
 
 
 def test_update_refuses_a_managed_install(tmp_path, monkeypatch):

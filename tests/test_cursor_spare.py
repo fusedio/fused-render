@@ -336,7 +336,7 @@ def _entry(agent, proc, tmp_path, name, argv, ready=True):
     if ready:
         (d / "ready").write_text("")
     return {"proc": proc, "argv": argv, "dir": str(d), "born": time.monotonic(),
-            "timer": threading.Timer(120, lambda: None)}
+            "mounted": False, "timer": threading.Timer(120, lambda: None)}
 
 
 @pytest.fixture()
@@ -654,3 +654,78 @@ def test_a_prewarm_failure_never_changes_what_defaults_answers(agent, tmp_path, 
 
     monkeypatch.setattr(agent, "_prewarm_cursor", _boom)
     assert agent._defaults(folder, backend="cursor")["backend"] == "cursor"
+
+
+def test_a_spare_started_from_the_mount_is_closed_once_the_stable_runtime_is_ready(
+        agent, tmp_path, sleepers, clean_registry, monkeypatch):
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    argv = ["/x/cursor-agent", "acp"]
+    key = os.path.realpath(cwd)
+    proc = sleepers()
+    entry = _entry(agent, proc, tmp_path, "m", argv)
+    entry["mounted"] = True
+    agent._CURSOR_SPARES[key] = entry
+    monkeypatch.setattr(agent, "_host_runtime", lambda: None)
+    assert agent._claim_cursor_spare(str(cwd), argv) is proc
+    entry = _entry(agent, sleepers(), tmp_path, "m2", argv)
+    entry["mounted"] = True
+    agent._CURSOR_SPARES[key] = entry
+    closed = []
+    monkeypatch.setattr(agent, "_close_cursor_spare", closed.append)
+    monkeypatch.setattr(agent, "_host_runtime", lambda: ("/i/python", "/c"))
+    assert agent._claim_cursor_spare(str(cwd), argv) is None
+    assert closed == [entry]
+    assert key not in agent._CURSOR_SPARES
+
+
+def test_a_spare_started_from_the_stable_runtime_is_claimed(
+        agent, tmp_path, sleepers, clean_registry, monkeypatch):
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    argv = ["/x/cursor-agent", "acp"]
+    proc = sleepers()
+    entry = _entry(agent, proc, tmp_path, "s", argv)
+    entry["mounted"] = False
+    agent._CURSOR_SPARES[os.path.realpath(cwd)] = entry
+    monkeypatch.setattr(agent, "_host_runtime", lambda: ("/i/python", "/c"))
+    assert agent._claim_cursor_spare(str(cwd), argv) is proc
+
+
+def test_prewarm_records_whether_the_spare_runs_from_the_mount(prewarm, tmp_path, monkeypatch):
+    agent, binary = prewarm
+    folder = _folder(tmp_path, "proj")
+    agent._prewarm_cursor(folder)
+    assert agent._CURSOR_SPARES[os.path.realpath(folder)]["mounted"] is True
+
+
+def test_start_picks_the_host_launch_after_the_spare_claim_and_passes_the_app_python(
+        agent, tmp_path, clean_registry, monkeypatch):
+    folder = _folder(tmp_path, "proj")
+    page = os.path.join(folder, "index.html")
+    with open(page, "w") as fh:
+        fh.write("<html></html>")
+    monkeypatch.setattr(agent, "_cursor_bin", lambda: "/x/cursor-agent")
+    monkeypatch.setattr(agent, "_terminal_tools_supported", lambda: False)
+    monkeypatch.setattr(agent, "_backend_enabled", lambda backend: True)
+    monkeypatch.setattr(agent, "_cursor_argv", lambda *a, **k: ["/x/cursor-agent", "acp"])
+    order = []
+    monkeypatch.setattr(agent, "_claim_cursor_spare",
+                        lambda cwd, argv: order.append("claim"))
+    monkeypatch.setattr(agent, "_host_launch",
+                        lambda backend: order.append("launch") or (["h"], "/a.py"))
+    sent = []
+
+    class _Cold:
+        pid = 0
+        stdin = type("W", (), {"write": lambda self, b: sent.append(b),
+                               "close": lambda self: None})()
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda *a, **kw: _Cold())
+    out = agent._start(page, "hello", "", "auto", "", backend="cursor")
+    assert out.get("run_id"), out
+    assert order == ["claim", "launch"]
+    assert json.loads(sent[0].decode("utf-8"))["app_python"] == sys.executable
