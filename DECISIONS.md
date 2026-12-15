@@ -5744,6 +5744,7 @@ Amended by D1596 (an exception to its exact-address rule).
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
 Amended by D1625 (the cap is 235px).
+Amended by D1687 (past the tabs' floor the window's own tabs scroll, the shown one in view).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -5999,12 +6000,14 @@ Amended by D1643 (the name in the pill; no tag).
 - **Why.** Akshil, 2026-12-13: "it should show expert bots". D1630 left experts out on the ground that an expert's session would row as a task, but the server lists no expert session as a task (`_expert_session`), so an expert was nowhere in the menu.
 ## D1639: One status dot on every bot icon; no dot on Settings (2026-12-13)
 Amends D1630.
+Amended by D1691 (one status model and wording on every surface; Cmd+K and the launcher wear this dot too).
 - **Decision.** A bot's icon wears one dot by one rule (`platform/ui/BotDot`): blinking yellow while it works (`running`), red when blocked (`waiting`, `error`, or its browser handed to the reader), green when done with something unread, none when done and read. In progress outranks blocked outranks unread. The same dot is on the left +'s bot rows, the left bar's bot seats, the Bots page's list and cards' heads, and Home's Bots card. It replaces the Bots list's own colours (green running, amber "needs you", yellow paused, accent unread); the list's unread badge turns green too. The Settings icon wears no dot: an update waiting stays the status bar's Updates chip.
 - **Why.** Akshil, 2026-12-13: "in the bot icon, we have a dot green for unread. in progress blinking yellow dot. and if it is blocked then red. if it is done then no dot. fix this in list in + and in bots sidebar all places where we see bot icons"; "in settings icon there should be no dot, it doesn't make sense remove it". The Tasks hues, so a colour means one thing on a task and on a bot.
 
 ## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
 Amends D1632.
 Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed).
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
 - **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
 
@@ -6012,6 +6015,7 @@ Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed)
 Amends D1635.
 Amended by D1644 (20px icons; the favourites too).
 Amended by D1659 (the resize border is the same line; the caption stands nearer).
+Amended by D1688 (the side panel's chat head says the same).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
@@ -6082,12 +6086,13 @@ Amended by D1664.
 
 ## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
 Amends D1621, D1622.
+Amended by D1688 (the + is named and captioned "New task").
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
 - **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1673, D1684.
+Amended by D1673, D1684, D1692.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6155,16 +6160,19 @@ Amends D1642.
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
 Amended by D1685.
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
 ## D1684: Under the inbox flag a row of the count item's list opens its task in one click, as a listed ring (2026-12-14)
 Amends D1617, D1661.
+Amended by D1692 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
 
 ## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
 Amends D1673.
+Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
 - **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
 - **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
@@ -6172,3 +6180,31 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
+- **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
+- **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
+## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
+Amends D1586.
+- **Decision.** Tabs still shrink first (D1586). Once the window's own tabs are at their floor they scroll sideways instead of clipping: no scrollbar or arrows, the wheel or a trackpad moves them, a 20px fade marks an end with more tabs. Home and the pins stay put. The shown tab is scrolled into view, clear of the fades and the chevron, whenever it changes, a tab opens or closes, or the bar narrows; a wheel scroll is not undone by a re-render. The chevron's tab search still lists every tab. The panel's narrow-window drawer starts below the strip.
+- **Why.** QA: at 390, 900 and 1100px the shown tab sat past the bar's end or under the chevron, and at 390 the panel covered the strip. Chrome shrinks tabs (D1586) but leaves no answer past the floor. Firefox and VS Code scroll the strip and keep the selected tab in view, Firefox with pinned tabs fixed. A list-only overflow menu hides the shown tab; wrapping costs page height.
+
+## D1688: The left bar's + is "New task"; tab titles and the strip's + use the app's caption; the panel chat's head says "Click and drag to pin the chat" (2026-12-15)
+Amends D1641, D1660.
+- **Decision.** The left bar's + (its menu is the tasks list) is named and captioned "New task"; the tab bar's + reads "New tab", no shortcut. A tab's whole title (with its notes), its × ("Close tab") and the strip's + show in the app's instant caption (`data-hint`, D474) instead of the browser's slow `title`; a tab being dragged shows none. The side panel's chat head, which a drag takes out as a pinned window, shows the rail windows' caption "Click and drag to pin the chat" on its first row's empty space only (`data-hint-grab`), while the chat can be taken out, and the rail's door cards wear it as the chat windows do; all read one string (`DRAG_TO_PIN_HINT`). No caption shows through what covers it: the tab and + menus stop it (`data-hint-stop`), the side panel over the tabs keeps it inside itself (`data-hint-box`).
+- **Why.** Owner QA (you-3, you-4, you-5): tab titles at once, not after the browser's delay; the left + makes a task; the panel had no drag-to-pin hint. Owner, 2026-12-15: "remove ctrl + T thing we don't need that".
+
+## D1692: A New task draft's ring and count-list row open its tab and its new chat in the panel (2026-12-15)
+Amends D1661, D1684.
+- **Decision.** In the left bar's inbox, the ring of a New task draft (a `draft:<id>` row) and its row in the count item's list open as a task's do: the draft's folder as the active left tab and, in the right panel, the new chat on the draft's target, whose composer holds the draft's words and run settings (as the New task card's Open hands them). Its hover says its title, as every listed ring's; it no longer opens the New task popover. An old unsent chat (a `new:<file>` row), which no landing holds, keeps its New task card, and so does a draft whose card already stands, from any door (one composer per draft). A second draft handed into the same landing starts from the landing's settings, not the previous draft's. Favourites and pinned windows are unchanged.
+- **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.
+
+## D1690: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
+Amends D1640, D1673, D1685.
+- **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
+- **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"
+
+## D1691: A bot's status reads the same on every surface (2026-12-15)
+Amends D1639.
+- **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
+- **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.

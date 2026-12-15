@@ -22,6 +22,7 @@
 // PALETTE MODE (`host.palette`, Cmd+K only): single-line rows with the match marked,
 // the recents under their heads when empty, the server's one mixed list when typed, no ⌥digits.
 import { faceSvg } from "../dock/lib";
+import { BOT_DOT_WORDS, botDot } from "../platform/lib/bot-status";
 import {
   canvasTile,
   emptyCopy,
@@ -322,7 +323,18 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       };
       icon.appendChild(img);
     } else icon.appendChild(monogram(row.name || "?"));
-    if (row.running) {
+    if (row.kind === "bot") {
+      // A BOT WEARS THE ONE BOT DOT (D1639, D1691): blinking yellow while it works, red when it waits on you or
+      // ended in an error or handed you its browser (`needs_you`) — never the apps' green "open" dot, which read an
+      // errored bot as running. No unread here.
+      const kind = botDot(row.status, false, row.needs_you === true);
+      if (kind) {
+        const dot = el("span", "bot-dot is-" + kind);
+        dot.setAttribute("data-bot-dot", kind);
+        dot.title = BOT_DOT_WORDS[kind];
+        icon.appendChild(dot);
+      }
+    } else if (row.running) {
       const dot = el("span", "lv-dot");
       dot.title = "open";
       icon.appendChild(dot);
