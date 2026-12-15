@@ -6215,3 +6215,7 @@ Amends D1639.
 Amends D1689.
 - **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words, an info mark; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
 - **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
+
+## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
+- **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
+- **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
