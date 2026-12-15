@@ -2829,8 +2829,12 @@ export default function WorkspaceHost({
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
   const newTaskHere = useMemo(
-    (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
-    [newTaskWord],
+    (): NewTaskHere => ({
+      word: newTaskWord,
+      target: railNewTask.target || null,
+      open: (carry, landed) => openHomeRef.current(false, carry, landed),
+    }),
+    [newTaskWord, railNewTask.target],
   );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives

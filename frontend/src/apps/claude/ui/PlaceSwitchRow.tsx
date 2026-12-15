@@ -66,6 +66,9 @@ export function usePlaceSwitchVariant(): PlaceSwitchVariant {
 }
 
 export interface PlaceSwitchRowProps {
+  /** `place`: another place than the tab's — the warning. `where`: the same
+   *  place, another part of it (a node, a file, the whole) — the quiet note. */
+  tone: "place" | "where";
   /** The chat's own place, as one `folder/file` door (PlaceTags `joined`). */
   place: ReactNode;
   /** The chat's place in full, for the row's hint. */
@@ -79,7 +82,7 @@ export interface PlaceSwitchRowProps {
   onNewTask: () => void;
 }
 
-export function PlaceSwitchRow({ place, placePath, here, onNewTask }: PlaceSwitchRowProps) {
+export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: PlaceSwitchRowProps) {
   const variant = usePlaceSwitchVariant();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuEntry[] = VARIANTS.map((v) => ({
@@ -136,7 +139,7 @@ export function PlaceSwitchRow({ place, placePath, here, onNewTask }: PlaceSwitc
   return (
     <div
       ref={rowRef}
-      className={`c-place-switch is-${variant}`}
+      className={`c-place-switch is-${variant} tone-${tone}`}
       data-rung="0"
       role="note"
       aria-label={`This task is for ${placePath}. Create a new task in ${whereNew}.`}

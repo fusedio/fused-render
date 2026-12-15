@@ -6177,6 +6177,7 @@ Amends D1614, D1632.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
+Amended by D1690.
 - **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
 - **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
 ## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
@@ -6188,3 +6189,8 @@ Amends D1586.
 Amends D1641, D1660.
 - **Decision.** The left bar's + (its menu is the tasks list) is named and captioned "New task"; the tab bar's + reads "New tab", no shortcut. A tab's whole title (with its notes), its × ("Close tab") and the strip's + show in the app's instant caption (`data-hint`, D474) instead of the browser's slow `title`; a tab being dragged shows none. The side panel's chat head, which a drag takes out as a pinned window, shows the rail windows' caption "Click and drag to pin the chat" on its first row's empty space only (`data-hint-grab`), while the chat can be taken out, and the rail's door cards wear it as the chat windows do; all read one string (`DRAG_TO_PIN_HINT`). No caption shows through what covers it: the tab and + menus stop it (`data-hint-stop`), the side panel over the tabs keeps it inside itself (`data-hint-box`).
 - **Why.** Owner QA (you-3, you-4, you-5): tab titles at once, not after the browser's delay; the left + makes a task; the panel had no drag-to-pin hint. Owner, 2026-12-15: "remove ctrl + T thing we don't need that".
+
+## D1690: On the tab's own place, a panel chat on another part of it gets the same row, quiet (2026-12-15)
+Amends D1689.
+- **Decision.** When the panel chat's place is the active tab's but its task is on another part of it (the whole canvas or another node while the chat is a node's, another file, the folder's own chat on a file), the composer shows D1689's row in a quiet tone: the composer's background, a plain line, muted smaller words; the pill and + New Task keep the accent. The very target the tab would start a task on, or a new chat, shows no row. The head tag stays plain.
+- **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
