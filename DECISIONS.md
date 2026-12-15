@@ -6090,7 +6090,7 @@ Amended by D1688 (the + is named and captioned "New task").
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1673, D1684.
+Amended by D1673, D1684, D1691.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6163,6 +6163,7 @@ Amended by D1685.
 
 ## D1684: Under the inbox flag a row of the count item's list opens its task in one click, as a listed ring (2026-12-14)
 Amends D1617, D1661.
+Amended by D1691 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
 
@@ -6194,3 +6195,7 @@ Amends D1641, D1660.
 Amends D1689.
 - **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
 - **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
+## D1691: A New task draft's ring and count-list row open its tab and its new chat in the panel (2026-12-15)
+Amends D1661, D1684.
+- **Decision.** In the left bar's inbox, the ring of a New task draft (a `draft:<id>` row) and its row in the count item's list open as a task's do: the draft's folder as the active left tab and, in the right panel, the new chat on the draft's target, whose composer holds the draft's words and run settings (as the New task card's Open hands them). Its hover says its title, as every listed ring's; it no longer opens the New task popover. An old unsent chat (a `new:<file>` row), which no landing holds, keeps its New task card, and so does a draft whose card already stands, from any door (one composer per draft). A second draft handed into the same landing starts from the landing's settings, not the previous draft's. Favourites and pinned windows are unchanged.
+- **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.

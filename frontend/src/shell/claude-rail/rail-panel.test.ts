@@ -1,7 +1,7 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
 import { setRailOnLeft } from "@platform/lib/rail-side";
-import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
+import { doorLook, panelShowsTask, panelTakesDraft, railDrives, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
   shows: { kind: "none" },
@@ -70,5 +70,17 @@ describe("panelShowsTask", () => {
     expect(panelShowsTask({ kind: "chat", sessionId: "s1", queued: null }, { key: "k", session_id: "s2" })).toBe(false);
     expect(panelShowsTask({ kind: "chat", sessionId: null, queued: "q9" }, { key: "pending:q9", session_id: "" })).toBe(true);
     expect(panelShowsTask({ kind: "mode", mode: "code" }, { key: "k", session_id: "s1" })).toBe(false);
+  });
+});
+
+describe("panelTakesDraft (D1691)", () => {
+  test("a New task draft with its record, not an old unsent chat, a chat or nothing", () => {
+    expect(panelTakesDraft({ kind: "draft", draft_kind: "task", draft_id: "d1" })).toBe(true);
+    // A server before the two kinds: every draft row is a task draft.
+    expect(panelTakesDraft({ kind: "draft", draft_id: "d1" })).toBe(true);
+    expect(panelTakesDraft({ kind: "draft", draft_kind: "task", draft_id: "" })).toBe(false);
+    expect(panelTakesDraft({ kind: "draft", draft_kind: "chat", draft_id: "" })).toBe(false);
+    expect(panelTakesDraft({ kind: "task", draft_id: "" })).toBe(false);
+    expect(panelTakesDraft(null)).toBe(false);
   });
 });

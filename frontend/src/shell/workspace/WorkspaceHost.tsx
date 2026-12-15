@@ -59,6 +59,8 @@ import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, isSettingsModalHref, openSettingsModal } from "@platform/lib/settings-modal";
 import { focusAnyChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
+import { draftVersion, taskDraftKey, type TaskDraftForm } from "@platform/lib/drafts";
+import { handHeldDraft } from "@platform/lib/held-draft-handoff";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
 import { displayName } from "@platform/lib/flavor";
@@ -80,7 +82,7 @@ import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shel
 import { isBotsPath } from "@apps/bots/routes";
 import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
-import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
+import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
@@ -2786,6 +2788,26 @@ export default function WorkspaceHost({
       if (queued && t.status === "queued") {
         first?.();
         void now.current.openRightView({ kind: "chat", file, query: "queued=" + encodeURIComponent(queued) });
+        return true;
+      }
+      // A DRAFT (D1691): the panel's new chat on the draft's target, its
+      // words, settings and time handed into that landing's box
+      // (held-draft-handoff) — what the New task card's Open does, without
+      // the card. Only a draft the landing can hold (rail-panel
+      // `panelTakesDraft`); the rest keep their card.
+      if (row && panelTakesDraft(row) && row.draft_id) {
+        const at = row.target || row.project;
+        if (!at) return false;
+        first?.();
+        const key = taskDraftKey(row.draft_id);
+        const version = draftVersion(key);
+        handHeldDraft({
+          file: at,
+          key,
+          form: (row.form ?? null) as TaskDraftForm | null,
+          ...(version !== undefined ? { version } : {}),
+        });
+        void now.current.openRightView({ kind: "chat", file: at, query: "" });
         return true;
       }
       return false;
