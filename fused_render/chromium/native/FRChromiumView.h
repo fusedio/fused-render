@@ -138,10 +138,12 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 - (void)chromiumView:(FRChromiumView *)view
     didReceiveDevToolsEvent:(NSString *)method
                  paramsJSON:(NSString *)paramsJSON;
-/// The page's DevTools agent detached (a renderer swap or crash, the browser
-/// closing). Every callDevToolsMethod: still waiting was answered with
-/// (nil, "devtools agent detached") and every domain a call enabled is off:
-/// enable them again before relying on events. The next call re-attaches.
+/// The page's DevTools agent detached (CEF's OnDevToolsAgentDetached; which
+/// events cause it — a renderer crash, some cross-process navigations, the
+/// browser closing — is not verified). Every callDevToolsMethod: still
+/// waiting was answered with (nil, "devtools agent detached"). Treat every
+/// domain a call enabled as off: enable them again before relying on
+/// events. The next call re-attaches.
 - (void)chromiumViewDevToolsAgentDidDetach:(FRChromiumView *)view;
 @end
 
@@ -183,17 +185,18 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// The params of `Emulation.setUserAgentOverride` every new web tab applies
 /// before its first navigation (JSON text). nil (the default): the engine
 /// derives them per tab — the page's own user agent without the app's
-/// marker (`userAgentProduct`), plus the `userAgentMetadata` Chromium itself
-/// reports (`navigator.userAgentData`), so the user agent and its client
-/// hints agree. Shell views keep the marker. Invalid JSON, or a call that
-/// fails, leaves the tab on the default user agent (marker included).
+/// marker (`userAgentProduct`), plus a `userAgentMetadata` built natively
+/// to match the values Chromium itself sends (brands with Chromium's GREASE
+/// entry, full versions, platform, architecture), so the user agent and its
+/// client hints agree. Shell views keep the marker. Invalid JSON, or a call
+/// that fails, leaves the tab on the default user agent (marker included).
 @property(nonatomic, copy, nullable) NSString *tabUserAgentOverrideJSON;
 
 /// YES while the request context of the web tab profile at `profilePath`
 /// is held: some web tab view made for it is alive and its browser has not
 /// closed. Once NO the engine has let the context go; CEF releases the
-/// folder's files shortly after (about 0.3 s measured), so a caller that
-/// seals the folder still waits for the files themselves.
+/// folder's files shortly after (about 0.3 s in a windowless spike), so a
+/// caller that seals the folder still waits for the files themselves.
 - (BOOL)isProfileInUse:(NSString *)profilePath;
 /// Close every browser and shut CEF down. After this nothing works; call
 /// at quit only.

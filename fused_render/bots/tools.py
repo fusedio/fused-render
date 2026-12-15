@@ -1556,10 +1556,18 @@ def risk(bot, act: str, d: dict, obs: dict) -> str:
         if d.get("risky") is True:
             return f"It runs {stem} › {name}; the bot flagged it as irreversible.{says}"
         return f"It runs {stem} › {name} on this Mac; this bot may not use {stem} without asking.{says}"
+    return browser_risk(act, d, obs)
+
+
+def browser_risk(act: str, d: dict, obs: dict, who: str = "The bot") -> str:
+    """The page-action half of `risk`, which needs no bot: a click, type, press or select the model flagged
+    `risky`, or a click on a button whose label usually commits something (RISKY_BTN). Browser tabs' agent
+    tools (browser_tabs/tools.py) judge their actions with it too; `who` names the agent in the reason."""
+    d = d or {}
     if act not in ("click", "type", "press", "select"):
         return ""
     if d.get("risky") is True:
-        return "The bot flagged this as irreversible."
+        return f"{who} flagged this as irreversible."
     label = (element(d, obs).get("text") or "").strip()
     if act == "click" and label and RISKY_BTN.search(label):
         return f"The button says \"{label[:40]}\", which usually cannot be undone."

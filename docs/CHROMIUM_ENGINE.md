@@ -106,9 +106,10 @@ fused_render/chromium/native/build.sh arm64 [OUT_DIR]   # or x86_64
 ```
 
 The script reads `cef_version` / `cef_sha1` from the manifest, fetches that
-CEF binary distribution (`cef_binary_<ver>_macosarm64_minimal.tar.bz2` from
+CEF binary distribution (`cef_binary_<ver>_macosarm64_minimal.tar.xz` from
 cef-builds.spotifycdn.com; cached in `native/.cef-cache`, verified against the
-sha1 every run), builds `FusedChromium.framework` and the helper with CMake,
+sha1 every run; the CDN publishes only `.tar.xz` from CEF 156 on, 139 and
+older were `.tar.bz2`), builds `FusedChromium.framework` and the helper with CMake,
 assembles
 
 ```
@@ -123,11 +124,131 @@ and ad-hoc signs it (enough to run from a checkout; the release signature is
 `build_dmg.sh`'s). `build_dmg.sh` runs exactly this, so a DMG build on a Mac
 without cmake ships no engine (a warning) and a release build without one
 fails. The artifact must stay at minos ≤ 13.0 — `build_dmg.sh` step 4f refuses
-the bundle otherwise (CEF 139 is 12.0).
+the bundle otherwise. CEF 156 (the pinned version,
+`156.0.35+gee5e2fa+chromium-156.0.8078.149`) targets 13.0 exactly, so the
+framework and helper plists say `LSMinimumSystemVersion` 13.0 (CEF 139 was
+12.0): macOS 12 cannot run this engine.
 
 **Bumping CEF**: set `cef_version` and the CDN's sha1 for arm64 in
 `manifest.json`, build once locally to see it compile, release the app. CEF
-tracks Chromium's four-week cycle; security patches are ours to roll.
+tracks Chromium's four-week cycle; security patches are ours to roll. Diff
+the `include/` headers of the old and new distribution for every class the
+framework uses, and read the doc comments too: a behaviour change (who gets
+called, what a return value means) compiles fine. Every handler method is
+marked `override`, so a changed signature fails the build; keep it that way.
+
+The 139 → 156 bump changed the build, not the API the framework uses: C++20
+instead of C++17 (`CMAKE_CXX_STANDARD 20`); CEF's CMake now applies its
+compiler flags per language, to C and C++ only, so `CMakeLists.txt` applies
+them to Objective-C++ itself (`FR_OBJCXX_CEF_FLAGS`, otherwise the `.mm`
+files would build without `-fno-rtti`, `-fno-exceptions` and CEF's
+warnings); the minimum macOS is 13.0; the framework's `Libraries/` carries
+`libvulkan` instead of `libEGL`/`libGLESv2` (signing walks every `*.dylib`,
+so nothing changed there). No handler signature the framework overrides
+changed. New permission types (`LOCAL_NETWORK`, `LOOPBACK_NETWORK`: the
+Local Network Access prompt) reach the delegate as `local_network` /
+`loopback_network`.
+
+## Web tab views (native browser tabs)
+
+Besides the shell view that shows the app's own pages, the framework makes a
+second kind of view for arbitrary web content:
+`-[FRChromiumView initWithFrame:engine:profilePath:downloadsPath:]`. The
+contract is in `FRChromiumView.h`; the rules:
+
+* **Profiles are request contexts.** Each profile is a folder directly under
+  the engine's `root_cache_path` (`rootCachePath`; not `Default`, the shell's
+  own). The engine keeps one `CefRequestContext` per profile path
+  (`CefRequestContext::CreateContext`, `cache_path` = the folder, session
+  cookies persisted), shared by every tab view of that profile, and drops it
+  when the last of those views has closed its browser or been released
+  (`isProfileInUse:` says when). CEF then closes the profile's files (about
+  0.3 s in a windowless spike), so the folder can be sealed. A tab view never
+  uses the global context: with its profile gone it refuses to create a
+  browser rather than fall back.
+* **Asynchronous creation only.** The browser is created on `about:blank`
+  (`CefBrowserHost::CreateBrowser`, never `CreateBrowserSync`); the first URL
+  loads once the user-agent override is in place, so KVO sees `about:blank`
+  first.
+* **No shims.** The browser carries `fused.webTab` in its `extra_info`; the
+  renderer (`FRCefApp::OnContextCreated`) installs no
+  `window.webkit.messageHandlers`, pointer-lock or resize shim for it, and the
+  browser process drops any script, pointer-lock or resize message from it.
+* **Tab rules** (process-wide, `FRTabPolicy.cc`): requests to a loopback host
+  (127.0.0.0/8, 0.0.0.0/8, `localhost`, `*.localhost`, `[::1]`, `[::]`,
+  IPv4-mapped loopback; CEF's URL parser canonicalises `0x7f.1`,
+  `2130706433` and the like first) on `tabBlockedLoopbackPort` (the app
+  server's port; 0 blocks nothing), and any URL whose scheme is in
+  `tabBlockedSchemes` (default `file`; add the app's deep-link scheme), are
+  refused. The profile's `CefRequestContextHandler` cancels them in
+  `OnBeforeResourceLoad` (navigations, subresources, fetch, workers),
+  rewrites a redirect to one into `about:blank`, `OnBeforeBrowse` cancels
+  such navigations, and `OnProtocolExecution` never hands a scheme to the OS.
+  Not covered: a public DNS name resolving to loopback (DNS rebinding), the
+  machine's LAN addresses, and whether WebSocket handshakes go through the
+  resource handler is unverified. The server's own Host / Origin checks
+  remain the real guard.
+* **A clean user agent.** Shell views keep the `FusedRender/<version>`
+  marker. A tab's first step, once `about:blank` has loaded, is
+  `Emulation.setUserAgentOverride`: either `tabUserAgentOverrideJSON`, or the
+  page's own `navigator.userAgent` with the marker removed plus a
+  `userAgentMetadata` built natively (Chromium's GREASE brand algorithm, the
+  `CHROME_VERSION_*` of the linked CEF, platform `macOS`, the OS version,
+  `arm`/`x86`, form factor `Desktop`). The metadata is required: an override
+  without it turns client hints off. It is built natively because
+  `navigator.userAgentData` is null on `about:blank` (not a secure context).
+  The override is re-sent after the DevTools agent detaches. If the step
+  fails or takes over 3 s, the tab loads with the default user agent.
+* **Popups go to the delegate as a URL**
+  (`chromiumView:didRequestPopupWithURL:userGesture:`, on a later main-queue
+  turn): `window.open`, `target=_blank`, ⌘-click and the menu's "Open Link in
+  New Tab". The native popup is cancelled, so `window.open` answers null and
+  the new tab has no `window.opener` — OAuth-style popups that post back to
+  their opener do not work.
+* **Downloads** go to `downloadsPath` (created when needed) without a save
+  panel, named `name.ext`, `name (1).ext` … with in-flight names reserved,
+  unless the delegate implements
+  `chromiumView:destinationForDownloadWithSuggestedFilename:URL:`.
+* **Permission prompts** still go to the delegate (`allowPermission:`).
+* **Closing.** CEF's standard close sends `performClose:` to the top-level
+  window, which a tab does not own (the hidden host window, or a shell
+  window). A tab's `DoClose` returns true and removes CEF's own child view
+  instead, which destroys the browser (`OnBeforeClose` follows). The page's
+  `window.close()` asks the delegate (`chromiumViewDidRequestClose:`) first.
+* **Reparenting.** A tab view moves between windows (the hidden host window
+  and a shell window) without closing its browser: moving it touches only
+  the view tree. On the way out the view ends a pointer lock, gives up first
+  responder if it held it and calls `SetFocus(false)`; on the way in it lays
+  out CEF's view and does not take focus (`focusWebContent` does). Shell
+  views also re-sync occlusion; tabs do not. This is **unproven**: no
+  windowed CEF view has been moved between windows yet. Close tab views, or
+  move them out, before closing the window they sit in.
+
+### DevTools events
+
+`chromiumView:didReceiveDevToolsEvent:paramsJSON:` delivers every protocol
+event of the view's page (`OnDevToolsEvent`) once its agent is attached (the
+first `callDevToolsMethod:`) and the domain is enabled. Only when the delegate
+implements the method is the event copied; it is delivered on a later
+main-queue turn, in order with the results of `callDevToolsMethod:`, and
+nothing in CEF's callback waits for the delegate.
+`chromiumViewDevToolsAgentDidDetach:` reports `OnDevToolsAgentDetached`:
+pending calls fail with `devtools agent detached`, and the caller re-enables
+the domains it needs. Which events cause a detach on CEF 156 is unverified.
+
+### Known gaps, kept on purpose
+
+* `no_sandbox` and `--use-mock-keychain` stay as they are for tabs too (see
+  above). CEF 156 adds `CefSettings.keychain_service_name` /
+  `keychain_account_name`, which could replace the mock keychain with an
+  app-owned item; not adopted.
+* Local Network Access is enforced in Chromium 156: a public page reaching a
+  private or loopback address triggers a `local_network` /
+  `loopback_network` prompt. In shell windows this can hit a fused.io iframe
+  that fetches the local server; the delegate's answer decides.
+* Hidden tabs keep rendering: the engine runs with
+  `disable-backgrounding-occluded-windows`, and `WasHidden` is
+  windowless-only.
 
 ## Status of this implementation
 
@@ -163,6 +284,13 @@ windows. Three things the first run fixed, all in `FRChromiumEngine.mm`:
 
 Not yet exercised:
 
+* anything on CEF 156: the bump, web tab views, request contexts, DevTools
+  events and reparenting were written and syntax-checked on Linux against
+  the 156 mac headers, and the tab rules and user-agent step were run in a
+  windowless Linux CEF 156 spike (blocked port never reached; the override
+  applied with identical client hints). Nothing has been compiled or run on
+  a Mac: windowed tab views, the tab close path, reparenting, focus,
+  downloads and popups are untested;
 * ⌘-click / `window.open` popups, downloads, `alert()`/`confirm()`/`prompt()`,
   `<input type=file>`, the right-click menu, ⌘P, `requestFullscreen`;
 * `requestPointerLock` — CEF refuses it for this kind of browser, so the

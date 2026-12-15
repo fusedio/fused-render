@@ -22,6 +22,7 @@
 #include "include/cef_parser.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_request_handler.h"
+#include "include/cef_version.h"
 #include "include/wrapper/cef_helpers.h"
 
 #include "FRCefApp.h"
@@ -1028,6 +1029,7 @@ class FRClient : public CefClient,
   NSString *_downloadsPath;
   CefRefPtr<CefRequestContext> _requestContext;
   BOOL _tabPreparing;
+  BOOL _tabUserAgentStarted;
   NSUInteger _tabPrepareGen;
   NSString *_tabUserAgentOverride;  // what was applied, re-sent after a detach
   BOOL _teardownScheduled;
@@ -1181,6 +1183,11 @@ class FRClient : public CefClient,
 
 /// A main-frame document finished loading: re-tell it if the window is hidden.
 - (void)mainFrameLoaded {
+  // A web tab's about:blank is ready for its user-agent step.
+  if (_webTab) {
+    [self startWebTabUserAgent];
+    return;
+  }
   // A new document starts without the attribute, so only a hidden window
   // has anything to say to it.
   if (_occluded) [self tellPageOccluded:YES];
@@ -1250,6 +1257,13 @@ class FRClient : public CefClient,
 }
 
 - (void)createBrowserWithURL:(NSString *)url {
+  if (_webTab && !_requestContext) {
+    // Its profile is gone (engine shut down): a web tab never falls back
+    // to the global context (nullptr below).
+    _creating = NO;
+    _closing = YES;
+    return;
+  }
   CefWindowInfo info;
   NSRect b = self.bounds;
   info.SetAsChild((__bridge void *)self, CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
@@ -1278,8 +1292,8 @@ class FRClient : public CefClient,
   }
   if (_webTab) {
     // Born on about:blank (loadRequest:); the first URL waits for the
-    // user-agent override (prepareWebTab).
-    [self prepareWebTab];
+    // user-agent override, which starts once about:blank has loaded.
+    [self beginWebTabPreparation];
     return;
   }
   [self focusBrowserView];
@@ -1783,24 +1797,71 @@ static BOOL FRResizeLog(void) {
 // agent per process only (CefSettings.user_agent[_product]; no browser or
 // request-context setting), so each tab overrides its own over DevTools,
 // in the session CEF keeps per browser, before its first real request:
-//   1. Runtime.evaluate on the initial about:blank reads navigator.userAgent
-//      and the high-entropy navigator.userAgentData values Chromium reports;
-//   2. Emulation.setUserAgentOverride with that user agent minus the marker
-//      and that metadata (an override without metadata turns client hints
-//      off, which no real Chrome does);
-//   3. the first URL loads (finishWebTabPreparation).
-// tabUserAgentOverrideJSON, when set, replaces steps 1-2's params. Any
-// failure skips to 3 with the default user agent; a 3 s bound keeps a stuck
-// call from holding the tab's first page forever.
-static NSString *const kUserAgentProbe =
-    @"(async () => { const d = navigator.userAgentData;"
-     " const h = d ? await d.getHighEntropyValues(['architecture', 'bitness', 'model',"
-     " 'platformVersion', 'fullVersionList', 'wow64']) : null;"
-     " return JSON.stringify({ua: navigator.userAgent, data: d ? {brands: d.brands,"
-     " mobile: d.mobile, platform: d.platform, high: h} : null}); })()";
+//   1. the browser is created on about:blank (loadRequest:) and its first
+//      URL held back; the 3 s bound starts (beginWebTabPreparation);
+//   2. once about:blank has loaded (mainFrameLoaded; a renderer-side call
+//      made before its commit fails with "Inspected target navigated or
+//      closed"), Runtime.evaluate reads navigator.userAgent;
+//   3. Emulation.setUserAgentOverride with that user agent minus the
+//      marker, plus the userAgentMetadata Chromium itself reports
+//      (FRTabUserAgentMetadata): an override without metadata turns client
+//      hints off, which no real Chrome does;
+//   4. the first URL loads (finishWebTabPreparation).
+// tabUserAgentOverrideJSON, when set, replaces 2-3's params. Any failure, or
+// the bound, goes to 4 with the default user agent (marker included).
+// Checked on Linux with CEF 156 (windowless): about:blank has
+// navigator.userAgent but no navigator.userAgentData (not a secure context),
+// hence the metadata is built here; built this way it matched, field for
+// field, what the same build reported on a secure page before the override,
+// and the override reached navigator, the User-Agent header and Sec-CH-UA.
 
-- (void)prepareWebTab {
+/// What Chromium reports as navigator.userAgentData / Sec-CH-UA-* for this
+/// build on this Mac: Chromium's brand list for a build without a Google
+/// Chrome brand (the GREASE brand from the major version, as
+/// components/embedder_support/user_agent_utils.cc derives it) and the
+/// platform values Chromium reads. For Emulation.setUserAgentOverride.
+static NSDictionary *FRTabUserAgentMetadata(void) {
+  const int major = CHROME_VERSION_MAJOR;
+  NSArray<NSString *> *chars = @[ @" ", @"(", @":", @"-", @".", @"/", @")", @";", @"=", @"?", @"_" ];
+  NSArray<NSString *> *greaseVersions = @[ @"8", @"99", @"24" ];
+  NSString *greaseBrand = [NSString stringWithFormat:@"Not%@A%@Brand", chars[major % chars.count],
+                                                     chars[(major + 1) % chars.count]];
+  NSString *greaseVersion = greaseVersions[major % greaseVersions.count];
+  NSString *full = [NSString stringWithFormat:@"%d.%d.%d.%d", CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR,
+                                              CHROME_VERSION_BUILD, CHROME_VERSION_PATCH];
+  NSDictionary *greaseShort = @{@"brand" : greaseBrand, @"version" : greaseVersion};
+  NSDictionary *greaseFull = @{@"brand" : greaseBrand,
+                               @"version" : [greaseVersion stringByAppendingString:@".0.0.0"]};
+  NSDictionary *chromiumShort = @{@"brand" : @"Chromium", @"version" : [NSString stringWithFormat:@"%d", major]};
+  NSDictionary *chromiumFull = @{@"brand" : @"Chromium", @"version" : full};
+  // The GREASE brand sits at index major % 2 of the two.
+  BOOL greaseFirst = (major % 2) == 0;
+  NSArray *brands = greaseFirst ? @[ greaseShort, chromiumShort ] : @[ chromiumShort, greaseShort ];
+  NSArray *fullList = greaseFirst ? @[ greaseFull, chromiumFull ] : @[ chromiumFull, greaseFull ];
+  NSOperatingSystemVersion os = [NSProcessInfo processInfo].operatingSystemVersion;
+#if defined(__aarch64__) || defined(__arm64__)
+  NSString *arch = @"arm";
+#else
+  NSString *arch = @"x86";
+#endif
+  return @{
+    @"brands" : brands,
+    @"fullVersionList" : fullList,
+    @"platform" : @"macOS",
+    @"platformVersion" : [NSString stringWithFormat:@"%ld.%ld.%ld", (long)os.majorVersion,
+                                                    (long)os.minorVersion, (long)os.patchVersion],
+    @"architecture" : arch,
+    @"model" : @"",
+    @"mobile" : @NO,
+    @"bitness" : @"64",
+    @"wow64" : @NO,
+    @"formFactors" : @[ @"Desktop" ],
+  };
+}
+
+- (void)beginWebTabPreparation {
   _tabPreparing = YES;
+  _tabUserAgentStarted = NO;
   NSUInteger gen = ++_tabPrepareGen;
   __weak FRChromiumView *weakSelf = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -1810,27 +1871,27 @@ static NSString *const kUserAgentProbe =
       [me finishWebTabPreparation];
     }
   });
+}
+
+/// about:blank has loaded (mainFrameLoaded): steps 2-3.
+- (void)startWebTabUserAgent {
+  if (!_tabPreparing || _tabUserAgentStarted) return;
+  _tabUserAgentStarted = YES;
+  NSUInteger gen = _tabPrepareGen;
   NSString *configured = _engine.tabUserAgentOverrideJSON;
   if (configured.length) {
     [self applyTabUserAgentOverride:configured generation:gen];
     return;
   }
-  NSDictionary *probe = @{@"expression" : kUserAgentProbe, @"awaitPromise" : @YES,
-                          @"returnByValue" : @YES};
-  NSData *probeData = [NSJSONSerialization dataWithJSONObject:probe options:0 error:nil];
-  NSString *probeJSON = probeData ? [[NSString alloc] initWithData:probeData encoding:NSUTF8StringEncoding] : nil;
-  if (!probeJSON) {
-    [self finishWebTabPreparation];
-    return;
-  }
+  __weak FRChromiumView *weakSelf = self;
   [self callDevToolsMethod:@"Runtime.evaluate"
-                paramsJSON:probeJSON
+                paramsJSON:@"{\"expression\":\"navigator.userAgent\",\"returnByValue\":true}"
          completionHandler:^(NSString *result, NSString *error) {
     FRChromiumView *me = weakSelf;
     if (!me || !me->_tabPreparing || me->_tabPrepareGen != gen) return;
     NSString *params = error ? nil : [me userAgentOverrideFromProbe:result];
     if (!params) {
-      NSLog(@"FRChromiumView: no user agent override for this tab (%@)", error ?: @"probe gave nothing");
+      NSLog(@"FRChromiumView: no user agent override for this tab (%@)", error ?: @"no user agent read");
       [me finishWebTabPreparation];
       return;
     }
@@ -1854,8 +1915,8 @@ static NSString *const kUserAgentProbe =
   }];
 }
 
-/// Emulation.setUserAgentOverride params from the probe's Runtime.evaluate
-/// result, or nil when it does not hold what is needed.
+/// Emulation.setUserAgentOverride params from the Runtime.evaluate result
+/// of `navigator.userAgent`, or nil when it holds no string.
 - (nullable NSString *)userAgentOverrideFromProbe:(NSString *)resultJSON {
   NSData *data = [resultJSON dataUsingEncoding:NSUTF8StringEncoding];
   NSDictionary *outer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -1864,40 +1925,17 @@ static NSString *const kUserAgentProbe =
   if (![remote isKindOfClass:[NSDictionary class]] || ![remote[@"value"] isKindOfClass:[NSString class]]) {
     return nil;
   }
-  NSData *innerData = [(NSString *)remote[@"value"] dataUsingEncoding:NSUTF8StringEncoding];
-  NSDictionary *probe = innerData ? [NSJSONSerialization JSONObjectWithData:innerData options:0 error:nil] : nil;
-  if (![probe isKindOfClass:[NSDictionary class]] || ![probe[@"ua"] isKindOfClass:[NSString class]]) {
-    return nil;
-  }
   // The marker sits after Chrome/<major> (start…): "… Chrome/156.0.0.0
   // FusedRender/1.2.3 Safari/537.36" loses " FusedRender/1.2.3".
-  NSString *ua = probe[@"ua"];
+  NSString *ua = remote[@"value"];
   NSString *product = [_engine userAgentProduct];
   if (product.length) {
     ua = [ua stringByReplacingOccurrencesOfString:[@" " stringByAppendingString:product] withString:@""];
   }
-  NSMutableDictionary *params = [NSMutableDictionary dictionaryWithObject:ua forKey:@"userAgent"];
-  NSDictionary *d = probe[@"data"];
-  NSDictionary *high = [d isKindOfClass:[NSDictionary class]] ? d[@"high"] : nil;
-  if (![d isKindOfClass:[NSDictionary class]] || ![high isKindOfClass:[NSDictionary class]] ||
-      ![d[@"brands"] isKindOfClass:[NSArray class]]) {
-    return nil;  // no client hints to keep: better the marker than none
-  }
-  NSMutableDictionary *meta = [NSMutableDictionary dictionary];
-  meta[@"brands"] = d[@"brands"];
-  meta[@"mobile"] = @([d[@"mobile"] boolValue]);
-  meta[@"platform"] = [d[@"platform"] isKindOfClass:[NSString class]] ? d[@"platform"] : @"macOS";
-  for (NSString *key in @[ @"fullVersionList", @"platformVersion", @"architecture", @"model",
-                           @"bitness" ]) {
-    if (high[key]) meta[key] = high[key];
-  }
-  meta[@"wow64"] = @([high[@"wow64"] boolValue]);
-  if (!meta[@"model"]) meta[@"model"] = @"";
-  if (!meta[@"platformVersion"]) meta[@"platformVersion"] = @"";
-  if (!meta[@"architecture"]) meta[@"architecture"] = @"";
-  params[@"userAgentMetadata"] = meta;
-  NSData *outData = [NSJSONSerialization dataWithJSONObject:params options:0 error:nil];
-  return outData ? [[NSString alloc] initWithData:outData encoding:NSUTF8StringEncoding] : nil;
+  if (!ua.length) return nil;
+  NSDictionary *params = @{@"userAgent" : ua, @"userAgentMetadata" : FRTabUserAgentMetadata()};
+  NSData *out = [NSJSONSerialization dataWithJSONObject:params options:0 error:nil];
+  return out ? [[NSString alloc] initWithData:out encoding:NSUTF8StringEncoding] : nil;
 }
 
 - (void)finishWebTabPreparation {

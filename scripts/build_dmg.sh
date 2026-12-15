@@ -1144,7 +1144,7 @@ fi
 #     the apple-helper rule (4e). cmake is what a dev Mac may lack.
 #
 #     Must run BEFORE 4f / 4f-bis (its Mach-Os are checked like everything
-#     else: CEF 139 carries minos 12.0) and before signing (step 5), which
+#     else: CEF 156 carries minos 13.0, the floor) and before signing (step 5), which
 #     signs the engine as bundles, inside out, with the helper entitlements.
 # ---------------------------------------------------------------------------
 echo "==> building the Chromium engine"
