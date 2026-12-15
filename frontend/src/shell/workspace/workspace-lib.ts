@@ -445,6 +445,14 @@ function oneTabPerPage(url: string): boolean {
   return isHomeUrl(url) || ownTabKind(url) !== null || isCanvasPage(url) || singletonPage(url) !== null;
 }
 
+/** CAN A TAB ON `url` STAND IN TWO TABS (D1702)? Every page but the ones that are
+ *  one tab by rule (`oneTabPerPage`): a second Home, Tasks or Bots tab,
+ *  settings page or section would be found by nothing, and two frames on one
+ *  canvas would both write its clone (WS-46). */
+export function canDuplicateTab(url: string): boolean {
+  return !oneTabPerPage(url);
+}
+
 /**
  * TWO TAB ADDRESSES ARE THE SAME (D1585, the owner's "exact URL match"): the
  * path decoded segment by segment as the router reads it, `/` the same as
@@ -515,6 +523,15 @@ export function planOpen(urls: readonly string[], url: string, active = -1): Ope
     else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
   }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** AN EXPLICIT "OPEN IN NEW TAB" (an Explorer menu's row, D1702): always a new
+ *  tab at the end, even when a tab already stands on that address — the tab
+ *  on screen included, which is the folder or file the menu was opened on.
+ *  A page that is one tab by rule (`canDuplicateTab`) keeps the open rules:
+ *  its one tab is shown. */
+export function planNewTabOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
+  return canDuplicateTab(url) ? { kind: "append" } : planOpen(urls, url, active);
 }
 
 /** An explorer view of an `.html` page with no query and no hash: a quick

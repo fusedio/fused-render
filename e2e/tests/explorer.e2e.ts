@@ -118,4 +118,22 @@ describe('Explorer listing', () => {
     await expect(project.getByRole('cell', 'data')).toBeVisible();
     await expect(project.getByRole('cell', 'notes')).toBeVisible();
   });
+
+  // D1702: the folder menu's Open in ▸ New Tab on the folder on screen opens
+  // a second tab on it (it used to show the tab already there: nothing
+  // happened). Plain locators: the menu rows are stable names.
+  test('Open in New Tab on the folder on screen opens a second tab on it', async ({ app, browser, seedFolder }) => {
+    const root = seedFolder(twoFolders);
+    await app.open(explorerPath(root));
+    const project = browser.frameLocator(tabFrame(PROJECT));
+    await project.getByRole('cell', 'notes').waitFor();
+    await expect(browser.locator(tabFrame(PROJECT))).toHaveCount(1);
+
+    await project.getByRole('button', 'Folder actions').tap();
+    await project.getByText('Open in').hover();
+    await project.getByText('New Tab').tap();
+
+    await expect(browser.locator(tabFrame(PROJECT))).toHaveCount(2);
+    await expect(browser.locator('.ws-tab.is-active:has-text("project")')).toBeVisible();
+  });
 });

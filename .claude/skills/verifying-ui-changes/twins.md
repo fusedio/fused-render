@@ -42,7 +42,7 @@
 - surfaces: tab strip, left rail, right rail/panel, + menu
 - code: shell/workspace/*, shell/GlobalSidebar.tsx, shell/sidebar-rail-lib.ts
 - must match: every open = a new tab or the exact-address tab; one header band for all columns (D1584); panel chat marks the active tab
-- exceptions: explorer file hop stays in its tab (D1591); canvas/Home/Tasks/Bots single tab
+- exceptions: explorer file hop stays in its tab (D1591); canvas/Home/Tasks/Bots single tab; an Explorer menu's "Open in New Tab" is always a new tab, even on the address on screen (D1702)
 
 ## Item name everywhere (favourite, tab, recent)
 - surfaces: + menu Favourites, /new-tab Favourites, tab strip label, Recent rows, rail place tag

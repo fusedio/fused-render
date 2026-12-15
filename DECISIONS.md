@@ -5612,6 +5612,7 @@ Amended by D1620.
 ## D1557: Tabs mode: "new tab" and "new window" open a host tab, in browser and desktop app (2026-12-02)
 Superseded by D1571 ("launcher picks open a tab of the front host window").
 Superseded by D1580 ("File → New Window reads New Tab and opens the host's + menu").
+Amended by D1702 (an Explorer menu's Open in New Tab is always a new tab).
 - **Decision.** With a host, every in-app way to open a page in a new tab or window opens a host tab; external URLs are unchanged. The host classifies (`WorkspaceHostApi.openInNewTab`, `tabPageUrl`). One bubble-phase click/auxclick listener per shell document (and nested same-origin frames) takes Cmd/middle/`_blank` clicks; rows that navigate on every click ask `takeNewTabClick`. Natively, a page announces host-ness on a `fusedWorkspace` script channel, and native opens go to the front host via `fused:ws-native-open` carrying only the path. Sized popups and `/api/…` OAuth popups stay popups.
 - **Why.** Owner ruling; must work in a plain browser, so the frontend does it and native is a second net. Capture phase would run before React handlers and open the wrong URL. Rejected: a classifier copy in `platform/` (cannot import shell; copies drift); native reading the preference (a window booted before a toggle differs); evaluated return values (Chromium cannot return one).
 
@@ -6154,6 +6155,7 @@ Amends D1666.
 
 ## D1672: The `s3://` page is a folder of linked buckets, with the dashboard folded at the end (2026-12-14)
 Amends D1642.
+Amended by D1702 (its background and bucket rows get the read-only menus).
 - **Decision.** The bare `s3://` page lists each linked bucket index as an explorer folder row (the listing's look and keys). A prefix index reads `bucket/prefix` and opens its prefix; one that cannot open yet is dimmed, its state in words, its remedy as tooltip. The old dashboard (totals, bucket table with Sync / Remove / Retry / Open, Refresh all) sits in one fold after the rows, closed unless no bucket opens. Search is the crumb bar's own field, as in a bucket (owner: "search should be like explorer"); matches replace the rows. In S3, D1642's scope switch reads "All S3 | <folder>": "All S3" opens this page on the query, with "All S3" selected and the folder's chip leading back. The bar has Up (disabled) and `⋮` (Open in New Tab, Copy path, Refresh all). No file operations on its rows.
 - **Why.** Owner: "s3:// is like a dashboard. what i want is a explorer view where folders are the s3 buckets … so i can easily navigate in and out of the main s3 'home'." The rows reuse the listing's markup, not the real Listing, which assumes a real folder (selection, drag, menus, in-folder search).
 
@@ -6208,3 +6210,8 @@ Amends D1640, D1673, D1685.
 Amends D1639.
 - **Decision.** One model in `platform/lib/bot-status`: `botDot` (D1639's rule) and `botStatusWords` — "running", "waiting for you", "paused", "error", and nothing for idle. Used by the Bots page (its `statusLabel` adds the step), Home's Bots card, the left bar's faces, cards, menus and labels, the left +'s list, Cmd+K, the native launcher and the Dock bubble. Cmd+K and the launcher draw a bot's dot as every bot icon does (red for `error` and `waiting`, blinking yellow for `running`), not the apps' green "open" dot. The Dock's and launcher's row flag `running` is `status == "running"` only (was anything not idle). Home's card shows the status once, in its pill (none when idle), with the detail or the last message under the name; "Something went wrong" and "Idle" are gone. A card no longer says "idle" over an error the reader ignored.
 - **Why.** Owner, 2026-12-15, on the QA report: "status inconsistency should be fixed" — Calm-Bot in `error` was green in Cmd+K and red on Home and the bar; Home said "Something went wrong" and "Idle • idle"; a card said "idle" under a red error.
+
+## D1702: An Explorer menu's "Open in New Tab" always opens a new tab, and the Explorer's menus name and reach the same things (2026-12-15)
+Amends D1557, D1672.
+- **Decision.** "Open in New Tab" in the Explorer's menus (a row's, the folder's `⋮`, bar and background, a file's, a crumb's, S3's) adds a tab at the end even when a tab already shows that address, the one on screen included (`openInNewTab(url, { copy: true })`, `planNewTabOpen`). Pages that are one tab by rule keep their one tab. Cmd/middle clicks and other doors keep WS-51's rule. A right-click on an ancestor crumb opens that folder's menu, Open in ▸ New Tab · Finder · Terminal (an S3 crumb: Open in New Tab); it opened the current folder's. An S3 file's "Copy Address" reads "Copy path". The `s3://` page gets the folder menu on its background, and a bucket row gets Open in New Tab · Copy path, as an S3 folder's row does.
+- **Why.** Owner on QA files-2 (2026-12-15): "Open in New Tab" on the current folder did nothing (the tab already there was shown); "make sense of options and see if the options are consistent and functionality is there".

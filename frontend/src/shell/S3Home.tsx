@@ -28,10 +28,11 @@
 // draws its own (Listing.tsx), under the scope switch with "All S3" selected.
 // A bucket's "All S3" lands here with its query (`?q=`) and itself as `?sel=`
 // (search-scope.ts allS3Hop), which adds that folder's chip to lead back, as a
-// local folder's chip does from "This Mac". The `⋮` and the bar's right-click
-// hold a bucket's folder menu: Open in New Tab, Copy path, Refresh (every
-// bucket).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+// local folder's chip does from "This Mac". The `⋮`, the bar's right-click
+// and the background's hold a bucket's folder menu: Open in New Tab, Copy
+// path, Refresh (every bucket); a bucket row's right-click, an S3 folder
+// row's: Open in New Tab, Copy path (D1702).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
@@ -527,17 +528,20 @@ function writeDashboardOpen(open: boolean) {
 
 /** The linked buckets as the explorer's own folder rows (Listing.tsx's
  *  `listing-table` and `tr.row` markup): a click or Enter opens one, Up/Down
- *  move through them. No file operation at this level: no drag, no menu, no
- *  multi-select. A bucket that cannot open yet is a dimmed row with its state
- *  in words and, as its tooltip, how to get it. */
+ *  move through them. No file operation at this level: no drag, no
+ *  multi-select; a right-click opens the read-only row menu an S3 folder's
+ *  row has (`onMenu`). A bucket that cannot open yet is a dimmed row with its
+ *  state in words and, as its tooltip, how to get it. */
 function BucketFolders({
   rows,
   selected,
   onOpen,
+  onMenu,
 }: {
   rows: BucketFolderRow[];
   selected: string | null;
   onOpen: (row: BucketFolderRow) => void;
+  onMenu: (e: ReactMouseEvent, row: BucketFolderRow) => void;
 }) {
   return (
     <table className="listing-table">
@@ -571,6 +575,7 @@ function BucketFolders({
               if (!r.open || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               onOpen(r);
             }}
+            onContextMenu={(e) => onMenu(e, r)}
           >
             <td className="name">
               {/* Dimmed by its content, not the row: the row's rule stays whole. */}
@@ -857,16 +862,23 @@ function S3HomeBody({ home }: { home: string }) {
   useEffect(() => setHighlight(null), [trimmed]);
 
   // THE FOLDER MENU, a bucket's own (Listing.tsx's buildFolderMenu over an S3
-  // folder): the `⋮` at the bar's end and a right-click on the bar.
-  const folderMenu = (): MenuEntry[] =>
+  // folder): the `⋮` at the bar's end, a right-click on the bar and on the
+  // page's background. A bucket's ROW gets what an S3 folder's row gets
+  // (useFileOps.rowMenu, read-only): Open in New Tab · Copy path (D1702).
+  const addressMenu = (addr: string, opts?: { refresh?: boolean; closed?: string }): MenuEntry[] =>
     entryMenu("plain", {
       openIn: [
         {
           label: "New Tab",
           icon: MenuIcons.newTab,
+          // A bucket not downloaded yet opens nowhere: its hint says how.
+          disabled: !!opts?.closed,
+          title: opts?.closed,
           onClick: () => {
-            const url = urlForFsPath(REMOTE_HOME);
-            if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+            const url = urlForFsPath(addr);
+            // A new tab, even when one shows that address already — this one
+            // included (D1702).
+            if (!openInNewTab(url, { copy: true })) window.open(url, "_blank", "noopener");
           },
         },
       ],
@@ -875,16 +887,29 @@ function S3HomeBody({ home }: { home: string }) {
           label: "Copy path",
           icon: MenuIcons.copyPath,
           onClick: () =>
-            void copyToClipboard(REMOTE_HOME).then((ok) => {
+            void copyToClipboard(addr).then((ok) => {
               if (ok) notify({ title: "Path copied", tone: "info" });
             }),
         },
       ],
-      refresh: [{ label: "Refresh", icon: MenuIcons.refresh, disabled: busy, onClick: refreshAll }],
+      refresh: opts?.refresh ? [{ label: "Refresh", icon: MenuIcons.refresh, disabled: busy, onClick: refreshAll }] : [],
     });
+  const folderMenu = (): MenuEntry[] => addressMenu(REMOTE_HOME, { refresh: true });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const openMenuRef = useRef<(x: number, y: number) => void>(() => {});
   openMenuRef.current = (x, y) => setMenu({ x, y, items: folderMenu() });
+  // The background's right-click: the folder menu, as a folder's listing
+  // background has it. Not on a row (a bucket's has its own; a search hit,
+  // like a folder search's, none) nor on a control.
+  const onBackgroundMenu = (e: ReactMouseEvent) => {
+    if ((e.target as Element | null)?.closest("tr, a, button, input, textarea")) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items: folderMenu() });
+  };
+  const onBucketMenu = (e: ReactMouseEvent, r: BucketFolderRow) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items: addressMenu(r.url, { closed: r.open ? undefined : r.hint }) });
+  };
   useEffect(() => publishTopbarMenu((x, y) => openMenuRef.current(x, y)), []);
   // An open menu owns the keyboard: the rows' keys stand down (isOverlayOpen).
   useLayoutEffect(() => {
@@ -1031,7 +1056,11 @@ function S3HomeBody({ home }: { home: string }) {
         <div className="listing-main">
           {/* Rows answering an earlier query are dimmed while the next
               answer is out, as a folder's are. */}
-          <div className={"listing-scroll" + (trimmed && remote.held ? " listing-stale" : "")} ref={tableRef}>
+          <div
+            className={"listing-scroll" + (trimmed && remote.held ? " listing-stale" : "")}
+            ref={tableRef}
+            onContextMenu={onBackgroundMenu}
+          >
             {trimmed ? (
               <SearchTable
                 query={trimmed}
@@ -1045,7 +1074,7 @@ function S3HomeBody({ home }: { home: string }) {
               />
             ) : (
               <>
-                <BucketFolders rows={folderRows} selected={sel} onOpen={open} />
+                <BucketFolders rows={folderRows} selected={sel} onOpen={open} onMenu={onBucketMenu} />
                 {/* The dashboard, folded at the end of the list. */}
                 <Collapsible
                   open={dashboardOpen}
