@@ -138,7 +138,7 @@ function grabMiss(el: Element, node: Element): boolean {
  *  walk goes on through the box's own layers (a stretched link over a title
  *  in it still reaches the title) and ends where it would leave the box, so
  *  nothing it covers captions a point on it — the side panel over the tab
- *  strip (D1687: its empty space showed the covered tab's title). */
+ *  strip (D1688: its empty space showed the covered tab's title). */
 export function hintInStack(stack: Iterable<Element>): Element | null {
   let box: Element | null = null;
   for (const node of stack) {

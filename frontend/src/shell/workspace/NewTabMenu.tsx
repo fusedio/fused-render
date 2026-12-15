@@ -305,7 +305,7 @@ function KindMenu({
         sideOffset={6}
         collisionBoundary={bound}
         aria-label={kind.title}
-        // Over the tabs, a row is not the covered tab's caption (D1687).
+        // Over the tabs, a row is not the covered tab's caption (D1688).
         data-hint-stop=""
         className={className + " ws-newmenu-searchable"}
         style={heldWidth === null ? undefined : { width: heldWidth }}
@@ -649,7 +649,7 @@ export default function NewTabMenu({
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
   const rail_ = nest && rail && open ? railMenuTasks() : null;
-  // WHAT THE + MAKES, IN ITS NAME (D1687): the left bar's + is the tasks list
+  // WHAT THE + MAKES, IN ITS NAME (D1688): the left bar's + is the tasks list
   // with "New task in …" at its head, so it says "New task"; the tab bar's +
   // (and the left one without the nested menu) opens a tab.
   const plusWord = nest && rail ? "New task" : "New tab";
@@ -1061,7 +1061,7 @@ export default function NewTabMenu({
               tabIndex={-1}
               aria-label="New tab"
               // The app's instant caption (platform/lib/hints), not the
-              // browser's slow `title` (D1687); gone while the menu stands.
+              // browser's slow `title` (D1688); gone while the menu stands.
               data-hint={open ? "" : "New tab"}
             >
               <Plus size={14} strokeWidth={2} aria-hidden="true" />
@@ -1082,7 +1082,7 @@ export default function NewTabMenu({
         aria-label={plusWord}
         // A right-click on the strip opens it over the tabs: its rows (and its
         // lists', above) are not the covered tab's caption (platform/lib/hints
-        // `data-hint-stop`; D1687).
+        // `data-hint-stop`; D1688).
         data-hint-stop=""
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}

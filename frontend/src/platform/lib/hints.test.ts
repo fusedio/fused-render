@@ -51,7 +51,7 @@ describe("grabVerdict (D1641: the drag hint is where a press drags)", () => {
   });
 });
 
-describe("hintInStack (D1687: nothing covered captions what covers it)", () => {
+describe("hintInStack (D1688: nothing covered captions what covers it)", () => {
   // A stand-in node whose `closest` answers `[data-hint]` with its own hinted
   // element and the stop / box selectors with what it lies in.
   type F = Element & Fake;

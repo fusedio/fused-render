@@ -336,7 +336,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       role="complementary"
       // Nothing it covers captions a point on it (platform/lib/hints
       // `data-hint-box`): over the tabs (`overlay`), its empty space and its
-      // head's away-from-grab parts showed the covered tab's title (D1687).
+      // head's away-from-grab parts showed the covered tab's title (D1688).
       data-hint-box=""
     >
       {/* Over the tabs it does not resize (it covers the row). */}
@@ -352,7 +352,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       <div
         className={"ws-panel-col" + (detachable ? " is-detachable" : "")}
         onPointerDown={onHeadDown}
-        // …AND ITS CAPTION (D1687; owner: a hint for "click and drag to pin"
+        // …AND ITS CAPTION (D1688; owner: a hint for "click and drag to pin"
         // on the expanded window): where the grab cursor shows, the rail
         // windows' own words (useCardMove `grabHint`) — on the head row only,
         // never on its controls (platform/lib/hints `data-hint-grab`).

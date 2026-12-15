@@ -92,7 +92,7 @@ export const MOVE_CONTROL_SELECTOR =
 
 /** THE CAPTION WHERE A HEAD DRAG PINS (D1641): a rail window's head row
  *  (useCardMove `grabHint`) and the side panel's chat head, which a drag
- *  takes out as a pinned window (D1687; WorkspacePanel). One string, so the
+ *  takes out as a pinned window (D1688; WorkspacePanel). One string, so the
  *  two say the same thing. */
 export const DRAG_TO_PIN_HINT = "Click and drag to pin the chat";
 

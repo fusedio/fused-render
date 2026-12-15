@@ -5744,6 +5744,7 @@ Amended by D1596 (an exception to its exact-address rule).
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
 Amended by D1625 (the cap is 235px).
+Amended by D1687 (past the tabs' floor the window's own tabs scroll, the shown one in view).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -6012,7 +6013,7 @@ Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed)
 Amends D1635.
 Amended by D1644 (20px icons; the favourites too).
 Amended by D1659 (the resize border is the same line; the caption stands nearer).
-Amended by D1687 (the side panel's chat head says the same).
+Amended by D1688 (the side panel's chat head says the same).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
@@ -6083,7 +6084,7 @@ Amended by D1664.
 
 ## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
 Amends D1621, D1622.
-Amended by D1687 (the + is named and captioned "New task").
+Amended by D1688 (the + is named and captioned "New task").
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
 - **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
 
@@ -6175,7 +6176,12 @@ Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
-## D1687: The left bar's + is "New task"; tab titles and the strip's + use the app's caption; the panel chat's head says "Click and drag to pin the chat" (2026-12-15)
+## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
+Amends D1586.
+- **Decision.** Tabs still shrink first (D1586). Once the window's own tabs are at their floor they scroll sideways instead of clipping: no scrollbar or arrows, the wheel or a trackpad moves them, a 20px fade marks an end with more tabs. Home and the pins stay put. The shown tab is scrolled into view, clear of the fades and the chevron, whenever it changes, a tab opens or closes, or the bar narrows; a wheel scroll is not undone by a re-render. The chevron's tab search still lists every tab. The panel's narrow-window drawer starts below the strip.
+- **Why.** QA: at 390, 900 and 1100px the shown tab sat past the bar's end or under the chevron, and at 390 the panel covered the strip. Chrome shrinks tabs (D1586) but leaves no answer past the floor. Firefox and VS Code scroll the strip and keep the selected tab in view, Firefox with pinned tabs fixed. A list-only overflow menu hides the shown tab; wrapping costs page height.
+
+## D1688: The left bar's + is "New task"; tab titles and the strip's + use the app's caption; the panel chat's head says "Click and drag to pin the chat" (2026-12-15)
 Amends D1641, D1660.
 - **Decision.** The left bar's + (its menu is the tasks list) is named and captioned "New task"; the tab bar's + reads "New tab", no shortcut. A tab's whole title (with its notes), its × ("Close tab") and the strip's + show in the app's instant caption (`data-hint`, D474) instead of the browser's slow `title`; a tab being dragged shows none. The side panel's chat head, which a drag takes out as a pinned window, shows the rail windows' caption "Click and drag to pin the chat" on its first row's empty space only (`data-hint-grab`), while the chat can be taken out, and the rail's door cards wear it as the chat windows do; all read one string (`DRAG_TO_PIN_HINT`). No caption shows through what covers it: the tab and + menus stop it (`data-hint-stop`), the side panel over the tabs keeps it inside itself (`data-hint-box`).
 - **Why.** Owner QA (you-3, you-4, you-5): tab titles at once, not after the browser's delay; the left + makes a task; the panel had no drag-to-pin hint. Owner, 2026-12-15: "remove ctrl + T thing we don't need that".

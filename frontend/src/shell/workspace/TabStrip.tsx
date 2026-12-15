@@ -16,8 +16,15 @@
 // of tab should be length of tab icon + word" — 2026-12-02's "fit its name"
 // stands; its cap is 235px, D1625); when the tabs no longer fit they all shrink
 // together (workspace.css, pure flex), an inactive one down to its icon
-// alone, the shown one never below its icon and its ×. Past that the strip
-// clips; the chevron's tab search still reaches every tab. THE × shows only
+// alone, the shown one never below its icon and its ×. PAST THAT THE
+// WINDOW'S OWN TABS SCROLL SIDEWAYS, AND THE SHOWN TAB IS ALWAYS IN VIEW
+// (D1687; Firefox's and VS Code's overflow, where 2026-12-04 had the strip
+// clip and the shown tab could sit past the bar's end or under the chevron):
+// Home and the pins stand still before them (`.ws-strip-pins`), the rest is a
+// run that scrolls (`.ws-strip-run`) — no scrollbar, a fade on each end that
+// has more tabs, the wheel or a trackpad moves it — and the shown tab is
+// scrolled to whenever it changes, a tab opens or closes, or the bar narrows
+// (`revealShown`). The chevron's tab search still lists every tab. THE × shows only
 // under the pointer, over the name's end, no seat of its own — and on an
 // inactive tab only while the tab is wide enough, by Chrome's own cutoff
 // (`fit`, below). CLOSED BY ITS ×, a tab leaves the others at the width they
@@ -87,7 +94,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
-import { dragPlace, dragShift, pressMove, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
+import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -101,6 +108,7 @@ interface Drag {
   from: number;
   boxes: DragBox[];
   limit: number;
+  start: number;
   left: number;
   step: number;
   /** Where it stands now: its offset and the slot it is over. */
@@ -236,6 +244,30 @@ function shrunkWidths(els: Iterable<HTMLElement>): number[] {
     out.push(el.getBoundingClientRect().width);
   }
   return out;
+}
+
+/** How far the shown tab stands clear of a strip edge that has more tabs
+ *  past it: the width of that edge's fade (workspace.css `.ws-strip-run`
+ *  `data-more-*`), so the tab is never under it. */
+const REVEAL_MARGIN = 20;
+
+/** THE STRIP'S FADES (D1687): which ends have tabs scrolled out past them. */
+function markEdges(strip: HTMLElement) {
+  const max = strip.scrollWidth - strip.clientWidth;
+  strip.toggleAttribute("data-more-start", max > 0.5 && strip.scrollLeft > 0.5);
+  strip.toggleAttribute("data-more-end", max > 0.5 && max - strip.scrollLeft > 0.5);
+}
+
+/** Scroll `strip` so `el` stands wholly in it (`revealDelta`). Instant: the
+ *  tab the reader switched to is simply there. */
+function bringIntoStrip(strip: HTMLElement, el: HTMLElement) {
+  if (strip.scrollWidth - strip.clientWidth > 0.5) {
+    const delta = revealDelta(strip.getBoundingClientRect(), el.getBoundingClientRect(), REVEAL_MARGIN);
+    if (delta !== 0) strip.scrollLeft += delta;
+  }
+  // Marked even when the tabs fit now: a run already at 0 fires no scroll
+  // to clear a fade left from when they did not.
+  markEdges(strip);
 }
 
 /** WHAT A TAB SHOWS AT ITS WIDTH, marked on the tab itself (`data-icon-only`,
@@ -384,12 +416,28 @@ function TabStrip({
   // (the bar filling, the panel dragged, the window narrowed), and after every
   // render — a title can change under a tab the bar holds at one width.
   const fitWatch = useRef<ResizeObserver | null>(null);
+  // A tab's size changed: the shown one is brought into view on the next
+  // frame (a scroll inside a resize observer's callback can move the boxes
+  // again in the same frame).
+  const revealSoon = useRef<() => void>(() => {});
+  useEffect(() => {
+    let raf = 0;
+    revealSoon.current = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => revealShown.current());
+    };
+    return () => {
+      cancelAnimationFrame(raf);
+      revealSoon.current = () => {};
+    };
+  }, []);
   const watched = useRef(new Set<HTMLElement>()).current;
   useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const ro = (fitWatch.current ??= new ResizeObserver((entries) => {
       markFit(entries.map((e) => e.target as HTMLElement));
       readFull.current();
+      revealSoon.current();
     }));
     const now = new Set<HTMLElement>(tabEls.values());
     for (const el of watched) {
@@ -426,6 +474,75 @@ function TabStrip({
   // A settle still running: finishes it at once (a new lift, the next drop).
   const settling = useRef<(() => void) | null>(null);
   const stripEl = useRef<HTMLDivElement | null>(null);
+  // THE WINDOW'S OWN TABS' RUN, the strip's scroller (D1687): Home and the
+  // pins stand before it and never scroll, as Firefox's pinned tabs.
+  const runEl = useRef<HTMLDivElement | null>(null);
+  const groups = [
+    { key: "pins", ref: undefined, className: "ws-strip-pins", tabs: tabs.filter((t) => t.home || t.pinned) },
+    { key: "run", ref: runEl, className: "ws-strip-run", tabs: tabs.filter((t) => !t.home && !t.pinned) },
+  ];
+
+  // THE SHOWN TAB STAYS IN VIEW (header; D1687). Scrolled to when it changes,
+  // when the count of tabs changes (one opened or closed beside it), and when
+  // the strip or a tab changes size (the window, the panel's seam, the tabs
+  // shrinking) — never on a plain re-render, so a wheel that scrolled the
+  // strip on purpose is not undone by a title update. Not while a tab is
+  // pressed or dragged (the drag measures the strip as it stands) or a ×
+  // close holds the widths (the next × must stay under the pointer) — and
+  // again once each is over: a drag letting go (`lift`), the order changing
+  // (its drop landing) and the hold letting go bring it back.
+  const shownId = tabs.find((t) => t.active)?.id ?? null;
+  const order = tabs.map((t) => t.id).join("\n");
+  const holding = hold !== null;
+  const lifted = lift !== null;
+  const revealShown = useRef<() => void>(() => {});
+  revealShown.current = () => {
+    const strip = runEl.current;
+    if (!strip) return;
+    const el = shownId ? tabEls.get(shownId) : undefined;
+    if (el && strip.contains(el) && !drag.current && !hold) bringIntoStrip(strip, el);
+    else markEdges(strip);
+  };
+  useLayoutEffect(() => {
+    revealShown.current();
+  }, [shownId, order, holding, lifted]);
+  useEffect(() => {
+    const strip = runEl.current;
+    const bar = stripEl.current;
+    if (!strip || !bar) return;
+    const onScroll = () => markEdges(strip);
+    // THE WHEEL SCROLLS IT SIDEWAYS (a mouse has no sideways wheel): only
+    // while there is somewhere to scroll, and a trackpad's own sideways
+    // swipe and a zoom (ctrl-wheel, a pinch) are left to the browser. Heard
+    // on the strip, over the run's box: the run lets presses through to
+    // the pin under its edge (`pointer-events`), so a wheel over the gaps
+    // between its tabs lands on the strip.
+    const onWheel = (e: WheelEvent) => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      if (max <= 0.5 || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const r = strip.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right) return;
+      e.preventDefault();
+      strip.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * strip.clientWidth : e.deltaY;
+    };
+    strip.addEventListener("scroll", onScroll, { passive: true });
+    bar.addEventListener("wheel", onWheel, { passive: false });
+    let raf = 0;
+    const ro =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(() => revealShown.current());
+          });
+    ro?.observe(strip);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      strip.removeEventListener("scroll", onScroll);
+      bar.removeEventListener("wheel", onWheel);
+    };
+  }, []);
   // THE DRAGGED TAB FOLLOWS THE POINTER from the move itself (`Lift`).
   const follow = (id: string, dx: number | null) => {
     const el = tabEls.get(id);
@@ -463,6 +580,7 @@ function TabStrip({
       from: 0,
       boxes: [],
       limit: Infinity,
+      start: -Infinity,
       left: 0,
       step: 0,
       dx: 0,
@@ -504,22 +622,27 @@ function TabStrip({
       const own = rs[from];
       // The gap between two tabs, as laid out (none with one tab).
       const gap = rs.length > 1 ? Math.max(0, (from > 0 ? own.left - rs[from - 1].right : rs[from + 1].left - own.right)) : 0;
-      // The strip clips past its content box (`overflow: clip`): the tab
-      // never travels where it would not be seen.
-      const strip = stripEl.current;
-      const limit = strip ? strip.getBoundingClientRect().right - (parseFloat(getComputedStyle(strip).paddingRight) || 0) : Infinity;
+      // The tab never travels where it would not be seen: past either end
+      // of the window's tabs' run (a scroller, D1687) — or of the strip, for
+      // a pin.
+      const strip = me.pinned ? stripEl.current : runEl.current;
+      const sr = strip?.getBoundingClientRect();
+      const cs = strip ? getComputedStyle(strip) : null;
+      const limit = sr && cs ? sr.right - (parseFloat(cs.paddingRight) || 0) : Infinity;
+      const start = sr && cs ? sr.left + (parseFloat(cs.paddingLeft) || 0) : -Infinity;
       Object.assign(d, {
         moved: true,
         group,
         from,
         boxes: rs.map((r) => ({ left: r.left, width: r.width })),
         limit,
+        start,
         left: own.left,
         step: own.width + gap,
         to: -1,
       });
     }
-    const place = dragPlace(d.boxes, d.from, dx, d.limit);
+    const place = dragPlace(d.boxes, d.from, dx, d.limit, d.start);
     d.dx = place.dx;
     follow(d.id, d.dx);
     if (place.to === d.to) return;
@@ -625,9 +748,10 @@ function TabStrip({
       e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
     if (to < 0 || to >= tabs.length || to === i) return;
     e.preventDefault();
-    // The strip never scrolls (`overflow: clip`): a tab it clips takes the
-    // keys unseen — the tab search lists it.
-    tabEls.get(tabs[to].id)?.focus({ preventScroll: true });
+    // The focused tab is scrolled into the strip (D1687), never the page.
+    const el = tabEls.get(tabs[to].id);
+    el?.focus({ preventScroll: true });
+    if (el && runEl.current?.contains(el)) bringIntoStrip(runEl.current, el);
   };
 
   return (
@@ -655,88 +779,94 @@ function TabStrip({
           lets go of the hold. */}
       <TabSearch tabs={tabs} onSelect={onSelect} onClose={onClose} icon={searchIcon} onOpen={releaseHold} />
       <div ref={stripEl} className={"ws-strip" + (lift ? " is-dragging" : "")} role="tablist" aria-label="Pages">
-        {tabs.map((t) => (
-          <div
-            key={t.id}
-            ref={(el) => {
-              if (el) tabEls.set(t.id, el);
-              else tabEls.delete(t.id);
-            }}
-            role="tab"
-            aria-selected={t.active}
-            tabIndex={t.id === stopId ? 0 : -1}
-            // The whole title in the app's instant caption (platform/lib/hints),
-            // not the browser's slow `title` (D1687); none while a drag moves it.
-            data-hint={lift ? "" : t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
-            aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : t.pinned ? t.label : undefined}
-            className={
-              "ws-tab" +
-              (t.active ? " is-active" : "") +
-              (t.home ? " is-home" : "") +
-              (t.pinned ? " is-pinned" : "") +
-              (t.closable ? " is-closable" : "") +
-              (lift?.id === t.id ? " is-dragged" : "")
-            }
-            onClick={() => {
-              // The release of a drag is no click.
-              if (dragged.current) {
-                dragged.current = false;
-                return;
-              }
-              onSelect(t.id);
-            }}
-            onPointerDown={(e) => onTabPointerDown(e, t)}
-            // The browser's own drag (a label's text, an icon) is never the
-            // tab's: it would cancel the pointer.
-            onDragStart={(e) => e.preventDefault()}
-            onPointerMove={onTabPointerMove}
-            onPointerUp={(e) => {
-              if (drag.current?.pointerId === e.pointerId) endDrag(true);
-            }}
-            onPointerCancel={() => endDrag(false)}
-            onLostPointerCapture={(e) => {
-              if (drag.current?.pointerId === e.pointerId) endDrag(true);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (!t.home) setMenu({ tab: t, x: e.clientX, y: e.clientY });
-            }}
-            onKeyDown={(e) => onKeyDown(e, t)}
-            // Held at its width after a × close (above), till the pointer
-            // leaves the bar.
-            // …and, while a drag is on (which lets go of any hold), where it
-            // has moved (`liftStyle`).
-            style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : liftStyle(t)}
-          >
-            <TabIcon tab={t} />
-            {/* ON THE ICON'S CORNER, out of flow (`.ws-tab-notes`): the tab
-                keeps its width, the × its seat over the label's end, and a
-                pinned tab its icon. */}
-            {t.notes ? (
-              <span className="ws-tab-notes" aria-hidden="true">
-                {t.notes > 9 ? "9+" : t.notes}
-              </span>
-            ) : null}
-            <span className="ws-tab-label">{t.label}</span>
-            {t.closable && !t.home && (
-              <button
-                type="button"
-                className="ws-tab-close"
-                tabIndex={-1}
-                aria-label={`Close ${t.label}`}
-                data-hint="Close tab"
-                onPointerDown={(e) => {
-                  closeBy.current = e.pointerType || "mouse";
+        {/* TWO RUNS (D1687): Home and the pins, which never scroll, then the
+            window's own tabs, which scroll once they are down to their floor. */}
+        {groups.map((g) => (
+          <div key={g.key} ref={g.ref} className={g.className} role="presentation">
+            {g.tabs.map((t) => (
+              <div
+                key={t.id}
+                ref={(el) => {
+                  if (el) tabEls.set(t.id, el);
+                  else tabEls.delete(t.id);
                 }}
-                onClick={(e) => {
+                role="tab"
+                aria-selected={t.active}
+                tabIndex={t.id === stopId ? 0 : -1}
+                // The whole title in the app's instant caption (platform/lib/hints),
+                // not the browser's slow `title` (D1688); none while a drag moves it.
+                data-hint={lift ? "" : t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
+                aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : t.pinned ? t.label : undefined}
+                className={
+                  "ws-tab" +
+                  (t.active ? " is-active" : "") +
+                  (t.home ? " is-home" : "") +
+                  (t.pinned ? " is-pinned" : "") +
+                  (t.closable ? " is-closable" : "") +
+                  (lift?.id === t.id ? " is-dragged" : "")
+                }
+                onClick={() => {
+                  // The release of a drag is no click.
+                  if (dragged.current) {
+                    dragged.current = false;
+                    return;
+                  }
+                  onSelect(t.id);
+                }}
+                onPointerDown={(e) => onTabPointerDown(e, t)}
+                // The browser's own drag (a label's text, an icon) is never the
+                // tab's: it would cancel the pointer.
+                onDragStart={(e) => e.preventDefault()}
+                onPointerMove={onTabPointerMove}
+                onPointerUp={(e) => {
+                  if (drag.current?.pointerId === e.pointerId) endDrag(true);
+                }}
+                onPointerCancel={() => endDrag(false)}
+                onLostPointerCapture={(e) => {
+                  if (drag.current?.pointerId === e.pointerId) endDrag(true);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
                   e.stopPropagation();
-                  closeByPointer(t.id);
+                  if (!t.home) setMenu({ tab: t, x: e.clientX, y: e.clientY });
                 }}
+                onKeyDown={(e) => onKeyDown(e, t)}
+                // Held at its width after a × close (above), till the pointer
+                // leaves the bar.
+                // …and, while a drag is on (which lets go of any hold), where it
+                // has moved (`liftStyle`).
+                style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : liftStyle(t)}
               >
-                <X size={12} strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
+                <TabIcon tab={t} />
+                {/* ON THE ICON'S CORNER, out of flow (`.ws-tab-notes`): the tab
+                    keeps its width, the × its seat over the label's end, and a
+                    pinned tab its icon. */}
+                {t.notes ? (
+                  <span className="ws-tab-notes" aria-hidden="true">
+                    {t.notes > 9 ? "9+" : t.notes}
+                  </span>
+                ) : null}
+                <span className="ws-tab-label">{t.label}</span>
+                {t.closable && !t.home && (
+                  <button
+                    type="button"
+                    className="ws-tab-close"
+                    tabIndex={-1}
+                    aria-label={`Close ${t.label}`}
+                    data-hint="Close tab"
+                    onPointerDown={(e) => {
+                      closeBy.current = e.pointerType || "mouse";
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeByPointer(t.id);
+                    }}
+                  >
+                    <X size={12} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -751,7 +881,7 @@ function TabStrip({
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          // It opens over the tab: the tab's caption is not its rows' (D1687).
+          // It opens over the tab: the tab's caption is not its rows' (D1688).
           hintStop
           autoFocus={menu.kbd === true}
           onClose={() => {
