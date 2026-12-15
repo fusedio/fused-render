@@ -407,7 +407,7 @@ import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./Ra
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
-import { inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
+import { inboxBotKeep, inboxItems, inboxListBots, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -1104,13 +1104,15 @@ export function ClaudeRail({
   // A BOTS TAB OPEN LISTS EVERY BOT (D1685; owner, 2026-12-14: "when tab is
   // open we show all tasks, so by that logic we should show all bots based
   // on status and recency"): as an open tab lists all its tasks, whatever
-  // they say; `inboxItems` orders them by status, then recency.
+  // they say; `inboxItems` orders them by status, then recency. EXPERTS
+  // TOO (D1690; rail-inbox `inboxListBots`): the Bots page and the left +
+  // list them, so the bar reaches them as well.
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
       inbox && botsOffered
         ? inboxKeep(
-            inboxCardBots(botRows),
+            inboxListBots(botRows),
             (b) => b.id,
             (b) => botsTabs.open || inboxWantsBot(b),
             {
@@ -3297,7 +3299,7 @@ export function ClaudeRail({
             (peeked && botPinned ? " is-pinned" : "") +
             pinRing(botPinIds.includes(b.id))
           }
-          aria-label={`${name} — ${botStatusWords(b.status)}`}
+          aria-label={[name, botStatusWords(b.status)].filter(Boolean).join(" — ")}
           data-hint={hovers ? "" : name}
           data-hint-title={name}
           data-hint-side={railOpensTo()}
@@ -3531,7 +3533,7 @@ export function ClaudeRail({
    *  place in the left tab comes with it (owner, 2026-12-07: "click from
    *  dropdown +9 one doesn't open the active tab"; `showPlaceTab`). */
   const openInPanel = (t: TaskPulseTask, row: Task | null): boolean => {
-    // ONE COMPOSER PER DRAFT (D1691): a draft whose New task card stands is
+    // ONE COMPOSER PER DRAFT (D1692): a draft whose New task card stands is
     // the card's, from every door — a ring, a count-list row or the + menu's
     // rows, seated or not (Bugbot on #2992).
     if (row && isDraftTask(row) && !!card?.pop && card.door === t.key) return false;
@@ -3548,7 +3550,7 @@ export function ClaudeRail({
    *  2026-12-14: "like the rail inbox items they should directly open single
    *  click"): its tab and its chat, no card — bar a pinned task (its window
    *  is raised), as the ring; a draft opens in the panel too, its words in
-   *  the composer (D1691). */
+   *  the composer (D1692). */
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
@@ -3567,7 +3569,7 @@ export function ClaudeRail({
     hideHint();
     clearUnread(t);
     setLastChat(lastChatId(t));
-    // A draft opens its New task card — bar one the panel holds (D1691,
+    // A draft opens its New task card — bar one the panel holds (D1692,
     // rail-panel `panelTakesDraft`), when no card stands on it already.
     const cardDraft = !!row && isDraftTask(row) && (!panelTakesDraft(row) || (!!card?.pop && card.door === t.key));
     if (!cardFirst && !cardDraft && openInPanel(t, row)) return;
@@ -3682,8 +3684,8 @@ export function ClaudeRail({
           }}
         >
           <span className="claude-rail-more-count" aria-hidden="true">
-            {moreLabel(hidden).slice(0, -1)}
-            <span className="claude-rail-more-plus">+</span>
+            {moreLabel(hidden).replace(/\+$/, "")}
+            {moreLabel(hidden).endsWith("+") ? <span className="claude-rail-more-plus">+</span> : null}
           </span>
         </button>
       </div>
@@ -3843,7 +3845,7 @@ export function ClaudeRail({
             <Face b={subject} />
           </span>
           <span className="hint-row-title">{name}</span>
-          <span className="hint-row-time">{botStatusWords(b.status)}</span>
+          {botStatusWords(b.status) && <span className="hint-row-time">{botStatusWords(b.status)}</span>}
         </div>
       );
       return (
@@ -4079,7 +4081,7 @@ export function ClaudeRail({
               // moment: it still gets its ring, the press waits for the
               // listing.
               const draft = !!row && isDraftTask(row);
-              // A DRAFT'S RING IN THE INBOX (D1691; owner: "draft rings should
+              // A DRAFT'S RING IN THE INBOX (D1692; owner: "draft rings should
               // open the item directly — tab on the left, chat panel on the
               // right"): a listed ring like any other — its click shows its
               // folder's tab and its new chat in the panel, the draft in the
@@ -4358,7 +4360,7 @@ export function ClaudeRail({
                     // (its New task card) nor a pinned task (its window is
                     // raised): `pressRing` below keeps those, and a chat the
                     // panel cannot take.
-                    // A draft too (D1691): the panel's new chat on its
+                    // A draft too (D1692): the panel's new chat on its
                     // target holds it — unless its New task card is up on
                     // it, which the press below shuts (one composer).
                     const cardOnIt = !!card?.pop && card.door === t.key;

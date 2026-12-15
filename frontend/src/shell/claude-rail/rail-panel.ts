@@ -62,7 +62,7 @@ export interface RailPanel {
   /** Is the panel open? Closed, the rail drives nothing (WS-41, header). */
   open: boolean;
   /** A list ring's click: that task's chat — a draft's (`panelTakesDraft`)
-   *  is the new chat on its target, its words in the composer (D1691). False
+   *  is the new chat on its target, its words in the composer (D1692). False
    *  when the task has no chat to open there (the rail then does what it
    *  always did). `first` runs
    *  just before the chat opens, once the panel will take it (the rail's
@@ -77,7 +77,7 @@ export interface RailPanel {
   hide(): void;
 }
 
-/** CAN THE PANEL OPEN THIS DRAFT (D1691)? A New task draft (`draft:<id>`):
+/** CAN THE PANEL OPEN THIS DRAFT (D1692)? A New task draft (`draft:<id>`):
  *  the panel's new chat on its target holds it in its box (ClaudeChat
  *  `held`, handed by held-draft-handoff), as the New task card's Open does.
  *  An unsent chat of the old `new:<file>` kind is no draft a landing holds,
