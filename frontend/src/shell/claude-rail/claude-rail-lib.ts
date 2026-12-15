@@ -956,14 +956,21 @@ export function queuedEditHref(row: Task | null, status: string): string | null 
 }
 
 /** WHETHER A RAIL RING PAINTS RED OFF `failed` — the List row's and the
- *  panel head's own rule (tasks-lib `ringFailed`: settled lanes only), asked
- *  on the PULSE's status. `failed` is history (the newest run broke) and can
- *  stay true while the chat runs again; passed raw, a running chat wore the
- *  Blocked red on the rail rings (favourites and inbox) and their cards while
- *  the panel head said In progress. The status is the pulse's because the
- *  held listing row can lag it. No row held, no flag. */
-export function railRingFailed(row: Pick<Task, "failed"> | null | undefined, status: string): boolean {
-  return !!row && ringFailed({ status, failed: row.failed } as Pick<Task, "status" | "failed">);
+ *  panel head's own rule (tasks-lib `ringFailed`: settled lanes only).
+ *  `failed` is history (the newest run broke) and can stay true while the
+ *  chat runs again; passed raw, a running chat wore the Blocked red on the
+ *  rail rings (favourites and inbox) and their cards while the panel head
+ *  said In progress. Asked of BOTH statuses: the pulse's (fresher, what the
+ *  ring draws) and the held listing row's, whose `failed` this is — the
+ *  listing can lag the pulse, and a chat that went on and then finished
+ *  cleanly would flash red for that beat (pulse `done`, row still the old
+ *  failure). Red waits until the two agree, as the Tasks List does. No row
+ *  held, no flag. */
+export function railRingFailed(
+  row: Pick<Task, "failed" | "status"> | null | undefined,
+  status: Task["status"],
+): boolean {
+  return !!row && ringFailed(row) && ringFailed({ status, failed: true });
 }
 
 /** What a pressed ring's row reported at the press. */

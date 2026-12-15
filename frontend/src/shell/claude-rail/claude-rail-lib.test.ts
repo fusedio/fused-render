@@ -1288,22 +1288,32 @@ describe("standsOn (D1689)", () => {
 });
 
 describe("railRingFailed (the ring's red off `failed`)", () => {
+  const row = (status: Task["status"], failed = true) => ({ status, failed });
+
   it("paints a settled row whose newest run broke", () => {
-    for (const status of ["blocked", "done", "archived"]) {
-      expect(railRingFailed({ failed: true }, status)).toBe(true);
+    for (const status of ["blocked", "done", "archived"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(true);
     }
   });
 
   it("never paints a chat that is running again: `failed` is history, the status is now", () => {
     // The turn broke on an API error, then the session went on: the pulse
     // says in_progress while the row still carries the old run's `failed`.
-    for (const status of ["in_progress", "queued", "needs_attention", "upcoming"]) {
-      expect(railRingFailed({ failed: true }, status)).toBe(false);
+    for (const status of ["in_progress", "queued", "needs_attention", "upcoming"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(false);
     }
+  });
+
+  it("waits for the listing when the pulse runs ahead of it", () => {
+    // Pulse in_progress, listing still the old blocked row: not red.
+    expect(railRingFailed(row("blocked"), "in_progress")).toBe(false);
+    // Went on, then finished cleanly: pulse done, listing still the running
+    // row with the old failure — no red flash before the listing re-reads.
+    expect(railRingFailed(row("in_progress"), "done")).toBe(false);
   });
 
   it("is false with no listing row held, or a row that did not fail", () => {
     expect(railRingFailed(null, "blocked")).toBe(false);
-    expect(railRingFailed({ failed: false }, "done")).toBe(false);
+    expect(railRingFailed(row("done", false), "done")).toBe(false);
   });
 });
