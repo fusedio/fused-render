@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import fused_render.browser_tabs as bt_pkg
+from fused_render.browser_tabs import host as tab_host
 from fused_render.browser_tabs import profiles as P
 from fused_render.browser_tabs import routes_profiles as R
 from fused_render.server import create_app
@@ -102,6 +103,7 @@ def test_a_missing_or_broken_host_reads_as_no_engine(client, monkeypatch):
 
     monkeypatch.setattr(R, "_host_usable", boom)
     assert R.engine_state() == {"usable": False, "reason": R.NO_ENGINE}
+    assert R.NO_ENGINE is tab_host.NO_ENGINE  # one spelling of the sentence, whichever route says it
 
 
 def test_writes_need_the_x_fused_header(client):

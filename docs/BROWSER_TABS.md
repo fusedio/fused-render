@@ -117,7 +117,18 @@ the new rect.
 main-thread turn and reported as a diff (`StateTracker`, which hides the
 `about:blank` every tab view starts on). The registry bumps the tab's `rev`;
 the page long-polls `GET /api/browser-tabs/tabs/<id>?since=<rev>&wait=25`,
-which holds no thread (an `asyncio.Event` woken by the registry).
+which holds no thread (an `asyncio.Event` woken by the registry). The
+registry has a revision of its own, bumped by any change to any tab: windows
+long-poll `GET /api/browser-tabs/tabs?since=<rev>&wait=25` to see tabs a
+popup or an agent opened (`surfaced: false`) and `POST …/<id>/claim` one
+(first caller wins), so exactly one window adds it to its strip. Waiting
+polls are bounded (256; more answer at once), and `tabs.json` is written
+outside the registry lock, so these checks never wait on the disk.
+
+**Load errors.** A failed main-frame load (the engine reports no other, and
+no cancelled one) sets the tab's `error` to a short sentence ("The site's
+address could not be found."; never the URL); the next load that finishes
+without failing, or a move to another URL, clears it.
 
 ## 3. Profiles and sealing
 
@@ -157,17 +168,40 @@ close a tab ─▶ profiles.release (on a thread of its own): count -1
                     timed out ─▶ stay plaintext, mark pending
 ```
 
+A seal never loses a login: `tar | openssl` writes `profile.enc.tmp` (stderr
+to files, not pipes, so neither process can stall on a full pipe), tar's exit
+1 counts as success only for GNU tar (where it means "a file changed while
+read"; macOS's bsdtar exits 1 on failure; detected once with `tar
+--version`), the archive is then decrypted and listed, put in place, and only
+then is the plaintext folder renamed aside (`trash-tab-<id>-<hex>` under the
+engine root) and deleted. A delete that stops halfway leaves a trash folder,
+never a half-empty folder under the live name that the next unseal would
+trust over the archive; the trash goes on the profile's next use or at start.
 `files_released` is the host's probe when it has one (the macOS host:
 `-[FRChromiumEngine isProfileInUse:]` answering NO, then 0.5 s for CEF to
 close the files; the spike measured 0.3 s), else a file probe (Linux: this
 process tree's open fds under the folder; macOS: `lsof +D`, 5 s bound;
 otherwise the folder quiet for 3 s). **A folder some process still holds is
 never sealed.** A pending profile is retried on every later `acquire` or
-`release` of any profile, and once at start (`mac_host.install` runs
-`profiles.seal_pending()` on a thread). Turning `encrypt` on seals a closed
+`release` of any profile (`acquire` starts that retry on a thread of its own:
+opening a tab never waits for another profile's seal), and once at start
+(`mac_host.install` runs `profiles.seal_pending()` on a thread). **At quit**,
+after the engine has shut down, `chromium.mac.shutdown` calls
+`profiles.seal_at_quit()`: every profile with `encrypt` on whose folder exists
+is sealed (still only once the file probe says it is released), whatever the
+in-memory counts say, bounded to 15 s; what is left seals at the next start. Turning `encrypt` on seals a closed
 profile at once (or marks it pending); turning it off unseals; a seal or
 unseal that fails is reported and the flag is put back. The open counts live
 in memory: only this process hosts the engine, and a restart has no open tab.
+The counts and `tabs.json` are per process: a second server on the same home
+is not supported for tabs.
+
+**Deleting a profile** (refused while its tabs are open) first waits, at most
+5 s, for the engine's release probe, then removes the engine folder,
+downloads and metadata, and the registry forgets the profile's tab records. If
+the engine wrote the folder again after that, the next `seal_pending` (start
+included) removes it: `sweep_orphans` deletes only `tab-bp_<12 hex>` folders
+under the engine root whose profile has no metadata folder, and leftover trash.
 
 What sealing does not cover: the engine root's shared, non-profile state
 (`Local State`, component folders, Safe Browsing data), and caches and lock
@@ -176,19 +210,33 @@ files left out of the archive (`SEAL_SKIP`, the bots' list).
 ## 4. The tab lifecycle and the driver rule
 
 A tab dict: `id, profile, url, title, loading, can_back, can_forward, driver
-("user" | "agent" | "none"), agent ({kind, id} | null), opener ({kind, id} |
-null for the user), created, rev, live`. Only `id, profile, url, title,
-opener, created` are stored.
+("user" | "agent" | "none"), agent ({kind, id} | null: the agent driving, or
+the last one, kept while the user holds the tab), opener ({kind, id} | null
+for the user), source (the tab id a popup came from | null), surfaced (a
+window shows it: true for a tab the user opened from the UI, false for a
+popup's or an agent's until a window claims it), error (a failed load's
+sentence | null), created, rev, live`. Only `id, profile, url, title, opener,
+created, source, surfaced` are stored.
 
 - **Open** (`tabs.open_tab`): the URL is normalised (`page.normalize_url`:
   `http`, `https` and `about:blank` only; no scheme gets `https://`; this
-  server's own origin is refused), the profile must exist, the engine must be
-  usable, at most 200 tabs; then `acquire` and `host.create`. An agent that
-  opens a tab is its driver.
+  server's port is refused under any loopback spelling, and a name resolving
+  to loopback, see §7), the profile must exist, the engine must be usable, at
+  most 200 live tabs (stored records that are not live do not count; beyond
+  500 of them the oldest are dropped); then `acquire` and `host.create`. A
+  view the engine closes from inside `create` is an error ("the engine could
+  not open this tab"), not a tab. An agent that opens a tab is its driver.
+- **The first URL.** A view starts on `about:blank` and the engine holds its
+  first URL until the user-agent override is in (up to 3 s); a CDP command in
+  that window would act on `about:blank` and a `Page.navigate` would be
+  overwritten. So `TabCore` holds a tab's CDP commands until its first URL has
+  committed or 4 s have passed (no wait for a tab opened on `about:blank`).
 - **Live or not.** Records outlive the process; views do not. After a restart
   every record reads `live: false`; `ensure_live` (called by `navigate` and by
   every agent action) makes the view again at the last URL. The tab's page
-  does this when it shows such a record.
+  does this when it shows such a record. A record whose profile was deleted
+  is forgotten instead (404, "this browser tab was closed"). Turning the flag
+  off closes every live view (records stay, `live: false`).
 - **Close**: the user closing the strip tab, `DELETE`, or an agent's
   `browser_close` (own tabs only) closes the view, drops the record and
   releases the profile. The engine reports a close on its own (`closed`) when
@@ -196,17 +244,21 @@ opener, created` are stored.
   first death reloads once), or when the view could not be made.
 - **Popups**: `window.open`, `target=_blank`, ⌘-click and "Open Link in New
   Tab" reach the delegate as a URL; with a user gesture the registry opens a
-  new tab in the same profile (inheriting the source's driving agent), a
-  script's own popup is dropped. The native popup is cancelled, so the page
+  new tab in the same profile, a script's own popup is dropped. The gesture
+  was the user's, so the new tab is the user's too (no opener, driver
+  `none`) even when an agent drives the source; `source` names the tab it
+  came from and it waits, `surfaced: false`, for a window to claim it. The native popup is cancelled, so the page
   gets `null` from `window.open` and the new tab has no `window.opener`.
-- **Quit**: every view closes before the engine shuts down; records stay.
+- **Quit**: every view closes before the engine shuts down; records stay;
+  encrypted profiles are sealed once the engine is down (section 3).
 
 **One driver per tab, the user wins** (D1694). `begin_agent_action` makes the
 calling agent the driver (the last agent to act holds it; agents never lock
 each other out; `TabBrowser`'s per-tab lock runs one action at a time). Take
-over (`POST …/take-over`) makes the user the driver; until Hand back every
-agent call on the tab answers `USER_HOLDS` ("The user has taken over this
-browser tab…") as an ordinary result, not an error. The page shows "<agent>
+over (`POST …/take-over`) makes the user the driver and keeps `agent`; until
+Hand back every agent call on the tab answers `USER_HOLDS` ("The user has
+taken over this browser tab…") as an ordinary result, not an error. Hand back
+returns the tab to that agent (`driver: "agent"`), or to nobody (`"none"`). The page shows "<agent>
 is driving" with Take over, and greys its own back/forward/reload/address
 bar while an agent drives.
 
@@ -224,13 +276,14 @@ PATCH  /api/browser-tabs/profiles/{pid} {name?, encrypt?}
 DELETE /api/browser-tabs/profiles/{pid}              {ok}; 409 while its tabs are open
 PUT    /api/browser-tabs/profiles/{pid}/grants {grants: [{kind: expert|task, id}]}
 
-GET    /api/browser-tabs/tabs                        {tabs, engine}
-POST   /api/browser-tabs/tabs {profile, url?}        the new tab; 409 + the reason without an engine
+GET    /api/browser-tabs/tabs[?since=<rev>&wait=<s, at most 25>]   {tabs, engine, rev}; long-poll on the registry's rev
+POST   /api/browser-tabs/tabs {profile, url?}        the new tab (surfaced); 409 + the reason without an engine
 GET    /api/browser-tabs/tabs/{tid}[?since=<rev>&wait=<s, at most 25>]   long-poll when both are given
 DELETE /api/browser-tabs/tabs/{tid}
 POST   /api/browser-tabs/tabs/{tid}/navigate {url}
 POST   /api/browser-tabs/tabs/{tid}/back | forward | reload | stop
 POST   /api/browser-tabs/tabs/{tid}/take-over | hand-back
+POST   /api/browser-tabs/tabs/{tid}/claim            {claimed: true, tab} to the first caller, then {claimed: false}
 
 POST   /api/browser-tabs/agent/tool {run_id, token, name, args, approval?}   task sessions (section 6)
 ```
@@ -239,7 +292,10 @@ Profile row: `id, name, encrypt, created, grants, sealed, open, open_count,
 seal_pending, sites`. Status codes: an unknown or malformed id 404; open
 tabs, no engine (`HostUnavailable`) or the user holding the tab 409; any
 other refusal 400. `GET /api/prefs` carries `browser_tabs: {enabled,
-available}`; `available` is true only in the macOS app with a ready engine.
+available, reason}`; `available` is true only in the macOS app with a ready
+engine AND Chromium windows on (the engine is only loaded for them); `reason`
+says which is missing ("" when available). Turning `browser_tabs_enabled` off
+through `PUT /api/prefs` closes every live view.
 
 ## 6. Agent tools and the approval flow
 
@@ -315,11 +371,11 @@ server. Handoff section 8, item by item:
 |---|---|---|---|
 | 1 | No script-message shims in tabs | The browser is created with `fused.webTab` in `extra_info`; `FRCefApp::OnContextCreated` installs no handlers, pointer-lock or resize shim for it; the browser process drops script, pointer-lock and resize messages from it; `_TabDelegate.chromiumView_didReceiveScriptMessage_body_` ignores anything that arrives | Uncompiled |
 | 2 | Never the global request context | `FRChromiumEngine.mm` keeps one context per profile path, refuses `Default` and paths that are not direct children of the root; a tab with no context refuses to create a browser | Uncompiled |
-| 3 | Tab content cannot drive the local API | `FRTabPolicy.cc`: requests to a loopback host (127/8, 0/8, `localhost`, `*.localhost`, `[::1]`, `[::]`, IPv4-mapped) on the app's port are cancelled in `OnBeforeResourceLoad` (navigations, subresources, fetch, workers), redirects to one are rewritten to `about:blank`, `OnBeforeBrowse` cancels such navigations; the port is set by `chromium.mac.set_server_port` before the tab host is installed. `page.normalize_url` refuses this server's origin for the API and agents. Mutating routes need `X-Fused: 1` | DNS rebinding (a public name resolving to 127.0.0.1) and the machine's LAN addresses are not covered; whether WebSocket handshakes pass the resource handler is unverified; the server's own Host/Origin/header checks remain the real guard |
+| 3 | Tab content cannot drive the local API | **The server's Host guard** (`server/loopback_guard.py`, outermost middleware): while the flag is on and the tab host is usable, an HTTP request or WebSocket handshake to the loopback server whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` gets a bare 403, so a public name resolving to 127.0.0.1 (`localtest.me`, DNS rebinding) reaches nothing; off otherwise, so forwarded names (Codespaces, port forwards) keep working; requests through the LAN listener (`fused.via` on the scope) are left to its own Host allow-list. `FRTabPolicy.cc`: requests to a loopback host in its literal forms (127/8, 0/8, `localhost`, `*.localhost`, `[::1]`, `[::]`, IPv4-mapped) on the app's port are cancelled in `OnBeforeResourceLoad` (navigations, subresources, fetch, workers), redirects to one are rewritten to `about:blank`, `OnBeforeBrowse` cancels such navigations; the port is set by `chromium.mac.set_server_port` before the tab host is installed. `page.normalize_url` refuses, for the API and agents, the app's port under any loopback or unspecified spelling (`localhost.`, `x.localhost`, `[::ffff:127.0.0.1]`, `2130706433`, `0x7f.1`, octal, `0.0.0.0`, `[::]`) and a name that resolves to loopback or unspecified (lookup bounded to 1 s, never on the event loop; a failed or slow lookup lets the navigation go). Mutating routes need `X-Fused: 1` | The native block matches literal forms only (the Host guard is what stops a rebound name). The machine's LAN addresses stay reachable (private ranges are allowed on purpose, by literal and by resolution: a router or NAS page is legitimate, and the LAN listener has its own Host allow-list and pairing), and so do the app's other loopback listeners (the canvas embed proxy) and other local servers on other ports; whether WebSocket handshakes pass the resource handler is unverified |
 | 4 | No remote debugging port | None is set; CDP goes through `callDevToolsMethod:` and the view's DevTools event stream only | — |
-| 5 | Cookie protection | Per-profile `encrypt` with sealing at zero open tabs (section 3) | Off by default; the engine still runs `--use-mock-keychain`, so an unsealed profile's cookies are protected by file mode `0700` only. CEF 156's `keychain_service_name` is not adopted |
+| 5 | Cookie protection | Per-profile `encrypt` with sealing at zero open tabs and at quit (section 3); logs carry a page's scheme and host only, never its path or query | Off by default; the engine still runs `--use-mock-keychain`, so an unsealed profile's cookies are protected by file mode `0700` only. CEF 156's `keychain_service_name` is not adopted |
 | 6 | Sandbox | — | `no_sandbox = true` for the whole engine; enabling it means linking `cef_sandbox.a` |
-| 7 | Per-profile permission and a risk step | Grants per profile, default deny, `*` per kind (`profiles.allowed`); the risk card (section 6); untrusted-data markers on page text; `upload` left out | Page text is still untrusted input to an agent with a shell and files (prompt injection); the settings page grants tasks only as "Any task" (`*`), though the API takes a task id |
+| 7 | Per-profile permission and a risk step | Grants per profile, default deny, `*` per kind (`profiles.allowed`); the risk card (section 6); untrusted-data markers on page text; `upload` left out; a popup from a tab the user clicked in is the user's tab, never an agent's | Page text is still untrusted input to an agent with a shell and files (prompt injection); the settings page grants tasks only as "Any task" (`*`), though the API takes a task id. **Grants and cards bind experts and tasks whose shell needs approval; they do not bind a task session that already has an unrestricted shell**, which can read its run's browser secret (`browser.json`) or call the local API directly |
 | 8 | Permission prompts | `_TabDelegate.chromiumView_allowPermission_forOrigin_` denies every kind (camera, microphone, geolocation, notifications, clipboard, MIDI, local network, …); JS dialogs answer at once (alert dismissed, confirm Cancel, prompt cancelled); a file picker opens only for a tab the user can see | No "ask" UI: a site that needs a permission does not work |
 | 9 | Downloads | The view saves into `downloadsPath` (the profile's downloads folder) without a panel, Chrome's `name (1).ext` naming; `TabBrowser` sets `Page.setDownloadBehavior` per page to the same folder | No UI lists them |
 | 10 | Navigation policy, app schemes | A tab navigates in place (no hand-off to the default browser); `file:` and the app's deep-link scheme are refused natively (`tabBlockedSchemes`), `OnProtocolExecution` never hands a scheme to the OS; the API and agents accept `http`, `https` and `about:blank` only | Uncompiled |

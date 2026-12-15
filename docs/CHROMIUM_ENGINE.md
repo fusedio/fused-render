@@ -93,9 +93,14 @@ Rules the window layer follows:
 * No login-keychain item (`--use-mock-keychain`): the profile's cookie
   encryption uses Chromium's fixed mock key, so the first window never asks
   for keychain access. The shared item every CEF app uses ("Chromium Safe
-  Storage") did, and its name is compile-time in Chromium. The windows only
-  ever show the local server, whose one cookie is the LAN pairing secret;
-  file permissions guard the profile the way they guard the WKWebView store.
+  Storage") did, and its name is compile-time in Chromium. For shell windows,
+  which show only the local server (whose one cookie is the LAN pairing
+  secret), file permissions guard the profile the way they guard the WKWebView
+  store. Browser tabs (below) break that premise: their profiles hold the
+  user's real sign-ins to arbitrary sites, and the mock key means an unsealed
+  tab profile's cookies are protected by the folder's `0700` mode only; a
+  profile with **Encrypt at rest** on is sealed with the bots' Keychain key
+  whenever no tab of it is open (docs/BROWSER_TABS.md §3).
 
 ## Building the engine
 
@@ -184,10 +189,19 @@ contract is in `FRChromiumView.h`; the rules:
   `OnBeforeResourceLoad` (navigations, subresources, fetch, workers),
   rewrites a redirect to one into `about:blank`, `OnBeforeBrowse` cancels
   such navigations, and `OnProtocolExecution` never hands a scheme to the OS.
-  Not covered: a public DNS name resolving to loopback (DNS rebinding), the
-  machine's LAN addresses, and whether WebSocket handshakes go through the
-  resource handler is unverified. The server's own Host / Origin checks
-  remain the real guard.
+  The block matches **literal loopback forms only**: a public DNS name that
+  resolves to loopback (`localtest.me`, DNS rebinding) is not refused here,
+  nor are the machine's LAN addresses, and whether WebSocket handshakes go
+  through the resource handler is unverified. What refuses a rebound name is
+  the server: while the `browser_tabs_enabled` flag is on and the tab host is
+  usable, `server/loopback_guard.py` answers 403 to every HTTP request and
+  WebSocket handshake whose `Host` is not `127.0.0.1:<port>`,
+  `localhost:<port>` or `[::1]:<port>` (the name a tab used travels in
+  `Host`). `browser_tabs.page.normalize_url` also refuses, for the API and
+  agents, a loopback host on the app's port in any spelling and a name that
+  resolves to loopback (bounded lookup; a courtesy, since a name can resolve
+  differently by the time the page loads). The LAN listener keeps its own Host
+  allow-list.
 * **A clean user agent.** Shell views keep the `FusedRender/<version>`
   marker. A tab's first step, once `about:blank` has loaded, is
   `Emulation.setUserAgentOverride`: either `tabUserAgentOverrideJSON`, or the
