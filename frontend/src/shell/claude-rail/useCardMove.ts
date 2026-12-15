@@ -50,6 +50,7 @@ import {
 import { flushSync } from "react-dom";
 import type { Size } from "./rail-move-lib";
 import {
+  DRAG_TO_PIN_HINT,
   MOVE_CONTROL_SELECTOR,
   clampPos,
   headPress,
@@ -450,7 +451,7 @@ export function useCardMove(o: {
     grabHint:
       (movable || dragPins) && !dragging
         ? {
-            "data-hint": dragPins ? "Click and drag to pin the chat" : "Click and drag to move the chat",
+            "data-hint": dragPins ? DRAG_TO_PIN_HINT : "Click and drag to move the chat",
             "data-hint-grab": headSelector,
             "data-hint-grab-not": MOVE_CONTROL_SELECTOR,
           }
