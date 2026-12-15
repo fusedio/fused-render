@@ -2432,19 +2432,26 @@ export interface DragBox {
  * drag; owner, 2026-12-06). `boxes` are its group's resting boxes left to
  * right, `from` its own index, `dx` how far the pointer has travelled since
  * the press, `limit` the right edge the strip still shows (a full strip
- * clips its last tabs). DRAWN: the pointer 1:1, kept within its group and
- * the strip shown. THE SLOT: a neighbour gives way once the dragged tab's
+ * clips its last tabs), `start` its left one (the window's tabs' run,
+ * scrolled, has tabs out past it; D1687). DRAWN: the pointer 1:1, kept
+ * within its group and the strip shown. THE SLOT: a neighbour gives way once the dragged tab's
  * LEADING EDGE passes the neighbour's middle (its right edge going right,
  * its left edge going left) — so a 36px pin swaps at half a pin, not a whole
  * one; and held against either end of its group the tab takes that end's
  * slot, whatever the widths (a wide tab stopped over a narrow last one, a
  * last tab the strip clips).
  */
-export function dragPlace(boxes: readonly DragBox[], from: number, dx: number, limit = Infinity): { dx: number; to: number } {
+export function dragPlace(
+  boxes: readonly DragBox[],
+  from: number,
+  dx: number,
+  limit = Infinity,
+  start = -Infinity,
+): { dx: number; to: number } {
   const me = boxes[from];
   const last = boxes.length - 1;
   if (!me || last < 1) return { dx: 0, to: from };
-  const lo = Math.min(0, boxes[0].left - me.left);
+  const lo = Math.min(0, Math.max(boxes[0].left, start) - me.left);
   const hi = Math.max(0, Math.min(boxes[last].left + boxes[last].width, limit) - (me.left + me.width));
   const at = Math.max(lo, Math.min(hi, dx));
   // A pull against an end (a tab the strip clips has no travel left, `hi`

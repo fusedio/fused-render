@@ -101,7 +101,7 @@
    moves it, and TabStrip keeps the shown tab in view. A 20px fade on each
    end that has more tabs past it (`data-more-start`, `data-more-end`,
    TabStrip `markEdges`; its `REVEAL_MARGIN` keeps the shown tab clear of
-   it). Its padding is the flare's room at each end, and it starts that much
+   it; a mask: only its alpha counts). Its padding is the flare's room at each end, and it starts that much
    over the last pin, so its first tab still stands 2px after it; a press
    there goes through to the pin (`pointer-events`), its tabs take their own. */
 .ws-strip-run {
@@ -124,17 +124,23 @@
 .ws-strip-run::-webkit-scrollbar {
   display: none;
 }
+/* No tabs of the window's own (Home and pins only): just the last pin's
+   flare gutter, and no gap before it, so the + still stands 2px after it. */
+.ws-strip-run:empty {
+  margin-left: -2px;
+  padding-left: 0;
+}
 .ws-strip-run[data-more-start] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px);
-  mask-image: linear-gradient(to right, transparent 0, #000 20px);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--fg) 20px);
+  mask-image: linear-gradient(to right, transparent 0, var(--fg) 20px);
 }
 .ws-strip-run[data-more-end] {
-  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 20px);
-  mask-image: linear-gradient(to left, transparent 0, #000 20px);
+  -webkit-mask-image: linear-gradient(to left, transparent 0, var(--fg) 20px);
+  mask-image: linear-gradient(to left, transparent 0, var(--fg) 20px);
 }
 .ws-strip-run[data-more-start][data-more-end] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--fg) 20px, var(--fg) calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, var(--fg) 20px, var(--fg) calc(100% - 20px), transparent 100%);
 }
 
 /* THE CHEVRON AND THE +: a 24px button standing level with the tab labels'

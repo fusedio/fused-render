@@ -108,6 +108,7 @@ interface Drag {
   from: number;
   boxes: DragBox[];
   limit: number;
+  start: number;
   left: number;
   step: number;
   /** Where it stands now: its offset and the slot it is over. */
@@ -260,9 +261,12 @@ function markEdges(strip: HTMLElement) {
 /** Scroll `strip` so `el` stands wholly in it (`revealDelta`). Instant: the
  *  tab the reader switched to is simply there. */
 function bringIntoStrip(strip: HTMLElement, el: HTMLElement) {
-  if (strip.scrollWidth - strip.clientWidth <= 0.5) return;
-  const delta = revealDelta(strip.getBoundingClientRect(), el.getBoundingClientRect(), REVEAL_MARGIN);
-  if (delta !== 0) strip.scrollLeft += delta;
+  if (strip.scrollWidth - strip.clientWidth > 0.5) {
+    const delta = revealDelta(strip.getBoundingClientRect(), el.getBoundingClientRect(), REVEAL_MARGIN);
+    if (delta !== 0) strip.scrollLeft += delta;
+  }
+  // Marked even when the tabs fit now: a run already at 0 fires no scroll
+  // to clear a fade left from when they did not.
   markEdges(strip);
 }
 
@@ -482,36 +486,47 @@ function TabStrip({
   // when the count of tabs changes (one opened or closed beside it), and when
   // the strip or a tab changes size (the window, the panel's seam, the tabs
   // shrinking) — never on a plain re-render, so a wheel that scrolled the
-  // strip on purpose is not undone by a title update. Not while a drag is on
-  // (it measures the strip as it stands) or a × close holds the widths (the
-  // next × must stay under the pointer).
+  // strip on purpose is not undone by a title update. Not while a tab is
+  // pressed or dragged (the drag measures the strip as it stands) or a ×
+  // close holds the widths (the next × must stay under the pointer) — and
+  // again once each is over: a drag letting go (`lift`), the order changing
+  // (its drop landing) and the hold letting go bring it back.
   const shownId = tabs.find((t) => t.active)?.id ?? null;
+  const order = tabs.map((t) => t.id).join("\n");
+  const holding = hold !== null;
+  const lifted = lift !== null;
   const revealShown = useRef<() => void>(() => {});
   revealShown.current = () => {
     const strip = runEl.current;
     if (!strip) return;
     const el = shownId ? tabEls.get(shownId) : undefined;
-    if (el && strip.contains(el) && !drag.current?.moved && !hold) bringIntoStrip(strip, el);
+    if (el && strip.contains(el) && !drag.current && !hold) bringIntoStrip(strip, el);
     else markEdges(strip);
   };
   useLayoutEffect(() => {
     revealShown.current();
-  }, [shownId, tabs.length]);
+  }, [shownId, order, holding, lifted]);
   useEffect(() => {
     const strip = runEl.current;
-    if (!strip) return;
+    const bar = stripEl.current;
+    if (!strip || !bar) return;
     const onScroll = () => markEdges(strip);
     // THE WHEEL SCROLLS IT SIDEWAYS (a mouse has no sideways wheel): only
     // while there is somewhere to scroll, and a trackpad's own sideways
-    // swipe is left to the browser.
+    // swipe and a zoom (ctrl-wheel, a pinch) are left to the browser. Heard
+    // on the strip, over the run's box: the run lets presses through to
+    // the pin under its edge (`pointer-events`), so a wheel over the gaps
+    // between its tabs lands on the strip.
     const onWheel = (e: WheelEvent) => {
       const max = strip.scrollWidth - strip.clientWidth;
-      if (max <= 0.5 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (max <= 0.5 || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const r = strip.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right) return;
       e.preventDefault();
       strip.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * strip.clientWidth : e.deltaY;
     };
     strip.addEventListener("scroll", onScroll, { passive: true });
-    strip.addEventListener("wheel", onWheel, { passive: false });
+    bar.addEventListener("wheel", onWheel, { passive: false });
     let raf = 0;
     const ro =
       typeof ResizeObserver === "undefined"
@@ -525,7 +540,7 @@ function TabStrip({
       cancelAnimationFrame(raf);
       ro?.disconnect();
       strip.removeEventListener("scroll", onScroll);
-      strip.removeEventListener("wheel", onWheel);
+      bar.removeEventListener("wheel", onWheel);
     };
   }, []);
   // THE DRAGGED TAB FOLLOWS THE POINTER from the move itself (`Lift`).
@@ -565,6 +580,7 @@ function TabStrip({
       from: 0,
       boxes: [],
       limit: Infinity,
+      start: -Infinity,
       left: 0,
       step: 0,
       dx: 0,
@@ -606,23 +622,27 @@ function TabStrip({
       const own = rs[from];
       // The gap between two tabs, as laid out (none with one tab).
       const gap = rs.length > 1 ? Math.max(0, (from > 0 ? own.left - rs[from - 1].right : rs[from + 1].left - own.right)) : 0;
-      // The tab never travels where it would not be seen: past the end of
-      // the window's tabs' run (a scroller, D1687) — or of the strip, for a
-      // pin.
+      // The tab never travels where it would not be seen: past either end
+      // of the window's tabs' run (a scroller, D1687) — or of the strip, for
+      // a pin.
       const strip = me.pinned ? stripEl.current : runEl.current;
-      const limit = strip ? strip.getBoundingClientRect().right - (parseFloat(getComputedStyle(strip).paddingRight) || 0) : Infinity;
+      const sr = strip?.getBoundingClientRect();
+      const cs = strip ? getComputedStyle(strip) : null;
+      const limit = sr && cs ? sr.right - (parseFloat(cs.paddingRight) || 0) : Infinity;
+      const start = sr && cs ? sr.left + (parseFloat(cs.paddingLeft) || 0) : -Infinity;
       Object.assign(d, {
         moved: true,
         group,
         from,
         boxes: rs.map((r) => ({ left: r.left, width: r.width })),
         limit,
+        start,
         left: own.left,
         step: own.width + gap,
         to: -1,
       });
     }
-    const place = dragPlace(d.boxes, d.from, dx, d.limit);
+    const place = dragPlace(d.boxes, d.from, dx, d.limit, d.start);
     d.dx = place.dx;
     follow(d.id, d.dx);
     if (place.to === d.to) return;
