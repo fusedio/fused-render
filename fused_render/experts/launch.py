@@ -258,4 +258,7 @@ def _place_spec(s: store.Expert, kind: str, pid: str, file: str) -> dict:
     # outright (`allow`), with no card in any permission mode.
     return {**base, "mcp_servers": session_servers(s, task_tools=True, place=place.id), "append": append,
             "policy_env": {}, "allow": list(tasks.PLACE_ALLOW),
-            **({"read_dirs": [folder], "deny_dirs": [folder]} if folder else {})}
+            # The app's own record of the place (which tasks it started, its sessions) is refused too: a session
+            # that rewrote it could claim tasks it never started.
+            "deny_dirs": ([folder] if folder else []) + [os.path.join(place.home, paths.APP_DIR)],
+            **({"read_dirs": [folder]} if folder else {})}

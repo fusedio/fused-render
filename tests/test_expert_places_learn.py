@@ -465,3 +465,18 @@ def test_the_update_is_told_how_to_weigh_lessons_only_when_some_wait(world, monk
     notes.add(s, p.id, "Lessons from proj", "- [here] Label the axes.")
     update.start(s)
     assert update.LESSONS in w.spawns[-1]["prompt"]
+
+
+def test_a_task_in_the_folder_is_not_queued_for_the_expert_s_own_run_too(world, tmp_path):
+    """The folder's learning run reads that conversation and sends up what holds elsewhere; a second pointer in
+    the expert's inbox would fold the folder's own facts into the shared memory."""
+    w, s = world, world.s
+    w.say(w.proj, "intask", _row("user", "Add a chart"), _row("assistant", "Done."))
+    update.point(s, "intask", w.proj, "task")
+    update.point(s, "intask", os.path.join(w.proj, "sub"), "task")
+    assert notes.list(s) == []
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    w.say(str(elsewhere), "other", _row("user", "A question on canvases"), _row("assistant", "Answered."))
+    update.point(s, "other", str(elsewhere), "task")
+    assert [n["kind"] for n in notes.list(s)] == ["task"]

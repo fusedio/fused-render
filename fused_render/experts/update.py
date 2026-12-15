@@ -123,7 +123,14 @@ def _title(kind: str, path: str) -> str:
 
 def point(spec: store.Expert, sid: str, target: str, kind: str) -> None:
     """Conversation `sid` (`kind`: task, breakout or chat) involves the expert: unless its pointer already waits
-    in `inbox/`, write one (title, transcript, the line to start from) and record it."""
+    in `inbox/`, write one (title, transcript, the line to start from) and record it. Not for a task in a folder
+    the expert lives in: that folder's own learning run reads the conversation and sends up what holds elsewhere
+    (place_learn.py), so what is true of one folder stays out of the expert's own memory."""
+    if kind == "task":
+        from fused_render.experts import places
+
+        if places.root_of(spec, target):
+            return
     rec = chat.load(spec.home)["sources"].get(sid) or {"path": chat.transcript(target, sid), "line": 0, "file": ""}
     if rec["file"] and os.path.exists(os.path.join(spec.home, "inbox", rec["file"])):
         return
