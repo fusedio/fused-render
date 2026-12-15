@@ -222,8 +222,20 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
   // Not draggable: the browser's own image drag would cancel a tab's drag
-  // (WS-59) before it lifts.
-  return <img src={src} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="ws-tab-icon" draggable={false} onError={() => setBroken(src)} />;
+  // (WS-59) before it lifts. A browser tab's icon is its SITE's (SPEC §58):
+  // asked for without a referrer, so the site never learns this window's
+  // address; every other tab's icon is asked for as before.
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      referrerPolicy={tab.kind === "web" ? "no-referrer" : undefined}
+      className="ws-tab-icon"
+      draggable={false}
+      onError={() => setBroken(src)}
+    />
+  );
 }
 
 // The tab search's rows wear the strip's own icons.
