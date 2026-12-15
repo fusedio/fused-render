@@ -1,10 +1,12 @@
 // An expert's one form (docs/experts.md), for "+ New bot" › Expert and for its Settings…: the face,
 // the name, what it knows, an optional folder it helps in by itself, and where it lives ("Lives in": patterns, one
 // per line; in every folder one matches it keeps a chat and a memory, platform/lib/expert-places.ts). The New bot form's shell and
-// layout (CreateBot.tsx). Save closes only when the server took it; a refusal (a name taken) shows in the banner.
+// layout (CreateBot.tsx). Save closes only when the server took it; a refusal (a name taken, a pattern it cannot read)
+// shows in the dialog itself, under "Lives in" when it is about a pattern and beside the buttons otherwise: the page's
+// banner is behind the dialog.
 // An existing expert's Settings also has the bots' section rail (BotSettings.tsx): General (the form) and Skills
 // (ExpertSkillsSection.tsx, whose edits save at once, outside Save).
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENT_PREFS_URL, agentLabel, backendOf, defaultEffortFor, defaultModelOf, effortsForModel, modelsOf, useAgentBackends } from "@platform/lib/agent-backends";
 import { effortLabel, listedModelIn, modelDescription } from "@platform/lib/model-vocab";
 import { cn } from "@platform/lib/utils";
@@ -12,7 +14,7 @@ import { EXPERT_AGENTS, useExpertAgent, type Expert } from "@platform/lib/expert
 import { parsePatterns, patternsText } from "@platform/lib/expert-places";
 import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@platform/shadcn/ui/field";
 import { Input } from "@platform/shadcn/ui/input";
 import { NativeSelect, NativeSelectOption } from "@platform/shadcn/ui/native-select";
 import { Textarea } from "@platform/shadcn/ui/textarea";
@@ -78,12 +80,22 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
   const runsOn = useExpertAgent(backend);
   const subject = useMemo(() => ({ id: s?.id, name: name || "Expert", face }), [s?.id, name, face]);
   const ok = !!name.trim() && !!about.trim();
+  // The server's words for a Save it refused. One about a pattern (experts/places.py `clean`) belongs to that field.
+  const [refused, setRefused] = useState("");
+  const badPattern = /pattern|regular expression|has:|re:/.test(refused);
+  const livesRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (badPattern) livesRef.current?.focus(); }, [badPattern, refused]);
   const save = async () => {
     if (!ok) return;
     const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend,
       model: listedModel, effort: efforts.length ? shownEffort : "", places: parsePatterns(livesIn) };
-    const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)));
-    if (!r) return;
+    setRefused("");
+    let why = "";
+    const r = await actExpert(() => (s ? expertApi.patch(s.id, body) : expertApi.create(body)).catch((e: unknown) => {
+      why = e instanceof Error ? e.message : String(e);
+      throw e;
+    }));
+    if (!r) { setRefused(why); return; }
     onClose();
     if (!s) select(r.id);
   };
@@ -145,15 +157,18 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
               <Input id="spfolder" placeholder="/path/to/project" value={folder} onChange={(e) => setFolder(e.target.value)} />
               <FieldDescription>A task working in this folder gets its guidance by itself.</FieldDescription>
             </Field>
-            <Field>
+            <Field data-invalid={badPattern || undefined}>
               <FieldLabel htmlFor="spplaces">Lives in (optional)</FieldLabel>
-              <Textarea id="spplaces" rows={2} className="max-h-40 font-mono text-xs" spellCheck={false} value={livesIn} onChange={(e) => setLivesIn(e.target.value)}
+              <Textarea id="spplaces" ref={livesRef} rows={2} className="max-h-40 font-mono text-xs" spellCheck={false} value={livesIn}
+                aria-invalid={badPattern || undefined} aria-describedby={badPattern ? "spplaces-err" : undefined}
+                onChange={(e) => { setLivesIn(e.target.value); if (badPattern) setRefused(""); }}
                 placeholder={"~/projects/*\nhas:canvas.toml"} />
               <FieldDescription>
                 One per line: a folder path (<code>*</code> matches any name), <code>has:name</code> for any folder that holds
                 a file or folder of that name, or <code>re:</code> and a regular expression. It keeps one chat and a memory
                 in each folder it lives in. Empty: it lives nowhere.
               </FieldDescription>
+              {badPattern ? <FieldError id="spplaces-err">{refused}</FieldError> : null}
             </Field>
             {offered.length > 1 ? (
               <Field>
@@ -194,6 +209,7 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
           </>}
         </div>
         <DialogFooter className={FOOTER_CLASS}>
+          {refused && !badPattern ? <p role="alert" className="mr-auto min-w-0 self-center text-left text-xs text-destructive">{refused}</p> : null}
           <Button variant="outline" onClick={onBack || onClose}>Cancel</Button>
           <Button disabled={!ok} onClick={() => void save()}>{s ? "Save" : "Create expert"}</Button>
         </DialogFooter>

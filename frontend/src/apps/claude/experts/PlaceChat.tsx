@@ -11,7 +11,7 @@ import { placesApi, type ExpertPlace, type PlaceChat as Chat } from "@platform/l
 import { ChatMount } from "../ChatMount";
 
 export interface PlaceChatProps {
-  place: Pick<ExpertPlace, "id" | "expert" | "home" | "key">;
+  place: Pick<ExpertPlace, "id" | "expert" | "home" | "key" | "dir">;
   /** The expert's agent, model and effort: the server pins them for every turn, so the pills show them fixed. */
   backend: string;
   model: string;
@@ -59,7 +59,7 @@ export function PlaceChat({ place, backend, model, effort, clearRef, above, scre
       {above ? above(chat) : null}
       <ChatMount key={`${epoch}:${agent}:${model}:${effort}:${chat.session_id || ""}`} file={place.home} backend={agent} {...(chat.session_id ? { sessionId: chat.session_id } : {})}
         extraParams={{ expert: place.key }} permission="auto" model={model} {...(effort ? { effort } : {})} settingsFixed
-        onClear={clear} chatOnly peek noAnnTools paramsSource="memory" {...(screenNote ? { screenNote } : {})} />
+        onClear={clear} workdir={place.dir} chatOnly peek noAnnTools paramsSource="memory" {...(screenNote ? { screenNote } : {})} />
     </>
   );
 }

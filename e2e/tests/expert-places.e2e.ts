@@ -90,7 +90,9 @@ describe('An expert that lives in folders', () => {
     await row.click();
     await browser.waitForURL(new RegExp(`/bots/${lives.id}/${lives.pid}(\\?|$)`));
 
-    await expect(page.getByRole('tab', 'This folder')).toHaveAttribute('aria-selected', 'true');
+    // The folder shows in the Folders tab itself, under a way back to the list.
+    await expect(page.getByRole('tab', /Folders/)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('button', 'All folders')).toBeVisible();
     await expect(page.getByText(FACT)).toBeVisible();
     await expect(page.getByRole('button', 'Learn from this folder now')).toBeVisible();
     await expect(page.getByRole('link', 'Open folder')).toBeVisible();

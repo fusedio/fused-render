@@ -1,5 +1,5 @@
 // Where an expert lives, in its pane (ExpertPane.tsx, ExpertFolders.tsx): no Folders tab for an expert that lives
-// nowhere; the folders it has moved into as rows that open that folder's chat; and, with one open, This folder: what
+// nowhere; the folders it has moved into as rows that open that folder's chat; and, with one open, that folder: what
 // it knows there (edited as text, the save carrying the text the edit started from), what waits, Learn saying when
 // there was nothing to learn, and Remove asking first.
 import { installDomShim } from "@platform/lib/testDomShim";
@@ -57,7 +57,7 @@ const nowhere: Expert = { id: "canvas", name: "Canvas", about: "Canvases", folde
 const lives: Expert = { ...nowhere, places: ["has:canvas.toml"], place_count: 2, waiting: 2 };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const text = (r: ReactTestRenderer) => JSON.stringify(r.toJSON());
-// A tab is named by its id's last part (PaneParts.tsx `<uid>-<tab>`): "folders" is Folders, "folder" This folder.
+// A tab is named by its id's last part (PaneParts.tsx `<uid>-<tab>`): "folders" is Folders.
 const tabName = (n: { props: { id?: string } }) => String(n.props.id).split("-").pop() || "";
 const tabs = (r: ReactTestRenderer) => r.root.findAll((n) => n.type === "button" && n.props.role === "tab").map(tabName);
 const tab = (r: ReactTestRenderer, name: string) => r.root.find((n) => n.type === "button" && n.props.role === "tab" && tabName(n) === name);
@@ -79,7 +79,7 @@ test("an expert that lives nowhere looks as it always did: no Folders tab, and i
 
 test("an expert that lives somewhere lists its folders, each a link to its chat there", async () => {
   const r = await mount(lives);
-  expect(tabs(r)).toEqual(["overview", "memory", "skills", "learning", "folders"]);  // no This folder: none is open
+  expect(tabs(r)).toEqual(["overview", "memory", "skills", "learning", "folders"]);
   expect(text(r)).toContain("Folders");
   act(() => tab(r, "folders").props.onClick());
   const rows = r.root.findAll((n) => n.type === "li" && !!n.props["data-folder"]);
@@ -103,8 +103,17 @@ test("with a folder open: what it knows there, what waits, and a Learn that foun
   loc.pathname = "/bots/canvas/ab12cd34";
   const r = await mount(lives);
   await settle();
-  expect(tab(r, "folder").props["aria-selected"]).toBe(true);
-  expect(text(r)).toContain("This folder");
+  // The open folder shows in the Folders tab itself (a sixth tab did not fit the strip), under a way back to the list.
+  expect(tabs(r)).toEqual(["overview", "memory", "skills", "learning", "folders"]);
+  expect(tab(r, "folders").props["aria-selected"]).toBe(true);
+  const back = () => r.root.find((n) => n.type === "button" && n.props.className === "xp-back");
+  act(() => back().props.onClick());
+  const open = r.root.find((n) => n.type === "a" && n.props["aria-current"] === "page");
+  expect(open.props.href).toBe("/bots/canvas/ab12cd34");  // the list, with the open folder's row marked
+  expect(r.root.findAll((n) => n.type === "button" && n.props.className === "xp-back")).toHaveLength(0);
+  act(() => open.props.onClick({ button: 0, preventDefault() {} }));  // a press on it shows the folder again
+  expect(back()).toBeTruthy();
+  await settle();
   let t = text(r);
   expect(t).toContain("/w/taxi");
   expect(t).toContain("Pickup times are local.");

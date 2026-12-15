@@ -1,9 +1,9 @@
-// The expert pane's two tabs for where it lives (ExpertPane.tsx; platform/lib/expert-places.ts), in the pane's own
-// rows and cards (the `xp-` rules):
-//   Folders      every folder it has moved into, latest activity first: its name, its last reply there, what it
+// The expert pane's Folders tab, for where it lives (ExpertPane.tsx; platform/lib/expert-places.ts), in the pane's
+// own rows and cards (the `xp-` rules). Its two views:
+//   the list     every folder it has moved into, latest activity first: its name, its last reply there, what it
 //                knows and what waits. A row opens that folder's chat in the middle column (`/bots/<id>/<folder>`).
-//   This folder  only while one of them is open: what it knows about the folder (read as fact cards, edited as
-//                text), the conversations waiting to be learned, Learn from this folder now, Open folder, Remove.
+//   one folder   while one of them is open, under "All folders": what it knows about the folder (read as fact cards,
+//                edited as text), the conversations waiting to be learned, Learn from this folder now, Open folder, Remove.
 // Data: the folders from state/places.ts (one shared poll); a folder's memory and waiting list on open, when its
 // row moves and every 10 s while the page is visible.
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
@@ -15,20 +15,21 @@ import { Textarea } from "@platform/shadcn/ui/textarea";
 import { placeHref } from "../routes";
 import { actOnPlaces, refreshPlaces, removePlace } from "../state/places";
 import { errMsg, showBanner } from "../state/store";
-import { FactCard, Section, Tip, parseFacts, when } from "./ExpertTabs";
+import { FactCard, I, Section, Tip, parseFacts, when } from "./ExpertTabs";
 import { MdDoc } from "./MdDoc";
 
 const REFRESH_MS = 10_000;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** An in-app link: a plain press navigates in place, a modified one is the browser's (a new tab). */
-function link(href: string) {
+function link(href: string, then?: () => void) {
   return {
     href,
     onClick: (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       void navigateUrl(href);
+      then?.();
     },
   };
 }
@@ -53,13 +54,13 @@ function useRead<T>(read: () => Promise<T>, deps: unknown[]): { data: T | null; 
 }
 
 // ------------------------------------------------------------------------------------------------ Folders
-function FolderRow({ s, p, open }: { s: Expert; p: ExpertPlace; open: boolean }) {
+function FolderRow({ s, p, open, onShow }: { s: Expert; p: ExpertPlace; open: boolean; onShow?: () => void }) {
   const counts = placeCounts(p), said = snippet(p.last?.text);
   // `exists` false: the folder is gone, or the expert's patterns no longer match it.
   const chips = [...(p.exists ? [] : ["no longer lives here"]), ...counts];
   return (
     <li className="xp-row" data-folder={p.id}>
-      <a className="xp-head xp-ov-link" title={`Open ${s.name}'s chat in ${p.dir}`} aria-current={open ? "page" : undefined} {...link(placeHref(s.id, p.id, location.search))}>
+      <a className="xp-head xp-ov-link" title={`Open ${s.name}'s chat in ${p.dir}`} aria-current={open ? "page" : undefined} {...link(placeHref(s.id, p.id, location.search), open ? onShow : undefined)}>
         <span className="xp-line">
           <span className={`dot ${p.working ? "running" : "idle"}`} />
           <span className="xp-origin">{p.name}</span>
@@ -73,13 +74,14 @@ function FolderRow({ s, p, open }: { s: Expert; p: ExpertPlace; open: boolean })
   );
 }
 
-export function FoldersTab({ s, places, open }: { s: Expert; places: ExpertPlace[] | null; open: string | null }) {
+/** `open`: the folder whose chat is in the middle column (its row is marked; a press on it shows the folder again, `onShow`). */
+export function FoldersTab({ s, places, open, onShow }: { s: Expert; places: ExpertPlace[] | null; open: string | null; onShow?: () => void }) {
   if (!places) return <p className="xp-empty">Loading…</p>;
   if (!places.length) {
     return (
       <div className="xp-tab">
         <div className="xp-sum"><span>No folders yet</span></div>
-        <Tip>{s.name} moves into a folder it can live in when you open its card on that folder's New task panel, or when a task runs there.</Tip>
+        <Tip>{s.name} moves into a folder its patterns match the first time you open its card on that folder's New task page, or a task runs there.</Tip>
       </div>
     );
   }
@@ -87,7 +89,7 @@ export function FoldersTab({ s, places, open }: { s: Expert; places: ExpertPlace
     <div className="xp-ov">
       <div className="xp-ov-sec">
         <p className="xp-lbl">Folders · {places.length}</p>
-        <ul className="xp-rows">{places.map((p) => <FolderRow key={p.id} s={s} p={p} open={p.id === open} />)}</ul>
+        <ul className="xp-rows">{places.map((p) => <FolderRow key={p.id} s={s} p={p} open={p.id === open} onShow={onShow} />)}</ul>
       </div>
     </div>
   );
@@ -113,7 +115,7 @@ function MemoryEditor({ text: read, empty, label, onSave }: { text: string; empt
   if (draft !== null) {
     return (
       <>
-        <Textarea aria-label={label} rows={12} className="max-h-[50vh]" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <Textarea aria-label={label} autoFocus rows={12} className="max-h-[50vh]" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="xp-actions">
           <button type="button" className="xp-primary" disabled={saving || draft === edit?.base} onClick={save}>{saving ? "Saving…" : "Save"}</button>
           <button type="button" className="xp-ghost" disabled={saving} onClick={() => setDraft(null)}>Cancel</button>
@@ -137,7 +139,8 @@ function MemoryEditor({ text: read, empty, label, onSave }: { text: string; empt
 
 const WAIT_KIND: Record<PlaceWaiting["kind"], [string, string]> = { task: ["Task", "k-task"], chat: ["Chat", "k-chat"] };
 
-export function FolderTab({ s, p }: { s: Expert; p: ExpertPlace }) {
+/** One folder, under a way back to the list (`onList`). */
+export function FolderTab({ s, p, onList }: { s: Expert; p: ExpertPlace; onList?: () => void }) {
   const moved = [s.id, p.id, p.last?.at, p.working, s.updating];
   const memory = useRead(() => placesApi.memory(s.id, p.id), [...moved, p.facts]);
   const waiting = useRead(() => placesApi.waiting(s.id, p.id), [...moved, p.waiting]);
@@ -151,6 +154,7 @@ export function FolderTab({ s, p }: { s: Expert; p: ExpertPlace }) {
   };
   return (
     <div className="xp-tab" data-folder={p.id}>
+      {onList ? <button type="button" className="xp-back" onClick={onList}><span className="xp-ico">{I.back}</span>All folders</button> : null}
       <div className="xp-runhead"><b>{p.name}</b><span title={p.dir}>{[p.exists ? p.dir : `No longer lives in ${p.dir}`, p.working ? "working" : "", p.tasks_running ? `${plural(p.tasks_running, "task")} running` : ""].filter(Boolean).join(" · ")}</span></div>
       <Section label="What it knows about this folder">
         {memory.data === null ? <p className="xp-none">{memory.err || "Loading…"}</p> : (
@@ -173,7 +177,7 @@ export function FolderTab({ s, p }: { s: Expert; p: ExpertPlace }) {
       <div className="xp-actions">
         <button type="button" className="xp-primary" disabled={!items.length || s.updating}
           title={s.updating ? "It is learning now" : items.length ? "Read what is waiting here right away" : "Nothing is waiting in this folder"}
-          onClick={learn}>Learn from this folder now</button>
+          onClick={learn}>{s.updating ? "Learning…" : "Learn from this folder now"}</button>
         {p.exists ? <a className="xp-ghost" title={`Open ${p.dir}`} {...spaLinkProps(p.dir, { isDir: true })}>Open folder</a> : null}
         <button type="button" className="xp-ghost" title={`${s.name} leaves this folder: its chat here and what it knows about the folder move to the trash folder`}
           onClick={() => { void removePlace(s, p); }}>Remove</button>

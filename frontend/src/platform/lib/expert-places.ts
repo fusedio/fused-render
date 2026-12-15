@@ -139,9 +139,10 @@ export function placeCounts(p: Pick<ExpertPlace, "facts" | "waiting" | "tasks_ru
   ].filter(Boolean);
 }
 
-/** A reply as one plain line: its markdown marks and line breaks gone. An underscore goes only where it is
+/** A reply as one plain line: its markdown marks, link addresses and line breaks gone. An underscore goes only where it is
  *  emphasis (at a word's edge): inside a word it is part of a name (`air_quality_daily`, `America/New_York`). */
 export const snippet = (text?: string | null): string => (text ?? "")
+  .replace(/!?\[([^\]]*)\]\([^)]*(?:\)|$)/g, "$1")  // a link is its words; one the server cut short too
   .replace(/[*`#>]+/g, "")
   .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}_]|$)/gu, "$1")
   .replace(/\s+/g, " ").trim().slice(0, 160);

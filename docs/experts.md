@@ -1466,8 +1466,9 @@ runs every waiting digest, then the update.
   the place and shows its chat in place of the landing, with a "New task" back button. The open chat survives a
   reload of the panel (`sessionStorage` `fused.expertplace.open:<file>`).
 - The Bots page: an expert with patterns or places has a **Folders** tab (`ExpertFolders.tsx`); a folder opened
-  from it (`/bots/<id>/<pid>`) shows that place's chat in the middle column and a **This folder** tab: its memory
-  (edited as text), what waits, "Learn from this folder now", "Open folder" and "Remove".
+  from it (`/bots/<id>/<pid>`) shows that place's chat in the middle column and, in the same tab under "All
+  folders", that folder: its memory (edited as text), what waits, "Learn from this folder now", "Open folder" and
+  "Remove". One tab for the list and the folder: a sixth tab did not fit the pane's strip.
 - Shared by both apps: `platform/lib/expert-places.ts`.
 
 **Not there.** Only the Claude backend folds `read_dirs`, `deny_dirs` and `allow`: on Copilot or Cursor a place

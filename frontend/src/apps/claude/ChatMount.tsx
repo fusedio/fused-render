@@ -298,6 +298,8 @@ export interface ChatMountProps {
    *  an expert's chat floating over another page (platform/lib/screen-context).
    *  Rides the `terminal_hint` param as its `screen` field. */
   screenNote?: () => string;
+  /** Where a bare file name in a reply points (ClaudeChat `workdir`). */
+  workdir?: string;
   /** `/clear` calls this instead of going back to Chats. */
   onClear?: () => void;
   /** "url" for sidebar / content / canvas; "memory" for cards / peek / panel /
@@ -436,6 +438,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.onBreakoutState ? { onBreakoutState: props.onBreakoutState } : {})}
         {...(props.extraParams ? { extraParams: props.extraParams } : {})}
         {...(props.screenNote ? { screenNote: props.screenNote } : {})}
+        {...(props.workdir ? { workdir: props.workdir } : {})}
         {...(props.onClear ? { onClear: props.onClear } : {})}
         {...(props.onReady ? { onReady: props.onReady } : {})}
         {...(props.onEscape ? { onEscape: props.onEscape } : {})}

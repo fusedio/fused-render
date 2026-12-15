@@ -39,6 +39,7 @@ test("a reply becomes one plain line", () => {
   expect(snippet("**Noted.**\n\n1. Use `local` time")).toBe("Noted. 1. Use local time");
   // An underscore is a mark only at a word's edge: inside a word it is part of a name.
   expect(snippet("_Noted_ for air_quality_daily in __America/New_York__, _not_ UTC_")).toBe("Noted for air_quality_daily in America/New_York, not UTC");
+  expect(snippet("Fixed totals() in [report.py](/w/sales/report.py) and [the CSV](/w/sal")).toBe("Fixed totals() in report.py and the CSV");
   expect(snippet(null)).toBe("");
   expect(snippet("x".repeat(400))).toHaveLength(160);
 });

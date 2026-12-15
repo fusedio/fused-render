@@ -1,6 +1,6 @@
 // The folders the selected expert lives in (platform/lib/expert-places.ts; GET /api/experts/<id>/places), shared
 // by the two columns that show them (components/ChatPane.tsx a folder's chat and its header,
-// components/ExpertPane.tsx the Folders and This folder tabs): one poll while either reads, every 2 s while a
+// components/ExpertPane.tsx the Folders tab): one poll while either reads, every 2 s while a
 // turn is going there or a folder's chat is open and every 5 s otherwise, never while the page is hidden. An
 // expert that lives nowhere is never read.
 import { useEffect, useSyncExternalStore } from "react";
@@ -112,10 +112,10 @@ export async function actOnPlaces<T>(id: string, call: () => Promise<T>, sticky 
 }
 
 /** The expert leaves one folder, after a confirm: its chat there and what it knows about that folder go to the
- *  trash folder, what it learned for everywhere stays. A folder of it open on the page returns to its main chat.
+ *  trash folder, what it learned for every folder stays. A folder of it open on the page returns to its main chat.
  *  Resolves true when it left. */
 export async function removePlace(s: Pick<Expert, "id" | "name">, p: Pick<ExpertPlace, "id" | "name">): Promise<boolean> {
-  const text = `${s.name}'s chat there and what it knows about that folder move to the trash folder. What it learned for everywhere stays.`;
+  const text = `${s.name}'s chat there and what it knows about that folder move to the trash folder. What it learned for every folder stays.`;
   if (!(await askConfirm(`Remove ${p.name}?`, text, "Remove"))) return false;
   const left = await actOnPlaces(s.id, () => placesApi.remove(s.id, p.id).then(() => true), true);
   if (!left) return false;
