@@ -145,6 +145,18 @@ def _folders(spec: store.Expert, place: places.Place) -> list[str]:
     return out
 
 
+def covers(spec: store.Expert, target: str, sid: str) -> bool:
+    """Whether a task on `target` is one a place of `spec` learns from: the expert lives there, and the task works
+    in that very folder (a task on a file in a subfolder runs in the subfolder, whose transcripts no place reads:
+    that one stays the expert's own to learn from, `update.point`)."""
+    try:
+        folder = places.root_of(spec, target)
+        return bool(folder) and os.path.dirname(transcripts.path(target, sid)) == os.path.dirname(
+            transcripts.path(folder, sid))
+    except Exception:  # noqa: BLE001 — cannot tell: the expert's own run reads it
+        return False
+
+
 def note(spec: store.Expert, place: places.Place, sid: str, target: str, kind: str) -> None:
     """Conversation `sid` (`kind`: chat or task) had a clean turn in `target`: it waits for the place's next
     learning run. Only a conversation whose transcript is in one of the place's own folders (a task whose working
@@ -152,17 +164,27 @@ def note(spec: store.Expert, place: places.Place, sid: str, target: str, kind: s
     if not sid:
         return
     folders = _folders(spec, place)
+    # The transcript is read here, not under the state's lock (one lock for every expert): `fn` only records.
+    snap = places.state(place)
+    known = _sources(snap).get(sid)
+    new = None
+    if known is None:
+        p = transcripts.path(target, sid)
+        if os.path.dirname(p) not in folders or not os.path.isfile(p) or _not_a_conversation(sid):
+            return
+        new = {"path": p, "line": _already_read(snap, p), "kind": kind, "title": ""}
+    path = (known or new)["path"]
+    title = "" if (known or {}).get("title") else transcripts.read(path, 10 ** 9)["title"]
 
     def fn(d):
         src = _sources(d)
         rec = src.get(sid)
         if rec is None:
-            p = transcripts.path(target, sid)
-            if os.path.dirname(p) not in folders or not os.path.isfile(p) or _not_a_conversation(sid):
+            if new is None:
                 return
-            rec = src[sid] = {"path": p, "line": _already_read(d, p), "kind": kind, "title": ""}
+            rec = src[sid] = dict(new)
         if not rec.get("title"):
-            rec["title"] = transcripts.read(rec["path"], 10 ** 9)["title"]
+            rec["title"] = title
         rec.update(at=time.time(), waiting=True)
     places.change(place, fn)
 
@@ -206,16 +228,24 @@ def discover(spec: store.Expert, place: places.Place, force: bool = False) -> No
     if not found:
         return
     found.sort()
+    # Read outside the state's lock (one lock for every expert): `fn` only records what was found.
+    fresh: dict[str, dict] = {}
+    for mtime, sid, p, kind in found[-DISCOVER_MAX:]:
+        if sid in known:
+            continue
+        got = transcripts.read(p, 0)
+        if not got["users"] or _not_a_conversation(sid):  # a helper's or an empty session; a breakout
+            continue
+        fresh[sid] = {"path": p, "line": _already_read(state, p), "kind": kind, "title": got["title"]}
 
     def fn(d):
         src = _sources(d)
         for mtime, sid, p, kind in found[-DISCOVER_MAX:]:
             rec = src.get(sid)
             if rec is None:
-                got = transcripts.read(p, 0)
-                if not got["users"] or _not_a_conversation(sid):  # a helper's or an empty session; a breakout
+                if sid not in fresh:
                     continue
-                rec = src[sid] = {"path": p, "line": _already_read(d, p), "kind": kind, "title": got["title"]}
+                rec = src[sid] = dict(fresh[sid])
             rec.update(at=mtime, waiting=True)
     places.change(place, fn)
 

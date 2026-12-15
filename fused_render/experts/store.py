@@ -105,7 +105,7 @@ def _load(folder: str) -> Expert | None:
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
                       folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend,
                       model=model, effort=effort, app=m.get("app") if isinstance(m.get("app"), str) else "",
-                      places=places.stored(m.get("places")))
+                      places=places.approved(m["id"]))  # never the manifest's own copy (places.approved)
 
 
 def all() -> list[Expert]:  # noqa: A001
@@ -221,6 +221,10 @@ def create(name: str, about: str, folder: str = "", face: dict | None = None, *,
         for skill, text in (skills or {}).items():
             hm.write_text(hm.skill_path(home, skill), text)
         paths._reset()
+    if s.places:
+        from fused_render.experts import places as places_mod
+
+        places_mod.approve(s.id, s.places)
     history.init(home)
     return s
 
@@ -238,15 +242,21 @@ def update(spec_id: str, **fields) -> Expert:
         cleaned.setdefault("effort", default_effort(cleaned["backend"]))
     for k, v in cleaned.items():
         setattr(s, k, v)
+    if "places" in cleaned:
+        from fused_render.experts import places
+
+        places.approve(s.id, s.places)
     hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
     hm.rewrite_charter(s.home, s.name, s.about)
     history.commit(s.home, "Settings", [paths.MANIFEST, "CLAUDE.md"])
     if s.backend != was:
         # A new agent is a new chat (a session never changes agent): the main chat is folded as Clear folds it,
         # so the page still shows it as the earlier conversation and the next message starts on the new agent.
-        from fused_render.experts import chat
+        from fused_render.experts import chat, places
 
         chat.clear(s.home)
+        for place in places.of(s):  # each folder's chat too: its recorded session is the old agent's
+            places.clear(place)
     return s
 
 

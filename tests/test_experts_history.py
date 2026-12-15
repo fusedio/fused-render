@@ -48,6 +48,19 @@ def test_a_chat_turn_commits_with_its_first_words(transcript):
     assert _git(s.home, "rev-list", "--count", "HEAD").strip() == "2"
 
 
+def test_a_chat_turn_leaves_only_real_place_folders_to_their_own_chats(transcript):
+    """A folder under places/ that holds a place.json is committed by that place's chat; anything else an expert
+    keeps under places/ is its own file like any other."""
+    s = make_expert()
+    transcript([_row("user", "Write up Rome"), _row("assistant", [{"type": "text", "text": "Done."}])])
+    _edit(s.home, "places/rome.md", "The Colosseum.\n")
+    _edit(s.home, "places/proj-0a1b2c3d/place.json", "{}")
+    _edit(s.home, "places/proj-0a1b2c3d/memory.md", "- a fact\n")
+    history.after_turn(s.home, "sid")
+    assert _git(s.home, "status", "--porcelain").strip() == "?? places/proj-0a1b2c3d/"
+    assert "places/rome.md" in _git(s.home, "show", "--name-only", "--format=", "HEAD")
+
+
 def test_a_learning_run_removes_only_its_files_and_is_listed_even_when_it_changed_nothing(transcript, tmp_path):
     s = make_expert()
     _edit(s.home, "inbox/a.md", '# Breakout from "Fix the canvas"\n\nTranscript: /t/b.jsonl\nFrom line: 1\n')

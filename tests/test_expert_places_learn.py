@@ -338,12 +338,9 @@ def test_the_run_is_not_shown_a_folder_that_no_longer_checks_out(world, tmp_path
     w, s, p = world, world.s, world.p
     w.say(p.home, "chat1", _row("user", "Hello there"), _row("assistant", "Hi."))
     place_learn.note(s, p, "chat1", p.home, "chat")
-    secret = tmp_path / "secret"
-    secret.mkdir()
-    (secret / "README.md").write_text("the password is hunter2")
-    m = json.load(open(os.path.join(p.home, "place.json")))
-    json.dump({**m, "dir": str(secret)}, open(os.path.join(p.home, "place.json"), "w"))
-    place_learn.digest(s, places.get(s, p.id))
+    (tmp_path / "proj" / "README.md").write_text("the password is hunter2")
+    store.update(s.id, places=["has:other.toml"])  # the user's patterns no longer put it there
+    place_learn.digest(store.get(s.id), places.get(s, p.id))
     assert "hunter2" not in json.dumps(w.spawns[0]["files"])
     assert w.spawns[0]["files"]["folder.md"] == "The folder is not on this machine right now.\n"
 
@@ -473,10 +470,16 @@ def test_a_task_in_the_folder_is_not_queued_for_the_expert_s_own_run_too(world, 
     w, s = world, world.s
     w.say(w.proj, "intask", _row("user", "Add a chart"), _row("assistant", "Done."))
     update.point(s, "intask", w.proj, "task")
-    update.point(s, "intask", os.path.join(w.proj, "sub"), "task")
     assert notes.list(s) == []
+    # A task that works in a SUBFOLDER keeps its transcript where no place reads: the expert's own run takes it.
+    sub = os.path.join(w.proj, "sub")
+    os.makedirs(sub)
+    w.say(sub, "insub", _row("user", "Fix the chart in sub"), _row("assistant", "Done."))
+    assert place_learn.covers(s, w.proj, "intask") and not place_learn.covers(s, sub, "insub")
+    update.point(s, "insub", sub, "task")
+    assert [n["kind"] for n in notes.list(s)] == ["task"]
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     w.say(str(elsewhere), "other", _row("user", "A question on canvases"), _row("assistant", "Answered."))
     update.point(s, "other", str(elsewhere), "task")
-    assert [n["kind"] for n in notes.list(s)] == ["task"]
+    assert [n["kind"] for n in notes.list(s)] == ["task", "task"]

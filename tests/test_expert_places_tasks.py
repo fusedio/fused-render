@@ -81,8 +81,7 @@ def test_no_start_where_the_folder_no_longer_checks_out(world, tmp_path):
     secret.mkdir()
     m = json.load(open(os.path.join(p.home, "place.json")))
     json.dump({**m, "dir": str(secret)}, open(os.path.join(p.home, "place.json"), "w"))
-    out = tasks.call(s, "task_start", {"prompt": "read it all"}, place=places.get(s, p.id))
-    assert out["isError"] and "nothing was started" in _text(out) and calls == []
+    assert places.get(s, p.id) is None  # pointed elsewhere it is no place: its session's token is refused (routes)
     json.dump(m, open(os.path.join(p.home, "place.json"), "w"))
     os.remove(os.path.join(proj, "canvas.toml"))  # the folder stopped matching the pattern
     assert tasks.call(s, "task_start", {"prompt": "go"}, place=p)["isError"] and calls == []

@@ -25,11 +25,12 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import hashlib
 import logging
 import os
 import re
-import secrets
 import shutil
+import threading
 import time
 
 from fused_render.experts import chat, history, paths, store
@@ -44,6 +45,13 @@ WALK_MAX = 40
 #: What a task in the folder is handed of the place's memory (`task_context`): the newest lines win.
 BRIEF_CAP = 4000
 _FLAGS = re.IGNORECASE if os.name == "nt" else 0
+#: A `re:` pattern with a repeated group that itself repeats (`(a+)+`, `(.*)*`): matching one can take minutes on
+#: a short path, and patterns are matched at every task start. Refused when saved, never matched when stored.
+_NESTED = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,)")
+#: How many `**` parts a glob may hold (each one multiplies the matching work).
+STARS_MAX = 3
+#: Paths longer than this match nothing.
+PATH_MAX = 1024
 
 
 # ----------------------------------------------------------------- patterns ---
@@ -70,6 +78,11 @@ def clean(patterns) -> list[str]:
                 raise store.Invalid(f"{p!r} is not a regular expression: {e}") from e
             if not p[3:]:
                 raise store.Invalid("re: needs a regular expression after it")
+            if _NESTED.search(p[3:]):
+                raise store.Invalid(f"{p!r} repeats a group that itself repeats, which can take forever to match; "
+                                    "write it without the nested + or *")
+        elif p.replace("\\", "/").split("/").count("**") > STARS_MAX:
+            raise store.Invalid(f"A pattern has at most {STARS_MAX} ** parts")
     return out
 
 
@@ -78,8 +91,39 @@ def stored(value) -> list[str]:
     out = []
     for p in value if isinstance(value, list) else ():
         if isinstance(p, str) and p.strip() and len(p.strip()) <= PATTERN_MAX:
-            out.append(p.strip())
+            try:
+                out.extend(clean([p]))
+            except store.Invalid:
+                pass
     return out[:PATTERNS_MAX]
+
+
+_APPROVE_LOCK = threading.Lock()
+
+
+def _approved_path() -> str:
+    return os.path.join(paths.state_root(), "lives.json")
+
+
+def approved(spec_id: str) -> list[str]:
+    """The patterns the USER gave expert `spec_id` (`approve`): the only ones that count. The manifest's copy is
+    for reading: `expert.json` sits in the home, where the expert's own sessions write, and a pattern grants a
+    card-free read and card-free task starts."""
+    d = hm.read_json(_approved_path(), {})
+    return stored(d.get(spec_id)) if isinstance(d, dict) else []
+
+
+def approve(spec_id: str, patterns: list[str]) -> None:
+    """Record the patterns a create or an update through the app saved for `spec_id` (store.py)."""
+    with _APPROVE_LOCK:
+        d = hm.read_json(_approved_path(), {})
+        d = d if isinstance(d, dict) else {}
+        if patterns:
+            d[spec_id] = list(patterns)
+        else:
+            d.pop(spec_id, None)
+        os.makedirs(paths.state_root(), exist_ok=True)
+        hm.write_json(_approved_path(), d)
 
 
 def _has_name(pattern: str) -> str:
@@ -101,6 +145,8 @@ def _glob(pattern: str, home: str) -> re.Pattern | None:
     rx = ""
     for i, seg in enumerate(segs):
         if seg == "**":
+            if i and segs[i - 1] == "**":
+                continue  # `**/**` is `**`
             rx += ".*" if i == 0 else "(?:/[^/]+)*"
             continue
         body = "".join("[^/]*" if ch == "*" else "[^/]" if ch == "?" else re.escape(ch) for ch in seg)
@@ -123,6 +169,8 @@ def matches(pattern: str, folder: str) -> bool:
     """Whether one pattern matches `folder` (an absolute, normalised path). Never raises: a pattern that cannot be
     read matches nothing."""
     try:
+        if len(folder) > PATH_MAX:
+            return False
         if pattern.startswith("has:"):
             name = _has_name(pattern)
             return bool(name) and os.path.lexists(os.path.join(folder, name))
@@ -145,16 +193,22 @@ def _inside(path: str, base: str) -> bool:
 
 
 def _never(folder: str) -> bool:
-    """Folders nobody lives in: the filesystem root, the user's home directory itself, the experts root, the app's
-    state dir, `~/.claude`, and a folder that does not exist."""
+    """Folders nobody lives in: the filesystem root; the user's home directory and anything above it; the experts
+    root, the app's state dir and `~/.claude`, anything inside one of them and anything that holds one (a place's
+    folder is granted for reading, and its own memory must stay writable); and a folder that does not exist."""
     from fused_render.shell import storage
 
     user = os.path.expanduser("~")
-    if os.path.dirname(folder) == folder or folder in (os.path.normpath(user), os.path.realpath(user)):
-        return True
-    if paths.is_inside_root(folder) or _inside(folder, storage.home_dir()) \
-            or _inside(folder, os.path.join(user, ".claude")):
-        return True
+    guarded = [paths.root(), storage.home_dir(), os.path.join(user, ".claude")]
+    for f in {folder, os.path.realpath(folder)}:
+        if os.path.dirname(f) == f:
+            return True
+        for g in (user, *guarded):
+            if any(_inside(x, f) for x in {os.path.normpath(g), os.path.realpath(g)}):  # `f` is it, or holds it
+                return True
+        for g in guarded:
+            if any(_inside(f, x) for x in {os.path.normpath(g), os.path.realpath(g)}):
+                return True
     return not os.path.isdir(folder)
 
 
@@ -210,6 +264,13 @@ class Place:
         return {"id": self.id, "dir": self.dir, "name": self.name, "created": self.created}
 
 
+def pid_of(folder: str) -> str:
+    """A place's id: eight hex of its folder's normalised path. A place IS its folder, and its manifest sits where
+    its own session can write: a manifest whose `dir` was rewritten no longer hashes to its id (`_load`), so one
+    place can never be pointed at another folder."""
+    return hashlib.sha1(_norm(folder).encode("utf-8", "surrogatepass")).hexdigest()[:8]
+
+
 def _load(expert: store.Expert, folder: str) -> Place | None:
     d = hm.read_json(os.path.join(folder, paths.PLACE_MANIFEST), None)
     if not isinstance(d, dict) or not isinstance(d.get("id"), str) or not paths.ID.fullmatch(d["id"]) \
@@ -223,6 +284,8 @@ def _load(expert: store.Expert, folder: str) -> Place | None:
     except (TypeError, ValueError):
         created = 0.0
     folder_dir = _norm(d["dir"])
+    if pid_of(folder_dir) != d["id"]:
+        return None
     return Place(id=d["id"], expert=expert.id, home=folder, dir=folder_dir,
                  name=os.path.basename(folder_dir) or folder_dir, created=created)
 
@@ -278,7 +341,7 @@ def ensure(expert: store.Expert, folder: str) -> Place:
         from fused_render.bots.paths import slug
 
         name = os.path.basename(folder) or folder
-        pid = secrets.token_hex(4)
+        pid = pid_of(folder)
         home = os.path.join(expert.home, paths.PLACES, f"{slug(name)}-{pid}")
         place = Place(id=pid, expert=expert.id, home=home, dir=folder, name=name, created=time.time())
         os.makedirs(os.path.join(home, paths.APP_DIR))

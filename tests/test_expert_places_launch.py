@@ -84,17 +84,21 @@ def test_a_learning_run_has_no_servers_and_nobody_to_ask(lived):
 
 
 def test_a_folder_that_no_longer_checks_out_is_neither_read_nor_named(lived, tmp_path):
-    """`place.json` is the place's own session's to write: a folder it names is granted only while the expert's
-    patterns still put it exactly there."""
+    """`place.json` is the place's own session's to write: pointed at another folder it is no place at all, and
+    the folder is granted only while the expert's patterns still put it exactly there."""
     s, proj, p = lived
     secret = tmp_path / "secret"
     secret.mkdir()
     m = json.load(open(os.path.join(p.home, "place.json")))
     json.dump({**m, "dir": str(secret)}, open(os.path.join(p.home, "place.json"), "w"))
+    assert launch.spec(p.key, p.home)["reason"] == "no_place"
+    json.dump(m, open(os.path.join(p.home, "place.json"), "w"))
+    assert launch.spec(p.key, p.home)["read_dirs"] == [proj]
+    os.rename(os.path.join(proj, "canvas.toml"), os.path.join(proj, "was.toml"))  # the folder stopped matching
     sp = launch.spec(p.key, p.home)
     assert sp["kind"] == "place" and "read_dirs" not in sp and sp["deny_dirs"] == [os.path.join(p.home, ".expert")]
-    assert str(secret) not in json.dumps(sp) and "cannot read it or start tasks" in sp["append"]
-    json.dump(m, open(os.path.join(p.home, "place.json"), "w"))
+    assert proj not in json.dumps(sp) and "cannot read it or start tasks" in sp["append"]
+    os.rename(os.path.join(proj, "was.toml"), os.path.join(proj, "canvas.toml"))
     assert launch.spec(p.key, p.home)["read_dirs"] == [proj]
     store.update(s.id, places=[])  # the user removed the pattern
     assert "read_dirs" not in launch.spec(p.key, p.home)
@@ -247,3 +251,13 @@ def test_a_task_start_records_the_places(lived, tmp_path):
     on = json.load(open(rd / "experts.on"))
     (made,) = places.of(s)
     assert on["places"] == [{"name": "Canvas", "dir": proj, "memory": ""}] and made.dir == proj
+
+
+def test_a_new_agent_folds_each_folder_s_chat_too(lived, monkeypatch):
+    """A session never changes agent: the place's recorded chat must not be resumed on the new one."""
+    s, proj, p = lived
+    places.record_start(p.key, "sess-old")
+    assert places.main_session(p.key) == "sess-old"
+    monkeypatch.setattr(store, "backend_on", lambda b: True, raising=False)
+    store.update(s.id, backend="copilot")
+    assert places.main_session(p.key) == ""

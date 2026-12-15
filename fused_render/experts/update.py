@@ -127,9 +127,9 @@ def point(spec: store.Expert, sid: str, target: str, kind: str) -> None:
     the expert lives in: that folder's own learning run reads the conversation and sends up what holds elsewhere
     (place_learn.py), so what is true of one folder stays out of the expert's own memory."""
     if kind == "task":
-        from fused_render.experts import places
+        from fused_render.experts import place_learn
 
-        if places.root_of(spec, target):
+        if place_learn.covers(spec, target, sid):
             return
     rec = chat.load(spec.home)["sources"].get(sid) or {"path": chat.transcript(target, sid), "line": 0, "file": ""}
     if rec["file"] and os.path.exists(os.path.join(spec.home, "inbox", rec["file"])):

@@ -341,8 +341,17 @@ def after_turn(home: str, session_id: str) -> None:
     msgs, _ = chat.messages(chat.transcript(home, session_id))
     users = [m for m in msgs if m["role"] == "user"]
     if users:
-        # inbox/ is left for the run's "Notes waiting" commit; places/ for each place's own chat (`place_turn`).
-        commit(home, "Chat: " + chat.words(users[-1]["text"]), (".", ":(exclude)inbox", ":(exclude)places"))
+        # inbox/ is left for the run's "Notes waiting" commit; each place's folder for its own chat
+        # (`place_turn`). Only folders that ARE places: an expert that lives nowhere may keep files under places/.
+        from fused_render.experts import paths
+
+        base = os.path.join(home, paths.PLACES)
+        try:
+            mine = sorted(n for n in os.listdir(base) if os.path.isfile(os.path.join(base, n, paths.PLACE_MANIFEST)))
+        except OSError:
+            mine = []
+        commit(home, "Chat: " + chat.words(users[-1]["text"]),
+               (".", ":(exclude)inbox", *(f":(exclude){paths.PLACES}/{n}" for n in mine)))
 
 
 #: A memory line, `- [count · date] fact` (the count part optional): group 1 the count, group 2 the fact.
