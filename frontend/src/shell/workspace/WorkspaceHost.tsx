@@ -78,7 +78,7 @@ import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
-import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { isTasksUrl, TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
@@ -2850,6 +2850,10 @@ export default function WorkspaceHost({
   const noPlaceRoot = placeRoot(NO_PLACE);
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
+  // …BUT NOT ON THE TASKS PAGE: every task opened from there is for some
+  // other place, so the row would sit on every chat and say nothing (owner,
+  // 2026-12-15: "lets not show 'this task is for xyz' stuff in tasks page").
+  // The panel passes null and the composer drops the row.
   const newTaskHere = useMemo(
     (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
     [newTaskWord],
@@ -3048,7 +3052,7 @@ export default function WorkspaceHost({
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
       pageRoot={panelRoot}
-      newTaskHere={newTaskHere}
+      newTaskHere={isTasksUrl(activeUrl) ? null : newTaskHere}
     />
   );
 

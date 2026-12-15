@@ -103,8 +103,9 @@ export interface WorkspacePanelProps {
    *  does (ChatView `pageRoot`; owner, 2026-12-04). */
   pageRoot: string | null;
   /** The active tab's place by name and the new chat there (ChatView
-   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
-  newTaskHere: NewTaskHere;
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed).
+   *  Null on the Tasks page: its chats say nothing about another place. */
+  newTaskHere: NewTaskHere | null;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */

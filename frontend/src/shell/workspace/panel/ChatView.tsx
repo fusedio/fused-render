@@ -65,7 +65,7 @@ export interface ChatViewProps {
   pageRoot?: string | null;
   /** The active tab's place by name and its new chat (ClaudeChat
    *  `newTaskHere`): a chat on another place says so in its composer. */
-  newTaskHere?: NewTaskHere;
+  newTaskHere?: NewTaskHere | null;
 }
 
 // MEMO (2026-12-03): the panel re-renders on every frame of a seam drag (its
