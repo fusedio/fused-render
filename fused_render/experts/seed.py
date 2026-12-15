@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import subprocess
+import threading
 
 from fused_render.experts import history, paths, store
 from fused_render.experts import home as hm
@@ -31,6 +32,10 @@ from fused_render.experts import home as hm
 logger = logging.getLogger(__name__)
 
 SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shipped")
+
+#: One pass at a time: the server's startup and the Canvases switch (shell/prefs.py) each run one on a thread of
+#: their own, and two at once would both find a key not yet in `seeded.json` and install it twice.
+_SEED_LOCK = threading.Lock()
 
 
 def _skill(text: str, stem: str) -> str:
@@ -167,6 +172,11 @@ def _refresh(key: str, record: dict | None) -> dict | None:
 
 
 def seed() -> None:
+    with _SEED_LOCK:
+        _seed()
+
+
+def _seed() -> None:
     from fused_render import canvases
     from fused_render.shell import prefs
 

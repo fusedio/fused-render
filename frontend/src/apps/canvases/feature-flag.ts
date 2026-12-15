@@ -32,6 +32,7 @@
 import { useEffect, useState } from "react";
 import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { publishCanvasesFlag } from "@platform/lib/canvases-flag";
+import { announceBotsChanged } from "@platform/lib/botsPulse";
 
 /** THE LAST ANSWER, REMEMBERED ACROSS A RELOAD (owner, 2026-12-03: "when I
  *  turn the flag on/off it flickers"): the read lands after the first paint,
@@ -122,6 +123,11 @@ function read(): Promise<void> {
   return reading;
 }
 
+/** Turning Canvases on seeds the shipped experts on the server after the PUT has answered, one expert at a time.
+ *  Each of these asks the experts list (and the bots pulse) again, so they appear within seconds, not on the idle
+ *  30 s poll. */
+export const EXPERTS_SEEDED_AFTER_MS = [2_000, 6_000, 15_000];
+
 /**
  * Hand over a known-fresh answer — the prefs payload a PUT returned.
  *
@@ -138,7 +144,9 @@ export function publishCanvasesEnabled(next: boolean) {
   // its `.then`.
   generation += 1;
   reading = Promise.resolve();
+  const turnedOn = next && enabled !== true;
   set(next);
+  if (turnedOn) for (const ms of EXPERTS_SEEDED_AFTER_MS) setTimeout(announceBotsChanged, ms);
   // The platform-side copy (platform/lib/canvases-flag.ts) for readers that
   // may not import this app — the explorer's "S3" search group.
   publishCanvasesFlag(next);

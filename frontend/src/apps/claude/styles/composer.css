@@ -2558,6 +2558,9 @@ select.c-pill {
 .c-place-switch-icon {
   display: none;
   flex: 0 0 auto;
+  line-height: 0;
+  color: var(--warning);
+  cursor: help;
 }
 .c-place-switch-words.is-short {
   display: none;
@@ -2579,10 +2582,19 @@ select.c-pill {
      ~8 letters; whole up to a cap while the sentence stands. */
   flex: 0 1 auto;
   gap: 1px;
-  min-width: 76px;
+  /* A short name is never cut (and leaves no empty seat behind it); a long
+     one keeps ~8 letters, cut in its middle. */
+  min-width: max-content;
   /* Cut in the middle at 240px while the sentence stands, so a long name is
      cut before the words go; free once the sentence is down to the pill. */
   max-width: 240px;
+}
+.c-place-switch-seat:has(.mid-name-head) {
+  min-width: 76px;
+}
+/* …but not for a folder half rung 3 hides: then only the file counts. */
+.c-place-switch[data-rung="3"] .c-place-switch-seat:has(.place-tag-leaf):not(:has(.place-tag-leaf .mid-name-head)) {
+  min-width: max-content;
 }
 .c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
   max-width: none;
@@ -2597,7 +2609,7 @@ select.c-pill {
   font-weight: 600;
 }
 /* THE LADDER (PlaceSwitchRow `RUNGS`, measured): 1 drops "This task is" and
-   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⇆ mark;
+   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⚠ mark;
    3 keeps the pill's file alone. */
 .c-place-switch[data-rung="1"] .c-place-switch-words:is(.is-long, .is-create),
 .c-place-switch[data-rung="2"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
@@ -2609,7 +2621,7 @@ select.c-pill {
   display: inline;
 }
 .c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-icon {
-  display: inline-block;
+  display: inline-flex;
 }
 .c-place-switch[data-rung="3"] .place-tag.is-joined:has(.place-tag-leaf) :is(.place-tag-dir, .place-tag-slash) {
   display: none;
