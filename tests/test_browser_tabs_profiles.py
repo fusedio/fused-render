@@ -667,3 +667,15 @@ def test_quit_never_seals_a_held_folder_and_is_bounded(monkeypatch):
     _touch(P.acquire(a))
     assert P.seal_at_quit(2.0) == 0
     assert s.sealed == [] and os.path.isdir(P.cache_path(a)) and clock.now >= 2.0
+
+
+def test_quit_seals_the_released_profiles_past_one_that_is_still_held(monkeypatch):
+    s = FakeSealer(monkeypatch)
+    FakeClock(monkeypatch)
+    ids = [P.create(n, encrypt=True)["id"] for n in ("a", "b", "c")]
+    for pid in ids:
+        _touch(P.acquire(pid))
+    held = P.cache_path(P.list_profiles()[0]["id"])  # whichever the pass meets first
+    monkeypatch.setattr(P, "folder_released", lambda path: path != held)
+    assert P.seal_at_quit(2.0) == 2
+    assert held not in s.sealed and len(s.sealed) == 2 and os.path.isdir(held)

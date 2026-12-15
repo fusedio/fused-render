@@ -629,30 +629,38 @@ def seal_at_quit(timeout_s: float = SEAL_AT_QUIT_S) -> int:
     deadline = _clock() + timeout_s
     box = {"n": 0}
 
+    def seal_one(pid: str) -> None:
+        lk = _plock(pid)
+        if not lk.acquire(timeout=max(0.0, deadline - _clock())):
+            return
+        try:
+            if _seal(pid):
+                box["n"] += 1
+            with _state_lock:
+                _open.pop(pid, None)
+                _pending.discard(pid)
+        except Exception:  # noqa: BLE001 — left plaintext, retried at the next start
+            log.warning("browser profile %s: sealing at quit failed", pid, exc_info=True)
+        finally:
+            lk.release()
+
     def run():
-        for p in list_profiles():
-            pid = p["id"]
-            if _clock() >= deadline:
-                return
-            if not p["encrypt"] or not os.path.isdir(cache_path(pid)):
-                continue
-            while not _probe_once(pid):
+        # Passes over the folders still held: one the engine has not let go of must not use up the
+        # whole budget while the ones after it could have been sealed.
+        waiting = [p["id"] for p in list_profiles()
+                   if p["encrypt"] and os.path.isdir(cache_path(p["id"]))]
+        while waiting and _clock() < deadline:
+            held = []
+            for pid in waiting:
                 if _clock() >= deadline:
                     return
+                if _probe_once(pid):
+                    seal_one(pid)
+                else:
+                    held.append(pid)
+            waiting = held
+            if waiting:
                 _sleep(POLL_S)
-            lk = _plock(pid)
-            if not lk.acquire(timeout=max(0.0, deadline - _clock())):
-                continue
-            try:
-                if _seal(pid):
-                    box["n"] += 1
-                with _state_lock:
-                    _open.pop(pid, None)
-                    _pending.discard(pid)
-            except Exception:  # noqa: BLE001 — left plaintext, retried at the next start
-                log.warning("browser profile %s: sealing at quit failed", pid, exc_info=True)
-            finally:
-                lk.release()
 
     th = threading.Thread(target=run, name="browser-profiles-seal-at-quit", daemon=True)
     th.start()

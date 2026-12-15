@@ -3,7 +3,7 @@
 // in to, its open tabs, encrypt at rest, which agents may use it, and delete.
 // Access is default-deny: an agent drives a profile's tabs only when it is
 // ticked here (the server enforces it; this is only the editor).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@platform/shadcn/ui/button";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
@@ -33,12 +33,16 @@ export function BrowserProfilesControl(_: PrefControlProps) {
   const [confirm, setConfirm] = useState<BrowserProfile | null>(null);
   const experts = useExperts();
 
-  const reload = useCallback(async () => {
+  const keep = useRef<HTMLButtonElement | null>(null);
+
+  // `clear`: a read of its own clears the banner; the read after a write must not, or a refused write (a seal that
+  // failed, a rename refused) flashes its error for one frame and is gone.
+  const reload = useCallback(async (clear = true) => {
     try {
       const r = await listProfiles();
       setProfiles(r.profiles);
       setCanOpen(r.engine.usable);
-      setError(null);
+      if (clear) setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -58,7 +62,7 @@ export function BrowserProfilesControl(_: PrefControlProps) {
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      await reload();
+      await reload(false);
       setBusy(false);
     }
   };
@@ -117,18 +121,20 @@ export function BrowserProfilesControl(_: PrefControlProps) {
           busy={busy}
           onClose={() => setConfirm(null)}
           width={400}
+          // The safe answer first: Enter on a just-opened delete dialog must not delete.
+          initialFocus={keep}
           footer={
             <>
               <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove(confirm)}>
                 Delete profile
               </button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirm(null)}>
+              <button ref={keep} type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirm(null)}>
                 Keep it
               </button>
             </>
           }
         >
-          <p>Its cookies, sign-ins and history are removed from this Mac. This cannot be undone.</p>
+          <p>Its cookies, sign-ins and history are removed from this computer. This cannot be undone.</p>
         </Modal>
       )}
     </SettingRow>
