@@ -2558,6 +2558,9 @@ select.c-pill {
 .c-place-switch-icon {
   display: none;
   flex: 0 0 auto;
+  line-height: 0;
+  color: var(--warning);
+  cursor: help;
 }
 .c-place-switch-words.is-short {
   display: none;
@@ -2606,7 +2609,7 @@ select.c-pill {
   font-weight: 600;
 }
 /* THE LADDER (PlaceSwitchRow `RUNGS`, measured): 1 drops "This task is" and
-   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⇆ mark;
+   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⚠ mark;
    3 keeps the pill's file alone. */
 .c-place-switch[data-rung="1"] .c-place-switch-words:is(.is-long, .is-create),
 .c-place-switch[data-rung="2"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
@@ -2618,7 +2621,7 @@ select.c-pill {
   display: inline;
 }
 .c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-icon {
-  display: inline-block;
+  display: inline-flex;
 }
 .c-place-switch[data-rung="3"] .place-tag.is-joined:has(.place-tag-leaf) :is(.place-tag-dir, .place-tag-slash) {
   display: none;

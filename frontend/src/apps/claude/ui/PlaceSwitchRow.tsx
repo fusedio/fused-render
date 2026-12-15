@@ -11,7 +11,7 @@
 // browser (`localStorage`), read by every panel chat at once.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
-import { ArrowLeftRight } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
@@ -27,7 +27,7 @@ const VARIANTS: { id: PlaceSwitchVariant; label: string }[] = [
 ];
 const listeners = new Set<() => void>();
 /** The row's rungs (composer.css `[data-rung]`): 0 the whole sentence, 1 "Task
- *  for [pill]. + New Task in X", 2 "⇆ [pill]. + New Task", 3 the pill's file
+ *  for [pill]. + New Task in X", 2 "⚠ [pill]. + New Task", 3 the pill's file
  *  alone. */
 const RUNGS = 4;
 
@@ -104,6 +104,12 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
   // pill's folder half; the names cut in the middle and never below a few
   // letters. Whatever a rung leaves out, the row's hint says whole, at once.
   const whereNew = here ?? "the default folder";
+  // WHAT A SHORT RUNG LEAVES OUT, in plain words (Akshil, 2026-12-15: "on
+  // hover very simple worded tooltip that shows the message we intended but
+  // couldn't show because of less space"): on the warning mark, and on the
+  // row itself.
+  const chatName = placePath.replace(/\/+$/, "").split("/").pop() || placePath;
+  const plain = `This chat is for ${chatName}, not the tab you're on. + New Task starts one in ${here ?? "Fused"}.`;
   // THE RUNG IS MEASURED, NOT GUESSED FROM THE WIDTH: two short names fit the
   // whole sentence in a narrow panel, two long ones do not in a wide one. On
   // every resize (and new names) the row tries each rung from the fullest,
@@ -143,7 +149,7 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
       data-rung="0"
       role="note"
       aria-label={`This task is for ${placePath}. Create a new task in ${whereNew}.`}
-      data-hint={`This task is for ${placePath} — not the tab you are on`}
+      data-hint={plain}
       data-testid="place-switch-row"
       onContextMenu={onContextMenu}
       // A press anywhere on the row keeps the keyboard where it is: the box
@@ -152,7 +158,9 @@ export function PlaceSwitchRow({ tone, place, placePath, here, onNewTask }: Plac
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="c-place-switch-line">
-        <ArrowLeftRight className="c-place-switch-icon" size={13} strokeWidth={2} aria-hidden="true" />
+        <span className="c-place-switch-icon" data-hint={plain} aria-hidden="true">
+          <TriangleAlert size={14} strokeWidth={2} />
+        </span>
         <span className="c-place-switch-words is-long">This task is for</span>
         <span className="c-place-switch-words is-short">Task for</span>
         {/* The full stop hugs the pill (no gap between them). */}
