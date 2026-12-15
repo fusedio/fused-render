@@ -84,7 +84,12 @@ export function ExpertDialog({ s, tab: initialTab, onClose, onBack }: ExpertDial
   const [refused, setRefused] = useState("");
   const badPattern = /pattern|regular expression|has:|re:/.test(refused);
   const livesRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (badPattern) livesRef.current?.focus(); }, [badPattern, refused]);
+  useEffect(() => {
+    if (!badPattern) return;
+    livesRef.current?.focus();
+    // The message is the field's last line: bring it into the form's own scroll area.
+    livesRef.current?.parentElement?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [badPattern, refused]);
   const save = async () => {
     if (!ok) return;
     const body = { name: name.trim(), about: about.trim(), folder: folder.trim(), face: faceOf(subject), backend,
