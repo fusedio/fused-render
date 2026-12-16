@@ -335,6 +335,43 @@ def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):
     assert tasks.keyEquivalent() == "T"
 
 
+def test_view_menu_zooms_the_web_page_with_the_keyboard(monkeypatch):
+    """SPEC §58 BT-12: Zoom In (⌘+, and ⌘= hidden) / Zoom Out (⌘−) act on the
+    key window's browser tab that has the keyboard; greyed without one."""
+    mw = _mw()
+    monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
+        setWindowsMenu_=lambda m: None, setHelpMenu_=lambda m: None))
+    m = _reopen_manager(mw)
+    target = mw._MenuTarget.alloc().initWithManager_(m)
+    main = mw._build_main_menu(target)
+    view = next(i.submenu() for i in main.itemArray() if i.submenu() and i.submenu().title() == "View")
+    zoom = [(i.title(), i.action(), i.keyEquivalent(), bool(i.isHidden()))
+            for i in view.itemArray() if i.title().startswith("Zoom")]
+    assert zoom == [("Zoom In", "zoomIn:", "+", False), ("Zoom In", "zoomIn:", "=", True),
+                    ("Zoom Out", "zoomOut:", "-", False)]
+    steps = []
+
+    class Win:
+        can = False
+
+        def zoom_page(self, step, dry=False):
+            if not dry:
+                steps.append(step)
+            return self.can
+
+    win = Win()
+    m.key = lambda: None
+    item_in = next(i for i in view.itemArray() if i.action() == "zoomIn:")
+    assert target.validateMenuItem_(item_in) is False          # no window
+    m.key = lambda: win
+    assert target.validateMenuItem_(item_in) is False          # no web page has the keyboard
+    win.can = True
+    assert target.validateMenuItem_(item_in) is True and steps == []
+    target.zoomIn_(None)
+    target.zoomOut_(None)
+    assert steps == [1, -1]
+
+
 def test_the_reopen_items_grey_with_nothing_to_reopen(tmp_path, monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
     mw = _mw()

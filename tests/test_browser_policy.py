@@ -370,29 +370,6 @@ def test_numbers_and_keys_that_would_raise_are_just_refused():
     assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
 
 
-
-CMD, SHIFT, CTRL, ALT = 1 << 20, 1 << 17, 1 << 18, 1 << 19
-
-
-@pytest.mark.parametrize(
-    "chars, flags, step",
-    [
-        ("=", CMD, 1),
-        ("+", CMD | SHIFT, 1),
-        ("-", CMD, -1),
-        ("_", CMD | SHIFT, -1),
-        ("=", 0, None),
-        ("=", CMD | CTRL, None),
-        ("-", CMD | ALT, None),
-        ("0", CMD, None),
-        ("==", CMD, None),
-        (None, CMD, None),
-    ],
-)
-def test_zoom_step_reads_command_plus_and_minus(chars, flags, step):
-    assert bp.zoom_step(chars, flags) == step
-
-
 def test_nav_takes_the_zoom_steps():
     for do in ("zoom_in", "zoom_out"):
         msg = bp.parse_message(json.dumps({"op": "nav", "id": "b1", "do": do}))

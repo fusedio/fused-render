@@ -524,25 +524,6 @@ def combo_of(chars, flags) -> str | None:
     return "+".join(mods + [key])
 
 
-def zoom_step(chars, flags) -> int | None:
-    """⌘= / ⌘+ → 1 (zoom in), ⌘− / ⌘_ → -1 (zoom out), anything else None.
-    ⌘ alone (Shift allowed: `+` and `_` are shifted keys on most layouts);
-    never with Control or Option, which a web page may use itself."""
-    if not isinstance(chars, str) or len(chars) != 1:
-        return None
-    try:
-        flags = int(flags)
-    except (TypeError, ValueError):
-        return None
-    if not flags & (1 << 20) or flags & ((1 << 18) | (1 << 19)):
-        return None
-    if chars in "=+":
-        return 1
-    if chars in "-_":
-        return -1
-    return None
-
-
 def forwardable(combo) -> bool:
     """May the host ask for ``combo`` back? Only one `combo_of` can spell:
     the modifiers in its order, ⌘ or Control among them, then ONE printable

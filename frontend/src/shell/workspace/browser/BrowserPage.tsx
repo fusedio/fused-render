@@ -354,7 +354,8 @@ export default function BrowserPage() {
   }, []);
 
   // ⌘+ / ⌘− while this page's own toolbar has the keyboard: the web page's
-  // zoom, as in Chrome (with the web page focused, native takes the press).
+  // zoom, as in Chrome (with the web page focused, a press the page lets
+  // through reaches the View menu's Zoom In / Zoom Out natively).
   const sendRef = useRef(send);
   sendRef.current = send;
   useEffect(() => {

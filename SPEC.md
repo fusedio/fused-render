@@ -15130,11 +15130,14 @@ links go to the default browser (§12), and nothing of this section is drawn.
   screen beyond the tab's own area, browser tabs in a WebKit window.
 - **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
   and the engine keeps the level per site. With the web page holding the
-  keyboard native takes the press before the page sees it; with the tab's own
-  bar holding it the page asks native (`nav` `zoom_in` / `zoom_out`). Never
-  with ⌃ or ⌥ held. An engine built before zoom does nothing, and so does a
-  page on the app's own host (127.0.0.1): the engine keeps the level per host,
-  so the app's own pages would zoom with it.
+  keyboard the page sees the press first, as in Chrome (a site that zooms
+  itself on ⌘+ — a map, a design tool — keeps it); one it lets through falls
+  to the View menu's Zoom In / Zoom Out, which zoom the web page holding the
+  keyboard and are greyed when none does (an app page's ⌘+ stays its own:
+  chat zoom). With the tab's own bar holding it the page asks native (`nav`
+  `zoom_in` / `zoom_out`). An engine built before zoom does nothing, and so
+  does a page on the app's own host (127.0.0.1): the engine keeps the level
+  per host, so the app's own pages would zoom with it.
 - **BT-13 Screenshot and Comment.** The panel chat's page tools (WS-55) act on
   a browser tab. Under the view the page keeps a see-through same-origin frame
   marked for them (the stand-in): Screenshot takes the screen under its box,

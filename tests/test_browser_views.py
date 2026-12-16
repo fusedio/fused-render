@@ -549,6 +549,37 @@ def test_zoom_steps_the_web_page_but_never_the_apps_own_host(env):
     assert web.calls == ["zoomIn", "zoomOut"]
 
 
+def test_the_menus_zoom_acts_on_the_web_page_with_the_keyboard_and_says_if_it_did(env):
+    """View → Zoom In / Zoom Out (BT-12): the menu sees a press only after the
+    web page let it through; it zooms the view with the keyboard and answers
+    False — nothing done, the item greyed — when none has it or it cannot
+    zoom (the app's own host, an engine without zoom). The monitor never
+    takes ⌘+ / ⌘−: the web page sees them first."""
+    env.host.URL = lambda: types.SimpleNamespace(absoluteString=lambda: f"http://127.0.0.1:{PORT}/browser")
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    web.up()
+    web.url = "https://example.com/"
+    web.respondsToSelector_ = lambda sel: sel in (b"zoomIn", b"zoomOut")
+    web.zoomIn = lambda: web.calls.append("zoomIn")
+    web.zoomOut = lambda: web.calls.append("zoomOut")
+    take = env.monitors[0]
+    env.ns.responder = env.host_widget                       # the shell has the keyboard
+    assert env.views.zoom_keyboard_view(1) is False and "zoomIn" not in web.calls
+    env.ns.responder = web.subviews()[0]                     # the web page has it
+    assert take(_key(env, "=")) is not None and take(_key(env, "-")) is not None
+    assert env.views.zoom_keyboard_view(1, dry=True) is True and "zoomIn" not in web.calls
+    assert env.views.zoom_keyboard_view(1) is True and env.views.zoom_keyboard_view(-1) is True
+    assert web.calls[-2:] == ["zoomIn", "zoomOut"]
+    web.url = f"http://127.0.0.1:{PORT}/"                    # the app's own host
+    assert env.views.zoom_keyboard_view(1) is False
+    web.url = "https://example.com/"
+    web.respondsToSelector_ = lambda sel: False              # an engine without zoom
+    assert env.views.zoom_keyboard_view(1) is False
+    assert web.calls[-2:] == ["zoomIn", "zoomOut"]
+
+
 # ---- what a view reports ---------------------------------------------------------
 
 def test_state_is_sent_once_per_turn_and_only_when_it_changes(env):

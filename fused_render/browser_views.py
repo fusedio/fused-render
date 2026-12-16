@@ -750,8 +750,9 @@ class BrowserViews:
         elif do in ("zoom_in", "zoom_out"):
             self._zoom(entry, 1 if do == "zoom_in" else -1)
 
-    def _zoom(self, entry: _Entry, step: int) -> None:
-        """One step of page zoom on ``entry``'s view. An engine built before
+    def _zoom(self, entry: _Entry, step: int, dry: bool = False) -> bool:
+        """One step of page zoom on ``entry``'s view; True when it zoomed
+        (``dry``: would zoom, nothing done). An engine built before
         `zoomIn` / `zoomOut` has no zoom: the press does nothing. Nor does it
         on a page of the app's own host (127.0.0.1): Chromium keeps the level
         per host, so the app's own pages, in every window, would zoom with it
@@ -759,12 +760,26 @@ class BrowserViews:
         sel = b"zoomIn" if step > 0 else b"zoomOut"
         view = entry.view
         if not view.respondsToSelector_(sel):
-            return
+            return False
         page = bp.host_of(self._url_of(view) or entry.asked)
         own = bp.host_of(self._url_of(self.window.webview if self.window is not None else None))
         if not page or page == own:
-            return
-        getattr(view, sel.decode())()
+            return False
+        if not dry:
+            getattr(view, sel.decode())()
+        return True
+
+    def zoom_keyboard_view(self, step: int, dry: bool = False) -> bool:
+        """View → Zoom In / Zoom Out (BT-12): a step of zoom on the web view
+        that has the keyboard; False (nothing done) when none has it or it
+        cannot zoom. The menu only sees a press the web page let through:
+        the engine hands a key equivalent the page did not use to the main
+        menu (CEF's native Mac delegate), so a site's own ⌘+ / ⌘− comes
+        first, as in Chrome."""
+        if not self.enabled:
+            return False
+        holder = next((e for e in self._views.values() if self._holds_keyboard(e)), None)
+        return holder is not None and self._zoom(holder, step, dry)
 
     @staticmethod
     def _url_of(view) -> str | None:
@@ -1210,17 +1225,7 @@ class BrowserViews:
         target = event.window()
         if target is None or target.windowNumber() != ns.windowNumber():
             return False
-        chars, flags = event.charactersIgnoringModifiers(), event.modifierFlags()
-        step = bp.zoom_step(chars, flags)
-        if step is not None:
-            # ⌘+ / ⌘− in a web page: Chrome's page zoom, on the view that
-            # has the keyboard — never a host round trip.
-            holder = next((e for e in self._views.values() if self._holds_keyboard(e)), None)
-            if holder is None:
-                return False
-            self._zoom(holder, step)
-            return True
-        combo = bp.combo_of(chars, flags)
+        combo = bp.combo_of(event.charactersIgnoringModifiers(), event.modifierFlags())
         if combo is None or combo not in self._keys or not self._holds_keyboard():
             return False
         if event.isARepeat():
