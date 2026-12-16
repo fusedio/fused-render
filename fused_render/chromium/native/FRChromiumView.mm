@@ -1427,6 +1427,18 @@ static BOOL FRResizeLog(void) {
   }
 }
 
+- (void)zoomIn {
+  if (_browser && !_closing && _browser->GetHost()->CanZoom(CEF_ZOOM_COMMAND_IN)) {
+    _browser->GetHost()->Zoom(CEF_ZOOM_COMMAND_IN);
+  }
+}
+
+- (void)zoomOut {
+  if (_browser && !_closing && _browser->GetHost()->CanZoom(CEF_ZOOM_COMMAND_OUT)) {
+    _browser->GetHost()->Zoom(CEF_ZOOM_COMMAND_OUT);
+  }
+}
+
 - (void)printPage {
   if (_browser) _browser->GetHost()->Print();
 }
