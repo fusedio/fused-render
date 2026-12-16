@@ -152,3 +152,10 @@ test("status colours come from palette hues, not the accent", () => {
   expect(d["--status-background"]).toBe(KANAGAWA.colors.cyan);
   expect(d["--status-archived"]).toBe(KANAGAWA.colors.magenta);
 });
+
+test("shadcn roles ride the surface scale", () => {
+  const d = decls(omarchyCss(KANAGAWA));
+  expect(d["--card"]).toBe("var(--bg-alt)");
+  expect(d["--popover"]).toBe("var(--bg-popover)");
+  expect(d["--destructive"]).toBe("var(--error)");
+});

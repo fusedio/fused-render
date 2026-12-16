@@ -1055,6 +1055,26 @@ select.c-pill {
   --c-ctx-pink: rgb(190, 24, 93);
   --c-ctx-yellow: rgb(161, 98, 7);
 }
+
+/* Omarchy preset: the /context chart wears the desktop palette. */
+:root[data-theme-name="omarchy"][data-theme] :is(.c-tokens, .c-overlay, .chat-root) {
+  --c-ctx-messages: var(--omarchy-magenta);
+  --c-ctx-buffer: var(--fg-faint);
+  --c-ctx-free: var(--fg-muted);
+  --c-ctx-prompt: var(--fg-muted);
+  --c-ctx-inactive: var(--fg-faint);
+  --c-ctx-permission: var(--omarchy-blue);
+  --c-ctx-claude: var(--accent);
+  --c-ctx-warning: var(--omarchy-yellow);
+  --c-ctx-success: var(--omarchy-green);
+  --c-ctx-cyan: var(--omarchy-cyan);
+  --c-ctx-green: var(--omarchy-green);
+  --c-ctx-red: var(--omarchy-red);
+  --c-ctx-blue: var(--omarchy-blue);
+  --c-ctx-orange: var(--omarchy-orange);
+  --c-ctx-pink: var(--omarchy-magenta);
+  --c-ctx-yellow: var(--omarchy-yellow);
+}
 .c-ctxpop {
   padding: 10px 12px;
   background: var(--c-panel);
