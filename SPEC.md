@@ -15126,9 +15126,32 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only); a web page's messages on that channel are read for one thing, the
   address of its icon, and its title, address and icon are carried into the
   shell as data, never as markup or script.
-- **BT-11 Not built.** Find in page, zoom, a history or bookmarks of web
+- **BT-11 Not built.** Find in page, a history or bookmarks of web
   pages, passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a WebKit window.
+- **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
+  and the engine keeps the level per site. With the web page holding the
+  keyboard the page sees the press first, as in Chrome (a site that zooms
+  itself on ⌘+ — a map, a design tool — keeps it); one it lets through falls
+  to the View menu's Zoom In / Zoom Out, which zoom the web page holding the
+  keyboard and are greyed when none does (an app page's ⌘+ stays its own:
+  chat zoom). With the tab's own bar holding it the page asks native (`nav`
+  `zoom_in` / `zoom_out`). An engine built before zoom does nothing, and so
+  does a page on the app's own host (127.0.0.1): the engine keeps the level
+  per host, so the app's own pages would zoom with it.
+- **BT-13 Screenshot and Comment.** The panel chat's page tools (WS-55) act on
+  a browser tab. Under the view the page keeps a see-through same-origin frame
+  marked for them (the stand-in): Screenshot takes the screen under its box,
+  which is the live web page. While a comment round's bar shows (and until
+  its send has taken its picture), the view's picture (DevTools, `shot`) is
+  painted in the stand-in and the view hidden, so the round's clicks are notes
+  — every one a point note — and the bar is drawn over the picture; the round
+  over, the view is back, with the keyboard only if the tab still had it. A
+  fresh picture each round. A walkthrough recording is a round too (its
+  clicks are marks, its bar carries Done / Discard). No picture (an engine
+  without DevTools, one too big, none within 1.5 s): the view hides all the
+  same over a plain page in the app's colours that says "Couldn't capture
+  this page", so the bar and the notes still work (D1708).
 - **BT-14 Tear a tab off into a window** (D1709). With the switch on, a
   window's own tab — any page, not only a browser tab; never Home or a pin —
   dragged more than 40px above or below the strip, or out of the window,

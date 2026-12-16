@@ -140,13 +140,19 @@ describe("a page and its view", () => {
     ctl.send("w1", { op: "nav", do: "load", url: "javascript:alert(1)" });
     ctl.send("w1", { op: "nav", do: "load", url: "https://b.org/" });
     ctl.send("w1", { op: "nav", do: "back" });
+    ctl.send("w1", { op: "nav", do: "zoom_in" });
     ctl.send("w1", { op: "focus" });
+    ctl.send("w1", { op: "shot", n: 3 });
+    ctl.send("w1", { op: "shot", n: -1 });
+    ctl.send("w1", { op: "shot", n: 1.5 });
     ctl.external("https://b.org/");
     ctl.external("file:///x");
     expect(posted).toEqual([
       { op: "nav", id: "w1", do: "load", url: "https://b.org/" },
       { op: "nav", id: "w1", do: "back" },
+      { op: "nav", id: "w1", do: "zoom_in" },
       { op: "focus", id: "w1" },
+      { op: "shot", id: "w1", n: 3 },
       { op: "external", url: "https://b.org/" },
     ]);
     ctl.dispose();

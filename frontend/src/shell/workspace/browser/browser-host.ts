@@ -243,7 +243,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         if (cmd.do === "load") {
           const url = String(cmd.url);
           if (isWebUrl(url)) postBrowserNative({ op: "nav", id, do: "load", url });
-        } else if (cmd.do === "back" || cmd.do === "forward" || cmd.do === "reload" || cmd.do === "stop") {
+        } else if (["back", "forward", "reload", "stop", "zoom_in", "zoom_out"].includes(cmd.do)) {
           postBrowserNative({ op: "nav", id, do: cmd.do });
         }
         return;
@@ -257,6 +257,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "devtools":
         postBrowserNative({ op: "devtools", id });
+        return;
+      case "shot":
+        if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
         return;
     }
   }

@@ -136,6 +136,12 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "crash", id: "w3" })).toEqual({ type: "crash", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "close", id: "w3" })).toEqual({ type: "close", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "key", n: 12, combo: "meta+t" })).toEqual({ type: "key", n: 12, combo: "meta+t" });
+    expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: "data:image/png;base64,iVBORw0KGgo=" })).toEqual({
+      type: "shot",
+      id: "w3",
+      n: 2,
+      data: "data:image/png;base64,iVBORw0KGgo=",
+    });
   });
 
   test("what this version does not know, or a bad id, is ignored", () => {
@@ -148,6 +154,11 @@ describe("parseBrowserNativeEvent", () => {
     // A popup opened blank: no url yet, its view already made.
     expect(parseBrowserNativeEvent({ type: "open", url: null, view: "p4", from: "w3" })).toEqual({ type: "open", url: null, view: "p4", from: "w3" });
     expect(parseBrowserNativeEvent({ type: "open", url: null, view: null, from: "w3" })).toBeNull();
+    // A picture is a PNG data URL and nothing else: anything more is no picture.
+    expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: null })).toMatchObject({ data: null });
+    expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: 'data:image/png;base64,AA");x:url("y' })).toMatchObject({ data: null });
+    expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: "data:image/svg+xml;base64,AA==" })).toMatchObject({ data: null });
+    expect(parseBrowserNativeEvent({ type: "shot", id: "w3", data: "data:image/png;base64,AA==" })).toBeNull();
   });
 });
 
