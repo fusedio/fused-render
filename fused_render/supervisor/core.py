@@ -903,6 +903,8 @@ def _start_ready_server(paths: DesktopPaths, token: str):
             # loop and skip job.close() below.
             process = _start_server(job, paths, port, token)
             _wait_until_ready(process, port, token, timeout_s, listening)
+            if not listening:  # bound between the last port check and the probe
+                listening.append(time.monotonic())
             paths.log(f"server ready in {time.monotonic() - t0:.1f}s "
                       f"(attempt {attempt + 1}, {_listening_note(listening, t0)})")
             return job, process, port

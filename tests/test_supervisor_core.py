@@ -11,6 +11,7 @@ convention in tests/test_supervisor_linux_instance.py.
 """
 import os
 import queue
+import sys
 import threading
 import time
 import types
@@ -919,6 +920,16 @@ def _ready_after(listening_s, ready_s):
     return run
 
 
+def _ready_unseen(ready_s):
+    """Ready on the first probe, before any poll saw the port open."""
+    def run(clock, process, port, timeout_s, on_poll):
+        on_poll()
+        clock.now += ready_s
+        port["open"] = True
+        return True
+    return run
+
+
 def _start(monkeypatch, attempts, ceiling=None):
     """Run `_start_ready_server` with one script per attempt. `ceiling` is the
     backend's READY_TIMEOUT_S hook (None: the backend has none)."""
@@ -927,7 +938,8 @@ def _start(monkeypatch, attempts, ceiling=None):
     else:
         monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
     clock = _Clock()
-    monkeypatch.setattr(core, "time", types.SimpleNamespace(monotonic=clock.monotonic))
+    monkeypatch.setattr(core, "time", types.SimpleNamespace(
+        monotonic=clock.monotonic, sleep=time.sleep, time=time.time))
     jobs, processes, waits = [], [], []
     port = {"open": False}
 
@@ -1007,9 +1019,37 @@ def test_without_the_hook_each_of_three_attempts_waits_twenty_seconds(monkeypatc
     assert all(job.closed for job in run.jobs) and len(run.jobs) == 3
 
 
-def test_a_second_launch_waits_out_the_whole_start_budget(monkeypatch):
-    # The primary answers its pipe only after its server is ready.
-    monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
-    assert core._ready_budget() == (20.0, 60.0)
-    monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", 90.0, raising=False)
+def test_a_port_that_opened_between_polls_reads_open_at_ready(monkeypatch):
+    run = _start(monkeypatch, [_ready_unseen(4.0)])
+
+    assert run.log == ["server ready in 4.0s (attempt 1, port open after 4.0s)"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows backend's own hook")
+def test_the_windows_backend_waits_ninety_seconds_once():
     assert core._ready_budget() == (90.0, 90.0)
+
+
+@pytest.mark.parametrize("ceiling, timeout", [(None, 75.0), (90.0, 105.0)])
+def test_a_second_launch_waits_out_the_whole_start_budget(monkeypatch, ceiling, timeout):
+    # The primary answers its pipe only after its server is ready, so a
+    # second launch during a slow first start must not give up first.
+    if ceiling is None:
+        monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
+    else:
+        monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
+    sent = []
+
+    class Secondary(core.instance.SecondaryInstance):
+        def __init__(self):
+            pass
+
+        def send(self, command, timeout):
+            sent.append(timeout)
+
+    monkeypatch.setattr(core, "_claim_activation_token", lambda: None)
+    monkeypatch.setattr(core.instance.InstanceNames, "current_user", lambda: None)
+    monkeypatch.setattr(core.instance, "acquire", lambda names: Secondary())
+    core.run(protocol.OpenHome())
+
+    assert sent == [timeout]
