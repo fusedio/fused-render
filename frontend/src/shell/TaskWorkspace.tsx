@@ -50,7 +50,6 @@ import {
   tildePath,
 } from "@shell/tasks-lib";
 import {
-  bgJobBadge,
   groupCollapsed,
   groupTasks,
   orderPrs,
@@ -303,7 +302,6 @@ function WorkspaceCard({
   // on task id and status thing, so fix that as well"): the List's a/b row's
   // two — Archive over the id (`.tasks-idslot`), and the ring as the icon
   // picker's button — in place of the mark slot's ring/Archive swap.
-  const bg = bgJobBadge(task);
   // The worktree counts collapse to one word badge (dirtyBadge); the exact counts
   // ride in its tooltip. "unknown" and the rest stay as text.
   const reasonList = visibleReasons(reasons, group);
@@ -318,7 +316,6 @@ function WorkspaceCard({
     .join(" · ");
   const clear = group === "clear";
   const hasPrs = prRefsOf(task).some((r) => r.repo);
-  const hasBg = bg !== null;
   // Why the task needs you, in the preview's seat: a stopped or waiting task's
   // last message is not what the reader needs to see first. Only the Needs-you
   // group says it; a queued task carrying a limit reason keeps its preview.
@@ -333,7 +330,7 @@ function WorkspaceCard({
   );
   // Line 2 exists for a preview/project chip or for real facts. "clear" alone
   // never opens it: it rides line 1's right edge instead.
-  const realFacts = hasPrs || hasBg || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
+  const realFacts = hasPrs || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
   const hasLine2 = hasContext || realFacts;
   const clearTag = clear ? <span className="ws-badge ws-clear" title="Nothing holds this task open, so it is safe to archive">safe to archive</span> : null;
   return (
@@ -419,11 +416,6 @@ function WorkspaceCard({
             </span>
           )}
           <PrChips task={task} states={states} />
-          {bg && (
-            <span className="ws-badge ws-bg" title={bg.title}>
-              {bg.label}
-            </span>
-          )}
           {portBadges(ports).map((b) =>
             b.port !== undefined ? (
               <a

@@ -255,18 +255,6 @@ export function orderPrs<T extends PrRef>(
     .map((x) => x.r);
 }
 
-/** The card's one background-job badge: "1 job" / "N jobs" (the running count,
- *  not the titles), and a tooltip naming every titled job, one per line. */
-export function bgJobBadge(task: Task): { label: string; title: string } | null {
-  const count = task.background_jobs?.count ?? 0;
-  if (count <= 0) return null;
-  const titles = (task.background_jobs?.jobs ?? []).map((j) => (j.title ?? "").trim()).filter(Boolean);
-  return {
-    label: `${count} ${count === 1 ? "job" : "jobs"}`,
-    title: titles.length > 0 ? titles.join("\n") : "Background jobs still running",
-  };
-}
-
 /** The card's context line: the newest message's first line, or "" when it
  *  would only repeat the title the card already shows (cardTitleLine titles by
  *  the base title and falls back to this very message). */

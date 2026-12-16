@@ -148,7 +148,6 @@
    meaning (status, uncommitted, unread, safe to archive, the PR pills) keep their
    colour. */
 .ws-branch,
-.ws-bg,
 .ws-port {
   border-color: transparent;
   background: color-mix(in srgb, var(--fg) 6%, transparent);
@@ -231,8 +230,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ws-prs,
-.ws-bgs {
+.ws-prs {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -303,9 +301,6 @@
     max-width: 100%;
     min-width: 0;
   }
-}
-.ws-bg {
-  max-width: 34ch;
 }
 .ws-port {
   font-variant-numeric: tabular-nums;
