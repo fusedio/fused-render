@@ -1168,7 +1168,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   width: 100%;
   min-height: 240px;
   resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
   line-height: 1.5;
   tab-size: 2;

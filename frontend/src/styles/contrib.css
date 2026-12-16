@@ -516,7 +516,7 @@
   border-radius: 5px;
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   line-height: 1.6;
 }
@@ -703,7 +703,7 @@
 }
 
 .contrib-include-file {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -908,7 +908,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: var(--fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
 }
 

@@ -80,7 +80,7 @@
 }
 .c-schedblock .sb-id {
   flex: 0 0 auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-variant-numeric: tabular-nums;
   font-size: calc(11px * var(--c-zoom, 1));
   font-weight: 600;

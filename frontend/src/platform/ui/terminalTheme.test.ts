@@ -65,6 +65,61 @@ describe("buildTerminalTheme", () => {
   });
 });
 
+const OMARCHY_VARS: Record<string, string> = {
+  "--fg": "#dcd7ba",
+  "--bg": "#1f1f28",
+  "--sel": "#363646",
+  "--font-mono": "monospace, monospace",
+  ...Object.fromEntries(
+    Array.from({ length: 16 }, (_, i) => [`--omarchy-color${i}`, `#${String(i).padStart(2, "0")}${String(i).padStart(2, "0")}ff`]),
+  ),
+};
+
+describe("under the Omarchy preset", () => {
+  it("takes the 16 ANSI colours from the palette, in ANSI order", () => {
+    const t = buildTerminalTheme("dark", lookupFrom(OMARCHY_VARS));
+    expect(t.black).toBe("#0000ff");
+    expect(t.red).toBe("#0101ff");
+    expect(t.white).toBe("#0707ff");
+    expect(t.brightBlack).toBe("#0808ff");
+    expect(t.brightWhite).toBe("#1515ff");
+  });
+
+  it("takes background, foreground and selection from the palette tokens, cursor from color15", () => {
+    const t = buildTerminalTheme("dark", lookupFrom(OMARCHY_VARS));
+    expect(t.background).toBe("#1f1f28");
+    expect(t.foreground).toBe("#dcd7ba");
+    expect(t.selectionBackground).toBe("#363646");
+    expect(t.cursor).toBe("#1515ff");
+    expect(t.cursorAccent).toBe("#1f1f28");
+  });
+
+  it("is not triggered by a lookup without --omarchy-* variables", () => {
+    const t = buildTerminalTheme("dark", lookupFrom({}));
+    expect(t.red).toBe("#ff7b72");
+  });
+
+  it("puts the system monospace first, ahead of the bundled Nerd Font", () => {
+    expect(terminalFontFamily(lookupFrom(OMARCHY_VARS))).toBe(
+      `monospace, "${TERMINAL_NERD_FONT}"`,
+    );
+  });
+});
+
+describe("under the bundled default Omarchy theme", () => {
+  const vars = { ...OMARCHY_VARS, "--omarchy-live": "0", "--font-mono": '"JetBrainsMono Nerd Font", monospace' };
+
+  it("keeps the palette's ANSI colours", () => {
+    expect(buildTerminalTheme("dark", lookupFrom(vars)).red).toBe("#0101ff");
+  });
+
+  it("puts the bundled Nerd Font first, not the monospace alias", () => {
+    expect(terminalFontFamily(lookupFrom(vars))).toBe(
+      `"${TERMINAL_NERD_FONT}", "JetBrainsMono Nerd Font", monospace`,
+    );
+  });
+});
+
 describe("terminalFontFamily", () => {
   it("puts the bundled Nerd Font first, then the app's --font-mono token", () => {
     expect(terminalFontFamily(lookupFrom({ "--font-mono": "MyMono, monospace" }))).toBe(

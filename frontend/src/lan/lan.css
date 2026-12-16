@@ -84,7 +84,7 @@ html[data-host="lan"] body:has(> #root > main.lan-grid) {
 }
 
 .lan-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-variant-numeric: tabular-nums;
 }
 

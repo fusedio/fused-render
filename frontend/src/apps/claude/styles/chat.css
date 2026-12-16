@@ -151,6 +151,52 @@
   --c-pill-caret: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><path d="M1.5 3l2.5 2.5L6.5 3" stroke="%2361656c" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>');
 }
 
+/* OMARCHY PRESET. The chat's own literal-valued tokens derive from the shell's
+   palette tokens and `--omarchy-*` hues (lib/omarchyTheme.ts), so one block
+   serves dark and light Omarchy themes. The `[data-theme]` qualifier lifts it
+   above the per-mode blocks. Surfaces layer as the shell does: pre on --bg-alt,
+   inline code and the second card level one step up. Links take cyan, not blue,
+   because a theme's blue is often its accent and a link must stay apart from
+   accent-filled controls. `--c-shadow`, `--c-scrim` and `--c-pill-caret` stay
+   stock: black shadows and scrims suit any ground, and the caret is a fixed
+   mid-grey stroke inside a data URI. */
+:root[data-theme-name="omarchy"][data-theme] :is(.chat-root, .c-tokens, .c-overlay) {
+  --c-fg-strong: var(--on-fg);
+  --c-border-strong: color-mix(in srgb, var(--bg), var(--fg) 30%);
+  --c-accent: var(--accent);
+  --c-accent-text: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  --c-on-accent: var(--on-accent);
+  --c-error: var(--error);
+  --c-ok: var(--success);
+  --c-card-bg-2: color-mix(in srgb, var(--bg), var(--fg) 12%);
+  --c-code-bg: var(--bg-panel);
+  --c-code-fg: color-mix(in srgb, var(--omarchy-orange) 80%, var(--fg));
+  --c-pre-bg: var(--bg-alt);
+  --c-pre-fg: var(--fg);
+  --c-link: color-mix(in srgb, var(--omarchy-cyan) 85%, var(--fg));
+  --c-ft-data: var(--omarchy-orange);
+  --c-ft-js: var(--omarchy-yellow);
+  --c-ft-py: var(--omarchy-blue);
+  --c-ft-doc: var(--omarchy-green);
+  --c-ft-web: var(--omarchy-bright-red);
+  --c-ft-img: var(--omarchy-magenta);
+  --c-ft-sheet: var(--omarchy-cyan);
+  --c-ft-pdf: var(--omarchy-red);
+  --c-ft-file: var(--fg-muted);
+  --c-diff-add-bg: color-mix(in srgb, var(--omarchy-green) 14%, transparent);
+  --c-diff-add-fg: var(--success);
+  --c-diff-del-bg: color-mix(in srgb, var(--omarchy-red) 14%, transparent);
+  --c-diff-del-fg: var(--error);
+  --c-scrollbar: color-mix(in srgb, var(--bg), var(--fg) 18%);
+  --c-handle-hover: color-mix(in srgb, var(--bg), var(--fg) 35%);
+}
+/* The bridge below re-points --error at --c-error; here --c-error already reads
+   the shell's --error, so the bridge steps aside and inherits it. */
+:root[data-theme-name="omarchy"][data-theme] :is(.c-tokens, .c-overlay) {
+  --error: unset;
+  --error-rgb: unset;
+}
+
 /* THE BRIDGE (FIX-17). A dialog the chat opens but does not own — the shared
    `EraseTaskModal`, which the Tasks page renders too — paints from the shell's
    own tokens (`--error`, `--fg`, `--fg-muted`), so publishing `--c-*` on the
@@ -208,8 +254,8 @@
      term in both transcript pixel diffs (22 of 37 probed elements, ~7% where
      the body geometry was exact to 0.1px — visual pass 2, FIX-14). Parity wins
      over the taste call: T sets `normal`, so this sets nothing. */
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+  font-family: var(--app-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif);
   font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: var(--c-lh-read);
   -webkit-font-smoothing: antialiased;
@@ -256,7 +302,7 @@
 .c-tokens code,
 .c-tokens pre,
 .c-tokens .mono {
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
 }
 
 /* THE MOUNT BOX (ChatMount). It takes the whole of the host's box, which every

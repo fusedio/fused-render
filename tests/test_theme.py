@@ -393,6 +393,45 @@ def test_bootstrap_preset_ids_match_theme_ts_in_index_and_lan():
             assert f'html[data-theme-name="{pid}"][data-theme="light"]' in head, (path, pid)
 
 
+def test_omarchy_bootstrap_spellings_match_theme_ts():
+    """The Omarchy preset is generated at runtime (lib/omarchyTheme.ts), so it has
+    no tokens.css block and is not in THEME_PRESETS; what must agree across the
+    TS store and the pre-paint bootstrap is the storage keys, the preset id and
+    the injected <style>'s id."""
+    store = read_repo_file("frontend/src/platform/lib/omarchyStore.ts")
+    theme = read_repo_file("frontend/src/platform/lib/theme.ts")
+    cache_key = re.search(r'OMARCHY_CACHE_KEY = "([^"]+)"', store).group(1)
+    style_id = re.search(r'OMARCHY_STYLE_ID = "([^"]+)"', store).group(1)
+    preset_id = re.search(r'OMARCHY_PRESET = \{ id: "([\w-]+)"', theme).group(1)
+    assert (cache_key, style_id, preset_id) == (
+        "fused-render:omarchy-theme", "fused-omarchy-theme", "omarchy",
+    )
+    html = read_repo_file("frontend/index.html")
+    head = html[: html.index("</head>")]
+    assert f'localStorage.getItem("{cache_key}")' in head
+    assert f'.id = "{style_id}"' in head
+    assert f'preset === "{preset_id}"' in head
+    assert f'setAttribute("data-theme-name", "{preset_id}")' in head
+    assert f'html[data-theme-name="{preset_id}"]' in head, "first-paint background"
+    # the cache the bootstrap reads must carry what it reads
+    for field in ("mode", "css"):
+        assert re.search(rf"\b{field}\b\s*[:,]", store), field
+
+
+def test_view_runtime_follows_the_omarchy_mode():
+    """Opted-in views must paint the mode the Omarchy preset dictates, not the
+    saved appearance preference, so runtime.js reads the same keys the shell
+    writes."""
+    store = read_repo_file("frontend/src/platform/lib/omarchyStore.ts")
+    theme = read_repo_file("frontend/src/platform/lib/theme.ts")
+    runtime = read_repo_file("fused_render/static/runtime.js")
+    cache_key = re.search(r'OMARCHY_CACHE_KEY = "([^"]+)"', store).group(1)
+    preset_key = re.search(r'PRESET_KEY = "([^"]+)"', theme).group(1)
+    assert f'var OMARCHY_CACHE_KEY = "{cache_key}";' in runtime
+    assert f'var PRESET_KEY = "{preset_key}";' in runtime
+    assert 'getItem(PRESET_KEY) !== "omarchy"' in runtime
+
+
 def test_unsaved_appearance_starts_dark_everywhere():
     """First launch (nothing saved, or storage blocked) paints Dark; only an
     explicit System choice follows the OS. lib/theme.ts, both pre-paint

@@ -233,7 +233,7 @@
 }
 
 .cc-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 /* "using Claude's default" — italic and muted so it never reads as a value.

@@ -18,6 +18,14 @@
 // per-browser-profile state, not a server-side preference (there is no
 // /api/settings and deliberately none coming).
 import { useEffect, useState } from "react";
+import {
+  omarchyLive,
+  omarchyMode,
+  omarchyState,
+  probeOmarchy,
+  setOmarchyActive,
+  subscribeOmarchy,
+} from "@platform/lib/omarchyStore";
 
 // Must stay in sync with the pre-paint bootstrap in `frontend/index.html` and
 // with `fused_render/static/runtime.js`. Those two can't import this module —
@@ -106,7 +114,14 @@ export function systemTheme(): Theme {
   }
 }
 
+// Under the Omarchy preset the desktop owns light/dark: its palette's mode
+// wins over System/Light/Dark. Until that mode is known (no cache, first fetch
+// still in flight) the stored preference stands in.
 export function resolveTheme(pref: ThemePref): Theme {
+  if (loadThemePreset() === "omarchy") {
+    const mode = omarchyMode();
+    if (mode) return mode;
+  }
   return pref === "system" ? systemTheme() : pref;
 }
 
@@ -185,10 +200,21 @@ export function useThemePref(): [ThemePref, (pref: ThemePref) => void] {
 export function useResolvedTheme(): Theme {
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(loadThemePref()));
   useEffect(
-    () => subscribeThemePref(() => setTheme(resolveTheme(loadThemePref()))),
+    () => subscribeThemeInputs(() => setTheme(resolveTheme(loadThemePref()))),
     []
   );
   return theme;
+}
+
+// A counter that moves on every change to what the shell paints: the
+// appearance, the preset, the Omarchy palette. For a consumer that bakes
+// colours into something CSS cannot reach (the terminal canvas) and must
+// re-read them. The Omarchy style is injected before its listeners run, so a
+// reader sees the new palette.
+export function useThemeEpoch(): number {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => subscribeThemeInputs(() => setEpoch((n) => n + 1)), []);
+  return epoch;
 }
 
 // Keep `data-theme` on <html> in step with the preference for the lifetime of
@@ -197,12 +223,19 @@ export function useResolvedTheme(): Theme {
 // can never cause a flash.
 export function useThemeSync(): void {
   useEffect(() => {
-    reportNativeTheme(loadThemePref());
-    return subscribeThemePref(() => {
+    reportNativeTheme(nativePref());
+    return subscribeThemeInputs(() => {
       applyTheme(resolveTheme(loadThemePref()));
-      reportNativeTheme(loadThemePref());
+      reportNativeTheme(nativePref());
     });
   }, []);
+}
+
+// What the window chrome follows: the stored preference, or the desktop's own
+// mode when the Omarchy preset forces it.
+function nativePref(): ThemePref {
+  const pref = loadThemePref();
+  return loadThemePreset() === "omarchy" ? omarchyMode() ?? pref : pref;
 }
 
 // Tell the native macOS window the PREFERENCE (system/light/dark) so its
@@ -235,7 +268,7 @@ export const PRESET_KEY = "fused-render:theme-preset";
 
 const PRESET_EVENT = "fused:themepresetchange";
 
-export type ThemePreset = "default" | "high-contrast" | "midnight";
+export type ThemePreset = "default" | "high-contrast" | "midnight" | "omarchy";
 
 export const THEME_PRESETS: readonly { id: ThemePreset; label: string }[] = [
   { id: "default", label: "Default" },
@@ -243,8 +276,14 @@ export const THEME_PRESETS: readonly { id: ThemePreset; label: string }[] = [
   { id: "midnight", label: "Midnight" },
 ];
 
+// Offered wherever the server answers with an Omarchy theme (see
+// `usePresetOptions`): its colours, light/dark mode and font come from the
+// desktop's current theme, or from Omarchy's default theme (Tokyo Night) when
+// the desktop has none, not from tokens.css.
+export const OMARCHY_PRESET = { id: "omarchy", label: "Omarchy" } as const;
+
 function isPreset(value: unknown): value is ThemePreset {
-  return THEME_PRESETS.some((p) => p.id === value);
+  return value === OMARCHY_PRESET.id || THEME_PRESETS.some((p) => p.id === value);
 }
 
 export function loadThemePreset(): ThemePreset {
@@ -290,6 +329,50 @@ function subscribeThemePreset(onChange: () => void): () => void {
   };
 }
 
+// Everything that can change the resolved theme or the painted palette: the
+// appearance inputs, the preset, and the Omarchy palette.
+function subscribeThemeInputs(onChange: () => void): () => void {
+  const offs = [
+    subscribeThemePref(onChange),
+    subscribeThemePreset(onChange),
+    subscribeOmarchy(onChange),
+  ];
+  return () => offs.forEach((off) => off());
+}
+
+// The presets the settings menu offers. Omarchy joins the list once the server
+// answers with a theme (the probe answers once on mount), or while it is the
+// stored choice.
+export function usePresetOptions(): readonly { id: ThemePreset; label: string }[] {
+  const [available, setAvailable] = useState(omarchyState().available === true);
+  const [preset] = useThemePreset();
+  useEffect(() => {
+    let live = true;
+    void probeOmarchy().then((s) => live && setAvailable(s.available === true));
+    const off = subscribeOmarchy(() => setAvailable(omarchyState().available === true));
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  return available || preset === OMARCHY_PRESET.id ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+}
+
+/** Whether the Omarchy palette is the desktop's own (true) or the bundled
+ * default theme (false), once known, live. */
+export function useOmarchyLive(): boolean | null {
+  const [live, setLive] = useState(omarchyLive());
+  useEffect(() => subscribeOmarchy(() => setLive(omarchyLive())), []);
+  return live;
+}
+
+/** The Omarchy palette's mode once known, live. */
+export function useOmarchyMode(): Theme | null {
+  const [mode, setMode] = useState(omarchyMode());
+  useEffect(() => subscribeOmarchy(() => setMode(omarchyMode())), []);
+  return mode;
+}
+
 // The live preset plus a setter, for the settings menu.
 export function useThemePreset(): [ThemePreset, (id: ThemePreset) => void] {
   const [preset, setPreset] = useState<ThemePreset>(loadThemePreset);
@@ -301,7 +384,26 @@ export function useThemePreset(): [ThemePreset, (id: ThemePreset) => void] {
 // arrives via `storage`). The first application is index.html's bootstrap.
 export function useThemePresetSync(): void {
   useEffect(() => {
-    applyPreset(loadThemePreset());
-    return subscribeThemePreset(() => applyPreset(loadThemePreset()));
+    const sync = () => {
+      const id = loadThemePreset();
+      applyPreset(id);
+      setOmarchyActive(id === "omarchy");
+    };
+    sync();
+    const offPreset = subscribeThemePreset(sync);
+    // The stored preset is Omarchy but the server says there is no Omarchy
+    // theme (another desktop, or Omarchy removed): go back to the default. The
+    // store reports "unavailable" only for a first answer or a repeated one, so
+    // a theme switch caught mid-write does not land here.
+    const offOmarchy = subscribeOmarchy(() => {
+      if (loadThemePreset() === "omarchy" && omarchyState().available === false) {
+        setThemePreset("default");
+      }
+    });
+    return () => {
+      offPreset();
+      offOmarchy();
+      setOmarchyActive(false);
+    };
   }, []);
 }

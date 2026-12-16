@@ -18,7 +18,7 @@ import {
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
 } from "@platform/lib/api";
-import { THEME_PRESETS, useThemePref, useThemePreset } from "@platform/lib/theme";
+import { useOmarchyLive, useOmarchyMode, useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
 import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
@@ -45,14 +45,29 @@ const MODES = [
   { value: "dark", label: "Dark" },
 ] as const;
 
+function omarchyStatus(live: boolean | null): string {
+  return live === false
+    ? "Omarchy's default theme, Tokyo Night. On an Omarchy desktop it follows your theme."
+    : "Follows your Omarchy theme.";
+}
+
 export function AppearanceControl() {
   const [pref, setPref] = useThemePref();
+  const [preset] = useThemePreset();
+  // Under the Omarchy preset the desktop's theme decides light or dark.
+  // Until the palette's mode is known the stored choice still applies, so the
+  // control stays usable.
+  const omarchyKnown = useOmarchyMode() !== null;
+  const followsOmarchy = preset === "omarchy" && omarchyKnown;
+  const omarchyLive = useOmarchyLive();
   return (
     <SettingRow
       id="appearance"
+      status={followsOmarchy ? omarchyStatus(omarchyLive) : undefined}
       control={
         <ToggleGroup
           aria-labelledby={labelId("appearance")}
+          disabled={followsOmarchy}
           value={[pref]}
           // A press on the selected item would empty the group; there is no
           // "no appearance", so that press is ignored.
@@ -74,6 +89,7 @@ export function AppearanceControl() {
 
 export function ThemeControl() {
   const [preset, setPreset] = useThemePreset();
+  const presets = usePresetOptions();
   return (
     <SettingRow
       id="theme"
@@ -81,7 +97,7 @@ export function ThemeControl() {
         <SettingSelect
           id="theme"
           value={preset}
-          options={THEME_PRESETS.map((p) => ({ key: p.id, label: p.label }))}
+          options={presets.map((p) => ({ key: p.id, label: p.label }))}
           onChange={(v) => setPreset(v as typeof preset)}
         />
       }

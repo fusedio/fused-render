@@ -97,3 +97,49 @@
 .chat-root .perm pre code.hljs { padding: 0; overflow-x: visible; }
 :root[data-theme="light"] .chat-root .assistant pre code.hljs,
 :root[data-theme="light"] .chat-root .perm pre code.hljs { padding: 0; overflow-x: visible; }
+
+/* Omarchy preset: code takes the desktop theme's own palette (lib/omarchyTheme.ts
+   defines --omarchy-*), in both light and dark. Placed last so it wins over the
+   data-theme="light" rules at equal specificity. The enclosing <pre> owns the
+   block background, so the code element paints none. */
+:root[data-theme-name="omarchy"] .chat-root .hljs { color:var(--fg);background:transparent }
+:root[data-theme-name="omarchy"] .chat-root .hljs-doctag,
+:root[data-theme-name="omarchy"] .chat-root .hljs-keyword,
+:root[data-theme-name="omarchy"] .chat-root .hljs-meta .hljs-keyword,
+:root[data-theme-name="omarchy"] .chat-root .hljs-template-tag,
+:root[data-theme-name="omarchy"] .chat-root .hljs-template-variable,
+:root[data-theme-name="omarchy"] .chat-root .hljs-type,
+:root[data-theme-name="omarchy"] .chat-root .hljs-variable.language_ { color:var(--omarchy-magenta) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-title,
+:root[data-theme-name="omarchy"] .chat-root .hljs-title.class_,
+:root[data-theme-name="omarchy"] .chat-root .hljs-title.class_.inherited__,
+:root[data-theme-name="omarchy"] .chat-root .hljs-title.function_,
+:root[data-theme-name="omarchy"] .chat-root .hljs-section { color:var(--omarchy-blue) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-attr,
+:root[data-theme-name="omarchy"] .chat-root .hljs-attribute,
+:root[data-theme-name="omarchy"] .chat-root .hljs-bullet { color:var(--omarchy-yellow) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-literal,
+:root[data-theme-name="omarchy"] .chat-root .hljs-meta,
+:root[data-theme-name="omarchy"] .chat-root .hljs-number,
+:root[data-theme-name="omarchy"] .chat-root .hljs-operator,
+:root[data-theme-name="omarchy"] .chat-root .hljs-selector-attr,
+:root[data-theme-name="omarchy"] .chat-root .hljs-selector-class,
+:root[data-theme-name="omarchy"] .chat-root .hljs-selector-id,
+:root[data-theme-name="omarchy"] .chat-root .hljs-variable { color:var(--omarchy-orange) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-meta .hljs-string,
+:root[data-theme-name="omarchy"] .chat-root .hljs-regexp,
+:root[data-theme-name="omarchy"] .chat-root .hljs-string { color:var(--omarchy-green) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-built_in,
+:root[data-theme-name="omarchy"] .chat-root .hljs-symbol,
+:root[data-theme-name="omarchy"] .chat-root .hljs-name,
+:root[data-theme-name="omarchy"] .chat-root .hljs-quote,
+:root[data-theme-name="omarchy"] .chat-root .hljs-selector-pseudo,
+:root[data-theme-name="omarchy"] .chat-root .hljs-selector-tag { color:var(--omarchy-cyan) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-code,
+:root[data-theme-name="omarchy"] .chat-root .hljs-comment,
+:root[data-theme-name="omarchy"] .chat-root .hljs-formula { color:var(--omarchy-muted) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-subst,
+:root[data-theme-name="omarchy"] .chat-root .hljs-emphasis,
+:root[data-theme-name="omarchy"] .chat-root .hljs-strong { color:var(--fg) }
+:root[data-theme-name="omarchy"] .chat-root .hljs-addition { color:var(--omarchy-green);background-color:transparent }
+:root[data-theme-name="omarchy"] .chat-root .hljs-deletion { color:var(--omarchy-red);background-color:transparent }

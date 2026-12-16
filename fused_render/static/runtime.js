@@ -707,6 +707,11 @@
   // stays the only copy — and a standalone view (no shell above it) gets none,
   // so the author's `var(--fused-x, fallback)` fallbacks apply.
   var THEME_KEY = "fused-render:theme";
+  // The Omarchy preset dictates light/dark itself (the desktop theme's mode), so
+  // the saved appearance preference does not apply under it. Same spellings as
+  // frontend/src/platform/lib/theme.ts and omarchyStore.ts.
+  var PRESET_KEY = "fused-render:theme-preset";
+  var OMARCHY_CACHE_KEY = "fused-render:omarchy-theme";
   var DARK_QUERY = "(prefers-color-scheme: dark)";
 
   // With the preference on System, only a TOP-LEVEL document may ask
@@ -811,7 +816,22 @@
     }
   }
 
+  function omarchyMode() {
+    try {
+      if (localStorage.getItem(PRESET_KEY) !== "omarchy") return null;
+      var inherited = inheritedTheme();
+      if (inherited) return inherited.theme;
+      var cached = JSON.parse(localStorage.getItem(OMARCHY_CACHE_KEY) || "null");
+      if (cached && (cached.mode === "light" || cached.mode === "dark")) return cached.mode;
+    } catch (e) {
+      /* blocked storage or a malformed cache — resolve as for any preset */
+    }
+    return null;
+  }
+
   function resolvedTheme() {
+    var omarchy = omarchyMode();
+    if (omarchy) return omarchy;
     var pref = null;
     try {
       pref = localStorage.getItem(THEME_KEY);
@@ -871,7 +891,12 @@
     apply();
     // Another window changed the setting (a `clear()` reports key === null).
     window.addEventListener("storage", function (event) {
-      if (event.key === null || event.key === THEME_KEY) apply();
+      if (
+        event.key === null ||
+        event.key === THEME_KEY ||
+        event.key === PRESET_KEY ||
+        event.key === OMARCHY_CACHE_KEY
+      ) apply();
     });
     // The OS flipped while the setting is System — including macOS's automatic
     // sunset switch. Harmless when the setting is pinned: apply() re-reads the
@@ -891,7 +916,7 @@
       if (source) {
         new MutationObserver(apply).observe(source.win.document.documentElement, {
           attributes: true,
-          attributeFilter: ["data-theme", "data-theme-name", "data-fused-theme-name", "style"],
+          attributeFilter: ["data-theme", "data-theme-name", "data-theme-gen", "data-fused-theme-name", "style"],
         });
       }
       // The token source can be a different window than the theme source (a
@@ -900,7 +925,7 @@
       if (tokens && (!source || tokens.win !== source.win)) {
         new MutationObserver(apply).observe(tokens.win.document.documentElement, {
           attributes: true,
-          attributeFilter: ["data-theme", "data-theme-name", "data-fused-theme-name", "style"],
+          attributeFilter: ["data-theme", "data-theme-name", "data-theme-gen", "data-fused-theme-name", "style"],
         });
       }
     } catch (e) {
