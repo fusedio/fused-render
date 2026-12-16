@@ -18,7 +18,7 @@ import {
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
 } from "@platform/lib/api";
-import { useOmarchyMode, useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
+import { useOmarchyLive, useOmarchyMode, useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
 import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
@@ -45,6 +45,12 @@ const MODES = [
   { value: "dark", label: "Dark" },
 ] as const;
 
+function omarchyStatus(live: boolean | null): string {
+  return live === false
+    ? "Omarchy's default theme, Tokyo Night. On an Omarchy desktop it follows your theme."
+    : "Follows your Omarchy theme.";
+}
+
 export function AppearanceControl() {
   const [pref, setPref] = useThemePref();
   const [preset] = useThemePreset();
@@ -53,10 +59,11 @@ export function AppearanceControl() {
   // control stays usable.
   const omarchyKnown = useOmarchyMode() !== null;
   const followsOmarchy = preset === "omarchy" && omarchyKnown;
+  const omarchyLive = useOmarchyLive();
   return (
     <SettingRow
       id="appearance"
-      status={followsOmarchy ? "Follows your Omarchy theme." : undefined}
+      status={followsOmarchy ? omarchyStatus(omarchyLive) : undefined}
       control={
         <ToggleGroup
           aria-labelledby={labelId("appearance")}

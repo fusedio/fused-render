@@ -149,6 +149,25 @@ test("a successful refresh caches the css and mode for the pre-paint bootstrap",
   expect(cached.css).toContain("--bg: #eff1f5;");
 });
 
+test("the default theme (live: false) is available, caches its css and is not live", async () => {
+  omarchyStore.resetOmarchyForTests();
+  stubFetch({ ...LATTE, live: false, watch_path: null, name: "tokyo-night" });
+  const s = await omarchyStore.refreshOmarchy();
+  expect(s.available).toBe(true);
+  expect(omarchyStore.omarchyLive()).toBe(false);
+  const cached = JSON.parse(store.get(omarchyStore.OMARCHY_CACHE_KEY)!);
+  expect(cached.palette.live).toBe(false);
+  expect(cached.css).toContain("--omarchy-live: 0;");
+  expect(cached.css).not.toContain("--app-font:");
+});
+
+test("a reply without `live` is a live theme", async () => {
+  omarchyStore.resetOmarchyForTests();
+  stubFetch(LATTE);
+  await omarchyStore.refreshOmarchy();
+  expect(omarchyStore.omarchyLive()).toBe(true);
+});
+
 test("a failed request keeps the state; unavailable is believed once it repeats", async () => {
   omarchyStore.resetOmarchyForTests();
   stubFetch(LATTE);

@@ -19,6 +19,7 @@
 // /api/settings and deliberately none coming).
 import { useEffect, useState } from "react";
 import {
+  omarchyLive,
   omarchyMode,
   omarchyState,
   probeOmarchy,
@@ -275,9 +276,10 @@ export const THEME_PRESETS: readonly { id: ThemePreset; label: string }[] = [
   { id: "midnight", label: "Midnight" },
 ];
 
-// Offered only on a machine running Omarchy (see `usePresetOptions`): its
-// colours, light/dark mode and font come from the desktop's current theme, not
-// from tokens.css.
+// Offered wherever the server answers with an Omarchy theme (see
+// `usePresetOptions`): its colours, light/dark mode and font come from the
+// desktop's current theme, or from Omarchy's default theme (Tokyo Night) when
+// the desktop has none, not from tokens.css.
 export const OMARCHY_PRESET = { id: "omarchy", label: "Omarchy" } as const;
 
 function isPreset(value: unknown): value is ThemePreset {
@@ -338,9 +340,9 @@ function subscribeThemeInputs(onChange: () => void): () => void {
   return () => offs.forEach((off) => off());
 }
 
-// The presets the settings menu offers. Omarchy joins the list only where the
-// server found an Omarchy theme (the probe answers once on mount), or while it
-// is the stored choice.
+// The presets the settings menu offers. Omarchy joins the list once the server
+// answers with a theme (the probe answers once on mount), or while it is the
+// stored choice.
 export function usePresetOptions(): readonly { id: ThemePreset; label: string }[] {
   const [available, setAvailable] = useState(omarchyState().available === true);
   const [preset] = useThemePreset();
@@ -354,6 +356,14 @@ export function usePresetOptions(): readonly { id: ThemePreset; label: string }[
     };
   }, []);
   return available || preset === OMARCHY_PRESET.id ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+}
+
+/** Whether the Omarchy palette is the desktop's own (true) or the bundled
+ * default theme (false), once known, live. */
+export function useOmarchyLive(): boolean | null {
+  const [live, setLive] = useState(omarchyLive());
+  useEffect(() => subscribeOmarchy(() => setLive(omarchyLive())), []);
+  return live;
 }
 
 /** The Omarchy palette's mode once known, live. */
