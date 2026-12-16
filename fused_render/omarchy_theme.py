@@ -137,7 +137,7 @@ def _from_tool(tool: str, colors_file: Path) -> dict[str, str] | None:
     try:
         done = subprocess.run(
             [tool, "--file", str(colors_file), "--all"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, encoding="utf-8", timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
         return None
