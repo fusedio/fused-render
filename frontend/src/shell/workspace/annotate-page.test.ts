@@ -15,8 +15,19 @@ import {
   tabNoteCounts,
   type SeatNotes,
 } from "./workspace-lib";
+import { browserPageUrl } from "./browser/browser-lib";
 
 describe("annotatePageKey — which document the anchors belong to", () => {
+  test("a browser tab is the web page it shows, never the shared /browser route (D1708)", () => {
+    const a = annotatePageKey("/browser?url=" + encodeURIComponent("https://a.example/x?q=1&r=2"));
+    const b = annotatePageKey("/browser?url=" + encodeURIComponent("https://b.example/"));
+    expect(a).not.toBe(b);
+    expect(a).toBe("/browser?url=" + encodeURIComponent("https://a.example/x?q=1&r=2"));
+    // The adopted view's id is not the page.
+    expect(annotatePageKey(browserPageUrl("https://b.example/", "p12"))).toBe(b);
+    expect(annotatePageKey("/browser")).toBe("/browser");
+  });
+
   test("the decoded path, so two spellings of one file are one page", () => {
     expect(annotatePageKey("/explorer/view/w/a%3Bb.html")).toBe(annotatePageKey("/explorer/view/w/a;b.html"));
   });

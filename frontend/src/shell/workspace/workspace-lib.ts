@@ -23,7 +23,7 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { hostOf, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, hostOf, webUrlOf } from "./browser/browser-lib";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -1212,6 +1212,13 @@ const PAGE_DOC_PARAMS = ["_mode", "_snapshot"] as const;
  */
 export function annotatePageKey(url: string): string {
   const { path, query } = splitUrl(url);
+  // A browser tab is the web page it shows (D1708): one key per site page,
+  // never the shell route all browser tabs share; the view id is not part of
+  // it.
+  if (path === BROWSER_URL) {
+    const web = webUrlOf(url);
+    return web ? browserPageUrl(web) : BROWSER_URL;
+  }
   const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
   if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
   const q = new URLSearchParams(query);
