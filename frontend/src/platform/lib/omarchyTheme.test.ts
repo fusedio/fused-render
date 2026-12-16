@@ -137,3 +137,10 @@ test("a palette missing optional keys still yields valid colours", () => {
   expect(css).not.toContain("undefined");
   expect(decls(css)["--accent"]).toBe("#ffffff");
 });
+
+test("the tab strip and rail ground comes from the palette, not a black mix", () => {
+  const dark = decls(omarchyCss({ ...KANAGAWA, colors: { ...KANAGAWA.colors, dark_background: "#17171e" } }));
+  expect(dark["--ws-strip-bg"]).toBe("#17171e");
+  // A palette without dark_background still gets a palette-derived ground.
+  expect(decls(omarchyCss(LATTE))["--ws-strip-bg"]).toMatch(/^#[0-9a-f]{6}$/);
+});

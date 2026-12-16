@@ -85,6 +85,9 @@ export function omarchyCss(palette: OmarchyPalette): string {
   const warning = mix(yellow, fg, 0.35);
   const success = mix(green, fg, 0.35);
   const accentWash = mix(bg, accent, 0.16);
+  const chrome = pick(c, "dark_background", surfaces(0.04));
+  const bright = pick(c, "bright_foreground", fg);
+  const alpha = (hex: string, a: number) => `rgba(${rgbTriple(hex)}, ${a})`;
   const onAccent = contrast(accent, bg) >= contrast(accent, fg) ? bg : fg;
 
   const decls: [string, string][] = [
@@ -114,6 +117,34 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--warning", warning],
     ["--warning-rgb", rgbTriple(warning)],
     ["--success", success],
+    // The tab strip, the left rail and every band painted with them: the
+    // palette's own "dark background", so the chrome sits one step off the page.
+    ["--ws-strip-bg", chrome],
+    ["--on-fg", bright],
+    ["--ctl-quiet-border-hover", surfaces(0.3)],
+    ["--nt-card-border-strong", surfaces(0.3)],
+    ["--pg-card-bg-hover", surfaces(0.08)],
+    ["--canvas-sketch-bg", bg],
+    ["--store-header-bg", alpha(bg, 0.86)],
+    ["--store-scrim", alpha(chrome, 0.86)],
+    ["--search-panel", alpha(mix(bg, fg, 0.08), 0.9)],
+    ["--search-fg", fg],
+    ["--search-fg-dim", alpha(fg, 0.6)],
+    ["--search-fg-faint", alpha(fg, 0.4)],
+    ["--search-sel-fg", bright],
+    ["--search-dot-ring", alpha(bg, 0.95)],
+    ["--tour-fg", fg],
+    ["--tour-desc", fgMuted],
+    ["--tour-dim", fgFaint],
+    ["--error-page-bg", alpha(mix(bg, red, 0.15), 0.9)],
+    ["--error-page-border", red],
+    ["--error-page-fg", error],
+    ["--success-bright", green],
+    ["--success-soft", success],
+    ["--warning-soft", warning],
+    ["--warning-strong", yellow],
+    ["--status-done", green],
+    ["--status-failed", red],
     ["--tasks-lane-bg", "var(--bg-alt)"],
     ["--tasks-card-bg", "var(--row-bg-hover)"],
     ["--pg-card-bg", "var(--bg-alt)"],
