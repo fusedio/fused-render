@@ -13,7 +13,16 @@ import type { Theme } from "@platform/lib/theme";
 export type OmarchyPalette = {
   mode: Theme;
   colors: Record<string, string>;
+  /** false for the bundled default theme (Tokyo Night) the server answers when
+   * there is no desktop theme to follow; anything else is the desktop's own. */
+  live?: boolean;
 };
+
+// The monospace stack of the bundled default theme. Omarchy's own default font
+// first, then what the platform has. A live theme uses fontconfig's
+// `monospace` alias instead, which follows `omarchy font set`.
+const FALLBACK_MONO =
+  '"JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -64,11 +73,31 @@ const HUES = [
   "dark_foreground", "muted", "selection",
 ] as const;
 
+// Live: the whole UI follows the desktop's monospace font. Default theme: only
+// the monospace surfaces change, and the UI keeps its stock sans stack. The
+// `--app-font*` hooks are set nowhere else, so every other preset keeps its
+// fonts.
+function fontDecls(live: boolean): [string, string][] {
+  if (live) {
+    return [
+      ["--font-sans", "monospace, monospace"],
+      ["--font-mono", "monospace, monospace"],
+      ["--app-font", "monospace, monospace"],
+      ["--app-font-mono", "monospace, monospace"],
+    ];
+  }
+  return [
+    ["--font-mono", FALLBACK_MONO],
+    ["--app-font-mono", FALLBACK_MONO],
+  ];
+}
+
 /** One `:root[data-theme-name="omarchy"]` block painting the shell with `palette`.
  * The `[data-theme]` qualifier lifts it above the base `[data-theme="light"]`
  * palette, so the result never depends on stylesheet order. */
 export function omarchyCss(palette: OmarchyPalette): string {
   const c = palette.colors;
+  const live = palette.live !== false;
   const bg = pick(c, "background", "#000000");
   const fg = pick(c, "foreground", "#ffffff");
   const accent = pick(c, "accent", fg);
@@ -183,12 +212,8 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--am-surface-have", "var(--row-bg-hover)"],
     ["--icon-html", "var(--accent)"],
     ["--app-icon-yellow", "var(--accent)"],
-    ["--font-sans", "monospace, monospace"],
-    ["--font-mono", "monospace, monospace"],
-    // The hooks base.css and the hand-written monospace stacks read; they are
-    // set nowhere else, so every other preset keeps its fonts.
-    ["--app-font", "monospace, monospace"],
-    ["--app-font-mono", "monospace, monospace"],
+    ["--omarchy-live", live ? "1" : "0"],
+    ...fontDecls(live),
   ];
   for (let i = 0; i < 16; i++) decls.push([`--omarchy-color${i}`, pick(c, `color${i}`)]);
   for (const name of HUES) decls.push([`--omarchy-${name.replace(/_/g, "-")}`, pick(c, name)]);

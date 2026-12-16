@@ -115,6 +115,24 @@ test("fonts follow fontconfig's monospace alias, named twice", () => {
   expect(d["--app-font-mono"]).toBe("monospace, monospace");
 });
 
+test("the default theme keeps the stock sans and sets only the monospace stack", () => {
+  const d = decls(omarchyCss({ ...KANAGAWA, live: false }));
+  const stack =
+    '"JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  expect(d["--app-font-mono"]).toBe(stack);
+  expect(d["--font-mono"]).toBe(stack);
+  expect("--app-font" in d).toBe(false);
+  expect("--font-sans" in d).toBe(false);
+  expect(d["--omarchy-live"]).toBe("0");
+  // colours are unaffected by the font choice
+  expect(d["--bg"]).toBe(decls(omarchyCss(KANAGAWA))["--bg"]);
+});
+
+test("a live palette, or one that does not say, follows the monospace alias", () => {
+  expect(decls(omarchyCss({ ...KANAGAWA, live: true }))["--app-font"]).toBe("monospace, monospace");
+  expect(decls(omarchyCss(KANAGAWA))["--omarchy-live"]).toBe("1");
+});
+
 test("hue and ANSI colours are exposed as --omarchy-* variables", () => {
   const d = decls(omarchyCss(KANAGAWA));
   expect(d["--omarchy-magenta"]).toBe("#957fb8");

@@ -143,9 +143,10 @@ export const TERMINAL_NERD_FONT = "JetBrainsMono Nerd Font Mono";
  * that CSS rule itself falls back to) for anything the Nerd Font lacks and as
  * the stand-in while the web font loads. */
 export function terminalFontFamily(lookup: CssVarLookup): string {
-  // The Omarchy preset follows the desktop's monospace font, which is whatever
-  // fontconfig's `monospace` alias names, so that goes first.
-  if (omarchyActive(lookup)) return `monospace, "${TERMINAL_NERD_FONT}"`;
+  // A live Omarchy theme follows the desktop's monospace font, which is
+  // whatever fontconfig's `monospace` alias names, so that goes first. The
+  // bundled default theme has no desktop font to follow.
+  if (omarchyActive(lookup) && lookup("--omarchy-live") !== "0") return `monospace, "${TERMINAL_NERD_FONT}"`;
   const rest = lookup("--font-mono") || "ui-monospace, SFMono-Regular, Menlo, monospace";
   return `"${TERMINAL_NERD_FONT}", ${rest}`;
 }

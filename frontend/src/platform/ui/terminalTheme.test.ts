@@ -106,6 +106,20 @@ describe("under the Omarchy preset", () => {
   });
 });
 
+describe("under the bundled default Omarchy theme", () => {
+  const vars = { ...OMARCHY_VARS, "--omarchy-live": "0", "--font-mono": '"JetBrainsMono Nerd Font", monospace' };
+
+  it("keeps the palette's ANSI colours", () => {
+    expect(buildTerminalTheme("dark", lookupFrom(vars)).red).toBe("#0101ff");
+  });
+
+  it("puts the bundled Nerd Font first, not the monospace alias", () => {
+    expect(terminalFontFamily(lookupFrom(vars))).toBe(
+      `"${TERMINAL_NERD_FONT}", "JetBrainsMono Nerd Font", monospace`,
+    );
+  });
+});
+
 describe("terminalFontFamily", () => {
   it("puts the bundled Nerd Font first, then the app's --font-mono token", () => {
     expect(terminalFontFamily(lookupFrom({ "--font-mono": "MyMono, monospace" }))).toBe(
