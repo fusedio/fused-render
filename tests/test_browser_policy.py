@@ -416,7 +416,9 @@ def test_shot_event_carries_a_png_and_nothing_else():
     gif = base64.b64encode(b"GIF89a" + b"\0" * 16).decode()
     for result, error in ((json.dumps({"data": png}), "no browser"), (None, None), ("not json", None),
                           (json.dumps([png]), None), (json.dumps({"data": gif}), None),
-                          (json.dumps({"data": png + '");x'}), None), (json.dumps({"data": ""}), None)):
+                          (json.dumps({"data": png + '");x'}), None), (json.dumps({"data": ""}), None),
+                          (json.dumps({"data": png[:-4] + "*" + png[-3:]}), None),
+                          (json.dumps({"data": png + "A"}), None)):
         assert bp.shot_event("w1", 4, result, error) == {"type": "shot", "id": "w1", "n": 4, "data": None}
 
 

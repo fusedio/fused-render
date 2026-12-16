@@ -55,6 +55,9 @@ MAX_SHOT = 32 * 1024 * 1024
 #: The `n` of a `shot`: a counter the page keeps.
 MAX_SEQ = 2 ** 31 - 1
 _PNG = b"\x89PNG\r\n\x1a\n"
+#: Standard base64 (with whole quads, checked apart): the charset is checked
+#: over the whole picture, but only its head is decoded (the PNG signature).
+_B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 #: Ids the NATIVE side makes (a popup's view, `p1`, `p2` …). The host only
@@ -281,8 +284,12 @@ def shot_event(vid: str, n: int, result_json, error) -> dict:
         return out
     if not isinstance(data, str) or not data or len(data) > MAX_SHOT:
         return out
+    # Charset over the whole string; only the head is decoded (16 chars =
+    # 12 bytes ⊇ the 8-byte signature): never megabytes on the main thread.
+    if len(data) % 4 or not _B64.fullmatch(data):
+        return out
     try:
-        if not base64.b64decode(data, validate=True).startswith(_PNG):
+        if not base64.b64decode(data[:16], validate=True).startswith(_PNG):
             return out
     except (binascii.Error, ValueError):
         return out
