@@ -24,7 +24,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 
 import { TerminalSession, type TerminalStatus } from "@platform/lib/terminalSession";
-import { useResolvedTheme } from "@platform/lib/theme";
+import { useResolvedTheme, useThemeEpoch } from "@platform/lib/theme";
 import {
   buildTerminalTheme,
   documentCssVarLookup,
@@ -92,12 +92,16 @@ export default function TerminalView({
 }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
   // `useResolvedTheme()` (platform/lib/theme.ts) is the same live signal
   // every other theme-aware component subscribes to — a pin, an OS flip
   // under System, or another window's choice all resolve through it. The
   // effect below re-applies `term.options.theme` whenever this changes,
   // independent of the `[id]` effect that (re)builds the whole `Terminal`.
   const resolvedTheme = useResolvedTheme();
+  // Bumps on any theme input change, including a new Omarchy palette or font
+  // that leaves light/dark as it was.
+  const themeEpoch = useThemeEpoch();
   // The mount effect below builds the `Terminal` only after the web font has
   // loaded (an await), so the theme it was started with can be stale by then;
   // it reads the latest through this ref instead.
@@ -153,10 +157,12 @@ export default function TerminalView({
       termRef.current = term;
       teardown.push(() => {
         termRef.current = null;
+        fitRef.current = null;
         term.dispose();
       });
 
       const fit = new FitAddon();
+      fitRef.current = fit;
       term.loadAddon(fit);
       term.open(el);
       // GPU renderer. xterm 6 dropped the canvas renderer, so without this the
@@ -418,7 +424,14 @@ export default function TerminalView({
     if (!term) return;
     const lookup = documentCssVarLookup();
     term.options.theme = buildTerminalTheme(resolvedTheme, lookup);
-  }, [resolvedTheme]);
+    const family = terminalFontFamily(lookup);
+    if (term.options.fontFamily !== family) {
+      term.options.fontFamily = family;
+      const el = containerRef.current;
+      const fit = fitRef.current;
+      if (el && fit) fitWhenVisible(el, fit, term);
+    }
+  }, [resolvedTheme, themeEpoch]);
 
   // `.term-view` carries the padding; `.term-view-surface` is the unpadded
   // element xterm actually opens into and measures against (see the CSS

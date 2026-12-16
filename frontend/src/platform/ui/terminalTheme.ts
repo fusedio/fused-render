@@ -81,6 +81,29 @@ const ANSI_LIGHT: typeof ANSI_DARK = {
   brightWhite: "#8c959f",
 };
 
+const ANSI_SLOTS = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
+  "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+
+/** Whether the Omarchy preset is painting the shell: it is the only thing that
+ * defines `--omarchy-color*` (lib/omarchyTheme.ts). */
+function omarchyActive(lookup: CssVarLookup): boolean {
+  return lookup("--omarchy-color0") !== "";
+}
+
+/** The desktop theme's own 16 colours, ANSI order, when the Omarchy preset is
+ * active; null otherwise. */
+function omarchyAnsi(lookup: CssVarLookup): typeof ANSI_DARK | null {
+  if (!omarchyActive(lookup)) return null;
+  const out: Record<string, string> = {};
+  ANSI_SLOTS.forEach((slot, i) => {
+    out[slot] = lookup(`--omarchy-color${i}`);
+  });
+  return out as typeof ANSI_DARK;
+}
+
 /** The xterm theme for the given app theme. Background is the opaque `--bg`
  * value, not "transparent": xterm only honours a transparent background with
  * `allowTransparency` (off by default), and otherwise paints black — which
@@ -92,7 +115,8 @@ export function buildTerminalTheme(theme: Theme, lookup: CssVarLookup): ITheme {
   const fg = lookup("--fg") || fallback.fg;
   const bg = lookup("--bg") || fallback.bg;
   const selectionBackground = lookup("--sel") || fallback.sel;
-  const ansi = theme === "light" ? ANSI_LIGHT : ANSI_DARK;
+  const omarchy = omarchyAnsi(lookup);
+  const ansi = omarchy ?? (theme === "light" ? ANSI_LIGHT : ANSI_DARK);
 
   return {
     background: bg,
@@ -100,7 +124,7 @@ export function buildTerminalTheme(theme: Theme, lookup: CssVarLookup): ITheme {
     // A block cursor's own fill is `cursor`, and the glyph drawn inside it
     // is `cursorAccent` — swapping fg/bg for those two is what keeps the
     // cursor readable as a solid block rather than fg-on-fg.
-    cursor: fg,
+    cursor: omarchy ? lookup("--omarchy-color15") || fg : fg,
     cursorAccent: bg,
     selectionBackground,
     ...ansi,
@@ -119,6 +143,9 @@ export const TERMINAL_NERD_FONT = "JetBrainsMono Nerd Font Mono";
  * that CSS rule itself falls back to) for anything the Nerd Font lacks and as
  * the stand-in while the web font loads. */
 export function terminalFontFamily(lookup: CssVarLookup): string {
+  // The Omarchy preset follows the desktop's monospace font, which is whatever
+  // fontconfig's `monospace` alias names, so that goes first.
+  if (omarchyActive(lookup)) return `monospace, "${TERMINAL_NERD_FONT}"`;
   const rest = lookup("--font-mono") || "ui-monospace, SFMono-Regular, Menlo, monospace";
   return `"${TERMINAL_NERD_FONT}", ${rest}`;
 }
