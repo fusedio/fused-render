@@ -256,18 +256,59 @@ def _answer(line: bytes, handler, log) -> dict:
 # (and SYSTEM/administrators) open it for writing.
 # ---------------------------------------------------------------------------
 
-def _pipe_request(path, payload: dict, timeout: float) -> dict:
-    from multiprocessing.connection import Client  # noqa: PLC0415 - Windows only
+#: Win32 error codes meaning "the pipe exists but every instance is taken right
+#: now" (`_winapi.ERROR_PIPE_BUSY`, `ERROR_SEM_TIMEOUT`), spelled here so the
+#: connect loop below runs against a fake API on any OS.
+_ERROR_PIPE_BUSY = 231
+_ERROR_SEM_TIMEOUT = 121
 
+
+def _pipe_connect(name: str, deadline: float, api=None, clock=time.monotonic):
+    """Open the client end of the pipe ``name`` by ``deadline`` (a ``clock``
+    reading) and return its handle, as `multiprocessing.connection.PipeClient`
+    does but bounded: that one retries a busy pipe for its own 20 s whatever
+    the caller asked, so a 0.3 s `ping` could hold a request for 20 s (#3033).
+    A missing pipe raises its FileNotFoundError at once; a pipe still busy at
+    the deadline raises `HostUnavailable`. ``api`` is `_winapi` (a fake in the
+    tests)."""
+    if api is None:
+        import _winapi as api  # noqa: PLC0415 - Windows only
+    while True:
+        wait_ms = max(1, min(1000, int((deadline - clock()) * 1000)))
+        try:
+            api.WaitNamedPipe(name, wait_ms)
+            handle = api.CreateFile(name, api.GENERIC_READ | api.GENERIC_WRITE, 0, api.NULL,
+                                    api.OPEN_EXISTING, api.FILE_FLAG_OVERLAPPED, api.NULL)
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (_ERROR_PIPE_BUSY, _ERROR_SEM_TIMEOUT):
+                raise
+            if clock() >= deadline:
+                raise HostUnavailable("timed out connecting to the window host") from None
+            continue
+        try:
+            api.SetNamedPipeHandleState(handle, api.PIPE_READMODE_MESSAGE, None, None)
+        except OSError:
+            api.CloseHandle(handle)
+            raise
+        return handle
+
+
+def _pipe_request(path, payload: dict, timeout: float) -> dict:
+    from multiprocessing.connection import PipeConnection  # noqa: PLC0415 - Windows only
+
+    # One deadline for the connect and the reply, so `timeout` bounds the call.
+    deadline = time.monotonic() + timeout
     try:
         # A missing pipe raises FileNotFoundError at once: `WindowHost` reads
         # that `__cause__` as "the host is gone", as it does ENOENT on Linux.
-        conn = Client(pipe_name(path), family="AF_PIPE")
+        conn = PipeConnection(_pipe_connect(pipe_name(path), deadline))
+    except HostUnavailable:
+        raise
     except OSError as error:
         raise HostUnavailable(str(error)) from error
     try:
         conn.send_bytes(json.dumps(payload).encode("utf-8"))
-        if not conn.poll(timeout):
+        if not conn.poll(max(0.0, deadline - time.monotonic())):
             raise HostUnavailable("timed out waiting for the window host")
         reply = json.loads(conn.recv_bytes(MAX_LINE) or b"null")
     except HostUnavailable:

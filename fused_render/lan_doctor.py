@@ -35,6 +35,14 @@ logger = logging.getLogger("fused_render.lan_doctor")
 _CACHE_TTL_S = 8.0
 _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
+#: One lock per key, so callers asking for the same probe at once wait for the
+#: run in flight and share its answer rather than each starting their own.
+_key_locks: dict[str, threading.Lock] = {}
+#: Keys whose background refresh is running (`_cached_stale_ok`).
+_refreshing: set[str] = set()
+#: Bumped by `reset_cache`, so a refresh that started before a reset never
+#: writes its (older) answer into the cleared cache.
+_generation = 0
 
 #: Interfaces that are tunnels, not LANs: a phone cannot reach an address on
 #: one of these, and when the default route goes through one a VPN is hiding
@@ -46,23 +54,76 @@ _TUNNEL_PREFIXES = ("utun", "ipsec", "ppp", "tun", "tap", "wg", "gpd", "vpn", "z
 _VIRTUAL_PREFIXES = ("docker", "vmnet", "vboxnet", "virbr", "br-", "veth", "lxc", "lxd", "podman")
 
 
-def _cached(key: str, compute):
-    """``compute()`` at most once per ``_CACHE_TTL_S`` for ``key``."""
-    now = time.monotonic()
+def _fresh(key: str):
+    """``(True, value)`` for an unexpired entry, else ``(False, None)``."""
     with _cache_lock:
         hit = _cache.get(key)
-        if hit is not None and now - hit[0] < _CACHE_TTL_S:
-            return hit[1]
-    value = compute()
+        if hit is not None and time.monotonic() - hit[0] < _CACHE_TTL_S:
+            return True, hit[1]
+    return False, None
+
+
+def _cached(key: str, compute):
+    """``compute()`` at most once per ``_CACHE_TTL_S`` for ``key``, one run at
+    a time per key (concurrent callers share it).
+
+    The age counts from when ``compute`` RETURNED. Counted from when it
+    started, a probe that ran into its own timeout (PowerShell's 8 s, the same
+    as the TTL) was stored already expired and ran again on the very next
+    call: four PowerShell runs per prefs read on Windows, ~33 s (#3033)."""
+    ok, value = _fresh(key)
+    if ok:
+        return value
     with _cache_lock:
-        _cache[key] = (now, value)
-    return value
+        lock = _key_locks.setdefault(key, threading.Lock())
+    with lock:
+        ok, value = _fresh(key)  # another caller may have just computed it
+        if ok:
+            return value
+        value = compute()
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), value)
+        return value
+
+
+def _cached_stale_ok(key: str, compute):
+    """`_cached` for a probe too slow to wait on per read (Windows
+    PowerShell: a second or more warm, up to its 8 s timeout cold). Once
+    there is an answer it is returned at once, and an expired one is
+    refreshed on a thread; only a first call (nothing read yet) waits."""
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is not None:
+            if time.monotonic() - hit[0] >= _CACHE_TTL_S and key not in _refreshing:
+                _refreshing.add(key)
+                threading.Thread(target=_refresh, args=(key, compute, _generation), daemon=True,
+                                 name="fused-render-lan-doctor").start()
+            return hit[1]
+    return _cached(key, compute)
+
+
+def _refresh(key: str, compute, generation: int) -> None:
+    try:
+        value = compute()
+    except Exception:  # noqa: BLE001 - a probe never raises; keep the old answer if one does
+        logger.debug("lan_doctor: refreshing %s failed", key, exc_info=True)
+        with _cache_lock:
+            _refreshing.discard(key)
+        return
+    with _cache_lock:
+        _refreshing.discard(key)
+        if generation == _generation:
+            _cache[key] = (time.monotonic(), value)
 
 
 def reset_cache() -> None:
     """Forget every cached answer (tests, and a sharing restart)."""
+    global _generation
     with _cache_lock:
         _cache.clear()
+        _key_locks.clear()
+        _refreshing.clear()
+        _generation += 1
 
 
 def _run(args: list[str], timeout: float = 2.0) -> str | None:
@@ -87,7 +148,7 @@ def _win_net() -> dict:
     def read() -> dict:
         return _win32_lan.parse_net(_run(_win32_lan.net_argv(), timeout=_win32_lan.TIMEOUT_S))
 
-    return _cached("win_net", read)
+    return _cached_stale_ok("win_net", read)
 
 
 def _is_mac() -> bool:
@@ -351,7 +412,9 @@ def firewall(port: int | None = None) -> dict | None:
     (``"windows"``, Defender Firewall): ``block_all`` is "block all incoming"
     on the profile in use, ``blocked`` an inbound Block rule naming this
     program."""
-    return _cached(f"firewall:{port}", lambda: _firewall(port))
+    # Windows asks PowerShell (slow, see `_cached_stale_ok`); the others are quick tools.
+    cache = _cached_stale_ok if _platform.IS_WINDOWS else _cached
+    return cache(f"firewall:{port}", lambda: _firewall(port))
 
 
 def _firewall(port: int | None) -> dict | None:

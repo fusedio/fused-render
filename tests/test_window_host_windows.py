@@ -72,6 +72,91 @@ def test_a_missing_pipe_reads_as_a_gone_host(tmp_path):
     assert ipc.ping(tmp_path / "nobody.sock") is False
 
 
+class _FakePipeApi:
+    """`_winapi` as `_pipe_connect` uses it, over a fake clock: the pipe is
+    busy for the first ``busy`` waits (each spends the time it was given and
+    times out), or missing altogether."""
+    GENERIC_READ, GENERIC_WRITE, NULL, OPEN_EXISTING = 1, 2, 0, 3
+    FILE_FLAG_OVERLAPPED, PIPE_READMODE_MESSAGE = 4, 5
+
+    def __init__(self, busy=0, missing=False):
+        self.now, self.busy, self.missing = 0.0, busy, missing
+        self.waits, self.modes, self.closed = [], [], []
+
+    def clock(self):
+        return self.now
+
+    def _busy(self, code):
+        error = OSError(f"winerror {code}")
+        error.winerror = code
+        return error
+
+    def WaitNamedPipe(self, name, ms):
+        self.waits.append(ms)
+        if self.missing:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        if self.busy:
+            self.busy -= 1
+            self.now += ms / 1000
+            raise self._busy(ipc._ERROR_SEM_TIMEOUT)
+
+    def CreateFile(self, name, access, share, security, disposition, flags, template):
+        return "handle"
+
+    def SetNamedPipeHandleState(self, handle, mode, max_count, timeout):
+        self.modes.append((handle, mode))
+
+    def CloseHandle(self, handle):
+        self.closed.append(handle)
+
+
+def test_a_busy_pipe_gives_up_at_the_callers_deadline_not_twenty_seconds():
+    # multiprocessing's PipeClient retries a busy pipe for 20 s whatever the
+    # caller's timeout; a 0.3 s ping then held a prefs read that long (#3033).
+    api = _FakePipeApi(busy=10_000)
+    with pytest.raises(ipc.HostUnavailable) as caught:
+        ipc._pipe_connect(r"\\.\pipe\x", 0.3, api=api, clock=api.clock)
+    assert api.now == pytest.approx(0.3, abs=0.002)
+    assert all(1 <= ms <= 300 for ms in api.waits)
+    # A busy pipe is not a gone host: `WindowHost` must not give up on it.
+    assert not isinstance(caught.value.__cause__, FileNotFoundError)
+
+
+def test_a_pipe_that_frees_up_in_time_is_opened_in_message_mode():
+    api = _FakePipeApi(busy=2)
+    assert ipc._pipe_connect(r"\\.\pipe\x", 5.0, api=api, clock=api.clock) == "handle"
+    assert api.modes == [("handle", api.PIPE_READMODE_MESSAGE)]
+
+
+def test_a_missing_pipe_raises_file_not_found_at_once():
+    api = _FakePipeApi(missing=True)
+    with pytest.raises(FileNotFoundError):
+        ipc._pipe_connect(r"\\.\pipe\x", 5.0, api=api, clock=api.clock)
+    assert len(api.waits) == 1 and api.now == 0.0
+
+
+@windows_only
+def test_a_ping_to_a_pipe_whose_only_instance_is_taken_fails_fast(tmp_path):
+    import _winapi
+    import time
+
+    name = ipc.pipe_name(tmp_path / "busy.sock")
+    server = _winapi.CreateNamedPipe(
+        name, _winapi.PIPE_ACCESS_DUPLEX,
+        _winapi.PIPE_TYPE_MESSAGE | _winapi.PIPE_READMODE_MESSAGE | _winapi.PIPE_WAIT,
+        1, 4096, 4096, _winapi.NMPWAIT_WAIT_FOREVER, _winapi.NULL)
+    holder = _winapi.CreateFile(name, _winapi.GENERIC_READ | _winapi.GENERIC_WRITE, 0, _winapi.NULL,
+                                _winapi.OPEN_EXISTING, 0, _winapi.NULL)
+    try:
+        start = time.monotonic()
+        assert ipc.ping(tmp_path / "busy.sock", timeout=0.3) is False
+        # A liveness bound for the failing case: the old client waited 20 s.
+        assert time.monotonic() - start < 10
+    finally:
+        _winapi.CloseHandle(holder)
+        _winapi.CloseHandle(server)
+
+
 # ---- supervisor side -----------------------------------------------------------
 
 def test_wanted_honours_the_opt_outs(monkeypatch):
