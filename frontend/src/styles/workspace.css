@@ -1657,15 +1657,18 @@ html.ws-panel-detaching * {
    face is drawn at 30 too ("reduce size of bots icons": it stood at 27 beside
    16px rings). */
 :root.ws-host.tasks-left #sidebar.sidebar-collapsed {
-  flex: 0 0 51px;
-  width: 51px;
+  flex: 0 0 47px;
+  width: 47px;
 }
 :root.ws-host.tasks-left #sidebar .claude-rail {
-  width: 51px;
+  width: 47px;
 }
+/* 46 × 36 (Akshil, 2026-12-16: "smaller icon 1px from icon, 1px from
+   padding of each of 4 sides … from 40x50 to 36x46"): a 28px seat, 9px to
+   each side of it, 4px over and under; its icon 18px. */
 :root.ws-host.tasks-left #sidebar .sidebar-rail-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
 }
 /* THE ICON IS 20px IN THAT 30px SEAT (D1644; owner, 2026-12-13: "have
    instead 15px padding left and right, and 10px on top and bottom, this is
@@ -1673,8 +1676,8 @@ html.ws-panel-detaching * {
    each side of it and 10px over and under, so two icons stand 20px apart.
    The seat, its wash and its hit area keep D1641's measure. */
 :root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 /* THE FUSED LOGO FILLS ITS SEAT (owner, 2026-12-13: "don't mess up fused
    icon, fill it"): the bar's one mark that is not an item's icon stays 30px. */
@@ -1688,13 +1691,15 @@ html.ws-panel-detaching * {
    30px head takes 28px of the column, 1px over each edge, so the rule does
    not drop 2px under the strip's. */
 :root.ws-host.tasks-left #sidebar > .sidebar-rail-btn {
+  width: 30px;
+  height: 30px;
   margin-block: -1px;
 }
 :root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
-  gap: 10px;
+  gap: 8px;
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-chat > .schedule-ring {
-  transform: scale(1.25);
+  transform: scale(1.125);
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-more-count {
   font-size: 12px;
@@ -1702,12 +1707,12 @@ html.ws-panel-detaching * {
 /* The face's drawing is three quarters of its box (Face's viewBox): a 28px
    box puts a 21px face in the middle of the 30px seat — as big as a ring. */
 :root.ws-host.tasks-left #sidebar .claude-rail-bot-face {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   margin: 1px;
 }
 :root.ws-host.tasks-left #sidebar .sidebar-rail-sep {
-  width: 30px;
+  width: 28px;
 }
 /* A DIVIDER STANDS 10px FROM THE ICON OVER IT AND THE ICON UNDER IT (owner,
    2026-12-13, of the rule between the starred tasks and the pinned bots:
@@ -1716,17 +1721,17 @@ html.ws-panel-detaching * {
    10px gap on each side and margins on top (4px; 10px over the faces), 19px
    and 25px from the icons; it gives 5px of each gap back. */
 :root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-sep.is-tight {
-  margin: -5px 0;
+  margin: -4px 0;
 }
 /* The item's box — its wash and its hit area: 5px over the icon, 10px to the
    bar's edges (it was 2px and 9px round a 28px seat), and the list's clip
    gives it that 5px. */
 :root.ws-host.tasks-left #sidebar :is(.claude-rail-chat, .claude-rail-bot)::after {
-  inset: -5px -10px;
+  inset: -4px -9px;
 }
 :root.ws-host.tasks-left #sidebar :is(.claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
-  padding: 5px 0;
-  margin: -5px 0;
+  padding: 4px 0;
+  margin: -4px 0;
 }
 /* THE FAVOURITES ARE ITEMS OF THE BAR TOO (owner, 2026-12-13, of starred
    tasks standing 4px apart: "30x30px should be icon and have left and right
@@ -1734,7 +1739,7 @@ html.ws-panel-detaching * {
    and their floor (claude-rail.css `--fav-floor`) counted in this measure's
    40px rows. */
 :root.ws-host.tasks-left #sidebar .claude-rail-favs {
-  min-height: calc(var(--fav-floor, 3) * 40px);
+  min-height: calc(var(--fav-floor, 3) * 36px);
 }
 /* The list is as tall as its rows at this measure (claude-rail.css
    `--list-rows`), and NO FADE at its edges (owner, 2026-12-13: "we have fade
@@ -1742,7 +1747,7 @@ html.ws-panel-detaching * {
    items we don't have it anymore"): the inbox draws five rings and a count
    item, nothing scrolls under an edge. */
 :root.ws-host.tasks-left #sidebar .claude-rail.is-scroll .claude-rail-chats {
-  max-height: calc(var(--list-rows, 10) * 30px + (var(--list-rows, 10) - 1) * 10px + 10px);
+  max-height: calc(var(--list-rows, 10) * 28px + (var(--list-rows, 10) - 1) * 8px + 8px);
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -1778,8 +1783,8 @@ html.ws-panel-detaching * {
    item's box stands over its icon here, so the top item's held border lost
    its top line. The column gives the same 5px the sections do. */
 :root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-items {
-  padding-block: 5px;
-  margin-block: -5px;
+  padding-block: 4px;
+  margin-block: -4px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */
