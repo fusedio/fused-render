@@ -182,3 +182,17 @@ def test_the_omarchy_tool_is_preferred_when_on_path(client, home, monkeypatch):
     assert "--all" in seen["cmd"]
     assert body["mode"] == "light"
     assert body["colors"]["background"] == "#000000"
+
+
+def test_the_omarchy_tool_without_a_mode_row_still_gets_a_mode(client, home, monkeypatch):
+    _install(home, "accent = \"#1e66f5\"\n")
+
+    class Done:
+        returncode = 0
+        stdout = "background\t#eff1f5\nforeground\t#4c4f69\n"
+
+    monkeypatch.setattr(omarchy_theme.shutil, "which", lambda _n: "/bin/omarchy-theme-color")
+    monkeypatch.setattr(omarchy_theme.subprocess, "run", lambda *a, **k: Done())
+    body = client.get("/api/omarchy/theme").json()
+    assert body["available"] is True
+    assert body["mode"] == "light"

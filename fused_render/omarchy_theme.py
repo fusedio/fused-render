@@ -148,17 +148,22 @@ def read_theme() -> dict | None:
     except (OSError, ValueError):
         return None
 
+    raw = {
+        k: v.strip()
+        for k, v in parsed.items()
+        if isinstance(v, str) and (_HEX.match(v.strip()) or k in ("mode", "theme_type"))
+    }
+    light_marker = (cur / "theme" / "light.mode").exists()
     resolved: dict[str, str] | None = None
     tool = shutil.which("omarchy-theme-color")
     if tool:
         resolved = _from_tool(tool, colors_file)
+        if resolved is not None and resolved.get("mode") not in ("light", "dark"):
+            # The tool printed colours but no usable mode: take the file's own
+            # mode keys, then the light marker, then the background's luminance.
+            resolved = _resolve({**raw, **resolved}, light_marker)
     if resolved is None:
-        raw = {
-            k: v.strip()
-            for k, v in parsed.items()
-            if isinstance(v, str) and (_HEX.match(v.strip()) or k in ("mode", "theme_type"))
-        }
-        resolved = _resolve(raw, (cur / "theme" / "light.mode").exists())
+        resolved = _resolve(raw, light_marker)
 
     mode = resolved.get("mode") or resolved.get("theme_type")
     colors = {k: v for k, v in resolved.items() if _HEX.match(v)}
