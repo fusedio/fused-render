@@ -64,6 +64,7 @@ from fused_render.server.routers.claude_sessions import router as claude_session
 from fused_render.server.routers.marketplace import router as marketplace_router
 from fused_render.server.routers.github import router as github_router
 from fused_render.server.routers.clipboard import router as clipboard_router
+from fused_render.server.routers.omarchy import router as omarchy_router
 from fused_render.server.routers.capture import router as capture_router
 from fused_render.server.routers.terminal import router as terminal_router
 from fused_render.server.routers.config import router as config_router
@@ -1557,6 +1558,9 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # local-machine seam that lets a Copy here paste in Finder/Explorer and a
     # copy there paste here (SPEC §3).
     app.include_router(clipboard_router)
+    # The current Omarchy desktop theme (routers/omarchy.py): the palette the
+    # "Omarchy" colour preset paints the shell with; `available: false` anywhere else.
+    app.include_router(omarchy_router)
     # The filesystem metadata index (fused_render/index/): scan control,
     # status polling, stats/lookup, and the in-folder corpus the explorer's
     # search reads. Engine-side there is no HTTP; this router is the adapter.
