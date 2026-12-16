@@ -2407,9 +2407,6 @@ export interface DragPress {
   pointerId: number;
   startX: number;
   moved: boolean;
-  /** Set on a tab that may be torn off (`tearOffAway`, D1709): its press
-   *  lifts on travel either way, a straight pull down out of the strip too. */
-  startY?: number;
 }
 
 /**
@@ -2418,18 +2415,20 @@ export interface DragPress {
  * where the tab never heard it: over a frame, outside the window), so the
  * press is over — a drag drops where it stands, as any release — and a
  * later hover never lifts anything;
- * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
- * drag from now on; "move" — a drag goes on.
+ * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP` sideways,
+ * or (`tornOff`, a tab that may be torn off, D1709) the pointer stands far
+ * off the strip (`tearOffAway`) — a vertical wobble of a click never lifts;
+ * it is a drag from now on; "move" — a drag goes on.
  */
 export function pressMove(
   p: DragPress,
-  e: { pointerId: number; clientX: number; clientY?: number; buttons: number },
+  e: { pointerId: number; clientX: number; buttons: number },
+  tornOff = false,
 ): "ignore" | "end" | "wait" | "lift" | "move" {
   if (e.pointerId !== p.pointerId) return "ignore";
   if ((e.buttons & 1) === 0) return "end";
   if (p.moved) return "move";
-  const dy = p.startY === undefined || e.clientY === undefined ? 0 : Math.abs(e.clientY - p.startY);
-  return Math.max(Math.abs(e.clientX - p.startX), dy) < DRAG_SLOP ? "wait" : "lift";
+  return tornOff || Math.abs(e.clientX - p.startX) >= DRAG_SLOP ? "lift" : "wait";
 }
 
 // ---- tearing a tab off the strip (SPEC §58 BT-14, D1709) ---------------------

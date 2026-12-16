@@ -82,6 +82,7 @@ import {
   framesToSync,
   holdFrameSize,
   releaseFrameSize,
+  DRAG_SLOP,
   pressMove,
   tearOffAway,
   tearOffHostUrl,
@@ -1886,11 +1887,18 @@ describe("tear-off", () => {
     expect(tearOffAway({ x: 300, y: -1 }, strip, view)).toBe(true);
   });
 
-  test("a tearable press lifts on a pull down; any other only sideways", () => {
-    const down = { pointerId: 1, clientX: 100, clientY: 130, buttons: 1 };
-    expect(pressMove({ pointerId: 1, startX: 100, moved: false }, down)).toBe("wait");
-    expect(pressMove({ pointerId: 1, startX: 100, startY: 10, moved: false }, down)).toBe("lift");
-    expect(pressMove({ pointerId: 1, startX: 100, startY: 128, moved: false }, down)).toBe("wait");
+  test("a press lifts sideways past the slop, or once torn off; a vertical wobble stays a click", () => {
+    const press = { pointerId: 1, startX: 100, moved: false };
+    const at = (clientX: number) => ({ pointerId: 1, clientX, buttons: 1 });
+    // Straight down (or a 5px wobble): no sideways travel, not torn off — a click.
+    expect(pressMove(press, at(100))).toBe("wait");
+    expect(pressMove(press, at(100 + DRAG_SLOP - 1))).toBe("wait");
+    // Past the strip by TEAR_OFF_PX (the caller's `tearOffAway`): a drag.
+    expect(pressMove(press, at(100), true)).toBe("lift");
+    // Sideways keeps DRAG_SLOP, tear-off or not.
+    expect(pressMove(press, at(100 + DRAG_SLOP))).toBe("lift");
+    // Released: over, torn off or not.
+    expect(pressMove(press, { pointerId: 1, clientX: 100, buttons: 0 }, true)).toBe("end");
   });
 
   test("the new window's path is Home and the page, the page shown", () => {

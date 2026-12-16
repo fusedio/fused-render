@@ -15135,9 +15135,14 @@ links go to the default browser (§12), and nothing of this section is drawn.
   fades and its neighbours return to their seats; let go there, a new
   window opens near the drop point, the source window's size fitted to a
   screen, on Home and that page, shown (the page reloads: frames never move
-  between windows, TM-5; a browser tab opens its current web page). The tab
-  closes in its window as a user close (WS-60), so ⌥⇧T brings it back.
-  Dragged back over the strip, it moves along it as before (WS-59). The page
+  between windows, TM-5; a browser tab opens its current web page); that
+  frame is the window's own, never saved as where its page's later windows
+  open. The tab closes in its window as a user close (WS-60), so ⌥⇧T brings
+  it back. A pull straight off the strip lifts only once that far (a click's
+  wobble stays a click; sideways, the usual 5px); only a release the tab
+  hears tears off — a lost pointer (⌘-Tab) or a missed release leaves the tab
+  in its seat. Dragged back over the strip, it moves along it as before
+  (WS-59). The page
   asks native over `fusedWorkspace` with `tearoff:{"path", "x", "y"}` (the
   host path and the pointer's screen point); native takes only a path a
   host may sit on and two finite numbers.

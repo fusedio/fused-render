@@ -111,8 +111,6 @@ interface Drag {
   id: string;
   pointerId: number;
   startX: number;
-  /** Set on a tearable tab only (`pressMove`: it lifts on a pull down too). */
-  startY?: number;
   moved: boolean;
   group: string[];
   from: number;
@@ -124,12 +122,9 @@ interface Drag {
   /** Where it stands now: its offset and the slot it is over. */
   dx: number;
   to: number;
-  /** May it be torn off (D1709)? Is it now (far off the strip), and the
-   *  pointer's last screen point while the button was down. */
+  /** May it be torn off (D1709)? Is it now (far off the strip)? */
   tearable: boolean;
   tear: boolean;
-  screenX: number;
-  screenY: number;
 }
 
 /** What the render draws of a drag: the slot the dragged tab stands over
@@ -588,7 +583,10 @@ function TabStrip({
   // tab never heard it (a frame, outside the window: the next move says so,
   // `pressMove` "end"), cancelled, or its tab gone — and nothing of it is
   // left: no press waiting to lift on a later hover, no strip held lifted.
-  const endDrag = (commit: boolean, at?: { screenX: number; screenY: number }) => {
+  // Only a release the tab heard (`released`, its screen point) tears off
+  // (D1709): a lost capture (⌘-Tab, a blur) or a missed release never opens
+  // a window — the tab stays in its seat (`to` is `from` while torn off).
+  const endDrag = (commit: boolean, released?: { screenX: number; screenY: number }) => {
     const d = drag.current;
     drag.current = null;
     setLift(null);
@@ -600,7 +598,7 @@ function TabStrip({
     settle.current = { id: d.id, left: d.left + d.dx };
     if (!commit) return;
     if (d.tear) {
-      onTearOff?.(d.id, at ?? { screenX: d.screenX, screenY: d.screenY });
+      if (released) onTearOff?.(d.id, released);
       return;
     }
     const target = d.group[d.to];
@@ -616,7 +614,6 @@ function TabStrip({
       id: t.id,
       pointerId: e.pointerId,
       startX: e.clientX,
-      startY: tearable ? e.clientY : undefined,
       moved: false,
       group: [],
       from: 0,
@@ -629,8 +626,6 @@ function TabStrip({
       to: 0,
       tearable,
       tear: false,
-      screenX: e.screenX,
-      screenY: e.screenY,
     };
     // HELD FROM THE PRESS: the first moves of a drag often leave the tab
     // before the slop (a 36px pin, a press near an edge); they still come
@@ -644,16 +639,17 @@ function TabStrip({
   const onTabPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
-    const step = pressMove(d, e);
+    // A tearable tab lifts on a pull off the strip only once torn off: a
+    // click's vertical wobble stays a click (sideways keeps DRAG_SLOP).
+    const step = pressMove(d, e, !d.moved && d.tearable && tornAt(e.clientX, e.clientY));
     if (step === "ignore" || step === "wait") return;
     // Released where the tab never heard it (a frame, outside the window):
-    // a release all the same — the drag drops where it stands.
+    // a release all the same — the drag drops where it stands, but never
+    // tears off (`endDrag`: no release point).
     if (step === "end") {
       endDrag(true);
       return;
     }
-    d.screenX = e.screenX;
-    d.screenY = e.screenY;
     const dx = e.clientX - d.startX;
     if (step === "lift") {
       // LIFTED: the group measured once, at rest — after a × close's held
@@ -884,6 +880,8 @@ function TabStrip({
                 }}
                 onPointerCancel={() => endDrag(false)}
                 onLostPointerCapture={(e) => {
+                  // Capture lost with no release heard (⌘-Tab, a blur): a
+                  // reorder still lands, a tear-off never (`endDrag`).
                   if (drag.current?.pointerId === e.pointerId) endDrag(true);
                 }}
                 onContextMenu={(e) => {
