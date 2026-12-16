@@ -86,6 +86,7 @@ import {
   tearOffAway,
   tearOffHostUrl,
   tearOffMessage,
+  TEAR_OFF_MAX_PATH,
   TEAR_OFF_PX,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
@@ -1918,6 +1919,9 @@ describe("tear-off", () => {
     expect(tearOffMessage("/x", Number.NaN, 1)).toBeNull();
     expect(tearOffMessage("/x", 1, Infinity)).toBeNull();
     expect(tearOffMessage("//evil.example", 1, 1)).toBeNull();
+    // Past native's path limit: refused here, so the tab never closes for nothing.
+    expect(tearOffMessage("/" + "a".repeat(TEAR_OFF_MAX_PATH), 1, 1)).toBeNull();
+    expect(tearOffMessage("/" + "a".repeat(TEAR_OFF_MAX_PATH - 1), 1, 1)).not.toBeNull();
     expect(tearOffMessage("/\\evil", 1, 1)).toBeNull();
   });
 });

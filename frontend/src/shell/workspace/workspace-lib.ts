@@ -2438,6 +2438,10 @@ export function pressMove(
  *  is torn off, not moved (px). */
 export const TEAR_OFF_PX = 40;
 
+/** The longest host path native opens a torn-off window on (fused_render
+ *  `window_policy._TEAROFF_MAX_PATH`). */
+export const TEAR_OFF_MAX_PATH = 8192;
+
 /**
  * IS A DRAGGED TAB TORN OFF? (TabStrip, D1709): the pointer `p` (viewport
  * px) has left the window `view`, or stands more than `px` above or below
@@ -2475,6 +2479,9 @@ export function tearOffHostUrl(tabUrl: string): string | null {
  *  or null for a path or point native would refuse. */
 export function tearOffMessage(path: string, screenX: number, screenY: number): string | null {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
+  // Native refuses a longer path (`_TEAROFF_MAX_PATH`) without a word: the
+  // tab must then stay, never close with no window to show for it.
+  if (path.length > TEAR_OFF_MAX_PATH) return null;
   if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return null;
   return "tearoff:" + JSON.stringify({ path, x: Math.round(screenX), y: Math.round(screenY) });
 }
