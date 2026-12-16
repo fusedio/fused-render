@@ -3,6 +3,7 @@ what `BrowserViews` does with the host document's messages and with what its
 web views report. The module needs `objc`/`AppKit`/`Quartz` and the Chromium
 framework; here they are stand-ins, so the rules are pinned on every OS — the
 real thing is exercised in a window by hand."""
+import base64
 import importlib
 import json
 import sys
@@ -500,6 +501,52 @@ def test_nav_and_the_other_ops(env):
     env.post(op="external", url="https://example.org/")
     env.post(op="external", url="fused-render://relaunch")
     assert web.calls[-1] == "showDevTools" and env.mw.opened_external == ["https://example.org/"]
+
+
+
+def test_a_picture_is_always_answered(env):
+    """`shot` (D1708): the view's picture over DevTools, or `data` None — no
+    such view, or an engine without DevTools — so the page never waits."""
+    import fused_render.canvas_layout_shot_mac as shot_mac
+
+    env.monkeypatch.setattr(shot_mac, "_register_metadata", lambda: None)
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    env.post(op="shot", id="nope", n=1)
+    web.respondsToSelector_ = lambda sel: False
+    env.post(op="shot", id="w1", n=2)
+    asked = []
+    web.respondsToSelector_ = lambda sel: sel == shot_mac.DEVTOOLS_SEL
+    web.callDevToolsMethod_paramsJSON_completionHandler_ = (
+        lambda method, params, done: asked.append((method, json.loads(params), done)))
+    env.post(op="shot", id="w1", n=3)
+    assert [a[:2] for a in asked] == [("Page.captureScreenshot", {"format": "png"})]
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 8).decode()
+    asked[0][2](json.dumps({"data": png}), None)
+    assert [(e["n"], e["data"]) for e in env.events("shot")] == [
+        (1, None), (2, None), (3, "data:image/png;base64," + png)]
+
+
+def test_zoom_steps_the_web_page_but_never_the_apps_own_host(env):
+    """⌘+ / ⌘− (BT-12): one step of the engine's page zoom. Chromium keeps
+    the level per host, so a page on the app's own host is not zoomed (the
+    app's pages would zoom with it); an engine without zoom does nothing."""
+    env.host.URL = lambda: types.SimpleNamespace(absoluteString=lambda: f"http://127.0.0.1:{PORT}/browser")
+    _hello(env)
+    env.sync({"id": "w1", "url": "http://localhost:3000/"})
+    web = env.made[0]
+    web.respondsToSelector_ = lambda sel: sel in (b"zoomIn", b"zoomOut")
+    web.zoomIn = lambda: web.calls.append("zoomIn")
+    web.zoomOut = lambda: web.calls.append("zoomOut")
+    env.post(op="nav", id="w1", do="zoom_in")
+    env.post(op="nav", id="w1", do="zoom_out")
+    web.url = "http://127.0.0.1:8000/"
+    env.post(op="nav", id="w1", do="zoom_in")
+    web.url = "https://example.com/"
+    web.respondsToSelector_ = lambda sel: False
+    env.post(op="nav", id="w1", do="zoom_in")
+    assert web.calls == ["zoomIn", "zoomOut"]
 
 
 # ---- what a view reports ---------------------------------------------------------

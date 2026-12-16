@@ -338,3 +338,61 @@ export function rectTuple(r: Rect): [number, number, number, number] {
 export function holeTuple(h: Hole): [number, number, number, number, number] {
   return [h.x, h.y, h.width, h.height, h.r];
 }
+
+/** ⌘= / ⌘+ → "zoom_in", ⌘− / ⌘_ → "zoom_out" (the web page's zoom), or null.
+ *  ⌘ alone, Shift allowed (`+` and `_` are shifted keys on most layouts);
+ *  the character or the physical key, so a layout that moves `=` keeps it. */
+export function zoomStepOf(e: {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  isComposing?: boolean;
+}): "zoom_in" | "zoom_out" | null {
+  if (e.isComposing || !e.metaKey || e.ctrlKey || e.altKey) return null;
+  if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") return "zoom_in";
+  if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") return "zoom_out";
+  return null;
+}
+
+// ---- the stand-in: Screenshot and Comment on a web page (D1708) --------------
+
+/** The stand-in frame's document (BrowserPage): empty and see-through under
+ *  the view; its body wears the view's picture while a comment round is on
+ *  (sized to the box, whatever the engine's pixel scale). */
+export const STAND_IN_SRCDOC =
+  "<!doctype html><html><head><style>" +
+  "html,body{margin:0;height:100%;overflow:hidden;background-color:transparent}" +
+  "body{background-repeat:no-repeat;background-size:100% 100%}" +
+  "</style></head><body></body></html>";
+
+/** The comment layer's host and its shown bar (apps/claude/ann/types
+ *  `ANN_LAYER_MARK`, AnnBar `paintBar`), spelled here so this leaf stays
+ *  import-free of the chat. */
+const ANN_LAYER_SELECTOR = "[data-fused-annotate]";
+const ANN_BAR_SHOWN_SELECTOR = ".annbar.show";
+
+interface QueryRoot {
+  querySelector(selector: string): unknown;
+}
+
+/** The comment layer's shadow root in `doc`, or null. */
+export function annLayerRootOf(doc: QueryRoot): QueryRoot | null {
+  const host = doc.querySelector(ANN_LAYER_SELECTOR) as { shadowRoot?: QueryRoot | null } | null;
+  return host?.shadowRoot ?? null;
+}
+
+/** Is a panel chat's comment round on over `doc` (the stand-in's)? Its bar
+ *  shows — or its margin is still on the root: a send photographs the page
+ *  as the notes were measured, after the bar has gone (`useAnnotations`
+ *  `shotHold`). The chat's layer is in the document whenever it targets the
+ *  page, so the layer alone says nothing. */
+export function annRoundOn(doc: QueryRoot & { documentElement: { style: { marginTop: string } } | null }): boolean {
+  try {
+    if (doc.documentElement?.style.marginTop) return true;
+    return !!annLayerRootOf(doc)?.querySelector(ANN_BAR_SHOWN_SELECTOR);
+  } catch {
+    return false;
+  }
+}

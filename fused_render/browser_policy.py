@@ -29,6 +29,8 @@ JSON-encoded on its way into the host document.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 import re
@@ -47,13 +49,19 @@ MAX_TITLE = 512
 MAX_VIEWS = 256
 MAX_HOLES = 64
 MAX_KEYS = 32
+#: A view's picture (`shot`), as base64: a full-screen slot at 2x is a few
+#: MB of PNG; past this the page stays live rather than haul it across.
+MAX_SHOT = 32 * 1024 * 1024
+#: The `n` of a `shot`: a counter the page keeps.
+MAX_SEQ = 2 ** 31 - 1
+_PNG = b"\x89PNG\r\n\x1a\n"
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 #: Ids the NATIVE side makes (a popup's view, `p1`, `p2` …). The host only
 #: ever adopts one that still exists: a `sync` naming one that is gone (the
 #: popup closed before its tab was ready) makes no view.
 _NATIVE_ID = re.compile(r"^p[0-9]{1,12}$")
-_NAV = ("load", "back", "forward", "reload", "stop")
+_NAV = ("load", "back", "forward", "reload", "stop", "zoom_in", "zoom_out")
 
 
 # ---- urls ---------------------------------------------------------------------
@@ -190,7 +198,8 @@ def parse_message(body) -> dict | None:
     ``hello`` (this document is a workspace host with browser tabs on, with
     the key combos it wants back, `combo_of`), ``bye`` (it is not), ``sync``
     (every view it wants and where), ``nav``, ``focus``, ``external``,
-    ``devtools`` and ``key`` (its answer to a forwarded key press)."""
+    ``devtools``, ``shot`` (a picture of one view, `shot_event`) and ``key``
+    (its answer to a forwarded key press)."""
     if not isinstance(body, str) or len(body) > MAX_BODY:
         return None
     try:
@@ -240,6 +249,13 @@ def parse_message(body) -> dict | None:
         if not isinstance(vid, str) or not _ID.match(vid):
             return None
         return {"op": "devtools", "id": vid}
+    if op == "shot":
+        vid, n = msg.get("id"), msg.get("n")
+        if not isinstance(vid, str) or not _ID.match(vid):
+            return None
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_SEQ:
+            return None
+        return {"op": "shot", "id": vid, "n": n}
     if op == "key":
         n = msg.get("n")
         if isinstance(n, bool) or not isinstance(n, int):
@@ -249,6 +265,30 @@ def parse_message(body) -> dict | None:
 
 
 # ---- native → page ----------------------------------------------------------------
+
+def shot_event(vid: str, n: int, result_json, error) -> dict:
+    """The answer to a `shot`: the view's picture as a PNG data URL — or
+    ``data`` None when there is none (the call failed, an engine without
+    DevTools, a picture too big, anything but a PNG). ``result_json`` is
+    DevTools' `Page.captureScreenshot` answer as it came. The page shows the
+    picture in place of the view while a comment round is on (D1708)."""
+    out = {"type": "shot", "id": vid, "n": n, "data": None}
+    if error is not None or not isinstance(result_json, str) or len(result_json) > MAX_SHOT + 1024:
+        return out
+    try:
+        data = json.loads(result_json).get("data")
+    except (ValueError, AttributeError):
+        return out
+    if not isinstance(data, str) or not data or len(data) > MAX_SHOT:
+        return out
+    try:
+        if not base64.b64decode(data, validate=True).startswith(_PNG):
+            return out
+    except (binascii.Error, ValueError):
+        return out
+    out["data"] = "data:image/png;base64," + data
+    return out
+
 
 def event_script(detail: dict) -> str:
     """The JavaScript that hands ``detail`` to the host's top document as a
@@ -475,6 +515,25 @@ def combo_of(chars, flags) -> str | None:
     if "meta" not in mods and "ctrl" not in mods:
         return None
     return "+".join(mods + [key])
+
+
+def zoom_step(chars, flags) -> int | None:
+    """⌘= / ⌘+ → 1 (zoom in), ⌘− / ⌘_ → -1 (zoom out), anything else None.
+    ⌘ alone (Shift allowed: `+` and `_` are shifted keys on most layouts);
+    never with Control or Option, which a web page may use itself."""
+    if not isinstance(chars, str) or len(chars) != 1:
+        return None
+    try:
+        flags = int(flags)
+    except (TypeError, ValueError):
+        return None
+    if not flags & (1 << 20) or flags & ((1 << 18) | (1 << 19)):
+        return None
+    if chars in "=+":
+        return 1
+    if chars in "-_":
+        return -1
+    return None
 
 
 def forwardable(combo) -> bool:

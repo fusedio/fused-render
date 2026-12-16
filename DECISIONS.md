@@ -6234,3 +6234,7 @@ Amended by D1706.
 Amends D1705.
 - **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
 - **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.
+
+## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+- **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture the page stays live.
+- **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.

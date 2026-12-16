@@ -15125,6 +15125,23 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only); a web page's messages on that channel are read for one thing, the
   address of its icon, and its title, address and icon are carried into the
   shell as data, never as markup or script.
-- **BT-11 Not built.** Find in page, zoom, a history or bookmarks of web
+- **BT-11 Not built.** Find in page, a history or bookmarks of web
   pages, passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a WebKit window.
+- **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
+  and the engine keeps the level per site. With the web page holding the
+  keyboard native takes the press before the page sees it; with the tab's own
+  bar holding it the page asks native (`nav` `zoom_in` / `zoom_out`). Never
+  with ⌃ or ⌥ held. An engine built before zoom does nothing, and so does a
+  page on the app's own host (127.0.0.1): the engine keeps the level per host,
+  so the app's own pages would zoom with it.
+- **BT-13 Screenshot and Comment.** The panel chat's page tools (WS-55) act on
+  a browser tab. Under the view the page keeps a see-through same-origin frame
+  marked for them (the stand-in): Screenshot takes the screen under its box,
+  which is the live web page. While a comment round's bar shows (and until
+  its send has taken its picture), the view's picture (DevTools, `shot`) is
+  painted in the stand-in and the view hidden, so the round's clicks are notes
+  — every one a point note — and the bar is drawn over the picture; the round
+  over, the view is back, with the keyboard only if the tab still had it. A
+  fresh picture each round. No picture (an engine without DevTools): the page
+  stays live and a click is the web page's (D1708).

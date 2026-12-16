@@ -11,6 +11,12 @@
 // empty page, a failed load, a crashed page, or that notice. In those states
 // the page reports no rect, so the view is hidden.
 //
+// THE STAND-IN (BT-13, D1708): a same-origin frame under the view, marked
+// for the panel chat's page tools. Screenshot takes the screen under its box —
+// the live view. A comment round needs clicks in a document of the app's, so
+// while one is on the view's picture is painted in the stand-in and the view
+// hidden; it comes back when the round ends.
+//
 // Its address follows the view (`history.replaceState` on each `state` on a
 // web url), so the host's `_tabs` and a reload bring the tab back where it
 // was. The field follows it on ANY url (`fieldAddress`): it never names a
@@ -22,7 +28,21 @@ import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
-import { adoptIdOf, browserPageUrl, failReason, fieldAddress, frameFocusTarget, hostOf, isWebUrl, normalizeAddress, webUrlOf } from "./browser-lib";
+import {
+  adoptIdOf,
+  annLayerRootOf,
+  annRoundOn,
+  browserPageUrl,
+  failReason,
+  fieldAddress,
+  frameFocusTarget,
+  hostOf,
+  isWebUrl,
+  normalizeAddress,
+  STAND_IN_SRCDOC,
+  webUrlOf,
+  zoomStepOf,
+} from "./browser-lib";
 
 type Status =
   | { kind: "ok" }
@@ -31,6 +51,12 @@ type Status =
 
 const OK: Status = { kind: "ok" };
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
+/** A comment round's picture (D1708): asked again this many times, this far
+ *  apart, while native has none (the tab just came back); and kept under the
+ *  view this long after the round, until native has the view back on top. */
+const SHOT_TRIES = 5;
+const SHOT_RETRY_MS = 150;
+const PICTURE_HOLD_MS = 400;
 
 /** The host's browser tabs, when this page is in a tab of a window that has
  *  them (read once: a window is a host, with the feature, for its life). */
@@ -88,6 +114,13 @@ export default function BrowserPage() {
   const shown = !!api && (!!url || boot.adopt) && status.kind === "ok";
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  // The view's picture stands in for it (a comment round is on): native
+  // hides the view (`rect` null) and the stand-in takes the pointer.
+  const standInRef = useRef<HTMLIFrameElement>(null);
+  const [frozen, setFrozen] = useState(false);
+  const frozenRef = useRef(false);
+  const shotSeq = useRef(0);
+  const onShot = useRef<(e: { n: number; data: string | null }) => void>(() => {});
   const iconHostRef = useRef<string | null>(null);
   iconHostRef.current = icon?.host ?? null;
 
@@ -100,9 +133,10 @@ export default function BrowserPage() {
       /* host gone */
     }
   };
-  // The keyboard to the web view — only while it is on screen.
+  // The keyboard to the web view — only while it is on screen (never while
+  // its picture stands in: native would hand it over on the way back).
   const giveKeyboard = () => {
-    if (shownRef.current && !isTabHidden()) send({ op: "focus" });
+    if (shownRef.current && !frozenRef.current && !isTabHidden()) send({ op: "focus" });
   };
   // A BLANK TAB WANTS ITS FIELD from mount until the reader acts (a press
   // anywhere, a key in the field, the tab hidden): whoever focuses the frame
@@ -170,6 +204,9 @@ export default function BrowserPage() {
         setLoading(false);
         setStatus({ kind: "crash" });
         return;
+      case "shot":
+        onShot.current(e);
+        return;
       default:
         // `close`: the host closes this tab.
         return;
@@ -186,7 +223,7 @@ export default function BrowserPage() {
       adopt: boot.adopt,
       rect: () => {
         const el = slotRef.current;
-        if (!shownRef.current || !el) return null;
+        if (!shownRef.current || frozenRef.current || !el) return null;
         const r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, width: r.width, height: r.height };
       },
@@ -315,6 +352,147 @@ export default function BrowserPage() {
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, []);
+
+  // ⌘+ / ⌘− while this page's own toolbar has the keyboard: the web page's
+  // zoom, as in Chrome (with the web page focused, native takes the press).
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const step = zoomStepOf(e);
+      if (!step) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendRef.current({ op: "nav", do: step });
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // A COMMENT ROUND OVER THE STAND-IN (D1708): a panel chat's bar shows in
+  // its document (`annRoundOn`). The view's picture is asked for; once it is
+  // painted the view hides, so the round's clicks reach the stand-in. The
+  // round over (Done, discard, the chat or the tab gone): the picture goes and
+  // the view is back. No picture (an engine without DevTools): the page stays
+  // live, and a click there is the web page's.
+  useEffect(() => {
+    const frame = standInRef.current;
+    if (!api || !shown || !frame) return;
+    let doc: Document | null = null;
+    let observer: MutationObserver | null = null;
+    const watched = new WeakSet<object>();
+    let roundOn = false;
+    // The `n` of this round's picture; 0 between rounds.
+    let asked = 0;
+    // Asks left for this round's picture: a view just shown (the tab came
+    // back mid-round) has none to give until native has put it back.
+    let tries = 0;
+    let clearTimer = 0;
+    const clearPicture = () => {
+      try {
+        doc?.body?.style.removeProperty("background-image");
+      } catch {
+        /* the stand-in's document went first */
+      }
+    };
+    const restActive = () => {
+      const a = document.activeElement;
+      return !a || a === document.body || a === slotRef.current || a === frame;
+    };
+    const thaw = (keyboard: boolean) => {
+      asked = 0;
+      window.clearTimeout(clearTimer);
+      if (!frozenRef.current) return clearPicture();
+      frozenRef.current = false;
+      setFrozen(false);
+      // The picture stays under the view until native has put it back: no
+      // blank beat on the way out either.
+      clearTimer = window.setTimeout(() => {
+        if (!asked) clearPicture();
+      }, PICTURE_HOLD_MS);
+      // Back to the web page only when this tab still has the keyboard (the
+      // round's composer was in the stand-in): never from the chat's own.
+      if (keyboard && document.hasFocus() && restActive()) giveKeyboard();
+    };
+    const check = () => {
+      const on = !!doc && annRoundOn(doc);
+      if (on === roundOn) return;
+      roundOn = on;
+      if (!on) return thaw(true);
+      // A fresh picture every round: the page has moved on since the last.
+      shotSeq.current = (shotSeq.current % 1_000_000_000) + 1;
+      asked = shotSeq.current;
+      tries = SHOT_TRIES;
+      send({ op: "shot", n: asked });
+    };
+    onShot.current = ({ n, data }) => {
+      const body = doc?.body;
+      if (n !== asked || !body) return;
+      // No picture: asked again a few times (a view native is still putting
+      // back has none), then the page stays live through the round.
+      if (!data) {
+        if (tries-- > 0)
+          window.setTimeout(() => {
+            if (asked === n) send({ op: "shot", n });
+          }, SHOT_RETRY_MS);
+        return;
+      }
+      // Hidden only once the picture is painted: no blank beat between the
+      // view and its picture.
+      const img = new Image();
+      img.src = data;
+      void img
+        .decode()
+        .catch(() => {})
+        .then(() => {
+          if (asked !== n) return;
+          body.style.backgroundImage = `url("${data}")`;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (asked !== n) return;
+              frozenRef.current = true;
+              setFrozen(true);
+            }),
+          );
+        });
+    };
+    // The layer's shadow root holds the bar: watched as it arrives.
+    const watchLayer = () => {
+      const root = doc ? annLayerRootOf(doc) : null;
+      if (!observer || !root || watched.has(root)) return;
+      watched.add(root);
+      observer.observe(root as unknown as Node, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    };
+    const attach = () => {
+      let next: Document | null = null;
+      try {
+        next = frame.contentDocument;
+      } catch {
+        next = null;
+      }
+      if (!next || !next.body || next === doc || next.location.href === "about:blank") return;
+      observer?.disconnect();
+      doc = next;
+      observer = new MutationObserver(() => {
+        watchLayer();
+        check();
+      });
+      observer.observe(next.documentElement, { attributes: true, attributeFilter: ["style"] });
+      observer.observe(next.body, { childList: true });
+      watchLayer();
+      check();
+    };
+    frame.addEventListener("load", attach);
+    attach();
+    return () => {
+      frame.removeEventListener("load", attach);
+      observer?.disconnect();
+      onShot.current = () => {};
+      thaw(false);
+      window.clearTimeout(clearTimer);
+    };
+    // Per stand-in: it exists while the view is shown.
+  }, [shown]);
 
   // THE TAB'S ICON: the site's, while it is on that site; the shell's back
   // on leaving it (and when this page goes).
@@ -471,6 +649,18 @@ export default function BrowserPage() {
             if (e.target === e.currentTarget) giveKeyboard();
           }}
         >
+          {shown && (
+            <iframe
+              ref={standInRef}
+              className="browser-stand-in"
+              title={title || hostOf(url) || "Web page"}
+              srcDoc={STAND_IN_SRCDOC}
+              data-fused-annotate-target=""
+              tabIndex={-1}
+              aria-hidden={!frozen}
+              style={frozen ? { pointerEvents: "auto" } : undefined}
+            />
+          )}
           {note && (
             <div className="browser-note" role="status">
               <div className="browser-note-title">{note.title}</div>

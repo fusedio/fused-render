@@ -542,6 +542,8 @@ class BrowserViews:
             entry = self._views.get(msg["id"])
             if entry is not None:
                 entry.view.showDevTools()
+        elif op == "shot":
+            self._shot(msg["id"], msg["n"])
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
 
@@ -745,6 +747,61 @@ class BrowserViews:
             view.reload()
         elif do == "stop":
             view.stopLoading()
+        elif do in ("zoom_in", "zoom_out"):
+            self._zoom(entry, 1 if do == "zoom_in" else -1)
+
+    def _zoom(self, entry: _Entry, step: int) -> None:
+        """One step of page zoom on ``entry``'s view. An engine built before
+        `zoomIn` / `zoomOut` has no zoom: the press does nothing. Nor does it
+        on a page of the app's own host (127.0.0.1): Chromium keeps the level
+        per host, so the app's own pages, in every window, would zoom with it
+        and stay zoomed across launches."""
+        sel = b"zoomIn" if step > 0 else b"zoomOut"
+        view = entry.view
+        if not view.respondsToSelector_(sel):
+            return
+        page = bp.host_of(self._url_of(view) or entry.asked)
+        own = bp.host_of(self._url_of(self.window.webview if self.window is not None else None))
+        if not page or page == own:
+            return
+        getattr(view, sel.decode())()
+
+    @staticmethod
+    def _url_of(view) -> str | None:
+        """The address ``view`` shows, or None (no view, none yet)."""
+        try:
+            return _url_string(view.URL()) if view is not None else None
+        except Exception:  # noqa: BLE001 — a view going away
+            return None
+
+    def _shot(self, vid: str, n: int) -> None:
+        """A picture of view ``vid`` as it is now, answered with a `shot`
+        event (`bp.shot_event`): its page shows it in the view's place while
+        a comment round is on, so the round's clicks land on the app's own
+        document (D1708). Always answered — ``data`` None when there is no
+        picture (no such view, off screen, an engine without DevTools)."""
+        entry = self._views.get(vid)
+        from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
+
+        view = entry.view if entry is not None else None
+        if view is None or entry.clip.isHidden() or not view.respondsToSelector_(DEVTOOLS_SEL):
+            self._emit(bp.shot_event(vid, n, None, "no view"))
+            return
+
+        def answered(result_json, error):
+            # Inside the engine's callback: an exception here would end the app.
+            try:
+                self._emit(bp.shot_event(vid, n, result_json, error))
+            except Exception:  # noqa: BLE001
+                logger.debug("browser view %s: picture not delivered", vid, exc_info=True)
+
+        try:
+            _register_metadata()
+            view.callDevToolsMethod_paramsJSON_completionHandler_(
+                "Page.captureScreenshot", '{"format": "png"}', answered)
+        except Exception:  # noqa: BLE001 — the page stays live
+            logger.debug("browser view %s: picture failed", vid, exc_info=True)
+            self._emit(bp.shot_event(vid, n, None, "failed"))
 
     def _focus(self, vid: str | None) -> None:
         window = self.window
@@ -1153,7 +1210,17 @@ class BrowserViews:
         target = event.window()
         if target is None or target.windowNumber() != ns.windowNumber():
             return False
-        combo = bp.combo_of(event.charactersIgnoringModifiers(), event.modifierFlags())
+        chars, flags = event.charactersIgnoringModifiers(), event.modifierFlags()
+        step = bp.zoom_step(chars, flags)
+        if step is not None:
+            # ⌘+ / ⌘− in a web page: Chrome's page zoom, on the view that
+            # has the keyboard — never a host round trip.
+            holder = next((e for e in self._views.values() if self._holds_keyboard(e)), None)
+            if holder is None:
+                return False
+            self._zoom(holder, step)
+            return True
+        combo = bp.combo_of(chars, flags)
         if combo is None or combo not in self._keys or not self._holds_keyboard():
             return False
         if event.isARepeat():

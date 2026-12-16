@@ -1,6 +1,7 @@
 """Browser tabs (SPEC §58), the pure half of the native side
 (fused_render/browser_policy.py): what the host document may ask for, what a
 web page may do, and where a view goes. No AppKit, so pinned on any platform."""
+import base64
 import json
 import pathlib
 import re
@@ -368,3 +369,58 @@ def test_numbers_and_keys_that_would_raise_are_just_refused():
         "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None}]}
     assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
 
+
+
+CMD, SHIFT, CTRL, ALT = 1 << 20, 1 << 17, 1 << 18, 1 << 19
+
+
+@pytest.mark.parametrize(
+    "chars, flags, step",
+    [
+        ("=", CMD, 1),
+        ("+", CMD | SHIFT, 1),
+        ("-", CMD, -1),
+        ("_", CMD | SHIFT, -1),
+        ("=", 0, None),
+        ("=", CMD | CTRL, None),
+        ("-", CMD | ALT, None),
+        ("0", CMD, None),
+        ("==", CMD, None),
+        (None, CMD, None),
+    ],
+)
+def test_zoom_step_reads_command_plus_and_minus(chars, flags, step):
+    assert bp.zoom_step(chars, flags) == step
+
+
+def test_nav_takes_the_zoom_steps():
+    for do in ("zoom_in", "zoom_out"):
+        msg = bp.parse_message(json.dumps({"op": "nav", "id": "b1", "do": do}))
+        assert msg == {"op": "nav", "id": "b1", "do": do, "url": None}
+
+
+# ---- a view's picture (D1708) ------------------------------------------------------
+
+def test_shot_asks_for_one_view_by_a_counter():
+    assert bp.parse_message(_msg(op="shot", id="w1", n=3)) == {"op": "shot", "id": "w1", "n": 3}
+    for bad in (_msg(op="shot", id="w1"), _msg(op="shot", id="w1", n=True), _msg(op="shot", id="w1", n=-1),
+                _msg(op="shot", id="w1", n=1.5), _msg(op="shot", id="w1", n=2 ** 31),
+                _msg(op="shot", id="bad id", n=1)):
+        assert bp.parse_message(bad) is None
+
+
+def test_shot_event_carries_a_png_and_nothing_else():
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
+    ok = bp.shot_event("w1", 4, json.dumps({"data": png}), None)
+    assert ok == {"type": "shot", "id": "w1", "n": 4, "data": "data:image/png;base64," + png}
+    gif = base64.b64encode(b"GIF89a" + b"\0" * 16).decode()
+    for result, error in ((json.dumps({"data": png}), "no browser"), (None, None), ("not json", None),
+                          (json.dumps([png]), None), (json.dumps({"data": gif}), None),
+                          (json.dumps({"data": png + '");x'}), None), (json.dumps({"data": ""}), None)):
+        assert bp.shot_event("w1", 4, result, error) == {"type": "shot", "id": "w1", "n": 4, "data": None}
+
+
+def test_shot_event_refuses_a_picture_too_big_to_carry(monkeypatch):
+    monkeypatch.setattr(bp, "MAX_SHOT", 8)
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
+    assert bp.shot_event("w1", 1, json.dumps({"data": png}), None)["data"] is None
