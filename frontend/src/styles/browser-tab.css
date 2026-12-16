@@ -96,6 +96,7 @@
 }
 
 .browser-slot {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -103,6 +104,19 @@
   justify-content: center;
   background: var(--bg);
   outline: none;
+}
+
+/* The stand-in under the view (SPEC §58 BT-13): the box the panel chat's
+   page tools aim at, and where the view's picture shows while a comment round
+   is on. Takes the pointer only then (inline, BrowserPage). */
+.browser-stand-in {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
 }
 
 .browser-note {

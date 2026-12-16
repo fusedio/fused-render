@@ -1050,6 +1050,19 @@ class _Window:
         self.forward_button.setEnabled_(bool(self.webview.canGoForward())
                                         or (web is not None and bool(web.canGoForward())))
 
+    def zoom_page(self, step: int, dry: bool = False) -> bool:
+        """View → Zoom In / Zoom Out (SPEC §58 BT-12): a step of the zoom of
+        the browser tab's web page that has the keyboard; True when it
+        zoomed (``dry``: would). False with no such page."""
+        browser = self.browser
+        if browser is None:
+            return False
+        try:
+            return bool(browser.zoom_keyboard_view(step, dry))
+        except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+            logger.debug("browser zoom failed", exc_info=True)
+            return False
+
     def shown_web_view(self):
         """The web view of the browser tab on screen (SPEC §58), or None:
         what Reload, Back, Forward, Print, Copy URL and Open in Browser act
@@ -1377,6 +1390,18 @@ class _MenuTarget(NSObject):
             else:
                 w.webview.goForward()
 
+    # View → Zoom In / Zoom Out (SPEC §58 BT-12): the web page's zoom, on the
+    # browser tab whose page has the keyboard. Reached only by a press that
+    # page let through (CEF hands an unused key equivalent to the main menu),
+    # or a click in the menu.
+    def zoomIn_(self, _s):
+        if (w := self._m.key()) is not None:
+            w.zoom_page(1)
+
+    def zoomOut_(self, _s):
+        if (w := self._m.key()) is not None:
+            w.zoom_page(-1)
+
     def goHome_(self, _s):
         if (w := self._m.key()) is not None:
             w.load(self._m.home_url)
@@ -1450,10 +1475,16 @@ class _MenuTarget(NSObject):
 
     @objc.typedSelector(b"Z@:@")
     def validateMenuItem_(self, item):
-        # Greyed with nothing to reopen. Every other item of ours is enabled,
-        # as it was with no validation at all.
+        # Greyed with nothing to reopen, and Zoom In / Zoom Out with no web
+        # page of a browser tab holding the keyboard (an app page's ⌘+ is
+        # its own: chat zoom). Every other item of ours is enabled, as it
+        # was with no validation at all.
         try:
-            return self._m.can_reopen(_selector_name(item.action()))
+            action = _selector_name(item.action())
+            if action in ("zoomIn:", "zoomOut:"):
+                w = self._m.key()
+                return w is not None and w.zoom_page(1 if action == "zoomIn:" else -1, dry=True)
+            return self._m.can_reopen(action)
         except Exception:  # noqa: BLE001 — a menu must never fail to open
             return True
 
@@ -2329,6 +2360,16 @@ class WindowManager:
             chromium_mac.shutdown()
 
 
+def _hidden(item):
+    """A menu item that never shows but keeps its key equivalent: a second
+    key for a shown item (⌘= beside Zoom In's ⌘+). macOS 12 made hidden items
+    deaf to their keys unless they say otherwise."""
+    item.setHidden_(True)
+    if item.respondsToSelector_(b"setAllowsKeyEquivalentWhenHidden:"):
+        item.setAllowsKeyEquivalentWhenHidden_(True)
+    return item
+
+
 def _build_main_menu(target) -> NSMenu:
     def item(title, action, key="", mods=None, tgt=target):
         it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)
@@ -2398,6 +2439,10 @@ def _build_main_menu(target) -> NSMenu:
         sep(),
         item("Open in Browser", b"openInBrowser:", "L", CMD | _SHIFT),
         item("Copy URL", b"copyUrl:", "C", CMD | _SHIFT),
+        sep(),
+        item("Zoom In", b"zoomIn:", "+"),
+        _hidden(item("Zoom In", b"zoomIn:", "=")),
+        item("Zoom Out", b"zoomOut:", "-"),
         sep(),
         item("Enter Full Screen", b"toggleFullScreen:", "f", CMD | _CTRL, tgt=None),
     ], main)

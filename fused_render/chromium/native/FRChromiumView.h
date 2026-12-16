@@ -166,6 +166,11 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                                      NSString *_Nullable error))handler;
 /// Chromium's print flow (system panel included) for the main frame.
 - (void)printPage;
+/// One step of Chrome's own page zoom (⌘+ / ⌘−: 110 %, 125 %, … / 90 %, 80 %, …).
+/// Chromium keeps the level per site, as Chrome does. No-op before the browser
+/// is up, or at either end of the range.
+- (void)zoomIn;
+- (void)zoomOut;
 - (void)showDevTools;
 /// Close the browser and its renderer. The view is dead afterwards.
 - (void)closeBrowser;

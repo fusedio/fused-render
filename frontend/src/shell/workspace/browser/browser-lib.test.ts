@@ -15,7 +15,11 @@ import {
   normalizeAddress,
   rectTuple,
   slotInHost,
+  annRoundOn,
+  STAND_IN_BLANK_CLASS,
+  STAND_IN_SRCDOC,
   webUrlOf,
+  zoomStepOf,
 } from "./browser-lib";
 import { BROWSER_URL } from "../workspace-lib";
 
@@ -207,5 +211,54 @@ describe("holes", () => {
     expect(rectTuple({ x: 0.3, y: 48.24, width: 799.9, height: 600 })).toEqual([0.5, 48.5, 799.5, 599.5]);
     expect(rectTuple({ x: 1.375, y: 0, width: 1, height: 10 })).toEqual([1.5, 0, 0.5, 10]);
     expect(rectTuple({ x: 232, y: 84, width: 1000, height: 734 })).toEqual([232, 84, 1000, 734]);
+  });
+});
+
+describe("zoomStepOf", () => {
+  const k = (key: string, code: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
+    zoomStepOf({ key, code, metaKey: true, ctrlKey: false, altKey: false, ...mods });
+
+  test("⌘= / ⌘+ zoom in, ⌘− / ⌘_ zoom out", () => {
+    expect(k("=", "Equal")).toBe("zoom_in");
+    expect(k("+", "Equal")).toBe("zoom_in");
+    expect(k("+", "NumpadAdd")).toBe("zoom_in");
+    expect(k("-", "Minus")).toBe("zoom_out");
+    expect(k("_", "Minus")).toBe("zoom_out");
+  });
+
+  test("never without ⌘, never with Control or Option, never another key", () => {
+    expect(k("=", "Equal", { metaKey: false })).toBeNull();
+    expect(k("=", "Equal", { ctrlKey: true })).toBeNull();
+    expect(k("-", "Minus", { altKey: true })).toBeNull();
+    expect(k("0", "Digit0")).toBeNull();
+  });
+});
+
+describe("annRoundOn", () => {
+  // The stand-in's document, as much of it as the check reads.
+  const docOf = (o: { bar?: "shown" | "hidden" | null; margin?: string }) => ({
+    documentElement: { style: { marginTop: o.margin ?? "" } },
+    querySelector: (sel: string) =>
+      sel === "[data-fused-annotate]" && o.bar
+        ? { shadowRoot: { querySelector: (s: string) => (s === ".annbar.show" && o.bar === "shown" ? {} : null) } }
+        : null,
+  });
+
+  test("on while a chat's bar shows, or its margin is still on the root (a send's picture)", () => {
+    expect(annRoundOn(docOf({ bar: "shown" }))).toBe(true);
+    expect(annRoundOn(docOf({ bar: "hidden", margin: "43px" }))).toBe(true);
+  });
+
+  test("off with the layer alone: a chat targets the page whether or not a round is on", () => {
+    expect(annRoundOn(docOf({ bar: "hidden" }))).toBe(false);
+    expect(annRoundOn(docOf({}))).toBe(false);
+  });
+});
+
+describe("the stand-in's document", () => {
+  test("has a blank for a round without a picture: words drawn by CSS, never an element a note could anchor to", () => {
+    expect(STAND_IN_SRCDOC).toContain("body." + STAND_IN_BLANK_CLASS + "::after{");
+    expect(STAND_IN_SRCDOC).toContain("pointer-events:none");
+    expect(STAND_IN_SRCDOC).toContain("<body></body>");
   });
 });

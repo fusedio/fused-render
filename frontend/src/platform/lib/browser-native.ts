@@ -47,7 +47,7 @@ export interface BrowserSyncView {
   dim: BrowserRgba | null;
 }
 
-export type BrowserNavStep = "back" | "forward" | "reload" | "stop";
+export type BrowserNavStep = "back" | "forward" | "reload" | "stop" | "zoom_in" | "zoom_out";
 
 /** Page → native, from the host document only. */
 export type BrowserNativeMessage =
@@ -59,6 +59,7 @@ export type BrowserNativeMessage =
   | { op: "focus"; id: string | null }
   | { op: "external"; url: string }
   | { op: "devtools"; id: string }
+  | { op: "shot"; id: string; n: number }
   | { op: "key"; n: number; handled: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
@@ -67,7 +68,10 @@ export type BrowserCommand =
   | { op: "nav"; do: "load"; url: string }
   | { op: "nav"; do: BrowserNavStep }
   | { op: "focus" }
-  | { op: "devtools" };
+  | { op: "devtools" }
+  /** A picture of the view as it is now, answered by a `shot` event with
+   *  the same `n` (D1708). */
+  | { op: "shot"; n: number };
 
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
@@ -80,7 +84,13 @@ export type BrowserNativeEvent =
   | { type: "fail"; id: string; url: string; code: number; text: string }
   | { type: "crash"; id: string }
   | { type: "close"; id: string }
+  /** The answer to a `shot`: a PNG data URL, or null (no picture). */
+  | { type: "shot"; id: string; n: number; data: string | null }
   | { type: "key"; n: number; combo: string };
+
+/** A view's picture: a PNG and nothing else, so the page can paint it as a
+ *  CSS background without it ever being markup. */
+const SHOT_DATA_RE = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const bool = (v: unknown): boolean => v === true;
@@ -111,6 +121,10 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
     case "crash":
     case "close":
       return isViewId(d.id) ? { type: d.type, id: d.id } : null;
+    case "shot":
+      return isViewId(d.id) && typeof d.n === "number"
+        ? { type: "shot", id: d.id, n: d.n, data: typeof d.data === "string" && SHOT_DATA_RE.test(d.data) ? d.data : null }
+        : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
     default:
