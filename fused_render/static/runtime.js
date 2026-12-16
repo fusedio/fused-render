@@ -891,7 +891,12 @@
     apply();
     // Another window changed the setting (a `clear()` reports key === null).
     window.addEventListener("storage", function (event) {
-      if (event.key === null || event.key === THEME_KEY) apply();
+      if (
+        event.key === null ||
+        event.key === THEME_KEY ||
+        event.key === PRESET_KEY ||
+        event.key === OMARCHY_CACHE_KEY
+      ) apply();
     });
     // The OS flipped while the setting is System — including macOS's automatic
     // sunset switch. Harmless when the setting is pinned: apply() re-reads the
@@ -911,7 +916,7 @@
       if (source) {
         new MutationObserver(apply).observe(source.win.document.documentElement, {
           attributes: true,
-          attributeFilter: ["data-theme", "data-theme-name", "data-fused-theme-name", "style"],
+          attributeFilter: ["data-theme", "data-theme-name", "data-theme-gen", "data-fused-theme-name", "style"],
         });
       }
       // The token source can be a different window than the theme source (a
@@ -920,7 +925,7 @@
       if (tokens && (!source || tokens.win !== source.win)) {
         new MutationObserver(apply).observe(tokens.win.document.documentElement, {
           attributes: true,
-          attributeFilter: ["data-theme", "data-theme-name", "data-fused-theme-name", "style"],
+          attributeFilter: ["data-theme", "data-theme-name", "data-theme-gen", "data-fused-theme-name", "style"],
         });
       }
     } catch (e) {

@@ -149,7 +149,7 @@ test("a successful refresh caches the css and mode for the pre-paint bootstrap",
   expect(cached.css).toContain("--bg: #eff1f5;");
 });
 
-test("an unavailable answer clears the cache; a failed request keeps the state", async () => {
+test("a failed request keeps the state; unavailable is believed once it repeats", async () => {
   omarchyStore.resetOmarchyForTests();
   stubFetch(LATTE);
   await omarchyStore.refreshOmarchy();
@@ -159,11 +159,29 @@ test("an unavailable answer clears the cache; a failed request keeps the state",
   await omarchyStore.refreshOmarchy();
   expect(omarchyStore.omarchyState().available).toBe(true);
   expect(store.has(omarchyStore.OMARCHY_CACHE_KEY)).toBe(true);
+  // One unreadable answer (a theme switch caught mid-write) changes nothing.
   stubFetch({ available: false });
+  await omarchyStore.refreshOmarchy();
+  expect(omarchyStore.omarchyState().available).toBe(true);
+  expect(store.has(omarchyStore.OMARCHY_CACHE_KEY)).toBe(true);
+  stubFetch(LATTE);
+  await omarchyStore.refreshOmarchy();
+  stubFetch({ available: false });
+  await omarchyStore.refreshOmarchy();
+  await omarchyStore.refreshOmarchy();
+  expect(omarchyStore.omarchyState().available).toBe(true);
   await omarchyStore.refreshOmarchy();
   expect(omarchyStore.omarchyState().available).toBe(false);
   expect(omarchyStore.omarchyMode()).toBeNull();
   expect(store.has(omarchyStore.OMARCHY_CACHE_KEY)).toBe(false);
+});
+
+test("the first answer being unavailable is believed at once", async () => {
+  omarchyStore.resetOmarchyForTests();
+  store.delete(omarchyStore.OMARCHY_CACHE_KEY);
+  stubFetch({ available: false });
+  await omarchyStore.refreshOmarchy();
+  expect(omarchyStore.omarchyState().available).toBe(false);
 });
 
 test("the style element exists only while omarchy is active", async () => {

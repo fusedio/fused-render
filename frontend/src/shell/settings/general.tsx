@@ -18,7 +18,7 @@ import {
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
 } from "@platform/lib/api";
-import { useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
+import { useOmarchyMode, useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
 import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
@@ -49,7 +49,10 @@ export function AppearanceControl() {
   const [pref, setPref] = useThemePref();
   const [preset] = useThemePreset();
   // Under the Omarchy preset the desktop's theme decides light or dark.
-  const followsOmarchy = preset === "omarchy";
+  // Until the palette's mode is known the stored choice still applies, so the
+  // control stays usable.
+  const omarchyKnown = useOmarchyMode() !== null;
+  const followsOmarchy = preset === "omarchy" && omarchyKnown;
   return (
     <SettingRow
       id="appearance"

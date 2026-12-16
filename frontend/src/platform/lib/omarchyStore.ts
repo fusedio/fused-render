@@ -6,11 +6,12 @@
 // theme.ts owns the preset and `data-theme`; it reads this module and
 // subscribes to it, and this module never imports theme.ts.
 //
-// A TOP-LEVEL window fetches the palette and watches Omarchy's
-// `theme.generation` file (rewritten by every `omarchy theme set`) through the
-// server's `/api/fs/events` socket. A FRAMED shell (an /explorer/embed pane)
-// does neither: it follows the cache, which the top window rewrites on every
-// change and which reaches it as a `storage` event.
+// Every window fetches the palette when it needs it (availability for the
+// settings list, the first paint under the preset). A TOP-LEVEL window also
+// watches Omarchy's `theme.generation` file (rewritten by every `omarchy theme
+// set`) through the server's `/api/fs/events` socket. A FRAMED shell (an
+// /explorer/embed pane) does not watch: it follows the cache, which the top
+// window rewrites on every change and which reaches it as a `storage` event.
 import { omarchyCss, type OmarchyPalette } from "@platform/lib/omarchyTheme";
 
 // Must stay in sync with the pre-paint bootstrap in `frontend/index.html`
@@ -26,6 +27,9 @@ export type OmarchyState = {
 
 type Cached = { mode: "light" | "dark"; css: string; palette: OmarchyPalette };
 
+export const GEN_ATTR = "data-theme-gen";
+
+let gen = 0;
 let state: OmarchyState = readCache();
 let active = false;
 let started = false;
@@ -90,7 +94,14 @@ function paintStyle(): void {
     doc.head.appendChild(el);
   }
   const css = omarchyCss(state.palette);
-  if (el.textContent !== css) el.textContent = css;
+  if (el.textContent !== css) {
+    el.textContent = css;
+    // Documents embedded in this shell (view and app iframes) copy this
+    // shell's tokens on an attribute change; a rewritten <style> raises none,
+    // so a palette swap within one mode needs its own signal.
+    gen += 1;
+    doc.documentElement.setAttribute(GEN_ATTR, String(gen));
+  }
 }
 
 function set(next: OmarchyState): void {
@@ -111,23 +122,49 @@ type Reply = { available: boolean; mode?: string; colors?: Record<string, string
 
 let watchPath: string | null = null;
 
+// A definite answer has been seen in this window. Until then an
+// "unavailable" reply is believed at once (the stored preset may point at a
+// theme that is gone); afterwards it must repeat, because Omarchy rewrites its
+// palette in place and a read mid-switch can fail for a moment.
+let answered = false;
+let misses = 0;
+const MISSES_TO_BELIEVE = 3;
+let refreshRetry: ReturnType<typeof setTimeout> | null = null;
+
+function retryRefresh(ms: number): void {
+  if (refreshRetry !== null || !active) return;
+  refreshRetry = setTimeout(() => {
+    refreshRetry = null;
+    void refreshOmarchy();
+  }, ms);
+}
+
 /** Ask the server for the current theme and publish the answer. A failed
- * request changes nothing: only a definite "not available" clears the state. */
+ * request, or a one-off "unavailable" after Omarchy was seen, changes nothing
+ * and is asked again shortly. */
 export async function refreshOmarchy(): Promise<OmarchyState> {
   let reply: Reply;
   try {
     const res = await fetch("/api/omarchy/theme");
-    if (!res.ok) return state;
+    if (!res.ok) throw new Error(String(res.status));
     reply = (await res.json()) as Reply;
   } catch {
+    retryRefresh(2000);
     return state;
   }
   if (reply.available && isMode(reply.mode) && reply.colors) {
+    answered = true;
+    misses = 0;
     watchPath = reply.watch_path ?? null;
     const palette: OmarchyPalette = { mode: reply.mode, colors: reply.colors };
     writeCache(palette);
     set({ available: true, palette });
+    watch();
+  } else if (answered && state.available === true && ++misses < MISSES_TO_BELIEVE) {
+    retryRefresh(500);
   } else {
+    answered = true;
+    misses = 0;
     writeCache(null);
     set({ available: false, palette: null });
   }
@@ -137,7 +174,7 @@ export async function refreshOmarchy(): Promise<OmarchyState> {
 /** Whether Omarchy is available, asking the server once per call. Used by the
  * settings list so "Omarchy" is offered only where it exists. */
 export function probeOmarchy(): Promise<OmarchyState> {
-  return framed() ? Promise.resolve(state) : refreshOmarchy();
+  return refreshOmarchy();
 }
 
 let socket: WebSocket | null = null;
@@ -170,6 +207,8 @@ function watch(): void {
 
 function unwatch(): void {
   if (retry !== null) clearTimeout(retry);
+  if (refreshRetry !== null) clearTimeout(refreshRetry);
+  refreshRetry = null;
   if (debounce !== null) clearTimeout(debounce);
   retry = debounce = null;
   const sock = socket;
@@ -183,8 +222,8 @@ function onStorage(event: StorageEvent): void {
 }
 
 /** Turn the live Omarchy theme on or off. On: paint from what is known now,
- * then fetch the current palette and watch for theme switches (top window
- * only). Off: remove the style and the watch. */
+ * then fetch the current palette and, in the top window, watch for theme
+ * switches. Off: remove the style and the watch. */
 export function setOmarchyActive(on: boolean): void {
   if (on === active) {
     if (on) void refreshOmarchy();
@@ -200,8 +239,7 @@ export function setOmarchyActive(on: boolean): void {
     unwatch();
     return;
   }
-  if (framed()) return;
-  void refreshOmarchy().then(watch);
+  void refreshOmarchy();
 }
 
 export function omarchyActive(): boolean {
@@ -213,6 +251,8 @@ export function resetOmarchyForTests(): void {
   unwatch();
   active = false;
   watchPath = null;
+  answered = false;
+  misses = 0;
   listeners.clear();
   state = readCache();
 }

@@ -222,12 +222,19 @@ export function useThemeEpoch(): number {
 // can never cause a flash.
 export function useThemeSync(): void {
   useEffect(() => {
-    reportNativeTheme(loadThemePref());
+    reportNativeTheme(nativePref());
     return subscribeThemeInputs(() => {
       applyTheme(resolveTheme(loadThemePref()));
-      reportNativeTheme(loadThemePref());
+      reportNativeTheme(nativePref());
     });
   }, []);
+}
+
+// What the window chrome follows: the stored preference, or the desktop's own
+// mode when the Omarchy preset forces it.
+function nativePref(): ThemePref {
+  const pref = loadThemePref();
+  return loadThemePreset() === "omarchy" ? omarchyMode() ?? pref : pref;
 }
 
 // Tell the native macOS window the PREFERENCE (system/light/dark) so its
@@ -336,12 +343,24 @@ function subscribeThemeInputs(onChange: () => void): () => void {
 // is the stored choice.
 export function usePresetOptions(): readonly { id: ThemePreset; label: string }[] {
   const [available, setAvailable] = useState(omarchyState().available === true);
+  const [preset] = useThemePreset();
   useEffect(() => {
     let live = true;
     void probeOmarchy().then((s) => live && setAvailable(s.available === true));
-    return subscribeOmarchy(() => setAvailable(omarchyState().available === true));
+    const off = subscribeOmarchy(() => setAvailable(omarchyState().available === true));
+    return () => {
+      live = false;
+      off();
+    };
   }, []);
-  return available ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+  return available || preset === OMARCHY_PRESET.id ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+}
+
+/** The Omarchy palette's mode once known, live. */
+export function useOmarchyMode(): Theme | null {
+  const [mode, setMode] = useState(omarchyMode());
+  useEffect(() => subscribeOmarchy(() => setMode(omarchyMode())), []);
+  return mode;
 }
 
 // The live preset plus a setter, for the settings menu.
@@ -363,7 +382,9 @@ export function useThemePresetSync(): void {
     sync();
     const offPreset = subscribeThemePreset(sync);
     // The stored preset is Omarchy but the server says there is no Omarchy
-    // theme (another desktop, or Omarchy removed): go back to the default.
+    // theme (another desktop, or Omarchy removed): go back to the default. The
+    // store reports "unavailable" only for a first answer or a repeated one, so
+    // a theme switch caught mid-write does not land here.
     const offOmarchy = subscribeOmarchy(() => {
       if (loadThemePreset() === "omarchy" && omarchyState().available === false) {
         setThemePreset("default");
