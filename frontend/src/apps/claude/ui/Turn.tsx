@@ -13,6 +13,7 @@ import type { Turn as TurnRow, UserTurn } from "../protocol/controller-api";
 import { splitCommand } from "../protocol/commands";
 import { liveTailFrom, type TurnPlan } from "../protocol/exchanges";
 import { unansweredNotices } from "../protocol/unanswered";
+import { CONTINUE_PROMPT_NOTE, isContinuePrompt } from "../protocol/quota";
 import { INTERRUPT_MARK, isInterruptMark, isMarkerOnly, parseInbound, type AnnotationWire } from "../protocol/wire";
 import type { Viewable } from "./attachApi";
 import { MarkerText } from "./AttachIcon";
@@ -190,6 +191,19 @@ export const Turn = memo(function Turn({
       </div>
     );
   }
+  if (turn.role === "user" && isContinuePrompt(turn.text)) {
+    // THE USAGE LIMIT'S FIXED CONTINUE PROMPT (the comeback, Retry now) is
+    // ours, not the reader's words: a status line like the interrupt above,
+    // on the live road and on a restored transcript alike.
+    return (
+      <div className="turn note is-limit-retry">
+        <span className="eye" aria-hidden="true">
+          {"\u25f7"}
+        </span>
+        <span>{CONTINUE_PROMPT_NOTE}</span>
+      </div>
+    );
+  }
   if (turn.role === "user") {
     // WHEN it was sent (design.md §C): epoch seconds, off the transcript
     // record for a restored turn (agent.py `_row_ts`) and off the controller
@@ -212,6 +226,9 @@ export const Turn = memo(function Turn({
         // The uuid a `?msg=` link addresses. On the element itself, because the
         // anchor is looked for right after the append (T:13459-13463).
         {...(turn.uuid ? { "data-msg": turn.uuid } : {})}
+        // Earlier copies of a message the usage limit made us send again
+        // (D1707): `findTurn` lands their `?msg=` here.
+        {...(turn.aliases?.length ? { "data-msg-aliases": turn.aliases.join(" ") } : {})}
       >
         {/* THE LEFT ICON LANE — the column an assistant turn's ✻ mark sits in,
             which on a right-aligned user row is empty space. On hover only: a

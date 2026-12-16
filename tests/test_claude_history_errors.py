@@ -195,6 +195,18 @@ def test_a_limit_the_chat_moved_past_is_not_restored(agent, transcript):
         _user("any regressions?"),
         _assistant("None found."),
     ])
+    # …and the resend it made is the same message, one bubble (D1707).
+    assert [t["role"] for t in turns] == ["user", "assistant"]
+
+
+def test_a_limit_the_chat_moved_past_under_new_words_keeps_both(agent,
+                                                                transcript):
+    turns = transcript([
+        _user("any regressions?"),
+        _limit_row(),
+        _user("and the tests?"),
+        _assistant("None found."),
+    ])
     assert [t["role"] for t in turns] == ["user", "user", "assistant"]
 
 
@@ -267,7 +279,8 @@ def test_a_newer_limit_row_retires_the_older_one(agent, transcript):
         _user("go"),
         _limit_row(resets_at=int(time.time()) + 3600),
     ])
-    assert [t["role"] for t in turns] == ["user", "user", "error"]
+    # The resend is the same message, one bubble, under the newer card (D1707).
+    assert [t["role"] for t in turns] == ["user", "error"]
 
 
 def test_a_bare_429_with_a_rejected_window_is_the_limit_too(agent, transcript):

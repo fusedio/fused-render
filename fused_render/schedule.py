@@ -1189,8 +1189,14 @@ def _emit(kind: str, entry: dict, detail: str = "") -> None:
     high-water mark against it, and wall-clock is only there to be shown.
     Called OUTSIDE `_lock` by every caller: it takes its own (short, in-memory)
     lock, and keeping the two un-nested means neither can ever wait on the
-    other."""
+    other.
+
+    A Retry now (`retry_of`, D1707) emits nothing: the reader pressed it in
+    their own chat, and that chat already says how it went — a "Scheduled
+    message failed" toast over the limit card it just re-drew is noise."""
     global _event_seq
+    if "retry_of" in entry:
+        return
     with _events_lock:
         _event_seq += 1
         _events.append({
@@ -1583,8 +1589,13 @@ def create(target: str, message: str, due=None, session_id: str = "",
            create_target: bool = False,
            model: str = "", effort: str = "", priority=None,
            follow_of: str = "", origin: str = "", bot: str = "",
-           backend: str = "", strict_mcp: bool = False) -> dict:
+           backend: str = "", strict_mcp: bool = False,
+           retry_of: str | None = None, fresh_host: bool = False) -> dict:
     """Validate and store one scheduled message; return the stored entry.
+
+    `retry_of` / `fresh_host` are Retry now's marks (`retry_after_limit`,
+    D1707), stored WITH the entry rather than written after it: `_ring` below
+    can wake a tick that sends it before a second write lands.
 
     `backend` — "claude" | "copilot" | "" — is which agent runs the turn (D2),
     stored beside `model`/`effort` and handed to `spawn_helper` by `_send`.
@@ -2050,6 +2061,10 @@ def create(target: str, message: str, due=None, session_id: str = "",
         # Run lean (`--strict-mcp-config`), whatever the Preferences default is
         # — App Doctor's tasks. Written only when true, like `bot`.
         entry["strict_mcp"] = True
+    if retry_of is not None:
+        entry["retry_of"] = str(retry_of)
+    if fresh_host:
+        entry["fresh_host"] = True
     if spec is not None:
         # The first run of the series, kept where materialization cannot move
         # it — see the docstring. Every occurrence is "the anchor plus k steps",
@@ -2951,21 +2966,28 @@ def _host_send(entry: dict) -> dict | None:
         run_id = str((agent._live_host(target, session) or {}).get("run_id") or "")
         if not run_id:
             return None
-        logger.debug(
-            "%s: delivered into the live host %s with its own model/effort; "
-            "%d attachment dirs not pre-granted", entry.get("id"), run_id,
-            _ungranted_dirs(agent, run_id, entry))
-        # Four empty strings, and every one of them is load-bearing — see the
-        # docstring. read_dirs and effort keep `agent._send` off its respawn
-        # arm (which tree-kills the chat's session); model and permission_mode
-        # keep it from queueing a `set_model`/`set_permission_mode` the CLI
-        # would apply for the rest of somebody's live session.
-        res = claude_remote.admit([session], agent._send, run_id,
-                                  _composed(entry), "", "", "", "")
+        return _deliver(agent, session, run_id, entry)
     except Exception:  # noqa: BLE001 — a host we cannot reach is a spawn
         logger.debug("could not send %s into a live host; spawning instead",
                      entry.get("id"), exc_info=True)
         return None
+
+
+def _deliver(agent, session: str, run_id: str, entry: dict) -> dict | None:
+    """`_host_send`'s write into the live host `run_id`, and how it went:
+    `{"run_id"}` sent, the refusal dict for a disabled agent / Remote Control
+    hold, None for a host that died between the lookup and the write."""
+    logger.debug(
+        "%s: delivered into the live host %s with its own model/effort; "
+        "%d attachment dirs not pre-granted", entry.get("id"), run_id,
+        _ungranted_dirs(agent, run_id, entry))
+    # Four empty strings, and every one of them is load-bearing — see
+    # `_host_send`. read_dirs and effort keep `agent._send` off its respawn
+    # arm (which tree-kills the chat's session); model and permission_mode
+    # keep it from queueing a `set_model`/`set_permission_mode` the CLI
+    # would apply for the rest of somebody's live session.
+    res = claude_remote.admit([session], agent._send, run_id,
+                              _composed(entry), "", "", "", "")
     if isinstance(res, dict) and res.get("sent"):
         return {"run_id": run_id}
     if isinstance(res, dict) and (res.get("reason") == "backend_disabled"
@@ -2977,6 +2999,88 @@ def _host_send(entry: dict) -> dict | None:
         # to prevent.
         return res
     return None
+
+
+# How long `_fresh_host` waits for an idle host it ended to be gone before the
+# fresh process is spawned on the same session.
+_FRESH_HOST_WAIT_S = 3.0
+# `_fresh_host`'s "neither sent nor safe to spawn": `_send` puts the claimed
+# entry back to pending for the next tick.
+_LEAVE_PENDING = {"leave_pending": True}
+
+
+def _fresh_host(entry: dict) -> dict | None:
+    """`_host_send`'s stand-in for a Retry now after the usage limit
+    (`fresh_host`, set by `retry_after_limit`): None means "spawn a NEW
+    process", which is the point (D1707).
+
+    A `claude` that is already up keeps the login it started with: swapping the
+    account in the keychain reached a freshly spawned CLI at once, while a
+    stream-json process that was already running answered on the OLD account
+    for as long as it lived (measured 2026-12-16 — the length of its idle
+    reap). So a retry delivered into the chat's idle host after "switch
+    accounts" hit the old account's limit again. The idle host is ended here
+    (the CLI's tree, `agent._kill_tree` — the same kill the idle reap's
+    timeout and `_send`'s respawn reach; not `agent._cancel`, whose
+    `cancelled` marker would read as the reader having stopped the turn the
+    limit ended) and the caller spawns `claude --resume` with the entry's own
+    model and effort.
+
+    A BUSY host is never ended — the same rule Remote Control's hand-over
+    keeps (`claude_remote._busy`): a turn open, a message already in its inbox
+    (a follow-up the page was told was sent, not yet echoed), or background
+    tasks still running (a `run_in_background` server would die with the
+    tree). The message goes into it (`_deliver`, the queue flag or not), and
+    never a spawn beside it: a write that did not land, or a killed host still
+    exiting, is `_LEAVE_PENDING` and the next tick tries again. The check, the
+    kill and `_send`'s spawn hold the session's stripe lock
+    (`claude_remote._locked`), the one a page's send holds through
+    `admit_call`, so no send can land in the inbox in between. An unreadable
+    registry is "no host", which is the spawn this always was."""
+    session = str(entry.get("session_id") or "")
+    target = str(entry.get("target") or "")
+    if not (session and target):
+        return None
+    agent = _pq().agent_module()
+    if agent is None:
+        return None
+    busy = ""
+    try:
+        # The caller (`_send`) already holds this stripe across the spawn
+        # too; re-entrant, so taking it here is free and keeps this safe alone.
+        with claude_remote._locked([session]):
+            busy = str((agent._live_run(target, session) or {})
+                       .get("run_id") or "")
+            if not busy:
+                run_id = str((agent._live_host(target, session) or {})
+                             .get("run_id") or "")
+                if not run_id:
+                    return None
+                run_dir = os.path.join(agent.RUNS, run_id)
+                if claude_remote._busy(agent, run_dir):
+                    busy = run_id
+                else:
+                    agent._kill_tree(run_dir)
+                    stop = time.monotonic() + _FRESH_HOST_WAIT_S
+                    while agent._host_alive(run_dir) and time.monotonic() < stop:
+                        time.sleep(0.05)
+                    if agent._host_alive(run_dir):
+                        # Still exiting: a spawn now would be a second CLI on
+                        # the session. The next tick tries again.
+                        logger.debug("%s: the idle host %s is still exiting",
+                                     entry.get("id"), run_id)
+                        return _LEAVE_PENDING
+                    logger.debug("%s: ended the idle host %s for a fresh "
+                                 "process", entry.get("id"), run_id)
+                    return None
+            # BUSY: into that host, whatever the queue flag says — never a
+            # spawn beside it. A write that did not land waits for the next
+            # tick rather than spawning.
+            return _deliver(agent, session, busy, entry) or _LEAVE_PENDING
+    except Exception:  # noqa: BLE001 — no host we can read is a spawn
+        logger.debug("could not end the idle host of %s", session,
+                     exc_info=True)
+    return _LEAVE_PENDING if busy else None
 
 
 def _ungranted_dirs(agent, run_id: str, entry: dict) -> int:
@@ -3078,12 +3182,29 @@ def _send(entry: dict) -> None:
     # entry's failure, not the tick's.
     from fused_render.agent_backends import registry as _registry
     backend = _entry_backend(entry)
+    # A Retry now's host check, kill AND spawn are one step under the
+    # session's send lock (D1707): a page's send between them would land in a
+    # host about to die, or spawn a second CLI beside ours. Re-entrant stripes,
+    # so `_fresh_host` and `admit` nest inside it.
+    held = contextlib.ExitStack()
     try:
+        if entry.get("fresh_host"):
+            held.enter_context(
+                claude_remote._locked([str(entry.get("session_id") or "")]))
         if (not _registry.is_enabled(backend)
                 and not _bot_exempt(backend, entry.get("bot"))):
             _fail(entry, f"{_registry.get(backend).label} disabled")
             return
-        res = _host_send(entry)
+        # A Retry now after the usage limit never goes into a live host
+        # (D1707): `_fresh_host` ends an idle one so the spawn below is a new
+        # process, on the account that is signed in NOW.
+        res = _fresh_host(entry) if entry.get("fresh_host") else _host_send(entry)
+        if res is _LEAVE_PENDING:
+            # Neither sent nor safe to spawn (a busy host the write missed, a
+            # killed host still exiting): back in line for the next tick.
+            _update(entry["id"], state=PENDING)
+            _sync_wake()
+            return
         host_sent = res is not None
         if res is None:
             # The extra Read pre-allowance is passed only when this run actually
@@ -3115,6 +3236,8 @@ def _send(entry: dict) -> None:
     except Exception as exc:  # noqa: BLE001 — the reason belongs on the entry
         _fail(entry, f"failed to start session: {exc}", getattr(exc, "fix", None))
         return
+    finally:
+        held.close()
     run_id = res.get("run_id")
     if res.get("error") or not run_id:
         _fail(entry, str(res.get("error") or "failed to start session"), res.get("fix"))
@@ -5298,6 +5421,12 @@ def supersede_comebacks(entry: dict) -> list[str]:
 
 
 _LIMIT_WORDS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
+# …and the CLI's PER-MODEL sentence, which names the model instead of a window:
+# "You've hit your Fable limit · resets Dec 17 at 8:30pm (Asia/Calcutta).
+# Switch to another model to continue." (D1707). Any "hit your <x> limit" but a
+# rate limit, which is a 429 and a break. The same pattern as tasks.py
+# `_HIT_LIMIT_RE` and agent.py's; a test pins the three equal.
+_HIT_LIMIT_RE = re.compile(r"\bhit your ([\w .\-]{1,40}?)(?<!\brate) limit\b")
 
 
 def _limit_row(obj: dict) -> bool:
@@ -5313,7 +5442,8 @@ def _limit_row(obj: dict) -> bool:
     content = message.get("content") if isinstance(message, dict) else None
     text = " ".join(str(b.get("text") or "") for b in content or []
                     if isinstance(b, dict)).lower()
-    return any(word in text for word in _LIMIT_WORDS)
+    return (any(word in text for word in _LIMIT_WORDS)
+            or bool(_HIT_LIMIT_RE.search(text)))
 
 
 def _limit_tail(session_id: str) -> tuple[bool, bool, float, bool] | None:
@@ -5468,15 +5598,110 @@ def _asked_again(entry: dict) -> bool:
     return "resent_from" in entry or "retry_of" in entry
 
 
+# How long a Retry now that has gone out is still "the retry" a second press
+# joins rather than repeats (D1707), unless its run has already ended on the
+# limit again.
+RETRY_JOIN_S = 120.0
+
+
+def _ended_on_limit(entry: dict, session_id: str) -> bool:
+    """Did this send's run end on the usage limit — a limit row in the
+    transcript's tail newer than the send, with nothing served since?"""
+    tail = _limit_tail(session_id)
+    if not tail or not tail[0] or tail[1]:
+        return False
+    try:
+        fired = parse_due(str(entry.get("fired") or "")).timestamp()
+    except ValueError:
+        return True
+    return not tail[2] or tail[2] >= fired
+
+
+def retry_in_flight(session_id: str, now: datetime | None = None,
+                    entries: list[dict] | None = None, *,
+                    resay: bool = False) -> dict | None:
+    """The retry a second press of Retry now joins (D1707), or None: the
+    newest Retry now (`retry_of`) on this session — with `resay`, also the
+    chat's own "send it again" (`immediate`) — while it is still IN FLIGHT:
+    waiting, going out, or sent in the last `RETRY_JOIN_S` with its turn still
+    running (`turn` ""), or answered (`ok`) with no limit row newer than it.
+
+    Only the newest such send is asked. One whose turn FAILED for any reason
+    (a 529, "Please run /login" after an account switch), was cancelled, or
+    lost its watch is over, and so is one that ended on the limit again: the
+    reader fixed something and pressed again, and that press is a new retry —
+    joining it would make Retry dead for the whole window."""
+    if not session_id:
+        return None
+    now = now or _now()
+    if entries is None:
+        with _lock:
+            entries = _read()
+    for entry in reversed(entries):
+        if _comeback_session(entry) != session_id \
+                and str(entry.get("claude_session_id") or "") != session_id:
+            continue
+        if not ("retry_of" in entry or (resay and entry.get("immediate"))):
+            continue
+        state = entry.get("state")
+        if state in (PENDING, SENDING):
+            return dict(entry)
+        if state != SENT:
+            return None
+        turn = str(entry.get("turn") or "")
+        if turn not in ("", "ok"):
+            return None
+        try:
+            made = parse_due(str(entry.get("fired") or entry.get("created")
+                                 or "")).timestamp()
+        except ValueError:
+            return None
+        if now.timestamp() - made > RETRY_JOIN_S:
+            return None
+        return None if _ended_on_limit(entry, session_id) else dict(entry)
+    return None
+
+
+# One Retry now at a time per session (D1707): "is one in flight?" → create →
+# send is one step, so two presses in the same instant (the card and the banner)
+# make one retry and the second joins it. Per session, never module-wide: the
+# send can take seconds to spawn.
+_retry_locks: dict[str, threading.Lock] = {}
+_retry_locks_guard = threading.Lock()
+
+
+@contextlib.contextmanager
+def _retry_lock(session_id: str):
+    with _retry_locks_guard:
+        lock = _retry_locks.setdefault(session_id, threading.Lock())
+    with lock:
+        yield
+
+
 def retry_after_limit(session_id: str, target: str = "", backend: str = "",
-                      now: datetime | None = None) -> dict:
+                      now: datetime | None = None, *,
+                      model: str | None = None, effort: str | None = None,
+                      message: str = "") -> dict:
     """RETRY NOW on a conversation the plan's usage limit stopped:
     `{"ok", "found", "entry", "reason", "comeback", "queued"}`.
 
     The reader switched accounts (or the window reopened early) and does not
-    want to wait for the booked comeback. So the continue prompt goes NOW, as a
-    NEW one-off on the same session — `resend`'s shape, sent through `run_now`
+    want to wait for the booked comeback. So a message goes NOW, as a NEW
+    one-off on the same session — `resend`'s shape, sent through `run_now`
     and its claim like every other send.
+
+    WHAT IT SAYS AND HOW IT RUNS (D1707). `message` is the caller's reading of
+    the transcript: the reader's own words when the limit stopped their prompt
+    before Claude said anything — "continue the task" into a chat that never
+    started is answered "nothing in progress" — else the booked comeback's
+    prompt, else `COMEBACK_PROMPT`. `model` / `effort` are the chat's (the
+    caller's precedence: the press, then the task row), else — when None, not
+    when "" — the comeback's: an entry with none spawns `claude --resume` on
+    the CLI's default model, which is not the model the chat was on. A "" the
+    caller passes is kept: "Switch to <Model>" drops an effort the new model
+    does not take. And the entry is `fresh_host`: it
+    is never delivered into a live idle host, which still holds the login it
+    started with (`_fresh_host`).
 
     THE BOOKED COMEBACK IS LEFT WHERE IT IS, and that is what keeps this safe in
     both outcomes. Still limited: the retry dies on the limit too and the
@@ -5487,14 +5712,33 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     time and in the tasks listing's sweep the moment the reply is seen). The
     retry entry itself (`retry_of`) is never retired as stale.
 
+    A SECOND PRESS IS NEVER AN ERROR: one still waiting is run again, one
+    still in flight is the answer (`retry_in_flight`) — and the check, the
+    create and the send hold one per-session lock (`_retry_lock`), so a press
+    in the same instant as another joins it rather than racing it.
+
     With no comeback booked (cancelled, or the chat never got to post it) the
-    caller names the `target` and `backend` the conversation runs in, and the
-    prompt is the comeback's own."""
+    caller names the `target` and `backend` the conversation runs in."""
     now = now or _now()
+    with _retry_lock(session_id or ""):
+        return _retry_after_limit(session_id, target, backend, now,
+                                  model=model, effort=effort, message=message)
+
+
+def _retry_after_limit(session_id: str, target: str, backend: str,
+                       now: datetime, *, model: str | None,
+                       effort: str | None, message: str) -> dict:
+    """`retry_after_limit` under its session's lock."""
     with _lock:
         entries = _read()
     booked = pending_comebacks(session_id, entries)
     lead = booked[0] if booked else None
+    comeback = str((lead or {}).get("id") or "")
+    # What the press itself named, "" included (D1707).
+    pressed = {k: str(v) for k, v in (("model", model), ("effort", effort))
+               if v is not None}
+    model = str((lead or {}).get("model") or "") if model is None else str(model)
+    effort = str((lead or {}).get("effort") or "") if effort is None else str(effort)
     # A SECOND PRESS IS NOT A SECOND RETRY. One already in flight on this
     # session is the answer; one still waiting (the conversation was closing
     # its turn) is run again rather than joined by another.
@@ -5505,29 +5749,42 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     # transcript ending on the limit row (`_limit_echo`) says that run is over.
     if session_id and session_id in _busy_sessions(entries) \
             and not _limit_echo(session_id, entries):
-        return {"ok": True, "found": True, "entry": None,
-                "comeback": str((lead or {}).get("id") or ""), "queued": False,
+        going = retry_in_flight(session_id, now, entries, resay=True)
+        return {"ok": True, "found": True, "entry": going,
+                "comeback": comeback, "queued": False,
                 "reason": "already retrying — the continue is running now"}
-    waiting = next((dict(e) for e in entries
-                    if e.get("state") == PENDING and "retry_of" in e
-                    and _comeback_session(e) == session_id), None)
-    if waiting is not None:
-        outcome = run_now(str(waiting.get("id") or ""), now, after_limit=True)
+    joined = retry_in_flight(session_id, now, entries)
+    if joined is not None and joined.get("state") == PENDING:
+        waiting_id = str(joined.get("id") or "")
+        if pressed:
+            # The press says which model the chat is on NOW (D1707).
+            _update(waiting_id, **pressed)
+        outcome = run_now(waiting_id, now, after_limit=True)
         with _lock:
             stored = next((e for e in _read()
-                           if e.get("id") == waiting.get("id")), waiting)
+                           if e.get("id") == waiting_id), joined)
         still = stored.get("state") == PENDING
         return {"ok": True, "found": True, "entry": stored,
-                "comeback": str((lead or {}).get("id") or ""),
+                "comeback": comeback,
                 "queued": bool(outcome.get("queued")) and still,
                 "reason": str(outcome.get("reason") or "") if still else ""}
+    if joined is not None:
+        # Gone out a moment ago and not stopped by the limit again: that run is
+        # this press's answer (D1707), never a 409 and never a second send.
+        # One already ANSWERED (`turn` set) leaves the press nothing to wait
+        # for: no entry, so the page does not hold the button for a turn that
+        # has been and gone.
+        return {"ok": True, "found": True,
+                "entry": None if joined.get("turn") else joined,
+                "comeback": comeback, "queued": False, "reason": ""}
     permission_mode = ""
-    message = COMEBACK_PROMPT
+    fallback = COMEBACK_PROMPT
     if lead is not None:
         target = str(lead.get("target") or "") or target
-        message = str(lead.get("message") or "") or COMEBACK_PROMPT
+        fallback = str(lead.get("message") or "") or COMEBACK_PROMPT
         permission_mode = str(lead.get("permission_mode") or "")
         backend = _entry_backend(lead)
+    message = str(message or "").strip() or fallback
     if not session_id or not target:
         return {"ok": False, "found": False, "entry": None, "comeback": "",
                 "queued": False,
@@ -5538,8 +5795,10 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     # message is running" note over a turn they just asked for.
     fresh = create(target, message, now, session_id=session_id,
                    permission_mode=permission_mode, session_learned=True,
-                   origin="chat", backend=backend)
-    _update(fresh["id"], retry_of=str((lead or {}).get("id") or ""))
+                   origin="chat", backend=backend, model=model, effort=effort,
+                   # `fresh_host` (D1707): a new process, never the live
+                   # host's inbox.
+                   retry_of=str((lead or {}).get("id") or ""), fresh_host=True)
     outcome = run_now(fresh["id"], now, after_limit=True)
     with _lock:
         stored = next((e for e in _read()
@@ -5547,7 +5806,7 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     entry = stored or fresh
     still = entry.get("state") == PENDING
     return {"ok": True, "found": True, "entry": entry,
-            "comeback": str((lead or {}).get("id") or ""),
+            "comeback": comeback,
             "queued": bool(outcome.get("queued")) and still,
             "reason": str(outcome.get("reason") or "") if still else ""}
 

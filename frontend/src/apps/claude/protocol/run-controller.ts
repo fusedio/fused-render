@@ -1287,8 +1287,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
   };
 
   /** T:13722 `addNote` — the ◍ / ◆ / ⏹ rows. */
-  const addNote = (text: string, glyph: NoteTurn["glyph"]): NoteTurn => {
-    const turn: NoteTurn = { role: "note", key: nextKey("n"), text, glyph };
+  const addNote = (text: string, glyph: NoteTurn["glyph"], retire?: NoteTurn["retire"]): NoteTurn => {
+    const turn: NoteTurn = { role: "note", key: nextKey("n"), text, glyph, ...(retire ? { retire } : {}) };
     pushTurn(turn);
     return turn;
   };
@@ -1308,6 +1308,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  row's own time, so it can only miss a resume, never invent one), and
    *  replaced by the transcript's own stamp once a refresh carries it. */
   let limitAnchor: { sid: string; at: number } | null = null;
+  /** The probe road stripped a limit row from under a re-sent line
+   *  (`stripAfterLastUser`): the next reply retires the card it leaves
+   *  behind (`retireErrors` `orphan`). Off again with the card, and when a
+   *  new failure is reported. */
+  let limitRowStripped = false;
 
   /** Clearing the slot — the one write that is not a failure. */
   const clearTrouble = () => emit({ trouble: null });
@@ -1340,6 +1345,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (isPlanLimit({ text: trouble.message, quota: trouble.quota }) && state.sessionId) {
       limitAnchor = { sid: state.sessionId, at: wallClock() / 1000 };
     }
+    limitRowStripped = false;
     emit({ trouble, turns: [...state.turns, row] });
   };
 
@@ -1386,7 +1392,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  the retry's request, so the window is open. Akshil, 2026-10-18: the
    *  limit reset, the retry was already running a Bash call, and the red card
    *  still sat above it the whole turn. Mirrors agent.py `_drop_resolved_errors`. */
-  const retireErrors = (opts: { limitOnly?: boolean; at?: number } = {}) => {
+  const retireErrors = (opts: { limitOnly?: boolean; at?: number; orphan?: boolean } = {}) => {
     let lastUser = -1;
     let lastReply = -1;
     state.turns.forEach((t, i) => {
@@ -1405,9 +1411,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const goes = (t: Turn, i: number): boolean =>
       t.role === "error" && (i < lastUser || passed(t, i)) && (!opts.limitOnly || isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
+    // THE LIMIT'S OWN NOTES ("continuing automatically at…", "Could not retry:
+    // …", a Retry now's answer) are over once a reply lands below them, and
+    // with the limit rows they sat beside (`NoteTurn.retire`). Other notes stay.
+    const limitRowGoes = gone.some((t) => isPlanLimit(t));
+    const noteGoes = (t: Turn, i: number): boolean =>
+      t.role === "note" && t.retire === "limit" && (limitRowGoes || i < lastReply);
     let hadLimit = false;
     if (gone.length) {
-      const turns = state.turns.filter((t, i) => !goes(t, i));
+      const turns = state.turns.filter((t, i) => !goes(t, i) && !noteGoes(t, i));
       const card = state.trouble;
       // The card is the NEWEST error row's (`ui/Transcript.lastErrorKey`). A
       // retired plan-limit card goes with its row even when an older failure of
@@ -1432,9 +1444,35 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // with `quota.status === "rejected"` is the plan's limit too (agent.py
       // `_is_limit_turn`) but classifies as `generic` by its text (Bugbot #1738).
       hadLimit =
-        gone.some((t) => isPlanLimit(t)) ||
-        (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
+        limitRowGoes || (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
+    } else {
+      const card = state.trouble;
+      // A LIMIT CARD WHOSE ROW IS ALREADY GONE, under a reply that landed: the
+      // probe road strips the rows after the bubble a re-sent prompt matched
+      // (`stripAfterLastUser`) before it gets here, and a refresh past the
+      // reset drops the row but keeps the card. Nothing above found a row to
+      // retire, so the card and its comeback outlived the reply (Akshil,
+      // 2026-12-16: "the limit warning doesn't go away after retry"). With no
+      // limit row left for it to describe, a reply is proof enough — on the
+      // roads that know the reply came AFTER the limit (`orphan`: a live run's
+      // own reply, or a probe whose match stripped the limit row).
+      const orphanLimit =
+        !!opts.orphan &&
+        !!card &&
+        lastReply >= 0 &&
+        isPlanLimit({ text: card.message, quota: card.quota }) &&
+        !state.turns.some((t) => t.role === "error" && isPlanLimit(t));
+      const noteOver = (t: Turn, i: number): boolean => noteGoes(t, i) || (orphanLimit && t.role === "note" && t.retire === "limit");
+      const notesGo = state.turns.some((t, i) => noteOver(t, i));
+      if (orphanLimit || notesGo) {
+        emit({
+          ...(notesGo ? { turns: state.turns.filter((t, i) => !noteOver(t, i)) } : {}),
+          ...(orphanLimit ? { trouble: null } : {}),
+        });
+      }
+      hadLimit = orphanLimit;
     }
+    if (!state.trouble) limitRowStripped = false;
     // A RETIRED LIMIT FREES ITS RUN'S MARK: the run went on past it, so a limit
     // the same run hits AGAIN (a wake that ran into the window once more) is a
     // new one and gets its own row, card and comeback, not the old dedupe's
@@ -1581,6 +1619,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // The session's own agent (D2): a create naming none is pinned to the
       // current Preferences default.
       ...(curBackend() ? { backend: curBackend() } : {}),
+      // …and the chat's own model and effort: a comeback naming none ran on
+      // the CLI default (Haiku) while the composer still showed Fable.
+      ...(curModel() ? { model: curModel() } : {}),
+      ...(curEffort() ? { effort: curEffort() } : {}),
     });
     void posted
       .then((res: unknown) => {
@@ -1607,13 +1649,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // The card's line about the scheduled follow-up, and the CLI's own
         // wait sentence as a note in the log where the failure sits.
         if (state.trouble === trouble) emit({ trouble: { ...trouble, scheduled: true } });
-        addNote(continueNote(quota), "\u25f7");
+        addNote(continueNote(quota), "\u25f7", "limit");
         announceTasksChanged();
       })
       .catch((err: unknown) => {
         addNote(
           "Could not schedule the follow-up: " + (err instanceof Error ? err.message : String(err)),
           "\u25f7",
+          "limit",
         );
       });
     const booking = posted.then(
@@ -2568,7 +2611,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
             // turn that may run for minutes with the red card still above it.
             // Dated by the reply's OWN clock, never by receipt (`replyEventMs`).
             if (loopSeq === seat)
-              retireErrors({ limitOnly: true, at: replyEventMs(mySegs, poll.turn_started_at) });
+              retireErrors({ limitOnly: true, at: replyEventMs(mySegs, poll.turn_started_at), orphan: true });
           }
           // A REPLY THE PAYLOAD HAS CLOSED OFF WITH A SEAM IS FINISHED, and
           // saying so here rather than only at `poll.done` is what keeps the
@@ -2716,7 +2759,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // finished before a stop landed is still a reply, and an empty end
           // is not one.
           else if (loopSeq === seat && end.keepText && live.length)
-            retireErrors({ limitOnly: !hasWords(fullText, segs), at: replyEventMs(segs, poll.turn_started_at) });
+            retireErrors({
+              limitOnly: !hasWords(fullText, segs),
+              at: replyEventMs(segs, poll.turn_started_at),
+              orphan: true,
+            });
           // Same guard: a superseded loop's own "Stopped." must not land in the
           // log while the newer loop's turn is the one actually streaming.
           if (loopSeq === seat && end.note) addNote(end.note, "⏹");
@@ -4733,6 +4780,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
         if (windowMoved) return;
         const cut = state.turns.findIndex((t) => t.key === lastUser.key);
         if (cut >= 0 && cut < state.turns.length - 1) {
+          // A LIMIT ROW UNDER THE MATCHED LINE that this strip takes away: the
+          // run answering that line now is the retry of it (the limit ended
+          // the run before, which would have come back as `poll.error`), so
+          // the reply it brings retires the card that row was holding up.
+          if (state.turns.slice(cut + 1).some((t) => t.role === "error" && isPlanLimit(t)))
+            limitRowStripped = true;
           emit({ turns: state.turns.slice(0, cut + 1) });
         }
       };
@@ -5099,8 +5152,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // The same "a reply landed" fact as `pollLoop`'s done branch, on the
         // road a comeback takes when it finished while this frame was away:
         // the red rows are over, and a limit's comeback is spent.
-        if (hasWords(probeText, probeSegs)) retireErrors();
-        else if (probeSegs.length) retireErrors({ limitOnly: true });
+        const orphan = limitRowStripped;
+        if (hasWords(probeText, probeSegs)) retireErrors({ orphan });
+        else if (probeSegs.length) retireErrors({ limitOnly: true, orphan });
         // A REPAIR IS NEWS THAT HAS TO BE SCROLLED TO (T:17851, P4-10). T calls
         // `scrollBottom()` here unconditionally, and the reason it must be
         // unconditional is that a repair has no `running` → `idle` edge for the
@@ -5424,8 +5478,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
     adoptLiveRun,
     refreshHistory,
     setExternalWorking,
-    addNote: (text: string, glyph: NoteTurn["glyph"] = "\u25f7") => {
-      addNote(text, glyph);
+    addNote: (text: string, glyph: NoteTurn["glyph"] = "\u25f7", opts: { retire?: NoteTurn["retire"] } = {}) => {
+      addNote(text, glyph, opts.retire);
     },
     // The SAME slot every failed send writes (`sendMessage`'s catch), for the
     // failure that happens before this controller is asked to do anything: the

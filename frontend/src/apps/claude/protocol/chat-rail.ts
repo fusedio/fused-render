@@ -1,6 +1,7 @@
 // The left-edge breadcrumb rail's pure logic: which ticks exist, what the hover
 // card says, and which tick is "current" for a scroll position.
 import type { Turn } from "./controller-api";
+import { isContinuePrompt } from "./quota";
 import { isInterruptMark } from "./wire";
 
 export interface RailTick {
@@ -41,9 +42,10 @@ function replyText(t: Turn): string {
 
 /** A user turn that renders as `.chat-log > .turn.user`. The CLI's interrupt
  *  marker is a user record too, but Turn.tsx draws it as a `.turn.note`, so it
- *  is neither a tick nor a boundary of a reply. */
+ *  is neither a tick nor a boundary of a reply — and so is the usage limit's
+ *  fixed continue prompt (D1707), drawn as a note in its place. */
 function isUserBubble(t: Turn): boolean {
-  return t.role === "user" && !isInterruptMark(t.text);
+  return t.role === "user" && !isInterruptMark(t.text) && !isContinuePrompt(t.text);
 }
 
 export function railTicks(turns: readonly Turn[]): RailTick[] {
