@@ -45,7 +45,9 @@ import {
 import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "@platform/lib/layout-codec";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import {
+  canTearOff,
   openClosedWindow,
+  postTearOff,
   registerWorkspaceImpl,
   tabCloseHold,
   WS_ARM_BOOKMARK_EVENT,
@@ -111,6 +113,8 @@ import {
   oneOwnTabEach,
   buildHostUrl,
   clampReorder,
+  tearOffHostUrl,
+  tearOffMessage,
   type ClosedTab,
   classifyNav,
   isPinnableUrl,
@@ -1563,6 +1567,21 @@ export default function WorkspaceHost({
     rerender();
   };
 
+  // TORN OFF THE STRIP (SPEC §58 BT-12, D1709): the tab's page opens in a new
+  // window near the drop point (Home and that page, shown), and the tab
+  // closes here as the reader's own close — on the recently closed list, so
+  // ⌥⇧T brings it back. A browser tab's web page reloads there. Never Home or
+  // a pin (the strip never offers either); nothing closes if native was not
+  // told.
+  const tearOff = (id: string, at: { screenX: number; screenY: number }) => {
+    const t = st.tabs.get(id);
+    if (!t || t.pinned || st.order.indexOf(id) <= 0) return;
+    const path = tearOffHostUrl(t.url);
+    const message = path === null ? null : tearOffMessage(path, at.screenX, at.screenY);
+    if (message === null || !postTearOff(message)) return;
+    closeByUser(id);
+  };
+
   // ⌥⇧T (WS-61): the newest entry of the recently closed list — a tab back
   // into THIS window's strip at its old place (`planReopen`: a page already
   // here is shown, never opened twice; a pin comes back a pin, in every
@@ -2774,8 +2793,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, tearOff, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, tearOff, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -2786,6 +2805,7 @@ export default function WorkspaceHost({
     },
     onMenuClose: (id: string) => now.current.closeByUser(id),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
+    onTearOff: (id: string, at: { screenX: number; screenY: number }) => now.current.tearOff(id, at),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
     onDragClose: () => now.current.openRightView(null),
@@ -3112,6 +3132,8 @@ export default function WorkspaceHost({
           onMenuClose={doors.onMenuClose}
           onPin={doors.onPin}
           onReorder={doors.onReorder}
+          // Browser tabs on, in the desktop app only (D1709): flag off, no tear-off.
+          onTearOff={browserTabsActive() && canTearOff() ? doors.onTearOff : undefined}
           plus={plus}
           onEmptyMenu={openNewMenuFromStrip}
           endGap={tasksLeft}

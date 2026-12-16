@@ -1620,6 +1620,14 @@ class WindowManager:
         """A message from ``win``'s top document on the workspace channel
         (`window_policy.workspace_message`): it is a host, or not — or a tab
         it was sent was not taken, and a window opens instead. Main thread."""
+        # A tab torn off its strip (SPEC §58 BT-12, D1709): a new window at
+        # the drop point, the asking window left as it is.
+        torn = window_policy.tearoff_message(str(body) if body is not None else None, self.port)
+        if torn is not None:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.open_torn_off, win, *torn)
+            return
         verdict, url = window_policy.workspace_message(
             str(body) if body is not None else None, self.port)
         if verdict == "host":
@@ -1791,6 +1799,26 @@ class WindowManager:
         except Exception:  # noqa: BLE001 — a frame is never worth the window
             logger.debug("could not restore a window's frame", exc_info=True)
         return win
+
+    def open_torn_off(self, source: "_Window", url: str, x: float, y: float) -> "_Window | None":
+        """A tab torn off ``source``'s strip (SPEC §58 BT-12, D1709): a new
+        window on ``url`` with ``source``'s size, its top-left near the web
+        point ``(x, y)`` (`window_policy.tearoff_frame`), fitted to a screen
+        by `open_restored`. Without a frame to read it opens as any new
+        window. Main thread."""
+        frame = None
+        try:
+            from AppKit import NSScreen
+
+            screens = NSScreen.screens() or []
+            ns = getattr(source, "ns", None)
+            if screens and ns is not None:
+                size = ns.frame().size
+                main = screens[0].frame().size.height
+                frame = window_policy.tearoff_frame(x, y, (size.width, size.height), main)
+        except Exception:  # noqa: BLE001 — a frame is never worth the window
+            logger.debug("could not place a torn-off tab's window", exc_info=True)
+        return self.open_restored(url, frame)
 
     def url_for_path(self, fs_path: str) -> str:
         """The shell URL a filesystem path opens at (`window_policy.shell_path_for`)."""

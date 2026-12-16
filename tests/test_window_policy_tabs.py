@@ -178,3 +178,41 @@ def test_the_reopen_script_hands_an_unheard_press_back():
 ])
 def test_could_be_host(url, ok):
     assert wp.could_be_host(url, PORT) is ok
+
+
+# A TAB TORN OFF THE STRIP (SPEC §58 BT-12, D1709).
+@pytest.mark.parametrize("body, verdict", [
+    ('tearoff:{"path":"/home?_tabs=%2Fhome,.","x":812,"y":340}', (f"{APP}/home?_tabs=%2Fhome,.", 812.0, 340.0)),
+    ('tearoff:{"path":"/tasks","x":-200.5,"y":0}', (f"{APP}/tasks", -200.5, 0.0)),
+    ('tearoff:{"path":"//evil.example/x","x":1,"y":1}', None),
+    ('tearoff:{"path":"/\\\\evil.example","x":1,"y":1}', None),
+    ('tearoff:{"path":"https://example.com/","x":1,"y":1}', None),
+    ('tearoff:{"path":"/render?path=/x/app.html","x":1,"y":1}', None),
+    ('tearoff:{"path":"/tasks","x":"1","y":1}', None),
+    ('tearoff:{"path":"/tasks","x":true,"y":1}', None),
+    ('tearoff:{"path":"/tasks","x":NaN,"y":1}', None),
+    ('tearoff:{"path":"/tasks","x":Infinity,"y":1}', None),
+    ('tearoff:{"path":"/tasks","x":1e9,"y":1}', None),
+    ('tearoff:{"path":"/tasks","x":1}', None),
+    ('tearoff:["/tasks",1,1]', None),
+    ("tearoff:not json", None),
+    ("window:/tasks", None),
+    (None, None),
+])
+def test_tearoff_message(body, verdict):
+    assert wp.tearoff_message(body, PORT) == verdict
+
+
+def test_tearoff_is_not_a_workspace_verb():
+    assert wp.workspace_message('tearoff:{"path":"/tasks","x":1,"y":1}', PORT) == ("ignore", None)
+
+
+def test_tearoff_frame_puts_the_drop_point_over_the_new_strip():
+    gx, gy = wp.TEAROFF_GRAB
+    # Main screen 1000 tall; the drop at (500, 300) from its top-left.
+    x, y, w, h = wp.tearoff_frame(500, 300, (1200, 800), 1000)
+    assert (w, h) == (1200.0, 800.0)
+    assert x == 500 - gx
+    # AppKit's y is the bottom edge from the screen's bottom: the top edge
+    # stands gy above the drop point.
+    assert 1000 - (y + h) == 300 - gy

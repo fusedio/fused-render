@@ -23,7 +23,7 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { hostOf, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, hostOf, webUrlOf } from "./browser/browser-lib";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -2407,6 +2407,9 @@ export interface DragPress {
   pointerId: number;
   startX: number;
   moved: boolean;
+  /** Set on a tab that may be torn off (`tearOffAway`, D1709): its press
+   *  lifts on travel either way, a straight pull down out of the strip too. */
+  startY?: number;
 }
 
 /**
@@ -2418,11 +2421,62 @@ export interface DragPress {
  * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
  * drag from now on; "move" — a drag goes on.
  */
-export function pressMove(p: DragPress, e: { pointerId: number; clientX: number; buttons: number }): "ignore" | "end" | "wait" | "lift" | "move" {
+export function pressMove(
+  p: DragPress,
+  e: { pointerId: number; clientX: number; clientY?: number; buttons: number },
+): "ignore" | "end" | "wait" | "lift" | "move" {
   if (e.pointerId !== p.pointerId) return "ignore";
   if ((e.buttons & 1) === 0) return "end";
   if (p.moved) return "move";
-  return Math.abs(e.clientX - p.startX) < DRAG_SLOP ? "wait" : "lift";
+  const dy = p.startY === undefined || e.clientY === undefined ? 0 : Math.abs(e.clientY - p.startY);
+  return Math.max(Math.abs(e.clientX - p.startX), dy) < DRAG_SLOP ? "wait" : "lift";
+}
+
+// ---- tearing a tab off the strip (SPEC §58 BT-12, D1709) ---------------------
+
+/** How far past the strip's top or bottom edge a dragged tab goes before it
+ *  is torn off, not moved (px). */
+export const TEAR_OFF_PX = 40;
+
+/**
+ * IS A DRAGGED TAB TORN OFF? (TabStrip, D1709): the pointer `p` (viewport
+ * px) has left the window `view`, or stands more than `px` above or below
+ * the strip's box. Back within that, the drag moves the tab along the strip
+ * again.
+ */
+export function tearOffAway(
+  p: { x: number; y: number },
+  strip: { top: number; bottom: number },
+  view: { width: number; height: number },
+  px: number = TEAR_OFF_PX,
+): boolean {
+  if (p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height) return true;
+  return p.y < strip.top - px || p.y > strip.bottom + px;
+}
+
+/**
+ * THE HOST PATH A TORN-OFF TAB'S WINDOW OPENS ON (D1709): Home and the tab's
+ * page, that page shown — a host URL with `_tabs`, so the new window boots
+ * as a strip (a restore, never a deep link's desk stamp). A browser tab goes
+ * as its web page now (`browserPageUrl`: no view id to adopt — that view is
+ * this window's), a blank one blank. Null for Home or anything that is not
+ * a same-origin path.
+ */
+export function tearOffHostUrl(tabUrl: string): string | null {
+  if (!tabUrl.startsWith("/") || tabUrl.startsWith("//")) return null;
+  const web = webUrlOf(tabUrl);
+  const page = web ? browserPageUrl(web) : splitUrl(tabUrl).path === BROWSER_URL ? BROWSER_URL : stripHash(tabUrl);
+  if (isHomeUrl(page)) return null;
+  return buildHostUrl([HOME_URL, page], 1);
+}
+
+/** The `fusedWorkspace` message asking native for that window at the drop
+ *  point (`screenX`/`screenY`; fused_render `window_policy.tearoff_message`),
+ *  or null for a path or point native would refuse. */
+export function tearOffMessage(path: string, screenX: number, screenY: number): string | null {
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
+  if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return null;
+  return "tearoff:" + JSON.stringify({ path, x: Math.round(screenX), y: Math.round(screenY) });
 }
 
 /**

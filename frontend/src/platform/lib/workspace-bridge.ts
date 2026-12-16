@@ -857,6 +857,26 @@ export function openClosedWindow(path: string): void {
   window.open(path, "_blank", "noopener");
 }
 
+/** Can a tab be torn off into a window of its own (SPEC §58 BT-12, D1709)?
+ *  Only in the desktop app, where the native channel takes `tearoff:`. */
+export function canTearOff(): boolean {
+  return nativeHandler() !== null;
+}
+
+/** ASK NATIVE FOR A TORN-OFF TAB'S WINDOW (D1709): `message` is workspace-lib
+ *  `tearOffMessage`'s. False when it could not be sent (no channel): the tab
+ *  then stays where it is. */
+export function postTearOff(message: string): boolean {
+  const handler = nativeHandler();
+  if (!handler) return false;
+  try {
+    handler.postMessage(message);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The host's `WS_NATIVE_OPEN_EVENT` listener (main.tsx, from boot on, so
  *  an open sent while the layout mounts is kept, never a hop of the host's
  *  own address): run now, or once the layout has registered. */

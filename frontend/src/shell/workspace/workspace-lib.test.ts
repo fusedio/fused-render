@@ -82,6 +82,11 @@ import {
   framesToSync,
   holdFrameSize,
   releaseFrameSize,
+  pressMove,
+  tearOffAway,
+  tearOffHostUrl,
+  tearOffMessage,
+  TEAR_OFF_PX,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
 
@@ -1862,5 +1867,57 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
     expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
+});
+
+// TEARING A TAB OFF (SPEC §58 BT-12, D1709).
+describe("tear-off", () => {
+  const strip = { top: 0, bottom: 36 };
+  const view = { width: 1200, height: 800 };
+
+  test("past 40px below or above the strip, or out of the window, tears", () => {
+    expect(tearOffAway({ x: 300, y: 36 + TEAR_OFF_PX }, strip, view)).toBe(false);
+    expect(tearOffAway({ x: 300, y: 36 + TEAR_OFF_PX + 1 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 300, y: 20 }, { top: 60, bottom: 96 }, view)).toBe(false);
+    expect(tearOffAway({ x: 300, y: 19 }, { top: 60, bottom: 96 }, view)).toBe(true);
+    expect(tearOffAway({ x: -1, y: 10 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 1200, y: 10 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 300, y: -1 }, strip, view)).toBe(true);
+  });
+
+  test("a tearable press lifts on a pull down; any other only sideways", () => {
+    const down = { pointerId: 1, clientX: 100, clientY: 130, buttons: 1 };
+    expect(pressMove({ pointerId: 1, startX: 100, moved: false }, down)).toBe("wait");
+    expect(pressMove({ pointerId: 1, startX: 100, startY: 10, moved: false }, down)).toBe("lift");
+    expect(pressMove({ pointerId: 1, startX: 100, startY: 128, moved: false }, down)).toBe("wait");
+  });
+
+  test("the new window's path is Home and the page, the page shown", () => {
+    const url = tearOffHostUrl("/tasks?x=1#h");
+    expect(url).toBe(buildHostUrl(["/home", "/tasks?x=1"], 1));
+    const parsed = parseHostUrl(url!);
+    expect(parsed.tabs).toEqual(["/home", "/tasks?x=1"]);
+    expect(parsed.active).toBe(1);
+  });
+
+  test("a browser tab goes as its web page, never its view id", () => {
+    const web = "https://example.com/a?b=1";
+    const url = tearOffHostUrl(browserPageUrl(web, "v123"));
+    expect(parseHostUrl(url!).tabs[1]).toBe(browserPageUrl(web));
+    expect(parseHostUrl(tearOffHostUrl(BROWSER_URL + "?_v=v9")!).tabs[1]).toBe(BROWSER_URL);
+  });
+
+  test("Home and foreign urls have no window", () => {
+    expect(tearOffHostUrl("/home")).toBeNull();
+    expect(tearOffHostUrl("//evil.example/x")).toBeNull();
+    expect(tearOffHostUrl("https://example.com/")).toBeNull();
+  });
+
+  test("the message carries the path and a rounded, finite point", () => {
+    expect(tearOffMessage("/home?_tabs=a,.", 10.4, 20.6)).toBe('tearoff:{"path":"/home?_tabs=a,.","x":10,"y":21}');
+    expect(tearOffMessage("/x", Number.NaN, 1)).toBeNull();
+    expect(tearOffMessage("/x", 1, Infinity)).toBeNull();
+    expect(tearOffMessage("//evil.example", 1, 1)).toBeNull();
+    expect(tearOffMessage("/\\evil", 1, 1)).toBeNull();
   });
 });

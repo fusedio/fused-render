@@ -6234,3 +6234,7 @@ Amended by D1706.
 Amends D1705.
 - **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
 - **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.
+
+## D1709: A tab dragged off the strip opens in a window of its own, behind Browser tabs (2026-12-16)
+- **Decision.** With Browser tabs on in the desktop app, a window's own tab (never Home or a pin) dragged more than 40px above or below the strip, or out of the window, fades; let go there, native opens a window that size at the drop point on Home and that page, shown, and the tab closes here as a user close, so ⌥⇧T brings it back. A browser tab reopens its current web page. Back over the strip, it reorders as before. Flag off: unchanged.
+- **Why.** Akshil, 2026-12-16: "if I drag the tab from tabbar make it popup into a window". Frames never move between windows (TM-5), so the page reloads there.
