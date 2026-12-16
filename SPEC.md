@@ -15146,5 +15146,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   painted in the stand-in and the view hidden, so the round's clicks are notes
   — every one a point note — and the bar is drawn over the picture; the round
   over, the view is back, with the keyboard only if the tab still had it. A
-  fresh picture each round. No picture (an engine without DevTools): the page
-  stays live and a click is the web page's (D1708).
+  fresh picture each round. A walkthrough recording is a round too (its
+  clicks are marks, its bar carries Done / Discard). No picture (an engine
+  without DevTools, one too big, none within 1.5 s): the view hides all the
+  same over a plain page in the app's colours that says "Couldn't capture
+  this page", so the bar and the notes still work (D1708).

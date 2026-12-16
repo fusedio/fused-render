@@ -358,13 +358,23 @@ export function zoomStepOf(e: {
 
 // ---- the stand-in: Screenshot and Comment on a web page (D1708) --------------
 
+/** The stand-in's body while a round has no picture of the view (BrowserPage
+ *  paints it in the app's colours): a plain page that says so. The words are a
+ *  pseudo-element, so a click on them is a click on the page, as on a picture. */
+export const STAND_IN_BLANK_CLASS = "fr-blank";
+
 /** The stand-in frame's document (BrowserPage): empty and see-through under
  *  the view; its body wears the view's picture while a comment round is on
- *  (sized to the box, whatever the engine's pixel scale). */
+ *  (sized to the box, whatever the engine's pixel scale), or the blank. */
 export const STAND_IN_SRCDOC =
-  "<!doctype html><html><head><style>" +
+  "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
   "html,body{margin:0;height:100%;overflow:hidden;background-color:transparent}" +
   "body{background-repeat:no-repeat;background-size:100% 100%}" +
+  "body." +
+  STAND_IN_BLANK_CLASS +
+  "::after{content:\"Couldn\\2019t capture this page\";position:fixed;inset:0;display:flex;" +
+  "align-items:center;justify-content:center;font:13px/1.4 -apple-system,system-ui,sans-serif;" +
+  "opacity:.6;pointer-events:none}" +
   "</style></head><body></body></html>";
 
 /** The comment layer's host and its shown bar (apps/claude/ann/types
@@ -387,7 +397,9 @@ export function annLayerRootOf(doc: QueryRoot): QueryRoot | null {
  *  shows — or its margin is still on the root: a send photographs the page
  *  as the notes were measured, after the bar has gone (`useAnnotations`
  *  `shotHold`). The chat's layer is in the document whenever it targets the
- *  page, so the layer alone says nothing. */
+ *  page, so the layer alone says nothing. A walkthrough recording counts too
+ *  (`.annbar.show.rec`): its clicks are marks on the layer's catch and its bar
+ *  carries Done / Discard, so it needs the picture as much as a comment round. */
 export function annRoundOn(doc: QueryRoot & { documentElement: { style: { marginTop: string } } | null }): boolean {
   try {
     if (doc.documentElement?.style.marginTop) return true;

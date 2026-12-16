@@ -39,6 +39,7 @@ import {
   hostOf,
   isWebUrl,
   normalizeAddress,
+  STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
   webUrlOf,
   zoomStepOf,
@@ -57,6 +58,10 @@ const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 const SHOT_TRIES = 5;
 const SHOT_RETRY_MS = 150;
 const PICTURE_HOLD_MS = 400;
+/** No picture this long after the round began (native silent, too big, the
+ *  asks used up): the round goes on over a blank stand-in, so its bar and
+ *  clicks are never under the view. */
+const SHOT_WAIT_MS = 1500;
 
 /** The host's browser tabs, when this page is in a tab of a window that has
  *  them (read once: a window is a host, with the feature, for its life). */
@@ -374,8 +379,9 @@ export default function BrowserPage() {
   // its document (`annRoundOn`). The view's picture is asked for; once it is
   // painted the view hides, so the round's clicks reach the stand-in. The
   // round over (Done, discard, the chat or the tab gone): the picture goes and
-  // the view is back. No picture (an engine without DevTools): the page stays
-  // live, and a click there is the web page's.
+  // the view is back. No picture (an engine without DevTools, one too big, no
+  // answer): the view hides anyway over a blank stand-in that says so — the
+  // bar and the round's clicks must never be under the view.
   useEffect(() => {
     const frame = standInRef.current;
     if (!api || !shown || !frame) return;
@@ -389,9 +395,16 @@ export default function BrowserPage() {
     // back mid-round) has none to give until native has put it back.
     let tries = 0;
     let clearTimer = 0;
+    let waitTimer = 0;
+    // The `n` whose picture is painted: the blank never goes over it.
+    let painted = 0;
     const clearPicture = () => {
       try {
-        doc?.body?.style.removeProperty("background-image");
+        const body = doc?.body;
+        body?.style.removeProperty("background-image");
+        body?.style.removeProperty("background-color");
+        body?.style.removeProperty("color");
+        body?.classList.remove(STAND_IN_BLANK_CLASS);
       } catch {
         /* the stand-in's document went first */
       }
@@ -403,6 +416,7 @@ export default function BrowserPage() {
     const thaw = (keyboard: boolean) => {
       asked = 0;
       window.clearTimeout(clearTimer);
+      window.clearTimeout(waitTimer);
       if (!frozenRef.current) return clearPicture();
       frozenRef.current = false;
       setFrozen(false);
@@ -424,18 +438,45 @@ export default function BrowserPage() {
       shotSeq.current = (shotSeq.current % 1_000_000_000) + 1;
       asked = shotSeq.current;
       tries = SHOT_TRIES;
-      send({ op: "shot", n: asked });
+      const n = asked;
+      window.clearTimeout(waitTimer);
+      waitTimer = window.setTimeout(() => freezeBlank(n), SHOT_WAIT_MS);
+      send({ op: "shot", n });
+    };
+    // The view hides once what stands in for it is painted: no blank beat.
+    const freeze = (n: number) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (asked !== n) return;
+          window.clearTimeout(waitTimer);
+          frozenRef.current = true;
+          setFrozen(true);
+        }),
+      );
+    // No picture after all: a plain page in the app's colours that says so
+    // (a picture arriving later still replaces it).
+    const freezeBlank = (n: number) => {
+      const body = doc?.body;
+      if (n !== asked || !body || painted === n || frozenRef.current) return;
+      const root = getComputedStyle(document.documentElement);
+      const page = getComputedStyle(document.body);
+      body.style.removeProperty("background-image"); // a last round's, still held
+      body.style.backgroundColor = root.getPropertyValue("--bg").trim() || page.backgroundColor;
+      body.style.color = root.getPropertyValue("--fg").trim() || page.color;
+      body.classList.add(STAND_IN_BLANK_CLASS);
+      freeze(n);
     };
     onShot.current = ({ n, data }) => {
       const body = doc?.body;
       if (n !== asked || !body) return;
       // No picture: asked again a few times (a view native is still putting
-      // back has none), then the page stays live through the round.
+      // back has none), then the round goes on over the blank stand-in.
       if (!data) {
         if (tries-- > 0)
           window.setTimeout(() => {
             if (asked === n) send({ op: "shot", n });
           }, SHOT_RETRY_MS);
+        else freezeBlank(n);
         return;
       }
       // Hidden only once the picture is painted: no blank beat between the
@@ -447,14 +488,10 @@ export default function BrowserPage() {
         .catch(() => {})
         .then(() => {
           if (asked !== n) return;
+          painted = n;
+          body.classList.remove(STAND_IN_BLANK_CLASS);
           body.style.backgroundImage = `url("${data}")`;
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              if (asked !== n) return;
-              frozenRef.current = true;
-              setFrozen(true);
-            }),
-          );
+          freeze(n);
         });
     };
     // The layer's shadow root holds the bar: watched as it arrives.
@@ -491,6 +528,7 @@ export default function BrowserPage() {
       onShot.current = () => {};
       thaw(false);
       window.clearTimeout(clearTimer);
+      window.clearTimeout(waitTimer);
     };
     // Per stand-in: it exists while the view is shown.
   }, [shown]);

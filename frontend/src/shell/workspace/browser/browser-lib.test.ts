@@ -16,6 +16,8 @@ import {
   rectTuple,
   slotInHost,
   annRoundOn,
+  STAND_IN_BLANK_CLASS,
+  STAND_IN_SRCDOC,
   webUrlOf,
   zoomStepOf,
 } from "./browser-lib";
@@ -250,5 +252,13 @@ describe("annRoundOn", () => {
   test("off with the layer alone: a chat targets the page whether or not a round is on", () => {
     expect(annRoundOn(docOf({ bar: "hidden" }))).toBe(false);
     expect(annRoundOn(docOf({}))).toBe(false);
+  });
+});
+
+describe("the stand-in's document", () => {
+  test("has a blank for a round without a picture: words drawn by CSS, never an element a note could anchor to", () => {
+    expect(STAND_IN_SRCDOC).toContain("body." + STAND_IN_BLANK_CLASS + "::after{");
+    expect(STAND_IN_SRCDOC).toContain("pointer-events:none");
+    expect(STAND_IN_SRCDOC).toContain("<body></body>");
   });
 });
