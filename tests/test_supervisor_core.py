@@ -11,6 +11,7 @@ convention in tests/test_supervisor_linux_instance.py.
 """
 import os
 import queue
+import sys
 import threading
 import time
 import types
@@ -869,3 +870,186 @@ def test_stop_window_host_waits_for_an_in_flight_start_and_never_orphans_it(
 
     assert core._window_host is None  # never published
     assert stop_calls == [1]  # the worker stopped it itself instead
+
+
+# ---- server start: readiness ceiling and retries (#3034) ---------------------
+#
+# Driven on a fake clock: each attempt's script advances it, so nothing here
+# waits on real time or measures it.
+
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class _ServerProcess:
+    def __init__(self):
+        self.dead = False
+
+    def wait(self, timeout_ms):
+        return self.dead
+
+
+def _times_out(clock, process, port, timeout_s, on_poll):
+    clock.now += timeout_s
+    on_poll()  # alive: no error
+    return False
+
+
+def _dies_after(seconds):
+    def run(clock, process, port, timeout_s, on_poll):
+        clock.now += seconds
+        process.dead = True
+        on_poll()  # raises: the child exited
+        raise AssertionError("a dead child must fail the wait")
+    return run
+
+
+def _ready_after(listening_s, ready_s):
+    def run(clock, process, port, timeout_s, on_poll):
+        assert ready_s <= timeout_s
+        clock.now += listening_s
+        port["open"] = True
+        on_poll()
+        clock.now += ready_s - listening_s
+        on_poll()
+        return True
+    return run
+
+
+def _ready_unseen(ready_s):
+    """Ready on the first probe, before any poll saw the port open."""
+    def run(clock, process, port, timeout_s, on_poll):
+        on_poll()
+        clock.now += ready_s
+        port["open"] = True
+        return True
+    return run
+
+
+def _start(monkeypatch, attempts, ceiling=None):
+    """Run `_start_ready_server` with one script per attempt. `ceiling` is the
+    backend's READY_TIMEOUT_S hook (None: the backend has none)."""
+    if ceiling is None:
+        monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
+    else:
+        monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
+    clock = _Clock()
+    monkeypatch.setattr(core, "time", types.SimpleNamespace(
+        monotonic=clock.monotonic, sleep=time.sleep, time=time.time))
+    jobs, processes, waits = [], [], []
+    port = {"open": False}
+
+    class FakeJob:
+        def __init__(self):
+            self.closed = False
+            jobs.append(self)
+
+        def close(self):
+            self.closed = True
+
+    def start_server(job, paths, port_number, token):
+        port["open"] = False
+        processes.append(_ServerProcess())
+        return processes[-1]
+
+    script = iter(attempts)
+
+    def wait_until_ready(port_number, token, timeout_s, *, instance_id, on_poll):
+        waits.append(timeout_s)
+        return next(script)(clock, processes[-1], port, timeout_s, on_poll)
+
+    monkeypatch.setattr(core, "Job", FakeJob)
+    monkeypatch.setattr(core, "_available_port", lambda: 9000)
+    monkeypatch.setattr(core, "_start_server", start_server)
+    monkeypatch.setattr(core, "_port_in_use", lambda port_number: port["open"])
+    monkeypatch.setattr(core.desktop_probe, "wait_until_ready", wait_until_ready)
+    paths = _Paths()
+    result = error = None
+    try:
+        result = core._start_ready_server(paths, "token")
+    except Exception as raised:  # noqa: BLE001 - returned for the test to assert on
+        error = raised
+    return types.SimpleNamespace(result=result, error=error, jobs=jobs,
+                                 waits=waits, log=paths.messages)
+
+
+def test_a_slow_cold_start_is_waited_for_not_killed(monkeypatch):
+    # The reporter's machine needed ~14 s before the server's first log line
+    # and was killed at 20 s, a second short of ready (#3034).
+    run = _start(monkeypatch, [_ready_after(40.0, 60.0)], ceiling=90.0)
+
+    assert run.error is None and run.result[2] == 9000
+    assert run.waits == [90.0]
+    assert not run.jobs[0].closed
+    assert run.log == ["server ready in 60.0s (attempt 1, port open after 40.0s)"]
+
+
+def test_a_live_server_at_the_long_ceiling_is_not_restarted(monkeypatch):
+    # Starting over only repeats the slow import; one 90 s wait is the limit.
+    run = _start(monkeypatch, [_times_out, _times_out, _times_out], ceiling=90.0)
+
+    assert isinstance(run.error, TimeoutError)
+    assert run.waits == [90.0]
+    assert len(run.jobs) == 1 and run.jobs[0].closed
+    assert run.log == ["start attempt 1 failed after 90.0s (port never opened): "
+                       "Python server did not become ready"]
+
+
+def test_a_dead_server_fails_fast_and_retries_with_the_time_left(monkeypatch):
+    run = _start(monkeypatch, [_dies_after(5.0), _ready_after(2.0, 3.0)], ceiling=90.0)
+
+    assert run.error is None
+    assert run.waits == [90.0, 85.0]
+    assert [job.closed for job in run.jobs] == [True, False]
+    assert run.log[0] == ("start attempt 1 failed after 5.0s (port never opened): "
+                          "Python server failed during startup")
+    assert run.log[1] == "server ready in 3.0s (attempt 2, port open after 2.0s)"
+
+
+def test_without_the_hook_each_of_three_attempts_waits_twenty_seconds(monkeypatch):
+    # Linux keeps its old behaviour: three 20 s attempts, a timeout retried.
+    run = _start(monkeypatch, [_times_out, _times_out, _times_out])
+
+    assert isinstance(run.error, TimeoutError)
+    assert run.waits == [20.0, 20.0, 20.0]
+    assert all(job.closed for job in run.jobs) and len(run.jobs) == 3
+
+
+def test_a_port_that_opened_between_polls_reads_open_at_ready(monkeypatch):
+    run = _start(monkeypatch, [_ready_unseen(4.0)])
+
+    assert run.log == ["server ready in 4.0s (attempt 1, port open after 4.0s)"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows backend's own hook")
+def test_the_windows_backend_waits_ninety_seconds_once():
+    assert core._ready_budget() == (90.0, 90.0)
+
+
+@pytest.mark.parametrize("ceiling, timeout", [(None, 75.0), (90.0, 105.0)])
+def test_a_second_launch_waits_out_the_whole_start_budget(monkeypatch, ceiling, timeout):
+    # The primary answers its pipe only after its server is ready, so a
+    # second launch during a slow first start must not give up first.
+    if ceiling is None:
+        monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
+    else:
+        monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
+    sent = []
+
+    class Secondary(core.instance.SecondaryInstance):
+        def __init__(self):
+            pass
+
+        def send(self, command, timeout):
+            sent.append(timeout)
+
+    monkeypatch.setattr(core, "_claim_activation_token", lambda: None)
+    monkeypatch.setattr(core.instance.InstanceNames, "current_user", lambda: None)
+    monkeypatch.setattr(core.instance, "acquire", lambda names: Secondary())
+    core.run(protocol.OpenHome())
+
+    assert sent == [timeout]

@@ -39,6 +39,10 @@ Optional hooks (a backend may omit them; core probes with getattr):
   PYTHON_FLAGS   — extra interpreter flags for the supervised server, placed
                    after `-I` (Windows: `-X utf8`, since `-I` ignores
                    PYTHONUTF8)
+  READY_TIMEOUT_S
+                 — how long the server may take to answer its readiness probe
+                   before it is killed, shared by the start attempts (Windows:
+                   90 s for a cold start; default 20 s per attempt, see core)
 
 Hooks on the backend's own modules, probed the same way:
   startup.appimage_path / startup.respawn
@@ -73,6 +77,10 @@ elif _platform.IS_WINDOWS:
     # the run loop already handles.
     SPAWN_ERRORS = ()
     PYTHON_FLAGS = ("-X", "utf8")
+    # A cold start (first after an install or reboot, Defender scanning every
+    # .pyc) was seen to need more than 20 s before the server's first log line
+    # (#3034). Same cause and ceiling as the window host's START_TIMEOUT_S.
+    READY_TIMEOUT_S = 90.0
 
     try:
         # OPTIONAL HOOK. Present only once `_win32/update.py` exists; core

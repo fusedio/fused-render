@@ -66,7 +66,11 @@ _HOST_WAIT_S = 3.0
 update = getattr(_backend, "update", None)  # optional hook (Windows only)
 deintegrate = getattr(_backend, "deintegrate", None)  # optional hook (Linux only)
 
+#: How long one start attempt waits for the server to answer its readiness
+#: probe before killing it and starting over. A backend with a slower cold
+#: start raises it with a READY_TIMEOUT_S hook (Windows, #3034).
 _READY_TIMEOUT_S = 20.0
+_START_ATTEMPTS = 3
 _SHUTDOWN_TIMEOUT_S = 5.0
 _STOP_PIPE_TIMEOUT_S = 10.0
 
@@ -100,7 +104,9 @@ def run(initial: protocol.Command) -> None:
 
     if isinstance(inst, instance.SecondaryInstance):
         try:
-            inst.send(initial, 75.0)
+            # The primary answers its pipe only once its server is ready, so
+            # a launch during its start waits out the whole start budget.
+            inst.send(initial, _ready_budget()[1] + 15.0)
         except (instance.CommandRejected, UnicodeEncodeError):
             # CommandRejected: a healthy primary answered and rejected the
             # specific command. UnicodeEncodeError: a non-UTF-8 (surrogateescape)
@@ -851,40 +857,75 @@ def _start_server(job: Job, paths: DesktopPaths, port: int, token: str):
     )
 
 
-def _wait_until_ready(process, port: int, token: str, timeout_s: float) -> None:
-    def _fail_fast_if_child_died() -> None:
+def _ready_budget() -> tuple[float, float]:
+    """(one attempt's wait, all attempts' waits together). The total is three
+    default attempts, or one whole backend ceiling if that is longer: a server
+    still alive and starting at the long ceiling is not killed and restarted
+    (which only starts the slow import over), while one that dies early is
+    retried with what is left."""
+    attempt_s = getattr(_backend, "READY_TIMEOUT_S", _READY_TIMEOUT_S)  # optional hook
+    return attempt_s, max(attempt_s, _START_ATTEMPTS * _READY_TIMEOUT_S)
+
+
+def _wait_until_ready(process, port: int, token: str, timeout_s: float,
+                      listening: list[float] | None = None) -> None:
+    """Raises RuntimeError at once if the child dies, TimeoutError if it is
+    alive but has not answered the probe within `timeout_s`. Appends the
+    monotonic time the port first accepted a connection to `listening`."""
+    def _poll() -> None:
         if process.wait(0):
             raise RuntimeError("Python server failed during startup")
+        if listening is not None and not listening and _port_in_use(port):
+            listening.append(time.monotonic())
 
     if not desktop_probe.wait_until_ready(
-        port, token, timeout_s, instance_id=_INSTANCE_ID, on_poll=_fail_fast_if_child_died
+        port, token, timeout_s, instance_id=_INSTANCE_ID, on_poll=_poll
     ):
         raise TimeoutError("Python server did not become ready")
 
 
 def _start_ready_server(paths: DesktopPaths, token: str):
+    attempt_s, budget_s = _ready_budget()
+    waited = 0.0
     last_error = None
-    for attempt in range(3):
+    for attempt in range(_START_ATTEMPTS):
+        timeout_s = min(attempt_s, budget_s - waited)
+        if timeout_s <= 0:
+            break
         port = _available_port()
         job = Job()
         process = None
+        listening: list[float] = []
         t0 = time.monotonic()
         try:
             # job.spawn must be inside this try too: its failure modes
             # (FileNotFoundError, OSError) would otherwise escape the
             # loop and skip job.close() below.
             process = _start_server(job, paths, port, token)
-            _wait_until_ready(process, port, token, _READY_TIMEOUT_S)
-            paths.log(f"server ready in {time.monotonic() - t0:.1f}s (attempt {attempt + 1})")
+            _wait_until_ready(process, port, token, timeout_s, listening)
+            if not listening:  # bound between the last port check and the probe
+                listening.append(time.monotonic())
+            paths.log(f"server ready in {time.monotonic() - t0:.1f}s "
+                      f"(attempt {attempt + 1}, {_listening_note(listening, t0)})")
             return job, process, port
         except (OSError, RuntimeError, TimeoutError, *_backend.SPAWN_ERRORS) as error:
-            paths.log(f"start attempt {attempt + 1} failed after "
-                      f"{time.monotonic() - t0:.1f}s: {error}")
+            elapsed = time.monotonic() - t0
+            paths.log(f"start attempt {attempt + 1} failed after {elapsed:.1f}s "
+                      f"({_listening_note(listening, t0)}): {error}")
+            waited += timeout_s if isinstance(error, TimeoutError) else elapsed
             job.close()
             if process is not None:
                 process.wait(5000)
             last_error = error
     raise last_error or RuntimeError("Python server failed to start")
+
+
+def _listening_note(listening: list[float], t0: float) -> str:
+    """Spawn to port bound: the interpreter start and imports a cold start
+    spends its time in, apart from the server's own startup after it."""
+    if not listening:
+        return "port never opened"
+    return f"port open after {listening[0] - t0:.1f}s"
 
 
 def _graceful_shutdown(port: int, token: str) -> None:
