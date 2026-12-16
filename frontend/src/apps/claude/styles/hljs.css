@@ -100,8 +100,9 @@
 
 /* Omarchy preset: code takes the desktop theme's own palette (lib/omarchyTheme.ts
    defines --omarchy-*), in both light and dark. Placed last so it wins over the
-   data-theme="light" rules at equal specificity. */
-:root[data-theme-name="omarchy"] .chat-root .hljs { color:var(--fg);background:var(--bg-alt) }
+   data-theme="light" rules at equal specificity. The enclosing <pre> owns the
+   block background, so the code element paints none. */
+:root[data-theme-name="omarchy"] .chat-root .hljs { color:var(--fg);background:transparent }
 :root[data-theme-name="omarchy"] .chat-root .hljs-doctag,
 :root[data-theme-name="omarchy"] .chat-root .hljs-keyword,
 :root[data-theme-name="omarchy"] .chat-root .hljs-meta .hljs-keyword,
