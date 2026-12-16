@@ -1366,8 +1366,12 @@ class _Controller:
         return self.hostname or lan_doctor.best_ip()
 
     def url(self) -> str | None:
+        # `running` first: `host_for_url` may probe the network (PowerShell on
+        # Windows), which a stopped listener has no use for (#3033).
+        if not self.running:
+            return None
         host = self.host_for_url()
-        if not self.running or not host:
+        if not host:
             return None
         return f"https://{host}:{self.port}/"
 
@@ -1383,7 +1387,6 @@ class _Controller:
             return None
 
     def status(self) -> dict:
-        ips = lan_doctor.lan_ips()
         # The listener's thread is gone but the preference is still on
         # (INCIDENT 2026-09-07 — why it died is not known). `apply()` only
         # runs when the preference changes, so this read is the one place
@@ -1396,14 +1399,19 @@ class _Controller:
                     self._server = self._thread = None
                     self.port = None
                     self._start()
+        # The addresses are probed only for a listener that is up: Preferences
+        # shows none of them otherwise, and on Windows each probe is a
+        # PowerShell run, once read on every prefs request with sharing off (#3033).
+        ip = None
         if self.running:
+            ips = lan_doctor.lan_ips()
             self.ips = ips
             if ips and self.error == "no network address found":
                 self.error = None  # the computer joined a network since
             self.hostname = lan_doctor.local_hostname() or self.hostname
+            ip = lan_doctor.best_ip() if ips else None
         fingerprint = self.fingerprint() if self.running else None
         devices = list_devices()
-        ip = lan_doctor.best_ip() if ips else None
         try:
             warnings = lan_doctor.warnings(running=self.running, port=self.port, ip=ip,
                                            fingerprint=fingerprint, hostname=self.hostname,

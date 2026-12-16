@@ -5,6 +5,9 @@ job."""
 import ipaddress
 import json
 import sys
+import threading
+import time
+import types
 
 import pytest
 
@@ -144,6 +147,104 @@ def test_tailscale_cli_is_found_where_the_windows_installer_puts_it():
     assert tailscale._cli(env, which=lambda n: "on-path", exists=lambda p: True) == "on-path"   # PATH wins
     assert tailscale._cli({}, which=lambda n: None, exists=lambda p: False) is None
     assert tailscale._windows_cli({}) == []
+
+
+# ------------------------------------------------- the cache (#3033) ---
+# A Windows build spent ~33 s on every GET /api/prefs: with Phone access off,
+# lan.status() still asked for the addresses four times, and each PowerShell
+# run that hit its 8 s timeout was cached already expired (the age counted
+# from the start of the run, and the TTL is also 8 s).
+
+
+@pytest.fixture
+def fake_clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(lan_doctor, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
+    lan_doctor.reset_cache()
+    yield now
+    lan_doctor.reset_cache()
+
+
+def test_a_probe_that_runs_into_its_timeout_is_still_cached(fake_clock):
+    runs = []
+
+    def slow_probe():
+        runs.append(1)
+        fake_clock[0] += _win32_lan.TIMEOUT_S + 1   # ran past the TTL itself
+        return "answer"
+
+    assert lan_doctor._cached("k", slow_probe) == "answer"
+    assert lan_doctor._cached("k", slow_probe) == "answer"
+    assert len(runs) == 1
+    fake_clock[0] += lan_doctor._CACHE_TTL_S
+    lan_doctor._cached("k", slow_probe)
+    assert len(runs) == 2
+
+
+def test_callers_asking_at_once_share_one_run(monkeypatch):
+    lan_doctor.reset_cache()
+    runs, results = [], []
+    looks = threading.Semaphore(0)
+    real_fresh = lan_doctor._fresh
+
+    def counting_fresh(key):
+        looks.release()
+        return real_fresh(key)
+
+    monkeypatch.setattr(lan_doctor, "_fresh", counting_fresh)
+
+    def probe():
+        runs.append(1)
+        # Hold the run until the second caller has looked at the cache (the
+        # first caller looked twice: before and under the key's lock).
+        for _ in range(3):
+            assert looks.acquire(timeout=10)
+        return "answer"
+
+    threads = [threading.Thread(target=lambda: results.append(lan_doctor._cached("k", probe)))
+               for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    lan_doctor.reset_cache()
+    assert results == ["answer", "answer"]
+    assert len(runs) == 1
+
+
+def test_an_expired_slow_answer_is_served_while_it_refreshes(fake_clock):
+    gate, answers = threading.Event(), iter(["old", "new"])
+
+    def probe():
+        value = next(answers)
+        if value == "new":
+            assert gate.wait(10)
+        return value
+
+    assert lan_doctor._cached_stale_ok("k", probe) == "old"    # the first read waits
+    fake_clock[0] += lan_doctor._CACHE_TTL_S
+    assert lan_doctor._cached_stale_ok("k", probe) == "old"    # expired: no wait, refresh started
+    assert lan_doctor._cached_stale_ok("k", probe) == "old"    # one refresh at a time
+    gate.set()
+    for _ in range(1000):
+        with lan_doctor._cache_lock:
+            if "k" not in lan_doctor._refreshing:
+                break
+        time.sleep(0.01)
+    assert lan_doctor._cached_stale_ok("k", probe) == "new"
+
+
+def test_prefs_with_phone_access_off_runs_no_network_probe(tmp_path, monkeypatch):
+    from fused_render import lan
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    probed = []
+    monkeypatch.setattr(lan_doctor, "_run", lambda *a, **k: probed.append(a) or None)
+    monkeypatch.setattr(lan_doctor, "lan_ip", lambda: probed.append("lan_ip") or "192.168.1.23")
+    lan_doctor.reset_cache()
+    out = lan._Controller().status()
+    assert out["running"] is False and out["url"] is None and out["ip"] is None
+    assert probed == []
 
 
 # ------------------------------------------------------------ real Windows ---
