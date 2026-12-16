@@ -25,12 +25,22 @@ export type OmarchyState = {
   palette: OmarchyPalette | null;
 };
 
-type Cached = { mode: "light" | "dark"; css: string; palette: OmarchyPalette };
+// `at` is when the fetch that produced the palette STARTED and `generation` is
+// the server's name for the theme; together they order cache writes from
+// different documents.
+type Cached = {
+  mode: "light" | "dark";
+  css: string;
+  palette: OmarchyPalette;
+  at?: number;
+  generation?: string | null;
+};
 
 export const GEN_ATTR = "data-theme-gen";
 
 let gen = 0;
 let state: OmarchyState = readCache();
+let shown = shownOf(readCached());
 let active = false;
 let started = false;
 const listeners = new Set<() => void>();
@@ -39,31 +49,43 @@ function isMode(v: unknown): v is "light" | "dark" {
   return v === "light" || v === "dark";
 }
 
-function readCache(): OmarchyState {
+function readCached(): Cached | null {
   try {
     const raw = localStorage.getItem(OMARCHY_CACHE_KEY);
-    if (!raw) return { available: null, palette: null };
+    if (!raw) return null;
     const c = JSON.parse(raw) as Partial<Cached>;
-    if (isMode(c?.mode) && c.palette && typeof c.palette.colors === "object") {
-      return { available: true, palette: c.palette };
-    }
+    if (isMode(c?.mode) && c.palette && typeof c.palette.colors === "object") return c as Cached;
   } catch {
     // unreadable cache — behave as if there were none
   }
-  return { available: null, palette: null };
+  return null;
 }
 
-function writeCache(palette: OmarchyPalette | null): void {
+function readCache(): OmarchyState {
+  const c = readCached();
+  return c ? { available: true, palette: c.palette } : { available: null, palette: null };
+}
+
+// Which fetch the palette on screen came from.
+function shownOf(c: Cached | null): { at: number; generation: string | null } {
+  return { at: c?.at ?? 0, generation: c?.generation ?? null };
+}
+
+/** Store the palette unless the cache already holds one from a later fetch
+ * (another document's reply can land first). Returns whether it was stored. */
+function writeCache(palette: OmarchyPalette | null, at = 0, generation: string | null = null): boolean {
   try {
     if (!palette) {
       localStorage.removeItem(OMARCHY_CACHE_KEY);
-      return;
+      return true;
     }
-    const cached: Cached = { mode: palette.mode, css: omarchyCss(palette), palette };
+    if ((readCached()?.at ?? 0) > at) return false;
+    const cached: Cached = { mode: palette.mode, css: omarchyCss(palette), palette, at, generation };
     localStorage.setItem(OMARCHY_CACHE_KEY, JSON.stringify(cached));
   } catch {
     // best-effort: without a cache the first paint is the default palette
   }
+  return true;
 }
 
 export function omarchyState(): OmarchyState {
@@ -124,7 +146,7 @@ function framed(): boolean {
   }
 }
 
-type Reply = { available: boolean; live?: boolean; mode?: string; colors?: Record<string, string>; watch_path?: string };
+type Reply = { available: boolean; generation?: string | null; live?: boolean; mode?: string; colors?: Record<string, string>; watch_path?: string };
 
 let watchPath: string | null = null;
 
@@ -135,6 +157,7 @@ let watchPath: string | null = null;
 let answered = false;
 let misses = 0;
 const MISSES_TO_BELIEVE = 3;
+let requestSeq = 0;
 let refreshRetry: ReturnType<typeof setTimeout> | null = null;
 
 function retryRefresh(ms: number): void {
@@ -149,15 +172,19 @@ function retryRefresh(ms: number): void {
  * request, or a one-off "unavailable" after Omarchy was seen, changes nothing
  * and is asked again shortly. */
 export async function refreshOmarchy(): Promise<OmarchyState> {
+  // Replies can arrive out of order; only the newest request's reply counts.
+  const seq = ++requestSeq;
+  const at = Date.now();
   let reply: Reply;
   try {
     const res = await fetch("/api/omarchy/theme");
     if (!res.ok) throw new Error(String(res.status));
     reply = (await res.json()) as Reply;
   } catch {
-    retryRefresh(2000);
+    if (seq === requestSeq) retryRefresh(2000);
     return state;
   }
+  if (seq !== requestSeq) return state;
   if (reply.available && isMode(reply.mode) && reply.colors) {
     answered = true;
     misses = 0;
@@ -165,7 +192,14 @@ export async function refreshOmarchy(): Promise<OmarchyState> {
     // The default theme (`live: false`) never changes: nothing to watch.
     watchPath = live ? reply.watch_path ?? null : null;
     const palette: OmarchyPalette = { mode: reply.mode, colors: reply.colors, live };
-    writeCache(palette);
+    const generation = typeof reply.generation === "string" ? reply.generation : null;
+    // A newer fetch in another document already cached its palette: adopt
+    // that one rather than repainting this older answer.
+    if (!writeCache(palette, at, generation)) {
+      adoptCache();
+      return state;
+    }
+    shown = { at, generation };
     set({ available: true, palette });
     watch();
   } else if (answered && state.available === true && ++misses < MISSES_TO_BELIEVE) {
@@ -174,6 +208,7 @@ export async function refreshOmarchy(): Promise<OmarchyState> {
     answered = true;
     misses = 0;
     writeCache(null);
+    shown = { at: 0, generation: null };
     set({ available: false, palette: null });
   }
   return state;
@@ -224,9 +259,20 @@ function unwatch(): void {
   sock?.close();
 }
 
+// Take on whatever the cache holds, unless it is the palette already shown or
+// an older fetch's.
+function adoptCache(): void {
+  const c = readCached();
+  const next = shownOf(c);
+  if (c && next.generation !== null && next.generation === shown.generation) return;
+  if (c && next.at < shown.at) return;
+  shown = next;
+  set(readCache());
+}
+
 function onStorage(event: StorageEvent): void {
   if (event.key !== null && event.key !== OMARCHY_CACHE_KEY) return;
-  set(readCache());
+  adoptCache();
 }
 
 /** Turn the live Omarchy theme on or off. On: paint from what is known now,
@@ -261,6 +307,8 @@ export function resetOmarchyForTests(): void {
   watchPath = null;
   answered = false;
   misses = 0;
+  requestSeq = 0;
   listeners.clear();
   state = readCache();
+  shown = shownOf(readCached());
 }
