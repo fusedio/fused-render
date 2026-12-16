@@ -82,6 +82,13 @@ import {
   framesToSync,
   holdFrameSize,
   releaseFrameSize,
+  DRAG_SLOP,
+  pressMove,
+  tearOffAway,
+  tearOffHostUrl,
+  tearOffMessage,
+  TEAR_OFF_MAX_PATH,
+  TEAR_OFF_PX,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
 
@@ -1862,5 +1869,67 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
     expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
+});
+
+// TEARING A TAB OFF (SPEC §58 BT-14, D1709).
+describe("tear-off", () => {
+  const strip = { top: 0, bottom: 36 };
+  const view = { width: 1200, height: 800 };
+
+  test("past 40px below or above the strip, or out of the window, tears", () => {
+    expect(tearOffAway({ x: 300, y: 36 + TEAR_OFF_PX }, strip, view)).toBe(false);
+    expect(tearOffAway({ x: 300, y: 36 + TEAR_OFF_PX + 1 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 300, y: 20 }, { top: 60, bottom: 96 }, view)).toBe(false);
+    expect(tearOffAway({ x: 300, y: 19 }, { top: 60, bottom: 96 }, view)).toBe(true);
+    expect(tearOffAway({ x: -1, y: 10 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 1200, y: 10 }, strip, view)).toBe(true);
+    expect(tearOffAway({ x: 300, y: -1 }, strip, view)).toBe(true);
+  });
+
+  test("a press lifts sideways past the slop, or once torn off; a vertical wobble stays a click", () => {
+    const press = { pointerId: 1, startX: 100, moved: false };
+    const at = (clientX: number) => ({ pointerId: 1, clientX, buttons: 1 });
+    // Straight down (or a 5px wobble): no sideways travel, not torn off — a click.
+    expect(pressMove(press, at(100))).toBe("wait");
+    expect(pressMove(press, at(100 + DRAG_SLOP - 1))).toBe("wait");
+    // Past the strip by TEAR_OFF_PX (the caller's `tearOffAway`): a drag.
+    expect(pressMove(press, at(100), true)).toBe("lift");
+    // Sideways keeps DRAG_SLOP, tear-off or not.
+    expect(pressMove(press, at(100 + DRAG_SLOP))).toBe("lift");
+    // Released: over, torn off or not.
+    expect(pressMove(press, { pointerId: 1, clientX: 100, buttons: 0 }, true)).toBe("end");
+  });
+
+  test("the new window's path is Home and the page, the page shown", () => {
+    const url = tearOffHostUrl("/tasks?x=1#h");
+    expect(url).toBe(buildHostUrl(["/home", "/tasks?x=1"], 1));
+    const parsed = parseHostUrl(url!);
+    expect(parsed.tabs).toEqual(["/home", "/tasks?x=1"]);
+    expect(parsed.active).toBe(1);
+  });
+
+  test("a browser tab goes as its web page, never its view id", () => {
+    const web = "https://example.com/a?b=1";
+    const url = tearOffHostUrl(browserPageUrl(web, "v123"));
+    expect(parseHostUrl(url!).tabs[1]).toBe(browserPageUrl(web));
+    expect(parseHostUrl(tearOffHostUrl(BROWSER_URL + "?_v=v9")!).tabs[1]).toBe(BROWSER_URL);
+  });
+
+  test("Home and foreign urls have no window", () => {
+    expect(tearOffHostUrl("/home")).toBeNull();
+    expect(tearOffHostUrl("//evil.example/x")).toBeNull();
+    expect(tearOffHostUrl("https://example.com/")).toBeNull();
+  });
+
+  test("the message carries the path and a rounded, finite point", () => {
+    expect(tearOffMessage("/home?_tabs=a,.", 10.4, 20.6)).toBe('tearoff:{"path":"/home?_tabs=a,.","x":10,"y":21}');
+    expect(tearOffMessage("/x", Number.NaN, 1)).toBeNull();
+    expect(tearOffMessage("/x", 1, Infinity)).toBeNull();
+    expect(tearOffMessage("//evil.example", 1, 1)).toBeNull();
+    // Past native's path limit: refused here, so the tab never closes for nothing.
+    expect(tearOffMessage("/" + "a".repeat(TEAR_OFF_MAX_PATH), 1, 1)).toBeNull();
+    expect(tearOffMessage("/" + "a".repeat(TEAR_OFF_MAX_PATH - 1), 1, 1)).not.toBeNull();
+    expect(tearOffMessage("/\\evil", 1, 1)).toBeNull();
   });
 });

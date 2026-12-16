@@ -2423,14 +2423,74 @@ export interface DragPress {
  * where the tab never heard it: over a frame, outside the window), so the
  * press is over — a drag drops where it stands, as any release — and a
  * later hover never lifts anything;
- * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
- * drag from now on; "move" — a drag goes on.
+ * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP` sideways,
+ * or (`tornOff`, a tab that may be torn off, D1709) the pointer stands far
+ * off the strip (`tearOffAway`) — a vertical wobble of a click never lifts;
+ * it is a drag from now on; "move" — a drag goes on.
  */
-export function pressMove(p: DragPress, e: { pointerId: number; clientX: number; buttons: number }): "ignore" | "end" | "wait" | "lift" | "move" {
+export function pressMove(
+  p: DragPress,
+  e: { pointerId: number; clientX: number; buttons: number },
+  tornOff = false,
+): "ignore" | "end" | "wait" | "lift" | "move" {
   if (e.pointerId !== p.pointerId) return "ignore";
   if ((e.buttons & 1) === 0) return "end";
   if (p.moved) return "move";
-  return Math.abs(e.clientX - p.startX) < DRAG_SLOP ? "wait" : "lift";
+  return tornOff || Math.abs(e.clientX - p.startX) >= DRAG_SLOP ? "lift" : "wait";
+}
+
+// ---- tearing a tab off the strip (SPEC §58 BT-14, D1709) ---------------------
+
+/** How far past the strip's top or bottom edge a dragged tab goes before it
+ *  is torn off, not moved (px). */
+export const TEAR_OFF_PX = 40;
+
+/** The longest host path native opens a torn-off window on (fused_render
+ *  `window_policy._TEAROFF_MAX_PATH`). */
+export const TEAR_OFF_MAX_PATH = 8192;
+
+/**
+ * IS A DRAGGED TAB TORN OFF? (TabStrip, D1709): the pointer `p` (viewport
+ * px) has left the window `view`, or stands more than `px` above or below
+ * the strip's box. Back within that, the drag moves the tab along the strip
+ * again.
+ */
+export function tearOffAway(
+  p: { x: number; y: number },
+  strip: { top: number; bottom: number },
+  view: { width: number; height: number },
+  px: number = TEAR_OFF_PX,
+): boolean {
+  if (p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height) return true;
+  return p.y < strip.top - px || p.y > strip.bottom + px;
+}
+
+/**
+ * THE HOST PATH A TORN-OFF TAB'S WINDOW OPENS ON (D1709): Home and the tab's
+ * page, that page shown — a host URL with `_tabs`, so the new window boots
+ * as a strip (a restore, never a deep link's desk stamp). A browser tab goes
+ * as its web page now (`browserPageUrl`: no view id to adopt — that view is
+ * this window's), a blank one blank. Null for Home or anything that is not
+ * a same-origin path.
+ */
+export function tearOffHostUrl(tabUrl: string): string | null {
+  if (!tabUrl.startsWith("/") || tabUrl.startsWith("//")) return null;
+  const web = webUrlOf(tabUrl);
+  const page = web ? browserPageUrl(web) : splitUrl(tabUrl).path === BROWSER_URL ? BROWSER_URL : stripHash(tabUrl);
+  if (isHomeUrl(page)) return null;
+  return buildHostUrl([HOME_URL, page], 1);
+}
+
+/** The `fusedWorkspace` message asking native for that window at the drop
+ *  point (`screenX`/`screenY`; fused_render `window_policy.tearoff_message`),
+ *  or null for a path or point native would refuse. */
+export function tearOffMessage(path: string, screenX: number, screenY: number): string | null {
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
+  // Native refuses a longer path (`_TEAROFF_MAX_PATH`) without a word: the
+  // tab must then stay, never close with no window to show for it.
+  if (path.length > TEAR_OFF_MAX_PATH) return null;
+  if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return null;
+  return "tearoff:" + JSON.stringify({ path, x: Math.round(screenX), y: Math.round(screenY) });
 }
 
 /**

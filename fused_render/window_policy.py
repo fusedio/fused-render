@@ -556,6 +556,60 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     return ("ignore", None)
 
 
+# A TAB TORN OFF THE STRIP (SPEC §58 BT-14, D1709): a host whose tab was
+# dragged out of its strip asks for a new window on that tab's page, at the
+# drop point — ``tearoff:{"path": "/home?_tabs=…", "x": 812, "y": 340}``,
+# ``x``/``y`` the pointer's `screenX`/`screenY` (CSS px, top-left origin of
+# the main screen). Its own verb, not `workspace_message`'s: it carries a point.
+
+#: How far the new window's top-left stands up and left of the drop point, so
+#: the pointer lands over its tab strip (points).
+TEAROFF_GRAB = (120.0, 18.0)
+_TEAROFF_MAX_PATH = 8192
+_TEAROFF_MAX_COORD = 1e6
+
+
+def tearoff_message(body, port: int) -> tuple[str, float, float] | None:
+    """``(url, x, y)`` for a valid ``tearoff:`` body: a same-server path a
+    host may sit on (`could_be_host`) and two finite numbers; None for
+    anything else."""
+    if not isinstance(body, str) or not body.startswith("tearoff:"):
+        return None
+    try:
+        data = json.loads(body[len("tearoff:"):])
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    path, x, y = data.get("path"), data.get("x"), data.get("y")
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+        return None
+    if "\\" in path or len(path) > _TEAROFF_MAX_PATH:
+        return None
+    for v in (x, y):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        if v != v or abs(v) > _TEAROFF_MAX_COORD:  # NaN, ±inf, absurd
+            return None
+    url = f"http://127.0.0.1:{port}{path}"
+    # A host's own address (the frontend always sends one, `tearOffHostUrl`).
+    if classify(url, port) != "app" or not could_be_host(url, port):
+        return None
+    return (url, float(x), float(y))
+
+
+def tearoff_frame(x: float, y: float, size, main_height: float) -> list[float]:
+    """The AppKit frame ``[x, y, w, h]`` (bottom-left origin) of a torn-off
+    tab's window: ``size`` (the source window's ``(w, h)``), its top-left
+    `TEAROFF_GRAB` up and left of the web point ``(x, y)`` (top-left origin of
+    the main screen, ``main_height`` tall). Unclamped: the caller fits it to
+    a screen (`relaunch_windows.clamp_frame`)."""
+    w, h = float(size[0]), float(size[1])
+    left = float(x) - TEAROFF_GRAB[0]
+    top = float(y) - TEAROFF_GRAB[1]
+    return [left, float(main_height) - top - h, w, h]
+
+
 def response_action(
     *,
     is_main_frame: bool,

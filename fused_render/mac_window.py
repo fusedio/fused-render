@@ -1651,6 +1651,14 @@ class WindowManager:
         """A message from ``win``'s top document on the workspace channel
         (`window_policy.workspace_message`): it is a host, or not — or a tab
         it was sent was not taken, and a window opens instead. Main thread."""
+        # A tab torn off its strip (SPEC §58 BT-14, D1709): a new window at
+        # the drop point, the asking window left as it is.
+        torn = window_policy.tearoff_message(str(body) if body is not None else None, self.port)
+        if torn is not None:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.open_torn_off, win, *torn)
+            return
         verdict, url = window_policy.workspace_message(
             str(body) if body is not None else None, self.port)
         if verdict == "host":
@@ -1799,14 +1807,23 @@ class WindowManager:
             if not (win.workspace_host and self.send_to_host(win, url)):
                 self.open(url)
 
-    def open_restored(self, url: str, frame=None) -> "_Window | None":
+    def open_restored(self, url: str, frame=None, *, autosave: bool = True) -> "_Window | None":
         """A window the session restore reopens (SPEC §56 WS-57), put back at
         the size and place it had (``frame`` ``[x, y, w, h]``, clamped to a
         visible screen, `relaunch_windows.clamp_frame`); without one it is
-        placed as any new window. Main thread."""
+        placed as any new window. ``autosave=False`` (a torn-off tab's
+        window, D1709): ``frame`` is this window's alone — it lets go of the
+        page's saved-frame name first, so the drop point never becomes where
+        every later new window of that page opens. Main thread."""
         win = self.open(url)
         if win is None or win.ns is None or frame is None:
             return win
+        if not autosave and win.frame_name:
+            try:
+                win.ns.setFrameAutosaveName_("")
+            except Exception:  # noqa: BLE001 — a frame is never worth the window
+                logger.debug("could not let go of a frame name", exc_info=True)
+            win.frame_name = None
         try:
             from AppKit import NSScreen
 
@@ -1822,6 +1839,27 @@ class WindowManager:
         except Exception:  # noqa: BLE001 — a frame is never worth the window
             logger.debug("could not restore a window's frame", exc_info=True)
         return win
+
+    def open_torn_off(self, source: "_Window", url: str, x: float, y: float) -> "_Window | None":
+        """A tab torn off ``source``'s strip (SPEC §58 BT-14, D1709): a new
+        window on ``url`` with ``source``'s size, its top-left near the web
+        point ``(x, y)`` (`window_policy.tearoff_frame`), fitted to a screen
+        by `open_restored` — and never saved as the page's frame for later
+        windows (it holds no autosave name). Without a frame to read it opens
+        as any new window. Main thread."""
+        frame = None
+        try:
+            from AppKit import NSScreen
+
+            screens = NSScreen.screens() or []
+            ns = getattr(source, "ns", None)
+            if screens and ns is not None:
+                size = ns.frame().size
+                main = screens[0].frame().size.height
+                frame = window_policy.tearoff_frame(x, y, (size.width, size.height), main)
+        except Exception:  # noqa: BLE001 — a frame is never worth the window
+            logger.debug("could not place a torn-off tab's window", exc_info=True)
+        return self.open_restored(url, frame, autosave=False)
 
     def url_for_path(self, fs_path: str) -> str:
         """The shell URL a filesystem path opens at (`window_policy.shell_path_for`)."""

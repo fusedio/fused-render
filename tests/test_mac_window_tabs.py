@@ -538,3 +538,44 @@ def test_edit_whose_host_handoff_fails_loads_here_and_keeps_the_window():
     left = []
     m.load_here = lambda win, url: left.append(win) or win
     assert m.edit(app) is app and left == [app]
+
+
+def test_a_torn_off_tab_opens_a_window_at_the_drop_point(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _win(host=True)
+    m = _manager(mw)
+    calls = []
+    m.open_torn_off = lambda win, url, x, y: calls.append((win, url, x, y))
+    m.workspace_message(w, 'tearoff:{"path":"/home?_tabs=%2Fhome,.","x":40,"y":60}')
+    assert calls == [(w, APP + "/home?_tabs=%2Fhome,.", 40.0, 60.0)]
+    assert w.workspace_host is True  # the asking window stays a host
+    m.workspace_message(w, 'tearoff:{"path":"//evil.example","x":1,"y":1}')
+    assert len(calls) == 1 and m.opened == []
+
+
+def test_a_torn_off_window_never_saves_the_drop_point_as_its_page_frame(monkeypatch):
+    mw = _mw()
+    from fused_render import relaunch_windows
+
+    monkeypatch.setattr(relaunch_windows, "clamp_frame", lambda frame, screens: frame)
+    calls = []
+    ns = types.SimpleNamespace(
+        setFrameAutosaveName_=lambda n: calls.append(("name", n)) or True,
+        setFrame_display_=lambda rect, show: calls.append(("frame",)),
+    )
+    # The first window of its page: it took the page's saved-frame name.
+    win = types.SimpleNamespace(ns=ns, frame_name="home")
+    m = _manager(mw)
+    m.open = lambda url: win
+    m.open_restored = mw.WindowManager.open_restored.__get__(m)
+    assert m.open_restored(APP + "/home", [10, 20, 800, 600], autosave=False) is win
+    # The name goes before the frame moves, so AppKit never writes it there.
+    assert calls == [("name", ""), ("frame",)] and win.frame_name is None
+    # A session restore keeps its name: its frame is the page's own.
+    calls.clear()
+    win.frame_name = "home"
+    m.open_restored(APP + "/home", [10, 20, 800, 600])
+    assert calls == [("frame",)] and win.frame_name == "home"
