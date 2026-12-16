@@ -418,6 +418,20 @@ def test_omarchy_bootstrap_spellings_match_theme_ts():
         assert re.search(rf"\b{field}\b\s*[:,]", store), field
 
 
+def test_view_runtime_follows_the_omarchy_mode():
+    """Opted-in views must paint the mode the Omarchy preset dictates, not the
+    saved appearance preference, so runtime.js reads the same keys the shell
+    writes."""
+    store = read_repo_file("frontend/src/platform/lib/omarchyStore.ts")
+    theme = read_repo_file("frontend/src/platform/lib/theme.ts")
+    runtime = read_repo_file("fused_render/static/runtime.js")
+    cache_key = re.search(r'OMARCHY_CACHE_KEY = "([^"]+)"', store).group(1)
+    preset_key = re.search(r'PRESET_KEY = "([^"]+)"', theme).group(1)
+    assert f'var OMARCHY_CACHE_KEY = "{cache_key}";' in runtime
+    assert f'var PRESET_KEY = "{preset_key}";' in runtime
+    assert 'getItem(PRESET_KEY) !== "omarchy"' in runtime
+
+
 def test_unsaved_appearance_starts_dark_everywhere():
     """First launch (nothing saved, or storage blocked) paints Dark; only an
     explicit System choice follows the OS. lib/theme.ts, both pre-paint
