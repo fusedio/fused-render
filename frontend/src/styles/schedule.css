@@ -140,28 +140,6 @@ body.embed .schedule-page {
   --tasks-list-bleed: 0px;
 }
 
-.schedule-page > .schedule-header h1 {
-  margin: 0;
-}
-
-/* SHORT WINDOWS DROP THE PAGE TITLE (Workspace scope, Unit 7). Under about
-   480px of height the "Tasks" h1 is a row of the viewport spent on a word the
-   tab already says, and the rows are what the height is for. Visually hidden
-   rather than removed, so the page keeps its heading for a screen reader. The
-   group headers are a different element and stay. */
-@media (max-height: 480px) {
-  .schedule-page > .schedule-header {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 .schedule-page > .prefs-section.schedule-main {
   flex: 1 1 auto;
   min-height: 0;

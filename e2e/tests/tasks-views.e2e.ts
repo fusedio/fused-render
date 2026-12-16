@@ -27,7 +27,6 @@ describe('Long task list', () => {
 
     await expect(last).toBeInViewport();
     await expect(page.getByRole('searchbox', 'Search tasks')).toBeInViewport();
-    await expect(page.getByRole('heading', 'Tasks')).toBeInViewport();
   });
 
   test('selecting a whole board column archives every task in it', async ({ app, agent, browser, tasks }) => {

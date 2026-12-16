@@ -211,10 +211,9 @@ export function buildFilterCss(keys: Iterable<string>): string {
   // With the Board/Cards switch gone the search, filters and New task button would sit at the left edge; push them to the right, and keep the search box from being squeezed.
   const toolbar = `.schedule-toolbar { justify-content: flex-end !important; } .schedule-toolbar .schedule-tv-filters { margin-left: auto !important; } .schedule-toolbar .schedule-tv-search { flex: 0 1 260px !important; min-width: 140px !important; }`;
   // Embed mode drops the page's side gutter and lets the list run off the left edge; give the page a real frame: even padding all
-  // round, no stray "Tasks" heading (our top bar already says Builds), rows a touch roomier, and nothing wider than the frame.
+  // round, rows a touch roomier, and nothing wider than the frame.
   const layout = `.schedule-page { padding: 18px 24px 24px !important; gap: 14px !important; margin: 0 !important; max-width: none !important; width: 100% !important; box-sizing: border-box !important; }
     .schedule-page > * { max-width: none !important; min-width: 0 !important; margin-inline: 0 !important; width: 100% !important; box-sizing: border-box !important; }
-    .schedule-page > .schedule-header { display: none !important; }
     .schedule-page .schedule-main > .tasks-list { border: 1px solid var(--border) !important; border-radius: 10px !important; min-width: 0 !important; width: 100% !important; box-sizing: border-box !important; }
     .tasks-list > * { min-width: 0 !important; }
     .tasks-node { --tasks-row-pad: 18px; --tasks-row-pad-y: 12px; }`;

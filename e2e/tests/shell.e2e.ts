@@ -25,7 +25,7 @@ describe('Tabs', () => {
     await expect(tabs.getByRole('tab')).toHaveCount(2);
     await expect(tabs.getByRole('tab', /^Tasks/)).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab', 'Home')).toHaveAttribute('aria-selected', 'false');
-    await expect(browser.frameLocator('iframe[title="Tasks"]').getByRole('heading', 'Tasks')).toBeVisible();
+    await expect(browser.frameLocator('iframe[title="Tasks"]').getByRole('searchbox', 'Search tasks')).toBeVisible();
   });
 
   test('Search tabs switches to the tab picked from it', async ({ app, browser, screen }) => {

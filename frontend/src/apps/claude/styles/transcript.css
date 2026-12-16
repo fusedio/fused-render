@@ -2666,6 +2666,15 @@
   word-break: normal;
   overflow-wrap: normal;
 }
+/* …and nothing INSIDE a cell breaks a word either. A link with an icon
+   (chat.css `.c-link-lead`) sets `overflow-wrap: anywhere`, a URL link
+   `word-break: break-all`, and either one under auto layout lets the column
+   squeeze "#3025" to "#302 / 5". A cell wraps only between words; a table that
+   is still too wide scrolls in `.md-tablewrap`. */
+.chat-root :is(.assistant, .perm .plan-body) :is(th, td) * {
+  word-break: normal;
+  overflow-wrap: normal;
+}
 .chat-root .assistant th,
 .chat-root .perm .plan-body th {
   color: var(--c-fg-strong);
