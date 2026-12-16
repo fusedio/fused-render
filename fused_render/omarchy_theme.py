@@ -138,7 +138,7 @@ def _read_text(path: Path) -> str:
 
 
 def read_theme() -> dict | None:
-    """`{name, generation, mode, colors}` for the current theme, else None.
+    """`{name, generation, watch_path, mode, colors}` for the current theme, else None.
 
     `colors` holds only #rrggbb values; `mode` is "light" or "dark"."""
     cur = theme_dir()
@@ -167,6 +167,7 @@ def read_theme() -> dict | None:
     return {
         "name": _read_text(cur / "theme.name"),
         "generation": _read_text(cur / "theme.generation"),
+        "watch_path": str(cur / "theme.generation"),
         "mode": mode,
         "colors": colors,
     }

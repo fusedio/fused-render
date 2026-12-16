@@ -3,7 +3,7 @@
 `{available: false}` on any machine without an Omarchy theme (every other OS,
 or a Linux desktop that is not Omarchy) — a 200, because the frontend asks on
 every load and "not Omarchy" is the normal answer. Otherwise
-`{available, name, generation, mode, colors}`; the reading lives in
+`{available, name, generation, watch_path, mode, colors}`; the reading lives in
 `fused_render.omarchy_theme`.
 """
 from fastapi import APIRouter

@@ -90,6 +90,8 @@ def test_dark_palette(client, home):
     assert body["name"] == "kanagawa"
     assert body["generation"] == "123-456"
     assert body["mode"] == "dark"
+    # the file the frontend watches for a theme switch, as an absolute path
+    assert body["watch_path"] == str(home / ".local/state/omarchy/current/theme.generation")
     c = body["colors"]
     assert c["background"] == "#1f1f28"
     assert c["foreground"] == "#dcd7ba"
