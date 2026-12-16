@@ -8,7 +8,8 @@ Omarchy keeps the active theme under `~/.local/state/omarchy/current/`:
 derived shade filled in) and holds no state, so each call reflects the theme on
 disk now. Paths come from `Path.home()` at call time so a test can point HOME
 at a tmp dir. Not on Omarchy, or an unreadable palette, is `None`: the caller
-treats that as "no such theme", never as an error.
+treats that as "no live theme", never as an error, and answers with
+`fallback_theme()` instead: Omarchy's own default theme, Tokyo Night.
 
 Resolution prefers Omarchy's own `omarchy-theme-color --all` when it is on PATH,
 so the palette matches what every themed app on the desktop gets. The Python
@@ -40,6 +41,26 @@ _SHORT = {
 _BRIGHT_FROM = {
     "bright_red": "red", "bright_yellow": "yellow", "bright_green": "green",
     "bright_cyan": "cyan", "bright_blue": "blue", "bright_magenta": "magenta",
+}
+
+
+# Omarchy's default theme (the global region's `default/regions/global/theme`),
+# answered when there is no live desktop theme to read. Same keys as Tokyo
+# Night's colors.toml, run through `_resolve` like any palette on disk.
+FALLBACK_NAME = "tokyo-night"
+_FALLBACK_RAW = {
+    "mode": "dark",
+    "accent": "#7aa2f7", "selection": "#292e42", "muted": "#414868",
+    "background": "#1a1b26", "dark_background": "#13141c",
+    "darker_background": "#0e0e14", "lighter_background": "#24283b",
+    "foreground": "#a9b1d6", "dark_foreground": "#565f89",
+    "light_foreground": "#b4bee6", "bright_foreground": "#c0caf5",
+    "red": "#f7768e", "yellow": "#e0af68", "orange": "#eb927b",
+    "green": "#9ece6a", "cyan": "#449dab", "blue": "#7aa2f7",
+    "magenta": "#ad8ee6", "brown": "#75493d",
+    "bright_red": "#ff7a93", "bright_yellow": "#ff9e64",
+    "bright_green": "#b9f27c", "bright_cyan": "#0db9d7",
+    "bright_blue": "#7da6ff", "bright_magenta": "#bb9af7",
 }
 
 
@@ -174,5 +195,20 @@ def read_theme() -> dict | None:
         "generation": _read_text(cur / "theme.generation"),
         "watch_path": str(cur / "theme.generation"),
         "mode": mode,
+        "colors": colors,
+    }
+
+
+def fallback_theme() -> dict:
+    """The bundled default theme, in `read_theme()`'s shape.
+
+    Nothing changes it, so `generation` is the theme's name and there is no
+    file to watch (`watch_path` is None)."""
+    colors = {k: v for k, v in _resolve(_FALLBACK_RAW, False).items() if _HEX.match(v)}
+    return {
+        "name": FALLBACK_NAME,
+        "generation": FALLBACK_NAME,
+        "watch_path": None,
+        "mode": "dark",
         "colors": colors,
     }

@@ -1,5 +1,6 @@
 """GET /api/omarchy/theme (server/routers/omarchy.py): the current Omarchy
-theme's resolved palette, or `{available: false}` on any machine without one.
+theme's resolved palette (`live: true`), or Tokyo Night (`live: false`) on any
+machine without one.
 
 HOME is pointed at a tmp dir and `shutil.which` at nothing, so the pure-Python
 resolver runs the same on every platform and never reads the developer's real
@@ -77,16 +78,41 @@ def _install(home, colors, name="kanagawa", generation="123-456"):
         (cur / "theme.generation").write_text(generation + "\n")
 
 
-def test_unavailable_without_an_omarchy_theme(client):
+def _assert_fallback(body):
+    assert body["available"] is True
+    assert body["live"] is False
+    assert body["name"] == "tokyo-night"
+    assert body["mode"] == "dark"
+    assert body["generation"] == "tokyo-night"
+    assert body["watch_path"] is None
+    c = body["colors"]
+    assert c["background"] == "#1a1b26"
+    assert c["accent"] == "#7aa2f7"
+    # resolved like a file on disk: the ANSI aliases are filled in
+    assert c["color0"] == "#1a1b26"
+    assert c["color1"] == "#f7768e"
+    assert c["color15"] == "#c0caf5"
+    assert all(len(v) == 7 and v[0] == "#" for v in c.values())
+
+
+def test_tokyo_night_fallback_without_an_omarchy_theme(client):
     r = client.get("/api/omarchy/theme")
     assert r.status_code == 200
-    assert r.json() == {"available": False}
+    _assert_fallback(r.json())
+
+
+def test_fallback_with_an_empty_theme_dir(client, monkeypatch, tmp_path):
+    empty = tmp_path / "nothing-here"
+    empty.mkdir()
+    monkeypatch.setattr(omarchy_theme, "theme_dir", lambda: empty)
+    _assert_fallback(client.get("/api/omarchy/theme").json())
 
 
 def test_dark_palette(client, home):
     _install(home, DARK)
     body = client.get("/api/omarchy/theme").json()
     assert body["available"] is True
+    assert body["live"] is True
     assert body["name"] == "kanagawa"
     assert body["generation"] == "123-456"
     assert body["mode"] == "dark"
@@ -145,16 +171,16 @@ def test_junk_values_are_dropped(client, home):
     assert all(len(v) == 7 and v[0] == "#" for v in c.values())
 
 
-def test_malformed_file_is_unavailable_not_a_500(client, home):
+def test_malformed_file_falls_back_not_a_500(client, home):
     _install(home, "this is [[ not toml ===\n")
     r = client.get("/api/omarchy/theme")
     assert r.status_code == 200
-    assert r.json() == {"available": False}
+    _assert_fallback(r.json())
 
 
-def test_palette_without_background_and_foreground_is_unavailable(client, home):
+def test_palette_without_background_and_foreground_falls_back(client, home):
     _install(home, 'accent = "#ffffff"\n')
-    assert client.get("/api/omarchy/theme").json() == {"available": False}
+    _assert_fallback(client.get("/api/omarchy/theme").json())
 
 
 def test_missing_name_and_generation_are_empty_strings(client, home):
