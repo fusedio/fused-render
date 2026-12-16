@@ -2544,8 +2544,8 @@ select.c-pill {
   border-bottom: 1px solid var(--border);
   border-radius: 19px 19px 0 0;
   color: var(--warning-soft);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: calc(12.5px * var(--c-zoom, 1));
+  line-height: calc(20px * var(--c-zoom, 1));
   white-space: nowrap;
 }
 .c-place-switch-line {
@@ -2656,8 +2656,8 @@ select.c-pill {
   border-radius: 9px;
   background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent-soft);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: calc(11px * var(--c-zoom, 1));
+  line-height: calc(18px * var(--c-zoom, 1));
   text-decoration: none;
 }
 .c-place-switch .place-tags a.place-tag.is-door:hover {

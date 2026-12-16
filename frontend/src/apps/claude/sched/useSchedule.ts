@@ -684,7 +684,7 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
         // moment of acting — never earlier, so a front that moves meanwhile
         // is the one that acts.
         acts: () => hooks.current.isFront?.() ?? true,
-        addNote: (text) => hooks.current.controller.addNote(text),
+        addNote: (text, opts) => hooks.current.controller.addNote(text, undefined, opts),
         setRunParam: (runId) => hooks.current.setRunParam(runId),
         resumeRun: (runId) =>
           hooks.current.controller.resumeRun(runId, { neverShown: true }),

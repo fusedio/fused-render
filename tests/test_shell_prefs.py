@@ -1565,6 +1565,27 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
 
 
+def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """Web links as browser tabs: same opt-in idiom — only a
+    stored `true` is on — and /api/config carries it."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["browser_tabs"] == {"enabled": False}
+    body = client.put("/api/prefs", json={"browser_tabs_enabled": True},
+                      headers=FUSED).json()
+    assert body["browser_tabs"]["enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["browser_tabs_enabled"] is True
+    assert prefs_mod.browser_tabs_enabled() is True
+    assert client.get("/api/config").json()["browser_tabs_enabled"] is True
+    bad = client.put("/api/prefs", json={"browser_tabs_enabled": "yes"},
+                     headers=FUSED)
+    assert bad.status_code == 400
+    assert "browser_tabs_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": 1}),
+                                     encoding="utf-8")
+    assert prefs_mod.browser_tabs_enabled() is False
+
+
 def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):
     """Switches that are always on now (task icons, the rail's extras and the
     three rail switches folded into them, the rail section cap, the task and

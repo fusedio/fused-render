@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import ContextMenu from "@platform/ui/ContextMenu";
 import { fromKeyboard, markAllBotsRead, markAllTasksRead, railDoorRows } from "@shell/rail-menu-lib";
 import { Store } from "lucide-react";
+import { Badge } from "@platform/shadcn/ui/badge";
 import { SidebarFrame } from "@platform/ui/sidebar/SidebarFrame";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { botsAvailable, type Config } from "@platform/lib/api";
@@ -630,7 +631,21 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // a tab of its own (`pageTab`), not the window's modal the settings pages
   // open in.
   const settingsEntries: (PrefsMenuEntry | "separator")[] = railRides
-    ? [{ href: AI_MODELS_HOME, label: "AI models", icon: AI_MODELS_ICON, onPick: pageTab(AI_MODELS_HOME) }, ...menuEntries]
+    ? [
+        {
+          href: AI_MODELS_HOME,
+          label: "AI models",
+          icon: AI_MODELS_ICON,
+          // The Beta badge Preferences' Experimental flags wears (SettingRow).
+          extra: (
+            <Badge variant="outline" className="settings-badge-beta">
+              Beta
+            </Badge>
+          ),
+          onPick: pageTab(AI_MODELS_HOME),
+        },
+        ...menuEntries,
+      ]
     : menuEntries;
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
   // `railRecents`) — each icon the rail's app or canvas door. An app's door

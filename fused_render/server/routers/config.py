@@ -120,6 +120,10 @@ def api_config(
         # "pwsh", "powershell", "cmd"): the shell spells `cd <dir> && <cmd>`
         # for it when it types a command for the user.
         "terminal_shell": _platform.default_shell_kind(),
+        # Do web links open as browser tabs (SPEC §58)? Here and not only in
+        # /api/prefs because the shell decides before its first render,
+        # and prefs are read after it.
+        "browser_tabs_enabled": shell_prefs.browser_tabs_enabled(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

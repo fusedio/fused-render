@@ -6184,7 +6184,7 @@ Amends D1614, D1632.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
-Amended by D1698.
+Amended by D1698, D1704.
 - **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
 - **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
 ## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
@@ -6216,6 +6216,33 @@ Amends D1639.
 Amends D1689.
 - **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words, an info mark; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
 - **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
+
+## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
+- **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
+- **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
+
+## D1704: No place-switch row on the Tasks page (2026-12-15)
+Amends D1689.
+- **Decision.** While the active tab is the Tasks page, the panel chat's composer shows no "This task is for X · + New Task" row, warning or quiet. Every task listed there belongs to that page, so a chat opened from it is not on "another place". The head's place tag stays a door to the task's place.
+- **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".
+
+## D1705: Shared pages load community viewers as `public/<slug>`, not by `UDF_` token (2026-12-15)
+Amended by D1706.
+- **Decision.** The wrapper UDF a shared app or file page runs loads its viewer by the community handle: `fused.load("public/Fused_App_File")` for an app, `public/<slug>` for a community file-preview rule in the `default` collection. A team viewer, a community viewer in another collection, and a rule from a cache that predates this keep their shared token. The rule cache moves to `share_file_rules.v2.json`, because publish serves a cached table for up to a year.
+- **Why.** A deployment mints `UDF_<name>` tokens for community UDFs only when it has a public environment. On one without, `fused.load("UDF_Fused_App_File")` answers 404 and every shared page errored, though the share itself reported success. The community UDFs are synced everywhere with public read, so the handle path reaches them on any deployment.
+
+## D1706: Sharing refuses a viewer UDF the deployment does not serve (2026-12-15)
+Amends D1705.
+- **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
+- **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.
+
+## D1707: Retry now keeps the chat's model, resends a first message, runs a fresh process (2026-12-16)
+- **Decision.** Retry now runs on the chat's model and effort (a key the press sends is kept, "" included; an absent one falls back to the row, then the comeback). If the limit stopped the turn before Claude did anything in it, it resends the reader's words, else "continue". It spawns a new `claude`, ending an idle host first; a busy one (turn open, inbox queued, unechoed follow-up, background tasks) gets the message instead, on the pressed model; never a spawn beside it. Check, kill and spawn hold the session's send lock. A second press, even in the same instant, joins a retry waiting, going out, running, or answered with no newer limit row; a failed, cancelled or re-limited one is over. "Hit your <model> limit" (never a rate limit) is the plan's limit and offers "Switch to <Model>". The continue prompt is a note; a reload shows a resent message once (`_history`, earlier uuids as aliases).
+- **Why.** 2026-12-16, a Fable chat: the retry ran on Haiku, Claude said "nothing in progress to resume", a second press failed, and a running `claude` kept the old account after a switch.
+
+## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+- **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
+- **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
 ## D1700: Windows comes back behind a seam, with guardrails first (2026-11-28)
 Supersedes D1359.

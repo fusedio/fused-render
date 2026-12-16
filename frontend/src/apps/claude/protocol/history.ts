@@ -56,10 +56,13 @@ import {
 
 /** T:17988-18052 — the payload as transcript rows. Indexed keys, because a
  *  restored turn has no seat of its own and `uuid` is optional. */
+// A MESSAGE THE USAGE LIMIT MADE US SEND AGAIN arrives here once: agent.py
+// `_collapse_limit_resends` keeps the latest copy and carries the dropped
+// copies' uuids as `aliases` (D1707), so a `?msg=` naming one still lands.
 export function historyToTurns(resp: HistoryResponse): Turn[] {
   const rows = Array.isArray(resp?.turns) ? resp.turns : [];
   const last = rows.length - 1;
-  return rows.map((t: HistoryTurn, i: number) => {
+  return rows.map((t: HistoryTurn, i: number): Turn => {
     if (t.role === "user") {
       return {
         role: "user" as const,
@@ -67,6 +70,7 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         text: stripBlocks(t.text),
         raw: t.text,
         ...(t.uuid ? { uuid: t.uuid } : {}),
+        ...(Array.isArray(t.aliases) && t.aliases.length ? { aliases: t.aliases } : {}),
         // WHEN they said it — carried straight through, already epoch seconds
         // (agent.py `_row_ts` does the one ISO parse, server side). The guard
         // is `typeof === "number"` and not truthiness: it has to survive an

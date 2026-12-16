@@ -84,7 +84,7 @@ def test_udf_slug_still_truncates_and_falls_back(shim):
     assert len(shim.udf_slug("x" * 200)) <= 60
 
 
-def test_wrapper_source_embeds_the_viewer_token_it_was_handed(shim):
+def test_wrapper_source_embeds_the_viewer_it_was_handed(shim):
     src = shim._wrapper_source("some_slug", "s3://bucket/key.parquet", "some file",
                                 "UDF_DuckDB_Parquet")
     assert '_UDF = "UDF_DuckDB_Parquet"' in src
@@ -92,10 +92,11 @@ def test_wrapper_source_embeds_the_viewer_token_it_was_handed(shim):
     assert "fused.load(_UDF)(path=_PATH)" in src
 
 
-def test_wrapper_source_for_an_app_still_embeds_its_viewer_token(shim):
+def test_wrapper_source_for_an_app_loads_the_viewer_by_community_handle(shim):
     src = shim._wrapper_source("my_app", "s3://bucket/app.fused", "My App",
-                                "UDF_Fused_App_File")
-    assert '_UDF = "UDF_Fused_App_File"' in src
+                                "public/Fused_App_File")
+    assert '_UDF = "public/Fused_App_File"' in src
+    assert "UDF_Fused_App_File" not in src
 
 
 def test_canvas_toml_shape_is_unchanged(shim):
@@ -105,17 +106,17 @@ def test_canvas_toml_shape_is_unchanged(shim):
     assert 'title = "My Cool App"' in toml
 
 
-def test_canvas_zip_contains_toml_and_wrapper_with_the_given_viewer_token(shim):
+def test_canvas_zip_contains_toml_and_wrapper_with_the_given_viewer(shim):
     import zipfile
     import io
 
     data = shim._canvas_zip("my_cool_app", "my_cool_app", "My Cool App",
-                             "s3://bucket/app.fused", "UDF_Fused_App_File")
+                             "s3://bucket/app.fused", "public/Fused_App_File")
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         names = set(zf.namelist())
         assert names == {"canvas.toml", "my_cool_app.py"}
         wrapper = zf.read("my_cool_app.py").decode()
-        assert '_UDF = "UDF_Fused_App_File"' in wrapper
+        assert '_UDF = "public/Fused_App_File"' in wrapper
 
 
 def test_main_survives_a_non_json_expires_at(shim, monkeypatch, capsys):

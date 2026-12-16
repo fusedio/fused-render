@@ -49,7 +49,7 @@ from fastapi.responses import JSONResponse
 from fused_render import _platform
 from fused_render import app_id as app_identity
 from fused_render import backend_canvas
-from fused_render import app_listing, appfile
+from fused_render import app_listing, appfile, share_file_rules
 from fused_render.fusedcli import (child_env, cli_error, fused_cli, set_fused_env,
                                    workbench_env)
 
@@ -432,7 +432,7 @@ def api_share_publish(
         # every Update.
         public_refused = bool(previous.get("public_refused"))
         out, err = _run_shim(
-            {"action": "publish", "share_id": aid, "viewer_token": "UDF_Fused_App_File",
+            {"action": "publish", "share_id": aid, "viewer": share_file_rules.APP_VIEWER,
              "name": name, "file": out_path, "previous_remote": previous.get("remote"),
              "mode": "temporary" if public_refused else "public"},
             PUBLISH_TIMEOUT)

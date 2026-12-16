@@ -28,7 +28,7 @@
 // Rendered by every view: path crumbs for listing/preview, a static label for
 // the layout modes (LM-11 / TM-9 — ★/update still operate on currentUrl()).
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { navigate, currentUrl, IS_EMBED, IS_WS_FRAME } from "@platform/lib/router";
+import { navigate, currentUrl, spaLinkProps, IS_EMBED, IS_WS_FRAME } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
 import { ArrowUp } from "lucide-react";
 import { dirname, normDir } from "@apps/explorer/lib/fs-actions";
@@ -738,7 +738,6 @@ export function Breadcrumb({
   const pieces: React.ReactNode[] = remote ?? [
     <a
       key="root"
-      href="#"
       className={
         "path-crumb" +
         (parts.length === 0 ? " last" : "") +
@@ -748,19 +747,20 @@ export function Breadcrumb({
       // current folder, and springing into the folder you are looking at would be
       // a pointless remount. An ancestor gets both roles.
       {...(parts.length === 0 ? dropProps(rootTarget) : springProps(rootTarget))}
-      onClick={(e) => {
-        e.preventDefault();
-        // A top-bar hop always lands on the plain listing: `_mode` is dropped
-        // (a full-screen `claude` folder view reopening as another folder's
-        // `claude` view read as "nothing happened"). navigate() still carries
-        // the sticky `preview` onto directory targets, so pane visibility
-        // survives the hop. Breadcrumb targets are always dirs.
-        //
-        // `sel` lands the ancestor with the child we came out of highlighted
-        // and scrolled to — the file-manager rule, shared with the keyboard's
-        // go-up chord (listing/useListingShortcuts) through one pure decision.
-        navigate(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) });
-      }}
+      // A real href (not "#"), so ⌘-click, middle-click and the right-click
+      // menu's "Open Link in New Tab" open THIS folder; a plain click is
+      // caught by spaLinkProps and hops in place.
+      //
+      // A top-bar hop always lands on the plain listing: `_mode` is dropped
+      // (a full-screen `claude` folder view reopening as another folder's
+      // `claude` view read as "nothing happened"). navigate() still carries
+      // the sticky `preview` onto directory targets, so pane visibility
+      // survives the hop. Breadcrumb targets are always dirs.
+      //
+      // `sel` lands the ancestor with the child we came out of highlighted
+      // and scrolled to — the file-manager rule, shared with the keyboard's
+      // go-up chord (listing/useListingShortcuts) through one pure decision.
+      {...spaLinkProps(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) })}
     >
       {underHome ? "~" : named ? named.label : "/"}
     </a>,
@@ -817,16 +817,12 @@ export function Breadcrumb({
       pieces.push(
         <a
           key={target}
-          href="#"
           className={cls + (armedTarget === target ? " spring-armed" : "")}
           title={part}
           {...springProps(target)}
-          onClick={(e) => {
-            e.preventDefault();
-            // Plain listing, no `_mode`; `sel` highlights the child we came
-            // out of (see the root crumb above).
-            navigate(target, { isDir: true, sel: cameFromSelParam(target, fsPath) });
-          }}
+          // Plain listing, no `_mode`; `sel` highlights the child we came
+          // out of (see the root crumb above).
+          {...spaLinkProps(target, { isDir: true, sel: cameFromSelParam(target, fsPath) })}
         >
           {part}
         </a>

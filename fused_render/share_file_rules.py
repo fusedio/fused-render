@@ -29,7 +29,10 @@ import time
 from fused_render import _platform
 
 STATE_DIR = os.environ.get("FUSED_RENDER_HOME") or os.path.expanduser("~/.fused-render")
-CACHE_FILE = "share_file_rules.v1.json"
+# v2: rules carry `load` (the community handle reference). A v1 table has no
+# `load`, and publish serves a cache for up to a year, so it is left behind
+# rather than read.
+CACHE_FILE = "share_file_rules.v2.json"
 
 # A cache the interactive caller (status/lookup while a dialog is open) will
 # happily serve stale for a day; publish needs a table that will not go stale
@@ -38,6 +41,17 @@ CACHE_FILE = "share_file_rules.v1.json"
 RULES_TTL_INTERACTIVE = 24 * 60 * 60.0
 RULES_TTL_PUBLISH = 365 * 24 * 60 * 60.0
 
+# The handle the Fused community catalog's UDFs are owned by. A community
+# viewer is loaded as `public/<name>` rather than by its `UDF_<name>` shared
+# token: a deployment only mints those tokens when it has a public
+# environment, so on one without, `fused.load("UDF_<name>")` 404s and every
+# shared page errors. The UDF itself is synced everywhere and readable by any
+# signed-in caller (allow_public_read), so the handle path works on both (D1705).
+COMMUNITY_HANDLE = "public"
+
+#: What the shared-page wrapper hands to `fused.load` for an app (share_app.py).
+APP_VIEWER = f"{COMMUNITY_HANDLE}/Fused_App_File"
+
 # Kept whether or not the catalog answered: a `.fused` file is a zip holding
 # a fused-render app, and Fused_App_File unpacks and shows it. Appended only
 # when no catalog rule already claims the extension (§2.1).
@@ -45,6 +59,7 @@ BUILTIN_RULES: list[dict] = [
     {
         "name": "Fused_App_File",
         "token": "UDF_Fused_App_File",
+        "load": APP_VIEWER,
         "extensions": ["fused"],
         "file_name": None,
         "regex": None,
@@ -57,7 +72,11 @@ def _cache_path() -> str:
     return os.path.join(STATE_DIR, CACHE_FILE)
 
 
-def _extract_rule(record: dict) -> dict | None:
+def _extract_rule(record: dict, whose: str | None = None) -> dict | None:
+    """One catalog record as a rule, or None when it is not a file preview.
+    `load` is the `fused.load` reference for a COMMUNITY viewer
+    (`public/<name>`, see COMMUNITY_HANDLE); None for a team one, which keeps
+    its shared token — a team UDF has no fixed owner handle to name."""
     meta = record.get("metadata") if isinstance(record, dict) else None
     if not isinstance(meta, dict) or not meta.get("fused:filePreview"):
         return None
@@ -82,7 +101,29 @@ def _extract_rule(record: dict) -> dict | None:
         "file_name": meta.get("fused:filePreviewFileName") or None,
         "regex": meta.get("fused:filePreviewRegex") or None,
         "order": order,
+        "load": (_community_ref(name, record.get("collection_name"))
+                 if whose == "community" else None),
     }
+
+
+def _community_ref(name: str, collection_name: str | None = None) -> str | None:
+    """`public/<slug>` for a community catalog entry. The collection comes
+    from the record (`collection_name`) or a `<collection>/<slug>` name
+    (`default/Markdown_File`); `fused.load` reads the community handle as the
+    `default` collection only, so a viewer in any other collection has no
+    handle reference and keeps its token."""
+    prefix, sep, slug = name.rpartition("/")
+    collection = collection_name or (prefix if sep else None)
+    if collection and collection != "default":
+        return None
+    return f"{COMMUNITY_HANDLE}/{slug}" if slug else None
+
+
+def viewer_ref(rule: dict) -> str:
+    """What the shared-page wrapper passes to `fused.load` for this rule: the
+    community handle reference when it has one, else the shared token. A
+    cached table written before `load` existed has none, so it keeps its token."""
+    return rule.get("load") or rule["token"]
 
 
 def _iter_udf_records(udfs):
@@ -110,8 +151,28 @@ def _record_to_dict(name, record) -> dict:
     for it, so a plain-dict `.get` is only correct for the plain-dict
     fixture shape; a real record needs `getattr`."""
     if isinstance(record, dict):
-        return {"name": record.get("name", name), "metadata": record.get("metadata")}
-    return {"name": getattr(record, "name", name), "metadata": getattr(record, "metadata", None)}
+        out = {"name": record.get("name", name), "metadata": record.get("metadata"),
+               "collection_name": record.get("collection_name")}
+    else:
+        out = {"name": getattr(record, "name", name), "metadata": getattr(record, "metadata", None),
+               "collection_name": getattr(record, "collection_name", None)}
+    if not out["collection_name"] and isinstance(name, str) and "/" in name:
+        # The registry keys entries `<collection>/<name>`; a record that does
+        # not carry its collection still has it there.
+        out["collection_name"] = name.split("/", 1)[0]
+    return out
+
+
+class CatalogFetchError(Exception):
+    """A catalog read failed (network, server error), as opposed to a catalog
+    that is empty or that this caller has none of."""
+
+
+def _is_client_refusal(exc: Exception) -> bool:
+    """A 4xx other than 401: the server answered and declined. A 401 is a
+    dead sign-in, so it counts as a failed fetch."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return isinstance(status, int) and 400 <= status < 500 and status != 401
 
 
 def build_rules() -> list[dict]:
@@ -125,12 +186,23 @@ def build_rules() -> list[dict]:
     for whose in ("team", "community"):
         try:
             udfs = fused.api.get_udfs(whose=whose)
-        except Exception:
-            udfs = None
+        except Exception as exc:
+            if whose == "team" and _is_client_refusal(exc):
+                # A caller with no team has no team catalog: the endpoint
+                # refuses it with a 4xx. That is an empty catalog, not a
+                # failed fetch.
+                udfs = None
+            else:
+                # Anything else is a fetch that did not happen. Raising keeps
+                # `load_rules` from caching a table missing that catalog's
+                # viewers (publish keeps a table for a year), and fails the
+                # shim's `rules` action so the warm-up releases its guard
+                # and retries later.
+                raise CatalogFetchError(f"could not read the {whose} UDF catalog: {exc}") from exc
         if not udfs:
             continue
         for name, record in _iter_udf_records(udfs):
-            rule = _extract_rule(_record_to_dict(name, record))
+            rule = _extract_rule(_record_to_dict(name, record), whose)
             if rule is None:
                 continue
             key = (rule["name"], whose)

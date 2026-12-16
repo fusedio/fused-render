@@ -8,6 +8,7 @@
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
+  putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -234,6 +235,27 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
       // The sidebar beside this page reads the flag from its own store; the
       // row and the Settings-menu entry appear (or go) with the switch.
       after={(next) => publishCanvasesEnabled(next.canvases.enabled)}
+      onChange={onChange}
+    />
+  );
+}
+
+// BROWSER TABS (SPEC §58, D1578): the shell reads it from /api/config once,
+// before its first render — so a saved change reloads the TOP window (this
+// page is itself a tab inside it).
+export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="browser-tabs"
+      checked={prefs.browser_tabs?.enabled === true}
+      put={putBrowserTabsEnabled}
+      after={() => {
+        try {
+          (window.top ?? window).location.reload();
+        } catch {
+          window.location.reload();
+        }
+      }}
       onChange={onChange}
     />
   );

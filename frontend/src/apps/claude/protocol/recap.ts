@@ -82,6 +82,9 @@ export interface AnchorableTurn {
  * interrupt row's uuid, which matches nothing in the log.
  */
 export function isAnchorableTurn(turn: AnchorableTurn | undefined): boolean {
+  // The usage limit's continue prompt is drawn as a note too, but it KEEPS
+  // its `data-msg` (D1707): a continuation is a new position, so the recap
+  // anchored there is fresh after a retry, and the fold can land on it.
   return !!turn && turn.role === "user" && !!turn.uuid && !isInterruptMark(turn.text);
 }
 

@@ -1,5 +1,5 @@
 // The AI Models page's tabs. Nothing here downloads a model or starts an
-// engine. The page is shown an empty model cache (`offlineModels`), so what it
+// engine. The page is shown an empty model cache and a fixed catalog (`offlineModels`), so what it
 // lists never depends on the machine; the checks stay on each tab's own
 // controls, not on which models it names.
 //

@@ -103,8 +103,9 @@ export interface WorkspacePanelProps {
    *  does (ChatView `pageRoot`; owner, 2026-12-04). */
   pageRoot: string | null;
   /** The active tab's place by name and the new chat there (ChatView
-   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
-  newTaskHere: NewTaskHere;
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed).
+   *  Null on the Tasks page: its chats are no other place's (D1704). */
+  newTaskHere: NewTaskHere | null;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -387,7 +388,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
                 pageRoot={p.pageRoot}
-                newTaskHere={p.newTaskHere}
+                {...(p.newTaskHere ? { newTaskHere: p.newTaskHere } : {})}
               />
             </Keep>
           );

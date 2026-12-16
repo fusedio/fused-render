@@ -56,6 +56,10 @@ export interface Config {
   // "powershell" or "cmd" (platutil.default_shell_kind). Absent from an older
   // server: treated as "posix".
   terminal_shell?: string;
+  // Do web links open as browser tabs (`browser_tabs_enabled`, SPEC §58)? Here,
+  // not only in Prefs, because the shell decides before its first render.
+  // Absent (older server) reads as off.
+  browser_tabs_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1735,6 +1739,9 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
+  // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
+  // default). Optional: absent (older server) reads as off.
+  browser_tabs?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2324,6 +2331,10 @@ export function putHolidayDecorationsEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
+}
+
+export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_tabs_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
@@ -5023,11 +5034,23 @@ export interface LimitRetryResult {
  * for the booked comeback. Sends the continue prompt now into the same
  * session; the comeback stays booked until a reply retires it (server-side),
  * so a retry that is still limited leaves exactly one comeback behind.
- * `key` is the task key, which for a conversation is its session id.
- * Refusals THROW (404 no such task, 409 not paused on the limit).
+ * `key` is the task key, which for a conversation is its session id; `opts`
+ * carries the chat's model and effort (body > task row > comeback, server-side).
+ * A second press while a retry runs answers ok. Refusals THROW (404 no such task).
  */
-export function retryAfterLimit(key: string): Promise<LimitRetryResult> {
-  return postJson<LimitRetryResult>("/api/tasks/limit/retry", { key });
+export function retryAfterLimit(
+  key: string,
+  opts: { model?: string; effort?: string } = {},
+): Promise<LimitRetryResult> {
+  // The chat's own model and effort ride along so the retry runs on what the
+  // composer shows, not the CLI default. A key left out (undefined) lets the
+  // server fall back to the task row, then the booked comeback; a key SENT is
+  // used as given, "" included — "Switch to <Model>" drops an effort the new
+  // model does not take (D1707).
+  const body: { key: string; model?: string; effort?: string } = { key };
+  if (opts.model !== undefined) body.model = opts.model;
+  if (opts.effort !== undefined) body.effort = opts.effort;
+  return postJson<LimitRetryResult>("/api/tasks/limit/retry", body);
 }
 
 /** A card decision routed through the queue: the same body the agent's own
