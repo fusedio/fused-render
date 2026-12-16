@@ -254,8 +254,8 @@
      term in both transcript pixel diffs (22 of 37 probed elements, ~7% where
      the body geometry was exact to 0.1px — visual pass 2, FIX-14). Parity wins
      over the taste call: T sets `normal`, so this sets nothing. */
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+  font-family: var(--app-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif);
   font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: var(--c-lh-read);
   -webkit-font-smoothing: antialiased;
