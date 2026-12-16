@@ -33,6 +33,7 @@ WRITE = {"X-Fused": "1"}
 SID = "sess-limit"
 # The real one, before the autouse fixture stands a "no run" in for it.
 _REAL_RUN_LIVE = schedule._run_live
+_REAL_FRESH_HOST = schedule._fresh_host
 
 
 # ------------------------------------------------------------------ fixtures
@@ -75,6 +76,8 @@ def _quiet(monkeypatch):
                         lambda session, now, seen=None: False)
     # …and the agent's live-run registry holds no run of it.
     monkeypatch.setattr(schedule, "_run_live", lambda session, target: False)
+    # …nor a live host for a retry to end (`_fresh_host`, tested on its own).
+    monkeypatch.setattr(schedule, "_fresh_host", lambda entry: None)
     yield
     tasks_mod.reset_cache()
     schedule._events.clear()
@@ -87,7 +90,8 @@ def spawned(monkeypatch):
 
     def fake_spawn(target, prompt, permission_mode, session_id="", **kw):
         calls.append({"message": prompt, "session_id": session_id,
-                      "target": target})
+                      "target": target, "model": kw.get("model", ""),
+                      "effort": kw.get("effort", "")})
         return {"run_id": f"r-{len(calls)}"}
 
     monkeypatch.setattr(claude_spawn, "spawn_helper", fake_spawn)
@@ -269,7 +273,10 @@ def test_1_a_limit_hit_is_blocked_with_the_row_showing(client, projects_dir,
 
 def test_2_retry_now_after_an_account_switch_runs_and_lands_done(
         client, projects_dir, target, agent, spawned):
-    records = [_user("wire up the chart", -900), _limit(-890)]
+    # Claude got going (a tool call) before the limit: there is a task to
+    # continue, so the continue prompt is what goes (D1707).
+    records = [_user("wire up the chart", -900), _tool_call(-895),
+               _limit(-890)]
     _write(projects_dir, records)
     comeback = _book_comeback(client, target)
     _backdate(comeback["id"], 880)
@@ -511,8 +518,8 @@ def test_retry_without_a_comeback_continues_a_limited_chat(
         client, projects_dir, target, spawned):
     """The comeback was cancelled (or never booked): Retry now still sends the
     continue prompt, into the folder the conversation ran in."""
-    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
-           cwd=str(target))
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)], cwd=str(target))
     r = _retry(client)
     assert r.status_code == 200, r.text
     assert len(spawned) == 1 and spawned[0]["session_id"] == SID
@@ -656,7 +663,8 @@ def test_retry_on_a_far_limit_with_no_comeback_runs_and_lands_done(
         client, projects_dir, target, agent, spawned):
     """The new world: a weekly/monthly limit books nothing, and Retry now is
     the only way on — it must send, and the answer must clear the pause."""
-    records = [_user("wire up the chart", -900), _limit_far(-890)]
+    records = [_user("wire up the chart", -900), _tool_call(-895),
+               _limit_far(-890)]
     _write(projects_dir, records, cwd=str(target))
     row = _row(client)
     assert row["status"] == "blocked"
@@ -1037,3 +1045,722 @@ def test_the_clis_5_hour_sentence_is_the_usage_limit(client, projects_dir, agent
     from fused_render.server.routers import tasks as tasks_router
     assert tasks_router._limit_hit("You've hit your 5-hour limit · resets 9pm")
     assert not tasks_router._limit_hit("API Error: exceeded the 15-hour limit")
+
+
+# ------------------------------------------- D1707: what a retry sends, how
+
+
+def _retry_with(client, **body):
+    return client.post("/api/tasks/limit/retry", headers=WRITE,
+                       json={"key": SID, **body})
+
+
+def _model_limit(offset, model="Fable"):
+    """The per-model sentence, with no window riding on it: the words alone
+    must read as the plan's limit."""
+    row = _reply(f"You've hit your {model} limit · resets Dec 17 at 8:30pm "
+                 "(Asia/Calcutta). Switch to another model to continue.",
+                 offset)
+    row["isApiErrorMessage"] = True
+    return row
+
+
+def test_d1707_a_first_message_the_limit_stopped_is_sent_again(
+        client, projects_dir, target, spawned):
+    """The limit hit before Claude said a word: the retry is the reader's own
+    message, not "continue the task" (answered "nothing in progress")."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
+           cwd=str(target))
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert [c["message"] for c in spawned] == ["wire up the chart"]
+    entry = r.json()["entry"]
+    assert entry["fresh_host"] is True and "retry_of" in entry
+    assert entry["origin"] == "chat"
+
+
+def test_d1707_with_a_comeback_booked_the_first_message_still_goes(
+        client, projects_dir, target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)])
+    comeback = _book_comeback(client, target)
+    body = _retry(client).json()
+    assert body["comeback"] == comeback["id"]
+    assert [c["message"] for c in spawned] == ["wire up the chart"]
+
+
+def test_d1707_a_comeback_the_limit_stopped_again_is_a_continue(
+        client, projects_dir, target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890), _user(schedule.COMEBACK_PROMPT, -300),
+                          _limit(-290)], cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1707_a_slash_command_is_not_sent_again(client, projects_dir,
+                                                   target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("Done.", -895),
+                          _user("<command-name>/review</command-name>\n"
+                                "<command-message>review</command-message>\n"
+                                "<command-args></command-args>", -893),
+                          _limit(-890)], cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1707_the_per_model_limit_is_the_plans_limit(
+        client, projects_dir, target, agent, spawned):
+    records = [_user("wire up the chart", -900), _model_limit(-890)]
+    _write(projects_dir, records, cwd=str(target))
+    row = _row(client)
+    assert row["status"] == "blocked"
+    assert row["blocked_reason"] == "usage_limit"
+    assert agent._is_limit_error(records[1]["message"]["content"][0]["text"])
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == ["wire up the chart"]
+
+
+def test_d1707_the_limit_pattern_is_one_pattern_in_three_places(agent):
+    from fused_render.server.routers import tasks as router
+
+    assert (schedule._HIT_LIMIT_RE.pattern == router._HIT_LIMIT_RE.pattern
+            == agent._HIT_LIMIT_RE.pattern)
+    hit = schedule._HIT_LIMIT_RE.search
+    assert hit("you've hit your fable limit · resets dec 17")
+    assert hit("you've hit your opus 4.7 limit · resets 9pm")
+    assert hit("you've hit your 5-hour limit")
+    assert hit("you've hit your claude opus 4.5 limit · resets 9pm")
+    assert hit("you've hit your fable limit. rate limit info follows")
+    assert not hit("you've hit your rate limit")
+    assert not hit("you've hit your api rate limit")
+    assert not hit("api error: rate limit reached")
+    # …and the page's copies (quota.ts, trouble.ts) are the same pattern.
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "frontend" / "src"
+    js = schedule._HIT_LIMIT_RE.pattern.replace("\\-", "-")
+    for rel in ("apps/claude/protocol/quota.ts", "platform/lib/trouble.ts"):
+        assert js in (src / rel).read_text(encoding="utf-8"), rel
+    assert "usage limit" in agent._account_error(
+        "You've hit your Fable limit · resets 8:30pm", "claude")
+
+
+def test_d1707_the_retry_runs_on_the_chats_model(client, projects_dir,
+                                                  target, spawned):
+    """The press names the model; with none, the comeback's (the chat booked
+    it with its own) — never no model at all, which is the CLI's default."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)])
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": schedule.COMEBACK_PROMPT,
+        "due": _iso(3600), "session_id": SID, "model": "fable",
+        "effort": "high", "title": schedule.COMEBACK_TITLE})
+    assert r.status_code == 200, r.text
+    assert _retry(client).status_code == 200
+    assert (spawned[0]["model"], spawned[0]["effort"]) == ("fable", "high")
+
+
+def test_d1707_the_press_model_wins(client, projects_dir, target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
+           cwd=str(target))
+    assert _retry_with(client, model="opus", effort="max").status_code == 200
+    assert (spawned[0]["model"], spawned[0]["effort"]) == ("opus", "max")
+    stored = [e for e in schedule.list_entries() if "retry_of" in e]
+    assert stored[0]["model"] == "opus" and stored[0]["effort"] == "max"
+
+
+def test_d1707_a_second_press_after_the_retry_answered_is_not_an_error(
+        client, projects_dir, target, spawned):
+    records = [_user("wire up the chart", -900), _limit(-890)]
+    _write(projects_dir, records, cwd=str(target))
+    first = _retry(client).json()["entry"]
+    schedule._update(first["id"], state=schedule.SENT, turn="ok",
+                     fired=_iso(-20), turn_at=_iso(-5), claude_session_id=SID)
+    records += [_user("wire up the chart", -15), _reply("Wired.", -5)]
+    _write(projects_dir, records, cwd=str(target))
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    # Already answered: nothing for the press to wait on (D1707).
+    assert r.json()["entry"] is None and r.json()["note"] == ""
+    assert len(spawned) == 1
+
+
+def test_d1707_a_press_after_the_retry_hit_the_limit_again_retries(
+        client, projects_dir, target, spawned):
+    """Switched accounts after the first retry failed too: a new retry."""
+    records = [_user("wire up the chart", -900), _limit(-890)]
+    _write(projects_dir, records, cwd=str(target))
+    first = _retry(client).json()["entry"]
+    schedule._update(first["id"], state=schedule.SENT, turn="failed",
+                     fired=_iso(-20), turn_at=_iso(-10), claude_session_id=SID)
+    records += [_user("wire up the chart", -15), _limit(-10)]
+    _write(projects_dir, records, cwd=str(target))
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["entry"]["id"] != first["id"]
+    assert len(spawned) == 2
+
+
+def test_d1707_a_press_while_the_chats_resend_runs_joins_it(
+        client, projects_dir, target, spawned):
+    """The chat's own "send it again" (an `immediate` message) went out a
+    second ago and its prompt is already in the transcript: a Retry now is
+    "already retrying", a 200 — never "not paused on the usage limit"."""
+    records = [_user("wire up the chart", -900), _limit(-890),
+               _user("wire up the chart", -2)]
+    _write(projects_dir, records, cwd=str(target))
+    resay = schedule.create(str(target), "wire up the chart",
+                            datetime.fromtimestamp(time.time() + 1,
+                                                   timezone.utc),
+                            session_id=SID, immediate=True)
+    schedule._update(resay["id"], state=schedule.SENT, fired=_iso(-3))
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["note"].startswith("already retrying")
+    assert r.json()["entry"]["id"] == resay["id"]
+    assert spawned == []
+
+
+def test_d1707_an_idle_unlimited_chat_is_still_refused(client, projects_dir,
+                                                        spawned):
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("done", -890)])
+    assert _retry(client).status_code == 409
+
+
+class _FakeAgent:
+    RUNS = "/runs"
+
+    def __init__(self, turn="", host="", tasks=False, inbox="", lingers=False):
+        self.turn, self.host, self.killed = turn, host, []
+        self.tasks, self.inbox, self.lingers = tasks, inbox, lingers
+        self.sent = []
+
+    def _send(self, run_id, text, *rest):
+        self.sent.append((run_id, text))
+        return {"sent": True}
+
+    def _turn_state(self, run_dir):
+        return False, self.tasks
+
+    def _inbox_dir(self, run_dir):
+        return self.inbox or "/no/such/inbox"
+
+    def _live_run(self, target, session):
+        return {"run_id": self.turn}
+
+    def _live_host(self, target, session):
+        return {"run_id": self.host}
+
+    def _kill_tree(self, run_dir):
+        self.killed.append(run_dir)
+
+    def _host_alive(self, run_dir):
+        return self.lingers
+
+
+def _fake_pq(monkeypatch, agent, enabled=True):
+    class _PQ:
+        @staticmethod
+        def agent_module():
+            return agent
+
+        @staticmethod
+        def enabled():
+            return enabled
+
+    monkeypatch.setattr(schedule, "_pq", lambda: _PQ)
+
+
+def test_d1707_fresh_host_ends_an_idle_host_and_spawns(monkeypatch):
+    fake = _FakeAgent(host="r-idle")
+    _fake_pq(monkeypatch, fake)
+    sent = []
+    monkeypatch.setattr(schedule, "_host_send", lambda e: sent.append(e) or {})
+    real = _REAL_FRESH_HOST
+    assert real({"session_id": SID, "target": "/p"}) is None
+    assert fake.killed == [os.path.join("/runs", "r-idle")]
+    assert sent == []
+
+
+@pytest.mark.parametrize("queue_on", [True, False])
+def test_d1707_fresh_host_never_ends_a_host_mid_turn(monkeypatch, queue_on):
+    """Into the running host, the project queue on OR off (off, `_host_send`
+    is None and a spawn would put a second CLI beside it)."""
+    fake = _FakeAgent(turn="r-busy", host="r-busy")
+    _fake_pq(monkeypatch, fake, enabled=queue_on)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p",
+                             "message": "hi"}) == {"run_id": "r-busy"}
+    assert fake.killed == [] and [r for r, _ in fake.sent] == ["r-busy"]
+
+
+def test_d1707_fresh_host_waits_when_the_busy_write_misses(monkeypatch):
+    fake = _FakeAgent(turn="r-busy", host="r-busy")
+    fake._send = lambda *a: {"error": "host gone"}
+    _fake_pq(monkeypatch, fake, enabled=False)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) \
+        is schedule._LEAVE_PENDING
+    assert fake.killed == []
+
+
+def test_d1707_fresh_host_waits_for_a_killed_host_still_exiting(monkeypatch):
+    fake = _FakeAgent(host="r-idle", lingers=True)
+    _fake_pq(monkeypatch, fake)
+    monkeypatch.setattr(schedule, "_FRESH_HOST_WAIT_S", 0.05)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) \
+        is schedule._LEAVE_PENDING
+    assert fake.killed == [os.path.join("/runs", "r-idle")]
+
+
+def _stripe():
+    from fused_render import claude_remote
+    return claude_remote._STRIPES[hash(SID) % len(claude_remote._STRIPES)]
+
+
+def test_d1707_send_leaves_a_retry_pending_rather_than_spawn_beside(
+        monkeypatch, target):
+    """`_fresh_host` says neither sent nor safe to spawn: the entry goes back
+    to pending for the next tick, and nothing is spawned."""
+    monkeypatch.setattr(schedule, "_fresh_host",
+                        lambda e: schedule._LEAVE_PENDING)
+    spawned_kw = []
+    monkeypatch.setattr(claude_spawn, "spawn_helper",
+                        lambda *a, **kw: spawned_kw.append(kw)
+                        or {"run_id": "r-new"})
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat",
+                            retry_of="", fresh_host=True)
+    schedule._send(schedule._claim(entry["id"], schedule._now()))
+    assert spawned_kw == []
+    stored = next(e for e in schedule.list_entries() if e["id"] == entry["id"])
+    assert stored["state"] == schedule.PENDING
+    assert not _stripe()._is_owned()  # the send lock was let go
+
+
+def test_d1707_send_holds_the_lock_across_the_spawn(monkeypatch, target):
+    owned = []
+    monkeypatch.setattr(schedule, "_fresh_host", lambda e: None)
+    monkeypatch.setattr(claude_spawn, "spawn_helper",
+                        lambda *a, **kw: owned.append(_stripe()._is_owned())
+                        or {"run_id": "r-new"})
+    monkeypatch.setattr(schedule, "_watch_turn", lambda entry, run_id: None)
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat",
+                            retry_of="", fresh_host=True)
+    schedule._send(schedule._claim(entry["id"], schedule._now()))
+    assert owned == [True]
+    assert not _stripe()._is_owned()
+
+
+def test_d1707_a_retry_entry_never_goes_into_the_live_host(monkeypatch,
+                                                           target):
+    """`_send` asks `_fresh_host`, not `_host_send`, for a `fresh_host` entry,
+    and spawns with the entry's model."""
+    calls = []
+    monkeypatch.setattr(schedule, "_host_send",
+                        lambda e: calls.append("host") or {"run_id": "h"})
+    monkeypatch.setattr(schedule, "_fresh_host",
+                        lambda e: calls.append("fresh") or None)
+    spawned_kw = []
+    monkeypatch.setattr(claude_spawn, "spawn_helper",
+                        lambda *a, **kw: spawned_kw.append(kw)
+                        or {"run_id": "r-new"})
+    monkeypatch.setattr(schedule, "_watch_turn", lambda entry, run_id: None)
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat", model="fable",
+                            retry_of="", fresh_host=True)
+    claimed = schedule._claim(entry["id"], schedule._now())
+    schedule._send(claimed)
+    assert calls == ["fresh"]
+    assert spawned_kw[0]["model"] == "fable"
+
+
+def _ended(text, offset):
+    """A reply that closed its turn, as the CLI writes it (`stop_reason`)."""
+    row = _reply(text, offset)
+    row["message"]["stop_reason"] = "end_turn"
+    return row
+
+
+def _working(offset):
+    """A tool call mid-turn: Claude still at work (`stop_reason` tool_use)."""
+    row = _tool_call(offset)
+    row["message"]["stop_reason"] = "tool_use"
+    return row
+
+
+@pytest.mark.parametrize("busy", ["tasks", "inbox"])
+def test_d1707_fresh_host_never_ends_a_busy_idle_host(monkeypatch, tmp_path,
+                                                      busy):
+    """No turn open, but background tasks still running (a server started with
+    run_in_background) or a follow-up already in its inbox: the host is busy,
+    the retry goes into it, and nothing is killed."""
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    if busy == "inbox":
+        (inbox / "m1.json").write_text("{}")
+    fake = _FakeAgent(host="r-idle", tasks=busy == "tasks", inbox=str(inbox))
+    _fake_pq(monkeypatch, fake)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) == {
+        "run_id": "r-idle"}
+    assert fake.killed == [] and [r for r, _ in fake.sent] == ["r-idle"]
+
+
+def test_d1707_fresh_host_holds_the_sessions_send_lock(monkeypatch):
+    """The busy check and the kill run under `claude_remote._locked`, the
+    stripe a page's send holds (`admit_call`)."""
+    from fused_render import claude_remote
+
+    held = []
+    real_locked = claude_remote._locked
+
+    class _Spy(_FakeAgent):
+        def _kill_tree(self, run_dir):
+            stripe = claude_remote._STRIPES[hash(SID) % len(
+                claude_remote._STRIPES)]
+            # An RLock held by this thread can be taken again without blocking;
+            # its `_is_owned` says whether this thread holds it.
+            held.append(stripe._is_owned())
+            super()._kill_tree(run_dir)
+
+    fake = _Spy(host="r-idle")
+    _fake_pq(monkeypatch, fake)
+    monkeypatch.setattr(claude_remote, "_locked", real_locked)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) is None
+    assert held == [True]
+
+
+def test_d1707_a_retry_that_failed_otherwise_is_not_joined(
+        client, projects_dir, target, spawned):
+    """The first retry died on "Please run /login" (an account switch half
+    done): with the comeback still booked, a second press is a NEW retry, not
+    "already retrying" with nothing sent."""
+    records = [_user("wire up the chart", -900), _tool_call(-895),
+               _limit(-890)]
+    _write(projects_dir, records)
+    _book_comeback(client, target)
+    first = _retry(client).json()["entry"]
+    schedule._update(first["id"], state=schedule.SENT, turn="failed",
+                     error="Please run /login", fired=_iso(-20),
+                     turn_at=_iso(-10), claude_session_id=SID)
+    login = _reply("Please run /login · API Error: 401", -10)
+    login["isApiErrorMessage"] = True
+    records += [_user(schedule.COMEBACK_PROMPT, -15), login]
+    _write(projects_dir, records)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["entry"]["id"] != first["id"]
+    assert len(spawned) == 2
+
+
+@pytest.mark.parametrize("turn", ["failed", "cancelled", "unknown"])
+def test_d1707_a_dead_retry_is_never_in_flight(target, turn):
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat", retry_of="")
+    schedule._update(entry["id"], state=schedule.SENT, turn=turn,
+                     fired=_iso(-5), claude_session_id=SID)
+    assert schedule.retry_in_flight(SID) is None
+
+
+def test_d1707_a_running_retry_is_in_flight(target):
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat", retry_of="")
+    schedule._update(entry["id"], state=schedule.SENT, turn="",
+                     fired=_iso(-5), claude_session_id=SID)
+    assert schedule.retry_in_flight(SID)["id"] == entry["id"]
+
+
+def test_d1707_a_press_after_a_dead_retry_on_an_unlimited_chat_is_409(
+        client, projects_dir, target, spawned):
+    """No limit left to retry and the last retry is over: a 409, never a 200
+    with nothing sent."""
+    records = [_user("wire up the chart", -900), _limit(-890)]
+    _write(projects_dir, records, cwd=str(target))
+    first = _retry(client).json()["entry"]
+    schedule._update(first["id"], state=schedule.SENT, turn="failed",
+                     error="Please run /login", fired=_iso(-20),
+                     turn_at=_iso(-10), claude_session_id=SID)
+    login = _reply("Please run /login · API Error: 401", -10)
+    login["isApiErrorMessage"] = True
+    records += [_user("wire up the chart", -15), login]
+    _write(projects_dir, records, cwd=str(target))
+    assert _retry(client).status_code == 409
+    assert len(spawned) == 1
+
+
+def test_d1707_two_presses_in_one_instant_make_one_retry(
+        projects_dir, target, spawned, monkeypatch):
+    """The card's Retry now and the banner's, pressed together: one entry, one
+    send, and the second press joins the first."""
+    import threading
+
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)], cwd=str(target))
+    real_create = schedule.create
+
+    def slow_create(*a, **kw):
+        time.sleep(0.2)  # wide enough for the other press to look meanwhile
+        return real_create(*a, **kw)
+
+    monkeypatch.setattr(schedule, "create", slow_create)
+    gate = threading.Barrier(2)
+    out = []
+
+    def press():
+        gate.wait()
+        out.append(schedule.retry_after_limit(SID, target=str(target),
+                                              backend="claude"))
+
+    threads = [threading.Thread(target=press) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(out) == 2 and all(r["ok"] for r in out)
+    assert len(spawned) == 1
+    assert out[0]["entry"]["id"] == out[1]["entry"]["id"]
+    assert len([e for e in schedule.list_entries() if "retry_of" in e]) == 1
+
+
+def test_d1707_a_steer_after_claude_worked_is_a_continue(
+        client, projects_dir, target, spawned):
+    """Claude was at work on the turn's first prompt when the reader steered,
+    and the limit hit: resending the steer alone would drop the task."""
+    _write(projects_dir, [_user("wire up the chart", -900), _working(-895),
+                          _user("use blue bars", -893), _limit(-890)],
+           cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1707_a_new_turn_after_a_finished_one_is_sent_again(
+        client, projects_dir, target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _ended("Wired.", -895), _user("now colour it", -893),
+                          _limit(-890)], cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == ["now colour it"]
+
+
+def test_d1707_resent_words_limited_again_go_once(client, projects_dir,
+                                                  target, spawned):
+    """The reader's words, resent and limited again: the words once, not
+    twice — an earlier attempt's limit row is the turn's start."""
+    _write(projects_dir, [_user("yohoo", -900), _limit(-890),
+                          _user("yohoo", -600), _limit(-590)],
+           cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == ["yohoo"]
+
+
+def test_d1707_an_empty_effort_the_press_sends_is_kept(
+        client, projects_dir, target, spawned):
+    """"Switch to <Model>" drops an effort the new model does not take: the
+    press's "" wins over the comeback's effort."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)])
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": schedule.COMEBACK_PROMPT,
+        "due": _iso(3600), "session_id": SID, "model": "fable",
+        "effort": "max", "title": schedule.COMEBACK_TITLE})
+    assert r.status_code == 200, r.text
+    assert _retry_with(client, model="opus", effort="").status_code == 200
+    assert (spawned[0]["model"], spawned[0]["effort"]) == ("opus", "")
+
+
+# ------------------------------------------- D1707: a reload shows a resend once
+
+
+def test_d1707_history_collapses_a_resend_the_limit_stopped(agent):
+    limit = {"role": "error", "text": "You've hit your Fable limit"}
+    turns = [{"role": "user", "text": "yohoo", "uuid": "u1"}, dict(limit),
+             {"role": "user", "text": "yohoo", "uuid": "u2"}, dict(limit),
+             {"role": "user", "text": " yohoo ", "uuid": "u3"},
+             {"role": "assistant", "text": "Yohoo!"}]
+    out = agent._collapse_limit_resends(turns)
+    assert [t["role"] for t in out] == ["user", "assistant"]
+    assert out[0]["uuid"] == "u3" and out[0]["aliases"] == ["u1", "u2"]
+
+
+def test_d1707_history_keeps_a_repeat_that_got_an_answer(agent):
+    turns = [{"role": "user", "text": "again", "uuid": "u1"},
+             {"role": "assistant", "text": "ok"},
+             {"role": "error", "text": "API Error: 529"},
+             {"role": "user", "text": "again", "uuid": "u2"}]
+    assert agent._collapse_limit_resends(turns) == turns
+
+
+def test_d1707_history_never_collapses_a_send_with_no_words(agent):
+    limit = {"role": "error", "text": "usage limit"}
+    turns = [{"role": "user", "text": "", "uuid": "u1"}, limit,
+             {"role": "user", "text": "", "uuid": "u2"}]
+    assert agent._collapse_limit_resends(turns) == turns
+    adjacent = [{"role": "user", "text": "hi", "uuid": "u1"},
+                {"role": "user", "text": "hi", "uuid": "u2"}]
+    assert agent._collapse_limit_resends(adjacent) == adjacent
+
+
+def test_d1707_history_collapses_before_dropping_resolved_errors(agent):
+    """A reply after the last resend resolves every limit row, and
+    `_drop_resolved_errors` takes them out — leaving the copies back to back,
+    where nothing could tell a resend from two messages. So `_history`
+    collapses first."""
+    limit = {"role": "error", "text": "You've hit your Fable limit"}
+    turns = [{"role": "user", "text": "yohoo", "uuid": "u1"}, dict(limit),
+             {"role": "user", "text": "yohoo", "uuid": "u2"},
+             {"role": "assistant", "text": "Yohoo!"}]
+    out = agent._drop_resolved_errors(agent._collapse_limit_resends(turns))
+    assert [t.get("uuid") for t in out if t["role"] == "user"] == ["u2"]
+    src = open(agent.__file__, encoding="utf-8").read()
+    assert "_drop_resolved_errors(_collapse_limit_resends(turns))" in src
+
+
+def test_d1707_a_retry_now_raises_no_scheduled_message_toast():
+    """A Retry now that dies on the limit again must not toast "Scheduled
+    message failed": the reader pressed it in their chat, which re-draws the
+    limit card. Every other entry still narrates."""
+    before = len(schedule.event_log())
+    schedule._emit(schedule.EVENT_FAILED,
+                   {"id": "r1", "message": "hi", "retry_of": ""}, "limit")
+    assert len(schedule.event_log()) == before
+    schedule._emit(schedule.EVENT_FAILED, {"id": "s1", "message": "hi"}, "x")
+    assert schedule.event_log()[-1]["entry_id"] == "s1"
+
+
+# --------------------------------------------- D1707: review round (PR #3032)
+
+
+def test_d1707_a_busy_host_retry_runs_on_the_pressed_model(monkeypatch):
+    """"Switch to <Model>" into a busy host: the model rides as a `set_model`
+    (`agent._send`'s model), never an effort (that would respawn)."""
+    fake = _FakeAgent(turn="r-busy", host="r-busy")
+    got = []
+    fake._send = lambda run_id, text, read_dirs, model, effort, mode: (
+        got.append((model, effort)) or {"sent": True})
+    _fake_pq(monkeypatch, fake)
+    _REAL_FRESH_HOST({"session_id": SID, "target": "/p", "model": "opus",
+                      "effort": "max"})
+    assert got == [("opus", "")]
+
+
+def test_d1707_an_unechoed_follow_up_makes_the_host_busy(monkeypatch, tmp_path):
+    run = tmp_path / "runs" / "r-idle"
+    run.mkdir(parents=True)
+    (run / "pending_echo").write_text("1234\n")
+    fake = _FakeAgent(host="r-idle")
+    fake.RUNS = str(tmp_path / "runs")
+    _fake_pq(monkeypatch, fake)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) == {
+        "run_id": "r-idle"}
+    assert fake.killed == []
+    # Every send taken back: nothing is outstanding, the host may go.
+    (run / "pending_echo").write_text("1234\nx\n")
+    fake.sent.clear()
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) is None
+    assert fake.killed == [str(run)]
+
+
+def test_d1707_a_host_check_that_fails_past_the_lookup_waits(monkeypatch):
+    fake = _FakeAgent(host="r-idle")
+
+    def boom(run_dir):
+        raise RuntimeError("ps failed")
+
+    fake._turn_state = boom
+    _fake_pq(monkeypatch, fake)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) \
+        is schedule._LEAVE_PENDING
+
+
+def test_d1707_a_deferred_retry_reports_waiting(client, projects_dir, target,
+                                                spawned, monkeypatch):
+    """The old process still closing: the retry stays pending, and the press
+    says so — never "" (which the banner reads as done)."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
+           cwd=str(target))
+    monkeypatch.setattr(schedule, "_fresh_host",
+                        lambda e: schedule._LEAVE_PENDING)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["queued"] is True and body["note"] == schedule.RETRY_WAITING
+    assert body["entry"]["state"] == schedule.PENDING
+    assert spawned == []
+
+
+def test_d1707_a_press_never_runs_a_waiting_immediate_message(target):
+    """An `immediate` one-off the reader scheduled is not the chat's resend
+    until it is going out: a press neither joins nor runs it."""
+    entry = schedule.create(str(target), "ship it", schedule._now(),
+                            session_id=SID, immediate=True)
+    assert schedule.retry_in_flight(SID, resay=True) is None
+    schedule._update(entry["id"], state=schedule.SENDING)
+    assert schedule.retry_in_flight(SID, resay=True)["id"] == entry["id"]
+
+
+def test_d1707_a_press_restates_only_a_retry_still_pending(target):
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat", retry_of="",
+                            model="fable")
+    assert schedule._set_if_pending(entry["id"], model="opus")
+    schedule._update(entry["id"], state=schedule.SENDING)
+    assert not schedule._set_if_pending(entry["id"], model="haiku")
+    stored = next(e for e in schedule.list_entries() if e["id"] == entry["id"])
+    assert stored["model"] == "opus"
+
+
+def test_d1707_an_empty_row_model_falls_back_to_the_comeback(
+        client, projects_dir, target, spawned):
+    """No model on the press and none on the row: the comeback's, not ""."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)])
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": schedule.COMEBACK_PROMPT,
+        "due": _iso(3600), "session_id": SID, "model": "fable",
+        "effort": "high", "title": schedule.COMEBACK_TITLE})
+    assert r.status_code == 200, r.text
+    assert _retry(client).status_code == 200
+    assert (spawned[0]["model"], spawned[0]["effort"]) == ("fable", "high")
+
+
+def test_d1707_a_command_after_the_limit_is_a_continue(client, projects_dir,
+                                                       target, spawned):
+    """prompt → limit → /review → limit: the command replaced the prompt, so
+    the retry continues rather than resend the older words."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user("<command-name>/review</command-name>\n"
+                                "<command-message>review</command-message>\n"
+                                "<command-args></command-args>", -600),
+                          _limit(-590)], cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1707_a_tail_window_on_a_line_boundary_keeps_its_first_line(tmp_path):
+    from fused_render.server.routers import tasks as router
+
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(b"aaaa\nbbbb\ncccc\n")
+    # The window opens exactly at "bbbb": a complete line, kept.
+    lines, whole = router._tail_window(str(path), 10)
+    assert not whole and lines == ["bbbb", "cccc"]
+    # Opening mid-line drops only the partial piece.
+    lines, _ = router._tail_window(str(path), 8)
+    assert lines == ["cccc"]
+
+
+def test_d1707_a_model_switch_above_the_prompt_still_resends_it(
+        client, projects_dir, target, spawned):
+    """The reported chat: a reply on Haiku, `/model fable`, then "yohoo",
+    which the Fable limit stopped. The command ended the turn BEFORE the
+    prompt; it did not replace it, so Retry now sends "yohoo" again — not
+    "continue the task", which is answered "nothing to pick back up"."""
+    _write(projects_dir, [_user("hello", -900), _reply("Hello!", -895),
+                          _user("<command-name>/model</command-name>\n"
+                                "<command-message>model</command-message>\n"
+                                "<command-args>fable</command-args>", -893),
+                          _user("yohoo", -892), _model_limit(-890)],
+           cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == ["yohoo"]

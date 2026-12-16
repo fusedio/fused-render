@@ -851,8 +851,9 @@ export interface ScheduleWatcherDeps {
    * run", or a chat would adopt nothing on a blip and then never look again.
    */
   onSessions?(sessions: Map<string, string>): void;
-  /** A ◷ row in the transcript. */
-  addNote(text: string): void;
+  /** A ◷ row in the transcript; `retire: "limit"` for one a reply after the
+   *  usage limit makes stale (`NoteTurn.retire`). */
+  addNote(text: string, opts?: { retire?: "limit" }): void;
   /** `params.set("run", id, {history:"replace"})` — a reload, or a mode switch
    *  that remounts this frame, re-attaches from the param (T:17437). */
   setRunParam(runId: string): void;
@@ -1020,7 +1021,10 @@ export function createScheduleWatcher(deps: ScheduleWatcherDeps): ScheduleWatche
       // message is running now" is a sentence about the calendar, and it
       // read as noise above a turn they had just pressed for. `schedIsCalendar`
       // is the same classifier the composer lock uses.
-      if (schedIsCalendar(entry)) deps.addNote(NOTE_OURS);
+      // …NOR FOR A RETRY'S (`retry_of`): Retry now is a press, not a calendar
+      // entry. The comeback's note is the limit's and goes with it.
+      if (schedIsCalendar(entry) && entry.retry_of === undefined)
+        deps.addNote(NOTE_OURS, schedIsComeback(entry) ? { retire: "limit" } : undefined);
       attached.add(runId);
       deps.setRunParam(runId);
       await deps.resumeRun(runId);

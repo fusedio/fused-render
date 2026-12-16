@@ -2187,7 +2187,7 @@ async function performRun(
  *     (schedule-lib.taskChips) — nobody planned this for a time.
  */
 export async function performRetry(
-  task: Pick<Task, "backend">,
+  task: Pick<Task, "backend"> & Partial<Pick<Task, "model" | "effort">>,
   action: RetryAction,
 ): Promise<string> {
   if (action.kind === "run") {
@@ -2205,6 +2205,10 @@ export async function performRetry(
     // The thread's own agent (D2): a create naming none is pinned to the
     // current default.
     ...(task.backend ? { backend: task.backend } : {}),
+    // …and its own model and effort: a resay naming none ran on the CLI
+    // default, not the model the chat shows.
+    ...(task.model ? { model: task.model } : {}),
+    ...(task.effort ? { effort: task.effort } : {}),
     delay_seconds: 1,
     immediate: true,
   });
@@ -2256,14 +2260,19 @@ async function performForceStart(task: Task): Promise<void> {
  *  comeback stays until a reply retires it). Returns the server's note when
  *  the continue could not go this second, "" when it went. Refusals THROW,
  *  like performForceStart, so each caller puts them in its own note line. */
-async function performLimitRetry(task: Task): Promise<string> {
-  const res = await retryAfterLimit(task.key);
+export async function performLimitRetry(task: Task): Promise<string> {
+  // The row's own model and effort, so the retry keeps the chat's model.
+  // Only what the row names: an absent key lets the server read the row itself.
+  const res = await retryAfterLimit(task.key, {
+    ...(task.model ? { model: task.model } : {}),
+    ...(task.effort ? { effort: task.effort } : {}),
+  });
   return res.note || "";
 }
 
 /** Whether a row offers Retry now: paused on the usage limit, with a
  *  conversation to continue (a `pending:` row has none). */
-function canRetryLimit(task: Task): boolean {
+export function canRetryLimit(task: Task): boolean {
   return isUsageLimited(task) && !!task.session_id;
 }
 

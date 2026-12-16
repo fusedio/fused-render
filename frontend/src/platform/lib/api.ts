@@ -5012,11 +5012,23 @@ export interface LimitRetryResult {
  * for the booked comeback. Sends the continue prompt now into the same
  * session; the comeback stays booked until a reply retires it (server-side),
  * so a retry that is still limited leaves exactly one comeback behind.
- * `key` is the task key, which for a conversation is its session id.
- * Refusals THROW (404 no such task, 409 not paused on the limit).
+ * `key` is the task key, which for a conversation is its session id; `opts`
+ * carries the chat's model and effort (body > task row > comeback, server-side).
+ * A second press while a retry runs answers ok. Refusals THROW (404 no such task).
  */
-export function retryAfterLimit(key: string): Promise<LimitRetryResult> {
-  return postJson<LimitRetryResult>("/api/tasks/limit/retry", { key });
+export function retryAfterLimit(
+  key: string,
+  opts: { model?: string; effort?: string } = {},
+): Promise<LimitRetryResult> {
+  // The chat's own model and effort ride along so the retry runs on what the
+  // composer shows, not the CLI default. A key left out (undefined) lets the
+  // server fall back to the task row, then the booked comeback; a key SENT is
+  // used as given, "" included — "Switch to <Model>" drops an effort the new
+  // model does not take (D1707).
+  const body: { key: string; model?: string; effort?: string } = { key };
+  if (opts.model !== undefined) body.model = opts.model;
+  if (opts.effort !== undefined) body.effort = opts.effort;
+  return postJson<LimitRetryResult>("/api/tasks/limit/retry", body);
 }
 
 /** A card decision routed through the queue: the same body the agent's own

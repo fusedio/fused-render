@@ -941,6 +941,10 @@ export interface HistoryUserTurn {
   /** App-state block stripped. */
   text: string;
   uuid: string;
+  /** The uuids of earlier copies of this message that the usage limit made
+   *  us send again, folded into this one (agent.py `_collapse_limit_resends`,
+   *  D1707). */
+  aliases?: string[];
   /** The transcript record's own `timestamp`, as epoch SECONDS (agent.py
    *  `_row_ts`). ABSENT — never `0` — on a row with no parseable stamp, which
    *  is why it is optional rather than defaulted: `0` is a real instant and the

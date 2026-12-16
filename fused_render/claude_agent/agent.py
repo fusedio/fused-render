@@ -10821,7 +10821,10 @@ def _account_error(error: str, backend: str = "") -> str:
         return ("Claude Code isn't logged in. Sign in from Preferences → "
                 "Agents (or run `claude auth login` in a terminal), then "
                 "start a new chat here. Help: %s-login (%s)" % (GUIDE_URL, error))
-    if any(m in low for m in _LIMIT_ERROR_MARKERS.get(backend, ())):
+    if any(m in low for m in _LIMIT_ERROR_MARKERS.get(backend, ())) or (
+            backend == "claude" and _HIT_LIMIT_RE.search(low)):
+        # Claude's per-model limit ("You've hit your Fable limit") is the
+        # plan's limit too (D1707), as `_is_limit_error` reads it.
         if backend == "copilot":
             return ("Your GitHub Copilot plan's request budget was reached. "
                     "Wait for it to reset, or upgrade the plan, then try again. "
@@ -10851,6 +10854,11 @@ def _account_error(error: str, backend: str = "") -> str:
 #: reached", "You've hit your session limit", and the newer "You've hit your
 #: 5-hour limit" / "…weekly limit…" (CLI 2.1.3xx).
 _CLAUDE_LIMIT_WORDS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
+#: …and the per-model sentence, which names the model instead of the window:
+#: "You've hit your Fable limit · resets Dec 17 at 8:30pm (Asia/Calcutta).
+#: Switch to another model to continue." Any "hit your <x> limit" but a rate
+#: limit (D1707). The same pattern as tasks.py and schedule.py, pinned equal.
+_HIT_LIMIT_RE = re.compile(r"\bhit your ([\w .\-]{1,40}?)(?<!\brate) limit\b")
 
 
 def _is_limit_error(text: str) -> bool:
@@ -10858,7 +10866,8 @@ def _is_limit_error(text: str) -> bool:
     `_account_error` rewrites on, so the two can never disagree about which
     failures are "a clock" rather than "a break"."""
     low = (text or "").lower()
-    return any(w in low for w in _CLAUDE_LIMIT_WORDS)
+    return (any(w in low for w in _CLAUDE_LIMIT_WORDS)
+            or bool(_HIT_LIMIT_RE.search(low)))
 
 
 def _is_limit_turn(turn: dict) -> bool:
@@ -10870,6 +10879,59 @@ def _is_limit_turn(turn: dict) -> bool:
         return True
     quota = turn.get("quota")
     return isinstance(quota, dict) and quota.get("status") == "rejected"
+
+
+def _collapse_limit_resends(turns: list, now: float = None) -> list:
+    """`turns` with each message the usage limit made us SEND AGAIN shown once
+    (D1707).
+
+    Retry now resends the reader's words (or the continue prompt) when the
+    limit stopped them before any reply, and every resend is a real user row:
+    a reload drew "yohoo" five times where the live chat drew one. So a user
+    turn whose words equal the NEXT user turn's, with only usage-limit rows
+    between them (at least one; no reply, no tool call) that the conversation
+    has already moved past (`_drop_resolved_errors` would drop each: a reply
+    or a newer limit after it, or its reset gone by), is the same message sent
+    again — it goes, with those rows, and the LATEST is kept: its uuid is the
+    one that got answered. The dropped uuids ride on the kept turn as
+    `aliases`, so a `?msg=` naming one still lands.
+
+    Not collapsed: a send with no words (a screenshot alone); a message
+    repeated after Claude answered it; copies with any OTHER failure between
+    them (a reader who retried a broken send sees what happened each time);
+    and copies whose limit row still binds (a retry in flight, or one that
+    died on something else) — that row is the card the reader acts on.
+
+    Run BEFORE `_drop_resolved_errors`, which would take the limit rows out
+    from between the two and leave them reading as two messages back to
+    back."""
+    def words(turn: dict) -> str:
+        return " ".join(str(turn.get("text") or "").split())
+
+    standing = {id(t) for t in _drop_resolved_errors(turns, now)}
+
+    def passed_limit(turn: dict) -> bool:
+        return (turn.get("role") == "error" and _is_limit_turn(turn)
+                and id(turn) not in standing)
+
+    out: list = []
+    last_user = -1
+    for turn in turns:
+        if turn.get("role") == "user":
+            prev = out[last_user] if last_user >= 0 else None
+            between = out[last_user + 1:]
+            said = words(turn)
+            if (prev is not None and said and between
+                    and all(passed_limit(t) for t in between)
+                    and words(prev) == said):
+                aliases = [*(prev.get("aliases") or []),
+                           *([prev["uuid"]] if prev.get("uuid") else [])]
+                del out[last_user:]
+                if aliases:
+                    turn = {**turn, "aliases": aliases}
+            last_user = len(out)
+        out.append(turn)
+    return out
 
 
 def _drop_resolved_errors(turns: list, now: float = None) -> list:
@@ -16343,7 +16405,10 @@ def _history(file: str, session_id: str, app_reads: bool = False,
     # An error row the conversation has outlived (a reply after it; for the
     # plan limit, its reset behind us too) is dropped here rather than drawn:
     # the card says "fix this, then try again", and both halves are over.
-    turns = _drop_resolved_errors(turns)
+    # A message the usage limit made us send again is one bubble (D1707) —
+    # collapsed first, while the failures between its copies still show they
+    # were never answered.
+    turns = _drop_resolved_errors(_collapse_limit_resends(turns))
     # ...and whether the last of those turns was ENDED BY THE USER. The
     # transcript cannot say — a killed run just stops writing — so it is read
     # off the run dir (`_stopped_last`) and reported on the turn it belongs to,
