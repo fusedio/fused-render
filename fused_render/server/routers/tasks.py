@@ -11360,12 +11360,15 @@ def _tail_window(path: str, size: int) -> tuple[list[str] | None, bool]:
         with open(path, "rb") as fh:
             fh.seek(0, os.SEEK_END)
             total = fh.tell()
-            fh.seek(max(0, total - size))
+            whole = total <= size
+            # One byte BEFORE the window too: a window that opens right on a
+            # line boundary then starts with that "\n", and dropping the
+            # first (partial) piece drops only "" — never a complete line.
+            fh.seek(0 if whole else total - size - 1)
             chunk = fh.read().decode("utf-8", "replace")
     except OSError:
         return None, True
     lines = chunk.split("\n")
-    whole = total <= size
     if not whole and lines:
         lines = lines[1:]
     return [ln for ln in lines if ln.strip()], whole
@@ -11437,16 +11440,19 @@ def _resend_from(lines: list[str], whole: bool = False) -> str | None:
         if _interrupt_at(obj) is not None:
             # Under the turn's prompts: the turn before was stopped there.
             return turn_start()
+        message = obj.get("message")
+        raw = tasks_store.first_text(message.get("content")
+                                     if isinstance(message, dict) else "")
+        if not obj.get("isMeta") and tasks_store.slash_command(raw):
+            # A command — asked BEFORE `_prompt`, which files its envelope as
+            # machinery and would let the walk cross it to an older prompt
+            # the command replaced. Continue, never resend.
+            return ""
         prompt = _prompt(obj)
         if prompt is None:
             continue
         if not limited:
             return ""  # a prompt AFTER the limit row: not the limited turn
-        message = obj.get("message")
-        raw = tasks_store.first_text(message.get("content")
-                                     if isinstance(message, dict) else "")
-        if tasks_store.slash_command(raw):
-            return ""
         words = tasks_store.strip_machinery(raw).strip()
         if not words or schedule._said(words) == schedule._said(
                 schedule.COMEBACK_PROMPT):
@@ -11528,6 +11534,8 @@ def api_limit_retry(body: dict = Body(...),
     # key falls back to the task row, then the comeback (D1707).
     model = str(body.get("model") or "").strip() if "model" in body else None
     effort = str(body.get("effort") or "").strip() if "effort" in body else None
+    pressed = {k: v for k, v in (("model", model), ("effort", effort))
+               if v is not None}
     comeback = bool(schedule.pending_comebacks(session))
     task = _collect().get(key)
     if task is None and not comeback:
@@ -11545,9 +11553,11 @@ def api_limit_retry(body: dict = Body(...),
         _place(task)
         # THE CHAT'S MODEL (D1707): a retry with none spawned on the CLI's
         # default — Haiku under a chat on Fable.
+        # An EMPTY row value is no value: None still lets the scheduler fall
+        # back to the booked comeback's.
         row_model, row_effort = _row_settings(task, tasks_store.settings_state())
-        model = row_model if model is None else model
-        effort = row_effort if effort is None else effort
+        model = (row_model or None) if model is None else model
+        effort = (row_effort or None) if effort is None else effort
     if not comeback:
         if not limited:
             # A SECOND PRESS, or one after the chat's own "send it again":
@@ -11555,6 +11565,11 @@ def api_limit_retry(body: dict = Body(...),
             # and no limit to retry is refused.
             going = schedule.retry_in_flight(session, resay=True)
             if going is not None and going.get("state") == schedule.PENDING:
+                if pressed:
+                    # This press's model and effort, onto the retry still
+                    # waiting — never onto one the scheduler has claimed.
+                    schedule._set_if_pending(str(going.get("id") or ""),
+                                             **pressed)
                 outcome = schedule.run_now(str(going.get("id") or ""),
                                            after_limit=True)
                 tasks_watch.notify({key})

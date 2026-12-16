@@ -813,6 +813,10 @@ def dispatch_entry(entry_id: str, now: datetime | None = None) -> dict | None:
         stored = next((e for e in _read()
                        if str(e.get("id") or "") == entry_id), None)
     stored = stored or claimed
+    if stored.get("state") == PENDING:
+        # `_send` put a Retry now back (`_LEAVE_PENDING`, D1707): nothing
+        # went, which is the manager's "not now", never a started run.
+        raise SpawnBusy(f"{entry_id}: the chat's last process is still closing")
     return {"run_id": str(stored.get("run_id") or ""),
             "session_id": str(stored.get("session_id")
                               or stored.get("claude_session_id") or "")}
@@ -2463,6 +2467,23 @@ def set_priority(entry_ids: list[str], value: bool) -> dict:
     return {"updated": updated, "refused": refused}
 
 
+def _set_if_pending(entry_id: str, **fields) -> bool:
+    """Write `fields` onto an entry only while it is still PENDING, in one step
+    under the store lock `_claim` takes — so a press can never restate the
+    settings of a send the scheduler has already claimed (it would read one
+    model and have run on another, D1707). True when written."""
+    with _store_lock():
+        entries = _read()
+        for entry in entries:
+            if entry.get("id") == entry_id:
+                if entry.get("state") != PENDING:
+                    return False
+                entry.update(fields)
+                _write(entries)
+                return True
+    return False
+
+
 def _update(entry_id: str, **fields) -> None:
     """Merge `fields` into one entry, re-reading under the lock so a concurrent
     cancel or create is not clobbered by a stale copy."""
@@ -2973,10 +2994,18 @@ def _host_send(entry: dict) -> dict | None:
         return None
 
 
-def _deliver(agent, session: str, run_id: str, entry: dict) -> dict | None:
+def _deliver(agent, session: str, run_id: str, entry: dict,
+             model: str = "") -> dict | None:
     """`_host_send`'s write into the live host `run_id`, and how it went:
     `{"run_id"}` sent, the refusal dict for a disabled agent / Remote Control
-    hold, None for a host that died between the lookup and the write."""
+    hold, None for a host that died between the lookup and the write.
+
+    `model` is "" for every scheduled message (see `_host_send`), and the
+    entry's own model ONLY for a Retry now into a busy host (D1707): that
+    press is the chat's own, and its model — "Switch to <Model>" — must be the
+    one the retry runs on. A changed model is a `set_model` the CLI applies
+    before the message (`agent._send`); effort never rides, since a changed
+    effort respawns the host and kills the work that made it busy."""
     logger.debug(
         "%s: delivered into the live host %s with its own model/effort; "
         "%d attachment dirs not pre-granted", entry.get("id"), run_id,
@@ -2987,7 +3016,7 @@ def _deliver(agent, session: str, run_id: str, entry: dict) -> dict | None:
     # keep it from queueing a `set_model`/`set_permission_mode` the CLI
     # would apply for the rest of somebody's live session.
     res = claude_remote.admit([session], agent._send, run_id,
-                              _composed(entry), "", "", "", "")
+                              _composed(entry), "", model, "", "")
     if isinstance(res, dict) and res.get("sent"):
         return {"run_id": run_id}
     if isinstance(res, dict) and (res.get("reason") == "backend_disabled"
@@ -3044,7 +3073,7 @@ def _fresh_host(entry: dict) -> dict | None:
     agent = _pq().agent_module()
     if agent is None:
         return None
-    busy = ""
+    busy = seen = ""
     try:
         # The caller (`_send`) already holds this stripe across the spawn
         # too; re-entrant, so taking it here is free and keeps this safe alone.
@@ -3056,8 +3085,10 @@ def _fresh_host(entry: dict) -> dict | None:
                              .get("run_id") or "")
                 if not run_id:
                     return None
+                seen = run_id
                 run_dir = os.path.join(agent.RUNS, run_id)
-                if claude_remote._busy(agent, run_dir):
+                if (claude_remote._busy(agent, run_dir)
+                        or _echo_outstanding(agent, run_dir)):
                     busy = run_id
                 else:
                     agent._kill_tree(run_dir)
@@ -3076,11 +3107,33 @@ def _fresh_host(entry: dict) -> dict | None:
             # BUSY: into that host, whatever the queue flag says — never a
             # spawn beside it. A write that did not land waits for the next
             # tick rather than spawning.
-            return _deliver(agent, session, busy, entry) or _LEAVE_PENDING
-    except Exception:  # noqa: BLE001 — no host we can read is a spawn
+            return (_deliver(agent, session, busy, entry,
+                             model=str(entry.get("model") or ""))
+                    or _LEAVE_PENDING)
+    except Exception:  # noqa: BLE001 — no registry we can read is a spawn
         logger.debug("could not end the idle host of %s", session,
                      exc_info=True)
-    return _LEAVE_PENDING if busy else None
+    # …but once a host WAS found, a failure past that point may have left it
+    # alive: a spawn would be a second CLI beside it. The next tick retries.
+    return _LEAVE_PENDING if (busy or seen) else None
+
+
+def _echo_outstanding(agent, run_dir: str) -> bool:
+    """Has this host taken a follow-up from its inbox that the CLI has not
+    echoed yet (`pending_echo`, written by `agent._send`), not every one of
+    them taken back (`_ECHO_CANCELLED`)? Then it is busy: ending it would lose
+    a message the page was told was sent (D1707). A marker the next poll has
+    not cleared yet reads busy too — the retry then goes into the host, which
+    is the safe side."""
+    try:
+        with open(os.path.join(run_dir, "pending_echo"), encoding="utf-8") as fh:
+            tokens = fh.read().split()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    cancel = str(getattr(agent, "_ECHO_CANCELLED", "x"))
+    return len([t for t in tokens if t != cancel]) > tokens.count(cancel)
 
 
 def _ungranted_dirs(agent, run_id: str, entry: dict) -> int:
@@ -5123,6 +5176,16 @@ def run_now(entry_id: str, now: datetime | None = None, *,
         stored = next((e for e in _read()
                        if str(e.get("id") or "") == entry_id), None)
     stored = stored or claimed
+    if stored.get("state") == PENDING:
+        # `_send` put it back (a Retry now whose chat's old process is still
+        # closing, `_LEAVE_PENDING`, D1707): nothing went, so the folder claim
+        # this call took is let go, and the answer says it is waiting.
+        if held:
+            _release_folder(manager, task_key)
+        elif absorbed:
+            _uncount_folder(manager, entry, task_key, token)
+        return {"ok": False, "found": True, "entry": stored, "queued": True,
+                "reason": RETRY_WAITING}
     if manager is not None:
         # THE FOLDER IS ALREADY OURS (the claim above); this RE-FILES the owner
         # under the names the send just produced — the run it created and the
@@ -5598,6 +5661,10 @@ def _asked_again(entry: dict) -> bool:
     return "resent_from" in entry or "retry_of" in entry
 
 
+# What a Retry now that could not go this second says (`run_now`, D1707).
+RETRY_WAITING = ("waiting for the chat's last process to close — the retry "
+                 "goes in a moment")
+
 # How long a Retry now that has gone out is still "the retry" a second press
 # joins rather than repeats (D1707), unless its run has already ended on the
 # limit again.
@@ -5641,9 +5708,15 @@ def retry_in_flight(session_id: str, now: datetime | None = None,
         if _comeback_session(entry) != session_id \
                 and str(entry.get("claude_session_id") or "") != session_id:
             continue
-        if not ("retry_of" in entry or (resay and entry.get("immediate"))):
+        retry = "retry_of" in entry
+        if not (retry or (resay and entry.get("immediate"))):
             continue
         state = entry.get("state")
+        if state == PENDING and not retry:
+            # A waiting `immediate` entry may be any one-off the reader
+            # scheduled: only one ALREADY going out is the chat's resend. A
+            # press never runs it.
+            continue
         if state in (PENDING, SENDING):
             return dict(entry)
         if state != SENT:
@@ -5757,8 +5830,9 @@ def _retry_after_limit(session_id: str, target: str, backend: str,
     if joined is not None and joined.get("state") == PENDING:
         waiting_id = str(joined.get("id") or "")
         if pressed:
-            # The press says which model the chat is on NOW (D1707).
-            _update(waiting_id, **pressed)
+            # The press says which model the chat is on NOW (D1707) — only
+            # while nothing has claimed it yet.
+            _set_if_pending(waiting_id, **pressed)
         outcome = run_now(waiting_id, now, after_limit=True)
         with _lock:
             stored = next((e for e in _read()

@@ -1653,6 +1653,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
         announceTasksChanged();
       })
       .catch((err: unknown) => {
+        // Not once a reply has retired this limit (D1707): no follow-up is
+        // wanted any more, so its failure is no news.
+        if ((retiredAt.get(sessionId) ?? 0) !== retiredMark) return;
         addNote(
           "Could not schedule the follow-up: " + (err instanceof Error ? err.message : String(err)),
           "\u25f7",

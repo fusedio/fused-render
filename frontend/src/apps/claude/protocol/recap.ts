@@ -18,7 +18,6 @@
 // with a red row about a summary they did not ask for is strictly worse than a
 // chat that greets them with nothing.
 import { getJson } from "@platform/lib/api";
-import { isContinuePrompt } from "./quota";
 import { isInterruptMark } from "./wire";
 
 /** The server's answer. `text: ""` means "nothing to show" — never an error. */
@@ -83,14 +82,10 @@ export interface AnchorableTurn {
  * interrupt row's uuid, which matches nothing in the log.
  */
 export function isAnchorableTurn(turn: AnchorableTurn | undefined): boolean {
-  return (
-    !!turn &&
-    turn.role === "user" &&
-    !!turn.uuid &&
-    !isInterruptMark(turn.text) &&
-    // The usage limit's continue prompt is drawn as a note too (D1707).
-    !isContinuePrompt(turn.text)
-  );
+  // The usage limit's continue prompt is drawn as a note too, but it KEEPS
+  // its `data-msg` (D1707): a continuation is a new position, so the recap
+  // anchored there is fresh after a retry, and the fold can land on it.
+  return !!turn && turn.role === "user" && !!turn.uuid && !isInterruptMark(turn.text);
 }
 
 /**
@@ -128,8 +123,6 @@ export function recapAnchor(turns: ReadonlyArray<AnchorableTurn>): string | null
     // The interrupt marker is not a position the log can be scrolled to, so it
     // is not the end of the search either.
     if (isInterruptMark(t.text)) continue;
-    // …nor is the usage limit's continue prompt, drawn as a note (D1707).
-    if (isContinuePrompt(t.text)) continue;
     if (isAnchorableTurn(t)) return t.uuid ?? null;
     // The last user turn, with nothing to ask the endpoint about yet: a live
     // send whose transcript record has not come back. Not the turn before it.

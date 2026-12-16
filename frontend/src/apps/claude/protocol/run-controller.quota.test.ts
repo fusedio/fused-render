@@ -282,7 +282,8 @@ describe("after the limit", () => {
     await flush();
     const state = c.getState();
     expect(state.trouble).toBeNull();
-    expect(state.turns.map((t) => t.role)).toEqual(["user", "note", "user", "assistant"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "user", "assistant"]);
     expect(cancelled.sort()).toEqual(["e1", "old", "older", "skewed"]);
   });
 
@@ -481,7 +482,8 @@ describe("a tool-only reply", () => {
     await flush();
     await c.sendMessage("try again");
     await flush();
-    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "note", "user", "assistant"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "user", "assistant"]);
     expect(c.getState().trouble).toBeNull();
     expect(cancelled).toEqual(["e1"]);
   });
@@ -509,7 +511,8 @@ describe("a tool-only reply", () => {
     await flush();
     const send = c.sendMessage("try again");
     for (let i = 0; i < 50 && !c.getState().turns.some((t) => t.role === "assistant"); i++) await flush();
-    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "note", "user", "assistant"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "user", "assistant"]);
     expect(polls).toBeLessThan(4); // the done poll has not happened: this is mid-run
     expect(c.getState().trouble).toBeNull();
     await send;
@@ -542,7 +545,8 @@ describe("a tool-only reply", () => {
     await c.sendMessage("try again");
     await flush();
     const state = c.getState();
-    expect(state.turns.map((t) => t.role)).toEqual(["user", "error", "user", "note", "user", "assistant"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "error", "user", "user", "assistant"]);
     expect(state.trouble).toBeNull();
   });
 
@@ -570,7 +574,8 @@ describe("a tool-only reply", () => {
     await flush();
     await c.sendMessage("try again");
     await flush();
-    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "note", "user", "assistant"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "user", "assistant"]);
     expect(c.getState().trouble).toBeNull();
     expect(cancelled).toEqual(["e1"]);
   });
@@ -1298,7 +1303,8 @@ describe("restored and repeated failures", () => {
     await flush();
     const state = c.getState();
     // The first stop's row went with the reply; the second stop has its own.
-    expect(state.turns.map((t) => t.role)).toEqual(["user", "note", "error", "note"]);
+    // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "error", "note"]);
     expect(state.trouble?.kind).toBe("limit");
   });
 });

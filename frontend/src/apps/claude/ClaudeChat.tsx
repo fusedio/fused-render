@@ -6314,14 +6314,16 @@ function ChatBody(props: ChatBodyProps) {
   // lists, while the composer is still on the limited one. Pressed, the pill
   // moves to it (recorded like a pick) and the same retry runs on it.
   const limitedModel = state.trouble?.kind === "limit" ? limitedModelOf(state.trouble.message) : "";
+  const settingsFixed = !!props.settingsFixed;
   const switchTo = useMemo(() => {
-    if (!limitedModel || !state.sessionId) return null;
+    // A chat whose settings are fixed (an expert's) never offers another model.
+    if (!limitedModel || !state.sessionId || settingsFixed) return null;
     const labels = modelLabelsOf(defaults.backend);
     const list = modelsOf(defaults.backend).map((id) => ({ id, label: labels[id] || id }));
     const cur = list.find((m) => m.id === defaults.model);
     const onLimited = !!cur && switchModelFor(limitedModel, [cur]) === null;
     return onLimited ? switchModelFor(limitedModel, list) : null;
-  }, [limitedModel, state.sessionId, defaults.backend, defaults.model]);
+  }, [limitedModel, state.sessionId, settingsFixed, defaults.backend, defaults.model]);
   const switchModelRetry = useCallback(() => {
     if (!switchTo) return;
     const efforts = effortsForModel(defaults.backend, switchTo.id);

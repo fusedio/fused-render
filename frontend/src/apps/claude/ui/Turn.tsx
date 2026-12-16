@@ -194,9 +194,15 @@ export const Turn = memo(function Turn({
   if (turn.role === "user" && isContinuePrompt(turn.text)) {
     // THE USAGE LIMIT'S FIXED CONTINUE PROMPT (the comeback, Retry now) is
     // ours, not the reader's words: a status line like the interrupt above,
-    // on the live road and on a restored transcript alike.
+    // on the live road and on a restored transcript alike. It keeps the
+    // bubble's anchors (`data-msg`, aliases): search links and the recap
+    // name the replies after a continuation by this row's uuid (D1707).
     return (
-      <div className="turn note is-limit-retry">
+      <div
+        className="turn note is-limit-retry"
+        {...(turn.uuid ? { "data-msg": turn.uuid } : {})}
+        {...(turn.aliases?.length ? { "data-msg-aliases": turn.aliases.join(" ") } : {})}
+      >
         <span className="eye" aria-hidden="true">
           {"\u25f7"}
         </span>

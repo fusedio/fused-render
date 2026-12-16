@@ -1626,3 +1626,125 @@ def test_d1707_a_retry_now_raises_no_scheduled_message_toast():
     assert len(schedule.event_log()) == before
     schedule._emit(schedule.EVENT_FAILED, {"id": "s1", "message": "hi"}, "x")
     assert schedule.event_log()[-1]["entry_id"] == "s1"
+
+
+# --------------------------------------------- D1707: review round (PR #3032)
+
+
+def test_d1707_a_busy_host_retry_runs_on_the_pressed_model(monkeypatch):
+    """"Switch to <Model>" into a busy host: the model rides as a `set_model`
+    (`agent._send`'s model), never an effort (that would respawn)."""
+    fake = _FakeAgent(turn="r-busy", host="r-busy")
+    got = []
+    fake._send = lambda run_id, text, read_dirs, model, effort, mode: (
+        got.append((model, effort)) or {"sent": True})
+    _fake_pq(monkeypatch, fake)
+    _REAL_FRESH_HOST({"session_id": SID, "target": "/p", "model": "opus",
+                      "effort": "max"})
+    assert got == [("opus", "")]
+
+
+def test_d1707_an_unechoed_follow_up_makes_the_host_busy(monkeypatch, tmp_path):
+    run = tmp_path / "runs" / "r-idle"
+    run.mkdir(parents=True)
+    (run / "pending_echo").write_text("1234\n")
+    fake = _FakeAgent(host="r-idle")
+    fake.RUNS = str(tmp_path / "runs")
+    _fake_pq(monkeypatch, fake)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) == {
+        "run_id": "r-idle"}
+    assert fake.killed == []
+    # Every send taken back: nothing is outstanding, the host may go.
+    (run / "pending_echo").write_text("1234\nx\n")
+    fake.sent.clear()
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) is None
+    assert fake.killed == [str(run)]
+
+
+def test_d1707_a_host_check_that_fails_past_the_lookup_waits(monkeypatch):
+    fake = _FakeAgent(host="r-idle")
+
+    def boom(run_dir):
+        raise RuntimeError("ps failed")
+
+    fake._turn_state = boom
+    _fake_pq(monkeypatch, fake)
+    assert _REAL_FRESH_HOST({"session_id": SID, "target": "/p"}) \
+        is schedule._LEAVE_PENDING
+
+
+def test_d1707_a_deferred_retry_reports_waiting(client, projects_dir, target,
+                                                spawned, monkeypatch):
+    """The old process still closing: the retry stays pending, and the press
+    says so — never "" (which the banner reads as done)."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
+           cwd=str(target))
+    monkeypatch.setattr(schedule, "_fresh_host",
+                        lambda e: schedule._LEAVE_PENDING)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["queued"] is True and body["note"] == schedule.RETRY_WAITING
+    assert body["entry"]["state"] == schedule.PENDING
+    assert spawned == []
+
+
+def test_d1707_a_press_never_runs_a_waiting_immediate_message(target):
+    """An `immediate` one-off the reader scheduled is not the chat's resend
+    until it is going out: a press neither joins nor runs it."""
+    entry = schedule.create(str(target), "ship it", schedule._now(),
+                            session_id=SID, immediate=True)
+    assert schedule.retry_in_flight(SID, resay=True) is None
+    schedule._update(entry["id"], state=schedule.SENDING)
+    assert schedule.retry_in_flight(SID, resay=True)["id"] == entry["id"]
+
+
+def test_d1707_a_press_restates_only_a_retry_still_pending(target):
+    entry = schedule.create(str(target), "hi", schedule._now(),
+                            session_id=SID, origin="chat", retry_of="",
+                            model="fable")
+    assert schedule._set_if_pending(entry["id"], model="opus")
+    schedule._update(entry["id"], state=schedule.SENDING)
+    assert not schedule._set_if_pending(entry["id"], model="haiku")
+    stored = next(e for e in schedule.list_entries() if e["id"] == entry["id"])
+    assert stored["model"] == "opus"
+
+
+def test_d1707_an_empty_row_model_falls_back_to_the_comeback(
+        client, projects_dir, target, spawned):
+    """No model on the press and none on the row: the comeback's, not ""."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)])
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": schedule.COMEBACK_PROMPT,
+        "due": _iso(3600), "session_id": SID, "model": "fable",
+        "effort": "high", "title": schedule.COMEBACK_TITLE})
+    assert r.status_code == 200, r.text
+    assert _retry(client).status_code == 200
+    assert (spawned[0]["model"], spawned[0]["effort"]) == ("fable", "high")
+
+
+def test_d1707_a_command_after_the_limit_is_a_continue(client, projects_dir,
+                                                       target, spawned):
+    """prompt → limit → /review → limit: the command replaced the prompt, so
+    the retry continues rather than resend the older words."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user("<command-name>/review</command-name>\n"
+                                "<command-message>review</command-message>\n"
+                                "<command-args></command-args>", -600),
+                          _limit(-590)], cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1707_a_tail_window_on_a_line_boundary_keeps_its_first_line(tmp_path):
+    from fused_render.server.routers import tasks as router
+
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(b"aaaa\nbbbb\ncccc\n")
+    # The window opens exactly at "bbbb": a complete line, kept.
+    lines, whole = router._tail_window(str(path), 10)
+    assert not whole and lines == ["bbbb", "cccc"]
+    # Opening mid-line drops only the partial piece.
+    lines, _ = router._tail_window(str(path), 8)
+    assert lines == ["cccc"]
