@@ -1620,7 +1620,7 @@ class WindowManager:
         """A message from ``win``'s top document on the workspace channel
         (`window_policy.workspace_message`): it is a host, or not — or a tab
         it was sent was not taken, and a window opens instead. Main thread."""
-        # A tab torn off its strip (SPEC §58 BT-12, D1709): a new window at
+        # A tab torn off its strip (SPEC §58 BT-14, D1709): a new window at
         # the drop point, the asking window left as it is.
         torn = window_policy.tearoff_message(str(body) if body is not None else None, self.port)
         if torn is not None:
@@ -1801,7 +1801,7 @@ class WindowManager:
         return win
 
     def open_torn_off(self, source: "_Window", url: str, x: float, y: float) -> "_Window | None":
-        """A tab torn off ``source``'s strip (SPEC §58 BT-12, D1709): a new
+        """A tab torn off ``source``'s strip (SPEC §58 BT-14, D1709): a new
         window on ``url`` with ``source``'s size, its top-left near the web
         point ``(x, y)`` (`window_policy.tearoff_frame`), fitted to a screen
         by `open_restored`. Without a frame to read it opens as any new

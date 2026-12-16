@@ -721,7 +721,7 @@
     linear-gradient(rgba(var(--tint), 0.05), rgba(var(--tint), 0.05)),
     var(--ws-strip-bg);
 }
-/* …and TORN OFF (SPEC §58 BT-12, D1709; TabStrip): dragged far off the
+/* …and TORN OFF (SPEC §58 BT-14, D1709; TabStrip): dragged far off the
    strip, it fades — let go there, it opens in a window of its own. */
 .ws-strip .ws-tab.is-dragged.is-tearing {
   opacity: 0.5;

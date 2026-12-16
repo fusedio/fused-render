@@ -180,7 +180,7 @@ def test_could_be_host(url, ok):
     assert wp.could_be_host(url, PORT) is ok
 
 
-# A TAB TORN OFF THE STRIP (SPEC §58 BT-12, D1709).
+# A TAB TORN OFF THE STRIP (SPEC §58 BT-14, D1709).
 @pytest.mark.parametrize("body, verdict", [
     ('tearoff:{"path":"/home?_tabs=%2Fhome,.","x":812,"y":340}', (f"{APP}/home?_tabs=%2Fhome,.", 812.0, 340.0)),
     ('tearoff:{"path":"/tasks","x":-200.5,"y":0}', (f"{APP}/tasks", -200.5, 0.0)),

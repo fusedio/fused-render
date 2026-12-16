@@ -2432,7 +2432,7 @@ export function pressMove(
   return Math.max(Math.abs(e.clientX - p.startX), dy) < DRAG_SLOP ? "wait" : "lift";
 }
 
-// ---- tearing a tab off the strip (SPEC §58 BT-12, D1709) ---------------------
+// ---- tearing a tab off the strip (SPEC §58 BT-14, D1709) ---------------------
 
 /** How far past the strip's top or bottom edge a dragged tab goes before it
  *  is torn off, not moved (px). */

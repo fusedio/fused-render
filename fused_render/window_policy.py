@@ -556,7 +556,7 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     return ("ignore", None)
 
 
-# A TAB TORN OFF THE STRIP (SPEC §58 BT-12, D1709): a host whose tab was
+# A TAB TORN OFF THE STRIP (SPEC §58 BT-14, D1709): a host whose tab was
 # dragged out of its strip asks for a new window on that tab's page, at the
 # drop point — ``tearoff:{"path": "/home?_tabs=…", "x": 812, "y": 340}``,
 # ``x``/``y`` the pointer's `screenX`/`screenY` (CSS px, top-left origin of

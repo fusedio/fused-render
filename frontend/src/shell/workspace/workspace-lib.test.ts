@@ -1870,7 +1870,7 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
   });
 });
 
-// TEARING A TAB OFF (SPEC §58 BT-12, D1709).
+// TEARING A TAB OFF (SPEC §58 BT-14, D1709).
 describe("tear-off", () => {
   const strip = { top: 0, bottom: 36 };
   const view = { width: 1200, height: 800 };

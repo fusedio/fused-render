@@ -53,7 +53,7 @@
 // go, still above the others, which are already in theirs — no jump. A press
 // that never travels is a click, as before.
 //
-// TORN OFF INTO A WINDOW (SPEC §58 BT-12, D1709; Akshil, 2026-12-16: "if I
+// TORN OFF INTO A WINDOW (SPEC §58 BT-14, D1709; Akshil, 2026-12-16: "if I
 // drag the tab from tabbar make it popup into a window"): only where the host
 // hands `onTearOff` (browser tabs on, the desktop app). A window's own tab —
 // never Home or a pin — dragged more than 40px above or below the strip, or

@@ -1567,7 +1567,7 @@ export default function WorkspaceHost({
     rerender();
   };
 
-  // TORN OFF THE STRIP (SPEC §58 BT-12, D1709): the tab's page opens in a new
+  // TORN OFF THE STRIP (SPEC §58 BT-14, D1709): the tab's page opens in a new
   // window near the drop point (Home and that page, shown), and the tab
   // closes here as the reader's own close — on the recently closed list, so
   // ⌥⇧T brings it back. A browser tab's web page reloads there. Never Home or

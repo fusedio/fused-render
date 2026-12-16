@@ -857,7 +857,7 @@ export function openClosedWindow(path: string): void {
   window.open(path, "_blank", "noopener");
 }
 
-/** Can a tab be torn off into a window of its own (SPEC §58 BT-12, D1709)?
+/** Can a tab be torn off into a window of its own (SPEC §58 BT-14, D1709)?
  *  Only in the desktop app, where the native channel takes `tearoff:`. */
 export function canTearOff(): boolean {
   return nativeHandler() !== null;

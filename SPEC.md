@@ -14541,7 +14541,7 @@ off side.
   never undo it: a traversal keeps the live order of the tabs the entry
   shares with the strip (only which tabs, and the shown one, follow the
   entry). Not to another window; out of the window only as a tear-off with
-  Browser tabs on (§58 BT-12). The keyboard, the menu and closing are unchanged.
+  Browser tabs on (§58 BT-14). The keyboard, the menu and closing are unchanged.
 - **WS-60 Recently closed** (D1593; Chrome's). One list for the app,
   newest first, at most 25, kept on disk (`recently-closed.json` in the
   shell's state, `GET /api/workspace/closed`) so it survives a restart;
@@ -15129,7 +15129,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
 - **BT-11 Not built.** Find in page, zoom, a history or bookmarks of web
   pages, passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a WebKit window.
-- **BT-12 Tear a tab off into a window** (D1709). With the switch on, a
+- **BT-14 Tear a tab off into a window** (D1709). With the switch on, a
   window's own tab — any page, not only a browser tab; never Home or a pin —
   dragged more than 40px above or below the strip, or out of the window,
   fades and its neighbours return to their seats; let go there, a new
