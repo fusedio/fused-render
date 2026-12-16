@@ -129,6 +129,8 @@ export interface TroubleViewProps {
    *  card keeps its title, explanation and actions but does not print the
    *  message a second time. */
   messageShownAbove?: boolean;
+  /** A per-model limit's way on: another model, then the same retry. */
+  switchModel?: { label: string; onPick: () => void };
 }
 
 /** `SAID` with the AGENT named (D18): "Claude Code" is the CLI's own name and
@@ -181,6 +183,7 @@ export function TroubleView({
   said: saidProp,
   comebackPending,
   messageShownAbove,
+  switchModel,
 }: TroubleViewProps) {
   const agent = useAgent();
   const canRun = useCanRunInTerminal();
@@ -242,6 +245,16 @@ export function TroubleView({
             the card prints — so it gets its own button rather than being
             reworded into the report. */}
         {trouble.detail ? <CopyDetail text={trouble.detail} /> : null}
+        {switchModel ? (
+          <button
+            type="button"
+            className="version-panel-link"
+            data-testid="trouble-switch-model"
+            onClick={switchModel.onPick}
+          >
+            {switchModel.label}
+          </button>
+        ) : null}
         {/* THE FIX, ONE PRESS AWAY. A signed-out CLI is fixed by one command,
             and the message used to only name it. Where the terminal drawer
             exists the button opens it and RUNS the command (the command is

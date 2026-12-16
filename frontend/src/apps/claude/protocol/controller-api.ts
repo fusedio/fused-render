@@ -45,6 +45,9 @@ export interface UserTurn {
    */
   appState?: true;
   uuid?: string;
+  /** Earlier copies' uuids, folded into this bubble (`HistoryUserTurn.aliases`,
+   *  D1707): an anchor naming one lands here. */
+  aliases?: string[];
   /**
    * `SendOptions.clientId` of the send that drew this bubble — the same id the
    * server stamps on the run's inbox entry (`InboxMessage.uuid`). It is how the
@@ -145,6 +148,12 @@ export interface NoteTurn {
    *  and its foreign-session twin (T:17427-17434). Added to the union rather
    *  than spelled at the call site so a renderer's glyph switch stays total. */
   glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7";
+  /** A NOTE ABOUT THE USAGE LIMIT (`"limit"`): the comeback's wait line, a
+   *  Retry now's answer, "Could not retry: …", "Your scheduled message is
+   *  running now." for a comeback. It reports a moment that a later reply
+   *  makes stale, so `retireErrors` takes it with the limit's red rows, or
+   *  once a reply lands below it. Any other note stays where it happened. */
+  retire?: "limit";
 }
 
 /**
@@ -719,7 +728,7 @@ export interface ChatController {
 
   /** A ◷ / ⏹ / ◍ / ◆ row in the transcript (T:13722 `addNote`). ADDED so the
    *  scheduled-run poller can say what it just attached to. */
-  addNote(text: string, glyph?: NoteTurn["glyph"]): void;
+  addNote(text: string, glyph?: NoteTurn["glyph"], opts?: { retire?: NoteTurn["retire"] }): void;
 
   /**
    * Put a failure in the chat's own error slot — `ChatState.trouble`, the card

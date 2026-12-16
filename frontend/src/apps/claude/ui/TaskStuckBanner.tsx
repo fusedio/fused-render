@@ -13,15 +13,33 @@
 // the row, the ring and the inbox follow at once by their own rules.
 import { archiveTask, type Task } from "@platform/lib/api";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
-import { StuckBanner, type StuckAction } from "@platform/ui/StuckBanner";
-import { performRetry } from "@shell/ScheduleTaskViews";
+import { LIMIT_RETRY_HINT, LIMIT_RETRY_LABEL } from "@platform/lib/usage-limit";
+import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
+import { canRetryLimit, performLimitRetry, performRetry } from "@shell/ScheduleTaskViews";
 import { showsStuckBanner, stuckRetryAction, stuckTaskLine } from "@shell/tasks-lib";
 
 export function TaskStuckBanner({ task }: { task: Task | null | undefined }) {
   if (!task || !showsStuckBanner(task)) return null;
   const retry = stuckRetryAction(task);
   const actions: StuckAction[] = [];
-  if (retry) {
+  // ONE RETRY FOR THE USAGE LIMIT: a task the limit paused retries the way the
+  // limit card's Retry now does (`POST /api/tasks/limit/retry`, the chat's
+  // model with it), never a resay beside it — two different retries answered
+  // each other's press with "not paused on the usage limit". Its one label,
+  // as on the card and the Tasks rows (D1707); a press that did not simply go
+  // ("already retrying…", a folder held) says the server's sentence here.
+  if (canRetryLimit(task)) {
+    actions.push({
+      label: LIMIT_RETRY_LABEL,
+      busyLabel: "Retrying…",
+      title: LIMIT_RETRY_HINT,
+      run: async () => {
+        const note = await performLimitRetry(task);
+        announceTasksChanged();
+        if (note) throw new StuckNotLanded(note);
+      },
+    });
+  } else if (retry) {
     actions.push({
       label: "Retry",
       busyLabel: "Retrying…",

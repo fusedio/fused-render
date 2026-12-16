@@ -593,6 +593,11 @@ _TRUE_VALUES = ("true", " true")
 # "your 5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
 # 5-hour limit · resets 9pm", "…your weekly limit…").
 _LIMIT_HINTS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
+# …and the CLI's PER-MODEL sentence ("You've hit your Fable limit · resets Dec
+# 17 at 8:30pm (Asia/Calcutta). Switch to another model to continue."), which
+# names the model instead of the window: any "hit your <x> limit" but a rate
+# limit (D1707). schedule.py and agent.py hold the same pattern, pinned equal.
+_HIT_LIMIT_RE = re.compile(r"\bhit your ([\w .\-]{1,40}?)(?<!\brate) limit\b")
 _ASSISTANT_VALUES = ('"assistant"', ' "assistant"')
 _TEXT_VALUES = ('"text"', ' "text"')
 _USER_VALUES = ('"user"', ' "user"')
@@ -678,7 +683,8 @@ def _limit_hit(line: str) -> bool:
     Asked only of a line `_line_verdict` has already called an error, so the test
     is just which KIND. See `_LIMIT_HINTS` for why it is a substring."""
     text = line.lower()
-    return any(hint in text for hint in _LIMIT_HINTS)
+    return (any(hint in text for hint in _LIMIT_HINTS)
+            or bool(_HIT_LIMIT_RE.search(text)))
 
 
 def _mark_fate(prompts: list[dict], fate: bool, line: str = "") -> None:
@@ -11340,24 +11346,179 @@ def api_queue_skip(body: dict = Body(...),
             "ahead_target": place["ahead_target"]}
 
 
+# How far back from a transcript's end `_limit_resend_words` reads for the
+# prompt the limit stopped, widest last. A prompt row can carry a pasted
+# screenshot, so the first window may cut it.
+_RESEND_WINDOWS = (256 * 1024, 8 * 1024 * 1024)
+
+
+def _tail_window(path: str, size: int) -> tuple[list[str] | None, bool]:
+    """(the non-blank lines of the last `size` bytes of `path`, whether that
+    is the whole file). A mid-file seek's partial first line is dropped.
+    (None, True) when the file cannot be read."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            total = fh.tell()
+            whole = total <= size
+            # One byte BEFORE the window too: a window that opens right on a
+            # line boundary then starts with that "\n", and dropping the
+            # first (partial) piece drops only "" — never a complete line.
+            fh.seek(0 if whole else total - size - 1)
+            chunk = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None, True
+    lines = chunk.split("\n")
+    if not whole and lines:
+        lines = lines[1:]
+    return [ln for ln in lines if ln.strip()], whole
+
+
+# An assistant row with one of these `stop_reason`s ended its turn; any other
+# (`tool_use`, or none) was Claude still at work (D1707, `_resend_from`).
+_TURN_END_REASONS = frozenset({"end_turn", "stop_sequence", "max_tokens"})
+# …and the system rows the CLI writes once a turn is over.
+_TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
+
+
+def _resend_from(lines: list[str], whole: bool = False) -> str | None:
+    """`_limit_resend_words` over one window, newest row first: the words, ""
+    for "not that case", None when the window ran out before the turn's start
+    (`whole`: the window is the whole file, so its start is the turn's).
+
+    THE WHOLE TURN, not just its newest prompt (D1707): a prompt sent mid-run
+    (a steer) after Claude had already worked on an earlier prompt of the
+    same turn is not "the limit stopped it before any reply" — resending the
+    steer alone would drop the task. So the walk goes on past the prompts above
+    the limit row to the turn's start (a finished turn's last reply, the CLI's
+    turn-end system row, an earlier API error that ended an attempt, or the
+    file's start), and any work of Claude's in between is a task to continue.
+    Two prompts with nothing between them (one queued behind the other) are
+    sent together, oldest first."""
+    limited = False
+    prompts: list[str] = []
+
+    def turn_start() -> str:
+        return "\n\n".join(reversed(prompts)) if prompts else ""
+
+    for line in reversed(lines):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("isSidechain"):
+            continue
+        kind = obj.get("type")
+        if kind == "system":
+            if prompts and obj.get("subtype") in _TURN_END_SUBTYPES:
+                return turn_start()
+            continue
+        if kind == "assistant":
+            if obj.get("isApiErrorMessage") is True:
+                # The newest assistant row must be the limit's own; an older
+                # API error (a retried 529) said nothing either.
+                if not limited:
+                    if not _limit_facts(line)[0]:
+                        return ""
+                    limited = True
+                    continue
+                if prompts:
+                    # An earlier attempt's end: the turn starts below it.
+                    return turn_start()
+                continue
+            message = obj.get("message")
+            stop = (message.get("stop_reason")
+                    if isinstance(message, dict) else None)
+            if limited and prompts and stop in _TURN_END_REASONS:
+                # The PREVIOUS turn's last reply: nothing of this one's.
+                return turn_start()
+            # Claude said something — a word or a tool call — in this turn
+            # before the limit stopped it: there IS a task to continue.
+            return ""
+        if kind != "user":
+            continue
+        if _interrupt_at(obj) is not None:
+            # Under the turn's prompts: the turn before was stopped there.
+            return turn_start()
+        message = obj.get("message")
+        raw = tasks_store.first_text(message.get("content")
+                                     if isinstance(message, dict) else "")
+        if not obj.get("isMeta") and tasks_store.slash_command(raw):
+            # A command — asked BEFORE `_prompt`, which files its envelope as
+            # machinery and would let the walk cross it to an older prompt
+            # the command replaced. Between the limited prompt and the limit
+            # row (no prompt collected yet) it replaced that prompt: continue,
+            # never resend. ABOVE the prompt (a `/model fable` switch, then
+            # "yohoo") it ended the turn before it: the prompt is the turn's
+            # start and is resent.
+            return turn_start()
+        prompt = _prompt(obj)
+        if prompt is None:
+            continue
+        if not limited:
+            return ""  # a prompt AFTER the limit row: not the limited turn
+        words = tasks_store.strip_machinery(raw).strip()
+        if not words or schedule._said(words) == schedule._said(
+                schedule.COMEBACK_PROMPT):
+            return ""
+        prompts.append(words)
+    if whole:
+        # The file's first turn: the chat's very first message.
+        return turn_start()
+    return None
+
+
+def _limit_resend_words(path: str) -> str:
+    """The words to send again on Retry now (D1707): the reader's own prompt
+    when the usage limit stopped it BEFORE Claude said anything, else "" (the
+    scheduler then sends the continue prompt).
+
+    "Continue the task you were working on" into a turn that never started is
+    answered "Nothing in progress to resume" (2026-12-16, a chat on Fable whose
+    first message hit the limit). What the reader wants is their message
+    answered. Only their own words qualify: not the continue prompt itself (a
+    comeback the limit stopped again is still a continue), not a slash
+    command, not a send with no words (a screenshot alone — the text is all
+    that is carried; attachments of the original send are not re-sent)."""
+    if not path:
+        return ""
+    for size in _RESEND_WINDOWS:
+        lines, whole = _tail_window(path, size)
+        if lines is None:
+            return ""
+        found = _resend_from(lines, whole)
+        if found is not None:
+            return found
+        if whole:
+            return ""
+    return ""
+
+
 @router.post("/api/tasks/limit/retry")
 def api_limit_retry(body: dict = Body(...),
                     x_fused: str | None = Header(default=None)):
     """RETRY NOW on a conversation the plan's usage limit paused (Akshil,
     2026-11-23: "add retry / force start when I have a message queued because
     I hit my session limit — I can switch Claude accounts and then the wait is
-    gone"). `{key}` → `{"ok", "entry", "note", "queued", "comeback"}`.
+    gone"). `{key, model?, effort?}` → `{"ok", "entry", "note", "queued",
+    "comeback"}`.
 
-    Sends the continue prompt NOW, into the same session, and leaves the booked
-    comeback in place: `schedule.retry_after_limit` says why that is what keeps
-    one comeback whichever way the retry goes. `note` is the scheduler's
-    sentence when the message could not go this second (a turn is still
-    closing, the folder is held — `queued`) and "" when it went.
+    Sends a message NOW, into the same session, and leaves the booked comeback
+    in place: `schedule.retry_after_limit` says why that is what keeps one
+    comeback whichever way the retry goes. `note` is the scheduler's sentence
+    when the message could not go this second (a turn is still closing, the
+    folder is held — `queued`) and "" when it went.
+
+    WHAT GOES, ON WHICH MODEL (D1707): the reader's own words again when the
+    limit stopped their prompt before Claude said anything
+    (`_limit_resend_words`), else the continue prompt; on the press's `model`
+    / `effort`, else the task row's (`_row_settings`), else the comeback's.
 
     A conversation with no comeback booked may still be retried, but only one
-    the transcript says the limit stopped (`_scan`'s newest prompt): this
-    endpoint sends a fixed "continue" prompt, which into any other chat is a
-    message nobody wrote.
+    the transcript says the limit stopped (`_scan`'s newest prompt): into any
+    other chat this would be a message nobody wrote. A SECOND PRESS — the
+    retry (or the chat's own "send it again") already going out, or the run
+    still going — is a 200 "already retrying", never an error.
 
     404 for no such task, 409 for one that is not paused on the limit, 400 for
     a body without a key or a key with no conversation behind it yet."""
@@ -11372,26 +11533,75 @@ def api_limit_retry(body: dict = Body(...),
                       status=400)
     session = key
     target = backend = ""
-    if not schedule.pending_comebacks(session):
-        task = _collect().get(key)
-        if task is None:
-            return _error(f"no task with key {key!r}", status=404)
-        rec = None
-        if task["path"]:
-            # One transcript, on a press: read again while its record is an
-            # adopted one (`_adopted`), so the limit it is judged on is this
-            # derivation's reading.
-            rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
-        newest = rec["tail"][-1] if rec and rec["tail"] else None
-        if newest is None or not _prompt_fate(newest) or not newest.get("limit"):
+    # A key the press CARRIES is used as given, "" included ("Switch to
+    # <Model>" drops an effort the new model does not take); only an ABSENT
+    # key falls back to the task row, then the comeback (D1707).
+    model = str(body.get("model") or "").strip() if "model" in body else None
+    effort = str(body.get("effort") or "").strip() if "effort" in body else None
+    pressed = {k: v for k, v in (("model", model), ("effort", effort))
+               if v is not None}
+    comeback = bool(schedule.pending_comebacks(session))
+    task = _collect().get(key)
+    if task is None and not comeback:
+        return _error(f"no task with key {key!r}", status=404)
+    rec = None
+    if task is not None and task["path"]:
+        # One transcript, on a press: read again while its record is an
+        # adopted one (`_adopted`), so the limit it is judged on is this
+        # derivation's reading.
+        rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
+    newest = rec["tail"][-1] if rec and rec["tail"] else None
+    limited = bool(newest is not None and _prompt_fate(newest, held=comeback)
+                   and newest.get("limit"))
+    if task is not None:
+        _place(task)
+        # THE CHAT'S MODEL (D1707): a retry with none spawned on the CLI's
+        # default — Haiku under a chat on Fable.
+        # An EMPTY row value is no value: None still lets the scheduler fall
+        # back to the booked comeback's.
+        row_model, row_effort = _row_settings(task, tasks_store.settings_state())
+        model = (row_model or None) if model is None else model
+        effort = (row_effort or None) if effort is None else effort
+    if not comeback:
+        if not limited:
+            # A SECOND PRESS, or one after the chat's own "send it again":
+            # that send is the answer (D1707). Only a chat with nothing going
+            # and no limit to retry is refused.
+            going = schedule.retry_in_flight(session, resay=True)
+            if going is not None and going.get("state") == schedule.PENDING:
+                if pressed:
+                    # This press's model and effort, onto the retry still
+                    # waiting — never onto one the scheduler has claimed.
+                    schedule._set_if_pending(str(going.get("id") or ""),
+                                             **pressed)
+                outcome = schedule.run_now(str(going.get("id") or ""),
+                                           after_limit=True)
+                tasks_watch.notify({key})
+                return {"ok": True, "entry": outcome.get("entry") or going,
+                        "note": str(outcome.get("reason") or "")
+                        if not outcome.get("ok") else "",
+                        "queued": bool(outcome.get("queued")),
+                        "comeback": ""}
+            live = going is not None or schedule._run_live(
+                session, str(task.get("target") or task.get("project") or ""))
+            if live:
+                # A retry that has already been answered needs no sentence.
+                done = going is not None and bool(going.get("turn"))
+                # …and no entry to wait on: its turn has been and gone.
+                return {"ok": True, "entry": None if done else going,
+                        "note": "" if done else
+                        "already retrying — the continue is running now",
+                        "queued": False, "comeback": ""}
             return _error("This task is not paused on the usage limit",
                           status=409)
-        _place(task)
         target = str(task.get("target") or task.get("project") or "")
         backend = _row_backend(task, tasks_store.settings_state())
+    message = (_limit_resend_words(task["path"])
+               if limited and task is not None else "")
     try:
         result = schedule.retry_after_limit(session, target=target,
-                                            backend=backend)
+                                            backend=backend, model=model,
+                                            effort=effort, message=message)
     except schedule.BackendRefused as exc:
         return JSONResponse(exc.body, status_code=400)
     except ValueError as exc:
