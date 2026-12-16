@@ -188,17 +188,25 @@
 .ws-ask {
   color: var(--fg);
 }
+/* The facts are a one-row grid, not a flex row: a flex box's minimum width
+   counts the whole branch name, so the preview would vanish before the branch
+   shrank, and a width cap below that minimum spilled the chips leftward over
+   the preview. Here every column is max-content except the branch's, which goes
+   down to 8ch, so the facts' minimum is exactly what they need: the branch
+   ellipsizes first, then the preview, and nothing overlaps. */
 .ws-card-facts {
-  flex: 0 1 auto;
-  max-width: 65%;
+  flex: 0 100 auto;
   margin-left: auto;
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  justify-content: end;
   align-items: center;
   gap: 4px 6px;
-  min-width: 0;
   color: var(--fg-muted);
+}
+.ws-card-facts:has(> .ws-branch) {
+  grid-template-columns: minmax(8ch, max-content);
 }
 .ws-branch {
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -206,10 +214,11 @@
 .ws-branch svg {
   flex: none;
 }
-/* The branch is the one shrinkable fact; everything else keeps its width, so the
-   facts stay on one line. */
+/* The branch is the one shrinkable fact (its grid column); in the narrow card's
+   wrapping flex row the others keep their width. */
 .ws-card-facts > * {
   flex: none;
+  min-width: 0;
 }
 .ws-card-facts > .ws-branch {
   flex: 0 1 auto;
@@ -288,8 +297,11 @@
     flex: 0 1 auto;
   }
   .ws-card-facts {
-    max-width: 100%;
+    display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    min-width: 0;
   }
 }
 .ws-bg {
