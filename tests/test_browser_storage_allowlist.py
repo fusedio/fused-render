@@ -33,6 +33,7 @@ ALLOWED = {
     "platform/lib/claude-defaults.ts": "signal",
     "platform/lib/holiday-flag.ts": "cache",      # last "Holiday decorations" answer, re-read on boot; its storage event tells the window's other documents (D1683)
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
+    "platform/lib/omarchyStore.ts": "cache",       # last Omarchy palette, re-read from the server on boot; its storage event tells the window's other documents
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
