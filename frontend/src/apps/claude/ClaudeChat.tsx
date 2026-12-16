@@ -179,7 +179,16 @@ import { questionModel } from "./protocol/summaries";
 import { BreakoutSelectionBar } from "./ui/BreakoutSelectionBar";
 import { EXPERT_BREAKOUT_TOOL } from "./experts/tool-labels";
 import { pickDefault, pickPlan } from "./ui/TurnPick";
-import { AGENT_PREFS_URL, agentLabel, capsOf, isBackendEnabled, useAgentBackends } from "@platform/lib/agent-backends";
+import {
+  AGENT_PREFS_URL,
+  agentLabel,
+  capsOf,
+  effortsForModel,
+  isBackendEnabled,
+  modelLabelsOf,
+  modelsOf,
+  useAgentBackends,
+} from "@platform/lib/agent-backends";
 import { debugSentEnabled } from "./ui/debug-sent";
 import { sessionSeed } from "./ui/useRecentTasks";
 import { takenAskBackend } from "@platform/lib/pending-claude-ask";
@@ -230,6 +239,8 @@ import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import {
   RETRY_PRESS_TIMEOUT_MS,
+  limitedModelOf,
+  switchModelFor,
   queuedRetryStep,
   retryPressAwaits,
   retryPressStep,
@@ -6256,7 +6267,11 @@ function ChatBody(props: ChatBodyProps) {
     setRetryQueuedId("");
     setRetryFiredId("");
   }, [state.sessionId]);
-  const retryLimitNow = useCallback(async () => {
+  // THE CHAT'S OWN MODEL AND EFFORT ride with every Retry now: a retry naming
+  // none ran on the CLI default (Haiku) while the composer showed Fable.
+  const pickModel = defaults.modelSettled ? defaults.model : "";
+  const pickEffort = defaults.effortSettled ? defaults.effort : "";
+  const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }) => {
     const sid = state.sessionId;
     // One press at a time: the card's button cannot be disabled, so a second
     // press while the first is out is swallowed here.
@@ -6266,7 +6281,13 @@ function ChatBody(props: ChatBodyProps) {
     setRetryPressed(true);
     setLimitRetryNote("");
     try {
-      const res = await retryAfterLimit(sid);
+      // A key is sent only when it says something: an absent one lets the
+      // server fall back to the task row, then the comeback; "Switch to
+      // <Model>"'s "" effort is sent as "" on purpose (D1707).
+      const res = await retryAfterLimit(
+        sid,
+        override ?? { ...(pickModel ? { model: pickModel } : {}), ...(pickEffort ? { effort: pickEffort } : {}) },
+      );
       // An answer that started nothing ("already retrying", a lost claim)
       // leaves no turn of its own to wait for: the press is spent now.
       if (!retryPressAwaits(res)) setRetryPressed(false);
@@ -6276,18 +6297,45 @@ function ChatBody(props: ChatBodyProps) {
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
       // not simply go says so in the log, where the card is.
-      if (res.note && !comebackBanner) controller.addNote(res.note);
+      if (res.note && !comebackBanner) controller.addNote(res.note, undefined, { retire: "limit" });
       schedRefresh();
     } catch (err) {
       setRetryPressed(false);
       const said = "Could not retry: " + (err instanceof Error ? err.message : String(err));
       setLimitRetryNote(said);
-      if (!comebackBanner) controller.addNote(said);
+      if (!comebackBanner) controller.addNote(said, undefined, { retire: "limit" });
     } finally {
       limitRetryLive.current = false;
       setLimitRetrying(false);
     }
-  }, [comebackBanner, controller, schedRefresh, state.sessionId]);
+  }, [comebackBanner, controller, schedRefresh, state.sessionId, pickModel, pickEffort]);
+  // A PER-MODEL LIMIT ("You've hit your Fable limit · … Switch to another model
+  // to continue."): the card offers the strongest other model the composer
+  // lists, while the composer is still on the limited one. Pressed, the pill
+  // moves to it (recorded like a pick) and the same retry runs on it.
+  const limitedModel = state.trouble?.kind === "limit" ? limitedModelOf(state.trouble.message) : "";
+  const settingsFixed = !!props.settingsFixed;
+  const switchTo = useMemo(() => {
+    // A chat whose settings are fixed (an expert's) never offers another model.
+    if (!limitedModel || !state.sessionId || settingsFixed) return null;
+    const labels = modelLabelsOf(defaults.backend);
+    const list = modelsOf(defaults.backend).map((id) => ({ id, label: labels[id] || id }));
+    const cur = list.find((m) => m.id === defaults.model);
+    const onLimited = !!cur && switchModelFor(limitedModel, [cur]) === null;
+    return onLimited ? switchModelFor(limitedModel, list) : null;
+  }, [limitedModel, state.sessionId, settingsFixed, defaults.backend, defaults.model]);
+  const switchModelRetry = useCallback(() => {
+    if (!switchTo) return;
+    const efforts = effortsForModel(defaults.backend, switchTo.id);
+    pickedHere.current.add("model");
+    defaults.setModel(switchTo.id);
+    // An effort the chat never settled is left out (the server reads the
+    // row's); a settled one the new model does not take is sent as "" (D1707).
+    void retryLimitNow({
+      model: switchTo.id,
+      ...(defaults.effortSettled ? { effort: efforts.includes(pickEffort) ? pickEffort : "" } : {}),
+    });
+  }, [switchTo, defaults, pickEffort, retryLimitNow]);
 
   /**
    * DELETE, from a waiting row: the words are dropped and nothing runs.
@@ -8062,6 +8110,9 @@ function ChatBody(props: ChatBodyProps) {
               /* No second Retry now on the limit card over a turn that is
                  already running (the retry itself, usually). */
               {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}
+              {...(switchTo && !running && !limitRetrying
+                ? { limitSwitch: { label: "Switch to " + switchTo.label, onPick: switchModelRetry } }
+                : {})}
               limitRetrying={limitRetrying}
               actions={actions}
               liveMode={state.permissionMode}

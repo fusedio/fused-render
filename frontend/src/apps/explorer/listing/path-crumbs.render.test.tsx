@@ -30,12 +30,24 @@ const navCalls: { path: string; opts: Record<string, unknown> | undefined }[] = 
 // lib/hooks, and a mock with `navigate` alone only linked because an earlier
 // file in the shared bun process had already loaded the real module. Run on its
 // own (or isolated) it failed to import at all.
+//
+// The crumbs are `spaLinkProps` links (a real href, so "Open Link in New Tab",
+// ⌘-click and middle-click open the crumb's folder; a plain click hops in
+// place). Its click calls the router's OWN `navigate` binding, which a module
+// mock cannot reach — so `spaLinkProps` is wrapped: the real href, and a click
+// that records the destination the real one would hand `navigate`.
 const realRouter = await import("@platform/lib/router");
+// Held before the mock: the namespace is live, and the mock replaces it there.
+const { spaLinkProps: realSpaLinkProps, urlForFsPath } = realRouter;
 mock.module("@platform/lib/router", () => ({
   ...realRouter,
-  navigate: (p: string, opts?: Record<string, unknown>) => {
-    navCalls.push({ path: p, opts });
-  },
+  spaLinkProps: (p: string, opts?: { isDir?: boolean; sel?: string | null }) => ({
+    href: realSpaLinkProps(p, opts).href,
+    onClick: (e: { preventDefault: () => void }) => {
+      e.preventDefault();
+      navCalls.push({ path: p, opts: { isDir: opts?.isDir, sel: opts?.sel } });
+    },
+  }),
 }));
 
 const { PathCrumbs } = await import("@apps/explorer/listing/path-crumbs");
@@ -111,4 +123,12 @@ test("a drive path's root crumb targets the drive root, never /", () => {
   const link = crumbLink(renderer, "Users");
   act(() => link.props.onClick({ preventDefault: () => {} }));
   expect(navCalls[1].path).toBe("C:/Users");
+});
+
+test("every ancestor crumb carries its folder's real URL, never \"#\"", () => {
+  // A "#" href made the right-click menu's "Open Link in New Tab" (and
+  // ⌘-click) open the page you are already on: nothing visibly happened.
+  const renderer = mount("/a/b/c");
+  expect(rootCrumb(renderer).props.href).toBe(urlForFsPath("/", "?sel=a"));
+  expect(crumbLink(renderer, "b").props.href).toBe(urlForFsPath("/a/b", "?sel=c"));
 });

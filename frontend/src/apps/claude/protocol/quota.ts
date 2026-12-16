@@ -69,7 +69,11 @@ export const RETRY_PRESS_TIMEOUT_MS = 20_000;
  *  ("already retrying", a lost claim) started nothing of its own, so the
  *  press is spent at once. */
 export function retryPressAwaits(res: { entry?: unknown } | null | undefined): boolean {
-  return !!res && res.entry != null;
+  if (!res || res.entry == null) return false;
+  // A joined retry that was already answered (`turn` set) has no turn left
+  // to wait for (D1707).
+  const turn = (res.entry as { turn?: unknown }).turn;
+  return !turn;
 }
 
 /** Should the press's timeout be running now (`RETRY_PRESS_TIMEOUT_MS`)? While
@@ -126,7 +130,49 @@ export function isPlanLimitText(text: string | null | undefined): boolean {
   const low = (text || "").toLowerCase();
   // "your 5-hour limit" / "weekly limit": the CLI's newer "You've hit your 5-hour
   // limit · resets 9pm" and "…weekly limit…".
-  return ["usage limit", "session limit", "your 5-hour limit", "weekly limit"].some((w) => low.includes(w));
+  return (
+    ["usage limit", "session limit", "your 5-hour limit", "weekly limit"].some((w) => low.includes(w)) ||
+    // A PER-MODEL limit: "You've hit your Fable limit · resets … Switch to
+    // another model to continue." The model's name sits between the words.
+    HIT_YOUR_LIMIT.test(low)
+  );
+}
+
+/** "hit your <name> limit" — the CLI's per-model and per-window limit
+ *  sentence ("hit your Claude Opus 4.5 limit"), the name at most 40 characters
+ *  so prose that merely mentions a limit further on is not read as one. Never
+ *  a "… rate limit" ("hit your API rate limit"): a 429 is a break, not the
+ *  plan's limit. ONE PATTERN with the server's `_HIT_LIMIT_RE` (agent.py,
+ *  schedule.py, tasks.py) and trouble.ts (D1707). */
+export const HIT_YOUR_LIMIT = /\bhit your ([\w .-]{1,40}?)(?<!\brate) limit\b/i;
+
+/**
+ * THE MODEL A PER-MODEL LIMIT NAMES, lower-cased ("fable"), when the limit
+ * text says so AND tells the reader to switch model; "" otherwise. Only then
+ * is another model a way on: a plan window or a weekly cap stops every model.
+ */
+export function limitedModelOf(text: string | null | undefined): string {
+  const said = text || "";
+  if (!/switch to another model/i.test(said)) return "";
+  const m = HIT_YOUR_LIMIT.exec(said);
+  if (!m) return "";
+  const name = m[1].toLowerCase();
+  // The windows the CLI names the same way are not models.
+  if (/session|usage|weekly|hour|daily|monthly/.test(name)) return "";
+  return name;
+}
+
+/** The note the usage limit's fixed continue prompt shows in the prompt's
+ *  place: the prompt is ours, not the reader's words, so it is never drawn as
+ *  their bubble. "Continued", not "Retried": the same row is a timed
+ *  comeback's as often as a Retry now's (D1707). */
+export const CONTINUE_PROMPT_NOTE = "Continued after the usage limit";
+
+/** Is this user row the comeback's / Retry now's fixed continue prompt? Spaces
+ *  folded, so a transcript that re-wrapped it still matches. */
+export function isContinuePrompt(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return text.replace(/\s+/g, " ").trim() === CONTINUE_PROMPT.replace(/\s+/g, " ").trim();
 }
 
 /** The ISO instant the comeback is due. */
@@ -210,4 +256,29 @@ export function replyEventMs(segs: readonly Segment[], turnStartedAt: number | n
   if (newest > 0) return newest * 1000;
   const opened = Number(turnStartedAt || 0);
   return opened > 0 ? opened * 1000 : undefined;
+}
+
+/**
+ * THE MODEL A PER-MODEL LIMIT'S "Switch model" OFFERS (`limitedModelOf`): the
+ * strongest other model the composer lists — the lists run cheapest first, so
+ * the search runs from the end — never the limited one, matched by id or by
+ * label ("Fable"). null when the composer offers nothing else.
+ */
+export function switchModelFor(
+  limited: string,
+  models: readonly { id: string; label: string }[],
+): { id: string; label: string } | null {
+  const want = limited.toLowerCase();
+  if (!want) return null;
+  // "claude opus 4.5" (the CLI's full name) is the model labelled "Opus 4.5".
+  const isLimited = (m: { id: string; label: string }) =>
+    m.id.toLowerCase() === want ||
+    m.label.toLowerCase() === want ||
+    m.id.toLowerCase().includes("-" + want + "-") ||
+    (!!m.label && want.includes(m.label.toLowerCase()));
+  for (let i = models.length - 1; i >= 0; i--) {
+    const m = models[i]!;
+    if (!isLimited(m)) return m;
+  }
+  return null;
 }
