@@ -126,6 +126,10 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--app-icon-yellow", "var(--accent)"],
     ["--font-sans", "monospace, monospace"],
     ["--font-mono", "monospace, monospace"],
+    // The hooks base.css and the hand-written monospace stacks read; they are
+    // set nowhere else, so every other preset keeps its fonts.
+    ["--app-font", "monospace, monospace"],
+    ["--app-font-mono", "monospace, monospace"],
   ];
   for (let i = 0; i < 16; i++) decls.push([`--omarchy-color${i}`, pick(c, `color${i}`)]);
   for (const name of HUES) decls.push([`--omarchy-${name.replace(/_/g, "-")}`, pick(c, name)]);

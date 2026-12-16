@@ -1641,7 +1641,7 @@
 }
 
 .pg-md code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
   background: rgba(var(--tint), 0.08);
   border-radius: 4px;
@@ -1689,7 +1689,7 @@
   margin: 0;
   padding: 10px 12px;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -2727,7 +2727,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   outline: none;
 }

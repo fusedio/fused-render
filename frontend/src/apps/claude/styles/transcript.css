@@ -404,7 +404,7 @@
   overflow: auto;
   border-radius: 4px;
   background: var(--c-pre-bg);
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   font-size: calc(11.5px * var(--c-zoom, 1));
   white-space: pre;
   text-align: left;
@@ -2052,7 +2052,7 @@
   word-break: break-word;
 }
 .chat-root .toolchip .chip-label.chip-label-path {
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   color: var(--c-faint);
 }
 .chat-root .toolchip .chip-flag {
@@ -2098,7 +2098,7 @@
 .chat-root .perm .toolchip .chip-body pre.perm-pre {
   white-space: pre;
   word-break: normal;
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   max-height: none;
   overflow-x: auto;
   overflow-y: hidden;
@@ -2284,7 +2284,7 @@
   margin-top: 2px;
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   white-space: pre-wrap;
   word-break: break-word;
 }

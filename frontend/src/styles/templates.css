@@ -243,7 +243,7 @@
   border-radius: 4px;
   padding: 2px 6px;
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 /* Template chips (bindings table + row editor). */
@@ -475,7 +475,7 @@
 
 .templates-key-fix {
   color: var(--fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .templates-key-preview {
@@ -772,7 +772,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   padding: 2px 9px;
   border: 1px solid var(--border);
@@ -828,7 +828,7 @@
 }
 
 .deploy-body .templates-rec-add-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   width: 90px;
   padding: 2px 9px;
@@ -853,7 +853,7 @@
 }
 
 .templates-result-bindings {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
   color: var(--fg-muted);
 }

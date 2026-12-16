@@ -144,7 +144,7 @@ html.ws-framed #breadcrumb {
   min-width: 0;
   overflow-x: auto;
   white-space: nowrap;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
 }
 
@@ -225,7 +225,7 @@ html.ws-framed #breadcrumb {
 #breadcrumb .crumb-edit {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
   padding: 2px 6px;
   border: 1px solid var(--border);
@@ -1523,7 +1523,7 @@ table.listing-table tr.skel-row:hover {
   overflow-y: hidden;
   scrollbar-width: none;
   white-space: nowrap;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
   pointer-events: none;
 }

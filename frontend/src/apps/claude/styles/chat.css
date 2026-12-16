@@ -256,7 +256,7 @@
 .c-tokens code,
 .c-tokens pre,
 .c-tokens .mono {
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
 }
 
 /* THE MOUNT BOX (ChatMount). It takes the whole of the host's box, which every

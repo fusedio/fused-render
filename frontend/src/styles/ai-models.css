@@ -1760,7 +1760,7 @@
   max-width: 340px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .am-usage-empty p {
@@ -3410,7 +3410,7 @@ button.am-bench-model:focus-visible {
 }
 
 .tp .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--fg-muted);
 }
@@ -3505,7 +3505,7 @@ button.am-bench-model:focus-visible {
 }
 
 .tp .row-facts {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--fg-muted);
   white-space: nowrap;
@@ -3590,7 +3590,7 @@ button.am-bench-model:focus-visible {
 
 .tp .drawer dd {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   word-break: break-all;
 }
@@ -3610,7 +3610,7 @@ button.am-bench-model:focus-visible {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   line-height: 1.6;
   word-break: break-all;
@@ -4430,7 +4430,7 @@ button.am-bench-model:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--fg-muted);
 }

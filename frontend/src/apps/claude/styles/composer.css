@@ -115,7 +115,7 @@
      `Menlo` fallback; `styles/transcript.css`'s `.c-mono` and its siblings
      currently spell it differently, which is worth reconciling in one pass
      rather than one more site at a time. */
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, monospace);
 }
 /* "running" at the end of the chat's name — a shimmer through the WORD, not a
    spinner, and the same mark every "running" in this app wears (T:1342-1372).
@@ -1864,7 +1864,7 @@ select.c-pill {
   font-size: calc(44px * var(--c-zoom, 1));
 }
 .c-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 /* ---- "what was sent": the sections a receipt stands for (T:1157-1181) --- */
@@ -2745,7 +2745,7 @@ select.c-pill {
 }
 /* A file's or node's name in the head's type (claude-rail.css `.is-file`). */
 .place-tag.is-joined .place-tag-leaf:is(.is-file, .is-node) {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 .place-tag.is-joined > svg {
   flex: 0 0 auto;

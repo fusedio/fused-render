@@ -1594,7 +1594,7 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
 }
 .place-tag.is-file,
 .place-tag.is-node {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 /* THE ACTIVE TAB'S OWN PLACE IS PLAIN TEXT (Akshil, 2026-12-08: "the pill
    border around fused should also go away if the tab is active … part of
@@ -1900,7 +1900,7 @@ a.claude-rail-peek-scope:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
 }
 

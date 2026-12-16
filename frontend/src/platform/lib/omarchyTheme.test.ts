@@ -110,6 +110,9 @@ test("fonts follow fontconfig's monospace alias, named twice", () => {
   const d = decls(omarchyCss(KANAGAWA));
   expect(d["--font-sans"]).toBe("monospace, monospace");
   expect(d["--font-mono"]).toBe("monospace, monospace");
+  // the app's own font hooks (base.css body, every hand-written mono stack)
+  expect(d["--app-font"]).toBe("monospace, monospace");
+  expect(d["--app-font-mono"]).toBe("monospace, monospace");
 });
 
 test("hue and ANSI colours are exposed as --omarchy-* variables", () => {
