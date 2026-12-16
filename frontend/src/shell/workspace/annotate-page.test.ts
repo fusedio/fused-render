@@ -28,6 +28,14 @@ describe("annotatePageKey — which document the anchors belong to", () => {
     expect(annotatePageKey("/browser")).toBe("/browser");
   });
 
+  test("a browser tab's key drops the web page's #hash: a single-page site's route change is the same page", () => {
+    const plain = annotatePageKey(browserPageUrl("https://a.example/app?q=1"));
+    expect(annotatePageKey(browserPageUrl("https://a.example/app?q=1#/inbox"))).toBe(plain);
+    expect(annotatePageKey(browserPageUrl("https://a.example/app?q=1#"))).toBe(plain);
+    // The query is still the page.
+    expect(annotatePageKey(browserPageUrl("https://a.example/app?q=2#/inbox"))).not.toBe(plain);
+  });
+
   test("the decoded path, so two spellings of one file are one page", () => {
     expect(annotatePageKey("/explorer/view/w/a%3Bb.html")).toBe(annotatePageKey("/explorer/view/w/a;b.html"));
   });

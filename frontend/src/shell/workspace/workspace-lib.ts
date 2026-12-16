@@ -1214,10 +1214,11 @@ export function annotatePageKey(url: string): string {
   const { path, query } = splitUrl(url);
   // A browser tab is the web page it shows (D1708): one key per site page,
   // never the shell route all browser tabs share; the view id is not part of
-  // it.
+  // it, nor the `#hash` (a single-page site rewrites it as it goes: its notes
+  // would move to "another page" mid-round).
   if (path === BROWSER_URL) {
     const web = webUrlOf(url);
-    return web ? browserPageUrl(web) : BROWSER_URL;
+    return web ? browserPageUrl(web.split("#", 1)[0]) : BROWSER_URL;
   }
   const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
   if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
