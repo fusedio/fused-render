@@ -1748,3 +1748,19 @@ def test_d1707_a_tail_window_on_a_line_boundary_keeps_its_first_line(tmp_path):
     # Opening mid-line drops only the partial piece.
     lines, _ = router._tail_window(str(path), 8)
     assert lines == ["cccc"]
+
+
+def test_d1707_a_model_switch_above_the_prompt_still_resends_it(
+        client, projects_dir, target, spawned):
+    """The reported chat: a reply on Haiku, `/model fable`, then "yohoo",
+    which the Fable limit stopped. The command ended the turn BEFORE the
+    prompt; it did not replace it, so Retry now sends "yohoo" again — not
+    "continue the task", which is answered "nothing to pick back up"."""
+    _write(projects_dir, [_user("hello", -900), _reply("Hello!", -895),
+                          _user("<command-name>/model</command-name>\n"
+                                "<command-message>model</command-message>\n"
+                                "<command-args>fable</command-args>", -893),
+                          _user("yohoo", -892), _model_limit(-890)],
+           cwd=str(target))
+    assert _retry(client).status_code == 200
+    assert [c["message"] for c in spawned] == ["yohoo"]

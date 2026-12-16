@@ -11446,8 +11446,12 @@ def _resend_from(lines: list[str], whole: bool = False) -> str | None:
         if not obj.get("isMeta") and tasks_store.slash_command(raw):
             # A command — asked BEFORE `_prompt`, which files its envelope as
             # machinery and would let the walk cross it to an older prompt
-            # the command replaced. Continue, never resend.
-            return ""
+            # the command replaced. Between the limited prompt and the limit
+            # row (no prompt collected yet) it replaced that prompt: continue,
+            # never resend. ABOVE the prompt (a `/model fable` switch, then
+            # "yohoo") it ended the turn before it: the prompt is the turn's
+            # start and is resent.
+            return turn_start()
         prompt = _prompt(obj)
         if prompt is None:
             continue
