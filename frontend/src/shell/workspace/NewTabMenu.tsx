@@ -1084,9 +1084,9 @@ export default function NewTabMenu({
         collisionBoundary={bound}
         // The bar's copy: clear of the bar (its edge is 10px past the door)
         // by the 8px the rail's cards keep from it. On the left bar, the
-        // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
+        // 4px its windows keep (9px, its 1px line, `LEFT_BAR_GAP`; D1645).
         // At a right-click's point: right at it (`at`).
-        sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
+        sideOffset={at ? 0 : rail ? (railOnLeft() ? 10 + LEFT_BAR_GAP : 18) : 4}
         {...(at ? { anchor: pointAnchor(at) } : {})}
         aria-label={plusWord}
         // A right-click on the strip opens it over the tabs: its rows (and its
