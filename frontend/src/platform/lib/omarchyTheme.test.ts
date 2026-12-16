@@ -144,3 +144,11 @@ test("the tab strip and rail ground comes from the palette, not a black mix", ()
   // A palette without dark_background still gets a palette-derived ground.
   expect(decls(omarchyCss(LATTE))["--ws-strip-bg"]).toMatch(/^#[0-9a-f]{6}$/);
 });
+
+test("status colours come from palette hues, not the accent", () => {
+  const d = decls(omarchyCss(KANAGAWA));
+  expect(d["--status-progress"]).toBe(KANAGAWA.colors.yellow);
+  expect(d["--status-progress"]).not.toBe(d["--accent"]);
+  expect(d["--status-background"]).toBe(KANAGAWA.colors.cyan);
+  expect(d["--status-archived"]).toBe(KANAGAWA.colors.magenta);
+});

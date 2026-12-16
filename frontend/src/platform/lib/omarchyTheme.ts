@@ -75,6 +75,8 @@ export function omarchyCss(palette: OmarchyPalette): string {
   const red = pick(c, "red", fg);
   const yellow = pick(c, "yellow", fg);
   const green = pick(c, "green", fg);
+  const cyan = pick(c, "cyan", fg);
+  const magenta = pick(c, "magenta", fg);
   const surfaces = (pct: number) => mix(bg, fg, pct);
 
   // Text levels step from the foreground back toward the background, so they
@@ -145,6 +147,12 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--warning-strong", yellow],
     ["--status-done", green],
     ["--status-failed", red],
+    // In-progress is the palette's yellow (the stock accent is yellow, a theme
+    // accent often is not); queued follows it through its own var(). Background
+    // takes cyan, clear of yellow, green and red; archived takes magenta.
+    ["--status-progress", yellow],
+    ["--status-background", cyan],
+    ["--status-archived", magenta],
     ["--tasks-lane-bg", "var(--bg-alt)"],
     ["--tasks-card-bg", "var(--row-bg-hover)"],
     ["--pg-card-bg", "var(--bg-alt)"],
