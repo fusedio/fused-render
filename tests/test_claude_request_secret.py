@@ -493,3 +493,48 @@ def test_a_failed_list_append_leaves_no_secret_file(agent, tmp_path):
     with pytest.raises(OSError):
         agent._save_secret(run_dir, SECRET)
     assert os.listdir(agent._secrets_dir()) == []
+
+
+# ------------------------------------------------ names, quoting, ceilings, sweeper
+
+def test_the_status_line_names_the_namespaced_secret_tool(agent):
+    detail = agent._tool_detail("mcp__fused_render__request_secret", {"label": "sudo password"})
+    assert detail == "Needs sudo password"
+    assert agent._tool_detail("request_secret", {"label": "x"}) == "Needs x"
+
+
+def test_the_redirect_operand_in_the_instruction_is_shell_quoted():
+    import shlex
+
+    server = _load("permission_server")
+    path = "/tmp/dir with space/it's"
+    text = server._secret_sentence({"decision": "secret_save", "path": path})
+    assert "< " + shlex.quote(path) in text
+    assert "< " + path not in text
+
+
+def _mcp_timeout(agent, tmp_path, **kw):
+    run_dir = str(tmp_path / "mcp-run")
+    os.makedirs(run_dir, exist_ok=True)
+    path = agent._write_mcp_config(run_dir, False, **kw)
+    return json.load(open(path))["mcpServers"][agent.PERMISSION_SERVER]["timeout"]
+
+
+def test_the_mcp_ceiling_covers_the_longest_secret_wait(agent, tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "PERMISSION_WAIT", 30)
+    assert _mcp_timeout(agent, tmp_path, approve=True) == (600 + 60) * 1000
+    # a server without the secret tool keeps the permission wait's ceiling
+    assert _mcp_timeout(agent, tmp_path, approve=False) == (30 + 60) * 1000
+
+
+def test_the_sweeper_starts_on_the_first_save_and_only_once(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    assert agent._SECRET_SWEEPER["thread"] is None
+    try:
+        agent._save_secret(run_dir, "one")
+        thread = agent._SECRET_SWEEPER["thread"]
+        assert thread is not None and thread.is_alive()
+        agent._save_secret(run_dir, "two")
+        assert agent._SECRET_SWEEPER["thread"] is thread
+    finally:
+        agent.stop_secret_sweeper()

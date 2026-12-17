@@ -828,8 +828,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
     # Secret files a Claude run saved (`request_secret`) whose run is gone or
     # whose time is up: swept now and every minute, so one never outlives its
-    # run waiting for a next save. A lean `open` server leaves it to the
-    # desktop one.
+    # run waiting for a next save. A lean `open` server skips this hook; its
+    # first saved secret starts the same sweeper (`_save_secret`).
     @on_startup
     async def _startup_secret_sweeper():
         from fused_render import claude_agent

@@ -654,6 +654,8 @@ ANSWERABLE_TOOL = "AskUserQuestion"
 PLAN_TOOL = "ExitPlanMode"
 #: The MCP tool that asks the user for a secret (permission_server.SECRET_TOOL).
 SECRET_TOOL = "request_secret"
+#: The longest `request_secret` waits for an answer (permission_server.SECRET_MAX_TIMEOUT).
+SECRET_MAX_TIMEOUT = 600
 #: How long a saved secret file lives if its run has not ended first.
 SECRET_TTL_S = 15 * 60
 
@@ -3260,7 +3262,11 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
             # A canvas session's screenshot may wait twice its own wait (the
             # open-canvas ask, then the page), so its ceiling is the larger of
             # the two (CodeRabbit, #1924; D1471).
-            "timeout": (max(PERMISSION_WAIT, _canvas_shot_ceiling() if canvas else 0) + 60) * 1000,
+            #   `request_secret` (offered only where cards are) waits up to
+            #   SECRET_MAX_TIMEOUT for the user, so it raises the ceiling too.
+            "timeout": (max(PERMISSION_WAIT,
+                            _canvas_shot_ceiling() if canvas else 0,
+                            SECRET_MAX_TIMEOUT if approve else 0) + 60) * 1000,
             **_ALWAYS_LOAD_KEYS.get(always_load, {}),
         }}}, fh)
     return path
@@ -4400,6 +4406,9 @@ def _save_secret(run_dir: str, value: str) -> str:
         # An unlisted file would never be swept.
         _unlink_quiet(path)
         raise
+    # A server that skips the startup sweeper (lean `open`) still expires
+    # files while it is alive: the first save starts it, once per process.
+    start_secret_sweeper()
     return path
 
 
@@ -11938,7 +11947,7 @@ def _tool_detail(name, inp) -> str:
         d = inp.get("url") or inp.get("query") or ""
     elif name == CANVAS_OPEN_TOOL:
         d = "Open %s to take a screenshot" % (inp.get("name") or "the canvas")
-    elif name == SECRET_TOOL:
+    elif name in (SECRET_TOOL, f"mcp__{PERMISSION_SERVER}__{SECRET_TOOL}"):
         d = "Needs %s" % (inp.get("label") or "a secret")
     elif name.startswith("mcp__fused_render__expert_"):
         # So the status line names the expert, not "an expert" (a create

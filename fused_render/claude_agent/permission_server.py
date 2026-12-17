@@ -2576,7 +2576,7 @@ def _secret_sentence(decision: dict) -> str:
                 "mode 0600, and is deleted when this run ends or after 15 minutes. "
                 "For sudo: `sudo -S -p '' <cmd> < %s`. stdin is taken by the "
                 "password, so pass other input as a file argument, not a pipe."
-                % (path, path))
+                % (path, shlex.quote(path)))
     if kind == "expired" or decision.get("reason") in _SECRET_CANCEL_REASONS:
         return "The request was cancelled. Don't ask for it in chat."
     if decision.get("reason") == "timeout":
