@@ -108,7 +108,7 @@ describe("unsent messages — wait or discard (owner, 2026-12-17)", () => {
   test("the words: Wait stays, Discard leaves, no Done", () => {
     expect(leaveChatCopy({ notes: 0, round: false, voice: false, unsent: 1 })).toEqual({
       title: "Message not sent yet",
-      body: "It hasn't reached the server yet. Wait for it to send, or discard it and leave.",
+      body: "It hasn't reached the server yet. If you leave now, it is discarded.",
       leave: "Discard",
       done: null,
       stay: "Wait",
@@ -116,7 +116,7 @@ describe("unsent messages — wait or discard (owner, 2026-12-17)", () => {
     const many = leaveChatCopy({ notes: 2, round: true, voice: false, unsent: 3 });
     expect(many.title).toBe("3 messages not sent yet");
     expect(many.body).toBe(
-      "They haven't reached the server yet. Wait for them to send, or discard them and leave. Your 2 unsent notes stay with this chat.",
+      "They haven't reached the server yet. If you leave now, they are discarded. Your 2 unsent notes stay with this chat.",
     );
   });
 });

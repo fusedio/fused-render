@@ -4432,7 +4432,7 @@ function ChatBody(props: ChatBodyProps) {
               //
               // …and the tray is spent, because the entry now carries its own
               // copies of those pictures (`spendTrayForQueue`).
-              if (paneEpoch.current !== epochAtSend) {
+              if (paneEpoch.current !== epochAtSend || discardedSends.current.has(sendId)) {
                 // The reader left this conversation while the admission was in
                 // flight. The entry is safely in the scheduler's line and the
                 // Tasks page lists it; nothing here may spend the NEW
@@ -4519,13 +4519,26 @@ function ChatBody(props: ChatBodyProps) {
             putDownQueuedShot();
           }
           // DISCARDED while it was on its way (the leave question's Discard):
-          // never handed over — the `finally` drops its bubble and journal line.
-          if (discardedSends.current.has(sendId)) return;
+          // never handed over — the `finally` drops its bubble and journal line,
+          // and a drained line's pictures go back to the tray, as `emptyOutbox`
+          // gives a parked one's (Bugbot).
+          if (discardedSends.current.has(sendId)) {
+            if (parked?.taken.items.length) attachBack.current?.(parked.taken.items);
+            return;
+          }
           const { merged, done } = await beginSend(opts, notesFrom);
           // …AND AGAIN AFTER IT: `beginSend` photographs the page and uploads,
           // seconds in which the reader can answer Discard. Never handed over;
           // its pictures and notes are put back the way a failed send's are.
           if (discardedSends.current.has(sendId)) {
+            // The pictures come off `inFlight` first, as a stopped dispatch's
+            // do below: left there, `done(false)` reads them as landed and
+            // revokes them (Bugbot).
+            const key = merged.attachments;
+            const items = key ? (inFlight.current.get(key) ?? []) : [];
+            if (key) inFlight.current.delete(key);
+            const back = [...(parked?.taken.items ?? []), ...items];
+            if (back.length) attachBack.current?.(back);
             done(false);
             return;
           }
@@ -6791,7 +6804,13 @@ function ChatBody(props: ChatBodyProps) {
     const ok = await leaveQuestion.guard(held);
     // Only an ANSWERED question discards: nothing held asks nothing and leaves
     // every send as it was.
-    if (ok && held) for (const id of untakenSends.current) discardedSends.current.add(id);
+    if (ok && held) {
+      for (const id of untakenSends.current) discardedSends.current.add(id);
+      // …and the parked lines go NOW, not at the hop: a send that ends in
+      // between would drain the next one into a send nobody marked (Bugbot).
+      for (const e of outboxRef.current) if (e.payload.bubble) controller.dropOptimisticUser(e.payload.bubble);
+      emptyOutbox();
+    }
     return ok;
   };
   const askHeldRef = useRef(askHeld);

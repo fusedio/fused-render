@@ -19,7 +19,9 @@ export function leaveChatCopy(held: LeaveHeld): { title: string; body: string; l
     return {
       title: one ? "Message not sent yet" : `${u} messages not sent yet`,
       body:
-        `${one ? "It hasn't" : "They haven't"} reached the server yet. Wait for ${one ? "it" : "them"} to send, or discard ${one ? "it" : "them"} and leave.` +
+        // No promise that Wait sends: a "not sent" row waits for the reader's
+        // own resend (Bugbot).
+        `${one ? "It hasn't" : "They haven't"} reached the server yet. If you leave now, ${one ? "it is" : "they are"} discarded.` +
         (n > 0 ? ` Your ${n === 1 ? "unsent note stays" : `${n} unsent notes stay`} with this chat.` : ""),
       leave: "Discard",
       done: null,
