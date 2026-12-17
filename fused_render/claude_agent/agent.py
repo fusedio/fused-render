@@ -5748,6 +5748,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                     #     pre-allowed) only for a target inside a canvas clone.
                     + ([f"mcp__{PERMISSION_SERVER}__{CANVAS_SHOT_TOOL}"]
                        if _canvas_of(file) else [])
+                    #   request_secret — asking is the card itself (a masked
+                    #     input the user answers), so a permission prompt on top
+                    #     would be two cards for one question. A breakout's
+                    #     hook refuses every MCP tool of ours but the read-only
+                    #     ones, so it is not named there.
+                    + ([] if breakout else
+                       [f"mcp__{PERMISSION_SERVER}__{SECRET_TOOL}"])
                     + ([f"mcp__{PERMISSION_SERVER}__{t}"
                         for t in ("terminal_list", "terminal_read")]
                        if _terminal_tools_supported() else [])
@@ -5989,8 +5996,24 @@ def _appended_prompt(file: str, pane: bool, backend: str = "",
             + _canvas_shot_note(file) + _canvas_comment_link_note(file)
             + _links_note() + _fused_cli_note(backend)
             + _origin_note() + (_s3_note(file, backend) if s3 else "")
+            + ("" if breakout else _secret_note(backend))
             + _blocked_note(backend)
             + (_breakout_note(file) if breakout else ""))
+
+
+def _secret_note(backend: str = "") -> str:
+    """What a Claude session is told about `request_secret`, else "": the
+    tool is served only to Claude's own permission server (the other backends
+    run it with `--no-approve`, which drops it), so no other backend's prompt
+    names it."""
+    if _non_claude(backend):
+        return ""
+    return (" A sudo password, login, token or PIN only the user can give: call "
+            "`request_secret`, never ask for it in chat. Sudo: first try "
+            "`sudo -n <cmd>`; if it needs a password, call `request_secret` and "
+            "run `sudo -S -p '' <cmd> < \"$file\"` with the path it returns. "
+            "The password takes stdin, so give other input as a file argument, "
+            "not a pipe.")
 
 
 def _canvas_reference_copy_note(file: str) -> str:

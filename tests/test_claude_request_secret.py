@@ -328,3 +328,41 @@ def test_the_request_file_never_holds_a_value(tmp_path):
         pending.result(10)
     finally:
         s.close()
+
+
+# ------------------------------------------------- the prompt and the allowlist
+
+def _argv(agent, tmp_path, monkeypatch, breakout=False):
+    monkeypatch.setattr(agent, "_claude_bin", lambda: "/bin/claude")
+    run_dir = _run(agent, tmp_path)
+    target = tmp_path / "proj"
+    target.mkdir(exist_ok=True)
+    return agent._claude_argv(run_dir, False, None, "sid", "", "", [],
+                              str(target), breakout=breakout)
+
+
+def test_claude_is_told_to_use_the_tool_and_may_call_it_without_a_card(
+        agent, tmp_path, monkeypatch):
+    cmd = _argv(agent, tmp_path, monkeypatch)
+    prompt = cmd[cmd.index("--append-system-prompt") + 1]
+    assert "request_secret" in prompt and "sudo -n" in prompt
+    assert "sudo -S -p ''" in prompt and "not a pipe" in prompt
+    allowed = cmd[cmd.index("--allowed-tools") + 1].split(",")
+    assert "mcp__%s__request_secret" % agent.PERMISSION_SERVER in allowed
+
+
+def test_a_breakout_is_neither_told_about_it_nor_allowed_it(
+        agent, tmp_path, monkeypatch):
+    cmd = _argv(agent, tmp_path, monkeypatch, breakout=True)
+    prompt = cmd[cmd.index("--append-system-prompt") + 1]
+    assert "request_secret" not in prompt
+    allowed = cmd[cmd.index("--allowed-tools") + 1].split(",")
+    assert "mcp__%s__request_secret" % agent.PERMISSION_SERVER not in allowed
+
+
+def test_other_backends_prompts_do_not_mention_it(agent, tmp_path):
+    target = tmp_path / "proj"
+    target.mkdir()
+    for backend in ("gemini", "codex", "copilot"):
+        assert "request_secret" not in agent._appended_prompt(
+            str(target), False, backend)
