@@ -6066,9 +6066,9 @@ def _appended_prompt(file: str, pane: bool, backend: str = "",
     return (shape + _canvas_reference_copy_note(file)
             + _canvas_reference_note(file, backend)
             + _canvas_shot_note(file) + _canvas_comment_link_note(file)
-            + _links_note() + _fused_cli_note(backend)
+            + _links_note() + ("" if breakout else _secret_note(backend))
+            + _fused_cli_note(backend)
             + _origin_note() + (_s3_note(file, backend) if s3 else "")
-            + ("" if breakout else _secret_note(backend))
             + _blocked_note(backend)
             + (_breakout_note(file) if breakout else ""))
 
