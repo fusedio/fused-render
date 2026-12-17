@@ -4448,11 +4448,13 @@ def _decide_secret(run_dir: str, perm_dir: str, request_id: str,
     """The answer to a `request_secret` card. Saving writes `secret` to a
     private file and latches only its PATH; anything else is a decline. The
     value is never echoed, logged or put in an error."""
-    if _read_decision(perm_dir, request_id).get("decision"):
-        return {"error": "this request was already answered"}
+    latched = _read_decision(perm_dir, request_id).get("decision")
+    if latched:
+        return _secret_receipt(request_id, latched)
     if not _alive(run_dir):
         _write_decision(perm_dir, request_id, {"decision": "expired"})
-        return {"error": "this request is no longer waiting for an answer"}
+        latched = _read_decision(perm_dir, request_id).get("decision")
+        return _secret_receipt(request_id, latched or "expired")
     path = ""
     if decision == "secret_save":
         if not isinstance(secret, str) or secret == "":
@@ -4471,11 +4473,73 @@ def _decide_secret(run_dir: str, perm_dir: str, request_id: str,
         _unlink_quiet(path)
         if not res.get("decision"):
             return {"error": "could not record that decision"}
-        return {"error": "this request was already answered"}
+        return _secret_receipt(request_id, res["decision"])
     if not res.get("decision"):
         return {"error": "could not record that decision"}
-    return {"decided": request_id, "decision": str(res["decision"]),
+    return _secret_receipt(request_id, res["decision"])
+
+
+def _secret_receipt(request_id: str, decision) -> dict:
+    """The reply to a secret card's answer, in the shape `_decide` gives every
+    card: the decision that is latched, whoever won it."""
+    return {"decided": request_id, "decision": str(decision),
             "scope": "", "mode": "", "answers": {}}
+
+
+#: How often the server looks for secret files whose run is gone.
+SECRET_SWEEP_INTERVAL_S = 60.0
+_SECRET_SWEEPER = {"thread": None, "stop": None}
+_SECRET_SWEEPER_LOCK = threading.Lock()
+
+
+def sweep_secrets_everywhere() -> None:
+    """Delete the secret files of every run whose process is gone, and every
+    file past its TTL. A run that ended while no one polled it (the server was
+    down, or the page closed) is reached here rather than at its next poll."""
+    try:
+        names = os.listdir(RUNS)
+    except OSError:
+        names = []
+    for name in names:
+        run_dir = os.path.join(RUNS, name)
+        if os.path.exists(_secrets_list(run_dir)) and not _alive(run_dir):
+            _sweep_secrets(run_dir)
+    _sweep_secrets(None)
+
+
+def _secret_sweep_loop(stop: threading.Event, interval_s: float) -> None:
+    while True:
+        try:
+            sweep_secrets_everywhere()
+        except Exception:  # noqa: BLE001 - housekeeping must not die
+            pass
+        if stop.wait(interval_s):
+            return
+
+
+def start_secret_sweeper(interval_s: float = SECRET_SWEEP_INTERVAL_S) -> None:
+    """Sweep now and then every `interval_s` on a daemon thread, once per
+    process. Called at server startup."""
+    with _SECRET_SWEEPER_LOCK:
+        thread = _SECRET_SWEEPER["thread"]
+        if thread is not None and thread.is_alive():
+            return
+        stop = threading.Event()
+        _SECRET_SWEEPER["stop"] = stop
+        _SECRET_SWEEPER["thread"] = threading.Thread(
+            target=_secret_sweep_loop, args=(stop, interval_s), daemon=True,
+            name="claude-secret-sweep")
+        _SECRET_SWEEPER["thread"].start()
+
+
+def stop_secret_sweeper() -> None:
+    with _SECRET_SWEEPER_LOCK:
+        stop, thread = _SECRET_SWEEPER["stop"], _SECRET_SWEEPER["thread"]
+        _SECRET_SWEEPER["stop"] = _SECRET_SWEEPER["thread"] = None
+    if stop is not None:
+        stop.set()
+    if thread is not None:
+        thread.join(5)
 
 
 def _live_mode(meta: dict, permissions: list) -> str:

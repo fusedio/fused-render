@@ -16,6 +16,7 @@ missing).
 """
 
 import asyncio
+import logging
 import inspect
 import json
 import os
@@ -824,6 +825,22 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
         from fused_render.udf import store as udf_store
 
         udf_store.start_pruner()
+
+    # Secret files a Claude run saved (`request_secret`) whose run is gone or
+    # whose time is up: swept now and every minute, so one never outlives its
+    # run waiting for a next save. A lean `open` server leaves it to the
+    # desktop one.
+    @on_startup
+    async def _startup_secret_sweeper():
+        from fused_render import claude_agent
+
+        def start():
+            try:
+                claude_agent.agent_module().start_secret_sweeper()
+            except Exception:  # noqa: BLE001 - housekeeping never blocks startup
+                logging.getLogger(__name__).exception("secret sweeper not started")
+
+        await asyncio.to_thread(start)
 
     # The idle-unload reaper (SPEC AI-13): unloads a resident local model once
     # nothing has used it for the configured window (default 5 min, 0 = off).

@@ -2578,7 +2578,7 @@ def _secret_sentence(decision: dict) -> str:
                 "password, so pass other input as a file argument, not a pipe."
                 % (path, path))
     if kind == "expired" or decision.get("reason") in _SECRET_CANCEL_REASONS:
-        return "cancelled"
+        return "The request was cancelled. Don't ask for it in chat."
     if decision.get("reason") == "timeout":
         return ("No answer in time. Don't ask in chat; tell the user what you "
                 "needed.")
@@ -2609,7 +2609,10 @@ def _handle_request_secret(args: dict) -> dict:
         "created_at": time.time(),
     })
     key = _register_inflight(req_id)
-    _post_card_raised(req_id)
+    # No `card_raised`/`card_cleared`: the queue would be free to give this
+    # task's folder to another task while the card is up, and a saved secret
+    # resumes the run where it stands. The task keeps its folder, as it does
+    # for the open-canvas ask.
     try:
         decision = _await_answer(os.path.join(PERM_DIR, req_id + ".res.json"),
                                  timeout, {"decision": "deny", "reason": "timeout"})
@@ -2617,7 +2620,6 @@ def _handle_request_secret(args: dict) -> dict:
         if key is not None:
             with _INFLIGHT_LOCK:
                 _INFLIGHT.pop(key, None)
-        _post_card_cleared(req_id)
     return _text_plain(_secret_sentence(decision))
 
 

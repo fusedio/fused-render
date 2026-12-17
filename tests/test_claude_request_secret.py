@@ -132,7 +132,7 @@ def test_answering_twice_is_an_error_and_leaves_one_file(agent, tmp_path):
     _park(run_dir)
     agent._decide("run", "req-s", "secret_save", "once", secret="first")
     again = agent._decide("run", "req-s", "secret_save", "once", secret="second")
-    assert "error" in again
+    assert again["decision"] == "secret_save"
     assert len(os.listdir(agent._secrets_dir())) == 1
 
 
@@ -141,7 +141,17 @@ def test_a_finished_run_cannot_be_answered(agent, tmp_path):
     _park(run_dir)
     agent._alive = lambda _run_dir: False
     out = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
-    assert "error" in out
+    assert "error" not in out and out["decision"] == "expired", (
+        "the card shows a receipt for the run having ended, not an error")
+    assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
+
+
+def test_answering_an_answered_card_reports_the_latched_decision(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_decline", "once")
+    again = agent._decide("run", "req-s", "secret_save", "once", secret="late")
+    assert again["decided"] == "req-s" and again["decision"] == "deny"
     assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
 
 
@@ -152,6 +162,8 @@ def test_the_value_reaches_no_chat_state_log_or_error(agent, tmp_path, capsys):
     rows = agent._permissions(run_dir)
     assert SECRET not in json.dumps(rows) and SECRET not in json.dumps(out)
     err = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    assert SECRET not in json.dumps(err)
+    err = agent._decide("run", "req-s", "secret_save", "once", secret="")
     assert SECRET not in json.dumps(err)
     seen = capsys.readouterr()
     assert SECRET not in seen.out + seen.err
@@ -204,6 +216,31 @@ def test_the_run_ending_deletes_its_secrets_through_a_poll(agent, tmp_path):
     agent._alive = lambda _run_dir: False
     agent._sweep_secrets_if_ended(run_dir)
     assert not os.path.exists(path)
+
+
+def test_the_sweeper_deletes_the_secrets_of_every_ended_run(agent, tmp_path):
+    ended = _run(agent, tmp_path, "ended")
+    live = _run(agent, tmp_path, "live")
+    _park(ended)
+    _park(live)
+    agent._decide("ended", "req-s", "secret_save", "once", secret="a")
+    agent._decide("live", "req-s", "secret_save", "once", secret="b")
+    gone = json.load(open(os.path.join(ended, "perm", "req-s.res.json")))["path"]
+    kept = json.load(open(os.path.join(live, "perm", "req-s.res.json")))["path"]
+    agent._alive = lambda run_dir: run_dir == live
+    agent.sweep_secrets_everywhere()
+    assert not os.path.exists(gone) and os.path.exists(kept)
+
+
+def test_the_sweeper_runs_at_start_and_then_on_a_timer(agent, tmp_path):
+    import threading
+    ran = threading.Semaphore(0)
+    agent.sweep_secrets_everywhere = ran.release
+    agent.start_secret_sweeper(interval_s=0.01)
+    try:
+        assert ran.acquire(timeout=10) and ran.acquire(timeout=10)
+    finally:
+        agent.stop_secret_sweeper()
 
 
 # ---------------------------------------------------------------- the MCP tool
@@ -312,7 +349,8 @@ def test_a_stopped_run_reads_as_cancelled(tmp_path, reason):
         pending = _ask(s)
         req = _wait_req(perm_dir)
         _answer(perm_dir, req["id"], {"decision": "deny", "reason": reason})
-        assert _text(pending.result(10)) == "cancelled"
+        assert _text(pending.result(10)) == (
+            "The request was cancelled. Don't ask for it in chat.")
     finally:
         s.close()
 
@@ -328,6 +366,26 @@ def test_the_request_file_never_holds_a_value(tmp_path):
         pending.result(10)
     finally:
         s.close()
+
+
+def test_a_secret_ask_never_hands_the_folder_to_another_task(tmp_path, monkeypatch):
+    """No `card_raised`/`card_cleared`: the task keeps its folder while the card
+    is up, so Save resumes it beside no other task."""
+    ps = _load("permission_server")
+    posts = []
+    monkeypatch.setattr(ps, "_post_card", lambda kind, req_id: posts.append(kind))
+    perm_dir = tmp_path / "perm"
+    os.makedirs(perm_dir)
+    monkeypatch.setattr(ps, "PERM_DIR", str(perm_dir))
+    out = {}
+    import threading
+    t = threading.Thread(target=lambda: out.update(
+        r=ps._handle_request_secret({"label": "pw", "reason": "because"})))
+    t.start()
+    req = _wait_req(perm_dir)
+    _answer(perm_dir, req["id"], {"decision": "deny"})
+    t.join(10)
+    assert "r" in out and posts == []
 
 
 # ------------------------------------------------- the prompt and the allowlist
