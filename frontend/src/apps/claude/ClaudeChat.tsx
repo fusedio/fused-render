@@ -162,7 +162,7 @@ import {
   type Viewable,
   AgentProvider,
 } from "./ui";
-import { WaitingBar, waitingKind } from "./ui/WaitingBar";
+import { WaitingBar, waitingKind, waitingSecretLabel } from "./ui/WaitingBar";
 import {
   answerTextOf,
   composerCardPlaceholder,
@@ -8338,6 +8338,7 @@ function ChatBody(props: ChatBodyProps) {
               <WaitingBar
                 kind={waitKind}
                 agentName={agentLabel(chatBackend)}
+                what={waitingSecretLabel(state.permissions)}
                 showJump
                 onJump={() => jumpToCard.current?.()}
               />

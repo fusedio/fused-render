@@ -16,6 +16,9 @@
 //  - an APPROVAL (and a question this window cannot read): a send declines
 //    every approval on screen, then goes on as an ordinary message (T3's
 //    `declinePendingApprovals`, then the steer).
+//  - a SECRET card is never answered from the box: the box's placeholder points
+//    at the card, and a send is refused (words kept, a notice) rather than
+//    declining the card or putting a password in the chat.
 //  - a PLAN first in line is T3's approval that takes FEEDBACK
 //    (`supportsFeedback`): the line goes back as the plan's note ("Keep
 //    planning" with it) and is not sent on its own; with pictures or notes in
@@ -28,7 +31,7 @@
 // React-free: ClaudeChat reads the rows, asks these, and carries a route out
 // with `runComposerCardRoute`.
 import type { ChatController } from "../protocol/controller-api";
-import { ANSWERABLE_TOOL, PLAN_NOTE_LIMIT, PLAN_TOOL, questionModel } from "../protocol/summaries";
+import { ANSWERABLE_TOOL, PLAN_NOTE_LIMIT, PLAN_TOOL, SECRET_TOOL, questionModel } from "../protocol/summaries";
 import type { PermissionRow } from "../protocol/types";
 import type { QuestionDraft } from "./questionDrafts";
 import { openCardRows } from "./WaitingBar";
@@ -51,11 +54,23 @@ export function composerQuestion(rows: PermissionRow[], held?: ReadonlySet<strin
   return composerCards(rows, held).find(answerableQuestion) ?? null;
 }
 
-/** The approvals a send declines: every other open card, oldest first (an
- *  unreadable question is dismissed the same way). */
-export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
-  return composerCards(rows, held).filter((r) => !answerableQuestion(r));
+const isSecret = (r: PermissionRow) => r.tool === SECRET_TOOL;
+
+/** The open secret card, if any. The box is never where its value goes: a
+ *  line typed there would land in the chat. */
+export function composerSecret(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow | null {
+  return composerCards(rows, held).find(isSecret) ?? null;
 }
+
+/** The approvals a send declines: every other open card, oldest first (an
+ *  unreadable question is dismissed the same way). A secret card is not one: a
+ *  send neither answers nor declines it. */
+export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
+  return composerCards(rows, held).filter((r) => !answerableQuestion(r) && !isSecret(r));
+}
+
+export const SECRET_PLACEHOLDER = "Enter the password in the card above — never here";
+export const SECRET_REFUSED = "Enter the password in the card above, not in the message box. Nothing was sent.";
 
 /**
  * The box's placeholder while a card is open, T3's own strings
@@ -69,6 +84,7 @@ export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<stri
  */
 export function composerCardPlaceholder(rows: PermissionRow[], held?: ReadonlySet<string>): string | null {
   if (composerQuestion(rows, held)) return "Type your own answer, or leave this blank to use the selected option";
+  if (composerSecret(rows, held)) return SECRET_PLACEHOLDER;
   const first = composerApprovals(rows, held)[0];
   if (!first) return null;
   return first.tool === PLAN_TOOL
@@ -140,6 +156,7 @@ export function composerCardRoute(
   const line = text.trim();
   if ((!line && !opts.hasAttachments) || opts.isCommand) return null;
   if (composerQuestion(rows, opts.held)) return null;
+  if (composerSecret(rows, opts.held)) return { kind: "refuse", message: SECRET_REFUSED };
   const shown = composerApprovals(rows, opts.held);
   const first = shown[0];
   if (!first) return null;
