@@ -2557,6 +2557,99 @@ EXPERT_SCHEMAS = [
 ]
 
 
+# `request_secret`: the agent asks for a sudo password (or another secret only
+# the user can give) on a private card. The request holds a label and a reason,
+# never a value; the answer is a PATH to a file agent.py wrote, so the value
+# never passes through this process, the request, or the decision file.
+SECRET_TOOL = "request_secret"
+SECRET_DEFAULT_TIMEOUT = 600
+SECRET_MAX_TIMEOUT = 3600
+# Why a deny that nobody clicked: the run ended under the card.
+_SECRET_CANCEL_REASONS = ("cancelled", "abandoned", "expired")
+
+
+def _secret_sentence(decision: dict) -> str:
+    kind = decision.get("decision")
+    path = decision.get("path")
+    if kind == "secret_save" and isinstance(path, str) and path:
+        return ("Saved to %s. The file holds the value plus a trailing newline, "
+                "mode 0600, and is deleted when this run ends or after 15 minutes. "
+                "For sudo: `sudo -S -p '' <cmd> < %s`. stdin is taken by the "
+                "password, so pass other input as a file argument, not a pipe."
+                % (path, path))
+    if kind == "expired" or decision.get("reason") in _SECRET_CANCEL_REASONS:
+        return "cancelled"
+    if decision.get("reason") == "timeout":
+        return ("No answer in time. Don't ask in chat; tell the user what you "
+                "needed.")
+    return ("The user declined. Don't ask for it in chat; continue without it "
+            "or stop.")
+
+
+def _handle_request_secret(args: dict) -> dict:
+    label, reason = args.get("label"), args.get("reason")
+    if not isinstance(label, str) or not label.strip() \
+            or not isinstance(reason, str) or not reason.strip():
+        return _error_result("request_secret needs a label and a one-sentence reason")
+    if not PERM_DIR:
+        return _error_result("this session has no channel to ask the user on")
+    if os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        return _text_plain(_secret_sentence({"decision": "deny"}))
+    timeout = args.get("timeout_s")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        timeout = SECRET_DEFAULT_TIMEOUT
+    timeout = max(1, min(SECRET_MAX_TIMEOUT, int(timeout)))
+    req_id = _request_id()
+    _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
+        "id": req_id,
+        "tool": SECRET_TOOL,
+        "kind": "secret",
+        "input": {"label": label.strip(), "reason": reason.strip()},
+        "tool_use_id": "",
+        "created_at": time.time(),
+    })
+    key = _register_inflight(req_id)
+    _post_card_raised(req_id)
+    try:
+        decision = _await_answer(os.path.join(PERM_DIR, req_id + ".res.json"),
+                                 timeout, {"decision": "deny", "reason": "timeout"})
+    finally:
+        if key is not None:
+            with _INFLIGHT_LOCK:
+                _INFLIGHT.pop(key, None)
+        _post_card_cleared(req_id)
+    return _text_plain(_secret_sentence(decision))
+
+
+def _text_plain(text: str) -> dict:
+    return {"content": [{"type": "text", "text": text}]}
+
+
+SECRET_SCHEMA = {
+    "name": SECRET_TOOL,
+    "description": (
+        "Ask the user for a secret only they can give (a sudo password, login, "
+        "token or PIN) on a private card in the chat. The value never reaches you "
+        "or the chat: you get the path of a 0600 file holding it. For sudo run "
+        "`sudo -S -p '' <cmd> < <path>`; the password takes stdin, so give other "
+        "input as a file argument, not a pipe. Never ask for a secret in chat."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "label": {"type": "string",
+                      "description": "What is being asked for, e.g. \"sudo password\"."},
+            "reason": {"type": "string",
+                       "description": "One sentence on why, e.g. \"Needed to run "
+                                      "`sudo apt update` on this machine.\""},
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": SECRET_MAX_TIMEOUT,
+                          "description": "Seconds to wait for the answer "
+                                         "(default %d)." % SECRET_DEFAULT_TIMEOUT},
+        },
+        "required": ["label", "reason"],
+    },
+}
+
+
 TOOL_SCHEMA = {
     "name": TOOL_NAME,
     "description": (
@@ -2684,7 +2777,7 @@ def _dispatch(method: str, params: dict) -> dict:
         # server cannot serve, and the model would spend a 20-second timeout per
         # turn discovering that. D239: an ordinary folder has no left pane, so
         # `agent.py` spawns us with the perm dir alone.
-        tools = [] if NO_APPROVE else [TOOL_SCHEMA]
+        tools = [] if NO_APPROVE else [TOOL_SCHEMA, SECRET_SCHEMA]
         if STATE_DIR:
             tools.append(APP_STATE_SCHEMA)
         if CANVAS_SHOT_DIR:
@@ -2701,7 +2794,7 @@ def _dispatch(method: str, params: dict) -> dict:
         return {"tools": tools}
     if method == "tools/call":
         name = params.get("name")
-        known = () if NO_APPROVE else (TOOL_NAME,)
+        known = () if NO_APPROVE else (TOOL_NAME, SECRET_TOOL)
         if STATE_DIR:
             known = known + (APP_STATE_TOOL,)
         if CANVAS_SHOT_DIR:
@@ -2718,6 +2811,8 @@ def _dispatch(method: str, params: dict) -> dict:
             raise LookupError("unknown tool: %s" % name)
         args = params.get("arguments")
         args = args if isinstance(args, dict) else {}
+        if name == SECRET_TOOL:
+            return _handle_request_secret(args)
         if name in _TERMINAL_HANDLERS:
             return _TERMINAL_HANDLERS[name](args)
         if name in _S3_HANDLERS:

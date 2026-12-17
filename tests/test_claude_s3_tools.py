@@ -160,7 +160,7 @@ def test_tools_absent_without_an_s3_origin(tmp_path):
     s = _server(tmp_path, {"FUSED_RENDER_S3_ORIGIN": "", "FUSED_RENDER_TERMINAL_ORIGIN": ""})
     try:
         names = [t["name"] for t in s.call("tools/list")["result"]["tools"]]
-        assert names == ["approve"]
+        assert names == ["approve", "request_secret"]
         err = s.call("tools/call", {"name": "s3_read", "arguments": {"url": URL}})
         assert "unknown tool" in err["error"]["message"]
     finally:
@@ -173,7 +173,7 @@ def test_tools_listed_after_the_terminals_with_their_schemas(tmp_path, stub):
     try:
         tools = s.call("tools/list")["result"]["tools"]
         assert [t["name"] for t in tools] == [
-            "approve", "terminal_list", "terminal_read", "terminal_send",
+            "approve", "request_secret", "terminal_list", "terminal_read", "terminal_send",
             "s3_search", "s3_read", "workbench_envs"]
         search, read = tools[-3], tools[-2]
         assert set(search["inputSchema"]["properties"]) == {"query", "path", "limit", "cursor", "summary"}

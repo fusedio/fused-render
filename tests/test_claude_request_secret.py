@@ -1,0 +1,330 @@
+"""`request_secret`: the agent asks the user for a sudo password (or another
+secret only they can give) on a private card instead of in chat.
+
+Three halves, each pinned here:
+
+* the MCP tool in `permission_server.py` parks a `request_secret` card and turns
+  whatever answer lands in `<id>.res.json` into a sentence for the model;
+* `agent._decide` takes the value off the click, writes it to a 0600 file in a
+  private directory and latches only the PATH;
+* the files are deleted when the run ends and after a TTL.
+
+The value must reach exactly one place on disk (that file): never the request,
+the decision, the chat state, the log or an exception message.
+"""
+import importlib.util
+import json
+import os
+import stat
+import sys
+import time
+
+import pytest
+
+from _mcp_stdio import MCPServer
+
+AGENT_DIR = os.path.join("fused_render", "claude_agent")
+SERVER = os.path.join(AGENT_DIR, "permission_server.py")
+SECRET = "hunter2 with spaces & $pecials"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(
+        "claude_secret_" + name, os.path.join(AGENT_DIR, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def agent(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "xdg"))
+    os.makedirs(tmp_path / "xdg", mode=0o700)
+    mod = _load("agent")
+    mod.RUNS = str(tmp_path / "runs")
+    mod._alive = lambda _run_dir: True
+    return mod
+
+
+def _run(agent, tmp_path, run_id="run"):
+    run_dir = tmp_path / "runs" / run_id
+    os.makedirs(run_dir / "perm", exist_ok=True)
+    return str(run_dir)
+
+
+def _park(run_dir, req_id="req-s", **over):
+    req = {"id": req_id, "tool": "request_secret", "kind": "secret",
+           "input": {"label": "sudo password", "reason": "Needed for apt."},
+           "tool_use_id": "", "created_at": time.time()}
+    req.update(over)
+    with open(os.path.join(run_dir, "perm", req_id + ".req.json"), "w") as fh:
+        json.dump(req, fh)
+    return req_id
+
+
+# ------------------------------------------------------------ the answer path
+
+def test_saving_writes_a_private_file_and_latches_only_its_path(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    out = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    assert out["decision"] == "secret_save" and "error" not in out
+    res = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))
+    assert set(res) == {"decision", "path"}
+    path = res["path"]
+    assert os.path.dirname(path) == agent._secrets_dir()
+    assert open(path).read() == SECRET + "\n"
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(agent._secrets_dir()).st_mode) == 0o700
+    # the value is not in the reply to the page, the latch, or the request
+    assert SECRET not in json.dumps(out)
+    for name in os.listdir(os.path.join(run_dir, "perm")):
+        assert SECRET not in open(os.path.join(run_dir, "perm", name)).read()
+
+
+def test_a_value_ending_in_a_newline_gets_no_second_one(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_save", "once", secret="pw\n")
+    path = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    assert open(path).read() == "pw\n"
+
+
+def test_whitespace_is_kept_but_empty_is_refused(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    out = agent._decide("run", "req-s", "secret_save", "once", secret="")
+    assert "error" in out
+    assert not os.path.exists(os.path.join(run_dir, "perm", "req-s.res.json")), (
+        "a refused empty value must leave the card answerable")
+    out = agent._decide("run", "req-s", "secret_save", "once", secret="  ")
+    assert out["decision"] == "secret_save"
+    path = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    assert open(path).read() == "  \n"
+
+
+def test_declining_latches_a_deny_and_writes_no_file(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    out = agent._decide("run", "req-s", "secret_decline", "once", secret=SECRET)
+    assert out["decision"] == "deny"
+    assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
+
+
+def test_a_plain_allow_cannot_answer_a_secret_card(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    out = agent._decide("run", "req-s", "allow", "once")
+    assert out["decision"] == "deny"
+
+
+def test_a_secret_save_on_another_card_is_a_deny(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir, tool="Bash", input={"command": "ls"})
+    out = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    assert out["decision"] == "deny"
+    assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
+
+
+def test_answering_twice_is_an_error_and_leaves_one_file(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_save", "once", secret="first")
+    again = agent._decide("run", "req-s", "secret_save", "once", secret="second")
+    assert "error" in again
+    assert len(os.listdir(agent._secrets_dir())) == 1
+
+
+def test_a_finished_run_cannot_be_answered(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._alive = lambda _run_dir: False
+    out = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    assert "error" in out
+    assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
+
+
+def test_the_value_reaches_no_chat_state_log_or_error(agent, tmp_path, capsys):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    out = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    rows = agent._permissions(run_dir)
+    assert SECRET not in json.dumps(rows) and SECRET not in json.dumps(out)
+    err = agent._decide("run", "req-s", "secret_save", "once", secret=SECRET)
+    assert SECRET not in json.dumps(err)
+    seen = capsys.readouterr()
+    assert SECRET not in seen.out + seen.err
+    # nothing under the run dir (request, latch, list) holds it either
+    for root, _dirs, files in os.walk(run_dir):
+        for name in files:
+            assert SECRET not in open(os.path.join(root, name), errors="ignore").read()
+
+
+def test_the_secrets_dir_falls_back_under_the_private_temp_root(agent, monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    path = agent._secrets_dir()
+    assert path.startswith(os.path.dirname(agent.RUNS))
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o700
+
+
+# -------------------------------------------------------------------- cleanup
+
+def test_the_runs_secrets_are_deleted_when_it_ends(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    other = _run(agent, tmp_path, "other")
+    _park(run_dir)
+    _park(other)
+    agent._decide("run", "req-s", "secret_save", "once", secret="a")
+    agent._decide("other", "req-s", "secret_save", "once", secret="b")
+    mine = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    theirs = json.load(open(os.path.join(other, "perm", "req-s.res.json")))["path"]
+    agent._sweep_secrets(run_dir)
+    assert not os.path.exists(mine) and os.path.exists(theirs)
+
+
+def test_a_secret_older_than_the_ttl_is_swept(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_save", "once", secret="a")
+    path = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    agent._sweep_secrets(None)
+    assert os.path.exists(path), "a fresh secret survives a sweep"
+    old = time.time() - agent.SECRET_TTL_S - 5
+    os.utime(path, (old, old))
+    agent._sweep_secrets(None)
+    assert not os.path.exists(path)
+
+
+def test_the_run_ending_deletes_its_secrets_through_a_poll(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_save", "once", secret="a")
+    path = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    agent._alive = lambda _run_dir: False
+    agent._sweep_secrets_if_ended(run_dir)
+    assert not os.path.exists(path)
+
+
+# ---------------------------------------------------------------- the MCP tool
+
+def _server(perm_dir):
+    s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm_dir)])
+    s.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+    return s
+
+
+def _wait_req(perm_dir, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for n in os.listdir(perm_dir):
+            if n.endswith(".req.json"):
+                try:
+                    with open(os.path.join(perm_dir, n), encoding="utf-8") as fh:
+                        return json.load(fh)
+                except ValueError:
+                    pass
+        time.sleep(0.05)
+    raise AssertionError("no request parked")
+
+
+def _text(response):
+    content = response["result"]["content"]
+    assert len(content) == 1 and content[0]["type"] == "text"
+    return content[0]["text"]
+
+
+def _ask(s, **over):
+    args = {"label": "sudo password", "reason": "Needed to run `sudo apt update`."}
+    args.update(over)
+    return s.send_async("tools/call", {"name": "request_secret", "arguments": args})
+
+
+def _answer(perm_dir, req_id, payload):
+    with open(os.path.join(perm_dir, req_id + ".res.json"), "w") as fh:
+        json.dump(payload, fh)
+
+
+def test_the_tool_is_offered_and_needs_a_label_and_a_reason(tmp_path):
+    s = _server(tmp_path / "perm")
+    try:
+        tools = {t["name"]: t for t in s.call("tools/list", {})["result"]["tools"]}
+        schema = tools["request_secret"]["inputSchema"]
+        assert set(schema["required"]) == {"label", "reason"}
+        assert "timeout_s" in schema["properties"]
+        out = _ask(s, label="")
+        assert out.result(10)["result"]["isError"] is True
+    finally:
+        s.close()
+
+
+def test_a_saved_answer_hands_the_model_the_path_and_the_recipe(tmp_path):
+    perm_dir = tmp_path / "perm"
+    s = _server(perm_dir)
+    try:
+        pending = _ask(s)
+        req = _wait_req(perm_dir)
+        assert req["tool"] == "request_secret" and req["kind"] == "secret"
+        assert req["input"] == {"label": "sudo password",
+                                "reason": "Needed to run `sudo apt update`."}
+        _answer(perm_dir, req["id"], {"decision": "secret_save",
+                                      "path": "/run/user/1/fused-render/secrets/ab"})
+        text = _text(pending.result(10))
+        assert "/run/user/1/fused-render/secrets/ab" in text
+        assert "sudo -S -p ''" in text and "0600" in text
+        assert "15 minutes" in text and "not a pipe" in text
+    finally:
+        s.close()
+
+
+def test_a_declined_answer_says_not_to_ask_in_chat(tmp_path):
+    perm_dir = tmp_path / "perm"
+    s = _server(perm_dir)
+    try:
+        pending = _ask(s)
+        req = _wait_req(perm_dir)
+        _answer(perm_dir, req["id"], {"decision": "deny", "scope": "once"})
+        text = _text(pending.result(10))
+        assert "declined" in text and "chat" in text
+    finally:
+        s.close()
+
+
+def test_no_answer_in_time_is_a_timeout_that_is_recorded(tmp_path):
+    perm_dir = tmp_path / "perm"
+    s = _server(perm_dir)
+    try:
+        pending = _ask(s, timeout_s=1)
+        req = _wait_req(perm_dir)
+        text = _text(pending.result(20))
+        assert "No answer in time" in text
+        recorded = json.loads((perm_dir / (req["id"] + ".res.json")).read_text())
+        assert recorded == {"decision": "deny", "reason": "timeout"}
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("reason", ["cancelled", "abandoned", "expired"])
+def test_a_stopped_run_reads_as_cancelled(tmp_path, reason):
+    perm_dir = tmp_path / "perm"
+    s = _server(perm_dir)
+    try:
+        pending = _ask(s)
+        req = _wait_req(perm_dir)
+        _answer(perm_dir, req["id"], {"decision": "deny", "reason": reason})
+        assert _text(pending.result(10)) == "cancelled"
+    finally:
+        s.close()
+
+
+def test_the_request_file_never_holds_a_value(tmp_path):
+    perm_dir = tmp_path / "perm"
+    s = _server(perm_dir)
+    try:
+        pending = _ask(s)
+        req = _wait_req(perm_dir)
+        assert set(req) == {"id", "tool", "kind", "input", "tool_use_id", "created_at"}
+        _answer(perm_dir, req["id"], {"decision": "deny"})
+        pending.result(10)
+    finally:
+        s.close()

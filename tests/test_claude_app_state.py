@@ -113,7 +113,7 @@ def test_the_server_advertises_both_tools(server):
     """The approval tool is called BY the CLI; app_state is called by the model.
     Losing either half of this list is a silent loss of a whole channel."""
     tools = server.call("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["approve", "app_state"]
+    assert [t["name"] for t in tools] == ["approve", "request_secret", "app_state"]
     schema = next(t for t in tools if t["name"] == "app_state")["inputSchema"]
     # `reason` is optional: the agent must never be blocked from looking.
     assert schema.get("required", []) == []
@@ -222,7 +222,7 @@ def test_a_session_with_no_pane_is_not_offered_the_tool_at_all(tmp_path):
     try:
         s.initialize()
         tools = s.call("tools/list")["result"]["tools"]
-        assert [t["name"] for t in tools] == ["approve"]
+        assert [t["name"] for t in tools] == ["approve", "request_secret"]
         err = s.call("tools/call",
                      {"name": "app_state", "arguments": {}})["error"]
         assert "unknown tool" in err["message"]

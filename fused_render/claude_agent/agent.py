@@ -652,6 +652,10 @@ ANSWERABLE_TOOL = "AskUserQuestion"
 # which is a statement about permissions — and it goes through the same
 # SWITCHABLE_MODES gate as every other card's.
 PLAN_TOOL = "ExitPlanMode"
+#: The MCP tool that asks the user for a secret (permission_server.SECRET_TOOL).
+SECRET_TOOL = "request_secret"
+#: How long a saved secret file lives if its run has not ended first.
+SECRET_TTL_S = 15 * 60
 
 # What "keep planning" tells the model. Page-independent on purpose: the deny
 # message is the only thing the model reads off this card, and the page's half of
@@ -3657,7 +3661,7 @@ _RISK_LOCK = threading.Lock()
 _RISK_INFLIGHT: set = set()
 _RISK_MOD = None
 # Not approvals: a question and a plan are the model asking the user something.
-_RISK_SKIP = frozenset({"AskUserQuestion", "ExitPlanMode", CANVAS_OPEN_TOOL})
+_RISK_SKIP = frozenset({"AskUserQuestion", "ExitPlanMode", CANVAS_OPEN_TOOL, SECRET_TOOL})
 
 
 def _risk_module():
@@ -4243,7 +4247,7 @@ def _allow_denied(session_id: str, tool_use_id: str) -> dict:
 
 def _decide(run_id: str, request_id: str, decision: str, scope: str,
             mode: str = "", answers: str = "", note: str = "",
-            custom: str = "") -> dict:
+            custom: str = "", secret: str = "") -> dict:
     run_dir = os.path.join(RUNS, run_id)
     if _bad_id(run_id) or not os.path.isdir(run_dir):
         return {"error": "unknown run_id"}
@@ -4257,6 +4261,8 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     # fail closed, never grant.
     verdict = "allow" if decision == "allow" else "deny"
     tool, asked = _request_asks(req_path)
+    if tool == SECRET_TOOL:
+        return _decide_secret(run_dir, perm_dir, request_id, decision, secret)
     if _alive(run_dir):
         # Narrow, never widen: a session grant is only honoured for the tools
         # the card offers it for. Asking for one on a Bash request — which the
@@ -4342,6 +4348,134 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
             # What the card shows as chosen — the answer that WON the latch, so
             # the losing half of a double-click renders the other one's choice.
             "answers": landed if isinstance(landed, dict) else {}}
+
+
+def _secrets_dir() -> str:
+    """The private directory saved secrets live in, created `rwx------`.
+
+    `$XDG_RUNTIME_DIR/fused-render/secrets` where the session has one (tmpfs,
+    per user, gone at logout); otherwise `secrets` beside `runs`, inside the
+    per-user private temp root every run dir already lives under."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime and os.path.isabs(runtime):
+        parent = os.path.join(runtime, "fused-render")
+    else:
+        parent = os.path.dirname(RUNS)
+    path = os.path.join(parent, "secrets")
+    for level in (parent, path):
+        try:
+            os.mkdir(level, 0o700)
+        except FileExistsError:
+            pass
+    _require_private(path)
+    return path
+
+
+def _secrets_list(run_dir: str) -> str:
+    return os.path.join(run_dir, "secrets.list")
+
+
+def _save_secret(run_dir: str, value: str) -> str:
+    """Write `value` (plus a trailing newline unless it ends in one) to a new
+    0600 file under `_secrets_dir()` and note its path in the run's
+    `secrets.list`. Returns the path. The value goes nowhere else."""
+    directory = _secrets_dir()
+    _sweep_secrets(None)
+    path = os.path.join(directory, os.urandom(16).hex())
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(value if value.endswith("\n") else value + "\n")
+    except BaseException:
+        _unlink_quiet(path)
+        raise
+    with open(os.open(_secrets_list(run_dir),
+                      os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600),
+              "a", encoding="utf-8") as fh:
+        fh.write(path + "\n")
+    return path
+
+
+def _unlink_quiet(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _sweep_secrets(run_dir) -> None:
+    """Delete the secret files of `run_dir` (every path in its
+    `secrets.list`), and, whichever run asked, every file in the secrets dir
+    older than `SECRET_TTL_S`. Best effort: a file that will not go is
+    retried at the next sweep."""
+    if run_dir:
+        try:
+            with open(_secrets_list(run_dir), encoding="utf-8") as fh:
+                paths = [ln.rstrip("\n") for ln in fh if ln.strip()]
+        except OSError:
+            paths = []
+        for path in paths:
+            _unlink_quiet(path)
+        if paths:
+            _unlink_quiet(_secrets_list(run_dir))
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    parent = (os.path.join(runtime, "fused-render")
+              if runtime and os.path.isabs(runtime) else os.path.dirname(RUNS))
+    directory = os.path.join(parent, "secrets")
+    cutoff = time.time() - SECRET_TTL_S
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(directory, name)
+        try:
+            if os.lstat(path).st_mtime < cutoff:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
+def _sweep_secrets_if_ended(run_dir: str) -> None:
+    """`_sweep_secrets` for a run whose process is gone: a cheap `stat` for
+    the common run that never asked for one."""
+    if os.path.exists(_secrets_list(run_dir)) and not _alive(run_dir):
+        _sweep_secrets(run_dir)
+
+
+def _decide_secret(run_dir: str, perm_dir: str, request_id: str,
+                   decision: str, secret: str) -> dict:
+    """The answer to a `request_secret` card. Saving writes `secret` to a
+    private file and latches only its PATH; anything else is a decline. The
+    value is never echoed, logged or put in an error."""
+    if _read_decision(perm_dir, request_id).get("decision"):
+        return {"error": "this request was already answered"}
+    if not _alive(run_dir):
+        _write_decision(perm_dir, request_id, {"decision": "expired"})
+        return {"error": "this request is no longer waiting for an answer"}
+    path = ""
+    if decision == "secret_save":
+        if not isinstance(secret, str) or secret == "":
+            return {"error": "the value is empty"}
+        try:
+            path = _save_secret(run_dir, secret)
+        except OSError:
+            return {"error": "could not save the value"}
+        payload = {"decision": "secret_save", "path": path}
+    else:
+        payload = {"decision": "deny", "scope": "once"}
+    _write_decision(perm_dir, request_id, payload)
+    res = _read_decision(perm_dir, request_id, wait=DECISION_WRITE_WINDOW)
+    if path and res.get("path") != path:
+        # Another answer won the latch: nobody will read this file.
+        _unlink_quiet(path)
+        if not res.get("decision"):
+            return {"error": "could not record that decision"}
+        return {"error": "this request was already answered"}
+    if not res.get("decision"):
+        return {"error": "could not record that decision"}
+    return {"decided": request_id, "decision": str(res["decision"]),
+            "scope": "", "mode": "", "answers": {}}
 
 
 def _live_mode(meta: dict, permissions: list) -> str:
@@ -14485,6 +14619,7 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
     # the run, so from here on no answer can arrive and the blocked subprocess
     # (if it somehow outlives us) would wait out the full app-state timeout.
     if done:
+        _sweep_secrets_if_ended(run_dir)
         _expire_app_state(run_dir, "the run finished")
         _expire_canvas_shot(run_dir, "the run finished")
         app_state = []
@@ -17260,6 +17395,7 @@ def _cancel_run(run_id: str, interrupt_first: bool = True,
     # included) on both platforms, but if it fails, a parked approval would
     # otherwise sit there holding the subprocess open for the full timeout.
     _deny_pending(run_dir, "cancelled")
+    _sweep_secrets(run_dir)
     # WHAT THE INBOX HELD, ON EVERY ROAD OUT OF HERE. `_discard_inbox` DELETES
     # the undrained entries — that is its job, so a follow-up cannot be
     # delivered right after the interrupt and open a fresh turn out of a Stop —
@@ -17380,7 +17516,7 @@ def main(action: str = "start", file: str = "", message: str = "",
          terminal_hint: str = "", task_id: str = "", backend: str = "",
          fork_at: str = "", tool_use_id: str = "",
          client_uuid: str = "", breakout: str = "", typed: str = "",
-         expert: str = "") -> dict:
+         expert: str = "", secret: str = "") -> dict:
     # `backend` (D2/§8): which agent a NEW chat starts on; ignored where a
     # session already names one (`_start` resumes, `send`, `history`), which
     # answer with the session's own under the same key.
@@ -17422,8 +17558,11 @@ def main(action: str = "start", file: str = "", message: str = "",
         # for an ExitPlanMode deny and only ever as part of its message. `custom`
         # is the question card's sibling of both: a JSON record, keyed by the
         # same question text as `answers`, of what the user typed into "Other".
+        # `secret` is the value on a `request_secret` card: read only there, and
+        # kept out of the call log by the router (it drops it from the params
+        # it files).
         return _decide(run_id, request_id, decision, scope, mode, answers, note,
-                       custom)
+                       custom, secret)
     if action == "allow_denied":
         return _allow_denied(session_id, tool_use_id)
     if action == "app_state":
