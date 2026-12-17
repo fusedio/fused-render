@@ -309,3 +309,18 @@ test("a foreground too faint for the background is lifted before anything derive
   expect(contrast(d["--fg-muted"], d["--bg"])).toBeLessThanOrEqual(contrast(d["--fg"], d["--bg"]));
   expect(d["--ws-strip-bg"]).not.toBe(d["--bg"]);
 });
+
+test("hued text keeps its hue on a pastel light theme instead of collapsing to the foreground", () => {
+  const d = decls(omarchyCss(MILKMATCHA));
+  const ch = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  for (const token of ["--omarchy-code", "--omarchy-link", "--warning"]) {
+    expect(d[token], token).not.toBe(d["--fg"]);
+  }
+  // Orange code text stays warm (r > g > b); cyan link text stays cool (g, b above r).
+  const [cr, cg, cb] = ch(d["--omarchy-code"]);
+  expect(cr > cg && cg > cb).toBe(true);
+  const [lr, lg, lb] = ch(d["--omarchy-link"]);
+  expect(lg > lr && lb > lr).toBe(true);
+  const [wr, wg, wb] = ch(d["--warning"]);
+  expect(wr > wg && wg > wb).toBe(true);
+});

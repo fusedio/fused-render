@@ -174,9 +174,11 @@ export function omarchyCss(palette: OmarchyPalette): string {
       mix(bg, accent, 0.22), mix(chrome, accent, 0.14),
     ],
     4.5,
-    fg,
   );
-  const onBg = (hex: string, ...extra: string[]) => ensureContrast(hex, [bg, ...extra], 4.5, fg);
+  // Hued text heads straight for black or white rather than toward the
+  // foreground, which on a pastel theme is itself barely readable and would
+  // pull every hue to the same grey.
+  const onBg = (hex: string, ...extra: string[]) => ensureContrast(hex, [bg, ...extra], 4.5);
   // The error also paints on the tinted error page.
   const error = onBg(mix(red, fg, 0.35), mix(bg, red, 0.15));
   const warning = onBg(mix(yellow, fg, 0.35));
