@@ -4670,10 +4670,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // its own uuid and the wire text (pane-shot block included). Draw it
       // with both, or it also stands in the queued strip and loses its image.
       const probeRaw = poll.message || undefined;
+      const openerId = typeof poll.message_uuid === "string" ? poll.message_uuid : "";
       const probeClientId =
+        openerId ||
         (Array.isArray(poll.inbox) ? poll.inbox : state.inbox).find(
           (r) => r && r.uuid && inboxKey(r.text) === probeMsg,
-        )?.uuid || undefined;
+        )?.uuid ||
+        undefined;
+      /**
+       * IS THIS BUBBLE THE RUN'S OPENING LINE BY ID? The transcript turn carries
+       * the opener's inbox entry id as its uuid, and a bubble this page drew
+       * carries it as `clientId`. Words alone cannot say it for a slash command:
+       * the transcript rebuilds that line from the CLI's own record, which drops
+       * the whitespace typed after the command name (`_slash_turn_text`).
+       */
+      const isOpenerById = (u: UserTurn) =>
+        !!openerId && (u.uuid === openerId || u.clientId === openerId || !!u.aliases?.includes(openerId));
       const addOpener = () => addUser(probeMsg, probeRaw, undefined, false, undefined, probeClientId);
       const users = state.turns.filter((t): t is UserTurn => t.role === "user");
       const lastUser = users.length ? users[users.length - 1] : null;
@@ -4689,7 +4701,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
        * prompt sent twice), never this run's own line, so no match is legitimate.
        */
       const matches =
-        !neverShown && !!lastUser && !isMarkerOnly(probeMsg) && lastUser.text === probeMsg;
+        !neverShown &&
+        !!lastUser &&
+        (isOpenerById(lastUser) || (!isMarkerOnly(probeMsg) && lastUser.text === probeMsg));
       /**
        * `matches` asks the question of the LAST bubble only, because it also
        * decides whether to STRIP rows. `onScreen` only decides whether to PRINT,
@@ -4698,7 +4712,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
        * direction and the same coincidence `matches` refuses to resolve
        * (T:17765-17766).
        */
-      const onScreen = (msg: string) => !!msg && users.some((u) => u.text === msg);
+      const onScreen = (msg: string) => !!msg && users.some((u) => isOpenerById(u) || u.text === msg);
       /**
        * IS THIS RUN'S TURN NEWS TO THIS TRANSCRIPT? (Bugbot PR #1075, second
        * pass.)
@@ -4839,7 +4853,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const stripUnderRefreshedUser = () => {
         const rows = state.turns.filter((t): t is UserTurn => t.role === "user");
         const tail = rows.length ? rows[rows.length - 1]! : null;
-        if (!tail || tail.text === probeMsg) return;
+        if (!tail || isOpenerById(tail) || tail.text === probeMsg) return;
         const cut = state.turns.findIndex((t) => t.key === tail.key);
         if (cut >= 0 && cut < state.turns.length - 1) {
           emit({ turns: state.turns.slice(0, cut + 1) });
@@ -4975,7 +4989,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
             });
             if (at < 0) return -1;
             if (!ownMsg) return at;
-            if (norm((state.turns[at] as UserTurn).text) !== ownMsg) return -1;
+            const prompt = state.turns[at] as UserTurn;
+            if (!isOpenerById(prompt) && norm(prompt.text) !== ownMsg) return -1;
             const after = state.turns.slice(at + 1);
             // The CLI's marker after the prompt IS the stop: whatever reply
             // sits between them was cut by it (history flags `stopped` only
