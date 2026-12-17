@@ -367,10 +367,6 @@ export interface ClaudeChatProps {
    *  its place's name and the press that opens a new chat there. Given, a
    *  chat whose place is not the active tab's says so in its composer. */
   newTaskHere?: NewTaskHere;
-  /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
-   *  back button … no need"): the panel shows one thing at a time and the
-   *  rail's + is the way to the folder's chats, so the × alone stands. */
-  noBack?: boolean;
   params: ChatParamsSource;
   /** A HOST stated this conversation's model/effort through `ChatMount`'s
    *  `model`/`effort` props, so the `model`/`effort` params on this mount's
@@ -7721,9 +7717,9 @@ function ChatBody(props: ChatBodyProps) {
   const unifiedHead = headUnified ? (
     <TaskHead
       className="c-task-head"
-      {...(inChat && hidePaneBtn && !props.noBack ? { preLead: hidePaneBtn } : {})}
+      {...(inChat && hidePaneBtn ? { preLead: hidePaneBtn } : {})}
       lead={
-        inChat && !props.noBack
+        inChat
           ? {
               kind: "back",
               label: "Back to chats",
@@ -7910,7 +7906,7 @@ function ChatBody(props: ChatBodyProps) {
             ) : null}
             {/* The way back, at the strip's left end (T:3941). Absent on the
                 landing: there is no chat to leave. */}
-            {inChat && !mergedHeadRow && !props.noBack ? backBtn : null}
+            {inChat && !mergedHeadRow ? backBtn : null}
             {/* NO SPACER ELEMENT HERE. The slack is `#anncta`'s own
                 `margin-left: auto` (T:255-262, chat.css), which is not the same
                 thing: a spacer is a flex ITEM, so it kept its 12px gap even
