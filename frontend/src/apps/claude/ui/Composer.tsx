@@ -2721,7 +2721,10 @@ export function ComposerCard({
     // box they had just used. `preventScroll`, like every other focus call
     // here: the transcript's own follow effect owns the scroll, and a focus
     // that also scrolls fights it.
-    boxRef.current?.focus({ preventScroll: true });
+    //
+    // UNLESS THE SEND ITSELF MOVED FOCUS INTO A CARD (a secret card's field,
+    // `composerCard`'s `secret` route): the caret stays where the send put it.
+    if (!document.activeElement?.closest?.("[data-perm-id]")) boxRef.current?.focus({ preventScroll: true });
     return true;
   }, [
     blocked,

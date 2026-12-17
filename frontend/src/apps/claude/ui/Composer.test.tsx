@@ -817,6 +817,66 @@ test("clicking Send puts focus back in the textarea", () => {
   }
 });
 
+test("a send that moved focus into a card leaves it there instead of pulling it back to the box", () => {
+  // The secret card's route focuses the card's field from inside `onSend`; the
+  // caret-back-in-the-box step that follows a send must not undo it.
+  const focused: Array<Record<string, unknown> | undefined> = [];
+  const node = {
+    focus: (opts?: Record<string, unknown>) => focused.push(opts),
+    style: {} as Record<string, string>,
+    scrollHeight: 20,
+  };
+  const doc = globalThis.document as unknown as { activeElement: unknown };
+  const realActive = doc.activeElement;
+  const G = globalThis as Record<string, unknown>;
+  const realCS = G.getComputedStyle;
+  G.getComputedStyle = () => ({
+    paddingTop: "0px",
+    paddingBottom: "0px",
+    lineHeight: "16px",
+    paddingLeft: "0px",
+    paddingRight: "0px",
+    columnGap: "6px",
+    marginLeft: "0px",
+    marginRight: "0px",
+    display: "flex",
+  });
+  let renderer!: ReactTestRenderer;
+  try {
+    act(() => {
+      renderer = create(
+        <ComposerCard
+          variant="chat"
+          file="/p/app.py"
+          sessionId=""
+          controls={controls}
+          status="idle"
+          boxRef={{ current: null } as never}
+          onSend={() => {
+            doc.activeElement = { closest: (sel: string) => (sel === "[data-perm-id]" ? {} : null) };
+          }}
+          onFollowUp={() => {}}
+          onStop={() => {}}
+        />,
+        { createNodeMock: (el) => (el.type === "textarea" ? node : null) },
+      );
+    });
+    mounted.push(renderer);
+    const root = renderer.root;
+    act(() => {
+      root.findByType("textarea").props.onChange({ currentTarget: { value: "hunter2" } });
+    });
+    act(() => {
+      root.findByType("form").props.onSubmit({ preventDefault() {} });
+    });
+    expect(focused).toHaveLength(0);
+  } finally {
+    doc.activeElement = realActive;
+    if (realCS === undefined) delete G.getComputedStyle;
+    else G.getComputedStyle = realCS;
+  }
+});
+
 // ---- the two guards on the When pill, and the one NOT on Send --------------
 // The calendar button's guards, kept by the When pill that replaced it (Akshil,
 // 2026-11-29): the pill is what turns Send into a schedule.
