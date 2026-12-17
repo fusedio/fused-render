@@ -1642,6 +1642,25 @@ export function ComposerCard({
     });
   }, [hasSession, draftKey, echoToken]);
 
+  // THE WORDS TYPED OVER A SECRET CARD DO NOT OUTLIVE IT. The box is put back
+  // to what it held when the card opened (empty if it was), the baseline moves
+  // with it, so neither a later send nor a draft write can carry a password
+  // typed into the wrong field.
+  const heldText = useRef<string | null>(null);
+  useEffect(() => {
+    if (holdDraft) {
+      if (heldText.current === null) heldText.current = textRef.current;
+      return;
+    }
+    const before = heldText.current;
+    if (before === null) return;
+    heldText.current = null;
+    if (textRef.current === before) return;
+    textRef.current = before;
+    autosaveRef.current.reset({ text: before, attachments: trayDraftRef.current });
+    setText(before);
+  }, [holdDraft]);
+
   /**
    * THE MOMENT THE CHAT GETS A SESSION, AND WHAT IS IN THE BOX WHEN IT DOES
    * (Bugbot 4027549731).

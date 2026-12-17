@@ -1284,6 +1284,28 @@ test("while a secret card is open a session's typing is never stated as a draft"
   forgetDraftVersion("sess-secret");
 });
 
+test("words typed while a secret card was open are gone when it closes", async () => {
+  const seen = storeWith({});
+  const c = mount({ file: "/p/closed.py", sessionId: "sess-closed", holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  expect(c.box().props.value).toBe("hunter2");
+  c.rerender({ holdDraft: false });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("");
+  await act(async () => {
+    blurWindow("sess-closed");
+    await new Promise((r) => setTimeout(r, 700));
+    await tick();
+  });
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  forgetDraftVersion("sess-closed");
+});
+
 test("LEAVING THE BOX is not leaving the page: a textarea blur alone writes nothing", async () => {
   // "Out of focus" is the WINDOW, not the textarea (Akshil, 2026-09-17). A
   // reader tabbing to the model picker and back is not a save moment, and the
