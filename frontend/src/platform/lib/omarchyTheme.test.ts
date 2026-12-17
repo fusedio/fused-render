@@ -325,3 +325,16 @@ test("hued text keeps its hue on a pastel light theme instead of collapsing to t
   const [wr, wg, wb] = ch(d["--warning"]);
   expect(wr > wg && wg > wb).toBe(true);
 });
+
+test("ensureContrast never returns a colour worse than it was given when min is unreachable", () => {
+  const worst = (c: string, gs: string[]) => Math.min(...gs.map((g) => contrast(c, g)));
+  for (const grounds of [["#000000", "#ffffff"], ["#202020", "#e0e0e0"]]) {
+    for (const color of ["#808080", "#777777", "#a0a0ff", "#404040"]) {
+      const out = ensureContrast(color, grounds, 21);
+      const w = worst(out, grounds);
+      expect(w, `${color} on ${grounds}`).toBeGreaterThanOrEqual(worst(color, grounds));
+      expect(w).toBeGreaterThanOrEqual(worst("#000000", grounds));
+      expect(w).toBeGreaterThanOrEqual(worst("#ffffff", grounds));
+    }
+  }
+});

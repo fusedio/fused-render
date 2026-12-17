@@ -68,7 +68,8 @@ function worstContrast(color: string, grounds: string[]): number {
  * `min`:1 against every ground (a lone ground or a list, judged by the worst).
  * It heads for `toward` (the theme's foreground) first, then for black or
  * white, whichever reads better on the grounds. A colour that already passes
- * comes back unchanged; one no extreme can lift comes back as the best extreme. */
+ * comes back unchanged; when nothing reaches `min`, the candidate with the best
+ * worst-case contrast comes back (the original, any step, or an extreme). */
 export function ensureContrast(
   color: string,
   ground: string | string[],
@@ -78,13 +79,17 @@ export function ensureContrast(
   const grounds = Array.isArray(ground) ? ground : [ground];
   if (worstContrast(color, grounds) >= min) return color;
   const extreme = worstContrast(BLACK, grounds) >= worstContrast(WHITE, grounds) ? BLACK : WHITE;
+  let best = color;
+  let bestScore = worstContrast(color, grounds);
   for (const target of toward ? [toward, extreme] : [extreme]) {
     for (let step = 1; step <= 20; step++) {
       const candidate = mix(color, target, step / 20);
-      if (worstContrast(candidate, grounds) >= min) return candidate;
+      const score = worstContrast(candidate, grounds);
+      if (score >= min) return candidate;
+      if (score > bestScore) [best, bestScore] = [candidate, score];
     }
   }
-  return extreme;
+  return best;
 }
 
 /** The palette's colour `key`, else `fallback`, else the foreground. A palette
