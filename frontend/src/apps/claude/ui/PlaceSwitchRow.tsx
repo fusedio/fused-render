@@ -3,7 +3,7 @@
 // talking to another session"). The right panel's chat stays on its task when
 // the tab on the left moves to another place, so its composer's first row says
 // what the tab shows and offers the two ways out: "Viewing [tab's place]  ⇄
-// Switch back  ✎ New task here". The card grows from the top; the box and the
+// Switch back  ✎ New task here" (D1709). The card grows from the top; the box and the
 // tool row stay put.
 //
 // WHEN THE ROW SHOWS is a trial (owner, same day: "try out variants like

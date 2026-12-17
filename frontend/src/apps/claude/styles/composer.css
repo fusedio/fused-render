@@ -2547,7 +2547,7 @@ select.c-pill {
   font-size: calc(11px * var(--c-zoom, 1));
 }
 
-/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; D1689) ------------
+/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; D1689, D1709) ------------
    The card's first row, above the box: "Viewing [tab's place]" on the left, two
    outlined verbs on the right, "Switch back" (the chat's own place) and "New
    task here". It bleeds through the card's padding to its border, a full-width
