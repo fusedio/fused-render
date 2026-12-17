@@ -2887,6 +2887,7 @@ export default function WorkspaceHost({
   const newTaskHere = useMemo(
     (): NewTaskHere => ({
       word: newTaskWord,
+      fallback: !railNewTask.target && newTaskWord !== null,
       target: railNewTask.target || null,
       open: (carry, landed) => openHomeRef.current(false, carry, landed),
     }),

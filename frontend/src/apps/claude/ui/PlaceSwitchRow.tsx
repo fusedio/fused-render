@@ -78,6 +78,9 @@ export interface PlaceSwitchRowProps {
    *  (Home, Tasks, Bots…), where the new task still opens on the default
    *  folder but the row does not name it (Akshil, 2026-12-15). */
   here: string | null;
+  /** True when `here` names the default folder the new task falls back to, not
+   *  the tab's own place: no `Viewing` chip, and the button says `in [folder]`. */
+  hereIsFallback?: boolean;
   /** Opens a new chat on the active tab's place (the panel's Claude home),
    *  carrying the words in this box. */
   onNewTask: () => void;
@@ -93,7 +96,7 @@ export function SwitchBackFace() {
   );
 }
 
-export function PlaceSwitchRow({ tone, switchBack, placePath, here, onNewTask }: PlaceSwitchRowProps) {
+export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallback, onNewTask }: PlaceSwitchRowProps) {
   const variant = usePlaceSwitchVariant();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuEntry[] = VARIANTS.map((v) => ({
@@ -112,6 +115,8 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, onNewTask }:
   // first, then the word "here"; the chip's name cuts in the middle. Whatever
   // a rung leaves out, the row's hint says whole.
   const whereNew = here ?? "the default folder";
+  // What the tab shows: nothing when `here` is only where the task falls back to.
+  const viewing = here && !hereIsFallback ? here : null;
   // WHAT A SHORT RUNG LEAVES OUT, in plain words, on hover (Akshil,
   // 2026-12-15): on the row itself.
   const chatName = placePath.replace(/\/+$/, "").split("/").pop() || placePath;
@@ -153,14 +158,14 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, onNewTask }:
     return () => ro.disconnect();
     // …and on a change of tone: the quiet one is a size smaller (Bugbot on
     // #3005).
-  }, [placePath, here, tone]);
+  }, [placePath, here, hereIsFallback, tone]);
   return (
     <div
       ref={rowRef}
       className={`c-place-switch is-${variant} tone-${tone}`}
       data-rung="0"
       role="note"
-      aria-label={`Viewing ${whereNew}. This chat is for ${placePath}.`}
+      aria-label={viewing ? `Viewing ${viewing}. This chat is for ${placePath}.` : `This chat is for ${placePath}.`}
       data-hint={plain}
       data-testid="place-switch-row"
       onContextMenu={onContextMenu}
@@ -170,11 +175,11 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, onNewTask }:
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="c-place-switch-line">
-        {here ? (
+        {viewing ? (
           <span className="c-place-switch-view">
             <span className="c-place-switch-words">Viewing</span>
-            <span className="c-place-switch-here" data-hint={here}>
-              <MidName name={here} />
+            <span className="c-place-switch-here" data-hint={viewing}>
+              <MidName name={viewing} />
             </span>
           </span>
         ) : null}
@@ -183,7 +188,12 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, onNewTask }:
           <button type="button" className="c-place-switch-new" onClick={onNewTask} data-hint={`New task in ${whereNew}`}>
             <SquarePen size={13} strokeWidth={2} aria-hidden="true" />
             <span>
-              New task{here ? <span className="c-place-switch-here-word"> here</span> : null}
+              New task
+              {viewing ? (
+                <span className="c-place-switch-here-word"> here</span>
+              ) : here ? (
+                <span className="c-place-switch-here-word"> in {here}</span>
+              ) : null}
             </span>
           </button>
         </span>

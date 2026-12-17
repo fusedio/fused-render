@@ -102,6 +102,8 @@ export function writeBoxText(box: Element | null | undefined, text: string, mode
  *  `landed` called once they are in it. */
 export interface NewTaskHere {
   word: string | null;
+  /** True when `word` names the default folder the task falls back to, not the tab's own place. */
+  fallback?: boolean;
   /** What a new task there works on — the selected node's file, the open
    *  file, the folder — or null on a page with no place of its own. */
   target: string | null;

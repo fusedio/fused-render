@@ -79,6 +79,8 @@ export interface PlaceTagsProps {
    *  folder/file pill (the composer's "Switch back" verb; the door, its hint
    *  and its press are unchanged). Without a door nothing is drawn. */
   doorFace?: ReactNode;
+  /** `doorFace` only: the face's visible words, so the accessible name starts with them. */
+  doorFaceLabel?: string;
 }
 
 /** The where-tag's icon — CANVASES ONLY (Akshil, 2026-11-16: "the icons for
@@ -145,7 +147,7 @@ export function withoutSession(href: string): string {
   return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
 }
 
-export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace }: PlaceTagsProps) {
+export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace, doorFaceLabel }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
   const tags = part && part !== "joined"
@@ -187,7 +189,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
             href={door.door.href}
             className="place-tag is-joined is-door is-verb"
             data-hint={door.door.title}
-            aria-label={door.door.title}
+            aria-label={doorFaceLabel ? `${doorFaceLabel}: ${door.door.title}` : door.door.title}
             onClick={(e) => press(door, e)}
           >
             {doorFace}

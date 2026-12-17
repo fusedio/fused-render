@@ -2622,6 +2622,8 @@ select.c-pill {
   flex: 0 0 auto;
   gap: 5px;
   height: 22px;
+  max-width: none;
+  overflow: visible;
   padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 999px;

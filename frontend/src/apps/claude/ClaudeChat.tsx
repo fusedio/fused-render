@@ -7427,10 +7427,12 @@ function ChatBody(props: ChatBodyProps) {
             sessionId={switchAt.sessionId}
             part="joined"
             doorFace={<SwitchBackFace />}
+            doorFaceLabel="Switch back"
           />
         }
         placePath={chipPath(switchAt.scope, switchAt.at)}
         here={props.newTaskHere.word}
+        hereIsFallback={props.newTaskHere.fallback}
         onNewTask={() => {
           // THE WORDS GO WITH IT (Akshil, 2026-12-15: "new task should carry
           // my words"): handed to the new chat's box, and taken out of this

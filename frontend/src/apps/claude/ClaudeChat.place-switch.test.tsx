@@ -54,7 +54,7 @@ const nodeChat = {
   status: "in_progress",
 } as unknown as Task;
 
-async function mountChat(pageRoot: string | null, target: string | null, opened: string[], word: string | null = "Here") {
+async function mountChat(pageRoot: string | null, target: string | null, opened: string[], word: string | null = "Here", fallback = false) {
   seedSessionTask(nodeChat);
   const params = createMemoryParamsStore();
   let r!: ReturnType<typeof create>;
@@ -70,7 +70,7 @@ async function mountChat(pageRoot: string | null, target: string | null, opened:
         initialSessionId={SESSION}
         placeInHead
         pageRoot={pageRoot}
-        newTaskHere={{ word, target, open: (carry = "") => opened.push(`${target}|${carry}`) }}
+        newTaskHere={{ word, fallback, target, open: (carry = "") => opened.push(`${target}|${carry}`) }}
       />,
     );
   });
@@ -99,6 +99,9 @@ test("another place than the tab's: the row, and New task here opens the tab's p
   expect(text).toContain("New task here");
   expect(text).not.toContain("This task is for");
   expect(text).not.toContain("Create");
+  expect(String(row(r)[0]!.props["aria-label"])).toStartWith("Viewing ");
+  const door = row(r)[0]!.findAll((n) => n.type === "a" && String(n.props.className).includes("is-door"))[0]!;
+  expect(String(door.props["aria-label"])).toStartWith("Switch back");
   const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
   act(() => btn.props.onClick());
   expect(opened).toEqual(["/u/Fused/GOES|"]);
@@ -109,8 +112,18 @@ test("a tab with no place of its own: no \"Viewing\", and the button reads \"New
   expect(row(r)).toHaveLength(1);
   const text = textOf(row(r)[0]!);
   expect(text).not.toContain("Viewing");
+  expect(String(row(r)[0]!.props["aria-label"])).not.toContain("Viewing");
   const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
   expect(textOf(btn)).toBe("New task");
+});
+
+test("a folder that is only the fallback: no \"Viewing\", and the button says where it lands", async () => {
+  const r = await mountChat("folder:/u/Fused/GOES", null, [], "Fused", true);
+  expect(row(r)).toHaveLength(1);
+  const text = textOf(row(r)[0]!);
+  expect(text).not.toContain("Viewing");
+  expect(text).toContain("New task in Fused");
+  expect(String(row(r)[0]!.props["aria-label"])).not.toContain("Viewing");
 });
 
 test("the same canvas, another part of it: the same row", async () => {
