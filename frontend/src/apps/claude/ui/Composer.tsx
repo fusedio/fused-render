@@ -609,6 +609,9 @@ export interface ComposerCardProps {
   /** The chat box's placeholder while a card is open (D1583,
    *  `composerCardPlaceholder`): what a line typed now does to that card. */
   cardPlaceholder?: string;
+  /** A secret card is open: the box's words are not saved as the chat's draft
+   *  (they may be a password typed in the wrong place). */
+  holdDraft?: boolean;
   /** A question owns the box (`ComposerAnswer`); unset: the chat's draft. */
   answer?: ComposerAnswer | null;
   /** The box's typing, caret and sends, for the typing guard
@@ -880,6 +883,7 @@ export function ComposerCard({
   autoFocus,
   placeholder,
   cardPlaceholder,
+  holdDraft = false,
   answer: answerProp = null,
   onBoxActivity,
   noSchedule = false,
@@ -1163,6 +1167,8 @@ export function ComposerCard({
     histIdx.current = null;
   }, [history?.length]);
   const draftKeyRef = useRef(draftKey);
+  const holdDraftRef = useRef(holdDraft);
+  holdDraftRef.current = holdDraft;
   draftKeyRef.current = draftKey;
   const discardAttachments = useRef(onDiscardAttachments);
   discardAttachments.current = onDiscardAttachments;
@@ -1555,6 +1561,12 @@ export function ComposerCard({
     { text, attachments: trayDraft },
     (value) => {
       if (!draftKeyRef.current) return;
+      // A SECRET CARD IS OPEN: the change is absorbed into the baseline and
+      // nothing is stated, so no draft write carries what was typed.
+      if (holdDraftRef.current) {
+        autosaveRef.current.reset(value);
+        return;
+      }
       // THE TRAY IS STILL FILLING FROM THE RECORD (Bugbot 4027549715). This
       // value's `attachments` is the tray as it is RIGHT NOW, which during a
       // restore is empty — writing it would persist a wipe of the very files

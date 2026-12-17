@@ -1199,6 +1199,31 @@ test("a session's typing WAITS FOR A FLUSH, then goes out on the syncer's own or
   forgetDraftVersion("sess-typing");
 });
 
+test("while a secret card is open a session's typing is never stated as a draft", async () => {
+  const seen = storeWith({});
+  const c = mount({ file: "/p/held.py", sessionId: "sess-secret", holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  await act(async () => {
+    blurWindow("sess-secret");
+    await new Promise((r) => setTimeout(r, 700));
+    await tick();
+  });
+  expect(seen.filter((r) => r.method !== "GET")).toEqual([]);
+  // A send with the card open leaves the box empty; no request ever carries
+  // the words.
+  c.press("Enter");
+  await act(async () => {
+    blurWindow("sess-secret");
+    await tick();
+  });
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  expect(c.box().props.value).toBe("");
+  forgetDraftVersion("sess-secret");
+});
+
 test("LEAVING THE BOX is not leaving the page: a textarea blur alone writes nothing", async () => {
   // "Out of focus" is the WINDOW, not the textarea (Akshil, 2026-09-17). A
   // reader tabbing to the model picker and back is not a save moment, and the

@@ -5,6 +5,7 @@ import type { ChatState } from "../protocol/controller-api";
 import type { PermissionRow } from "../protocol/types";
 import {
   FEEDBACK_REFUSED,
+  SECRET_REFUSED,
   answerTextOf,
   composerApprovals,
   composerCardPlaceholder,
@@ -158,6 +159,7 @@ describe("carrying a route out", () => {
         getState: () => ({ permissions: [], status }) as unknown as ChatState,
       },
       strand: (t: string) => strands.push(t),
+      focusCard: () => {},
       notice: (m: string) => notices.push(m),
       send: (followUp: boolean) => sends.push(followUp),
     };
@@ -284,27 +286,32 @@ describe("a secret card is never answered from the box", () => {
     expect(composerCardPlaceholder([secret()])).toBe("Enter the password in the card above — never here");
   });
 
-  test("a send is refused with a notice, the words handed back, and goes nowhere", () => {
-    const route = composerCardRoute([secret()], "hunter2", plain);
-    expect(route?.kind).toBe("refuse");
-    expect(route && route.kind === "refuse" ? route.message : "").toContain("card above");
+  test("a send is its own route: it names the card and the notice, and nothing else", () => {
+    const route = composerCardRoute([secret("s9")], "hunter2", plain);
+    expect(route).toEqual({ kind: "secret", id: "s9", message: SECRET_REFUSED });
+    expect(SECRET_REFUSED).toBe(
+      "Removed what you typed. Enter the password in the card above — never in the message box.",
+    );
     expect(composerCardRoute([secret()], "", plain)).toBeNull();
     expect(composerCardRoute([secret()], "/compact", { ...plain, isCommand: true })).toBeNull();
   });
 
-  test("the refusal hands the words back and notifies, without touching a card", async () => {
-    const route = composerCardRoute([secret()], "hunter2", plain)!;
+  test("the route drops the words: nothing handed back, a notice, focus on the card, no send", async () => {
+    const route = composerCardRoute([secret("s9")], "hunter2", plain)!;
     const stranded: string[] = [];
     const notices: string[] = [];
+    const focused: string[] = [];
     let sent = 0;
     await runComposerCardRoute(route, "hunter2", {
       controller: {} as never,
       strand: (t) => stranded.push(t),
       notice: (m) => notices.push(m),
+      focusCard: (id) => focused.push(id),
       send: () => sent++,
     });
-    expect(stranded).toEqual(["hunter2"]);
-    expect(notices.length).toBe(1);
+    expect(stranded).toEqual([]);
+    expect(notices).toEqual([SECRET_REFUSED]);
+    expect(focused).toEqual(["s9"]);
     expect(sent).toBe(0);
   });
 });

@@ -166,6 +166,7 @@ import { WaitingBar, waitingKind, waitingSecretLabel } from "./ui/WaitingBar";
 import {
   answerTextOf,
   composerCardPlaceholder,
+  composerSecret,
   composerCardRoute,
   composerCards,
   composerQuestion,
@@ -3367,6 +3368,9 @@ function ChatBody(props: ChatBodyProps) {
   const cardPlaceholder = inChat
     ? composerCardPlaceholder(state.permissions, typingGuard.held)
     : null;
+  // While a secret card is open nothing the box holds is saved as the chat's
+  // draft: a password typed there by mistake must not reach the server.
+  const holdsSecretCard = inChat && !!composerSecret(state.permissions, typingGuard.held);
   const boxAnswer = useMemo<ComposerAnswer | null>(
     () =>
       boxQuestionId
@@ -5204,7 +5208,12 @@ function ChatBody(props: ChatBodyProps) {
         // run to attach", and nothing typed is lost either way.
         dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
       const notice = (title: string) => notify({ title, tone: "error" });
-      void runComposerCardRoute(route, text, { controller, strand, notice, send });
+      const focusCard = (id: string) => {
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-perm-id]"))) {
+          if (el.dataset.permId === id) el.querySelector("input")?.focus();
+        }
+      };
+      void runComposerCardRoute(route, text, { controller, strand, notice, focusCard, send });
       return true;
     },
     [cardRouteFor, controller, strand, dispatchSend],
@@ -8351,6 +8360,7 @@ function ChatBody(props: ChatBodyProps) {
                 {...card}
                 {...(placeSwitch ? { lead: placeSwitch } : {})}
                 {...(cardPlaceholder ? { cardPlaceholder } : {})}
+                holdDraft={holdsSecretCard}
                 answer={rcLive ? null : boxAnswer}
                 onBoxActivity={typingGuard.onActivity}
                 {...(agentCaps.bg_tasks && stripTasks.length

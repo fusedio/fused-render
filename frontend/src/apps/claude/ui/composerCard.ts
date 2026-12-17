@@ -17,8 +17,9 @@
 //    every approval on screen, then goes on as an ordinary message (T3's
 //    `declinePendingApprovals`, then the steer).
 //  - a SECRET card is never answered from the box: the box's placeholder points
-//    at the card, and a send is refused (words kept, a notice) rather than
-//    declining the card or putting a password in the chat.
+//    at the card, and a send drops the words (a notice, focus into the card's
+//    field) rather than declining the card or putting a password in the chat.
+//    The box's draft is not saved while the card is open (`holdDraft`).
 //  - a PLAN first in line is T3's approval that takes FEEDBACK
 //    (`supportsFeedback`): the line goes back as the plan's note ("Keep
 //    planning" with it) and is not sent on its own; with pictures or notes in
@@ -70,7 +71,7 @@ export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<stri
 }
 
 export const SECRET_PLACEHOLDER = "Enter the password in the card above — never here";
-export const SECRET_REFUSED = "Enter the password in the card above, not in the message box. Nothing was sent.";
+export const SECRET_REFUSED = "Removed what you typed. Enter the password in the card above — never in the message box.";
 
 /**
  * The box's placeholder while a card is open, T3's own strings
@@ -136,6 +137,9 @@ export type ComposerCardRoute =
   | { kind: "feedback"; id: string; note: string }
   /** Feedback with pictures or notes staged: refused, the words kept. */
   | { kind: "refuse"; message: string }
+  /** A secret card is open: the line is dropped, not kept (it may be the
+   *  password), the notice shown and the card's field focused. */
+  | { kind: "secret"; id: string; message: string }
   /** Decline every card in `ids` (a plan: plain Keep planning), THEN send the
    *  line as usual (T3 `declinePendingApprovals`, then the steer). */
   | { kind: "decline"; ids: Array<{ id: string; card: "permission" | "plan" | "question" }> };
@@ -156,7 +160,8 @@ export function composerCardRoute(
   const line = text.trim();
   if ((!line && !opts.hasAttachments) || opts.isCommand) return null;
   if (composerQuestion(rows, opts.held)) return null;
-  if (composerSecret(rows, opts.held)) return { kind: "refuse", message: SECRET_REFUSED };
+  const secret = composerSecret(rows, opts.held);
+  if (secret) return { kind: "secret", id: secret.id, message: SECRET_REFUSED };
   const shown = composerApprovals(rows, opts.held);
   const first = shown[0];
   if (!first) return null;
@@ -183,6 +188,8 @@ export interface ComposerCardDeps {
   controller: Pick<ChatController, "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
   strand: (text: string) => void;
   notice: (message: string) => void;
+  /** Move focus into the open secret card's field. */
+  focusCard: (id: string) => void;
   /** `followUp`: the run looks live, so the line goes into it; false once the
    *  run is idle and the line starts a new turn. The status is read right after
    *  the decide and `decide` never moves it (only a poll does), so a deny that
@@ -206,8 +213,15 @@ export interface ComposerCardDeps {
 export async function runComposerCardRoute(
   route: ComposerCardRoute,
   text: string,
-  { controller, strand, notice, send }: ComposerCardDeps,
+  { controller, strand, notice, focusCard, send }: ComposerCardDeps,
 ): Promise<void> {
+  if (route.kind === "secret") {
+    // The words are not handed back: they may be the password, and the box's
+    // draft was spent by the send that brought them here.
+    notice(route.message);
+    focusCard(route.id);
+    return;
+  }
   if (route.kind === "refuse") {
     strand(text);
     notice(route.message);
