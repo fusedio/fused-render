@@ -247,3 +247,15 @@ test("text tokens stay readable on their grounds across palettes", () => {
     }
   }
 });
+
+const FADED: OmarchyPalette = {
+  mode: "light",
+  colors: { background: "#f4f1e8", foreground: "#8a9580", accent: "#7a92a5" },
+};
+
+test("a foreground too faint for the background is lifted before anything derives from it", () => {
+  const d = decls(omarchyCss(FADED));
+  expect(contrast(d["--fg"], d["--bg"])).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(d["--fg-muted"], d["--bg"])).toBeLessThanOrEqual(contrast(d["--fg"], d["--bg"]));
+  expect(d["--ws-strip-bg"]).not.toBe(d["--bg"]);
+});

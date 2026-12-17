@@ -130,13 +130,17 @@ export function omarchyCss(palette: OmarchyPalette): string {
   const c = palette.colors;
   const live = palette.live !== false;
   const bg = pick(c, "background", "#000000");
-  const fg = pick(c, "foreground", "#ffffff");
-  const accent = pick(c, "accent", fg);
-  const red = pick(c, "red", fg);
-  const yellow = pick(c, "yellow", fg);
-  const green = pick(c, "green", fg);
-  const cyan = pick(c, "cyan", fg);
-  const magenta = pick(c, "magenta", fg);
+  const rawFg = pick(c, "foreground", "#ffffff");
+  // Body text itself is held to a floor first (a little above 4.5, so the
+  // lightest strip still carries it); every text level and surface
+  // below steps from this adjusted foreground.
+  const fg = ensureContrast(rawFg, bg, 5);
+  const accent = pick(c, "accent", rawFg);
+  const red = pick(c, "red", rawFg);
+  const yellow = pick(c, "yellow", rawFg);
+  const green = pick(c, "green", rawFg);
+  const cyan = pick(c, "cyan", rawFg);
+  const magenta = pick(c, "magenta", rawFg);
   const surfaces = (pct: number) => mix(bg, fg, pct);
 
   // Text levels step from the foreground back toward the background, then are
