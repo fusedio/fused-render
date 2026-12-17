@@ -92,12 +92,6 @@ export function omarchyState(): OmarchyState {
   return state;
 }
 
-/** Whether the palette is the desktop's own (true) or the bundled default
- * theme (false), once known. */
-export function omarchyLive(): boolean | null {
-  return state.palette ? state.palette.live !== false : null;
-}
-
 /** The palette's light/dark mode, once known. */
 export function omarchyMode(): "light" | "dark" | null {
   return state.palette?.mode ?? null;
@@ -146,7 +140,7 @@ function framed(): boolean {
   }
 }
 
-type Reply = { available: boolean; generation?: string | null; live?: boolean; mode?: string; colors?: Record<string, string>; watch_path?: string };
+type Reply = { available: boolean; generation?: string | null; mode?: string; colors?: Record<string, string>; watch_path?: string };
 
 let watchPath: string | null = null;
 
@@ -188,10 +182,8 @@ export async function refreshOmarchy(): Promise<OmarchyState> {
   if (reply.available && isMode(reply.mode) && reply.colors) {
     answered = true;
     misses = 0;
-    const live = reply.live !== false;
-    // The default theme (`live: false`) never changes: nothing to watch.
-    watchPath = live ? reply.watch_path ?? null : null;
-    const palette: OmarchyPalette = { mode: reply.mode, colors: reply.colors, live };
+    watchPath = reply.watch_path ?? null;
+    const palette: OmarchyPalette = { mode: reply.mode, colors: reply.colors, desktopFont: true };
     const generation = typeof reply.generation === "string" ? reply.generation : null;
     // A newer fetch in another document already cached its palette: adopt
     // that one rather than repainting this older answer.

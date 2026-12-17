@@ -98,48 +98,48 @@
 :root[data-theme="light"] .chat-root .assistant pre code.hljs,
 :root[data-theme="light"] .chat-root .perm pre code.hljs { padding: 0; overflow-x: visible; }
 
-/* Omarchy preset: code takes the desktop theme's own palette (lib/omarchyTheme.ts
-   defines --omarchy-*), in both light and dark. Placed last so it wins over the
+/* Palette presets: code takes the preset's own palette (lib/omarchyTheme.ts
+   defines --palette-*), in both light and dark. Placed last so it wins over the
    data-theme="light" rules at equal specificity. The enclosing <pre> owns the
    block background, so the code element paints none. */
-:root[data-theme-name="omarchy"] .chat-root .hljs { color:var(--fg);background:transparent }
-:root[data-theme-name="omarchy"] .chat-root .hljs-doctag,
-:root[data-theme-name="omarchy"] .chat-root .hljs-keyword,
-:root[data-theme-name="omarchy"] .chat-root .hljs-meta .hljs-keyword,
-:root[data-theme-name="omarchy"] .chat-root .hljs-template-tag,
-:root[data-theme-name="omarchy"] .chat-root .hljs-template-variable,
-:root[data-theme-name="omarchy"] .chat-root .hljs-type,
-:root[data-theme-name="omarchy"] .chat-root .hljs-variable.language_ { color:var(--omarchy-magenta) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-title,
-:root[data-theme-name="omarchy"] .chat-root .hljs-title.class_,
-:root[data-theme-name="omarchy"] .chat-root .hljs-title.class_.inherited__,
-:root[data-theme-name="omarchy"] .chat-root .hljs-title.function_,
-:root[data-theme-name="omarchy"] .chat-root .hljs-section { color:var(--omarchy-blue) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-attr,
-:root[data-theme-name="omarchy"] .chat-root .hljs-attribute,
-:root[data-theme-name="omarchy"] .chat-root .hljs-bullet { color:var(--omarchy-yellow) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-literal,
-:root[data-theme-name="omarchy"] .chat-root .hljs-meta,
-:root[data-theme-name="omarchy"] .chat-root .hljs-number,
-:root[data-theme-name="omarchy"] .chat-root .hljs-operator,
-:root[data-theme-name="omarchy"] .chat-root .hljs-selector-attr,
-:root[data-theme-name="omarchy"] .chat-root .hljs-selector-class,
-:root[data-theme-name="omarchy"] .chat-root .hljs-selector-id,
-:root[data-theme-name="omarchy"] .chat-root .hljs-variable { color:var(--omarchy-orange) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-meta .hljs-string,
-:root[data-theme-name="omarchy"] .chat-root .hljs-regexp,
-:root[data-theme-name="omarchy"] .chat-root .hljs-string { color:var(--omarchy-green) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-built_in,
-:root[data-theme-name="omarchy"] .chat-root .hljs-symbol,
-:root[data-theme-name="omarchy"] .chat-root .hljs-name,
-:root[data-theme-name="omarchy"] .chat-root .hljs-quote,
-:root[data-theme-name="omarchy"] .chat-root .hljs-selector-pseudo,
-:root[data-theme-name="omarchy"] .chat-root .hljs-selector-tag { color:var(--omarchy-cyan) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-code,
-:root[data-theme-name="omarchy"] .chat-root .hljs-comment,
-:root[data-theme-name="omarchy"] .chat-root .hljs-formula { color:var(--omarchy-muted) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-subst,
-:root[data-theme-name="omarchy"] .chat-root .hljs-emphasis,
-:root[data-theme-name="omarchy"] .chat-root .hljs-strong { color:var(--fg) }
-:root[data-theme-name="omarchy"] .chat-root .hljs-addition { color:var(--omarchy-green);background-color:transparent }
-:root[data-theme-name="omarchy"] .chat-root .hljs-deletion { color:var(--omarchy-red);background-color:transparent }
+:root[data-theme-palette] .chat-root .hljs { color:var(--fg);background:transparent }
+:root[data-theme-palette] .chat-root .hljs-doctag,
+:root[data-theme-palette] .chat-root .hljs-keyword,
+:root[data-theme-palette] .chat-root .hljs-meta .hljs-keyword,
+:root[data-theme-palette] .chat-root .hljs-template-tag,
+:root[data-theme-palette] .chat-root .hljs-template-variable,
+:root[data-theme-palette] .chat-root .hljs-type,
+:root[data-theme-palette] .chat-root .hljs-variable.language_ { color:var(--palette-magenta) }
+:root[data-theme-palette] .chat-root .hljs-title,
+:root[data-theme-palette] .chat-root .hljs-title.class_,
+:root[data-theme-palette] .chat-root .hljs-title.class_.inherited__,
+:root[data-theme-palette] .chat-root .hljs-title.function_,
+:root[data-theme-palette] .chat-root .hljs-section { color:var(--palette-blue) }
+:root[data-theme-palette] .chat-root .hljs-attr,
+:root[data-theme-palette] .chat-root .hljs-attribute,
+:root[data-theme-palette] .chat-root .hljs-bullet { color:var(--palette-yellow) }
+:root[data-theme-palette] .chat-root .hljs-literal,
+:root[data-theme-palette] .chat-root .hljs-meta,
+:root[data-theme-palette] .chat-root .hljs-number,
+:root[data-theme-palette] .chat-root .hljs-operator,
+:root[data-theme-palette] .chat-root .hljs-selector-attr,
+:root[data-theme-palette] .chat-root .hljs-selector-class,
+:root[data-theme-palette] .chat-root .hljs-selector-id,
+:root[data-theme-palette] .chat-root .hljs-variable { color:var(--palette-orange) }
+:root[data-theme-palette] .chat-root .hljs-meta .hljs-string,
+:root[data-theme-palette] .chat-root .hljs-regexp,
+:root[data-theme-palette] .chat-root .hljs-string { color:var(--palette-green) }
+:root[data-theme-palette] .chat-root .hljs-built_in,
+:root[data-theme-palette] .chat-root .hljs-symbol,
+:root[data-theme-palette] .chat-root .hljs-name,
+:root[data-theme-palette] .chat-root .hljs-quote,
+:root[data-theme-palette] .chat-root .hljs-selector-pseudo,
+:root[data-theme-palette] .chat-root .hljs-selector-tag { color:var(--palette-cyan) }
+:root[data-theme-palette] .chat-root .hljs-code,
+:root[data-theme-palette] .chat-root .hljs-comment,
+:root[data-theme-palette] .chat-root .hljs-formula { color:var(--palette-muted) }
+:root[data-theme-palette] .chat-root .hljs-subst,
+:root[data-theme-palette] .chat-root .hljs-emphasis,
+:root[data-theme-palette] .chat-root .hljs-strong { color:var(--fg) }
+:root[data-theme-palette] .chat-root .hljs-addition { color:var(--palette-green);background-color:transparent }
+:root[data-theme-palette] .chat-root .hljs-deletion { color:var(--palette-red);background-color:transparent }

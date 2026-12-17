@@ -707,11 +707,14 @@
   // stays the only copy — and a standalone view (no shell above it) gets none,
   // so the author's `var(--fused-x, fallback)` fallbacks apply.
   var THEME_KEY = "fused-render:theme";
-  // The Omarchy preset dictates light/dark itself (the desktop theme's mode), so
-  // the saved appearance preference does not apply under it. Same spellings as
+  // A palette preset dictates light/dark itself (the palette's mode), so the
+  // saved appearance preference does not apply under it. Same spellings as
   // frontend/src/platform/lib/theme.ts and omarchyStore.ts.
   var PRESET_KEY = "fused-render:theme-preset";
   var OMARCHY_CACHE_KEY = "fused-render:omarchy-theme";
+  // The bundled palette presets and their modes (frontend/src/platform/lib/
+  // bundledPalettes.ts; tests/test_theme.py pins them together).
+  var BUNDLED_PRESET_MODES = { nord: "dark", gruvbox: "dark" };
   var DARK_QUERY = "(prefers-color-scheme: dark)";
 
   // With the preference on System, only a TOP-LEVEL document may ask
@@ -816,9 +819,13 @@
     }
   }
 
-  function omarchyMode() {
+  function presetMode() {
     try {
-      if (localStorage.getItem(PRESET_KEY) !== "omarchy") return null;
+      var preset = localStorage.getItem(PRESET_KEY);
+      if (Object.prototype.hasOwnProperty.call(BUNDLED_PRESET_MODES, preset)) {
+        return BUNDLED_PRESET_MODES[preset];
+      }
+      if (preset !== "omarchy") return null;
       var inherited = inheritedTheme();
       if (inherited) return inherited.theme;
       var cached = JSON.parse(localStorage.getItem(OMARCHY_CACHE_KEY) || "null");
@@ -830,8 +837,8 @@
   }
 
   function resolvedTheme() {
-    var omarchy = omarchyMode();
-    if (omarchy) return omarchy;
+    var paletteMode = presetMode();
+    if (paletteMode) return paletteMode;
     var pref = null;
     try {
       pref = localStorage.getItem(THEME_KEY);
