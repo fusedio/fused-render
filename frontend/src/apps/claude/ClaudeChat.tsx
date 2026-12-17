@@ -203,7 +203,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
-import { PlaceSwitchRow } from "./ui/PlaceSwitchRow";
+import { PlaceSwitchRow, SwitchBackFace } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -7418,7 +7418,7 @@ function ChatBody(props: ChatBodyProps) {
     switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
         tone={switchTone}
-        place={
+        switchBack={
           <PlaceTags
             scope={switchAt.scope}
             at={switchAt.at}
@@ -7430,6 +7430,7 @@ function ChatBody(props: ChatBodyProps) {
             pageRoot={switchTone === "where" && switchAt.at.kind !== "canvas" ? null : (props.pageRoot ?? null)}
             sessionId={switchAt.sessionId}
             part="joined"
+            doorFace={<SwitchBackFace />}
           />
         }
         placePath={chipPath(switchAt.scope, switchAt.at)}

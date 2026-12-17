@@ -29,7 +29,7 @@
 // the icon alone where the head is short on width (task-head.css folds
 // `.place-tag-word`); a folder's file tag is its name alone. No chevron: the
 // two are apart. The presses are the same.
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
@@ -75,6 +75,10 @@ export interface PlaceTagsProps {
    *  press opens the deepest tag with a door (the file, the node) — the panel
    *  composer's place-switch row (D1689). */
   part?: "place" | "where" | "joined";
+  /** `part="joined"` only: draw the door with THIS face instead of the
+   *  folder/file pill (the composer's "Switch back" verb; the door, its hint
+   *  and its press are unchanged). Without a door nothing is drawn. */
+  doorFace?: ReactNode;
 }
 
 /** The where-tag's icon — CANVASES ONLY (Akshil, 2026-11-16: "the icons for
@@ -141,7 +145,7 @@ export function withoutSession(href: string): string {
   return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
 }
 
-export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part }: PlaceTagsProps) {
+export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
   const tags = part && part !== "joined"
@@ -174,6 +178,23 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     else void navigateUrl(door.href, door.isDir === undefined ? undefined : { isDir: door.isDir });
   };
   if (part === "joined") {
+    if (doorFace !== undefined) {
+      const door = [...tags].reverse().find((t) => t.door) ?? null;
+      if (!door?.door) return null;
+      return (
+        <span className="place-tags is-joined is-verb" role="group" aria-label="Where this chat lives">
+          <a
+            href={door.door.href}
+            className="place-tag is-joined is-door is-verb"
+            data-hint={door.door.title}
+            aria-label={door.door.title}
+            onClick={(e) => press(door, e)}
+          >
+            {doorFace}
+          </a>
+        </span>
+      );
+    }
     // The deepest tag that goes somewhere: the file over its folder.
     const target = [...tags].reverse().find((t) => t.door) ?? null;
     const leaf = tags.length > 1 ? tags[tags.length - 1]! : null;
