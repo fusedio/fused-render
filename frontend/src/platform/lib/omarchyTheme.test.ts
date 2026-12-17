@@ -1,7 +1,7 @@
 // The Omarchy preset's palette -> CSS mapping. Pure: no DOM.
 import { expect, test } from "bun:test";
 
-import { contrast, mix, omarchyCss, type OmarchyPalette } from "./omarchyTheme";
+import { contrast, ensureContrast, mix, omarchyCss, type OmarchyPalette } from "./omarchyTheme";
 
 // Two real stock palettes: a dark one and a light one.
 const KANAGAWA: OmarchyPalette = {
@@ -28,6 +28,32 @@ const LATTE: OmarchyPalette = {
     green: "#40a02b", cyan: "#179299", blue: "#1e66f5", magenta: "#8839ef",
   },
 };
+
+// A light pastel desktop theme, and the bundled default (Tokyo Night).
+const MILKMATCHA: OmarchyPalette = {
+  mode: "light",
+  colors: {
+    background: "#f4f1e8", foreground: "#5c6a53", accent: "#7a92a5", selection: "#d9d6cc",
+    muted: "#9a9a8e", dark_background: "#b7b5ae", dark_foreground: "#7d8a72",
+    red: "#c65f5f", orange: "#d4a574", yellow: "#d4a574", green: "#7a9461",
+    cyan: "#6fa695", blue: "#7a92a5", magenta: "#a98aa8", brown: "#8c6f56",
+  },
+};
+
+const TOKYO_NIGHT: OmarchyPalette = {
+  mode: "dark",
+  live: false,
+  colors: {
+    accent: "#7aa2f7", selection: "#292e42", muted: "#414868", background: "#1a1b26",
+    dark_background: "#13141c", foreground: "#a9b1d6", dark_foreground: "#565f89",
+    bright_foreground: "#c0caf5", red: "#f7768e", yellow: "#e0af68", orange: "#eb927b",
+    green: "#9ece6a", cyan: "#449dab", blue: "#7aa2f7", magenta: "#ad8ee6", brown: "#75493d",
+  },
+};
+
+function luminanceOrder(darker: string, lighter: string): boolean {
+  return contrast(darker, "#000000") < contrast(lighter, "#000000");
+}
 
 function decls(css: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -156,11 +182,21 @@ test("a palette missing optional keys still yields valid colours", () => {
   expect(decls(css)["--accent"]).toBe("#ffffff");
 });
 
-test("the tab strip and rail ground comes from the palette, not a black mix", () => {
+test("a dark palette's strip is its dark_background while text stays readable on it", () => {
   const dark = decls(omarchyCss({ ...KANAGAWA, colors: { ...KANAGAWA.colors, dark_background: "#17171e" } }));
   expect(dark["--ws-strip-bg"]).toBe("#17171e");
-  // A palette without dark_background still gets a palette-derived ground.
-  expect(decls(omarchyCss(LATTE))["--ws-strip-bg"]).toMatch(/^#[0-9a-f]{6}$/);
+});
+
+test("a light palette's strip is the background nudged toward black", () => {
+  const d = decls(omarchyCss(MILKMATCHA));
+  expect(d["--ws-strip-bg"]).not.toBe(MILKMATCHA.colors.dark_background);
+  expect(luminanceOrder(d["--ws-strip-bg"], d["--bg"])).toBe(true);
+});
+
+test("a dark_background that drowns the text is not used as the strip", () => {
+  const d = decls(omarchyCss({ ...KANAGAWA, colors: { ...KANAGAWA.colors, dark_background: "#6a6a70" } }));
+  expect(d["--ws-strip-bg"]).not.toBe("#6a6a70");
+  expect(contrast(d["--fg"], d["--ws-strip-bg"])).toBeGreaterThanOrEqual(4.5);
 });
 
 test("status colours come from palette hues, not the accent", () => {
@@ -176,4 +212,38 @@ test("shadcn roles ride the surface scale", () => {
   expect(d["--card"]).toBe("var(--bg-alt)");
   expect(d["--popover"]).toBe("var(--bg-popover)");
   expect(d["--destructive"]).toBe("var(--error)");
+});
+
+test("ensureContrast leaves a passing colour alone and lifts a failing one", () => {
+  expect(ensureContrast("#000000", "#ffffff", 4.5)).toBe("#000000");
+  const lifted = ensureContrast("#7a92a5", "#f4f1e8", 4.5, "#5c6a53");
+  expect(lifted).not.toBe("#7a92a5");
+  expect(contrast(lifted, "#f4f1e8")).toBeGreaterThanOrEqual(4.5);
+  // A ground list is held to its worst member.
+  const both = ensureContrast("#7a92a5", ["#f4f1e8", "#b7b5ae"], 4.5, "#5c6a53");
+  expect(contrast(both, "#b7b5ae")).toBeGreaterThanOrEqual(4.5);
+  // When the preferred extreme cannot reach the target, black or white does.
+  const forced = ensureContrast("#808080", "#777777", 4.5, "#7a7a7a");
+  expect(contrast(forced, "#777777")).toBeGreaterThanOrEqual(4.5);
+});
+
+test("text tokens stay readable on their grounds across palettes", () => {
+  for (const palette of [MILKMATCHA, TOKYO_NIGHT, KANAGAWA, LATTE]) {
+    const d = decls(omarchyCss(palette));
+    const strip = d["--ws-strip-bg"];
+    expect(contrast(d["--fg"], strip)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(d["--fg-muted"], strip)).toBeGreaterThanOrEqual(3.5);
+    expect(contrast(d["--fg-faint"], d["--bg"])).toBeGreaterThanOrEqual(3);
+    for (const token of [
+      "--fg-muted", "--accent-text", "--accent-soft", "--omarchy-link", "--omarchy-code",
+      "--error", "--warning", "--success",
+    ]) {
+      expect(contrast(d[token], d["--bg"]), `${token} on bg`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const token of ["--accent-text", "--accent-soft"]) {
+      expect(contrast(d[token], strip), `${token} on strip`).toBeGreaterThanOrEqual(4.5);
+      const pill = mix(strip, d["--accent"], 0.22);
+      expect(contrast(d[token], pill), `${token} on pill`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 });

@@ -56,6 +56,37 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+const BLACK = "#000000";
+const WHITE = "#ffffff";
+
+/** The worst contrast `color` has against any of `grounds`. */
+function worstContrast(color: string, grounds: string[]): number {
+  return Math.min(...grounds.map((g) => contrast(color, g)));
+}
+
+/** `color`, moved in small steps toward a readable extreme until it holds
+ * `min`:1 against every ground (a lone ground or a list, judged by the worst).
+ * It heads for `toward` (the theme's foreground) first, then for black or
+ * white, whichever reads better on the grounds. A colour that already passes
+ * comes back unchanged; one no extreme can lift comes back as the best extreme. */
+export function ensureContrast(
+  color: string,
+  ground: string | string[],
+  min: number,
+  toward?: string,
+): string {
+  const grounds = Array.isArray(ground) ? ground : [ground];
+  if (worstContrast(color, grounds) >= min) return color;
+  const extreme = worstContrast(BLACK, grounds) >= worstContrast(WHITE, grounds) ? BLACK : WHITE;
+  for (const target of toward ? [toward, extreme] : [extreme]) {
+    for (let step = 1; step <= 20; step++) {
+      const candidate = mix(color, target, step / 20);
+      if (worstContrast(candidate, grounds) >= min) return candidate;
+    }
+  }
+  return extreme;
+}
+
 /** The palette's colour `key`, else `fallback`, else the foreground. A palette
  * the server resolved always has the base keys; this keeps a hand-built one
  * (a test, a stale cache) from emitting `undefined`. */
@@ -108,15 +139,34 @@ export function omarchyCss(palette: OmarchyPalette): string {
   const magenta = pick(c, "magenta", fg);
   const surfaces = (pct: number) => mix(bg, fg, pct);
 
-  // Text levels step from the foreground back toward the background, so they
-  // keep their contrast on either mode's ground.
-  const fgMuted = mix(fg, bg, 0.12);
-  const fgFaint = mix(fg, bg, 0.3);
-  const error = mix(red, fg, 0.35);
-  const warning = mix(yellow, fg, 0.35);
-  const success = mix(green, fg, 0.35);
+  // Text levels step from the foreground back toward the background, then are
+  // held to a floor so a pastel theme's text never fades into its ground.
+  const fgMuted = ensureContrast(mix(fg, bg, 0.12), bg, 4.5, fg);
+  const fgFaint = ensureContrast(mix(fg, bg, 0.2), bg, 3, fg);
+
+  // The tab strip, the rail and every band painted with them. A light theme
+  // darkens its background a touch, as the stock light strip does; a dark one
+  // uses the palette's "dark background". Either must carry the text that
+  // renders on it, so the first candidate that does wins, and the page
+  // background itself is the last resort.
+  const stripReadable = (ground: string) =>
+    contrast(fg, ground) >= 4.5 && contrast(fgMuted, ground) >= 3.5;
+  const stripCandidates =
+    palette.mode === "light"
+      ? [0.07, 0.05, 0.03].map((amount) => mix(bg, BLACK, amount))
+      : [pick(c, "dark_background", surfaces(0.04)), mix(bg, BLACK, 0.2)];
+  const chrome = stripCandidates.find(stripReadable) ?? bg;
+
+  // Coloured text: each hue is lifted until it reads on the page, and the
+  // accent also on the strip and on the accent wash a pill paints over it.
   const accentWash = mix(bg, accent, 0.16);
-  const chrome = pick(c, "dark_background", surfaces(0.04));
+  const accentText = ensureContrast(accent, [bg, chrome, mix(chrome, accent, 0.22)], 4.5, fg);
+  const onBg = (hex: string) => ensureContrast(hex, bg, 4.5, fg);
+  const error = onBg(mix(red, fg, 0.35));
+  const warning = onBg(mix(yellow, fg, 0.35));
+  const success = onBg(mix(green, fg, 0.35));
+  const linkText = onBg(mix(cyan, fg, 0.15));
+  const codeText = onBg(mix(pick(c, "orange", yellow), fg, 0.2));
   const bright = pick(c, "bright_foreground", fg);
   const alpha = (hex: string, a: number) => `rgba(${rgbTriple(hex)}, ${a})`;
   const onAccent = contrast(accent, bg) >= contrast(accent, fg) ? bg : fg;
@@ -133,7 +183,12 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--border", surfaces(0.12)],
     ["--accent", accent],
     ["--accent-rgb", rgbTriple(accent)],
-    ["--accent-soft", mix(accent, bg, 0.2)],
+    // The accent as text: any consumer that paints `--accent-soft` or
+    // `--accent-text` over the page, the strip or an accent wash can read it.
+    ["--accent-soft", accentText],
+    ["--accent-text", accentText],
+    ["--omarchy-link", linkText],
+    ["--omarchy-code", codeText],
     ["--on-accent", onAccent],
     ["--sel", pick(c, "selection", surfaces(0.18))],
     ["--row-bg-hover", surfaces(0.08)],
@@ -148,8 +203,6 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--warning", warning],
     ["--warning-rgb", rgbTriple(warning)],
     ["--success", success],
-    // The tab strip, the left rail and every band painted with them: the
-    // palette's own "dark background", so the chrome sits one step off the page.
     ["--ws-strip-bg", chrome],
     ["--on-fg", bright],
     ["--ctl-quiet-border-hover", surfaces(0.3)],
