@@ -349,3 +349,18 @@ test("accent text keeps the page and strip readable when no colour fits every gr
     }
   }
 });
+
+test("on-accent is judged against the accent fill alone; the hover fill is chosen to suit it", () => {
+  const d = decls(omarchyCss({
+    mode: "light",
+    colors: { background: "#ffffff", foreground: "#333333", accent: "#0060f0" },
+  }));
+  expect(d["--on-accent"]).toBe("#ffffff");
+  expect(contrast(d["--on-accent"], d["--accent"])).toBeGreaterThanOrEqual(4.5);
+  const accent = d["--accent"];
+  const candidates = [mix(accent, "#ffffff", 0.2), mix(accent, "#ffffff", 0.1), mix(accent, "#ffffff", 0.05), accent];
+  const best = Math.max(...candidates.map((c) => contrast(d["--on-accent"], c)));
+  const got = contrast(d["--on-accent"], d["--tour-next-hover"]);
+  expect(got >= 4.5 || got === best).toBe(true);
+  expect(candidates).toContain(d["--tour-next-hover"]);
+});

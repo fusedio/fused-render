@@ -214,11 +214,15 @@ export function omarchyCss(palette: OmarchyPalette): string {
   const codeText = onBg(mix(pick(c, "orange", yellow), fg, 0.2), surfaces(0.08));
   const bright = pick(c, "bright_foreground", fg);
   const alpha = (hex: string, a: number) => `rgba(${rgbTriple(hex)}, ${a})`;
-  // The tour's next button hovers to the accent drawn toward the page; its
-  // label is on-accent, so on-accent must read on both fills.
-  const accentHover = mix(accent, bg, 0.2);
+  // On-accent is judged against the accent fill alone. The tour's next button
+  // hovers to the accent drawn toward the page; the hover fill is the first
+  // candidate the label reads on, else the one it reads on best.
   const onAccentPick = contrast(accent, bg) >= contrast(accent, fg) ? bg : fg;
-  const onAccent = ensureContrast(onAccentPick, [accent, accentHover], 4.5);
+  const onAccent = ensureContrast(onAccentPick, accent, 4.5);
+  const hoverCandidates = [mix(accent, bg, 0.2), mix(accent, bg, 0.1), mix(accent, bg, 0.05), accent];
+  const accentHover =
+    hoverCandidates.find((h) => contrast(onAccent, h) >= 4.5) ??
+    hoverCandidates.reduce((a, b) => (contrast(onAccent, b) > contrast(onAccent, a) ? b : a));
 
   const decls: [string, string][] = [
     ["color-scheme", palette.mode],
