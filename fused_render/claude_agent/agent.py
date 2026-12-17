@@ -4409,15 +4409,18 @@ def _sweep_secrets(run_dir) -> None:
     older than `SECRET_TTL_S`. Best effort: a file that will not go is
     retried at the next sweep."""
     if run_dir:
+        # Claim the list by renaming it, so a save that lands during the sweep
+        # starts a fresh list instead of appending to one about to be deleted.
+        claimed = "%s.%s.sweep" % (_secrets_list(run_dir), os.urandom(6).hex())
         try:
-            with open(_secrets_list(run_dir), encoding="utf-8") as fh:
+            os.rename(_secrets_list(run_dir), claimed)
+            with open(claimed, encoding="utf-8") as fh:
                 paths = [ln.rstrip("\n") for ln in fh if ln.strip()]
         except OSError:
             paths = []
         for path in paths:
             _unlink_quiet(path)
-        if paths:
-            _unlink_quiet(_secrets_list(run_dir))
+        _unlink_quiet(claimed)
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     parent = (os.path.join(runtime, "fused-render")
               if runtime and os.path.isabs(runtime) else os.path.dirname(RUNS))
@@ -4448,13 +4451,14 @@ def _decide_secret(run_dir: str, perm_dir: str, request_id: str,
     """The answer to a `request_secret` card. Saving writes `secret` to a
     private file and latches only its PATH; anything else is a decline. The
     value is never echoed, logged or put in an error."""
-    latched = _read_decision(perm_dir, request_id).get("decision")
-    if latched:
-        return _secret_receipt(request_id, latched)
+    res = _read_decision(perm_dir, request_id)
+    if res.get("decision"):
+        return _secret_receipt(request_id, res["decision"], res.get("reason"))
     if not _alive(run_dir):
         _write_decision(perm_dir, request_id, {"decision": "expired"})
-        latched = _read_decision(perm_dir, request_id).get("decision")
-        return _secret_receipt(request_id, latched or "expired")
+        res = _read_decision(perm_dir, request_id)
+        return _secret_receipt(request_id, res.get("decision") or "expired",
+                               res.get("reason"))
     path = ""
     if decision == "secret_save":
         if not isinstance(secret, str) or secret == "":
@@ -4473,17 +4477,21 @@ def _decide_secret(run_dir: str, perm_dir: str, request_id: str,
         _unlink_quiet(path)
         if not res.get("decision"):
             return {"error": "could not record that decision"}
-        return _secret_receipt(request_id, res["decision"])
+        return _secret_receipt(request_id, res["decision"], res.get("reason"))
     if not res.get("decision"):
         return {"error": "could not record that decision"}
-    return _secret_receipt(request_id, res["decision"])
+    return _secret_receipt(request_id, res["decision"], res.get("reason"))
 
 
-def _secret_receipt(request_id: str, decision) -> dict:
+def _secret_receipt(request_id: str, decision, reason=None) -> dict:
     """The reply to a secret card's answer, in the shape `_decide` gives every
-    card: the decision that is latched, whoever won it."""
-    return {"decided": request_id, "decision": str(decision),
-            "scope": "", "mode": "", "answers": {}}
+    card: the decision that is latched, whoever won it, and the `reason` a deny
+    latched with (timeout, cancelled) when it has one."""
+    out = {"decided": request_id, "decision": str(decision),
+           "scope": "", "mode": "", "answers": {}}
+    if isinstance(reason, str) and reason:
+        out["reason"] = reason
+    return out
 
 
 #: How often the server looks for secret files whose run is gone.

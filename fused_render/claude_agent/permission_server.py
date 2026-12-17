@@ -2563,7 +2563,7 @@ EXPERT_SCHEMAS = [
 # never passes through this process, the request, or the decision file.
 SECRET_TOOL = "request_secret"
 SECRET_DEFAULT_TIMEOUT = 600
-SECRET_MAX_TIMEOUT = 3600
+SECRET_MAX_TIMEOUT = 600
 # Why a deny that nobody clicked: the run ended under the card.
 _SECRET_CANCEL_REASONS = ("cancelled", "abandoned", "expired")
 

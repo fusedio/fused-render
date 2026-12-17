@@ -127,13 +127,23 @@ def test_a_secret_save_on_another_card_is_a_deny(agent, tmp_path):
     assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
 
 
-def test_answering_twice_is_an_error_and_leaves_one_file(agent, tmp_path):
+def test_answering_twice_returns_the_receipt_and_leaves_one_file(agent, tmp_path):
     run_dir = _run(agent, tmp_path)
     _park(run_dir)
     agent._decide("run", "req-s", "secret_save", "once", secret="first")
     again = agent._decide("run", "req-s", "secret_save", "once", secret="second")
     assert again["decision"] == "secret_save"
     assert len(os.listdir(agent._secrets_dir())) == 1
+
+
+def test_a_late_save_after_a_timeout_carries_the_latched_reason(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    with open(os.path.join(run_dir, "perm", "req-s.res.json"), "w") as fh:
+        json.dump({"decision": "deny", "scope": "once", "reason": "timeout"}, fh)
+    late = agent._decide("run", "req-s", "secret_save", "once", secret="late")
+    assert late["decision"] == "deny" and late["reason"] == "timeout"
+    assert not os.path.isdir(agent._secrets_dir()) or not os.listdir(agent._secrets_dir())
 
 
 def test_a_finished_run_cannot_be_answered(agent, tmp_path):
@@ -193,6 +203,29 @@ def test_the_runs_secrets_are_deleted_when_it_ends(agent, tmp_path):
     theirs = json.load(open(os.path.join(other, "perm", "req-s.res.json")))["path"]
     agent._sweep_secrets(run_dir)
     assert not os.path.exists(mine) and os.path.exists(theirs)
+
+
+def test_a_save_landing_during_a_sweep_keeps_its_file_listed(agent, tmp_path, monkeypatch):
+    run_dir = _run(agent, tmp_path)
+    _park(run_dir)
+    agent._decide("run", "req-s", "secret_save", "once", secret="a")
+    first = json.load(open(os.path.join(run_dir, "perm", "req-s.res.json")))["path"]
+    late = {}
+    real_unlink = agent._unlink_quiet
+
+    def unlink_then_save(path):
+        real_unlink(path)
+        if path == first and not late:
+            late["path"] = agent._save_secret(run_dir, "b")
+
+    monkeypatch.setattr(agent, "_unlink_quiet", unlink_then_save)
+    agent._sweep_secrets(run_dir)
+    monkeypatch.setattr(agent, "_unlink_quiet", real_unlink)
+    assert os.path.exists(late["path"])
+    listed = open(agent._secrets_list(run_dir)).read().split()
+    assert late["path"] in listed, "a save during the sweep must stay swept-later"
+    agent._sweep_secrets(run_dir)
+    assert not os.path.exists(late["path"])
 
 
 def test_a_secret_older_than_the_ttl_is_swept(agent, tmp_path):
@@ -289,6 +322,7 @@ def test_the_tool_is_offered_and_needs_a_label_and_a_reason(tmp_path):
         schema = tools["request_secret"]["inputSchema"]
         assert set(schema["required"]) == {"label", "reason"}
         assert "timeout_s" in schema["properties"]
+        assert schema["properties"]["timeout_s"]["maximum"] == 600
         out = _ask(s, label="")
         assert out.result(10)["result"]["isError"] is True
     finally:
