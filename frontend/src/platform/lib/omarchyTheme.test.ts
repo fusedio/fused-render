@@ -1,6 +1,7 @@
 // The Omarchy preset's palette -> CSS mapping. Pure: no DOM.
 import { expect, test } from "bun:test";
 
+import { BUNDLED_PALETTES } from "./bundledPalettes";
 import { contrast, ensureContrast, mix, omarchyCss, type OmarchyPalette } from "./omarchyTheme";
 
 // Two real stock palettes: a dark one and a light one.
@@ -29,7 +30,7 @@ const LATTE: OmarchyPalette = {
   },
 };
 
-// A light pastel desktop theme, and the bundled default (Tokyo Night).
+// A light pastel desktop theme, and a dark one.
 const MILKMATCHA: OmarchyPalette = {
   mode: "light",
   colors: {
@@ -42,7 +43,6 @@ const MILKMATCHA: OmarchyPalette = {
 
 const TOKYO_NIGHT: OmarchyPalette = {
   mode: "dark",
-  live: false,
   colors: {
     accent: "#7aa2f7", selection: "#292e42", muted: "#414868", background: "#1a1b26",
     dark_background: "#13141c", foreground: "#a9b1d6", dark_foreground: "#565f89",
@@ -78,9 +78,10 @@ test("mix moves a colour toward another by a fraction", () => {
   expect(mix("#000000", "#ffffff", 1)).toBe("#ffffff");
 });
 
-test("the block targets the omarchy preset and sets every token the presets set", () => {
+test("the block targets the named preset and sets every token the presets set", () => {
   const css = omarchyCss(KANAGAWA);
-  expect(css.startsWith(':root[data-theme-name="omarchy"]')).toBe(true);
+  expect(css.startsWith(':root[data-theme-name="omarchy"][data-theme] {')).toBe(true);
+  expect(omarchyCss(KANAGAWA, "nord").startsWith(':root[data-theme-name="nord"][data-theme] {')).toBe(true);
   const d = decls(css);
   for (const token of PRESET_TOKENS) expect(d[token], token).toBeTruthy();
 });
@@ -132,41 +133,37 @@ test("text on an accent fill is readable", () => {
   }
 });
 
-test("fonts follow fontconfig's monospace alias, named twice", () => {
-  const d = decls(omarchyCss(KANAGAWA));
+test("a desktop palette follows fontconfig's monospace alias, named twice", () => {
+  const d = decls(omarchyCss({ ...KANAGAWA, desktopFont: true }));
   expect(d["--font-sans"]).toBe("monospace, monospace");
   expect(d["--font-mono"]).toBe("monospace, monospace");
   // the app's own font hooks (base.css body, every hand-written mono stack)
   expect(d["--app-font"]).toBe("monospace, monospace");
   expect(d["--app-font-mono"]).toBe("monospace, monospace");
+  expect(d["--palette-desktop-font"]).toBe("1");
 });
 
-test("the default theme keeps the stock sans and sets only the monospace stack", () => {
-  const d = decls(omarchyCss({ ...KANAGAWA, live: false }));
+test("a bundled palette keeps the stock sans and sets only the monospace stack", () => {
+  const d = decls(omarchyCss(KANAGAWA));
   const stack =
     '"JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
   expect(d["--app-font-mono"]).toBe(stack);
   expect(d["--font-mono"]).toBe(stack);
   expect("--app-font" in d).toBe(false);
   expect("--font-sans" in d).toBe(false);
-  expect(d["--omarchy-live"]).toBe("0");
+  expect(d["--palette-desktop-font"]).toBe("0");
   // colours are unaffected by the font choice
-  expect(d["--bg"]).toBe(decls(omarchyCss(KANAGAWA))["--bg"]);
+  expect(d["--bg"]).toBe(decls(omarchyCss({ ...KANAGAWA, desktopFont: true }))["--bg"]);
 });
 
-test("a live palette, or one that does not say, follows the monospace alias", () => {
-  expect(decls(omarchyCss({ ...KANAGAWA, live: true }))["--app-font"]).toBe("monospace, monospace");
-  expect(decls(omarchyCss(KANAGAWA))["--omarchy-live"]).toBe("1");
-});
-
-test("hue and ANSI colours are exposed as --omarchy-* variables", () => {
+test("hue and ANSI colours are exposed as --palette-* variables", () => {
   const d = decls(omarchyCss(KANAGAWA));
-  expect(d["--omarchy-magenta"]).toBe("#957fb8");
-  expect(d["--omarchy-green"]).toBe("#76946a");
-  expect(d["--omarchy-orange"]).toBe("#c17158");
-  expect(d["--omarchy-dark-foreground"]).toBe("#727169");
-  expect(d["--omarchy-color9"]).toBe("#e82424");
-  for (let i = 0; i < 16; i++) expect(d[`--omarchy-color${i}`]).toMatch(/^#[0-9a-f]{6}$/i);
+  expect(d["--palette-magenta"]).toBe("#957fb8");
+  expect(d["--palette-green"]).toBe("#76946a");
+  expect(d["--palette-orange"]).toBe("#c17158");
+  expect(d["--palette-dark-foreground"]).toBe("#727169");
+  expect(d["--palette-color9"]).toBe("#e82424");
+  for (let i = 0; i < 16; i++) expect(d[`--palette-color${i}`]).toMatch(/^#[0-9a-f]{6}$/i);
 });
 
 test("every colour literal in the output comes from the palette or is a mix of it", () => {
@@ -231,7 +228,7 @@ const WHITE_PAGE: OmarchyPalette = {
   mode: "light",
   colors: { background: "#ffffff", foreground: "#333333", accent: "#a0a0ff" },
 };
-const ALL = [MILKMATCHA, TOKYO_NIGHT, KANAGAWA, LATTE, WHITE_PAGE];
+const ALL = [MILKMATCHA, TOKYO_NIGHT, KANAGAWA, LATTE, WHITE_PAGE, ...Object.values(BUNDLED_PALETTES)];
 
 /** The surfaces text actually renders on, as the emitted tokens paint them. */
 function grounds(d: Record<string, string>) {
@@ -262,14 +259,14 @@ test("text tokens stay readable on their grounds across palettes", () => {
       expect(contrast(d[token], g.bg), `${token} on bg`).toBeGreaterThanOrEqual(4.5);
     }
     for (const [name, ground] of Object.entries(g)) {
-      expect(contrast(d["--omarchy-accent-text"], ground), `accent text on ${name}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(d["--palette-accent-text"], ground), `accent text on ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(d["--accent-soft"], ground), `accent-soft on ${name}`).toBeGreaterThanOrEqual(4.5);
     }
     for (const ground of [g.bg, g.bgPanel]) {
-      expect(contrast(d["--omarchy-code"], ground), "code").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(d["--palette-code"], ground), "code").toBeGreaterThanOrEqual(4.5);
     }
     for (const ground of [g.bg, g.bgAlt, g.cardBg2]) {
-      expect(contrast(d["--omarchy-link"], ground), "link").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(d["--palette-link"], ground), "link").toBeGreaterThanOrEqual(4.5);
     }
     // error text also renders on the tinted error page
     const errPage = mix(d["--bg"], palette.colors.red ?? d["--fg"], 0.15);
@@ -280,7 +277,7 @@ test("text tokens stay readable on their grounds across palettes", () => {
 test("the accent text token keeps its own name, leaving --accent-text to its consumers", () => {
   const d = decls(omarchyCss(MILKMATCHA));
   expect("--accent-text" in d).toBe(false);
-  expect(d["--omarchy-accent-text"]).toMatch(/^#[0-9a-f]{6}$/);
+  expect(d["--palette-accent-text"]).toMatch(/^#[0-9a-f]{6}$/);
 });
 
 test("text on an accent fill and on the tour hover fill clears 4.5 where any text can", () => {
@@ -314,13 +311,13 @@ test("a foreground too faint for the background is lifted before anything derive
 test("hued text keeps its hue on a pastel light theme instead of collapsing to the foreground", () => {
   const d = decls(omarchyCss(MILKMATCHA));
   const ch = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  for (const token of ["--omarchy-code", "--omarchy-link", "--warning"]) {
+  for (const token of ["--palette-code", "--palette-link", "--warning"]) {
     expect(d[token], token).not.toBe(d["--fg"]);
   }
   // Orange code text stays warm (r > g > b); cyan link text stays cool (g, b above r).
-  const [cr, cg, cb] = ch(d["--omarchy-code"]);
+  const [cr, cg, cb] = ch(d["--palette-code"]);
   expect(cr > cg && cg > cb).toBe(true);
-  const [lr, lg, lb] = ch(d["--omarchy-link"]);
+  const [lr, lg, lb] = ch(d["--palette-link"]);
   expect(lg > lr && lb > lr).toBe(true);
   const [wr, wg, wb] = ch(d["--warning"]);
   expect(wr > wg && wg > wb).toBe(true);
@@ -343,7 +340,7 @@ test("accent text keeps the page and strip readable when no colour fits every gr
   for (const accent of ["#7aa2f7", "#5a7ad0"]) {
     const colors = { ...TOKYO_NIGHT.colors, accent, selection: "#ffffff" };
     const d = decls(omarchyCss({ ...TOKYO_NIGHT, colors }));
-    for (const token of ["--accent-soft", "--omarchy-accent-text"]) {
+    for (const token of ["--accent-soft", "--palette-accent-text"]) {
       expect(contrast(d[token], d["--bg"]), `${token} on bg (${accent})`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(d[token], d["--ws-strip-bg"]), `${token} on strip (${accent})`).toBeGreaterThanOrEqual(4.5);
     }
@@ -363,4 +360,27 @@ test("on-accent is judged against the accent fill alone; the hover fill is chose
   const got = contrast(d["--on-accent"], d["--tour-next-hover"]);
   expect(got >= 4.5 || got === best).toBe(true);
   expect(candidates).toContain(d["--tour-next-hover"]);
+});
+
+test("the bundled palettes are Nord and Gruvbox, both dark, with a full ANSI set", () => {
+  expect(Object.keys(BUNDLED_PALETTES).sort()).toEqual(["gruvbox", "nord"]);
+  for (const palette of Object.values(BUNDLED_PALETTES)) {
+    expect(palette.mode).toBe("dark");
+    expect(palette.desktopFont).toBeUndefined();
+    for (let i = 0; i < 16; i++) expect(palette.colors[`color${i}`], `color${i}`).toMatch(/^#[0-9a-f]{6}$/i);
+  }
+  expect(BUNDLED_PALETTES.nord.colors.background).toBe("#2e3440");
+  expect(BUNDLED_PALETTES.gruvbox.colors.background).toBe("#282828");
+});
+
+test("nord and gruvbox emit every preset token, valid colours and a dark colour-scheme", () => {
+  for (const [name, palette] of Object.entries(BUNDLED_PALETTES)) {
+    const css = omarchyCss(palette, name);
+    expect(css).not.toContain("undefined");
+    expect(css).not.toContain("NaN");
+    const d = decls(css);
+    for (const token of PRESET_TOKENS) expect(d[token], `${name} ${token}`).toBeTruthy();
+    expect(d["color-scheme"]).toBe("dark");
+    expect(d["--palette-desktop-font"]).toBe("0");
+  }
 });

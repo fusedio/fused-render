@@ -22,7 +22,7 @@ g.localStorage = {
 const reply = (bg: string, generation: string) => ({
   ok: true,
   json: async () => ({
-    available: true, live: true, generation, mode: "dark", colors: { background: bg, foreground: "#ffffff" },
+    available: true, generation, mode: "dark", colors: { background: bg, foreground: "#ffffff" },
   }),
 });
 

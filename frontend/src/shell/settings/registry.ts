@@ -180,7 +180,7 @@ const ENTRIES = [
     section: "Appearance",
     label: "Colour theme",
     description: "",
-    keywords: "theme palette contrast high-contrast midnight omarchy color accessibility",
+    keywords: "theme palette contrast high-contrast midnight nord gruvbox omarchy color accessibility",
   },
   {
     // D1683: on by default; the decorations show only Dec 1 – Jan 7.

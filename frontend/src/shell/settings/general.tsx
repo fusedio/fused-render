@@ -18,7 +18,15 @@ import {
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
 } from "@platform/lib/api";
-import { useOmarchyLive, useOmarchyMode, useThemePref, useThemePreset, usePresetOptions } from "@platform/lib/theme";
+import {
+  THEME_PRESETS,
+  useThemePref,
+  useThemePreset,
+  usePresetMode,
+  usePresetOptions,
+  type Theme,
+  type ThemePreset,
+} from "@platform/lib/theme";
 import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
@@ -45,29 +53,29 @@ const MODES = [
   { value: "dark", label: "Dark" },
 ] as const;
 
-function omarchyStatus(live: boolean | null): string {
-  return live === false
-    ? "Omarchy's default theme, Tokyo Night. On an Omarchy desktop it follows your theme."
-    : "Follows your Omarchy theme.";
+// Why Appearance is locked: a palette preset decides light or dark itself.
+function paletteStatus(preset: ThemePreset, mode: Theme): string {
+  if (preset === "omarchy") return "Follows your Omarchy theme.";
+  const label = THEME_PRESETS.find((p) => p.id === preset)?.label ?? preset;
+  return `${label} is a ${mode} theme.`;
 }
 
 export function AppearanceControl() {
   const [pref, setPref] = useThemePref();
   const [preset] = useThemePreset();
-  // Under the Omarchy preset the desktop's theme decides light or dark.
-  // Until the palette's mode is known the stored choice still applies, so the
-  // control stays usable.
-  const omarchyKnown = useOmarchyMode() !== null;
-  const followsOmarchy = preset === "omarchy" && omarchyKnown;
-  const omarchyLive = useOmarchyLive();
+  // Under a palette preset (Omarchy, Nord, Gruvbox) the palette decides light
+  // or dark. Until its mode is known (the Omarchy palette before its first
+  // answer) the stored choice still applies, so the control stays usable.
+  const paletteMode = usePresetMode();
+  const followsPalette = paletteMode !== null;
   return (
     <SettingRow
       id="appearance"
-      status={followsOmarchy ? omarchyStatus(omarchyLive) : undefined}
+      status={paletteMode ? paletteStatus(preset, paletteMode) : undefined}
       control={
         <ToggleGroup
           aria-labelledby={labelId("appearance")}
-          disabled={followsOmarchy}
+          disabled={followsPalette}
           value={[pref]}
           // A press on the selected item would empty the group; there is no
           // "no appearance", so that press is ignored.

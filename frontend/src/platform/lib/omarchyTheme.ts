@@ -1,9 +1,10 @@
-// The "Omarchy" colour preset: the desktop's current theme, as CSS.
+// The palette-driven colour presets (Omarchy, Nord, Gruvbox): a palette, as CSS.
 //
-// A pure module. `GET /api/omarchy/theme` supplies a resolved palette
-// (fused_render/omarchy_theme.py); `omarchyCss` turns it into one block that
-// sets every token the other presets set, so the whole shell repaints from a
-// single injected <style>. Surfaces are the background mixed toward the
+// A pure module. A resolved palette (the Omarchy desktop's, from
+// `GET /api/omarchy/theme` and fused_render/omarchy_theme.py, or a bundled one
+// from bundledPalettes.ts) goes into `omarchyCss`, which turns it into one block
+// that sets every token the other presets set, so the whole shell repaints from
+// a single injected <style>. Surfaces are the background mixed toward the
 // foreground at fixed percentages, the same scale Omarchy's own themed apps use
 // (4/8/12/18/40%). Every colour in the output is derived from the palette; no
 // literal lives here.
@@ -13,14 +14,14 @@ import type { Theme } from "@platform/lib/theme";
 export type OmarchyPalette = {
   mode: Theme;
   colors: Record<string, string>;
-  /** false for the bundled default theme (Tokyo Night) the server answers when
-   * there is no desktop theme to follow; anything else is the desktop's own. */
-  live?: boolean;
+  /** true when the UI should wear the desktop's monospace font (the Omarchy
+   * preset); a bundled palette keeps the stock sans and sets a mono stack. */
+  desktopFont?: boolean;
 };
 
-// The monospace stack of the bundled default theme. Omarchy's own default font
-// first, then what the platform has. A live theme uses fontconfig's
-// `monospace` alias instead, which follows `omarchy font set`.
+// The monospace stack of a bundled palette: Omarchy's default font first, then
+// what the platform has. A desktop palette uses fontconfig's `monospace` alias
+// instead, which follows `omarchy font set`.
 const FALLBACK_MONO =
   '"JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
@@ -117,7 +118,7 @@ function pick(colors: Record<string, string>, key: string, fallback?: string): s
   return fallback ?? colors.foreground;
 }
 
-// Names exposed as `--omarchy-<name>` for consumers that colour by hue (the
+// Names exposed as `--palette-<name>` for consumers that colour by hue (the
 // syntax highlighter, the terminal): underscores become hyphens.
 const HUES = [
   "red", "orange", "yellow", "green", "cyan", "blue", "magenta", "brown",
@@ -125,12 +126,12 @@ const HUES = [
   "dark_foreground", "muted", "selection",
 ] as const;
 
-// Live: the whole UI follows the desktop's monospace font. Default theme: only
-// the monospace surfaces change, and the UI keeps its stock sans stack. The
+// Desktop palette: the whole UI follows the desktop's monospace font. Bundled
+// palette: only the monospace surfaces change, and the UI keeps its stock sans stack. The
 // `--app-font*` hooks are set nowhere else, so every other preset keeps its
 // fonts.
-function fontDecls(live: boolean): [string, string][] {
-  if (live) {
+function fontDecls(desktop: boolean): [string, string][] {
+  if (desktop) {
     return [
       ["--font-sans", "monospace, monospace"],
       ["--font-mono", "monospace, monospace"],
@@ -144,12 +145,13 @@ function fontDecls(live: boolean): [string, string][] {
   ];
 }
 
-/** One `:root[data-theme-name="omarchy"]` block painting the shell with `palette`.
- * The `[data-theme]` qualifier lifts it above the base `[data-theme="light"]`
- * palette, so the result never depends on stylesheet order. */
-export function omarchyCss(palette: OmarchyPalette): string {
+/** One `:root[data-theme-name="<name>"]` block painting the shell with
+ * `palette`. The `[data-theme]` qualifier lifts it above the base
+ * `[data-theme="light"]` palette, so the result never depends on stylesheet
+ * order. */
+export function omarchyCss(palette: OmarchyPalette, name = "omarchy"): string {
   const c = palette.colors;
-  const live = palette.live !== false;
+  const desktop = palette.desktopFont === true;
   const bg = pick(c, "background", "#000000");
   const rawFg = pick(c, "foreground", "#ffffff");
   // Body text itself is held to a floor first (a little above 4.5, so the
@@ -237,12 +239,12 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--accent", accent],
     ["--accent-rgb", rgbTriple(accent)],
     // The accent as text: any consumer that paints `--accent-soft` or
-    // `--omarchy-accent-text` over the page, the strip or an accent wash can
+    // `--palette-accent-text` over the page, the strip or an accent wash can
     // read it. (`--accent-text` itself is left to the consumers that define it.)
     ["--accent-soft", accentText],
-    ["--omarchy-accent-text", accentText],
-    ["--omarchy-link", linkText],
-    ["--omarchy-code", codeText],
+    ["--palette-accent-text", accentText],
+    ["--palette-link", linkText],
+    ["--palette-code", codeText],
     ["--on-accent", onAccent],
     ["--sel", selection],
     ["--row-bg-hover", surfaces(0.08)],
@@ -319,12 +321,12 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--am-surface-have", "var(--row-bg-hover)"],
     ["--icon-html", "var(--accent)"],
     ["--app-icon-yellow", "var(--accent)"],
-    ["--omarchy-live", live ? "1" : "0"],
-    ...fontDecls(live),
+    ["--palette-desktop-font", desktop ? "1" : "0"],
+    ...fontDecls(desktop),
   ];
-  for (let i = 0; i < 16; i++) decls.push([`--omarchy-color${i}`, pick(c, `color${i}`)]);
-  for (const name of HUES) decls.push([`--omarchy-${name.replace(/_/g, "-")}`, pick(c, name)]);
+  for (let i = 0; i < 16; i++) decls.push([`--palette-color${i}`, pick(c, `color${i}`)]);
+  for (const name of HUES) decls.push([`--palette-${name.replace(/_/g, "-")}`, pick(c, name)]);
 
   const body = decls.map(([k, v]) => `  ${k}: ${v};`).join("\n");
-  return `:root[data-theme-name="omarchy"][data-theme] {\n${body}\n}\n`;
+  return `:root[data-theme-name="${name}"][data-theme] {\n${body}\n}\n`;
 }

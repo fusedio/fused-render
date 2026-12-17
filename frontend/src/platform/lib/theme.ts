@@ -18,8 +18,9 @@
 // per-browser-profile state, not a server-side preference (there is no
 // /api/settings and deliberately none coming).
 import { useEffect, useState } from "react";
+import { BUNDLED_PALETTES, type BundledPaletteId } from "@platform/lib/bundledPalettes";
+import { omarchyCss } from "@platform/lib/omarchyTheme";
 import {
-  omarchyLive,
   omarchyMode,
   omarchyState,
   probeOmarchy,
@@ -114,14 +115,13 @@ export function systemTheme(): Theme {
   }
 }
 
-// Under the Omarchy preset the desktop owns light/dark: its palette's mode
-// wins over System/Light/Dark. Until that mode is known (no cache, first fetch
-// still in flight) the stored preference stands in.
+// Under a palette preset (Omarchy, Nord, Gruvbox) the palette owns light/dark:
+// its mode wins over System/Light/Dark. Until that mode is known (the Omarchy
+// palette with no cache and the first fetch still in flight) the stored
+// preference stands in.
 export function resolveTheme(pref: ThemePref): Theme {
-  if (loadThemePreset() === "omarchy") {
-    const mode = omarchyMode();
-    if (mode) return mode;
-  }
+  const mode = presetMode(loadThemePreset());
+  if (mode) return mode;
   return pref === "system" ? systemTheme() : pref;
 }
 
@@ -231,11 +231,10 @@ export function useThemeSync(): void {
   }, []);
 }
 
-// What the window chrome follows: the stored preference, or the desktop's own
-// mode when the Omarchy preset forces it.
+// What the window chrome follows: the stored preference, or the palette's own
+// mode when a palette preset forces it.
 function nativePref(): ThemePref {
-  const pref = loadThemePref();
-  return loadThemePreset() === "omarchy" ? omarchyMode() ?? pref : pref;
+  return presetMode(loadThemePreset()) ?? loadThemePref();
 }
 
 // Tell the native macOS window the PREFERENCE (system/light/dark) so its
@@ -261,6 +260,12 @@ function reportNativeTheme(pref: ThemePref): void {
 // for every existing consumer (Tailwind's dark variant, runtime.js, templates).
 // The preset is a second attribute, `data-theme-name`, on the top-level shell
 // <html>; tokens.css keys its per-preset palettes off it. Views never see it.
+//
+// A PALETTE preset (Omarchy, Nord, Gruvbox) has no tokens.css block: its tokens
+// are generated from a palette (lib/omarchyTheme.ts) into an injected <style>,
+// and its light/dark mode comes from that palette. Such a preset also carries
+// `data-theme-palette` on <html>, the one hook the per-app CSS (chat, bots,
+// hljs) keys off.
 
 // Must stay in sync with the pre-paint bootstrap in `frontend/index.html`
 // (tests/test_theme.py pins the two spellings together).
@@ -268,19 +273,46 @@ export const PRESET_KEY = "fused-render:theme-preset";
 
 const PRESET_EVENT = "fused:themepresetchange";
 
-export type ThemePreset = "default" | "high-contrast" | "midnight" | "omarchy";
+export type ThemePreset =
+  | "default"
+  | "high-contrast"
+  | "midnight"
+  | "nord"
+  | "gruvbox"
+  | "omarchy";
 
+// Every OS offers these. Nord and Gruvbox are palette presets with bundled
+// palettes (lib/bundledPalettes.ts).
 export const THEME_PRESETS: readonly { id: ThemePreset; label: string }[] = [
   { id: "default", label: "Default" },
   { id: "high-contrast", label: "High contrast" },
   { id: "midnight", label: "Midnight" },
+  { id: "nord", label: "Nord" },
+  { id: "gruvbox", label: "Gruvbox" },
 ];
 
-// Offered wherever the server answers with an Omarchy theme (see
-// `usePresetOptions`): its colours, light/dark mode and font come from the
-// desktop's current theme, or from Omarchy's default theme (Tokyo Night) when
-// the desktop has none, not from tokens.css.
+// Offered only where the server answers with an Omarchy theme (an Omarchy
+// desktop; see `presetOptions`): its colours, light/dark mode and font come
+// from the desktop's current theme, not from tokens.css.
 export const OMARCHY_PRESET = { id: "omarchy", label: "Omarchy" } as const;
+
+function isBundledPreset(id: string): id is BundledPaletteId {
+  return Object.prototype.hasOwnProperty.call(BUNDLED_PALETTES, id);
+}
+
+/** Whether `id` is a palette-driven preset: its tokens come from a palette, not
+ * from tokens.css. */
+export function isPalettePreset(id: string): boolean {
+  return id === OMARCHY_PRESET.id || isBundledPreset(id);
+}
+
+/** The light/dark mode a palette preset dictates, or null when the preset has
+ * none (a tokens.css preset) or it is not known yet (the Omarchy palette before
+ * its first answer). */
+export function presetMode(id: ThemePreset): Theme | null {
+  if (isBundledPreset(id)) return BUNDLED_PALETTES[id].mode;
+  return id === OMARCHY_PRESET.id ? omarchyMode() : null;
+}
 
 function isPreset(value: unknown): value is ThemePreset {
   return value === OMARCHY_PRESET.id || THEME_PRESETS.some((p) => p.id === value);
@@ -303,12 +335,39 @@ function saveThemePreset(id: ThemePreset): void {
   }
 }
 
+export const PALETTE_STYLE_ID = "fused-palette-theme";
+
+// A bundled palette preset's tokens, injected the moment it is applied; any
+// other preset removes the style. (The Omarchy preset's style is the store's.)
+function paintBundledStyle(id: ThemePreset): void {
+  const doc = document;
+  if (!doc.head) return;
+  const el = doc.getElementById(PALETTE_STYLE_ID);
+  if (!isBundledPreset(id)) {
+    el?.remove();
+    return;
+  }
+  const css = omarchyCss(BUNDLED_PALETTES[id], id);
+  if (el) {
+    if (el.textContent !== css) el.textContent = css;
+    return;
+  }
+  const style = doc.createElement("style");
+  style.id = PALETTE_STYLE_ID;
+  style.textContent = css;
+  doc.head.appendChild(style);
+}
+
 // `default` is the absence of the attribute, so a document with no preset
 // renders exactly as it always did.
 export function applyPreset(id: ThemePreset): void {
   const el = document.documentElement;
+  // The tokens go in before the attributes that select them.
+  paintBundledStyle(id);
   if (id === "default") el.removeAttribute("data-theme-name");
   else el.setAttribute("data-theme-name", id);
+  if (isPalettePreset(id)) el.setAttribute("data-theme-palette", "");
+  else el.removeAttribute("data-theme-palette");
 }
 
 export function setThemePreset(id: ThemePreset): void {
@@ -340,9 +399,18 @@ function subscribeThemeInputs(onChange: () => void): () => void {
   return () => offs.forEach((off) => off());
 }
 
-// The presets the settings menu offers. Omarchy joins the list once the server
-// answers with a theme (the probe answers once on mount), or while it is the
-// stored choice.
+/** The presets the settings menu offers: the static list, plus Omarchy where it
+ * is available (or while it is the stored choice, so the select has a row to
+ * show). */
+export function presetOptions(
+  omarchyAvailable: boolean,
+  stored: ThemePreset,
+): readonly { id: ThemePreset; label: string }[] {
+  return omarchyAvailable || stored === OMARCHY_PRESET.id ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+}
+
+// The settings list's presets. Omarchy joins once the server answers with a
+// theme (the probe answers once on mount).
 export function usePresetOptions(): readonly { id: ThemePreset; label: string }[] {
   const [available, setAvailable] = useState(omarchyState().available === true);
   const [preset] = useThemePreset();
@@ -355,21 +423,17 @@ export function usePresetOptions(): readonly { id: ThemePreset; label: string }[
       off();
     };
   }, []);
-  return available || preset === OMARCHY_PRESET.id ? [...THEME_PRESETS, OMARCHY_PRESET] : THEME_PRESETS;
+  return presetOptions(available, preset);
 }
 
-/** Whether the Omarchy palette is the desktop's own (true) or the bundled
- * default theme (false), once known, live. */
-export function useOmarchyLive(): boolean | null {
-  const [live, setLive] = useState(omarchyLive());
-  useEffect(() => subscribeOmarchy(() => setLive(omarchyLive())), []);
-  return live;
-}
-
-/** The Omarchy palette's mode once known, live. */
-export function useOmarchyMode(): Theme | null {
-  const [mode, setMode] = useState(omarchyMode());
-  useEffect(() => subscribeOmarchy(() => setMode(omarchyMode())), []);
+/** The mode the active palette preset dictates, once known, live; null when the
+ * appearance preference decides. */
+export function usePresetMode(): Theme | null {
+  const [mode, setMode] = useState(() => presetMode(loadThemePreset()));
+  useEffect(
+    () => subscribeThemeInputs(() => setMode(presetMode(loadThemePreset()))),
+    [],
+  );
   return mode;
 }
 
@@ -380,14 +444,15 @@ export function useThemePreset(): [ThemePreset, (id: ThemePreset) => void] {
   return [preset, setThemePreset];
 }
 
-// Keep `data-theme-name` in step with the stored preset (another tab's change
-// arrives via `storage`). The first application is index.html's bootstrap.
+// Keep `data-theme-name` (and a palette preset's tokens) in step with the stored
+// preset (another tab's change arrives via `storage`). The first application is
+// index.html's bootstrap, then main.tsx's `applyPreset` before the first render.
 export function useThemePresetSync(): void {
   useEffect(() => {
     const sync = () => {
       const id = loadThemePreset();
       applyPreset(id);
-      setOmarchyActive(id === "omarchy");
+      setOmarchyActive(id === OMARCHY_PRESET.id);
     };
     sync();
     const offPreset = subscribeThemePreset(sync);

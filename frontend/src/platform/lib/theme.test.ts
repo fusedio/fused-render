@@ -26,7 +26,15 @@ const workingStorage = {
   removeItem: (k: string) => void store.delete(k),
 };
 g.localStorage = workingStorage;
+// The <style> elements the presets inject, by id.
+const dom = new Map<string, { id: string; textContent: string; remove(): void }>();
 g.document = {
+  head: { appendChild: (el: { id: string }) => void dom.set(el.id, el as never) },
+  getElementById: (id: string) => dom.get(id) ?? null,
+  createElement: () => {
+    const el = { id: "", textContent: "", remove: () => void dom.delete(el.id) };
+    return el;
+  },
   documentElement: {
     setAttribute: (k: string, v: string) => void attrs.set(k, v),
     removeAttribute: (k: string) => void attrs.delete(k),
@@ -40,13 +48,23 @@ beforeEach(() => {
   g.localStorage = workingStorage; // a test may have swapped in a throwing one
   store.clear();
   attrs.clear();
+  dom.clear();
 });
 
-test("preset list leads with default and has the three ids", () => {
+test("preset list leads with default and has the five ids", () => {
   expect(theme.THEME_PRESETS.map((p) => p.id)).toEqual([
     "default",
     "high-contrast",
     "midnight",
+    "nord",
+    "gruvbox",
+  ]);
+  expect(theme.THEME_PRESETS.map((p) => p.label)).toEqual([
+    "Default",
+    "High contrast",
+    "Midnight",
+    "Nord",
+    "Gruvbox",
   ]);
   expect(theme.PRESET_KEY).toBe("fused-render:theme-preset");
 });
@@ -55,10 +73,12 @@ test("load falls back to default for absent or unknown values", () => {
   expect(theme.loadThemePreset()).toBe("default");
   store.set(theme.PRESET_KEY, "bogus");
   expect(theme.loadThemePreset()).toBe("default");
-  store.set(theme.PRESET_KEY, "nord");
+  store.set(theme.PRESET_KEY, "solarized");
   expect(theme.loadThemePreset()).toBe("default");
   store.set(theme.PRESET_KEY, "midnight");
   expect(theme.loadThemePreset()).toBe("midnight");
+  store.set(theme.PRESET_KEY, "nord");
+  expect(theme.loadThemePreset()).toBe("nord");
 });
 
 test("appearance defaults to dark when nothing (or junk) is saved", () => {
@@ -147,25 +167,7 @@ test("a successful refresh caches the css and mode for the pre-paint bootstrap",
   expect(cached.mode).toBe("light");
   expect(cached.css).toContain(':root[data-theme-name="omarchy"]');
   expect(cached.css).toContain("--bg: #eff1f5;");
-});
-
-test("the default theme (live: false) is available, caches its css and is not live", async () => {
-  omarchyStore.resetOmarchyForTests();
-  stubFetch({ ...LATTE, live: false, watch_path: null, name: "tokyo-night" });
-  const s = await omarchyStore.refreshOmarchy();
-  expect(s.available).toBe(true);
-  expect(omarchyStore.omarchyLive()).toBe(false);
-  const cached = JSON.parse(store.get(omarchyStore.OMARCHY_CACHE_KEY)!);
-  expect(cached.palette.live).toBe(false);
-  expect(cached.css).toContain("--omarchy-live: 0;");
-  expect(cached.css).not.toContain("--app-font:");
-});
-
-test("a reply without `live` is a live theme", async () => {
-  omarchyStore.resetOmarchyForTests();
-  stubFetch(LATTE);
-  await omarchyStore.refreshOmarchy();
-  expect(omarchyStore.omarchyLive()).toBe(true);
+  expect(cached.css).toContain("--palette-desktop-font: 1;");
 });
 
 test("a failed request keeps the state; unavailable is believed once it repeats", async () => {
@@ -205,22 +207,79 @@ test("the first answer being unavailable is believed at once", async () => {
 
 test("the style element exists only while omarchy is active", async () => {
   omarchyStore.resetOmarchyForTests();
-  const els = new Map<string, { id: string; textContent: string; remove(): void }>();
-  (g.document as Record<string, unknown>).head = {
-    appendChild: (el: { id: string }) => void els.set(el.id, el as never),
-  };
-  (g.document as Record<string, unknown>).getElementById = (id: string) => els.get(id) ?? null;
-  (g.document as Record<string, unknown>).createElement = () => {
-    const el = { id: "", textContent: "", remove: () => void els.delete(el.id) };
-    return el;
-  };
   stubFetch(LATTE);
   g.WebSocket = class {
     close() {}
   };
   omarchyStore.setOmarchyActive(true);
   await omarchyStore.refreshOmarchy();
-  expect(els.get(omarchyStore.OMARCHY_STYLE_ID)?.textContent).toContain("--bg: #eff1f5;");
+  expect(dom.get(omarchyStore.OMARCHY_STYLE_ID)?.textContent).toContain("--bg: #eff1f5;");
   omarchyStore.setOmarchyActive(false);
-  expect(els.has(omarchyStore.OMARCHY_STYLE_ID)).toBe(false);
+  expect(dom.has(omarchyStore.OMARCHY_STYLE_ID)).toBe(false);
+});
+
+// ---------------------------------------------------------------- palette presets
+
+test("the settings list offers Omarchy only where it is available", () => {
+  const ids = (list: readonly { id: string }[]) => list.map((p) => p.id);
+  expect(ids(theme.presetOptions(false, "default"))).toEqual(ids(theme.THEME_PRESETS));
+  expect(ids(theme.presetOptions(true, "default"))).toEqual([...ids(theme.THEME_PRESETS), "omarchy"]);
+  // while it is the stored choice the select still has a row to show
+  expect(ids(theme.presetOptions(false, "omarchy"))).toContain("omarchy");
+  expect(theme.presetOptions(true, "default")[5]).toEqual({ id: "omarchy", label: "Omarchy" });
+});
+
+test("nord and gruvbox are palette presets, offered with Omarchy unavailable", () => {
+  const ids = theme.presetOptions(false, "default").map((p) => p.id);
+  expect(ids).toContain("nord");
+  expect(ids).toContain("gruvbox");
+  expect(theme.isPalettePreset("nord")).toBe(true);
+  expect(theme.isPalettePreset("gruvbox")).toBe(true);
+  expect(theme.isPalettePreset("omarchy")).toBe(true);
+  expect(theme.isPalettePreset("midnight")).toBe(false);
+  expect(theme.isPalettePreset("default")).toBe(false);
+});
+
+test("applying nord marks a palette preset and paints its tokens", () => {
+  theme.applyPreset("nord");
+  expect(attrs.get("data-theme-name")).toBe("nord");
+  expect(attrs.has("data-theme-palette")).toBe(true);
+  const css = dom.get(theme.PALETTE_STYLE_ID)?.textContent ?? "";
+  expect(css).toContain(':root[data-theme-name="nord"][data-theme]');
+  expect(css).toContain("--bg: #2e3440;");
+  theme.applyPreset("gruvbox");
+  expect(attrs.get("data-theme-name")).toBe("gruvbox");
+  expect(dom.get(theme.PALETTE_STYLE_ID)?.textContent).toContain("--bg: #282828;");
+});
+
+test("leaving a bundled palette removes the marker and the style", () => {
+  theme.applyPreset("nord");
+  theme.applyPreset("midnight");
+  expect(attrs.get("data-theme-name")).toBe("midnight");
+  expect(attrs.has("data-theme-palette")).toBe(false);
+  expect(dom.has(theme.PALETTE_STYLE_ID)).toBe(false);
+  theme.applyPreset("nord");
+  theme.applyPreset("default");
+  expect(attrs.has("data-theme-name")).toBe(false);
+  expect(attrs.has("data-theme-palette")).toBe(false);
+  expect(dom.has(theme.PALETTE_STYLE_ID)).toBe(false);
+});
+
+test("omarchy is a palette preset too, but its style belongs to the store", () => {
+  theme.applyPreset("omarchy");
+  expect(attrs.get("data-theme-name")).toBe("omarchy");
+  expect(attrs.has("data-theme-palette")).toBe(true);
+  expect(dom.has(theme.PALETTE_STYLE_ID)).toBe(false);
+});
+
+test("under nord or gruvbox the palette's mode overrides the appearance pref", () => {
+  for (const id of ["nord", "gruvbox"]) {
+    store.set(theme.PRESET_KEY, id);
+    expect(theme.resolveTheme("light")).toBe("dark");
+    expect(theme.resolveTheme("system")).toBe("dark");
+    expect(theme.presetMode(id as "nord")).toBe("dark");
+  }
+  store.set(theme.PRESET_KEY, "midnight");
+  expect(theme.resolveTheme("light")).toBe("light");
+  expect(theme.presetMode("midnight")).toBeNull();
 });
