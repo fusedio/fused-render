@@ -144,6 +144,7 @@ shell/* routers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import dataclasses
 import hashlib
@@ -165,6 +166,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterable
 
+import httpx
 from fastapi import (
     APIRouter,
     Body,
@@ -1017,7 +1019,9 @@ def _cli_cache_clear(own_only: bool = False) -> None:
     make the Team and Public tabs pop in late after every such change."""
     global _cli_cache_gen
     with _CLI_CACHE_LOCK:
+        kept = {k: v for k, v in _cli_cache.items() if own_only and k[0] == "token"}
         _cli_cache.clear()
+        _cli_cache.update(kept)
         _cli_cache_gen += 1
     _listing_cache_clear(("self",) if own_only else LIST_SCOPES)
 
@@ -1165,6 +1169,35 @@ def _run_cli(args: list[str], timeout: float,
             return None, _error(message, 401)
         return None, _error(message, 502)
     return proc, None
+
+
+_fused_http = httpx.Client(timeout=httpx.Timeout(60.0, connect=5.0), follow_redirects=True,
+                           transport=httpx.HTTPTransport(
+                               retries=2, limits=httpx.Limits(keepalive_expiry=50.0)))
+
+
+def _fused_api(env: str, method: str, path: str,
+               **request) -> tuple[httpx.Response | None, JSONResponse | None]:
+    token, problem, status = access_token(env)
+    if token is None:
+        return None, _signed_out(problem) if status == 409 else _error(problem, status)
+    base = _env_api_url(env) or f"{_ENV_WEB_URLS[env]}/server/v1"
+    answer = None
+    with contextlib.suppress(httpx.HTTPError):
+        answer = _fused_http.request(
+            method, f"{base}{path}", headers={"Authorization": f"Bearer {token}"}, **request)
+    if answer is None:
+        return None, _error("could not reach Fused; check your connection and try again", 502)
+    kind = answer.headers.get("content-type", "")
+    if answer.is_error or not kind.startswith(("application/json", "application/zip")):
+        body = None
+        if kind.startswith("application/json"):
+            with contextlib.suppress(ValueError):
+                body = answer.json()
+        detail = body.get("detail") if isinstance(body, dict) else None
+        return None, _error(str(detail or f"Fused answered {answer.status_code}"),
+                            401 if answer.status_code == 401 else 502)
+    return answer, None
 
 
 # -- login (the `fused login` provider) -------------------------------------------
@@ -4229,6 +4262,9 @@ def api_canvases_create(body: dict = Body(...), x_fused: str | None = Header(def
         return bad
     if not _logged_in(env):
         return _signed_out()
+    cli = fused_cli()
+    if cli is not None and not cli.external:
+        return _create_with_clone(env, name)
     proc, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
     if err is not None:
         return err
@@ -4252,6 +4288,59 @@ def udf(name: str = "world"):
 
     return pd.DataFrame({"hello": [name]})
 '''
+
+
+_STARTER_TOML = f'''type = "canvas"
+version = 2
+name = "%s"
+
+[canvas]
+edges = []
+
+[[canvas.nodes]]
+udfName = "{_DEFAULT_UDF_NAME}"
+x = 100
+y = 100
+zIndex = 1
+width = 700
+height = 500
+title = "{_DEFAULT_UDF_NAME}"
+visible = true
+nodeDescriptionScaleFactor = 1.5
+'''
+
+
+@router.post("/api/canvases/create/prepare")
+def api_canvases_create_prepare(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    env, bad = _require_env(body.get("env"))
+    if bad is not None:
+        return bad
+    _fused_api(env, "GET", "/health")
+    return {"ok": True}
+
+
+def _create_with_clone(env: str, name: str):
+    made, err = _fused_api(env, "POST", "/collection/new",
+                           json={"name": name, "access_scope": "team"})
+    if err is not None:
+        return err
+    files = io.BytesIO()
+    with zipfile.ZipFile(files, "w") as zf:
+        zf.writestr("canvas.toml", _STARTER_TOML % name)
+        zf.writestr(f"{_DEFAULT_UDF_NAME}.py", _DEFAULT_UDF_CODE)
+    saved, err = _fused_api(env, "POST", f"/collection/by-id/{made.json()['id']}/import-toml",
+                            files={"file": ("canvas.zip", files.getvalue(), "application/zip")})
+    _cli_cache_clear(own_only=True)
+    if err is not None:
+        logger.warning("canvas %s: starter UDF not seeded: %s", _sync_key(env, name),
+                       err.body.decode("utf-8", "replace"))
+        return {"ok": True, "name": name}
+    with _clone_gate(env, name):
+        _clone(env, name, (saved, files.getvalue()))
+    return {"ok": True, "name": name}
 
 
 def _seed_default_udf(env: str, name: str) -> None:
@@ -4584,7 +4673,7 @@ def api_canvases_clone(body: dict = Body(...), x_fused: str | None = Header(defa
         gate.release()
 
 
-def _clone(env: str, name: str):
+def _clone(env: str, name: str, made: tuple[httpx.Response, bytes] | None = None):
     # A clone of this canvas still at the pre-D1476 path moves first, now
     # (`force`: the user is asking for this canvas). One that cannot move yet
     # — a Claude session is in it, another fused-render syncs it — refuses the
@@ -4599,10 +4688,10 @@ def _clone(env: str, name: str):
     from fused_render import canvas_mirror
 
     with canvas_mirror.hold(env):
-        return _clone_in_hold(env, name)
+        return _clone_in_hold(env, name, made)
 
 
-def _clone_in_hold(env: str, name: str):
+def _clone_in_hold(env: str, name: str, made: tuple[httpx.Response, bytes] | None):
     report = _ensure_layout(env, force=True)
     refusal = _layout_refusal(env, name, report, creating=True)
     if refusal is not None:
@@ -4617,7 +4706,7 @@ def _clone_in_hold(env: str, name: str):
         # whenever its "not cloned" card is older than the folder: the clone
         # was moved from its pre-D1476 path, or made from another tab.
         return {"ok": True, "dir": target}
-    return _clone_held(env, name, target)
+    return _clone_held(env, name, target, made)
 
 
 @dataclasses.dataclass
@@ -4789,11 +4878,29 @@ def _unlink_quiet(path: str) -> None:
         pass
 
 
-def _clone_held(env: str, name: str, target: str):
+def _download_canvas(env: str, name: str,
+                     ) -> tuple[tuple[httpx.Response, bytes] | None, JSONResponse | None]:
+    saved, err = _fused_api(env, "GET", f"/collection/by-name/{name}")
+    if err is not None:
+        return None, err
+    files, err = _fused_api(env, "GET", f"/collection/by-id/{saved.json()['id']}/export-toml")
+    if err is not None:
+        return None, err
+    return (saved, files.content), None
+
+
+def _clone_held(env: str, name: str, target: str, made: tuple[httpx.Response, bytes] | None):
     adoption = _adopt_reference_copy(env, name)
     if adoption.refusal is not None:
         return adoption.refusal
     collection_id = adoption.collection_id
+    cli = fused_cli()
+    whole = (cli is not None and not cli.external
+             and (adoption.marker is not None or not os.path.lexists(target)))
+    err = None
+    if whole and made is None:
+        made, _ = _download_canvas(env, name)
+        whole = made is not None
     os.makedirs(target, exist_ok=True)
     # --force: the folder is OURS (under ~/Fused/canvas/<env>/user) and holds
     # no clone (`_clone_in_hold` answered one without coming here): nothing,
@@ -4802,9 +4909,22 @@ def _clone_held(env: str, name: str, target: str):
     manager = _sync_manager(env, name, create=False)
     if manager is not None:
         manager.pause()
-    proc, err = _run_cli(
-        ["workbench", "canvas", "pull", name, "-o", target, "--force"], PULL_TIMEOUT, env
-    )
+    if not whole:
+        _, err = _run_cli(
+            ["workbench", "canvas", "pull", name, "-o", target, "--force"], PULL_TIMEOUT, env
+        )
+    elif made is not None:
+        saved, files = made
+        collection_id = saved.json()["id"]
+        err = _error(f"could not write the canvas files to {target}", 500)
+        with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(io.BytesIO(files)) as zf:
+            for entry in list(os.scandir(target)):
+                (shutil.rmtree if entry.is_dir(follow_symlinks=False) else os.unlink)(entry.path)
+            zf.extractall(target)
+            err = None
+        if err is None:
+            with contextlib.suppress(OSError):
+                _canvas_saved.write(_canvas_saved.path_for(canvases_root(env), name), saved.text)
     if err is None:
         # Seed BEFORE resume's rebaseline (harmless either way — both files
         # are excluded from the fingerprint) and after the CLI pull, which
