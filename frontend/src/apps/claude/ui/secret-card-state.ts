@@ -77,13 +77,17 @@ export function reasonParts(reason: string): Array<{ code: boolean; text: string
 }
 
 /** May the card take focus as it appears? Only when nothing else holds it, or
- *  focus is already inside the chat's card stack: a reader typing in the
- *  composer or another field must not have their keystrokes moved into the
- *  password box. */
+ *  focus is on a non-editable control inside the chat's card stack (a
+ *  button): a reader typing in the composer or any field, another card's
+ *  included, must not have their keystrokes moved into the password box. */
 export function mayTakeFocus(
   active: unknown,
   body: unknown,
   cardStack: { contains(node: never): boolean } | null,
 ): boolean {
-  return !active || active === body || !!cardStack?.contains(active as never);
+  if (!active || active === body) return true;
+  const el = active as { tagName?: string; isContentEditable?: boolean };
+  const tag = String(el.tagName ?? "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return false;
+  return !!cardStack?.contains(active as never);
 }

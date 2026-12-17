@@ -293,7 +293,13 @@ describe("a secret card is never answered from the box", () => {
       "Removed what you typed. Enter the password in the card above — never in the message box.",
     );
     expect(composerCardRoute([secret()], "", plain)).toBeNull();
-    expect(composerCardRoute([secret()], "/compact", { ...plain, isCommand: true })).toBeNull();
+    // A slash-led line is a line: it may be the password.
+    expect(composerCardRoute([secret("s9")], "/abc123", { ...plain, isCommand: true })).toEqual({
+      kind: "secret",
+      id: "s9",
+      message: SECRET_REFUSED,
+    });
+    expect(composerCardRoute([row()], "/compact", { ...plain, isCommand: true })).toBeNull();
   });
 
   test("the route drops the words: nothing handed back, a notice, focus on the card, no send", async () => {

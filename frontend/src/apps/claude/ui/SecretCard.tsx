@@ -21,7 +21,7 @@ import "./secret-card.css";
 
 const PRIVACY_CHIP = "Private · deleted after use";
 const PRIVACY_TIP =
-  "Kept out of chat. Saved to a private file only this agent's commands can read; deleted when the run ends or after 15 minutes.";
+  "Kept out of chat. Saved to a private file only your user account can read, deleted when the task ends or after 15 minutes.";
 
 export interface SecretCardProps {
   row: PermissionRow;

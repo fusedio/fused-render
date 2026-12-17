@@ -233,6 +233,11 @@ test("the card takes focus only when nobody is typing elsewhere", () => {
   expect(mayTakeFocus(inCard, body, stack)).toBe(true);
   expect(mayTakeFocus(composer, body, stack)).toBe(false);
   expect(mayTakeFocus(composer, body, null)).toBe(false);
+  // Typing in another card's field inside the same stack is typing elsewhere.
+  expect(mayTakeFocus({ tagName: "INPUT" }, body, { contains: () => true })).toBe(false);
+  expect(mayTakeFocus({ tagName: "TEXTAREA" }, body, { contains: () => true })).toBe(false);
+  expect(mayTakeFocus({ tagName: "DIV", isContentEditable: true }, body, { contains: () => true })).toBe(false);
+  expect(mayTakeFocus({ tagName: "BUTTON" }, body, { contains: () => true })).toBe(true);
 });
 
 test("the reason shows its backtick spans as code and the privacy note sits after Decline", () => {

@@ -158,10 +158,13 @@ export function composerCardRoute(
   opts: { hasAttachments: boolean; isCommand: boolean; held?: ReadonlySet<string> },
 ): ComposerCardRoute | null {
   const line = text.trim();
-  if ((!line && !opts.hasAttachments) || opts.isCommand) return null;
-  if (composerQuestion(rows, opts.held)) return null;
+  if (!line && !opts.hasAttachments) return null;
+  const question = composerQuestion(rows, opts.held);
+  // The secret card is checked before the command exemption: a password that
+  // starts with a slash is still a password.
   const secret = composerSecret(rows, opts.held);
-  if (secret) return { kind: "secret", id: secret.id, message: SECRET_REFUSED };
+  if (secret && !question) return { kind: "secret", id: secret.id, message: SECRET_REFUSED };
+  if (opts.isCommand || question) return null;
   const shown = composerApprovals(rows, opts.held);
   const first = shown[0];
   if (!first) return null;

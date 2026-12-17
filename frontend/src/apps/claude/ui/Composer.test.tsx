@@ -1306,6 +1306,73 @@ test("words typed while a secret card was open are gone when it closes", async (
   forgetDraftVersion("sess-closed");
 });
 
+test("while a secret card is open every send mode takes the ordinary road, never the held, now, schedule or pick one", async () => {
+  const { bodies } = watchSchedule();
+  const held: string[] = [];
+  const now: string[] = [];
+  const picked: string[] = [];
+  const live = mount({
+    status: "running",
+    sessionId: "S1",
+    holdDraft: true,
+    onSendNow: (t: string) => now.push(t),
+    onSendHeld: (t: string) => held.push(t),
+  });
+  live.type("hunter2");
+  live.press("Enter", { ctrlKey: true });
+  expect(held).toEqual([]);
+  expect(live.followups).toEqual(["hunter2"]);
+  const idle = mount({ holdDraft: true, pickSubmit: { canStart: true, onStart: (t: string) => picked.push(t) } });
+  idle.type("hunter3");
+  idle.press("Enter");
+  expect(picked).toEqual([]);
+  expect(idle.sent.map((s) => s.text)).toEqual(["hunter3"]);
+  const timed = mount({ status: "running", sessionId: "S1", holdDraft: true });
+  pickTime(timed);
+  timed.type("hunter4");
+  await act(async () => {
+    timed.press("Enter");
+    await tick();
+  });
+  expect(bodies).toHaveLength(0);
+  expect(timed.followups).toEqual(["hunter4"]);
+  expect(now).toEqual([]);
+});
+
+test("a draft the box is put back to after a refused password send is on the record again", async () => {
+  const seen = storeWith({
+    "sess-back": { text: "keep this draft", attachments: [], updated_at: 1, version: 3, form: {} },
+  });
+  const c = mount({ file: "/p/back.py", sessionId: "sess-back" });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("keep this draft");
+  c.rerender({ holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  c.press("Enter");
+  await act(async () => {
+    await tick();
+  });
+  c.rerender({ holdDraft: false });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("keep this draft");
+  await act(async () => {
+    blurWindow("sess-back");
+    await tick();
+  });
+  const last = seen.filter((r) => r.method !== "GET").pop();
+  expect(last?.method).toBe("PUT");
+  expect(last?.body?.text).toBe("keep this draft");
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  forgetDraftVersion("sess-back");
+});
+
 test("LEAVING THE BOX is not leaving the page: a textarea blur alone writes nothing", async () => {
   // "Out of focus" is the WINDOW, not the textarea (Akshil, 2026-09-17). A
   // reader tabbing to the model picker and back is not a save moment, and the

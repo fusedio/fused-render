@@ -3370,7 +3370,7 @@ function ChatBody(props: ChatBodyProps) {
     : null;
   // While a secret card is open nothing the box holds is saved as the chat's
   // draft: a password typed there by mistake must not reach the server.
-  const holdsSecretCard = inChat && !!composerSecret(state.permissions, typingGuard.held);
+  const holdsSecretCard = inChat && !!composerSecret(state.permissions);
   const boxAnswer = useMemo<ComposerAnswer | null>(
     () =>
       boxQuestionId

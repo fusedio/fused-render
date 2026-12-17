@@ -1657,7 +1657,13 @@ export function ComposerCard({
     heldText.current = null;
     if (textRef.current === before) return;
     textRef.current = before;
-    autosaveRef.current.reset({ text: before, attachments: trayDraftRef.current });
+    // A box put back to a line that was there states it as a draft again: a
+    // refused send may have spent the record. An empty box has nothing to say.
+    if (before) {
+      if (settledKey.current === draftKeyRef.current) settledKey.current = null;
+    } else {
+      autosaveRef.current.reset({ text: before, attachments: trayDraftRef.current });
+    }
     setText(before);
   }, [holdDraft]);
 
@@ -2621,6 +2627,7 @@ export function ComposerCard({
     // THE LIVE HALF FIRST-CLASS, not a fallback: a round of notes committed a
     // microtask ago is exactly as real as one the last paint drew a chip for.
     if (!message && !hasAttachments && !hasAttachmentsNow?.()) return false;
+    const secretOpen = holdDraftRef.current;
     // A LOCAL SLASH COMMAND IS ANSWERED HERE AND NEVER SENT (SPEC C-3). Only a
     // typed line: a programmatic send's seed is never a command.
     const local = onLocalCommand && !extra && !pickSubmit ? classifyCommand(message) : null;
@@ -2648,7 +2655,7 @@ export function ComposerCard({
     // go) and not a breakout pick. Words are required — a task is an
     // instruction — and a take still being transcribed holds it, the rule the
     // calendar button kept.
-    if (scheduling && !extra && !pickSubmit) {
+    if (scheduling && !extra && !pickSubmit && !secretOpen) {
       if (!message) {
         notify({ title: "Write what the task should do to schedule it", tone: "error" });
         return false;
@@ -2718,11 +2725,14 @@ export function ComposerCard({
       if (!hasSessionRef.current) onHeldGoneRef.current?.();
     }
     // PICK MODE: the words are the breakout's first message.
-    if (pickSubmit) pickSubmit.onStart(message);
+    // WHILE A SECRET CARD IS OPEN every mode below goes the ordinary road, the
+    // one the host routes through the card (`secretOpen`): a held, now,
+    // scheduled or breakout send would carry the words past it.
+    if (pickSubmit && !secretOpen) pickSubmit.onStart(message);
     // SEND NOW (Ctrl+X while live): the turn is interrupted and this line runs next.
-    else if (mode === "now" && running && onSendNow) onSendNow(message);
+    else if (mode === "now" && running && onSendNow && !secretOpen) onSendNow(message);
     // HOLD (Ctrl+Enter while live): the line waits for the session to be done.
-    else if (mode === "hold" && running && onSendHeld) onSendHeld(message);
+    else if (mode === "hold" && running && onSendHeld && !secretOpen) onSendHeld(message);
     // A live run gets this message DIRECTLY instead of parking it in a
     // page-side array (T:17889-17899).
     else if (running && onFollowUp) onFollowUp(message);
