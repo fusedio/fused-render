@@ -5207,7 +5207,7 @@ function ChatBody(props: ChatBodyProps) {
         // deny — the line then opens a fresh turn instead of coming back "no
         // run to attach", and nothing typed is lost either way.
         dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
-      const notice = (title: string) => notify({ title, tone: "error" });
+      const notice = (title: string, tone: "info" | "error" = "error") => notify({ title, tone });
       const focusCard = (id: string) => {
         for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-perm-id]"))) {
           if (el.dataset.permId === id) el.querySelector("input")?.focus();

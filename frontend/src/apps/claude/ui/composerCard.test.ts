@@ -300,17 +300,24 @@ describe("a secret card is never answered from the box", () => {
     const route = composerCardRoute([secret("s9")], "hunter2", plain)!;
     const stranded: string[] = [];
     const notices: string[] = [];
+    const tones: Array<string | undefined> = [];
     const focused: string[] = [];
     let sent = 0;
     await runComposerCardRoute(route, "hunter2", {
       controller: {} as never,
       strand: (t) => stranded.push(t),
-      notice: (m) => notices.push(m),
+      notice: (m, tone) => {
+        notices.push(m);
+        tones.push(tone);
+      },
       focusCard: (id) => focused.push(id),
       send: () => sent++,
     });
     expect(stranded).toEqual([]);
     expect(notices).toEqual([SECRET_REFUSED]);
+    // Not a failure: an "error" notice is kept in Notifications and counted as
+    // needing the reader.
+    expect(tones).toEqual(["info"]);
     expect(focused).toEqual(["s9"]);
     expect(sent).toBe(0);
   });

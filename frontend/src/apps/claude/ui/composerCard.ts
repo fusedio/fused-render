@@ -187,7 +187,7 @@ export function composerCardRoute(
 export interface ComposerCardDeps {
   controller: Pick<ChatController, "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
   strand: (text: string) => void;
-  notice: (message: string) => void;
+  notice: (message: string, tone?: "info" | "error") => void;
   /** Move focus into the open secret card's field. */
   focusCard: (id: string) => void;
   /** `followUp`: the run looks live, so the line goes into it; false once the
@@ -218,7 +218,7 @@ export async function runComposerCardRoute(
   if (route.kind === "secret") {
     // The words are not handed back: they may be the password, and the box's
     // draft was spent by the send that brought them here.
-    notice(route.message);
+    notice(route.message, "info");
     focusCard(route.id);
     return;
   }
