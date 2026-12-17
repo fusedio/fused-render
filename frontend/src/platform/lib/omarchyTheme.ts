@@ -92,6 +92,22 @@ export function ensureContrast(
   return best;
 }
 
+/** `ensureContrast` for grounds of two ranks. `primary` grounds (the page, the
+ * strip) must always be readable; `secondary` ones are honoured only when a
+ * colour can hold `min` on all of them together. Otherwise the result is
+ * judged against `primary` alone, so an incompatible secondary ground never
+ * drags the colour off the page. */
+export function ensureContrastTiered(
+  color: string,
+  primary: string[],
+  secondary: string[],
+  min: number,
+): string {
+  const all = ensureContrast(color, [...primary, ...secondary], min);
+  if (worstContrast(all, [...primary, ...secondary]) >= min) return all;
+  return ensureContrast(color, primary, min);
+}
+
 /** The palette's colour `key`, else `fallback`, else the foreground. A palette
  * the server resolved always has the base keys; this keeps a hand-built one
  * (a test, a stale cache) from emitting `undefined`. */
@@ -172,10 +188,13 @@ export function omarchyCss(palette: OmarchyPalette): string {
   // door pill over the strip (accent at 14%, and 22% on hover).
   const accentWash = mix(bg, accent, 0.16);
   const selection = pick(c, "selection", surfaces(0.18));
-  const accentText = ensureContrast(
+  // The page and the strip are primary grounds; the washes and greys are
+  // secondary and give way when no colour reads on all of them.
+  const accentText = ensureContrastTiered(
     accent,
+    [bg, chrome],
     [
-      bg, chrome, accentWash, surfaces(0.18), selection,
+      accentWash, surfaces(0.18), selection,
       mix(bg, accent, 0.22), mix(chrome, accent, 0.14), mix(chrome, accent, 0.22),
     ],
     4.5,
@@ -183,7 +202,8 @@ export function omarchyCss(palette: OmarchyPalette): string {
   // Hued text heads straight for black or white rather than toward the
   // foreground, which on a pastel theme is itself barely readable and would
   // pull every hue to the same grey.
-  const onBg = (hex: string, ...extra: string[]) => ensureContrast(hex, [bg, ...extra], 4.5);
+  // The page is the primary ground; `extra` surfaces are secondary.
+  const onBg = (hex: string, ...extra: string[]) => ensureContrastTiered(hex, [bg], extra, 4.5);
   // The error also paints on the tinted error page.
   const error = onBg(mix(red, fg, 0.35), mix(bg, red, 0.15));
   const warning = onBg(mix(yellow, fg, 0.35));

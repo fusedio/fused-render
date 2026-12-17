@@ -338,3 +338,14 @@ test("ensureContrast never returns a colour worse than it was given when min is 
     }
   }
 });
+
+test("accent text keeps the page and strip readable when no colour fits every ground", () => {
+  for (const accent of ["#7aa2f7", "#5a7ad0"]) {
+    const colors = { ...TOKYO_NIGHT.colors, accent, selection: "#ffffff" };
+    const d = decls(omarchyCss({ ...TOKYO_NIGHT, colors }));
+    for (const token of ["--accent-soft", "--omarchy-accent-text"]) {
+      expect(contrast(d[token], d["--bg"]), `${token} on bg (${accent})`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(d[token], d["--ws-strip-bg"]), `${token} on strip (${accent})`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
