@@ -8,7 +8,7 @@
 //   * Decline tells the agent no, and to not ask again in chat.
 //   * Answered, the card collapses to one muted receipt line.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock } from "lucide-react";
 
 import { Input } from "@platform/shadcn/ui/input";
 import { cn } from "@platform/lib/utils";
@@ -16,7 +16,7 @@ import { cn } from "@platform/lib/utils";
 import type { ChatController } from "../protocol/controller-api";
 import type { PermissionRow } from "../protocol/types";
 import { useAgent } from "./agent-context";
-import { canSubmitSecret, secretAsk, secretOutcome, secretReceipt } from "./secret-card-state";
+import { canSubmitSecret, mayTakeFocus, reasonParts, secretAsk, secretOutcome, secretReceipt } from "./secret-card-state";
 import "./secret-card.css";
 
 const PRIVACY_CHIP = "Private · deleted after use";
@@ -45,8 +45,13 @@ export function SecretCard({ row, onAnswer }: SecretCardProps) {
   // state from before either's re-render.
   const inFlight = useRef(false);
 
+  // Focus the field as the card appears, unless the reader is typing somewhere
+  // else (the composer, another field): their keystrokes stay where they are.
   useEffect(() => {
-    field()?.focus();
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    const body = typeof document === "undefined" ? null : document.body;
+    const stack = wrap.current?.closest?.(".chat-tailpin") ?? null;
+    if (mayTakeFocus(active, body, stack)) field()?.focus();
   }, []);
 
   // Showing or hiding swaps the field's type, which can move the caret to the
@@ -110,11 +115,12 @@ export function SecretCard({ row, onAnswer }: SecretCardProps) {
         <span className="secret-label">
           {agent.label} needs <span className="gate-tool">{what}</span>
         </span>
-        <span className="secret-chip" title={PRIVACY_TIP}>
-          {PRIVACY_CHIP}
-        </span>
       </div>
-      {reason ? <div className="gate-sub secret-reason">{reason}</div> : null}
+      {reason ? (
+        <div className="gate-sub secret-reason">
+          {reasonParts(reason).map((part, i) => (part.code ? <code key={i}>{part.text}</code> : part.text))}
+        </div>
+      ) : null}
       <div className="secret-field" ref={wrap}>
         <Input
           type={shown ? "text" : "password"}
@@ -153,6 +159,10 @@ export function SecretCard({ row, onAnswer }: SecretCardProps) {
         <button type="button" className="gate-btn" disabled={sending} onClick={() => void send(null)}>
           Decline
         </button>
+        <span className="secret-privacy" title={PRIVACY_TIP}>
+          <Lock size={11} aria-hidden="true" />
+          {PRIVACY_CHIP}
+        </span>
       </div>
       {sending ? <div className="gate-status">sending…</div> : null}
       {sendError && !sending ? (

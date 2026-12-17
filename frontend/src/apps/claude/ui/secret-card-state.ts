@@ -12,8 +12,10 @@ export type SecretOutcome = "open" | "saved" | "declined" | "timeout" | "cancell
 /** The row's verdict. A save latches `secret_save`; everything else is a deny
  *  whose `reason` says whether the reader declined (none), ran out of time, or
  *  stopped the run, and an `expired` card is a run that ended unanswered. */
-export function secretOutcome(row: Pick<PermissionRow, "decision" | "reason">): SecretOutcome {
-  if (!row.decision) return "open";
+export function secretOutcome(row: Pick<PermissionRow, "decision" | "reason" | "held" | "queuedAhead">): SecretOutcome {
+  // A decline the queue is holding is answered all the same: reading it as open
+  // would hand a reloaded card its field back.
+  if (!row.decision) return row.held === true ? "declined" : "open";
   if (row.decision === "secret_save") return "saved";
   if (row.decision === "expired" || row.reason === "cancelled" || row.reason === "abandoned") return "cancelled";
   if (row.reason === "timeout") return "timeout";
@@ -43,4 +45,30 @@ export function secretAsk(input: unknown): { label: string; reason: string } {
  *  spaces); only an empty one, or one while a send is in flight, is refused. */
 export function canSubmitSecret(value: string, sending: boolean): boolean {
   return !sending && value.length > 0;
+}
+
+/** The ask's reason as spans: `code` for what sits between a pair of backticks,
+ *  plain text for the rest. Nothing else is interpreted. */
+export function reasonParts(reason: string): Array<{ code: boolean; text: string }> {
+  const out: Array<{ code: boolean; text: string }> = [];
+  let at = 0;
+  for (const m of reason.matchAll(/`([^`]+)`/g)) {
+    if (m.index > at) out.push({ code: false, text: reason.slice(at, m.index) });
+    out.push({ code: true, text: m[1] ?? "" });
+    at = m.index + m[0].length;
+  }
+  if (at < reason.length) out.push({ code: false, text: reason.slice(at) });
+  return out;
+}
+
+/** May the card take focus as it appears? Only when nothing else holds it, or
+ *  focus is already inside the chat's card stack: a reader typing in the
+ *  composer or another field must not have their keystrokes moved into the
+ *  password box. */
+export function mayTakeFocus(
+  active: unknown,
+  body: unknown,
+  cardStack: { contains(node: never): boolean } | null,
+): boolean {
+  return !active || active === body || !!cardStack?.contains(active as never);
 }

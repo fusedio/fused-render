@@ -6,7 +6,7 @@ import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import { CardStack } from "./CardStack";
 import { SecretCard } from "./SecretCard";
-import { canSubmitSecret, secretAsk, secretOutcome, secretReceipt } from "./secret-card-state";
+import { canSubmitSecret, mayTakeFocus, reasonParts, secretAsk, secretOutcome, secretReceipt } from "./secret-card-state";
 import type { PermissionRow } from "../protocol/types";
 
 const mounted: Array<ReturnType<typeof create>> = [];
@@ -189,4 +189,55 @@ test("the card stack draws a request_secret row as the secret card", () => {
   );
   expect(find(r, (n) => n.type === "form" && (n.props as Props)["data-perm-id"] === "req-1")).toHaveLength(1);
   expect(find(r, (n) => (n.props as Props).type === "password")).toHaveLength(1);
+});
+
+test("a held or queued decline reads as answered, never as an open card", () => {
+  expect(secretOutcome({ decision: "", reason: "", held: true })).toBe("declined");
+  expect(secretOutcome({ decision: "deny", reason: "", queuedAhead: "" })).toBe("declined");
+  expect(secretOutcome({ decision: "secret_save", reason: "", held: true })).toBe("saved");
+  expect(secretOutcome({ decision: "", reason: "", held: false })).toBe("open");
+});
+
+test("backtick spans in the reason are code, everything else stays plain text", () => {
+  expect(reasonParts("Needed to run `sudo -S -p '' true` here <b>x</b>")).toEqual([
+    { code: false, text: "Needed to run " },
+    { code: true, text: "sudo -S -p '' true" },
+    { code: false, text: " here <b>x</b>" },
+  ]);
+  expect(reasonParts("no spans")).toEqual([{ code: false, text: "no spans" }]);
+  expect(reasonParts("lone ` tick")).toEqual([{ code: false, text: "lone ` tick" }]);
+  expect(reasonParts("")).toEqual([]);
+});
+
+test("the card takes focus only when nobody is typing elsewhere", () => {
+  const body = { contains: () => false };
+  const composer = {};
+  const inCard = {};
+  const stack = { contains: (n: unknown) => n === inCard };
+  expect(mayTakeFocus(null, body, stack)).toBe(true);
+  expect(mayTakeFocus(body, body, stack)).toBe(true);
+  expect(mayTakeFocus(inCard, body, stack)).toBe(true);
+  expect(mayTakeFocus(composer, body, stack)).toBe(false);
+  expect(mayTakeFocus(composer, body, null)).toBe(false);
+});
+
+test("the reason shows its backtick spans as code and the privacy note sits after Decline", () => {
+  const r = mount(
+    <SecretCard row={row({ input: { label: "sudo password", reason: "Run `sudo -n true` now" } })} onAnswer={async () => true} />,
+  );
+  const codes = find(r, (n) => n.type === "code");
+  expect(codes.map((c) => textOf(c))).toEqual(["sudo -n true"]);
+  const actions = find(r, (n) => (n.props as Props).className === "gate-actions")[0]!;
+  const kids = (actions.children ?? []) as Json[];
+  expect(textOf(kids[kids.length - 1] ?? null)).toBe("Private · deleted after use");
+  const head = find(r, (n) => String((n.props as Props).className).includes("secret-head"))[0]!;
+  expect(textOf(head)).not.toContain("Private");
+});
+
+test("a late answer that lands as another decision leaves no value behind in the field", async () => {
+  const r = mount(<SecretCard row={row()} onAnswer={async () => true} />);
+  const input = () => find(r, (n) => n.type === "input")[0]!.props as Props;
+  act(() => input().onChange({ currentTarget: { value: "hunter2" }, target: { value: "hunter2" }, nativeEvent: { defaultPrevented: false } }));
+  await act(async () => (find(r, (n) => n.type === "form")[0]!.props as Props).onSubmit({ preventDefault() {} }));
+  expect(input().value).toBe("");
 });

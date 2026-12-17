@@ -663,7 +663,7 @@ export interface ChatController {
   /** Question card (T:14056 buildQuestionCard → decide with answers/custom). */
   answerQuestion(id: string, answers: Record<string, string[]>, custom?: Record<string, string>): Promise<void>;
   /** Secret card: `value` is saved to a private file (`secret_save`), `null`
-   *  declines. Resolves true when that answer is the one that landed. The value
+   *  declines. Resolves true when the server latched a decision (the card then shows its receipt), false when the request failed. The value
    *  goes straight to the agent's decide door: never through the project queue,
    *  never into chat state. */
   answerSecret(id: string, value: string | null): Promise<boolean>;

@@ -3904,9 +3904,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // a decision inside the first prefs read's window used to read "off" and
       // write past the door (Akshil's QA, 2026-09-16).
       await queueFlagReady();
-      // A secret is never parked: the queue would have to keep it until the
-      // folder frees, and the card's run is already waiting on it.
-      if (queueEnabled() && fields.secret === undefined) {
+      // A secret card's answer never goes through the queue: its task keeps its
+      // folder while the card is up (the ask raises no `card_raised`), so there
+      // is nothing to wait for, and the queue would have to hold the value.
+      const secretAnswer = fields.decision === "secret_save" || fields.decision === "secret_decline";
+      if (queueEnabled() && !secretAnswer) {
         const held = await decideThroughQueue({
           run_id: runId,
           request_id: id,
@@ -4054,7 +4056,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       id,
       {},
     );
-    return !!res && "decision" in res && res.decision === (value === null ? "deny" : "secret_save");
+    // Any latched decision is an answer the card can show as its receipt (a
+    // late save that lost to a cancel reads "Cancelled"); only a failed
+    // request leaves the card open for another try.
+    return !!res && "decision" in res && !!res.decision;
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
