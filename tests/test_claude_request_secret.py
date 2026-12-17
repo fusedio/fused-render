@@ -366,3 +366,11 @@ def test_other_backends_prompts_do_not_mention_it(agent, tmp_path):
     for backend in ("gemini", "codex", "copilot"):
         assert "request_secret" not in agent._appended_prompt(
             str(target), False, backend)
+
+
+def test_a_pending_secret_ask_reads_as_a_blocked_task(agent):
+    from fused_render.server.routers import tasks
+    news = tasks._attention_of(agent, {
+        "tool": agent.SECRET_TOOL,
+        "input": {"label": "sudo password", "reason": "to install"}})
+    assert news == {"tool": "", "summary": "Needs sudo password"}

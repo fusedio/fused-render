@@ -11859,6 +11859,8 @@ def _tool_detail(name, inp) -> str:
         d = inp.get("url") or inp.get("query") or ""
     elif name == CANVAS_OPEN_TOOL:
         d = "Open %s to take a screenshot" % (inp.get("name") or "the canvas")
+    elif name == SECRET_TOOL:
+        d = "Needs %s" % (inp.get("label") or "a secret")
     elif name.startswith("mcp__fused_render__expert_"):
         # So the status line names the expert, not "an expert" (a create
         # names the one it makes).
