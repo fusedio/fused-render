@@ -466,3 +466,30 @@ def test_a_pending_secret_ask_reads_as_a_blocked_task(agent):
         "tool": agent.SECRET_TOOL,
         "input": {"label": "sudo password", "reason": "to install"}})
     assert news == {"tool": "", "summary": "Needs sudo password"}
+
+
+# ------------------------------------------------------------ the saved file
+
+def test_the_file_is_written_as_bytes_and_opened_in_binary_mode(agent, tmp_path, monkeypatch):
+    # Windows text mode would turn the trailing "\n" into "\r\n"; the file is
+    # opened with O_BINARY there and written as bytes.
+    monkeypatch.setattr(os, "O_BINARY", 0x8000, raising=False)
+    real_open, flags_seen = os.open, []
+
+    def spy(path, flags, *a, **kw):
+        flags_seen.append(flags)
+        return real_open(path, flags & ~0x8000, *a, **kw)
+
+    monkeypatch.setattr(agent.os, "open", spy)
+    run_dir = _run(agent, tmp_path)
+    path = agent._save_secret(run_dir, "pw")
+    assert open(path, "rb").read() == b"pw\n"
+    assert flags_seen[0] & 0x8000
+
+
+def test_a_failed_list_append_leaves_no_secret_file(agent, tmp_path):
+    run_dir = _run(agent, tmp_path)
+    os.makedirs(agent._secrets_list(run_dir))  # the append cannot open a directory
+    with pytest.raises(OSError):
+        agent._save_secret(run_dir, SECRET)
+    assert os.listdir(agent._secrets_dir()) == []

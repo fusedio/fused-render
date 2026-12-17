@@ -4382,17 +4382,24 @@ def _save_secret(run_dir: str, value: str) -> str:
     directory = _secrets_dir()
     _sweep_secrets(None)
     path = os.path.join(directory, os.urandom(16).hex())
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY
+                 | getattr(os, "O_BINARY", 0), 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(value if value.endswith("\n") else value + "\n")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write((value if value.endswith("\n") else value + "\n")
+                     .encode("utf-8"))
     except BaseException:
         _unlink_quiet(path)
         raise
-    with open(os.open(_secrets_list(run_dir),
-                      os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600),
-              "a", encoding="utf-8") as fh:
-        fh.write(path + "\n")
+    try:
+        with open(os.open(_secrets_list(run_dir),
+                          os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600),
+                  "a", encoding="utf-8") as fh:
+            fh.write(path + "\n")
+    except BaseException:
+        # An unlisted file would never be swept.
+        _unlink_quiet(path)
+        raise
     return path
 
 
