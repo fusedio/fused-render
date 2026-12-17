@@ -24,7 +24,7 @@
 // them from: the composer NODE (`AnnPopover`'s host ref is null, so the test
 // binds its own) and the TYPING (the node's own Enter handler cannot exist, so
 // the commit is called as that key would call it). Everything between is real.
-import { installDomShim } from "@platform/lib/testDomShim";
+import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -34,6 +34,7 @@ import * as runControllerModule from "./protocol/run-controller";
 
 const { ClaudeChat, annotationsForTests, hostBarMode, HOST_PANE_POLL_MS } = await import("./ClaudeChat");
 const { NAV_LOCKED_REASON } = await import("./ann");
+const { LeaveChatModal } = await import("./ui/LeaveChatModal");
 const { isNativeOff, resetNativeOffForTests } = await import("./shots");
 const { ATTACH_API } = await import("./ui/attachApi");
 const { createMemoryParamsStore } = await import("./params/store");
@@ -1720,6 +1721,8 @@ test("two identical parked lines, one out and one waiting, each keep their own r
 test("Back with a line still PARKED empties the outbox: no bubble, no hint carried into the landing", async () => {
   // Bugbot 4121249270: the parked line's pictures go back to the tray as the
   // outbox empties (`emptyOutbox`), the words follow Back's rule for the box.
+  // The leave question is a portaled modal (`Modal`).
+  installPortalContainer();
   const open = heldStart();
   const { r } = await mountChat();
   await typeInBox(r, "first message");
@@ -1732,6 +1735,12 @@ test("Back with a line still PARKED empties the outbox: no bubble, no hint carri
   await settle();
   expect(byClass(r, "c-queue-row")).toHaveLength(1);
   await act(async () => backButton(r).props.onClick({ preventDefault() {} }));
+  await settle();
+  // The line never reached the server, so ← asks first (owner, 2026-12-17:
+  // "wait or discard"); Discard leaves.
+  const ask = r.root.findByType(LeaveChatModal);
+  expect(ask.props.held.unsent).toBe(1);
+  await act(async () => ask.props.onLeave());
   await settle(60);
   expect(byClass(r, "bubble")).toHaveLength(0);
   expect(byClass(r, "c-queue-row")).toHaveLength(0);
@@ -1740,6 +1749,7 @@ test("Back with a line still PARKED empties the outbox: no bubble, no hint carri
   await settle(60);
   // Nothing of the parked line reached the run behind the reader's back.
   expect(runs.filter((c) => c.action === "send")).toHaveLength(0);
+  removePortalContainer();
 });
 
 /** Ctrl+X with words in the box: send now. */

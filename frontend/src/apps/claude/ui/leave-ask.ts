@@ -20,11 +20,15 @@ export interface LeaveHeld {
   notes: number;
   round: boolean;
   voice: boolean;
+  /** Messages the server does not have yet (owner, 2026-12-17): parked in
+   *  this page or still on their way. Leaving discards them. */
+  unsent?: number;
 }
 
 /** Something to ask about, or null: nothing held, nothing asked. */
-export function leaveHeld(notes: number, round: boolean, voice = false): LeaveHeld | null {
-  return notes > 0 || round ? { notes: Math.max(0, notes), round, voice: round && voice } : null;
+export function leaveHeld(notes: number, round: boolean, voice = false, unsent = 0): LeaveHeld | null {
+  if (!(notes > 0 || round || unsent > 0)) return null;
+  return { notes: Math.max(0, notes), round, voice: round && voice, ...(unsent > 0 ? { unsent } : {}) };
 }
 
 export interface LeaveQuestion {
