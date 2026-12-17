@@ -34,6 +34,17 @@ export function secretReceipt(label: string, outcome: Exclude<SecretOutcome, "op
   return `${outcome === "saved" ? "✓" : "–"} ${label || SECRET_FALLBACK_LABEL} · ${SUFFIX[outcome]}`;
 }
 
+/** The verdict a settled `request_secret` call's output states, for a row drawn
+ *  from the transcript alone. The output is the agent's own reply sentence; only
+ *  its opening says which way the ask went. */
+export function secretOutcomeOfOutput(output: string | null | undefined): Exclude<SecretOutcome, "open"> {
+  const text = output ?? "";
+  if (text.startsWith("Saved to ")) return "saved";
+  if (text.startsWith("No answer in time")) return "timeout";
+  if (text.startsWith("The request was cancelled")) return "cancelled";
+  return "declined";
+}
+
 /** The label and reason the agent asked with, as plain strings. */
 export function secretAsk(input: unknown): { label: string; reason: string } {
   const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {};

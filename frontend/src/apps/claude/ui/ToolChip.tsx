@@ -33,6 +33,7 @@ import {
   planFilePath,
   PLAN_HIDDEN_INPUT_KEYS,
   PLAN_TOOL,
+  isSecretTool,
   toolRowLabel,
 } from "../protocol/summaries";
 import { COPY_RESET_MS } from "../protocol/markdown";
@@ -522,7 +523,9 @@ function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null
 export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested, stamp }: ToolChipProps) {
   const [open, toggle] = useCardOpen(cardKey);
   const raw = String(seg.name || "tool");
-  const body = <ChipBody seg={seg} cwd={cwd} {...(nested ? { nested } : {})} />;
+  // A secret ask's output names the file holding the value: its row is the
+  // receipt and opens onto nothing.
+  const body = isSecretTool(raw) ? null : <ChipBody seg={seg} cwd={cwd} {...(nested ? { nested } : {})} />;
   if (isAgentTool(raw) || seg.orphan) return <AgentCard seg={seg} cardKey={cardKey} cwd={cwd} body={body} />;
   return (
     <Collapsible

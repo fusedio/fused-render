@@ -12,6 +12,7 @@
 //     as its contents, never as "[object Object]".
 import { expertCard, expertOf, expertToolLabel } from "../experts/tool-labels";
 import { canvasToolLabel } from "../experts/view-card";
+import { SECRET_FALLBACK_LABEL, secretAsk, secretOutcomeOfOutput, secretReceipt } from "../ui/secret-card-state";
 import type {
   PermissionMode,
   PermissionRow,
@@ -491,8 +492,14 @@ function host(url: string): string {
   }
 }
 
+/** The name `request_secret` goes by in a transcript: bare, or behind its MCP server. */
+export function isSecretTool(name: unknown): boolean {
+  const raw = String(name ?? "");
+  return raw === SECRET_TOOL || raw.endsWith("__" + SECRET_TOOL);
+}
+
 export function toolRowLabel(
-  seg: Pick<ToolSegment, "name" | "input"> & { status?: string },
+  seg: Pick<ToolSegment, "name" | "input"> & { status?: string; output?: string | null },
   opts: { cwd?: string | null } = {},
 ): ToolRowLabel {
   const raw = String(seg.name || "tool");
@@ -515,6 +522,14 @@ export function toolRowLabel(
     return out(verb, target, { isPath: !!target, meta, title: path ? verb + " " + path : verb });
   };
   const v = (done: string, doing: string) => (running ? doing : done);
+  if (isSecretTool(raw)) {
+    // The call's output names a file path; the row shows the receipt instead.
+    const { label } = secretAsk(inp);
+    const text = running
+      ? "Asking for " + (label || SECRET_FALLBACK_LABEL)
+      : secretReceipt(label, secretOutcomeOfOutput(seg.output));
+    return out(text, "", { title: text });
+  }
   switch (raw) {
     case "Read":
       return pathOut(v("Read", "Reading"), str(inp.file_path || inp.path));

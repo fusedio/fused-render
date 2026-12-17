@@ -387,3 +387,33 @@ describe("agentResultLine", () => {
     expect(agentResultLine(undefined)).toBe("");
   });
 });
+
+describe("the request_secret row", () => {
+  const seg = (output: string | null, status = "ok") =>
+    ({
+      kind: "tool",
+      id: "t1",
+      name: "mcp__fused_render_permissions__request_secret",
+      input: { label: "sudo password", reason: "to install" },
+      status,
+      output,
+      images: [],
+    }) as unknown as ToolSegment;
+  const SAVED = "Saved to /run/user/1000/fused-render/secrets/abc. The file holds the value.";
+
+  test("a settled call reads as the receipt, whatever the output", () => {
+    expect(toolRowLabel(seg(SAVED)).text).toBe("✓ sudo password · Saved privately");
+    expect(toolRowLabel(seg("The user declined. Don't ask for it in chat.")).text).toBe("– sudo password · Declined");
+    expect(toolRowLabel(seg("No answer in time. Don't ask in chat.")).text).toBe("– sudo password · Timed out");
+    expect(toolRowLabel(seg("The request was cancelled. Don't ask for it in chat.")).text).toBe("– sudo password · Cancelled");
+  });
+
+  test("no path reaches the row", () => {
+    const l = toolRowLabel(seg(SAVED));
+    expect(JSON.stringify(l)).not.toContain("/run/user");
+  });
+
+  test("a running call says it is asking", () => {
+    expect(toolRowLabel(seg(null, "running")).text).toBe("Asking for sudo password");
+  });
+});
