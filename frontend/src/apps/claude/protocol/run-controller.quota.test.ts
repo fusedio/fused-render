@@ -1233,6 +1233,104 @@ describe("a run-ending failure Claude went on past", () => {
   });
 });
 
+describe("a run-ending failure that is not the plan limit, over a conversation that went on", () => {
+  const SUBSCRIPTION =
+    "Claude Code can't use your Claude subscription, usually because your organization's payment is past due.";
+  const FAILED_AT = 2_000;
+
+  function rig(over: { start?: () => unknown; poll?: () => unknown; live?: () => string }, history: () => unknown) {
+    return createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start"
+            ? (over.start ? over.start() : { run_id: "r1" })
+            : action === "history"
+              ? history()
+              : action === "live_run"
+                ? { run_id: over.live ? over.live() : "" }
+                : (over.poll ? over.poll() : poll({ done: true, error: SUBSCRIPTION })),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      // The live card is stamped at 2 000 s: a reply opened after it went on.
+      wallClock: () => FAILED_AT * 1000,
+      hasPane: () => true,
+    });
+  }
+
+  const replied = (at: number) => ({
+    turns: [
+      { role: "user" as const, text: "go", uuid: "u1" },
+      { role: "assistant" as const, text: "Picked it up.", at },
+    ],
+    transcript: { path: "/p", mtime: 1, size: 1 },
+  });
+
+  test("a history refresh that shows a later reply drops the card", async () => {
+    let resumed = false;
+    const c = rig({}, () => (resumed ? replied(FAILED_AT + 60) : { turns: [], transcript: null }));
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+  });
+
+  test("the probe road that re-renders the retried turn drops the card with the row it strips", async () => {
+    let live = "";
+    const c = rig(
+      {
+        live: () => live,
+        poll: () => (live ? poll({ done: true, message: "go", text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION })),
+      },
+      () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    expect(c.getState().turns.some((t) => t.role === "error")).toBe(false);
+  });
+
+  test("a reply that predates the failure does not drop the card", async () => {
+    let resumed = false;
+    const c = rig({}, () => (resumed ? replied(FAILED_AT - 60) : { turns: [], transcript: null }));
+    await c.sendMessage("go");
+    await flush();
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+  });
+
+  test("a refused send's card is not a run's end: a later reply leaves it", async () => {
+    let resumed = false;
+    const c = rig(
+      {
+        start: () => {
+          throw new Error("backend unreachable");
+        },
+      },
+      () => (resumed ? replied(FAILED_AT + 60) : { turns: [], transcript: null }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    const card = c.getState().trouble;
+    expect(card).not.toBeNull();
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toEqual(card);
+  });
+});
+
 describe("restored and repeated failures", () => {
   test("a restored failure with no stamp of its own still goes once a reply with words follows", async () => {
     // The server stamps a row only when the transcript gives it a time; the
