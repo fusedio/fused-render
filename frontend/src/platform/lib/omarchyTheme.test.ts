@@ -247,6 +247,7 @@ function grounds(d: Record<string, string>) {
     sel: d["--sel"],
     accentOnBg: mix(d["--bg"], d["--accent"], 0.22),
     doorPill: mix(d["--ws-strip-bg"], d["--accent"], 0.14),
+    doorPillHover: mix(d["--ws-strip-bg"], d["--accent"], 0.22),
   };
 }
 

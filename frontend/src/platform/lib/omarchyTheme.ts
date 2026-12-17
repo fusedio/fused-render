@@ -164,14 +164,14 @@ export function omarchyCss(palette: OmarchyPalette): string {
   // Coloured text: each hue is lifted until it reads on every surface it
   // renders on. Accent text lands on the page, the strip, the active-row wash,
   // both selection greys, the accent-tinted pill over the page and the header
-  // door pill (accent at 14% over the strip).
+  // door pill over the strip (accent at 14%, and 22% on hover).
   const accentWash = mix(bg, accent, 0.16);
   const selection = pick(c, "selection", surfaces(0.18));
   const accentText = ensureContrast(
     accent,
     [
       bg, chrome, accentWash, surfaces(0.18), selection,
-      mix(bg, accent, 0.22), mix(chrome, accent, 0.14),
+      mix(bg, accent, 0.22), mix(chrome, accent, 0.14), mix(chrome, accent, 0.22),
     ],
     4.5,
   );
