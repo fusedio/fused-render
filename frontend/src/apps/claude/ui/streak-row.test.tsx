@@ -147,6 +147,16 @@ describe("a finished streak is one summary row", () => {
     press(byClass(r, "streak-row")[1]!);
     expect(chips(r)).toBe(0);
   });
+  test("a secret ask's receipt is its own row, never folded into a streak", () => {
+    const ask = tool("s", "mcp__fused_render__request_secret", {
+      input: { label: "sudo password", reason: "r" },
+      output: "Saved to /run/x. The file",
+    });
+    const r = log([user("u1"), reply("a1", [tool("1", "Bash"), ask, tool("2", "Bash"), text("done")])]);
+    press(byClass(r, "exchange-fold-btn")[0]!);
+    expect(streaks(r)).toEqual([]);
+    expect(chips(r)).toBe(3);
+  });
   test("a streak of one call has no wrapper", () => {
     const r = log([user("u1"), reply("a1", [tool("1"), text("mid"), tool("2"), tool("3"), text("done")])]);
     press(byClass(r, "exchange-fold-btn")[0]!);
