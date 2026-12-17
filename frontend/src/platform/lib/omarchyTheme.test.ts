@@ -96,7 +96,7 @@ test("surfaces are the background mixed toward the foreground", () => {
   expect(d["--row-bg-selected"]).toBe(mix(bg, fg, 0.18));
   expect(d["--accent"]).toBe(KANAGAWA.colors.accent);
   expect(d["--sel"]).toBe(KANAGAWA.colors.selection);
-  expect(d["--error"]).toBe(mix(KANAGAWA.colors.red, fg, 0.35));
+  expect(contrast(d["--error"], bg)).toBeGreaterThanOrEqual(4.5);
   expect(d["--warning"]).toBe(mix(KANAGAWA.colors.yellow, fg, 0.35));
 });
 
@@ -227,25 +227,75 @@ test("ensureContrast leaves a passing colour alone and lifts a failing one", () 
   expect(contrast(forced, "#777777")).toBeGreaterThanOrEqual(4.5);
 });
 
+const WHITE_PAGE: OmarchyPalette = {
+  mode: "light",
+  colors: { background: "#ffffff", foreground: "#333333", accent: "#a0a0ff" },
+};
+const ALL = [MILKMATCHA, TOKYO_NIGHT, KANAGAWA, LATTE, WHITE_PAGE];
+
+/** The surfaces text actually renders on, as the emitted tokens paint them. */
+function grounds(d: Record<string, string>) {
+  const surf = (pct: number) => mix(d["--bg"], d["--fg"], pct);
+  return {
+    bg: d["--bg"],
+    bgAlt: surf(0.04),
+    bgPanel: surf(0.08),
+    cardBg2: surf(0.12),
+    strip: d["--ws-strip-bg"],
+    wash: d["--row-bg-active"],
+    selected: d["--row-bg-selected"],
+    sel: d["--sel"],
+    accentOnBg: mix(d["--bg"], d["--accent"], 0.22),
+    doorPill: mix(d["--ws-strip-bg"], d["--accent"], 0.14),
+  };
+}
+
 test("text tokens stay readable on their grounds across palettes", () => {
-  for (const palette of [MILKMATCHA, TOKYO_NIGHT, KANAGAWA, LATTE]) {
+  for (const palette of ALL) {
     const d = decls(omarchyCss(palette));
-    const strip = d["--ws-strip-bg"];
-    expect(contrast(d["--fg"], strip)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(d["--fg-muted"], strip)).toBeGreaterThanOrEqual(3.5);
-    expect(contrast(d["--fg-faint"], d["--bg"])).toBeGreaterThanOrEqual(3);
-    for (const token of [
-      "--fg-muted", "--accent-text", "--accent-soft", "--omarchy-link", "--omarchy-code",
-      "--error", "--warning", "--success",
-    ]) {
-      expect(contrast(d[token], d["--bg"]), `${token} on bg`).toBeGreaterThanOrEqual(4.5);
+    const g = grounds(d);
+    expect(contrast(d["--fg"], g.strip)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(d["--fg-muted"], g.strip)).toBeGreaterThanOrEqual(3.5);
+    expect(contrast(d["--fg-faint"], g.bg)).toBeGreaterThanOrEqual(3);
+    for (const token of ["--fg-muted", "--error", "--warning", "--success"]) {
+      expect(contrast(d[token], g.bg), `${token} on bg`).toBeGreaterThanOrEqual(4.5);
     }
-    for (const token of ["--accent-text", "--accent-soft"]) {
-      expect(contrast(d[token], strip), `${token} on strip`).toBeGreaterThanOrEqual(4.5);
-      const pill = mix(strip, d["--accent"], 0.22);
-      expect(contrast(d[token], pill), `${token} on pill`).toBeGreaterThanOrEqual(4.5);
+    for (const [name, ground] of Object.entries(g)) {
+      expect(contrast(d["--omarchy-accent-text"], ground), `accent text on ${name}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(d["--accent-soft"], ground), `accent-soft on ${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const ground of [g.bg, g.bgPanel]) {
+      expect(contrast(d["--omarchy-code"], ground), "code").toBeGreaterThanOrEqual(4.5);
+    }
+    for (const ground of [g.bg, g.bgAlt, g.cardBg2]) {
+      expect(contrast(d["--omarchy-link"], ground), "link").toBeGreaterThanOrEqual(4.5);
+    }
+    // error text also renders on the tinted error page
+    const errPage = mix(d["--bg"], palette.colors.red ?? d["--fg"], 0.15);
+    expect(contrast(d["--error"], errPage), "error on error page").toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test("the accent text token keeps its own name, leaving --accent-text to its consumers", () => {
+  const d = decls(omarchyCss(MILKMATCHA));
+  expect("--accent-text" in d).toBe(false);
+  expect(d["--omarchy-accent-text"]).toMatch(/^#[0-9a-f]{6}$/);
+});
+
+test("text on an accent fill and on the tour hover fill clears 4.5 where any text can", () => {
+  const best = (ground: string) => Math.max(contrast("#000000", ground), contrast("#ffffff", ground));
+  for (const palette of ALL) {
+    const d = decls(omarchyCss(palette));
+    expect(d["--tour-next-hover"]).toMatch(/^#[0-9a-f]{6}$/);
+    for (const ground of [d["--accent"], d["--tour-next-hover"]]) {
+      const reachable = Math.min(4.5, best(ground));
+      expect(contrast(d["--on-accent"], ground), `on ${ground}`).toBeGreaterThanOrEqual(reachable - 0.3);
     }
   }
+  const milk = decls(omarchyCss(MILKMATCHA));
+  expect(contrast(milk["--on-accent"], milk["--accent"])).toBeGreaterThanOrEqual(4.5);
+  const page = decls(omarchyCss(WHITE_PAGE));
+  expect(contrast(page["--on-accent"], page["--tour-next-hover"])).toBeGreaterThanOrEqual(4.5);
 });
 
 const FADED: OmarchyPalette = {

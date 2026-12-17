@@ -155,17 +155,17 @@
    palette tokens and `--omarchy-*` hues (lib/omarchyTheme.ts), so one block
    serves dark and light Omarchy themes. The `[data-theme]` qualifier lifts it
    above the per-mode blocks. Surfaces layer as the shell does: pre on --bg-alt,
-   inline code and the second card level one step up. Links take cyan, not blue,
-   because a theme's blue is often its accent and a link must stay apart from
-   accent-filled controls; link, code and accent text are contrast-checked in
-   omarchyTheme.ts, so none of them is mixed here. `--c-shadow`, `--c-scrim` and `--c-pill-caret` stay
-   stock: black shadows and scrims suit any ground, and the caret is a fixed
-   mid-grey stroke inside a data URI. */
+   inline code and the second card level one step up. Links take cyan, not
+   blue, because a theme's blue is often its accent and a link must stay apart
+   from accent-filled controls. Link, code and accent text are contrast-checked
+   in omarchyTheme.ts, so none of them is mixed here. `--c-shadow`,
+   `--c-scrim` and `--c-pill-caret` stay stock: black shadows and scrims suit
+   any ground, and the caret is a fixed mid-grey stroke inside a data URI. */
 :root[data-theme-name="omarchy"][data-theme] :is(.chat-root, .c-tokens, .c-overlay) {
   --c-fg-strong: var(--on-fg);
   --c-border-strong: color-mix(in srgb, var(--bg), var(--fg) 30%);
   --c-accent: var(--accent);
-  --c-accent-text: var(--accent-text);
+  --c-accent-text: var(--omarchy-accent-text);
   --c-on-accent: var(--on-accent);
   --c-error: var(--error);
   --c-ok: var(--success);

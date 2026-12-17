@@ -161,19 +161,37 @@ export function omarchyCss(palette: OmarchyPalette): string {
       : [pick(c, "dark_background", surfaces(0.04)), mix(bg, BLACK, 0.2)];
   const chrome = stripCandidates.find(stripReadable) ?? bg;
 
-  // Coloured text: each hue is lifted until it reads on the page, and the
-  // accent also on the strip and on the accent wash a pill paints over it.
+  // Coloured text: each hue is lifted until it reads on every surface it
+  // renders on. Accent text lands on the page, the strip, the active-row wash,
+  // both selection greys, the accent-tinted pill over the page and the header
+  // door pill (accent at 14% over the strip).
   const accentWash = mix(bg, accent, 0.16);
-  const accentText = ensureContrast(accent, [bg, chrome, mix(chrome, accent, 0.22)], 4.5, fg);
-  const onBg = (hex: string) => ensureContrast(hex, bg, 4.5, fg);
-  const error = onBg(mix(red, fg, 0.35));
+  const selection = pick(c, "selection", surfaces(0.18));
+  const accentText = ensureContrast(
+    accent,
+    [
+      bg, chrome, accentWash, surfaces(0.18), selection,
+      mix(bg, accent, 0.22), mix(chrome, accent, 0.14),
+    ],
+    4.5,
+    fg,
+  );
+  const onBg = (hex: string, ...extra: string[]) => ensureContrast(hex, [bg, ...extra], 4.5, fg);
+  // The error also paints on the tinted error page.
+  const error = onBg(mix(red, fg, 0.35), mix(bg, red, 0.15));
   const warning = onBg(mix(yellow, fg, 0.35));
   const success = onBg(mix(green, fg, 0.35));
-  const linkText = onBg(mix(cyan, fg, 0.15));
-  const codeText = onBg(mix(pick(c, "orange", yellow), fg, 0.2));
+  // Links sit on the page and inside cards and pre blocks; inline code sits on
+  // the panel surface.
+  const linkText = onBg(mix(cyan, fg, 0.15), surfaces(0.04), surfaces(0.12));
+  const codeText = onBg(mix(pick(c, "orange", yellow), fg, 0.2), surfaces(0.08));
   const bright = pick(c, "bright_foreground", fg);
   const alpha = (hex: string, a: number) => `rgba(${rgbTriple(hex)}, ${a})`;
-  const onAccent = contrast(accent, bg) >= contrast(accent, fg) ? bg : fg;
+  // The tour's next button hovers to the accent drawn toward the page; its
+  // label is on-accent, so on-accent must read on both fills.
+  const accentHover = mix(accent, bg, 0.2);
+  const onAccentPick = contrast(accent, bg) >= contrast(accent, fg) ? bg : fg;
+  const onAccent = ensureContrast(onAccentPick, [accent, accentHover], 4.5);
 
   const decls: [string, string][] = [
     ["color-scheme", palette.mode],
@@ -188,13 +206,14 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--accent", accent],
     ["--accent-rgb", rgbTriple(accent)],
     // The accent as text: any consumer that paints `--accent-soft` or
-    // `--accent-text` over the page, the strip or an accent wash can read it.
+    // `--omarchy-accent-text` over the page, the strip or an accent wash can
+    // read it. (`--accent-text` itself is left to the consumers that define it.)
     ["--accent-soft", accentText],
-    ["--accent-text", accentText],
+    ["--omarchy-accent-text", accentText],
     ["--omarchy-link", linkText],
     ["--omarchy-code", codeText],
     ["--on-accent", onAccent],
-    ["--sel", pick(c, "selection", surfaces(0.18))],
+    ["--sel", selection],
     ["--row-bg-hover", surfaces(0.08)],
     ["--row-bg-active", accentWash],
     ["--row-bg-selected", surfaces(0.18)],
@@ -264,7 +283,7 @@ export function omarchyCss(palette: OmarchyPalette): string {
     ["--pg-card-bg", "var(--bg-alt)"],
     ["--ctl-quiet-border", "var(--border)"],
     ["--status-item-hover", "var(--row-bg-hover)"],
-    ["--tour-next-hover", "var(--accent-soft)"],
+    ["--tour-next-hover", accentHover],
     ["--am-surface-none", "var(--bg-alt)"],
     ["--am-surface-have", "var(--row-bg-hover)"],
     ["--icon-html", "var(--accent)"],
