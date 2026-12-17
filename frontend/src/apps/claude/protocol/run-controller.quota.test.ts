@@ -1285,7 +1285,7 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     const c = rig(
       {
         live: () => live,
-        poll: () => (live ? poll({ done: true, message: "go", text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION })),
+        poll: () => (live ? poll({ done: true, message: "go", turn_started_at: FAILED_AT + 30, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION })),
       },
       () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
     );
@@ -1297,6 +1297,91 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     await flush();
     expect(c.getState().trouble).toBeNull();
     expect(c.getState().turns.some((t) => t.role === "error")).toBe(false);
+  });
+
+  const toolOnly = (at: number) => ({
+    turns: [
+      { role: "user" as const, text: "go", uuid: "u1" },
+      { role: "assistant" as const, text: "", segments: [{ kind: "tool", id: "t1", name: "Bash", detail: "ls", status: "done" }] as never, at },
+    ],
+    transcript: { path: "/p", mtime: 1, size: 1 },
+  });
+
+  test("a tool-only reply under the card does not drop it (history refresh)", async () => {
+    let resumed = false;
+    const c = rig({}, () => (resumed ? toolOnly(FAILED_AT + 60) : { turns: [], transcript: null }));
+    await c.sendMessage("go");
+    await flush();
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+  });
+
+  test("a tool-only retry on the probe road does not drop the card", async () => {
+    let live = "";
+    const c = rig(
+      {
+        live: () => live,
+        poll: () =>
+          live
+            ? poll({ done: true, message: "go", turn_started_at: FAILED_AT + 30, text: "", segments: [{ kind: "tool", id: "t1", name: "Bash", detail: "ls", status: "done" }] as never })
+            : poll({ done: true, error: SUBSCRIPTION }),
+      },
+      () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+  });
+
+  test("a run that started before the failure (another window re-sending the line) does not drop the card", async () => {
+    let live = "";
+    const c = rig(
+      {
+        live: () => live,
+        poll: () =>
+          live
+            ? poll({ done: true, message: "go", turn_started_at: FAILED_AT - 60, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] })
+            : poll({ done: true, error: SUBSCRIPTION }),
+      },
+      () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+  });
+
+  test("the transcript's own stamp on the failure row anchors the proof, not this window's clock", async () => {
+    // This window's clock runs ahead (the card was stamped at 2 000 s) while
+    // the transcript dates the failure at 1 000 s and the reply at 1 500 s.
+    let resumed = false;
+    const c = rig(
+      {},
+      () =>
+        resumed
+          ? {
+              turns: [
+                { role: "user" as const, text: "go", uuid: "u1" },
+                { role: "error" as const, text: SUBSCRIPTION, at: 1_000 },
+                { role: "assistant" as const, text: "Picked it up.", at: 1_500 },
+              ],
+              transcript: { path: "/p", mtime: 1, size: 1 },
+            }
+          : { turns: [], transcript: null },
+    );
+    await c.sendMessage("go");
+    await flush();
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
   });
 
   test("a reply that predates the failure does not drop the card", async () => {

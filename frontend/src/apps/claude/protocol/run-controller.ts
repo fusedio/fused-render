@@ -1323,7 +1323,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     !!card && !!runEndCard && runEndCard.trouble === card;
 
   /** Clearing the slot — the one write that is not a failure. */
-  const clearTrouble = () => emit({ trouble: null });
+  const clearTrouble = () => {
+    runEndCard = null;
+    emit({ trouble: null });
+  };
 
   /**
    * A failure, in BOTH halves.
@@ -1474,7 +1477,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         lastReply >= 0 &&
         (isPlanLimit({ text: card.message, quota: card.quota })
           ? !state.turns.some((t) => t.role === "error" && isPlanLimit(t))
-          : isRunEndCard(card) && !state.turns.some((t) => t.role === "error" && t.runEnd));
+          : !opts.limitOnly && isRunEndCard(card) && !state.turns.some((t) => t.role === "error" && t.runEnd));
       const noteOver = (t: Turn, i: number): boolean => noteGoes(t, i) || (orphanLimit && t.role === "note" && t.retire === "limit");
       const notesGo = state.turns.some((t, i) => noteOver(t, i));
       if (orphanLimit || notesGo) {
@@ -1485,7 +1488,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       }
       hadLimit = orphanLimit;
     }
-    if (!state.trouble) limitRowStripped = false;
+    if (!state.trouble) {
+      limitRowStripped = false;
+      runEndCard = null;
+    }
     // A RETIRED LIMIT FREES ITS RUN'S MARK: the run went on past it, so a limit
     // the same run hits AGAIN (a wake that ran into the window once more) is a
     // new one and gets its own row, card and comeback, not the old dedupe's
@@ -4290,6 +4296,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // the conversation arriving, which carries its own agent.
     setParam({ backend: null }, "replace");
     backendSeeded = !!opts.backend;
+    runEndCard = null;
     emit({
       sessionId,
       ...(leaving ? { status: "idle" as const, runId: null } : {}),
@@ -4800,7 +4807,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // run answering that line now is the retry of it (the limit ended
           // the run before, which would have come back as `poll.error`), so
           // the reply it brings retires the card that row was holding up.
-          if (state.turns.slice(cut + 1).some((t) => t.role === "error" && (isPlanLimit(t) || !!t.runEnd)))
+          // A failure that is NOT the limit has no comeback re-sending its
+          // line, so the run is the retry of it only when it started after
+          // the failure (`turn_started_at`, epoch seconds).
+          const retryOfEnd =
+            !!runEndCard && Number(poll.turn_started_at || 0) > runEndCard.at;
+          if (
+            state.turns
+              .slice(cut + 1)
+              .some((t) => t.role === "error" && (isPlanLimit(t) || (!!t.runEnd && retryOfEnd)))
+          )
             limitRowStripped = true;
           emit({ turns: state.turns.slice(0, cut + 1) });
         }
@@ -5278,6 +5294,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
   /** When the newest plan-limit row in `turns` happened (its transcript
    *  `at`, epoch seconds), null when it holds none or the row carries no
    *  stamp (a live row, an older server). */
+  /** The newest run-ending failure row's own instant, or null when there is
+   *  none or it carries no stamp. */
+  function runEndAt(turns: readonly Turn[]): number | null {
+    let at: number | null = null;
+    for (const t of turns) if (t.role === "error" && t.runEnd) at = typeof t.at === "number" ? t.at : null;
+    return at;
+  }
+
   function limitAt(turns: readonly Turn[]): number | null {
     let at: number | null = null;
     let seen = false;
@@ -5297,7 +5321,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     if (at === null) return false;
     let lastReply = -1;
     next.forEach((t, i) => {
-      if (t.role === "assistant" && typeof t.at === "number" && t.at > at) lastReply = i;
+      // For an ordinary failure the reply has to SAY something (`hasWords`):
+      // a tool-only retry that may die again resolves nothing.
+      if (
+        t.role === "assistant" &&
+        typeof t.at === "number" &&
+        t.at > at &&
+        (!anyError || hasWords(t.text, t.segments ?? []))
+      )
+        lastReply = i;
     });
     return lastReply >= 0 && !next.slice(lastReply).some((t) => t.role === "error" && (anyError || isPlanLimit(t)));
   }
@@ -5370,7 +5402,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // A RUN-ENDING FAILURE THAT IS NOT THE LIMIT (a past-due subscription, a
       // 500): the same proof, a reply opened after the card's own instant with
       // no failure after it.
-      const endGone = !limitCard && isRunEndCard(card) && resumedPastLimit(runEndCard!.at, turns, true);
+      // Dated by the failure row's own transcript stamp when the rows carry
+      // one (this window's clock may be skewed against the CLI's).
+      const endAt = !limitCard && isRunEndCard(card) ? (runEndAt(turns) ?? runEndAt(state.turns) ?? runEndCard!.at) : null;
+      const endGone = endAt !== null && resumedPastLimit(endAt, turns, true);
+      if (endGone) runEndCard = null;
       emit({
         turns,
         ...(limitGone || endGone ? { trouble: null } : {}),
