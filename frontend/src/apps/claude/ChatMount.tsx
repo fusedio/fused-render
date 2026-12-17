@@ -219,8 +219,6 @@ export interface ChatMountProps {
   placeInHead?: boolean;
   /** ClaudeChat `newTaskHere` (the panel: the active tab's new task). */
   newTaskHere?: NewTaskHere;
-  /** ClaudeChat `noBack` (a pane with no ← in its head). */
-  noBack?: boolean;
   /** `session_id` on the frame URL (cards, peek). */
   sessionId?: string;
   /**
@@ -409,7 +407,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.pageRoot !== undefined ? { pageRoot: props.pageRoot } : {})}
         {...(props.placeInHead ? { placeInHead: true } : {})}
         {...(props.newTaskHere ? { newTaskHere: props.newTaskHere } : {})}
-        {...(props.noBack ? { noBack: true } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
         {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}
         {...(props.headStatusHost ? { headStatusHost: props.headStatusHost } : {})}
