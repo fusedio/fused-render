@@ -43,6 +43,7 @@ import glob
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 
 _EPOCH = datetime.fromtimestamp(0, timezone.utc)
@@ -65,6 +66,11 @@ PROJECTS_DIR = os.path.join(CLAUDE_DIR, "projects")
 HOUSEKEEPING_TYPES = {"system", "last-prompt", "summary"}
 
 RUNNING_WINDOW_SEC = 45  # same rule as the inbox UI: fresh activity = running
+# An API-error row is the turn's end only once nothing has followed it for this
+# long: Claude Code also writes `isApiErrorMessage` rows for failures it
+# recovers from in the same turn (output-token recovery, a fallback model
+# after repeated 529s), and the next row of the turn lands within seconds.
+API_ERROR_QUIET_SEC = 10
 STALE_TAIL_SEC = 90      # older than this, the tail can't make it "running"
 TAIL_BYTES = 16384
 
@@ -102,7 +108,8 @@ def parse_ts(ts) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-def tail_activity(path: str, mtime: float) -> tuple[float, datetime | None]:
+def tail_activity(path: str, mtime: float,
+                  now: float | None = None) -> tuple[float, datetime | None]:
     """(activity timestamp, last real activity time) from a 16KB tail read.
 
     Same rule as the retired sessions inbox's `_activity_mtime`: housekeeping appends
@@ -145,12 +152,17 @@ def tail_activity(path: str, mtime: float) -> tuple[float, datetime | None]:
             continue
         last = dt
         if activity is None:
-            # An API-error row is the CLI's last word on a run that died on
-            # it: nothing writes after it until someone opens a new turn, so
-            # the fresh timestamp is no sign of a turn in flight.
-            activity = (0.0 if obj.get("type") == "assistant"
-                        and not obj.get("isSidechain")
-                        and _is_api_error_row(obj) else dt.timestamp())
+            # An API-error row that nothing has followed for a while is the
+            # CLI's last word on a run that died on it (a past-due
+            # subscription): the fresh timestamp is no sign of a turn in
+            # flight. Sooner than that it may be a failure the turn recovers
+            # from, so it reads as activity like any row.
+            ended = (obj.get("type") == "assistant"
+                     and not obj.get("isSidechain")
+                     and _is_api_error_row(obj)
+                     and (time.time() if now is None else now) - dt.timestamp()
+                     >= API_ERROR_QUIET_SEC)
+            activity = 0.0 if ended else dt.timestamp()
         break
     # nothing but housekeeping in the tail — not real activity
     return (0.0 if activity is None else activity), last
@@ -171,7 +183,7 @@ def transcript_running(path: str, now: float) -> tuple[bool, float]:
         return False, 0.0
     if now - mtime > STALE_TAIL_SEC:
         return False, mtime
-    activity, last = tail_activity(path, mtime)
+    activity, last = tail_activity(path, mtime, now)
     running = (now - activity) < RUNNING_WINDOW_SEC
     return running, (last.timestamp() if last is not None else mtime)
 
