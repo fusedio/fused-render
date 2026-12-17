@@ -145,7 +145,12 @@ def tail_activity(path: str, mtime: float) -> tuple[float, datetime | None]:
             continue
         last = dt
         if activity is None:
-            activity = dt.timestamp()
+            # An API-error row is the CLI's last word on a run that died on
+            # it: nothing writes after it until someone opens a new turn, so
+            # the fresh timestamp is no sign of a turn in flight.
+            activity = (0.0 if obj.get("type") == "assistant"
+                        and not obj.get("isSidechain")
+                        and _is_api_error_row(obj) else dt.timestamp())
         break
     # nothing but housekeeping in the tail — not real activity
     return (0.0 if activity is None else activity), last
