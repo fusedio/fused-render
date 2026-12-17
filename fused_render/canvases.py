@@ -144,6 +144,7 @@ shell/* routers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import dataclasses
 import hashlib
@@ -3074,6 +3075,18 @@ def api_canvases_token(env: str = "", x_fused: str | None = Header(default=None)
     return {"access_token": token}
 
 
+def _stored_token(env: str) -> tuple[str | None, float]:
+    data = None
+    with contextlib.suppress(OSError, ValueError), open(credentials_file(env), encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        return None, 0
+    token, exp = data.get("access_token"), _iso_epoch(data.get("expires_at"))
+    if not isinstance(token, str) or not token or exp is None:
+        return None, 0
+    return token, exp - time.time() - _TOKEN_EXPIRY_MARGIN_S
+
+
 def access_token(env: str) -> tuple[str | None, str | None, int]:
     """`env`'s `fused login` access token, refreshed through the package's
     own child when the CLI is our interpreter: `(token, None, 200)`, or
@@ -3087,6 +3100,9 @@ def access_token(env: str) -> tuple[str | None, str | None, int]:
         shim = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_fused_token.py")
 
         def compute():
+            token, ttl = _stored_token(env)
+            if token is not None and ttl > 0:
+                return ("ok", token)
             try:
                 proc = subprocess.run(
                     [sys.executable, shim],
@@ -3112,15 +3128,7 @@ def access_token(env: str) -> tuple[str | None, str | None, int]:
         def ttl_for(_payload):
             # Reuse only while the stored token stays comfortably valid: one
             # expiring within the margin is re-run (which refreshes it).
-            try:
-                with open(credentials_file(env), encoding="utf-8") as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
-                return 0
-            exp = _iso_epoch(data.get("expires_at")) if isinstance(data, dict) else None
-            if exp is None:
-                return 0
-            return min(_CLI_CACHE_TTL_S, exp - time.time() - _TOKEN_EXPIRY_MARGIN_S)
+            return _stored_token(env)[1]
 
         result = _cached_cli("token", env, compute, ttl_for)
         if result[0] == "err":

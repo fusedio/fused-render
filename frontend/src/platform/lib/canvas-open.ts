@@ -78,14 +78,20 @@ export function copyName(name: string, own: Set<string>): string {
 // The last `fused whoami` handle per env (localStorage), written by the canvas
 // workspace's boot. A bare string, no JSON — nothing to parse wrong.
 const HANDLE_KEY = "canvases:handle:";
-export function rememberedHandle(env: string): string | null {
+const BASE_KEY = "canvases:base:";
+function remembered(key: string): string | null {
   try {
-    const v = localStorage.getItem(HANDLE_KEY + env);
+    const v = localStorage.getItem(key);
     return v && v.trim() ? v : null;
   } catch {
     return null;
   }
 }
+export const rememberedHandle = (env: string) => remembered(HANDLE_KEY + env);
+export const rememberedBase = (env: string) => {
+  const base = remembered(BASE_KEY + env);
+  return base && URL.canParse(base) ? base : null;
+};
 export function forgetHandle(env: string): void {
   try {
     localStorage.removeItem(HANDLE_KEY + env);
@@ -93,10 +99,12 @@ export function forgetHandle(env: string): void {
     // nothing to forget
   }
 }
-export function rememberHandle(env: string, handle: string): void {
+function remember(key: string, value: string): void {
   try {
-    localStorage.setItem(HANDLE_KEY + env, handle);
+    localStorage.setItem(key, value);
   } catch {
-    // private mode / quota: the next open just asks whoami again.
+    // private mode / quota: the next open just asks again.
   }
 }
+export const rememberHandle = (env: string, handle: string) => remember(HANDLE_KEY + env, handle);
+export const rememberBase = (env: string, base: string) => remember(BASE_KEY + env, base);

@@ -231,6 +231,7 @@ import {
   deleteCanvas,
   getDelta,
   getAccessToken,
+  getSavedCanvas,
   getCanvasesStatus,
   getSyncState,
   HOSTED_ENVS,
@@ -260,7 +261,15 @@ import {
 import { findHostAiModel, hostAiModels } from "./host-ai";
 import { SyncDrawer } from "./SyncDrawer";
 import { notify } from "@platform/lib/notifications";
-import { CANVAS_SHOW_PARAM, forgetHandle, rememberedHandle, rememberHandle, workbenchWebUrl } from "@platform/lib/canvas-open";
+import {
+  CANVAS_SHOW_PARAM,
+  forgetHandle,
+  rememberBase,
+  rememberedBase,
+  rememberedHandle,
+  rememberHandle,
+  workbenchWebUrl,
+} from "@platform/lib/canvas-open";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
@@ -536,12 +545,12 @@ export default function CanvasWorkspace({
   renderBar: (path: string | null, sync: React.ReactNode, url: string | null, listing: boolean, select: (listing: boolean) => void) => React.ReactNode;
 }) {
   const [listing, setListing] = useState(false);
-  const [baseUrl, setBaseUrl] = useState<string | null>(null);
+  const [baseUrl, setBaseUrl] = useState<string | null>(() => rememberedBase(env));
   // The workbench's own origin, for links a person opens: `baseUrl` is the
   // embed proxy's loopback origin while that runs, which changes port on
   // every restart and is gone once it stops.
   const [workbenchBase, setWorkbenchBase] = useState<string | null>(null);
-  const [handle, setHandle] = useState<string | null>(null);
+  const [handle, setHandle] = useState<string | null>(() => rememberedHandle(env));
   const [dir, setDir] = useState<string | null>(null);
   // The canvas ghost (canvas-ghost.ts): the canvas.toml view over the
   // workbench frame while that loads. `ghostView` is the view's page and
@@ -563,6 +572,7 @@ export default function CanvasWorkspace({
   // Another process is this clone's one writer (sync/start 409 `owned`):
   // the page shows who and loads nothing that would write.
   const [owned, setOwned] = useState<SyncOwner | null>(null);
+  const [cloning, setCloning] = useState(false);
   // The "Take over here" button under the owned notice: in flight, and the
   // owner's refusal (its message) until the next attempt or a release.
   const [takingOver, setTakingOver] = useState(false);
@@ -1077,7 +1087,8 @@ export default function CanvasWorkspace({
   const agentCatalog = useAgentBackends();
   const agentCatalogRef = useRef(agentCatalog);
   agentCatalogRef.current = agentCatalog;
-  const baseOriginRef = useRef<string | null>(null);
+  const baseOriginRef = useRef<string | null>(baseUrl && new URL(baseUrl).origin);
+  const confirmed = workbenchBase !== null && dir !== null;
 
   // Make sure THIS process's watcher runs on the clone. The one place
   // sync/start is called (boot, self-heal, the owned retry): success clears
@@ -1106,7 +1117,8 @@ export default function CanvasWorkspace({
         }
         if (body.code !== "not_cloned" || cloneTriedRef.current === key) throw e;
         cloneTriedRef.current = key;
-        await cloneCanvas(env, name);
+        setCloning(true);
+        await cloneCanvas(env, name).finally(() => setCloning(false));
         return startSync(env, name);
       });
       if (started === null) return;
@@ -1174,15 +1186,13 @@ export default function CanvasWorkspace({
   }, [env, name, ensureSync]);
 
   // Boot: base URL + handle + make sure the watcher runs. sync/start goes
-  // out at once, IN PARALLEL with status + whoami (it needs neither): the
-  // frame waits for both (it needs the handle for its URL and a running
-  // watcher for its snapshots), so its wait is the slower of the two — the
-  // whoami chain, as before — never their sum.
+  // out at once, IN PARALLEL with status + whoami (it needs neither).
   useEffect(() => {
     let cancelled = false;
     void ensureSync().catch((e) => {
       if (!cancelled) setStartError((e as Error).message);
     });
+    void getAccessToken(env).catch(() => undefined);
     void (async () => {
       try {
         const status = await getCanvasesStatus();
@@ -1195,6 +1205,7 @@ export default function CanvasWorkspace({
         setBaseUrl(base);
         setWorkbenchBase(status.envs[env].base_url);
         baseOriginRef.current = new URL(base).origin;
+        rememberBase(env, base === status.envs[env].base_url ? base : "");
         // The clone onto the sidebar's desk (its Canvases section, the
         // Projects store): opening a canvas is what puts it there, as a task
         // under it does. From STATUS, not sync/start's answer — a clone
@@ -1214,7 +1225,6 @@ export default function CanvasWorkspace({
         // Only a first-ever open with no memory waits on it — and a timeout
         // there is retried once before it becomes the page's error.
         const remembered = rememberedHandle(env);
-        if (remembered) setHandle(remembered);
         let who: Awaited<ReturnType<typeof getWhoami>> | null = null;
         let lastErr: Error | null = null;
         for (let attempt = 0; attempt < 2 && !who; attempt++) {
@@ -1246,7 +1256,9 @@ export default function CanvasWorkspace({
         rememberHandle(env, who.handle);
         if (who.handle !== remembered) setHandle(who.handle);
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (cancelled) return;
+        setBaseUrl(null);
+        setError((e as Error).message);
       }
     })();
     return () => {
@@ -1339,7 +1351,7 @@ export default function CanvasWorkspace({
           // takes a `stale ""` from it as a really empty file, not a missing one.
           // `rename`: the canvas title in the frame asks this host to
           // rename (`fused-embed-canvas-rename`, module doc).
-          caps: ["body", "ai", "open", "gone", "rename", "catalog"],
+          caps: ["body", "ai", "open", "gone", "rename", "catalog", "canvas"],
           ...(publicOrigin ? { publicOrigin } : {}),
         },
         origin, // exact origin — this message carries a credential
@@ -1350,6 +1362,22 @@ export default function CanvasWorkspace({
       setErrorFix({ text: (e as Error).message, fix: fixOf(e) });
     }
   }, [env, workbenchBase, sendAiModels]);
+
+  const seedCanvas = useCallback(async () => {
+    const json = await getSavedCanvas(env, name).catch(() => null);
+    const origin = baseOriginRef.current;
+    if (!origin) return;
+    frameRef.current?.contentWindow?.postMessage(
+      { type: "fused-embed-canvas", canvas: name, json },
+      origin,
+    );
+  }, [env, name]);
+
+  useEffect(() => {
+    if (!confirmed) return;
+    void seedToken();
+    void seedCanvas();
+  }, [confirmed, seedToken, seedCanvas]);
 
   // Ask the workbench to select a node (or, with null, to deselect). Exact
   // targetOrigin, like every message to the frame.
@@ -2188,11 +2216,13 @@ export default function CanvasWorkspace({
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== baseOriginRef.current) return;
       const type = event.data?.type;
+      if (!confirmed && type !== "fused-embed-auth-ready" && type !== "fused-embed-auth-refresh") return;
       if (type === "fused-embed-auth-ready" || type === "fused-embed-auth-refresh") {
         // From THE workbench frame only, like every message below.
         if (event.source !== frameRef.current?.contentWindow) return;
-        void seedToken();
+        if (confirmed) void seedToken();
         if (type === "fused-embed-auth-ready") {
+          if (confirmed) void seedCanvas();
           sendHostFocus();
           sendCodePanelState();
           setRepostSeq((n) => n + 1); // a fresh frame has no sync state yet
@@ -2573,7 +2603,7 @@ export default function CanvasWorkspace({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [seedToken, sendSelect, sendOpenComment, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
+  }, [confirmed, seedToken, seedCanvas, sendSelect, sendOpenComment, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
 
   // The hosted editor's URL, for the sync strip's workbench link.
   const workbenchUrl = workbenchBase && handle ? workbenchWebUrl(workbenchBase, handle, name) : null;
@@ -2824,12 +2854,11 @@ export default function CanvasWorkspace({
     }
   };
 
-  // The workbench frame loads only once THIS process's watcher runs on the
-  // clone (sync/start answered): before that, and while another process owns
-  // the clone, every snapshot it posted would meet a 409 and sit in the
-  // relay's busy loop — the relay running in all but name.
+  // While another process owns the clone, every snapshot it posted would
+  // meet a 409 and sit in the relay's busy loop — the relay running in all
+  // but name.
   const frameSrc =
-    baseUrl && handle && dir && !owned
+    baseUrl && handle && !owned && !cloning && (dir || startError === null)
       ? `${baseUrl}/workbench/${encodeURIComponent(handle)}/${encodeURIComponent(name)}?fused_embed_auth=1&fused_embed_v=3`
       : null;
   // A frame that reloads (new src) is down again until its next hello, and
