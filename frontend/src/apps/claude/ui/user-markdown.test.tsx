@@ -33,7 +33,7 @@ function render(text: string) {
     adoptingRun: false, transcript: null, ownRunEndedAt: 0, repaired: 0, transcriptGen: 0, rev: 1,
   } as unknown as ChatState;
   const actions = {
-    decidePermission: async () => {}, answerQuestion: async () => {}, decidePlan: async () => {},
+    decidePermission: async () => {}, answerQuestion: async () => {}, answerSecret: async () => true, decidePlan: async () => {},
     dismissCard: () => {}, stopRun: async () => {}, addNote: () => {},
   };
   let r!: ReturnType<typeof create>;

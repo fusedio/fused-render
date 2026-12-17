@@ -3904,7 +3904,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // a decision inside the first prefs read's window used to read "off" and
       // write past the door (Akshil's QA, 2026-09-16).
       await queueFlagReady();
-      if (queueEnabled()) {
+      // A secret is never parked: the queue would have to keep it until the
+      // folder frees, and the card's run is already waiting on it.
+      if (queueEnabled() && fields.secret === undefined) {
         const held = await decideThroughQueue({
           run_id: runId,
           request_id: id,
@@ -4040,6 +4042,19 @@ export function createChatController(deps: ControllerDeps): ChatController {
       wire,
     );
     postLanded(res, id, "allow", wire);
+  }
+
+  async function answerSecret(id: string, value: string | null): Promise<boolean> {
+    // The value rides this one request and is not kept: not on the row, not in
+    // `optimistic`, not in a log line. A decline sends none.
+    const res = await decide(
+      value === null
+        ? { decision: "secret_decline", scope: "once" }
+        : { decision: "secret_save", scope: "once", secret: value },
+      id,
+      {},
+    );
+    return !!res && "decision" in res && res.decision === (value === null ? "deny" : "secret_save");
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
@@ -5472,6 +5487,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     allowDenied,
     decidePermission,
     answerQuestion,
+    answerSecret,
     decidePlan,
     lastPostLanded,
     dismissCard,

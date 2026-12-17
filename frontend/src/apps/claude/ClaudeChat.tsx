@@ -5745,6 +5745,7 @@ function ChatBody(props: ChatBodyProps) {
         });
       },
       answerQuestion: controller.answerQuestion,
+      answerSecret: controller.answerSecret,
       decidePlan: controller.decidePlan,
       dismissCard: controller.dismissCard,
       // Stop for every window on this chat (`onStop`'s road): another

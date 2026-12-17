@@ -28,6 +28,9 @@ export const ANSWERABLE_TOOL = "AskUserQuestion";
 /** The open-canvas ask's card (D1471; agent.CANVAS_OPEN_TOOL): no real tool,
  *  so its card is OpenCanvasCard, not an approval. */
 export const CANVAS_OPEN_TOOL = "OpenCanvas";
+/** The private secret ask (agent.SECRET_TOOL): its card takes a value the
+ *  server files away, and the agent only ever gets a path. */
+export const SECRET_TOOL = "request_secret";
 
 /** T:13743-13745 — where "allow all of these for the rest of the reply" is a
  *  proportionate offer. Everything else gets Allow/Deny only. */
