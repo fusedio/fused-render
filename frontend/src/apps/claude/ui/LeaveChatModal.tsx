@@ -7,7 +7,25 @@ import { Modal } from "@platform/ui/modal/Modal";
 import type { LeaveHeld } from "./leave-ask";
 
 /** The question's words — pure, so they are tested without a DOM. */
-export function leaveChatCopy(held: LeaveHeld): { title: string; body: string; leave: string; done: string; stay: string } {
+export function leaveChatCopy(held: LeaveHeld): { title: string; body: string; leave: string; done: string | null; stay: string } {
+  const u = held.unsent ?? 0;
+  if (u > 0) {
+    // NOT ON THE SERVER YET (owner, 2026-12-17: "show a warning that this msg
+    // is not sent to server — wait or discard"). Wait stays, and the line
+    // goes out on its own; Discard leaves without it. Notes, if any, stay
+    // with this chat as always.
+    const one = u === 1;
+    const n = held.notes;
+    return {
+      title: one ? "Message not sent yet" : `${u} messages not sent yet`,
+      body:
+        `${one ? "It hasn't" : "They haven't"} reached the server yet. Wait for ${one ? "it" : "them"} to send, or discard ${one ? "it" : "them"} and leave.` +
+        (n > 0 ? ` Your ${n === 1 ? "unsent note stays" : `${n} unsent notes stay`} with this chat.` : ""),
+      leave: "Discard",
+      done: null,
+      stay: "Wait",
+    };
+  }
   const n = held.notes;
   const notes = n === 1 ? "1 unsent note" : `${n} unsent notes`;
   // Nothing made yet, the way out only ends the mode — but a walkthrough's
@@ -54,9 +72,11 @@ export function LeaveChatModal({
           <button type="button" className="btn btn-secondary" onClick={onLeave}>
             {copy.leave}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={onDone}>
-            {copy.done}
-          </button>
+          {copy.done ? (
+            <button type="button" className="btn btn-secondary" onClick={onDone}>
+              {copy.done}
+            </button>
+          ) : null}
           <button ref={stayRef} type="button" className="btn btn-primary" onClick={onStay}>
             {copy.stay}
           </button>
