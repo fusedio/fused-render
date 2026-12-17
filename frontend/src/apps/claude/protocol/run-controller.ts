@@ -1906,6 +1906,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
      *  server could not name it. Undefined on the ordinary road — the card then
      *  reads exactly as it always has (PermissionRow.queuedAhead). */
     queuedAhead?: string,
+    /** Why a deny nobody clicked: the reason agent.py latched with it. */
+    reason?: string,
   ) => {
     const prev = permCards.get(id);
     if (!prev) return;
@@ -1921,6 +1923,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // the reader decided, and the card stops taking clicks. Only the sentence
       // differs, because only the delivery is still ahead.
       ...(queuedAhead === undefined ? {} : { queuedAhead }),
+      ...(reason ? { reason } : {}),
     });
     publishPermissions();
   };
@@ -3955,6 +3958,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         ((res && "scope" in res && res.scope) || "") as "" | DecisionScope,
         ((res && "mode" in res && res.mode) || "") as "" | SwitchableMode,
         (res && "answers" in res && res.answers) || optimistic,
+        undefined,
+        (res && "reason" in res && res.reason) || "",
       );
       return res;
     } catch (err) {

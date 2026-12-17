@@ -36,13 +36,17 @@ export function secretReceipt(label: string, outcome: Exclude<SecretOutcome, "op
 
 /** The verdict a settled `request_secret` call's output states, for a row drawn
  *  from the transcript alone. The output is the agent's own reply sentence; only
- *  its opening says which way the ask went. */
-export function secretOutcomeOfOutput(output: string | null | undefined): Exclude<SecretOutcome, "open"> {
-  const text = output ?? "";
+ *  its opening says which way the ask went. A call that errored, was
+ *  interrupted or has no output was not answered: it reads as cancelled. */
+export function secretOutcomeOfOutput(
+  output: string | null | undefined,
+  status?: string,
+): Exclude<SecretOutcome, "open"> {
+  const text = status === "error" ? "" : (output ?? "");
   if (text.startsWith("Saved to ")) return "saved";
   if (text.startsWith("No answer in time")) return "timeout";
-  if (text.startsWith("The request was cancelled")) return "cancelled";
-  return "declined";
+  if (text.startsWith("The user declined")) return "declined";
+  return "cancelled";
 }
 
 /** The label and reason the agent asked with, as plain strings. */

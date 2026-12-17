@@ -850,6 +850,8 @@ export type DecideResponse =
       scope: "" | DecisionScope;
       mode: "" | SwitchableMode;
       answers: Record<string, string>;
+      /** A secret card's latched deny reason (timeout, cancelled), when it has one. */
+      reason?: string;
       error?: undefined;
     }
   | ErrorOnly;

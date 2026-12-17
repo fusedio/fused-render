@@ -6,8 +6,10 @@ import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import { CardStack } from "./CardStack";
 import { SecretCard } from "./SecretCard";
-import { canSubmitSecret, mayTakeFocus, reasonParts, secretAsk, secretOutcome, secretReceipt } from "./secret-card-state";
-import type { PermissionRow } from "../protocol/types";
+import { CardPolicyProvider, createCardPolicy } from "./cardPolicy";
+import { ToolChip } from "./ToolChip";
+import { canSubmitSecret, mayTakeFocus, reasonParts, secretAsk, secretOutcome, secretOutcomeOfOutput, secretReceipt } from "./secret-card-state";
+import type { PermissionRow, ToolSegment } from "../protocol/types";
 
 const mounted: Array<ReturnType<typeof create>> = [];
 afterEach(() => {
@@ -62,6 +64,18 @@ test("the verdict reads as saved, declined, timed out or cancelled", () => {
   expect(secretOutcome({ decision: "deny", reason: "timeout" })).toBe("timeout");
   expect(secretOutcome({ decision: "deny", reason: "cancelled" })).toBe("cancelled");
   expect(secretOutcome({ decision: "expired", reason: "" })).toBe("cancelled");
+});
+
+test("a transcript output reads declined only for the decline sentence", () => {
+  expect(secretOutcomeOfOutput("Saved to /x/y. The file")).toBe("saved");
+  expect(secretOutcomeOfOutput("No answer in time. Don't")).toBe("timeout");
+  expect(secretOutcomeOfOutput("The user declined. Don't ask")).toBe("declined");
+  expect(secretOutcomeOfOutput("The request was cancelled. Don't")).toBe("cancelled");
+  expect(secretOutcomeOfOutput("request_secret needs a label", "error")).toBe("cancelled");
+  expect(secretOutcomeOfOutput("The user declined. Don't ask", "error")).toBe("cancelled");
+  expect(secretOutcomeOfOutput("[Request interrupted by user]")).toBe("cancelled");
+  expect(secretOutcomeOfOutput("")).toBe("cancelled");
+  expect(secretOutcomeOfOutput(null)).toBe("cancelled");
 });
 
 test("the receipt line names the label and what happened", () => {
@@ -240,4 +254,31 @@ test("a late answer that lands as another decision leaves no value behind in the
   act(() => input().onChange({ currentTarget: { value: "hunter2" }, target: { value: "hunter2" }, nativeEvent: { defaultPrevented: false } }));
   await act(async () => (find(r, (n) => n.type === "form")[0]!.props as Props).onSubmit({ preventDefault() {} }));
   expect(input().value).toBe("");
+});
+
+test("a secret ask's row is plain text: no trigger button and no chevron", () => {
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(
+      <CardPolicyProvider value={createCardPolicy()}>
+        <ToolChip
+          cardKey="k"
+          seg={
+            {
+              kind: "tool",
+              id: "t1",
+              name: "mcp__fused__request_secret",
+              status: "ok",
+              input: { label: "sudo password", reason: "r" },
+              output: "Saved to /run/x/abc. The file",
+            } as unknown as ToolSegment
+          }
+        />
+      </CardPolicyProvider>,
+    );
+  });
+  mounted.push(r);
+  expect(textOf(r.toJSON() as Json)).toContain("sudo password · Saved privately");
+  expect(find(r, (n) => n.type === "button")).toHaveLength(0);
+  expect(find(r, (n) => String((n.props as Props).className ?? "").includes("row-chev"))).toHaveLength(0);
 });

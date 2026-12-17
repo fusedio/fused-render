@@ -527,7 +527,7 @@ export function toolRowLabel(
     const { label } = secretAsk(inp);
     const text = running
       ? "Asking for " + (label || SECRET_FALLBACK_LABEL)
-      : secretReceipt(label, secretOutcomeOfOutput(seg.output));
+      : secretReceipt(label, secretOutcomeOfOutput(seg.output, seg.status));
     return out(text, "", { title: text });
   }
   switch (raw) {
