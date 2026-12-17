@@ -2607,7 +2607,7 @@ select.c-pill {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 5px;
+  gap: 12px;
   margin-left: auto;
 }
 .c-place-switch .place-tags.is-verb {
@@ -2624,9 +2624,9 @@ select.c-pill {
   height: 22px;
   max-width: none;
   overflow: visible;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
   background: none;
   color: var(--accent-soft);
   font: inherit;
@@ -2638,7 +2638,8 @@ select.c-pill {
 }
 .c-place-switch .place-tags a.place-tag.is-verb:hover,
 .c-place-switch-new:hover {
-  border-color: var(--fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .c-place-switch-new:focus-visible,
 .c-place-switch .place-tags a.place-tag:focus-visible {
