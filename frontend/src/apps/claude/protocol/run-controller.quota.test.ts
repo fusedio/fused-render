@@ -1237,6 +1237,8 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
   const SUBSCRIPTION =
     "Claude Code can't use your Claude subscription, usually because your organization's payment is past due.";
   const FAILED_AT = 2_000;
+  // The failed run's start, by the SERVER's clock; the browser stamps the card at FAILED_AT.
+  let FAILED_RUN_AT = FAILED_AT - 60;
 
   function rig(over: { start?: () => unknown; poll?: () => unknown; live?: () => string }, history: () => unknown) {
     return createChatController({
@@ -1250,7 +1252,7 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
               ? history()
               : action === "live_run"
                 ? { run_id: over.live ? over.live() : "" }
-                : (over.poll ? over.poll() : poll({ done: true, error: SUBSCRIPTION })),
+                : (over.poll ? over.poll() : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT })),
         )) as unknown as typeof runAgent,
       sleep: () => Promise.resolve(),
       now: () => 1_000,
@@ -1285,7 +1287,7 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     const c = rig(
       {
         live: () => live,
-        poll: () => (live ? poll({ done: true, message: "go", turn_started_at: FAILED_AT + 30, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION })),
+        poll: () => (live ? poll({ done: true, message: "go", turn_started_at: FAILED_RUN_AT + 30, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT })),
       },
       () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
     );
@@ -1325,8 +1327,8 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
         live: () => live,
         poll: () =>
           live
-            ? poll({ done: true, message: "go", turn_started_at: FAILED_AT + 30, text: "", segments: [{ kind: "tool", id: "t1", name: "Bash", detail: "ls", status: "done" }] as never })
-            : poll({ done: true, error: SUBSCRIPTION }),
+            ? poll({ done: true, message: "go", turn_started_at: FAILED_RUN_AT + 30, text: "", segments: [{ kind: "tool", id: "t1", name: "Bash", detail: "ls", status: "done" }] as never })
+            : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT }),
       },
       () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
     );
@@ -1345,8 +1347,8 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
         live: () => live,
         poll: () =>
           live
-            ? poll({ done: true, message: "go", turn_started_at: FAILED_AT - 60, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] })
-            : poll({ done: true, error: SUBSCRIPTION }),
+            ? poll({ done: true, message: "go", turn_started_at: FAILED_RUN_AT - 60, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] })
+            : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT }),
       },
       () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
     );
@@ -1356,6 +1358,49 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     await c.adoptLiveRun("s1");
     await flush();
     expect(c.getState().trouble?.message).toContain("subscription");
+  });
+
+  test("a retry is told by the server's stamps, not the browser's clock (browser ahead)", async () => {
+    // The browser stamps the card at 2 000 s; the server dated the failed run
+    // at 1 000 s and the retry at 1 500 s: later than the failed run, earlier
+    // than the browser's stamp.
+    FAILED_RUN_AT = 1_000;
+    let live = "";
+    const c = rig(
+      {
+        live: () => live,
+        poll: () => (live ? poll({ done: true, message: "go", turn_started_at: 1_500, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT })),
+      },
+      () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    FAILED_RUN_AT = FAILED_AT - 60;
+  });
+
+  test("an earlier run is not the retry even when the browser's clock is behind the server's", async () => {
+    // The server dated the failed run at 5 000 s and the other run at 4 000 s:
+    // earlier, though past the browser's 2 000 s stamp.
+    FAILED_RUN_AT = 5_000;
+    let live = "";
+    const c = rig(
+      {
+        live: () => live,
+        poll: () => (live ? poll({ done: true, message: "go", turn_started_at: 4_000, text: "Picked it up.", segments: [{ kind: "text" as const, text: "Picked it up." }] }) : poll({ done: true, error: SUBSCRIPTION, turn_started_at: FAILED_RUN_AT })),
+      },
+      () => ({ turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+    FAILED_RUN_AT = FAILED_AT - 60;
   });
 
   test("the transcript's own stamp on the failure row anchors the proof, not this window's clock", async () => {

@@ -1318,7 +1318,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  mid-run refusal ("Could not send") is not this one. A refresh or probe
    *  that shows the chat going on past it can retire it even when its row
    *  never reached (or is no longer in) the log. */
-  let runEndCard: { trouble: Trouble; at: number } | null = null;
+  let runEndCard: { trouble: Trouble; at: number; startedAt: number | null } | null = null;
   const isRunEndCard = (card: Trouble | null | undefined): boolean =>
     !!card && !!runEndCard && runEndCard.trouble === card;
 
@@ -1342,7 +1342,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *
    * `emit` once, not twice: two patches would paint an intermediate transcript.
    */
-  const reportTrouble = (trouble: Trouble, runEnd = false) => {
+  const reportTrouble = (trouble: Trouble, runEnd = false, startedAt: number | null = null) => {
     const row: ErrorTurn = {
       role: "error",
       key: nextKey("e"),
@@ -1357,7 +1357,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       limitAnchor = { sid: state.sessionId, at: wallClock() / 1000 };
     }
     limitRowStripped = false;
-    runEndCard = runEnd ? { trouble, at: wallClock() / 1000 } : null;
+    runEndCard = runEnd ? { trouble, at: wallClock() / 1000, startedAt } : null;
     emit({ trouble, turns: [...state.turns, row] });
   };
 
@@ -1365,8 +1365,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const addError = (message: string, fromAgent = false) =>
     reportTrouble(troubleFromMessage(message, fromAgent, undefined, curBackend()));
   /** The error a run ENDED on (`ErrorTurn.runEnd`). */
-  const addRunError = (message: string) =>
-    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true);
+  const addRunError = (message: string, startedAt: unknown = null) => {
+    const stamp = Number(startedAt);
+    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true, stamp > 0 ? stamp : null);
+  };
 
   /**
    * A REPLY LANDED, SO WHATEVER THE RED ROWS REPORTED IS OVER. A failure card
@@ -2774,8 +2776,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // The comeback is gated on ownership like the stop note below: a
           // superseded loop's end must not print or schedule anything.
           if (end.error && limitHit(poll.quota) && loopSeq === seat) {
-            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error);
-          } else if (end.error) addRunError(end.error);
+            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error, poll.turn_started_at);
+          } else if (end.error) addRunError(end.error, poll.turn_started_at);
           // A REPLY LANDED (text kept, a bubble on screen): whatever the red
           // rows reported is over. `keepText` and not "no note": a reply that
           // finished before a stop landed is still a reply, and an empty end
@@ -4809,9 +4811,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // the reply it brings retires the card that row was holding up.
           // A failure that is NOT the limit has no comeback re-sending its
           // line, so the run is the retry of it only when it started after
-          // the failure (`turn_started_at`, epoch seconds).
+          // the failure: its `turn_started_at` is later than the failed run's
+          // (both the server's stamps, epoch seconds). A failure that
+          // carried no stamp cannot be compared, so its card stays.
           const retryOfEnd =
-            !!runEndCard && Number(poll.turn_started_at || 0) > runEndCard.at;
+            !!runEndCard &&
+            runEndCard.startedAt !== null &&
+            Number(poll.turn_started_at || 0) > runEndCard.startedAt;
           if (
             state.turns
               .slice(cut + 1)
@@ -4969,7 +4975,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const reportProbeError = (message: string) => {
           if (limitHit(probeQuota) && scheduleComeback(runId, message, probeQuota)) return;
           // The run ENDED on it, like `pollLoop`'s own end (`ErrorTurn.runEnd`).
-          addRunError(message);
+          addRunError(message, poll.turn_started_at);
         };
         // A STOP IS NOT A FAILURE, HOWEVER THIS FRAME CAUGHT UP WITH IT (Akshil,
         // 2026-10-12: a reload moments after Stop on a fresh chat drew the
