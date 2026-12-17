@@ -367,10 +367,6 @@ export interface ClaudeChatProps {
    *  its place's name and the press that opens a new chat there. Given, a
    *  chat whose place is not the active tab's says so in its composer. */
   newTaskHere?: NewTaskHere;
-  /** NO ← IN THE HEAD (the workspace's panel; owner, 2026-11-28: "remove
-   *  back button … no need"): the panel shows one thing at a time and the
-   *  rail's + is the way to the folder's chats, so the × alone stands. */
-  noBack?: boolean;
   params: ChatParamsSource;
   /** A HOST stated this conversation's model/effort through `ChatMount`'s
    *  `model`/`effort` props, so the `model`/`effort` params on this mount's
@@ -1559,6 +1555,17 @@ function ChatBody(props: ChatBodyProps) {
    * composer's hint line.
    */
   const outboxRef = useRef<OutboxEntry<OutboxPayload>[]>([]);
+  /** SENDS THE SERVER DOES NOT HAVE YET (owner, 2026-12-17: "when we go back
+   *  show a warning that this msg is not sent to server — wait or discard"):
+   *  a `dispatchSend` from its start until the controller takes it (or the
+   *  queue files it). With the outbox, what ← would lose (`unsentCount`). */
+  const untakenSends = useRef(new Set<string>());
+  /** …and the ones the reader chose to DISCARD on the way out: an admission
+   *  that answers after that sends nothing and files nothing. */
+  const discardedSends = useRef(new Set<string>());
+  /** Lines this page holds that never reached the server: parked (incl. held
+   *  and "not sent") plus sends still on their way to the controller. */
+  const unsentCount = useCallback(() => outboxRef.current.length + untakenSends.current.size, []);
   /** Two counts for the composer's hint: lines that WILL drain, and "not sent"
    *  rows that wait for the reader (Bugbot, PR #1323). */
   const [outboxCount, setOutboxCount] = useState(0);
@@ -4176,6 +4183,7 @@ function ChatBody(props: ChatBodyProps) {
         : text
           ? controller.postOptimisticUser(text, followUp ? "sending" : undefined)
           : "";
+      untakenSends.current.add(sendId);
       void (async () => {
         let taken = false;
         let counted = false;
@@ -4424,14 +4432,20 @@ function ChatBody(props: ChatBodyProps) {
               //
               // …and the tray is spent, because the entry now carries its own
               // copies of those pictures (`spendTrayForQueue`).
-              if (paneEpoch.current !== epochAtSend) {
+              if (paneEpoch.current !== epochAtSend || discardedSends.current.has(sendId)) {
                 // The reader left this conversation while the admission was in
                 // flight. The entry is safely in the scheduler's line and the
                 // Tasks page lists it; nothing here may spend the NEW
                 // conversation's tray or write into its chat. Its notes ARE on
                 // the entry, though: spent in the chat that made them, never
                 // to come back unsent there (`settleNotes`).
-                if (foreign) settleNotes(notesFrom, notes.notes, true);
+                // DISCARDED on the way out (the leave question): the entry the
+                // queue just filed is taken back, so nothing is sent later, and
+                // its notes stay unsent in the chat that made them.
+                if (discardedSends.current.has(sendId)) {
+                  const filed = String(verdict.entry?.id ?? "");
+                  if (filed) void cancelScheduledMessage(filed).catch(() => {});
+                } else if (foreign) settleNotes(notesFrom, notes.notes, true);
                 putDownQueuedShot();
                 return;
               }
@@ -4504,7 +4518,30 @@ function ChatBody(props: ChatBodyProps) {
                 : undefined;
             putDownQueuedShot();
           }
+          // DISCARDED while it was on its way (the leave question's Discard):
+          // never handed over — the `finally` drops its bubble and journal line,
+          // and a drained line's pictures go back to the tray, as `emptyOutbox`
+          // gives a parked one's (Bugbot).
+          if (discardedSends.current.has(sendId)) {
+            if (parked?.taken.items.length) attachBack.current?.(parked.taken.items);
+            return;
+          }
           const { merged, done } = await beginSend(opts, notesFrom);
+          // …AND AGAIN AFTER IT: `beginSend` photographs the page and uploads,
+          // seconds in which the reader can answer Discard. Never handed over;
+          // its pictures and notes are put back the way a failed send's are.
+          if (discardedSends.current.has(sendId)) {
+            // The pictures come off `inFlight` first, as a stopped dispatch's
+            // do below: left there, `done(false)` reads them as landed and
+            // revokes them (Bugbot).
+            const key = merged.attachments;
+            const items = key ? (inFlight.current.get(key) ?? []) : [];
+            if (key) inFlight.current.delete(key);
+            const back = [...(parked?.taken.items ?? []), ...items];
+            if (back.length) attachBack.current?.(back);
+            done(false);
+            return;
+          }
           // A STOP LANDED WHILE THIS LINE WAS BEING TAKEN (Bugbot 4122227255):
           // the drain had lifted it out of the outbox and the controller did
           // not have it yet, so it sat on neither list the stop could retag —
@@ -4590,6 +4627,7 @@ function ChatBody(props: ChatBodyProps) {
             // shut until the run is live (the status effect above); a follow-up
             // dispatched into a run that already is opens it right here.
             taken = true;
+            untakenSends.current.delete(sendId);
             if (controller.getState().status === "idle") liveWait.current = sendId;
             else releaseSend(sendId);
             await sent;
@@ -4621,6 +4659,8 @@ function ChatBody(props: ChatBodyProps) {
           // Never handed to the controller (the capture threw, or a Stop took
           // it back): nothing was sent, so nothing is owed after a reload.
           if (!taken) journalDrop(clientId);
+          untakenSends.current.delete(sendId);
+          discardedSends.current.delete(sendId);
           // OWNED (Bugbot 4122227276): a later parked send may already hold
           // the slot while this one's turn runs out, and clearing it here
           // would leave that send's admission road reading "not parked".
@@ -5415,8 +5455,15 @@ function ChatBody(props: ChatBodyProps) {
     // (design-drafts-one-record.md §1), so there is no fill to strand and no
     // one-gesture focus counter to spend.)
   }, [controller, swapShared, cardPolicy, leader, params, leaveNotes, enterNotes]);
+  /** THE CHAT'S OWN DOORS ASK FIRST (← and a session opened from this pane):
+   *  this chat's question when it holds something — unsent lines (owner,
+   *  2026-12-17: "wait or discard"), or a round / notes — else the router's
+   *  guard as before. A Discard marks the sends still on their way, so their
+   *  late answers send and file nothing (`discardedSends`); the parked lines
+   *  go with the outbox the hop empties. Set below, beside the question. */
+  const askLeave = useRef<() => Promise<boolean>>(() => confirmLeave());
   const onBack = useCallback(() => {
-    void confirmLeave().then((ok) => {
+    void askLeave.current().then((ok) => {
       if (ok) backNow();
     });
   }, [backNow]);
@@ -5484,7 +5531,7 @@ function ChatBody(props: ChatBodyProps) {
   );
   const onOpenSession = useCallback(
     (sessionId: string) => {
-      void confirmLeave().then((ok) => {
+      void askLeave.current().then((ok) => {
         if (ok) openSessionNow(sessionId);
       });
     },
@@ -6740,13 +6787,38 @@ function ChatBody(props: ChatBodyProps) {
   const leaveNow = useRef<() => LeaveHeld | null>(() => null);
   leaveNow.current = () => {
     const a = annRef.current;
-    if (!foreign || !a) return null;
+    const unsent = unsentCount();
+    if (!foreign || !a) return leaveHeld(0, false, false, unsent);
     const r = recorder.snapshot().state;
     return leaveHeld(
       a.store.pending().length,
       roundOnNow(),
       r === "starting" || r === "recording",
+      unsent,
     );
+  };
+  /** The question, and on a yes every send still on its way is discarded —
+   *  read at the answer, so one begun while the question was up goes too: the
+   *  chat it was typed in is being left (review). Both roads use it: the
+   *  chat's own doors and the router's guard. */
+  const askHeld = async (held: LeaveHeld | null): Promise<boolean> => {
+    const ok = await leaveQuestion.guard(held);
+    // Only an ANSWERED question discards: nothing held asks nothing and leaves
+    // every send as it was.
+    if (ok && held) {
+      for (const id of untakenSends.current) discardedSends.current.add(id);
+      // …and the parked lines go NOW, not at the hop: a send that ends in
+      // between would drain the next one into a send nobody marked (Bugbot).
+      for (const e of outboxRef.current) if (e.payload.bubble) controller.dropOptimisticUser(e.payload.bubble);
+      emptyOutbox();
+    }
+    return ok;
+  };
+  const askHeldRef = useRef(askHeld);
+  askHeldRef.current = askHeld;
+  askLeave.current = () => {
+    const held = leaveNow.current();
+    return held ? askHeld(held) : confirmLeave();
   };
   // Only the chat the panel SHOWS: one kept hidden behind it (panel-chats) is
   // not the one a door would leave, and the router asks only the newest guard.
@@ -6755,7 +6827,7 @@ function ChatBody(props: ChatBodyProps) {
   useEffect(() => {
     if (!leaveGuarded) return;
     // Read LIVE at the knock: a round that ended a moment ago asks nothing.
-    return registerLeaveGuard(() => leaveQuestion.guard(leaveNow.current()));
+    return registerLeaveGuard(() => askHeldRef.current(leaveNow.current()));
   }, [leaveGuarded, leaveQuestion]);
   // A FIRST SEND ON ITS WAY IS A TASK, NOT AN EMPTY CHAT (2026-12-15). The
   // panel's home follows the active tab only while it is empty ("if there is a
@@ -7721,9 +7793,9 @@ function ChatBody(props: ChatBodyProps) {
   const unifiedHead = headUnified ? (
     <TaskHead
       className="c-task-head"
-      {...(inChat && hidePaneBtn && !props.noBack ? { preLead: hidePaneBtn } : {})}
+      {...(inChat && hidePaneBtn ? { preLead: hidePaneBtn } : {})}
       lead={
-        inChat && !props.noBack
+        inChat
           ? {
               kind: "back",
               label: "Back to chats",
@@ -7910,7 +7982,7 @@ function ChatBody(props: ChatBodyProps) {
             ) : null}
             {/* The way back, at the strip's left end (T:3941). Absent on the
                 landing: there is no chat to leave. */}
-            {inChat && !mergedHeadRow && !props.noBack ? backBtn : null}
+            {inChat && !mergedHeadRow ? backBtn : null}
             {/* NO SPACER ELEMENT HERE. The slack is `#anncta`'s own
                 `margin-left: auto` (T:255-262, chat.css), which is not the same
                 thing: a spacer is a flex ITEM, so it kept its 12px gap even
