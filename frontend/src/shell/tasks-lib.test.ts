@@ -102,6 +102,7 @@ import {
   attentionCaption,
   needsYouCaption,
   failedCaption,
+  usageLimitCaption,
   isMessageRunning,
   isRunningNow,
   isRunningIn,
@@ -1230,6 +1231,16 @@ describe("failedCaption", () => {
     expect(failedCaption(task({ status: "done" }))).toBe("");
     expect(failedCaption(task({ status: "in_progress" }))).toBe("");
   });
+
+  it("carries the auto-retry suffix exactly as the usage limit's does (D1717)", () => {
+    expect(failedCaption(task({ status: "blocked", blocked_reason: "failed", auto_retry: true }))).toBe(
+      "Run failed · retries automatically",
+    );
+    expect(needsYouCaption(task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0, auto_retry: true })))
+      .toBe("Usage limit · retries automatically");
+    expect(usageLimitCaption(task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0, auto_retry: true })))
+      .toBe("Usage limit");
+  });
 });
 
 describe("needsYouCaption", () => {
@@ -1637,6 +1648,8 @@ describe("dropLanes", () => {
       sessionId: "sess-1",
       target: "/Users/me/proj/app.py",
       messageId: "MSG-002",
+      // The prompt's transcript uuid: the server reads its full words (D1717).
+      anchor: "uuid-1",
     });
     // A pending or cancelled message is skipped — it never went, so it is not
     // what broke — and the one before it speaks.

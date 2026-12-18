@@ -68,7 +68,7 @@ import {
   resendScheduledMessage,
   retryAfterLimit,
   runScheduledNow,
-  scheduleMessage,
+  resayMessage,
   archiveTask,
   unarchiveTask,
 } from "@platform/lib/api";
@@ -89,7 +89,7 @@ import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
 import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
-import type { HttpError, LimitRetryResult, Task, TaskMessage } from "@platform/lib/api";
+import type { LimitRetryResult, Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
 import { BOARD_COLUMNS, BOARD_LANES, laneOf } from "./schedule-lib";
@@ -164,6 +164,7 @@ import {
   QUEUED_WORD,
   QUEUE_CAPTION_SEP,
   usageLimitCaption,
+  withAutoRetry,
   BACKGROUND_LABEL,
   jobBadge,
   liveJobRow,
@@ -2185,11 +2186,6 @@ function performRowRun(task: Task, intent: RowRunIntent): Promise<RunOutcome> {
   return performRun(intent);
 }
 
-/** The entry a `resay` made that is still waiting behind a live turn, by task
- *  key: a second press runs it again instead of saying the words twice
- *  (D1716). A `resend` is joined server-side (`schedule.resend`). */
-const resayWaiting = new Map<string, string>();
-
 /**
  * WHAT A BLOCKED → IN PROGRESS DROP DOES, performed — and the same press for
  * the red chat's Retry above its composer (D1668), so the two cannot drift.
@@ -2205,11 +2201,10 @@ const resayWaiting = new Map<string, string>();
  *     message in the same thread;
  *   * `resay`: a typed message has no entry to copy, so the words travel as a
  *     message into the session — created, then FIRED (Akshil, 2026-09-11: "it
- *     shouldn't schedule it, it should rerun instantly"). run-now spawns before
- *     it answers, the same road `resend` takes, so a reload right after already
- *     finds the task In progress. `delay_seconds: 1` only because the endpoint
- *     wants exactly one of due/delay; `immediate` keeps it off the calendar
- *     (schedule-lib.taskChips) — nobody planned this for a time.
+ *     shouldn't schedule it, it should rerun instantly") by one server call
+ *     (`api.resayMessage`, `schedule.resay`), which spawns before it answers,
+ *     so a reload right after already finds the task In progress. `immediate`
+ *     keeps it off the calendar (schedule-lib.taskChips).
  */
 export function performRetry(
   task: Pick<Task, "key" | "backend"> & Partial<Pick<Task, "model" | "effort">>,
@@ -2238,44 +2233,21 @@ async function performRetryOnce(
     const said = await performRun({ kind: "resend", entryId: action.entryId });
     return said.note;
   }
-  const waiting = resayWaiting.get(task.key);
-  if (waiting) {
-    resayWaiting.delete(task.key);
-    try {
-      const said = await performRun({ kind: "run-now", entryId: waiting });
-      if (said.note || said.queued) resayWaiting.set(task.key, waiting);
-      return said.note;
-    } catch (err) {
-      // It has gone since (404) or cannot run any more (409): this press is a
-      // new one. Any other failure is thrown: saying it again would send twice.
-      const { status, body } = (err as HttpError | null) ?? {};
-      if (status !== 404 && status !== 409) {
-        resayWaiting.set(task.key, waiting);
-        throw err;
-      }
-      // …unless it is SENDING (claimed a moment ago, by the scheduler or
-      // another window's press): the first press is going, and this one joins
-      // it instead of saying the words twice (CodeRabbit #3062).
-      if (status === 409 && (body as { state?: string } | null)?.state === "sending") return "";
-    }
-  }
-  const made = await scheduleMessage({
+  // A TYPED MESSAGE SAID AGAIN: one server call that makes the message and
+  // sends it, joining a re-ask of the same words already waiting, going out or
+  // just sent — another window's press or the background job's (D1717).
+  const said = await resayMessage({
+    session_id: action.sessionId,
     target: action.target,
     message: action.body,
-    session_id: action.sessionId,
-    // The thread's own agent (D2): a create naming none is pinned to the
-    // current default.
+    ...(action.anchor ? { anchor: action.anchor } : {}),
+    // The thread's own agent (D2), model and effort: a resay naming none ran
+    // on the CLI default, not the model the chat shows.
     ...(task.backend ? { backend: task.backend } : {}),
-    // …and its own model and effort: a resay naming none ran on the CLI
-    // default, not the model the chat shows.
     ...(task.model ? { model: task.model } : {}),
     ...(task.effort ? { effort: task.effort } : {}),
-    delay_seconds: 1,
-    immediate: true,
   });
-  const said = await performRun({ kind: "run-now", entryId: made.entry.id });
-  if (said.note || said.queued) resayWaiting.set(task.key, String(made.entry.id));
-  return said.note;
+  return said.note ?? "";
 }
 
 /** What a run attempt actually did: a sentence to show ("" for the ordinary
@@ -4329,7 +4301,7 @@ function TaskNode({
   /** …and the OTHER sentence a not-moving row can carry: the plan's window,
    *  named and dated ("Usage limit · resumes 4:00 AM"). "" on every row the usage
    *  limit did not stop. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** …and a third: this turn is over but its chat still holds a live
    *  background job (tasks-lib.jobBadge — "1 job running", with a Stop; the row
    *  is drawn In Progress with the blue ring). The limit wins the seat — one
@@ -7373,7 +7345,7 @@ function TaskCard({
   /** …and the OTHER sentence a not-moving row can carry: the plan's window,
    *  named and dated ("Usage limit · resumes 4:00 AM"). "" on every row the usage
    *  limit did not stop. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** …and a live background job under this finished turn (tasks-lib.jobBadge;
    *  the card is drawn In Progress):
    *  the List row's words on a line of their own, and a Stop in the hover

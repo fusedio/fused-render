@@ -1710,6 +1710,9 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
+  // Blocked tasks retry themselves (`auto_retry_blocked`, shell/prefs.py;
+  // DEFAULT ON, D1717). Optional: absent (an older server) reads as on.
+  auto_retry?: { enabled: boolean };
   // The Santa hat and header snow, Dec 1 – Jan 7 (`holiday_decorations_enabled`,
   // shell/prefs.py; DEFAULT ON, D1683). Optional: absent (an older server) reads as on.
   holiday_decorations?: { enabled: boolean };
@@ -2301,6 +2304,10 @@ export function putClaudeMaxConcurrentSessions(max: number): Promise<Prefs> {
 
 export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { chat_recap_enabled: enabled });
+}
+
+export function putAutoRetryBlocked(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { auto_retry_blocked: enabled });
 }
 
 export function putHolidayDecorationsEnabled(enabled: boolean): Promise<Prefs> {
@@ -4478,6 +4485,10 @@ export interface Task {
   // whenever the server could not say (and on every row that is not limited),
   // and then the caption stops after "Usage limit".
   resumes_at?: number;
+  // The server's background job will retry this blocked task by itself when
+  // usage is back or the account changes (D1717, `tasks.auto_retry_road`):
+  // the banner and the caption say so. Absent (an older server) is false.
+  auto_retry?: boolean;
   // The one line under a needs-attention row's title: which tool, and what it
   // wants to do ("Bash · rm -rf build"). Null — or absent, on an older server —
   // whenever nothing is waiting.
@@ -7611,6 +7622,25 @@ export function resendScheduledMessage(
     "/api/schedule/resend",
     { entry_id: entryId },
   );
+}
+
+// Say a typed message again — Retry on a chat whose typed message's run broke.
+// The server makes the message and sends it now, joining a re-ask of the same
+// words already waiting, going out or just sent (another window, the
+// background job — D1717). `note` is the server's sentence while it waits
+// ("" when it went).
+export function resayMessage(body: {
+  session_id: string;
+  target: string;
+  message: string;
+  // The prompt's transcript uuid: the server says its full words, or the
+  // resume prompt when Claude had already worked in that turn (D1717).
+  anchor?: string;
+  backend?: string;
+  model?: string;
+  effort?: string;
+}): Promise<{ ok: boolean; entry: ScheduledMessage; note?: string }> {
+  return postJson<{ ok: boolean; entry: ScheduledMessage; note?: string }>("/api/schedule/resay", body);
 }
 
 // Rejects with the server's 404 message when the entry is no longer pending —

@@ -7157,6 +7157,15 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
         except (OSError, ValueError, KeyError, TypeError):
             continue  # one unreadable task, not an unreadable page
         rows.append(row)
+    # WHICH BLOCKED ROWS THE BACKGROUND JOB WILL RETRY (D1717): the page says
+    # "Retries automatically" only on these. One read of the switch.
+    # False for a standing reason too (the switch, an agent switched off, a
+    # streak past seven days): the words are never a promise the job breaks.
+    retry_ctx = (retry_context(entries)
+                 if shell_prefs.auto_retry_blocked_enabled() else None)
+    for row in rows:
+        row["auto_retry"] = retry_ctx is not None and bool(
+            auto_retry_road(row, now, retry_ctx)[0])
     t_rows = time.monotonic() - t2
     if recap_wants is not None:
         _recap_feed(recap_wants,
@@ -10773,6 +10782,18 @@ def _wire_manager() -> None:
 _wire_manager()
 
 
+def _start_auto_retry() -> None:
+    # Deferred: `auto_retry` imports this router.
+    from fused_render.server import auto_retry
+
+    auto_retry.start()
+
+
+# The background retry of blocked tasks (D1717) is a machine duty: one process
+# runs it, the one that runs the scheduler (`queue_manager.on_duties`).
+queue_manager.on_duties("auto_retry", _start_auto_retry)
+
+
 @router.post("/api/tasks/queue/admit")
 def api_queue_admit(body: dict = Body(...),
                     x_fused: str | None = Header(default=None)):
@@ -11384,10 +11405,23 @@ _TURN_END_REASONS = frozenset({"end_turn", "stop_sequence", "max_tokens"})
 _TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
 
 
-def _resend_from(lines: list[str], whole: bool = False) -> str | None:
+# The continue prompts (a comeback, a retry's resume): a turn that started on
+# one is a continue still, never the reader's own words (D1707, D1717).
+_CONTINUE_SAID = frozenset({schedule._said(schedule.COMEBACK_PROMPT),
+                            schedule._said(schedule.RETRY_CONTINUE_PROMPT)})
+
+
+def _resend_from(lines: list[str], whole: bool = False, *,
+                 any_error: bool = False,
+                 seen: set[str] | None = None) -> str | None:
     """`_limit_resend_words` over one window, newest row first: the words, ""
     for "not that case", None when the window ran out before the turn's start
     (`whole`: the window is the whole file, so its start is the turn's).
+
+    `any_error` (`resay_words`, D1717): the turn broke on anything — an API
+    error row of any kind, or a run that died with no reply — not only the
+    usage limit. `seen` collects the uuids of the prompts whose words are
+    returned.
 
     THE WHOLE TURN, not just its newest prompt (D1707): a prompt sent mid-run
     (a steer) after Claude had already worked on an earlier prompt of the
@@ -11398,7 +11432,9 @@ def _resend_from(lines: list[str], whole: bool = False) -> str | None:
     file's start), and any work of Claude's in between is a task to continue.
     Two prompts with nothing between them (one queued behind the other) are
     sent together, oldest first."""
-    limited = False
+    # With `any_error` the turn is taken as broken from the start: the walk
+    # only asks whether Claude did anything in it.
+    limited = any_error
     prompts: list[str] = []
 
     def turn_start() -> str:
@@ -11461,10 +11497,11 @@ def _resend_from(lines: list[str], whole: bool = False) -> str | None:
         if not limited:
             return ""  # a prompt AFTER the limit row: not the limited turn
         words = tasks_store.strip_machinery(raw).strip()
-        if not words or schedule._said(words) == schedule._said(
-                schedule.COMEBACK_PROMPT):
+        if not words or schedule._said(words) in _CONTINUE_SAID:
             return ""
         prompts.append(words)
+        if seen is not None and isinstance(obj.get("uuid"), str):
+            seen.add(obj["uuid"])
     if whole:
         # The file's first turn: the chat's very first message.
         return turn_start()
@@ -11495,6 +11532,181 @@ def _limit_resend_words(path: str) -> str:
         if whole:
             return ""
     return ""
+
+
+def resay_words(path: str, anchor: str = "") -> str | None:
+    """What the Retry of a typed message whose run broke sends (D1717) — the
+    press (`/api/schedule/resay`) and the background job alike, by the rule
+    Retry now uses (D1707): the reader's own words, IN FULL from the
+    transcript (never the listing's cut body), when the turn broke before
+    Claude replied or called a tool; else `schedule.RETRY_CONTINUE_PROMPT`, so
+    work already done is resumed, not restarted. Attachments are not carried
+    (as Retry now's).
+
+    `anchor` is the failed prompt's record uuid (the listing message's): own
+    words that are not that prompt's are not trusted. None when the
+    transcript cannot be read or the prompt is not found in it."""
+    if not path:
+        return None
+    for size in _RESEND_WINDOWS:
+        lines, whole = _tail_window(path, size)
+        if lines is None:
+            return None
+        seen: set[str] = set()
+        found = _resend_from(lines, whole, any_error=True, seen=seen)
+        if found is not None:
+            if not found:
+                return schedule.RETRY_CONTINUE_PROMPT
+            return found if not anchor or anchor in seen else None
+        if whole:
+            return None
+    return None
+
+
+# ---- the background retry's reading of a row (D1717) -------------------------
+
+#: How old a blocked streak may be and still be retried by the background job.
+AUTO_RETRY_MAX_AGE_S = 7 * 24 * 3600.0
+
+#: The background job's small store (`auto_retry`, in `tasks_store.STATE_DIR`):
+#: `since` — when each task's current blocked streak began — and `accounts`.
+AUTO_RETRY_FILE = "auto_retry.json"
+
+# The marks every retry road stamps on the message it makes (D1707, D1716,
+# D1717): a message carrying one is a retry, never a new ask.
+_RETRY_MARKS = ("retry_of", "resent_from", "resay_of")
+
+
+class RetryContext:
+    """What `auto_retry_road` reads beside the row, read once per listing build
+    or job pass: the scheduler's entries by id, the ids already asked again
+    (`resent_from`), the stored streak starts, the enabled agents (None: all)."""
+
+    def __init__(self, entries: list[dict], since: dict,
+                 backends: set[str] | None) -> None:
+        self.by_id = {str(e.get("id") or ""): e for e in entries}
+        self.reasked = {str(e.get("resent_from")) for e in entries
+                        if e.get("resent_from")}
+        self.since = since
+        self.backends = backends
+
+
+def retry_context(entries: list[dict] | None = None) -> RetryContext:
+    if entries is None:
+        entries = schedule.list_entries()
+    stored = tasks_store.load_state(AUTO_RETRY_FILE).get("since")
+    try:
+        backends: set[str] | None = set(agent_registry.enabled_ids())
+    except Exception:  # noqa: BLE001 — unknown agents: none is held back
+        backends = None
+    return RetryContext(entries, stored if isinstance(stored, dict) else {},
+                        backends)
+
+
+def _streak_marks(row: dict, ctx: RetryContext) -> tuple[float, float]:
+    """`(the newest listed ask that is NOT a retry — its run time; 0.0 when
+    every listed message is one, the oldest listed message's time)`. A retry
+    is a message one of the retry roads made (`_RETRY_MARKS`) or a continue
+    prompt (a comeback, a resume)."""
+    oldest = 0.0
+    for m in row.get("messages") or []:
+        at = float(m.get("ran_at") or m.get("at") or 0.0)
+        entry = ctx.by_id.get(str(m.get("entry_id") or "")) \
+            if m.get("entry_id") else None
+        retry = (bool(entry) and any(k in entry for k in _RETRY_MARKS)) \
+            or schedule._said(m.get("body")) in _CONTINUE_SAID
+        if not retry and at:
+            return at, at
+        if at:
+            oldest = min(oldest, at) if oldest else at
+    return 0.0, oldest
+
+
+def blocked_since(row: dict, ctx: RetryContext) -> float:
+    """When this task's CURRENT blocked streak began (D1717) — what the seven
+    days are counted from, never `last_active`, which every failed retry
+    moves. The stored first sighting (`auto_retry` writes it, so it outlives
+    restarts and a retry chain longer than the listing's window), unless the
+    person has asked something new since; with nothing stored, the newest ask
+    that is not a retry, else the oldest listed message, else `last_active`."""
+    person, oldest = _streak_marks(row, ctx)
+    stored = ctx.since.get(str(row.get("key") or ""))
+    if isinstance(stored, (int, float)) and not isinstance(stored, bool) \
+            and stored > 0 and not person > stored + 1.0:
+        return float(stored)
+    return person or oldest or float(row.get("last_active") or 0.0)
+
+
+def _resend_road(row: dict, entry_id: str, ctx: RetryContext) -> tuple[str, str]:
+    """The resend road for this entry, or none. Only an entry whose run
+    learned THIS row's session: `_resend` continues that conversation. One
+    that never got a session (an error before the CLI minted one) would make a
+    NEW conversation and leave this row blocked, so it is asked again at most
+    once — never when any re-ask of it exists, by a press or a pass, and never
+    when it is itself a re-ask (no chain of new conversations)."""
+    entry = ctx.by_id.get(entry_id)
+    if entry is None:
+        return "", ""
+    learned = str(entry.get("claude_session_id") or "")
+    if learned:
+        same = learned == str(row.get("session_id") or "")
+        return ("resend", entry_id) if same else ("", "")
+    if entry_id in ctx.reasked or entry.get("resent_from"):
+        return "", ""
+    return "resend", entry_id
+
+
+def auto_retry_road(row: dict, now: float,
+                    ctx: RetryContext | None = None) -> tuple[str, str]:
+    """`(road, ref)`: how the background job retries this listing row —
+    the road its Retry button takes (D1716) — or `("", "")` when it does not.
+
+      * `("limit", "")`: paused on the usage limit — `limit_retry`, Retry now;
+      * `("resend", <entry>)`: a scheduled message's run broke — `schedule.resend`
+        (`_resend_road` says which entries);
+      * `("resay", <anchor>)`: a typed message's run broke — `schedule.resay`
+        with `resay_words` read off the transcript by the prompt's uuid.
+
+    Only a BLOCKED row (never running, waiting on a card, queued, done or
+    archived) of an enabled agent whose blocked streak began at most
+    `AUTO_RETRY_MAX_AGE_S` ago (`blocked_since`). A failed row with a message
+    still waiting (`next_run`) is left to it; a limited row's comeback booked
+    for later does not stop it (Retry now leaves the comeback where it is),
+    one already due does. The re-run reads the same messages `rerunAction`
+    (tasks-lib) does, newest first."""
+    if row.get("status") != "blocked":
+        return "", ""
+    ctx = ctx if ctx is not None else retry_context()
+    if ctx.backends is not None \
+            and str(row.get("backend") or "claude") not in ctx.backends:
+        return "", ""
+    if now - blocked_since(row, ctx) > AUTO_RETRY_MAX_AGE_S:
+        return "", ""
+    messages = row.get("messages") or []
+    if any(m.get("state") == schedule.SENDING for m in messages):
+        return "", ""
+    reason = str(row.get("blocked_reason") or "")
+    next_run = float(row.get("next_run") or 0.0)
+    if reason == "usage_limit":
+        if not row.get("session_id") or (next_run and next_run <= now):
+            return "", ""
+        return "limit", ""
+    if reason not in ("failed", "") or next_run:
+        return "", ""
+    for m in messages:
+        state = m.get("state")
+        if state in (schedule.PENDING, schedule.SENDING):
+            continue
+        if m.get("entry_id"):
+            if state in (schedule.SENT, schedule.ERROR):
+                return _resend_road(row, str(m["entry_id"]), ctx)
+            continue
+        if (m.get("kind") == "chat" and m.get("anchor")
+                and str(m.get("body") or "").strip()
+                and row.get("session_id")
+                and (row.get("target") or row.get("project"))):
+            return "resay", str(m["anchor"])
+    return "", ""
 
 
 @router.post("/api/tasks/limit/retry")
@@ -11531,6 +11743,16 @@ def api_limit_retry(body: dict = Body(...),
     key = str(body.get("key") or body.get("session_id") or "").strip()
     if not key:
         return _error("key: required", status=400)
+    return limit_retry(key, body)
+
+
+def limit_retry(key: str, body: dict, tasks: dict[str, dict] | None = None):
+    """`api_limit_retry` past its guard: the 200 payload, or the error
+    response. ONE ROAD for the press and the background job (D1716, D1717):
+    `auto_retry` calls this with `{"key": key}`, so a job's retry runs on the
+    row's model, effort and agent and joins a press exactly as a second press
+    would. `tasks`: a `_collect()` the caller already made (one per job pass,
+    not one per retry); else one is made here."""
     if tasks_store.pending_entry(key):
         return _error("this task has no conversation to continue yet",
                       status=400)
@@ -11544,7 +11766,7 @@ def api_limit_retry(body: dict = Body(...),
     pressed = {k: v for k, v in (("model", model), ("effort", effort))
                if v is not None}
     comeback = bool(schedule.pending_comebacks(session))
-    task = _collect().get(key)
+    task = (_collect() if tasks is None else tasks).get(key)
     if task is None and not comeback:
         return _error(f"no task with key {key!r}", status=404)
     rec = None

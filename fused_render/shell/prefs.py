@@ -497,6 +497,13 @@ def chat_recap_enabled() -> bool:
     return read_prefs().get("chat_recap_enabled") is not False
 
 
+def auto_retry_blocked_enabled() -> bool:
+    """Whether the server's background job retries blocked tasks when usage is
+    back or the signed-in account changes (default ON — only a stored `false`
+    is off, D1717). Read fresh on every pass of the job."""
+    return read_prefs().get("auto_retry_blocked") is not False
+
+
 def canvas_shot_slow_fallback_enabled() -> bool:
     """Whether a canvas screenshot that the native still could not take
     (Screen Recording denied, the window behind another) may fall back to
@@ -1314,6 +1321,8 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
+        # Blocked tasks retry themselves (default on, D1717).
+        "auto_retry": {"enabled": auto_retry_blocked_enabled()},
         # The Santa hat and header snow, Dec 1 – Jan 7 (default on, D1683).
         "holiday_decorations": {"enabled": holiday_decorations_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
@@ -1704,6 +1713,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
+        if "auto_retry_blocked" in body:
+            value = body.get("auto_retry_blocked")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'auto_retry_blocked' must be a boolean"},
+                                    status_code=400)
+            prefs["auto_retry_blocked"] = value
+            changed = True
         if "holiday_decorations_enabled" in body:
             value = body.get("holiday_decorations_enabled")
             if not isinstance(value, bool):
@@ -2086,7 +2102,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "
                           "'project_queue_enabled', "
-                          "'chat_recap_enabled', "
+                          "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'browser_tabs_enabled', "
@@ -2109,6 +2125,15 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 status_code=400,
             )
         _store(prefs)
+    if "auto_retry_blocked" in body or any(
+            k in body for k in ("claude_enabled", "copilot_enabled",
+                                "codex_enabled", "gemini_enabled",
+                                "opencode_enabled", "cursor_enabled")):
+        # AFTER the write: every blocked row's "retries automatically" reads
+        # the switch and the enabled agents (D1717) — the listing is rebuilt.
+        from fused_render import tasks_watch
+
+        tasks_watch.notify_all()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases
         # (experts/seed.py), and their first seed runs git in each new home.

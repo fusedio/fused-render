@@ -9,6 +9,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { Task, TaskMessage } from "@platform/lib/api";
 
 const { TaskStuckBanner } = await import("./TaskStuckBanner");
+const { StuckBanner } = await import("@platform/ui/StuckBanner");
 
 const realFetch = globalThis.fetch;
 let release: (() => void) | null = null;
@@ -94,5 +95,18 @@ describe("TaskStuckBanner", () => {
     act(() => buttons(r)[0].props.onClick());
     await act(async () => { release?.(); await new Promise((ok) => setTimeout(ok, 0)); });
     expect(said).toEqual([""]);
+  });
+
+  // D1717: a task the server's job will retry says so; one it skips does not.
+  test("the line says it retries by itself only on a task the job takes", () => {
+    const line = (t: Task) => mount(t).r.root.findByType(StuckBanner).props.line as string;
+    expect(line(task("p"))).toBe("This task stopped with an error.");
+    expect(line(task("q", { auto_retry: true }))).toBe("This task stopped with an error. Retries automatically.");
+    expect(line(task("s", { blocked_reason: "usage_limit" }))).toBe("This task hit the usage limit.");
+    expect(line(task("t", { blocked_reason: "usage_limit", auto_retry: true }))).toBe(
+      "This task hit the usage limit. Retries automatically when usage is back.",
+    );
+    // The Retry button stays: a person may still press it.
+    expect(words(mount(task("u", { auto_retry: true })).r)).toEqual(["Retry", "Mark as archived"]);
   });
 });

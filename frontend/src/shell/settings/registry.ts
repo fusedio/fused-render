@@ -330,6 +330,14 @@ const ENTRIES = [
     badge: "Beta",
   },
   {
+    id: "auto-retry",
+    group: "tasks",
+    section: "Running",
+    label: "Auto-retry blocked tasks",
+    description: "Retries blocked tasks when usage is back or you switch accounts.",
+    keywords: "retry blocked usage limit account seat switch automatic",
+  },
+  {
     id: "chat-recap",
     group: "tasks",
     section: "Summaries & notifications",

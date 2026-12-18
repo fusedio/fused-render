@@ -16,6 +16,7 @@ import {
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
+  putAutoRetryBlocked,
   putTaskSummaryTitlesEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
@@ -69,6 +70,20 @@ export function ChatRecapControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.chat_recap?.enabled !== false}
       put={putChatRecapEnabled}
       after={(next) => publishChatRecapEnabled(next.chat_recap?.enabled !== false)}
+      onChange={onChange}
+    />
+  );
+}
+
+// Blocked tasks retry themselves (D1717). Default on. The server's job reads
+// the switch on every pass and the next listing carries the rows' words, so
+// no publish.
+export function AutoRetryControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="auto-retry"
+      checked={prefs.auto_retry?.enabled !== false}
+      put={putAutoRetryBlocked}
       onChange={onChange}
     />
   );
