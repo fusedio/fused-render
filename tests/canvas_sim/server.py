@@ -26,6 +26,8 @@ import time
 import tomllib
 import zipfile
 
+import httpx
+
 from fused_render import canvas_snapshot
 
 FOLDER = canvas_snapshot.FOLDER_TYPE
@@ -481,6 +483,12 @@ class SimProcs:
             for rel, data in s.export().items():
                 zf.writestr(rel, data)
         return 0, buf.getvalue(), b""
+
+    def api(self, env, method, path, **request):
+        ref = path.split("/")[3]
+        if path.endswith("/export-toml"):
+            return httpx.Response(200, content=self._zip([ref])[1]), None
+        return httpx.Response(200, json=self._by_id(ref).manifest()), None
 
     def _lease(self, args):
         # [acquire|release, <collection_id>, <owner>, <ttl_s>]

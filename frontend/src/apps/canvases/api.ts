@@ -797,6 +797,9 @@ export const setCanvasFavourite = (env: WorkbenchEnv, id: string, on: boolean) =
     on,
   });
 
+export const prepareCreateCanvas = (env: WorkbenchEnv) =>
+  postJson<{ ok: boolean }>("/api/canvases/create/prepare", { env }).catch(() => undefined);
+
 export const createCanvas = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; name: string }>("/api/canvases/create", { name, env });
 

@@ -65,6 +65,7 @@ import {
   createCanvas,
   deleteCanvas,
   importCanvas,
+  prepareCreateCanvas,
   getCanvasesStatus,
   getCanvasFavourites,
   getCanvasPreviews,
@@ -1338,7 +1339,10 @@ export default function Canvases() {
                   and duplicate rule need the names. */}
               <button
                 className="btn btn-primary canvases-new"
-                onClick={() => setCreating(true)}
+                onClick={() => {
+                  setCreating(true);
+                  if (env) void prepareCreateCanvas(env);
+                }}
                 disabled={existingNames === null}
               >
                 <Plus className="canvases-new-icon" aria-hidden />
