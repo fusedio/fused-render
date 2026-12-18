@@ -82,7 +82,7 @@ export function CanvasGhost({ src, file, up }: { src: string; file: string; up: 
         // the pointer: what is under it is what the user is waiting for.
         zIndex: 1,
         pointerEvents: "none",
-        opacity: phase === "shown" ? 1 : 0,
+        opacity: phase === "shown" ? 0.99 : 0,
         transition: phase === "leaving" ? `opacity ${GHOST_FADE_MS}ms ease-out` : "none",
       }}
     />
