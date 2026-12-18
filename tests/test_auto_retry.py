@@ -332,14 +332,10 @@ def test_a_running_probe_that_replied_says_the_account_works(
     assert _pass()["verdicts"] == {"claude": auto_retry.WORKS}
 
 
-def test_a_limit_waits_for_its_reset_then_goes_with_no_page_open(
+def test_a_limit_task_is_probed_on_the_cycle_before_its_reset(
         projects_dir, target, plan, spawned):
     _limited(projects_dir, target, resets_in=3600.0)
-    assert _pass().get("probed", []) == []
-    assert _cycle_pass(now=time.time() + 1800).get("probed", []) == []
-    # The reset plus the comeback's grace: it goes, whatever the cycle says.
-    later = time.time() + 3600 + schedule.COMEBACK_GRACE_S + 5
-    assert _pass(advance=1.0, now=later)["probed"] == [LIMITED]
+    assert _pass()["probed"] == [LIMITED]
     assert _by_session(spawned) == [LIMITED]
 
 
@@ -357,16 +353,20 @@ def test_a_limit_with_no_reset_time_follows_the_cycle(projects_dir, target,
     assert _pass()["probed"] == [LIMITED]
 
 
-def test_an_account_change_probes_at_once_even_before_the_reset(
+def test_an_account_change_probes_at_once_before_the_next_cycle(
         projects_dir, target, plan, spawned):
     _limited(projects_dir, target, resets_in=3600.0)
-    assert _pass().get("probed", []) == []  # learns the account
+    # The cycle probes a limit task too, before its reset (a seat moved to
+    # another plan lifts the limit under the same login).
+    assert _pass()["probed"] == [LIMITED]
+    _settle(projects_dir, "failed", api_error="You've hit your session limit")
+    assert _pass(advance=1.0)["verdicts"] == {"claude": auto_retry.FAILS}
+    # Well inside the cycle: nothing goes…
+    assert _pass(advance=5.0).get("probed", []) == []
+    # …until the account changes: at once, one probe for the change.
     plan.account = "b@example.com"
     assert _pass(advance=60.0)["probed"] == [LIMITED]
-    # One probe per change: its failure is an ordinary verdict.
-    _settle(projects_dir, "failed", api_error="You've hit your session limit")
-    assert _pass(advance=60.0)["verdicts"] == {"claude": auto_retry.FAILS}
-    assert len(spawned) == 1
+    assert len(spawned) == 2
 
 
 def test_a_due_comeback_is_not_doubled(projects_dir, target, plan, spawned):
@@ -868,11 +868,12 @@ def test_a_switch_made_while_the_app_was_closed_is_seen(
         projects_dir, target, plan, spawned):
     _limited(projects_dir, target)
     _pass()  # learns A, and keeps it on disk
-    assert spawned == []
+    before = tasks_store.load_state(tasks_mod.AUTO_RETRY_FILE)["accounts"]
     auto_retry.reset_for_tests()  # the app restarts…
     plan.account = "b@example.com"  # …after a switch made while it was closed
-    assert _pass()["probed"] == [LIMITED]
+    _pass()
     stored = tasks_store.load_state(tasks_mod.AUTO_RETRY_FILE)["accounts"]
+    assert stored != before  # the new account is seen and kept
     assert "b@example.com" not in json.dumps(stored)  # a hash, not the email
 
 

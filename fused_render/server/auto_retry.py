@@ -29,9 +29,11 @@ NOT work: nothing else goes, and the next cycle probes the same oldest task
 again. No verdict after `ABANDON_CYCLES` cycles: dropped, another goes.
 
 WHEN THE PROBE GOES: every `cycle_s()` (two minutes, monotonic, counted from
-the last verdict); at once when a limit-blocked task's own reset (+
-`schedule.COMEBACK_GRACE_S`) passes — a limit task is not probed before its
-reset, and a comeback already due is the scheduler's (`tasks.auto_retry_road`)
+the last verdict), limit-blocked tasks included (a seat moved to another plan
+lifts the limit under the same login; a probe into a shut window fails at once
+and spends nothing); at once when a limit-blocked task's own reset (+
+`schedule.COMEBACK_GRACE_S`) passes — a comeback already due is the
+scheduler's (`tasks.auto_retry_road`)
 — and at once when the signed-in account changes (local files, every
 `ACCOUNT_EVERY_S`, kept on disk as a hash), ignoring reset times.
 
@@ -558,8 +560,8 @@ def _act(backends: list[str], now: float, mono: float) -> dict:
 
 def _maybe_probe(backend: str, account: list[_Candidate], tick: _Tick,
                  now: float, cycle: float) -> None:
-    """Send the probe when it is due: an account change (every account task,
-    reset or not), a limit's reset passed, or the cycle."""
+    """Send the probe when it is due: an account change, a limit's reset
+    passed, or the cycle — over every account-level task, limits included."""
     mono = tick.mono
     changed = backend in _state.account_probe
     reset_due = [c for c in account if c.due and now >= c.due
@@ -567,8 +569,10 @@ def _maybe_probe(backend: str, account: list[_Candidate], tick: _Tick,
     if not (changed or reset_due
             or mono >= _state.next_probe.get(backend, float("-inf"))):
         return
-    pool = account if changed else [c for c in account
-                                    if not (c.due and now < c.due)]
+    # A LIMIT TASK IS PROBED LIKE ANY OTHER (owner, 2026-12-18): a seat moved
+    # to another plan lifts the limit under the same login, and a probe into
+    # a window still shut fails at once and spends nothing.
+    pool = account
     if not pool:
         _state.account_probe.discard(backend)
         _state.next_probe[backend] = mono + cycle
