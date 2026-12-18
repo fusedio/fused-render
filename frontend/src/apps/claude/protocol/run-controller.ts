@@ -1308,14 +1308,25 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  row's own time, so it can only miss a resume, never invent one), and
    *  replaced by the transcript's own stamp once a refresh carries it. */
   let limitAnchor: { sid: string; at: number } | null = null;
-  /** The probe road stripped a limit row from under a re-sent line
+  /** The probe road stripped a limit row (or a run-ending failure's) from under a re-sent line
    *  (`stripAfterLastUser`): the next reply retires the card it leaves
    *  behind (`retireErrors` `orphan`). Off again with the card, and when a
    *  new failure is reported. */
   let limitRowStripped = false;
+  /** The card a RUN-ENDING failure put up (`reportTrouble` with `runEnd`), and
+   *  when. Held by identity: a card that was replaced, cleared or filed by a
+   *  mid-run refusal ("Could not send") is not this one. A refresh or probe
+   *  that shows the chat going on past it can retire it even when its row
+   *  never reached (or is no longer in) the log. */
+  let runEndCard: { trouble: Trouble; at: number; startedAt: number | null } | null = null;
+  const isRunEndCard = (card: Trouble | null | undefined): boolean =>
+    !!card && !!runEndCard && runEndCard.trouble === card;
 
   /** Clearing the slot — the one write that is not a failure. */
-  const clearTrouble = () => emit({ trouble: null });
+  const clearTrouble = () => {
+    runEndCard = null;
+    emit({ trouble: null });
+  };
 
   /**
    * A failure, in BOTH halves.
@@ -1331,7 +1342,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *
    * `emit` once, not twice: two patches would paint an intermediate transcript.
    */
-  const reportTrouble = (trouble: Trouble, runEnd = false) => {
+  const reportTrouble = (trouble: Trouble, runEnd = false, startedAt: number | null = null) => {
     const row: ErrorTurn = {
       role: "error",
       key: nextKey("e"),
@@ -1346,6 +1357,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       limitAnchor = { sid: state.sessionId, at: wallClock() / 1000 };
     }
     limitRowStripped = false;
+    runEndCard = runEnd ? { trouble, at: wallClock() / 1000, startedAt } : null;
     emit({ trouble, turns: [...state.turns, row] });
   };
 
@@ -1353,8 +1365,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const addError = (message: string, fromAgent = false) =>
     reportTrouble(troubleFromMessage(message, fromAgent, undefined, curBackend()));
   /** The error a run ENDED on (`ErrorTurn.runEnd`). */
-  const addRunError = (message: string) =>
-    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true);
+  const addRunError = (message: string, startedAt: unknown = null) => {
+    const stamp = Number(startedAt);
+    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true, stamp > 0 ? stamp : null);
+  };
 
   /**
    * A REPLY LANDED, SO WHATEVER THE RED ROWS REPORTED IS OVER. A failure card
@@ -1456,12 +1470,16 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // limit row left for it to describe, a reply is proof enough — on the
       // roads that know the reply came AFTER the limit (`orphan`: a live run's
       // own reply, or a probe whose match stripped the limit row).
+      // …AND THE SAME FOR ANY RUN-ENDING FAILURE (`runEndCard`): the card of a
+      // run that died on a past-due subscription or a 500 is as over as a
+      // limit's once a reply lands under it with no row left to retire.
       const orphanLimit =
         !!opts.orphan &&
         !!card &&
         lastReply >= 0 &&
-        isPlanLimit({ text: card.message, quota: card.quota }) &&
-        !state.turns.some((t) => t.role === "error" && isPlanLimit(t));
+        (isPlanLimit({ text: card.message, quota: card.quota })
+          ? !state.turns.some((t) => t.role === "error" && isPlanLimit(t))
+          : !opts.limitOnly && isRunEndCard(card) && !state.turns.some((t) => t.role === "error" && t.runEnd));
       const noteOver = (t: Turn, i: number): boolean => noteGoes(t, i) || (orphanLimit && t.role === "note" && t.retire === "limit");
       const notesGo = state.turns.some((t, i) => noteOver(t, i));
       if (orphanLimit || notesGo) {
@@ -1472,7 +1490,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       }
       hadLimit = orphanLimit;
     }
-    if (!state.trouble) limitRowStripped = false;
+    if (!state.trouble) {
+      limitRowStripped = false;
+      runEndCard = null;
+    }
     // A RETIRED LIMIT FREES ITS RUN'S MARK: the run went on past it, so a limit
     // the same run hits AGAIN (a wake that ran into the window once more) is a
     // new one and gets its own row, card and comeback, not the old dedupe's
@@ -2755,8 +2776,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // The comeback is gated on ownership like the stop note below: a
           // superseded loop's end must not print or schedule anything.
           if (end.error && limitHit(poll.quota) && loopSeq === seat) {
-            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error);
-          } else if (end.error) addRunError(end.error);
+            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error, poll.turn_started_at);
+          } else if (end.error) addRunError(end.error, poll.turn_started_at);
           // A REPLY LANDED (text kept, a bubble on screen): whatever the red
           // rows reported is over. `keepText` and not "no note": a reply that
           // finished before a stop landed is still a reply, and an empty end
@@ -4277,6 +4298,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // the conversation arriving, which carries its own agent.
     setParam({ backend: null }, "replace");
     backendSeeded = !!opts.backend;
+    runEndCard = null;
     emit({
       sessionId,
       ...(leaving ? { status: "idle" as const, runId: null } : {}),
@@ -4787,7 +4809,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // run answering that line now is the retry of it (the limit ended
           // the run before, which would have come back as `poll.error`), so
           // the reply it brings retires the card that row was holding up.
-          if (state.turns.slice(cut + 1).some((t) => t.role === "error" && isPlanLimit(t)))
+          // A failure that is NOT the limit has no comeback re-sending its
+          // line, so the run is the retry of it only when it started after
+          // the failure: its `turn_started_at` is later than the failed run's
+          // (both the server's stamps, epoch seconds). A failure that
+          // carried no stamp cannot be compared, so its card stays.
+          const retryOfEnd =
+            !!runEndCard &&
+            runEndCard.startedAt !== null &&
+            Number(poll.turn_started_at || 0) > runEndCard.startedAt;
+          if (
+            state.turns
+              .slice(cut + 1)
+              .some((t) => t.role === "error" && (isPlanLimit(t) || (!!t.runEnd && retryOfEnd)))
+          )
             limitRowStripped = true;
           emit({ turns: state.turns.slice(0, cut + 1) });
         }
@@ -4940,7 +4975,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const reportProbeError = (message: string) => {
           if (limitHit(probeQuota) && scheduleComeback(runId, message, probeQuota)) return;
           // The run ENDED on it, like `pollLoop`'s own end (`ErrorTurn.runEnd`).
-          addRunError(message);
+          addRunError(message, poll.turn_started_at);
         };
         // A STOP IS NOT A FAILURE, HOWEVER THIS FRAME CAUGHT UP WITH IT (Akshil,
         // 2026-10-12: a reload moments after Stop on a fresh chat drew the
@@ -5265,6 +5300,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
   /** When the newest plan-limit row in `turns` happened (its transcript
    *  `at`, epoch seconds), null when it holds none or the row carries no
    *  stamp (a live row, an older server). */
+  /** The newest run-ending failure row's own instant, or null when there is
+   *  none or it carries no stamp. */
+  function runEndAt(turns: readonly Turn[]): number | null {
+    let at: number | null = null;
+    for (const t of turns) if (t.role === "error" && t.runEnd) at = typeof t.at === "number" ? t.at : null;
+    return at;
+  }
+
   function limitAt(turns: readonly Turn[]): number | null {
     let at: number | null = null;
     let seen = false;
@@ -5280,13 +5323,21 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  that happened at `at`? An assistant row OPENED after that instant, and no
    *  limit row after it. Never by the clock passing the reset, and false when
    *  the limit's instant is unknown (null) or a reply carries no stamp. */
-  function resumedPastLimit(at: number | null, next: readonly Turn[]): boolean {
+  function resumedPastLimit(at: number | null, next: readonly Turn[], anyError = false): boolean {
     if (at === null) return false;
     let lastReply = -1;
     next.forEach((t, i) => {
-      if (t.role === "assistant" && typeof t.at === "number" && t.at > at) lastReply = i;
+      // For an ordinary failure the reply has to SAY something (`hasWords`):
+      // a tool-only retry that may die again resolves nothing.
+      if (
+        t.role === "assistant" &&
+        typeof t.at === "number" &&
+        t.at > at &&
+        (!anyError || hasWords(t.text, t.segments ?? []))
+      )
+        lastReply = i;
     });
-    return lastReply >= 0 && !next.slice(lastReply).some((t) => t.role === "error" && isPlanLimit(t));
+    return lastReply >= 0 && !next.slice(lastReply).some((t) => t.role === "error" && (anyError || isPlanLimit(t)));
   }
 
   async function refreshHistory(sessionId: string): Promise<void> {
@@ -5354,9 +5405,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const at = limitCard ? (limitAt(turns) ?? limitAt(state.turns) ?? kept) : null;
       const limitGone = limitCard && resumedPastLimit(at, turns);
       limitAnchor = limitGone || at === null ? null : { sid: sessionId, at };
+      // A RUN-ENDING FAILURE THAT IS NOT THE LIMIT (a past-due subscription, a
+      // 500): the same proof, a reply opened after the card's own instant with
+      // no failure after it.
+      // Dated by the failure row's own transcript stamp when the rows carry
+      // one (this window's clock may be skewed against the CLI's).
+      const endAt = !limitCard && isRunEndCard(card) ? (runEndAt(turns) ?? runEndAt(state.turns) ?? runEndCard!.at) : null;
+      const endGone = endAt !== null && resumedPastLimit(endAt, turns, true);
+      if (endGone) runEndCard = null;
       emit({
         turns,
-        ...(limitGone ? { trouble: null } : {}),
+        ...(limitGone || endGone ? { trouble: null } : {}),
         ...(res.transcript && res.transcript.path ? { transcript: res.transcript } : {}),
         // The rows this refresh just brought in are exactly what moved the
         // window, so the meter moves with them — this is the whole refresh
