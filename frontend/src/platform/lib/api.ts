@@ -7329,6 +7329,10 @@ export interface ScheduledMessage {
   retry_of?: string;
   // An "Ask again" copy of the entry named (`schedule.resend`).
   resent_from?: string;
+  // A typed message said again by Retry (`schedule.resay`, D1717).
+  resay_of?: string;
+  // The auto-retry job's own re-ask (D1717).
+  auto_retry?: boolean;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];
