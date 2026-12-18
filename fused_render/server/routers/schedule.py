@@ -857,7 +857,7 @@ def api_schedule_run_now(body: dict = Body(...),
                 "task_id": tasks_api._task_number(task_key, tasks),
                 **ahead}
     if result.get("held"):
-        # HELD BEHIND A LIVE TURN IS NOT A REFUSAL (D1712): the entry stays
+        # HELD BEHIND A LIVE TURN IS NOT A REFUSAL (D1716): the entry stays
         # pending and goes when that turn ends. A 409 here read as "Retry did
         # not go through" and invited a second press — a second message.
         return {"ok": False, "reason": "held", "entry": result["entry"],

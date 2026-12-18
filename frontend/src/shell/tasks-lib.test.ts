@@ -2074,7 +2074,7 @@ describe("taskRunIntent", () => {
   });
 });
 
-// D1712: the List row and the Board card re-run what the drag and the red
+// D1716: the List row and the Board card re-run what the drag and the red
 // chat's Retry re-run — a typed message included.
 describe("rowRunIntent", () => {
   it("re-says a typed message the way the drop does", () => {

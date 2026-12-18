@@ -162,10 +162,11 @@ import {
   type Viewable,
   AgentProvider,
 } from "./ui";
-import { WaitingBar, waitingKind } from "./ui/WaitingBar";
+import { WaitingBar, waitingKind, waitingSecretLabel } from "./ui/WaitingBar";
 import {
   answerTextOf,
   composerCardPlaceholder,
+  composerSecret,
   composerCardRoute,
   composerCards,
   composerQuestion,
@@ -203,7 +204,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
-import { PlaceSwitchRow } from "./ui/PlaceSwitchRow";
+import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -372,6 +373,9 @@ export interface ClaudeChatProps {
    *  its place's name and the press that opens a new chat there. Given, a
    *  chat whose place is not the active tab's says so in its composer. */
   newTaskHere?: NewTaskHere;
+  /** NO "BACK TO CHATS" IN THE HEAD (D1711; the workspace's panel beside the
+   *  Tasks page): the list Back would go to is the page beside the chat. */
+  noBack?: boolean;
   params: ChatParamsSource;
   /** A HOST stated this conversation's model/effort through `ChatMount`'s
    *  `model`/`effort` props, so the `model`/`effort` params on this mount's
@@ -1503,7 +1507,7 @@ function ChatBody(props: ChatBodyProps) {
   /** That entry once the poll saw it leave pending, until its verdict. */
   const [retryFiredId, setRetryFiredId] = useState("");
   /** What the last Retry now press said when it did not simply go — the
-   *  banner's note line. Cleared with the session and by a later turn (D1712). */
+   *  banner's note line. Cleared with the session and by a later turn (D1716). */
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -3371,6 +3375,9 @@ function ChatBody(props: ChatBodyProps) {
   const cardPlaceholder = inChat
     ? composerCardPlaceholder(state.permissions, typingGuard.held)
     : null;
+  // While a secret card is open nothing the box holds is saved as the chat's
+  // draft: a password typed there by mistake must not reach the server.
+  const holdsSecretCard = inChat && !!composerSecret(state.permissions);
   const boxAnswer = useMemo<ComposerAnswer | null>(
     () =>
       boxQuestionId
@@ -4471,7 +4478,7 @@ function ChatBody(props: ChatBodyProps) {
               if (notes.notes.length) annRef.current?.markSent(notes.notes);
               putDownQueuedShot();
               // ADMITTED: the old warnings go now, not under the queued row
-              // (D1712).
+              // (D1716).
               controller.dismissWarnings();
               const entryId = String(verdict.entry?.id ?? "");
               // …and if this chat still has no session, THIS is the entry every
@@ -5210,8 +5217,13 @@ function ChatBody(props: ChatBodyProps) {
         // deny — the line then opens a fresh turn instead of coming back "no
         // run to attach", and nothing typed is lost either way.
         dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
-      const notice = (title: string) => notify({ title, tone: "error" });
-      void runComposerCardRoute(route, text, { controller, strand, notice, send });
+      const notice = (title: string, tone: "info" | "error" = "error") => notify({ title, tone });
+      const focusCard = (id: string) => {
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-perm-id]"))) {
+          if (el.dataset.permId === id) el.querySelector("input")?.focus();
+        }
+      };
+      void runComposerCardRoute(route, text, { controller, strand, notice, focusCard, send });
       return true;
     },
     [cardRouteFor, controller, strand, dispatchSend],
@@ -5799,6 +5811,7 @@ function ChatBody(props: ChatBodyProps) {
         });
       },
       answerQuestion: controller.answerQuestion,
+      answerSecret: controller.answerSecret,
       decidePlan: controller.decidePlan,
       dismissCard: controller.dismissCard,
       // Stop for every window on this chat (`onStop`'s road): another
@@ -6042,7 +6055,7 @@ function ChatBody(props: ChatBodyProps) {
     leaderId,
     inChat,
     // A Retry now press watching its entry needs the rows with the queue off
-    // too (D1712).
+    // too (D1716).
     watchRows: !!retryQueuedId || !!retryFiredId,
     navLocked: ann.locked,
     followBottom,
@@ -6263,7 +6276,7 @@ function ChatBody(props: ChatBodyProps) {
    *  the log carries the press instead, so it is on screen exactly once. */
   const comebackBanner = sched.comebackBooked;
   // ONE PRESS IN FLIGHT PER SESSION, shared with every Retry now for it — the
-  // Tasks page's included (D1712).
+  // Tasks page's included (D1716).
   const limitRetrying = useLimitRetrying(state.sessionId ?? "");
   // The press is spent once the RETRY'S turn has run and ended (`sched.busy`
   // covers one the scheduler runs that this chat has not adopted), or the chat
@@ -6325,17 +6338,17 @@ function ChatBody(props: ChatBodyProps) {
     setRetryPressed(false);
     setRetryQueuedId("");
     setRetryFiredId("");
-    // …and the last press's line: it was about that chat (D1712).
+    // …and the last press's line: it was about that chat (D1716).
     setLimitRetryNote("");
   }, [state.sessionId]);
-  // A turn that runs supersedes the last press's line (D1712).
+  // A turn that runs supersedes the last press's line (D1716).
   useEffect(() => {
     if (running) setLimitRetryNote("");
   }, [running]);
   // THE CHAT'S OWN MODEL AND EFFORT ride with every Retry now: a retry naming
   // none ran on the CLI default (Haiku) while the composer showed Fable. Lent
   // to the one press, so a Retry now from the Tasks page runs on them too
-  // (D1712). A key is sent only when settled: an absent one lets the server
+  // (D1716). A key is sent only when settled: an absent one lets the server
   // fall back to the task row, then the comeback.
   const pickModel = defaults.modelSettled ? defaults.model : "";
   const pickEffort = defaults.effortSettled ? defaults.effort : "";
@@ -6346,7 +6359,7 @@ function ChatBody(props: ChatBodyProps) {
     if (!sid) return;
     return lendLimitRetryPick(sid, () => ({ ...lentPick.current }));
   }, [state.sessionId]);
-  /** EVERY RETRY NOW IN THIS CHAT (D1712): the limit card, the banner over
+  /** EVERY RETRY NOW IN THIS CHAT (D1716): the limit card, the banner over
    *  the composer, the waiting row, "Switch to <Model>" and the red chat's
    *  banner all run this, which runs the one press (`performLimitRetry`). */
   const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }) => {
@@ -6366,7 +6379,7 @@ function ChatBody(props: ChatBodyProps) {
       return;
     }
     const res = out.res;
-    // TAKEN: the old warnings go at once (D1712). A refusal above keeps its
+    // TAKEN: the old warnings go at once (D1716). A refusal above keeps its
     // one line as the newest warning.
     controller.dismissWarnings();
     // An answer that started nothing ("already retrying", a lost claim)
@@ -6381,11 +6394,11 @@ function ChatBody(props: ChatBodyProps) {
     if (out.note && !comebackBanner) controller.addNote(out.note, undefined, { retire: "limit" });
     schedRefresh();
   }, [comebackBanner, controller, schedRefresh, state.sessionId]);
-  /** A non-limit Retry the server took, from the red chat's banner (D1712):
+  /** A non-limit Retry the server took, from the red chat's banner (D1716):
    *  the old warnings go, and its note is said where a Retry now's is. */
   const retriedHere = useCallback((note: string) => {
     controller.dismissWarnings();
-    // A warning note (D1711): it goes with the next turn that lands.
+    // A warning note (D1715): it goes with the next turn that lands.
     if (note) controller.addNote(note, undefined, { retire: "limit" });
     schedRefresh();
   }, [controller, schedRefresh]);
@@ -7523,7 +7536,7 @@ function ChatBody(props: ChatBodyProps) {
     switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
         tone={switchTone}
-        place={
+        switchBack={
           <PlaceTags
             scope={switchAt.scope}
             at={switchAt.at}
@@ -7535,10 +7548,13 @@ function ChatBody(props: ChatBodyProps) {
             pageRoot={switchTone === "where" && switchAt.at.kind !== "canvas" ? null : (props.pageRoot ?? null)}
             sessionId={switchAt.sessionId}
             part="joined"
+            doorFace={<SwitchBackFace name={placeName(chipPath(switchAt.scope, switchAt.at))} />}
+            doorFaceLabel={placeName(chipPath(switchAt.scope, switchAt.at))}
           />
         }
         placePath={chipPath(switchAt.scope, switchAt.at)}
         here={props.newTaskHere.word}
+        hereIsFallback={props.newTaskHere.fallback}
         onNewTask={() => {
           // THE WORDS GO WITH IT (Akshil, 2026-12-15: "new task should carry
           // my words"): handed to the new chat's box, and taken out of this
@@ -7827,7 +7843,9 @@ function ChatBody(props: ChatBodyProps) {
       className="c-task-head"
       {...(inChat && hidePaneBtn ? { preLead: hidePaneBtn } : {})}
       lead={
-        inChat
+        inChat && props.noBack
+          ? null
+          : inChat
           ? {
               kind: "back",
               label: "Back to chats",
@@ -8370,6 +8388,7 @@ function ChatBody(props: ChatBodyProps) {
               <WaitingBar
                 kind={waitKind}
                 agentName={agentLabel(chatBackend)}
+                what={waitingSecretLabel(state.permissions)}
                 showJump
                 onJump={() => jumpToCard.current?.()}
               />
@@ -8388,6 +8407,7 @@ function ChatBody(props: ChatBodyProps) {
                 {...card}
                 {...(placeSwitch ? { lead: placeSwitch } : {})}
                 {...(cardPlaceholder ? { cardPlaceholder } : {})}
+                holdDraft={holdsSecretCard}
                 answer={rcLive ? null : boxAnswer}
                 onBoxActivity={typingGuard.onActivity}
                 {...(agentCaps.bg_tasks && stripTasks.length

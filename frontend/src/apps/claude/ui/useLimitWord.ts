@@ -13,7 +13,7 @@
 // protocol/run-controller `scheduleComeback`), and never twice inside
 // `LIMIT_REFRESH_MS`. A limit is an event, and the two things that can produce
 // one both ring the announcement; so does a chat taking its warnings down
-// (D1711, run-controller `emit`). And WHILE the word is up it is re-read every
+// (D1715, run-controller `emit`). And WHILE the word is up it is re-read every
 // `LIMIT_RECHECK_MS`, so a chat that resumed somewhere that rang nothing here
 // does not stay "paused" in red.
 //
@@ -33,7 +33,7 @@ import { usageLimitStatusWord, type UsageLimitFacts } from "@platform/lib/usage-
  *  every transcript on the machine. */
 export const LIMIT_REFRESH_MS = 5000;
 
-/** While the paused word is showing, how often it is read again (D1711). */
+/** While the paused word is showing, how often it is read again (D1715). */
 export const LIMIT_RECHECK_MS = 30_000;
 
 /** Injectable for the suite's sake, so a test proving the floor does not sleep

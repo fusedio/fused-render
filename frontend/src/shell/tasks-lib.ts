@@ -2831,7 +2831,7 @@ export type RowRunIntent =
   | (Omit<TaskRunIntent, "kind"> & Extract<DropAction, { kind: "resay" }>);
 
 /**
- * ONE RE-RUN FOR EVERY SURFACE (D1712): the List row's and the Board card's
+ * ONE RE-RUN FOR EVERY SURFACE (D1716): the List row's and the Board card's
  * button re-run a failed task with the message the Board's Blocked → In
  * Progress drop and the red chat's Retry pick (`rerunAction`, typed messages
  * included); a waiting message still wins (`taskRunIntent`'s run-now).

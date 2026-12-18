@@ -1779,7 +1779,7 @@ def test_d1707_a_model_switch_above_the_prompt_still_resends_it(
     assert [c["message"] for c in spawned] == ["yohoo"]
 
 
-# ------------------------------------------- D1712: one Retry, same answer
+# ------------------------------------------- D1716: one Retry, same answer
 
 
 def test_d1712_past_the_reset_a_transcript_still_on_the_limit_is_retried(
@@ -1828,7 +1828,7 @@ def test_d1712_a_live_run_that_is_no_retry_is_not_already_retrying(
     assert spawned == []
 
 
-# ----------------------------------------------- D1712: a retry after any error
+# ----------------------------------------------- D1716: a retry after any error
 
 
 def _queued_resay(target):

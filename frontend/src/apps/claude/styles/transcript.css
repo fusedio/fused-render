@@ -333,6 +333,11 @@
 .chat-root .turn.user .bubble .user-md p {
   margin: 6px 0;
 }
+/* The arguments after a slash-command chip: the wrapper must not open its own
+   block, or the first paragraph lands on the line below the chip. */
+.chat-root .turn.user .bubble .user-md-rest {
+  display: contents;
+}
 .chat-root .turn.user .bubble .user-md-rest > p:first-child {
   display: inline;
 }
@@ -2950,6 +2955,7 @@
   border-radius: 4px;
   background: var(--c-surface);
   color: var(--c-fg-strong);
+  margin-right: 0.35em;
 }
 
 /* ── heads-up note (side-check suggestion, drawn in the recap slot) ─────── */

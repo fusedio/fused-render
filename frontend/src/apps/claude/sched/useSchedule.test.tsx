@@ -122,7 +122,7 @@ async function mount(
   /** The entry a session-less chat's messages are grouped under
    *  (`sched/queue-leader`) — "" for every chat that has a session. */
   leader = "",
-  /** A Retry now press watching its entry (`watchRows`, D1712). */
+  /** A Retry now press watching its entry (`watchRows`, D1716). */
   watchRows?: boolean,
 ): Promise<Harness> {
   let served = initial;
@@ -450,7 +450,7 @@ test("a claimed entry stays in the list, and in the live ids behind the seeds", 
   expect([...(h.state().pendingIds ?? [])]).toEqual(["a"]);
 });
 
-test("with the queue off, a Retry now watching its entry still gets the pending ids (D1712)", async () => {
+test("with the queue off, a Retry now watching its entry still gets the pending ids (D1716)", async () => {
   // Without them a queued retry held its press until the session changed.
   const watched = await mount([pending("r", "2026-09-09T14:00:00+00:00")], "s1", [], false, "", true);
   await watched.poll();

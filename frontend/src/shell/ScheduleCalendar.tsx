@@ -538,7 +538,7 @@ function ChipPopover({
       if (intent.kind === "resend") {
         said = (await resendScheduledMessage(intent.entryId)).note ?? "";
       } else {
-        // Held behind a live turn (D1712): the server's sentence, not a close.
+        // Held behind a live turn (D1716): the server's sentence, not a close.
         const res = await runScheduledNow(intent.entryId);
         if (!res.ok && res.reason === "held") said = res.note ?? "";
       }

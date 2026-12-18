@@ -4871,7 +4871,7 @@ def tick(now: datetime | None = None) -> list[dict]:
         # for (`_verdict_echo`).
         # …and unless it is a person's Retry (`fresh_host`) put back for a
         # moment (`_LEAVE_PENDING`) while the turn it retries is plainly over
-        # (`_over_echo`, D1712): "goes in a moment" took the whole window.
+        # (`_over_echo`, D1716): "goes in a moment" took the whole window.
         pressed = next((e for e in entries if str(e["id"]) == entry_id), None)
         if (session and _session_live(session, now, live_seen)
                 and not _verdict_echo(session, entries, now, echo_seen)
@@ -5146,7 +5146,7 @@ def run_now(entry_id: str, now: datetime | None = None, *,
     # turn spawned a second ago has not written its user row yet, so the
     # transcript still ends on the limit — honouring the echo then would start
     # a second `claude --resume` beside it.
-    # …AND THE SAME FOR ANY TURN THE API REFUSED (`_error_echo`, D1712): its
+    # …AND THE SAME FOR ANY TURN THE API REFUSED (`_error_echo`, D1716): its
     # error row is the last word, so the liveness is that turn's echo.
     limit_echo = bool(session) and after_limit and _limit_echo(session, entries)
     # …and for a run of ours that died mid-turn (`_dead_run_echo`).
@@ -5170,7 +5170,7 @@ def run_now(entry_id: str, now: datetime | None = None, *,
             _release_folder(manager, task_key)
         elif absorbed:
             _uncount_folder(manager, entry, task_key, token)
-        # `held`: not a refusal — the entry goes when the turn ends (D1712).
+        # `held`: not a refusal — the entry goes when the turn ends (D1716).
         return {"ok": False, "found": True, "entry": _asked_now(entry, now),
                 "held": True,
                 "reason": ("the conversation this message continues has a turn "
@@ -5365,7 +5365,7 @@ def resend(entry_id: str, now: datetime | None = None) -> dict:
 
 
 def _resend_attachments(original: dict) -> list[dict]:
-    """The original's attachments that still pass the request check (D1712):
+    """The original's attachments that still pass the request check (D1716):
     a file pruned since is dropped rather than refusing the whole re-ask."""
     kept = []
     for item in _stored_attachments(original):
@@ -5381,7 +5381,7 @@ def _resend(original: dict, entry_id: str, now: datetime) -> dict:
     """`resend` under its original's lock."""
     # A RE-ASK OF THIS MESSAGE STILL WAITING (held behind a live turn) is the
     # answer to a second press: it is run again, never joined by another
-    # copy — two presses were two messages (D1712).
+    # copy — two presses were two messages (D1716).
     with _lock:
         waiting = next((e for e in _read()
                         if e.get("resent_from") == entry_id
@@ -5422,7 +5422,7 @@ def _resend(original: dict, entry_id: str, now: datetime) -> dict:
         # Claude for an original that predates the field, never the default.
         backend=_entry_backend(original),
         # …on the model, effort, files and MCP posture it was asked with
-        # (D1712): a re-ask naming none ran on the CLI default model.
+        # (D1716): a re-ask naming none ran on the CLI default model.
         model=str(original.get("model") or ""),
         effort=str(original.get("effort") or ""),
         attachments=_resend_attachments(original) or None,
@@ -5579,7 +5579,7 @@ def _limit_row(obj: dict) -> bool:
 def _api_error_row(obj: dict) -> bool:
     """Is this transcript record ANY final API-error row — Claude Code's own
     report that the API refused the turn (login, plan, overload, the limit)?
-    Nothing is written after one: the turn is over (D1712)."""
+    Nothing is written after one: the turn is over (D1716)."""
     return obj.get("type") == "assistant" and obj.get("isApiErrorMessage") is True
 
 
@@ -5669,7 +5669,7 @@ def _comeback_stale(entry: dict) -> bool:
 
 
 def _error_echo(session_id: str, entries: list[dict] | None = None) -> bool:
-    """`_limit_echo` for ANY final API-error row (D1712): a Retry pressed
+    """`_limit_echo` for ANY final API-error row (D1716): a Retry pressed
     seconds after a turn the API refused ("Claude Code can't use your Claude
     subscription…", a login, an overload) was held as "a turn running right
     now" for the 45-second window, answered "Retry did not go through", and
@@ -5688,7 +5688,7 @@ def _dead_run_echo(session_id: str, target: str) -> bool:
     """Is this session's liveness only the echo of a run of OURS that died
     mid-turn — its process gone, its turn never closed (`agent._died_mid_turn`,
     the chat's "claude stopped unexpectedly…" row) — with nothing written to
-    the transcript since (D1712)? Then nothing is running, and a Retry goes
+    the transcript since (D1716)? Then nothing is running, and a Retry goes
     now instead of waiting out the 45-second window. False whenever it cannot
     be told."""
     if not (session_id and target):
@@ -5868,7 +5868,7 @@ def retry_in_flight(session_id: str, now: datetime | None = None,
 
 
 def _send_going(session_id: str, now: datetime, entries: list[dict]) -> bool:
-    """Is a send on this session still GOING (D1712): claimed and not yet
+    """Is a send on this session still GOING (D1716): claimed and not yet
     spawned, fired within `RETRY_JOIN_S`, or with a live run or a live
     transcript behind it? A `sent` entry with no verdict and none of those is
     a run that died before its watcher stamped it — nothing is in flight."""
@@ -5977,7 +5977,7 @@ def _retry_after_limit(session_id: str, target: str, backend: str,
     # verdict until its watcher catches up, and `_busy_sessions` counts it —
     # so Retry now answered "already retrying" and sent nothing. The
     # transcript ending on the limit row (`_limit_echo`) says that run is over.
-    # …AND A SEND WHOSE RUN DIED UNSTAMPED IS NOT IN FLIGHT EITHER (D1712):
+    # …AND A SEND WHOSE RUN DIED UNSTAMPED IS NOT IN FLIGHT EITHER (D1716):
     # "already retrying" with nothing going sent nothing. Only a retry still
     # joinable, or a send still going (`_send_going`), is the answer.
     if session_id and session_id in _busy_sessions(entries) \

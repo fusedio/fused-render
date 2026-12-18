@@ -2308,6 +2308,9 @@ def _attention_of(agent, perm: dict) -> dict:
         # The open-canvas ask (D1471) is not a tool the user knows: the line
         # alone ("Open demo to take a screenshot") says what it waits on.
         return {"tool": "", "summary": agent._tool_detail(tool, inp)}
+    if tool == getattr(agent, "SECRET_TOOL", None):
+        # A secret ask is not a tool call either: "Needs sudo password".
+        return {"tool": "", "summary": agent._tool_detail(tool, inp)}
     if tool == getattr(agent, "ANSWERABLE_TOOL", "AskUserQuestion"):
         questions = inp.get("questions")
         if isinstance(questions, list) and questions:
@@ -11551,7 +11554,7 @@ def api_limit_retry(body: dict = Body(...),
         # derivation's reading.
         rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
     newest = rec["tail"][-1] if rec and rec["tail"] else None
-    # ON THE RAW ROW, not `_prompt_fate` (D1712): past the reset that turns
+    # ON THE RAW ROW, not `_prompt_fate` (D1716): past the reset that turns
     # False, yet a transcript still ending on the limit with no reply after it
     # (a weekly limit, a cancelled comeback) is exactly what Retry now is for.
     limited = bool(newest is not None and newest.get("failed")
@@ -11596,7 +11599,7 @@ def api_limit_retry(body: dict = Body(...),
             if schedule._run_live(
                     session, str(task.get("target") or task.get("project") or "")):
                 # A run going that is no retry (the chat's own turn): it is
-                # the answer, and "already retrying" would be untrue (D1712).
+                # the answer, and "already retrying" would be untrue (D1716).
                 return {"ok": True, "entry": None, "note": "",
                         "queued": False, "comeback": ""}
             return _error("This task is not paused on the usage limit",

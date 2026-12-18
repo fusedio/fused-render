@@ -1180,7 +1180,7 @@ describe("follow-ups (T:16024, D687)", () => {
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(followTimeout()),
         // Sent once the reply's bubble is up: a bubble opening below the
-        // failure would take it down (D1711).
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
           if (n === 1) await controller.sendFollowUp("and this");
           return poll({ done: n > 1, segments: [text("working")] });
@@ -1206,7 +1206,7 @@ describe("follow-ups (T:16024, D687)", () => {
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new Error("Failed to fetch")),
         // Sent once the reply's bubble is up: a bubble opening below the
-        // failure would take it down (D1711).
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
           if (n === 1) await controller.sendFollowUp("and this");
           return poll({ done: n > 1, segments: [text("working")] });
@@ -1229,7 +1229,7 @@ describe("follow-ups (T:16024, D687)", () => {
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new AgentError({ type: "NotRun", message: "cancelled while queued" })),
         // Sent once the reply's bubble is up: a bubble opening below the
-        // failure would take it down (D1711).
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
           if (n === 1) await controller.sendFollowUp("and this");
           return poll({ done: n > 1, segments: [text("working")] });
@@ -2238,7 +2238,7 @@ describe("follow-ups (T:16024, D687)", () => {
       start: () => ({ run_id: "r1" }),
       send: () => ({ error: "no such run" }),
       // Refused once the reply's bubble is up, so the failure is the tail:
-      // the rest of the reply streams into that bubble (D1711).
+      // the rest of the reply streams into that bubble (D1715).
       poll: async (_f, n) => {
         if (n === 1) await controller.sendFollowUp("late");
         return poll({ done: n > 1, segments: [text("still going")] });
@@ -2874,7 +2874,7 @@ describe("stop (T:15901)", () => {
       start: () => ({ run_id: "r1" }),
       cancel: () => Promise.reject(new Error("socket closed")),
       // Pressed once the reply's bubble is up: the rest streams into it, so
-      // the failure stays the tail (D1711).
+      // the failure stays the tail (D1715).
       poll: async (_f, n) => {
         if (n === 1) {
           await controller.stopRun();
@@ -3841,7 +3841,7 @@ describe("poll refusals and throws", () => {
     });
     await controller.sendMessage("go");
     // One good poll, the budget's worth of retries, and the one that gives up —
-    // then the re-attach keeps asking for the run on its own backoff (D1711),
+    // then the re-attach keeps asking for the run on its own backoff (D1715),
     // and every one of those fails too.
     expect(agent.of("poll").length).toBeGreaterThanOrEqual(1 + POLL_TIMEOUT_RETRIES + 1);
     expect(controller.getState().trouble?.message).toBe("poll timed out after 20s");
@@ -3851,7 +3851,7 @@ describe("poll refusals and throws", () => {
     expect(controller.getState().status).toBe("idle");
   });
 
-  test("a network blip past the budget re-attaches to the SAME run; its reply takes the card down (D1711)", async () => {
+  test("a network blip past the budget re-attaches to the SAME run; its reply takes the card down (D1715)", async () => {
     const burst = POLL_NETWORK_RETRIES;
     const { controller, agent } = makeController({
       start: () => ({ run_id: "r1" }),
@@ -3872,7 +3872,7 @@ describe("poll refusals and throws", () => {
     expect(assistants(controller).map((t) => t.text)).toEqual(["half and whole"]);
   });
 
-  test("a run the server no longer knows after the blip keeps the card (D1711)", async () => {
+  test("a run the server no longer knows after the blip keeps the card (D1715)", async () => {
     const { controller } = makeController({
       start: () => ({ run_id: "r1" }),
       poll: (_f, n) => {
@@ -4585,7 +4585,7 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
   });
 
-  test("a SECOND failure replaces the first: the send took the first down (D1711)", async () => {
+  test("a SECOND failure replaces the first: the send took the first down (D1715)", async () => {
     const { controller } = makeController({
       start: (_f, n) => (n === 0 ? { error: "first thing broke" } : { error: "then another" }),
       poll: () => poll({ done: true }),
@@ -4616,7 +4616,7 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
   });
 
-  test("a send that fails again shows only the newest failure (D1711)", async () => {
+  test("a send that fails again shows only the newest failure (D1715)", async () => {
     const { controller } = makeController({
       start: (_f, n) => ({ error: n === 0 ? "it broke" : "still broken" }),
       poll: () => poll({ done: true }),
@@ -4771,6 +4771,78 @@ describe("a follow-up that fails after Back stays quiet (D3, QA PR #1061)", () =
     expect(controller.getState().trouble).toBeNull();
     expect(controller.getState().turns).toEqual([]);
     expect(made.returned.length).toBe(0);
+  });
+});
+
+// A RUN'S OPENING LINE IS ON SCREEN WHEN ITS ID IS. The transcript rewrites a
+// slash command from the CLI's `<command-name>`/`<command-args>` record, which
+// drops the whitespace the reader typed between the command and its words, so
+// `poll.message` (the words as typed) and the restored bubble differ as text
+// while naming the same inbox entry.
+describe("attaching to a live run whose opener is already restored", () => {
+  const OPENER = "11111111-2222-4333-8444-555555555555";
+  const typed = "/development:investigate \n\ncheck server logs\n\nWhat went wrong";
+  const restored = "/development:investigate check server logs\n\nWhat went wrong";
+  const reply = text("Checking the logs.");
+  const FILE = { path: "/p/s1.jsonl", mtime: 1, size: 1 };
+  const attach = (history: HistoryResponse, message: string, messageUuid?: string) =>
+    makeController({
+      history: () => history,
+      live_run: () => ({ run_id: "r9" }),
+      poll: (_f, n) =>
+        poll({
+          done: n > 0,
+          message,
+          ...(messageUuid ? { message_uuid: messageUuid } : {}),
+          segments: [reply],
+          text: reply.text,
+        }),
+    });
+  const users = (c: ChatController) =>
+    c.getState().turns.filter((t): t is UserTurn => t.role === "user").map((t) => t.text);
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  test("a slash-command opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: restored, uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      typed,
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([restored]);
+  });
+
+  test("an ordinary opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: "check server logs", uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      "check server logs",
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual(["check server logs"]);
+  });
+
+  test("an opener the transcript does not hold yet is drawn from the run", async () => {
+    const { controller } = attach({ turns: [], transcript: FILE, live_run: "r9" }, typed, OPENER);
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([typed]);
   });
 });
 

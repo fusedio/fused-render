@@ -58,7 +58,7 @@ describe("TaskStuckBanner", () => {
     expect(words(r)).toEqual(["Retry", "Mark as archived"]);
   });
 
-  // D1712: one Retry now — the chat's own press, never a second performer.
+  // D1716: one Retry now — the chat's own press, never a second performer.
   test("a limit-paused task's Retry now is the chat's press, and absent without one", async () => {
     const limited = task("l", { blocked_reason: "usage_limit" });
     expect(words(mount(limited).r)).toEqual(["Mark as archived"]);

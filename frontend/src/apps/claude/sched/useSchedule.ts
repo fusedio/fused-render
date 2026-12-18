@@ -95,7 +95,7 @@ export interface UseScheduleOptions {
   queueEnabled?: boolean;
   /** A Retry now press is watching its entry (`pendingIds` / `allRows`): those
    *  two feeds are published with the queue off too while this is true, or a
-   *  queued retry held the press until the session changed (D1712). */
+   *  queued retry held the press until the session changed (D1716). */
   watchRows?: boolean;
   /**
    * The three endpoint calls, injectable — and injectable rather than

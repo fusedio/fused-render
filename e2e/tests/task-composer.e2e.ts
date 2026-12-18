@@ -1,4 +1,4 @@
-// The side-panel composer, opened on a seeded folder by the tab bar's Ask AI
+// The side-panel composer, opened on a seeded folder by the tab bar's New task
 // (the shown tab's new chat, D1626). Nothing here runs the app's `claude`: the
 // one task it makes is scheduled for tomorrow morning, hours after the test is
 // over.
@@ -14,7 +14,7 @@ describe('Side-panel composer', () => {
     await app.open(explorerPath(folder));
 
     // A plain click: it puts the folder's path in the URL (`_right=chat:<dir>:`).
-    await screen.getByRole('button', 'Ask AI').click();
+    await screen.getByRole('button', 'New task for this tab').click();
 
     await expect(panel.getByRole('combobox', 'Model')).toHaveValue('haiku');
     await expect(panel.getByRole('combobox', 'Effort')).toHaveValue('low');
@@ -34,7 +34,7 @@ describe('Side-panel composer', () => {
     const panel = screen.getByRole('complementary', 'Side panel');
     const page = browser.frameLocator(TASKS_FRAME);
     await app.open(explorerPath(folder));
-    await screen.getByRole('button', 'Ask AI').click();
+    await screen.getByRole('button', 'New task for this tab').click();
     await panel.getByRole('combobox', 'Ask Claude about this folder…').waitFor();
 
     // "Tomorrow at 9:00am" names no date or clock time that changes per run.

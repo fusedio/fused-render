@@ -172,7 +172,7 @@ export const CARD_WATCH_FAILURES = 5;
  */
 export const POLL_NETWORK_RETRIES = 15;
 export const POLL_TIMEOUT_RETRIES = 3;
-/** After that card, the chat keeps asking for the SAME run on a backoff (D1711,
+/** After that card, the chat keeps asking for the SAME run on a backoff (D1715,
  *  `reattachAfter`): the network let go, the run did not. Capped here. */
 export const REATTACH_MAX_MS = 15_000;
 /** …for this many laps (≈ 9 minutes at the cap), then the card is the answer. */
@@ -318,13 +318,13 @@ export function trimPermCards(cards: Map<string, { decision?: string | null }>):
 
 const nativeSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-// ---- warnings live only at the tail (D1711) --------------------------------
+// ---- warnings live only at the tail (D1715) --------------------------------
 
 /** A note that reports a failure ("Could not retry: …", "Couldn't send that
  *  now…"), whoever wrote it. */
 const FAILURE_NOTE_RE = /^(could not|couldn['\u2019]t)\b/i;
 
-/** A WARNING (D1711): a red error row, a usage-limit note (`retire`), or a
+/** A WARNING (D1715): a red error row, a usage-limit note (`retire`), or a
  *  note that reports a failure. Not one: "⏹ Stopped." and other history
  *  notes, and a `keep` row ("This task was deleted…"). */
 export function isWarning(t: Turn): boolean {
@@ -338,7 +338,7 @@ export function isLanding(t: Turn): boolean {
   return t.role === "assistant" || t.role === "compact" || (t.role === "user" && !t.pending);
 }
 
-/** `turns` without every warning a landed turn sits below (D1711): only the
+/** `turns` without every warning a landed turn sits below (D1715): only the
  *  trailing run of warnings survives. The same array when nothing goes. */
 export function tailOnly(turns: Turn[]): Turn[] {
   let last = -1;
@@ -419,7 +419,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   let state = emptyState(FILE);
   const listeners = new Set<() => void>();
 
-  /** The landed turns on screen when the card went up (D1711): a landed turn
+  /** The landed turns on screen when the card went up (D1715): a landed turn
    *  that is not one of these sits below the card, and takes it down. Null
    *  while no card is up; reset to re-read it off the next patch. */
   let cardSeen: Set<string> | null = null;
@@ -429,7 +429,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   /**
    * THE ONE DOOR EVERY TRANSCRIPT CHANGE COMES THROUGH, and so the one place
-   * the D1711 rule is kept: whatever road a turn lands by — a send, a reply
+   * the D1715 rule is kept: whatever road a turn lands by — a send, a reply
    * opening, a re-attach, a refresh, another window — every warning above it
    * goes (`tailOnly`), and so does the card, unless the patch sets the card
    * itself (a new failure, or a refresh that decided).
@@ -1311,7 +1311,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // turn, and `addUser`'s adoption rebuilds the turn without `pending` — which
     // is exactly when the tag should go, because the run has the words. Put up
     // WITH the tag, in one patch: untagged for a moment it is a landed line,
-    // and would take the warnings above it down (D1711).
+    // and would take the warnings above it down (D1715).
     if (!pending) return addUser(text).key;
     const key = nextKey("u");
     pushTurn({ role: "user", key, text, ts: wallClock() / 1000, pending });
@@ -1391,13 +1391,13 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  replaced by the transcript's own stamp once a refresh carries it. */
   let limitAnchor: { sid: string; at: number } | null = null;
   /** The card's instant, epoch seconds, for the session it went up on: what a
-   *  refresh tells "a turn landed below it" by (D1711). */
+   *  refresh tells "a turn landed below it" by (D1715). */
   let cardAnchor: { sid: string; at: number } | null = null;
   /**
    * A PLAN LIMIT IS OPEN ON THIS SESSION — set when one is reported (live, or
    * a reload ending on it), cleared only by a reply landing after it
    * (`replyLanded`). It outlives the row and the card on purpose: a send or a
-   * Retry takes those down at once (D1711), but only a REPLY proves the window
+   * Retry takes those down at once (D1715), but only a REPLY proves the window
    * open, so only a reply cancels the comebacks and frees `scheduledRuns`.
    */
   let limitOpenSid: string | null = null;
@@ -1410,7 +1410,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    * worth acting on. The row goes in too, in chronological position — and the
    * UI suppresses the row for whichever failure the card is currently
    * showing, so nothing is said twice (`ui/Transcript.tsx` `lastErrorKey`).
-   * Both live only at the tail (D1711, `emit`).
+   * Both live only at the tail (D1715, `emit`).
    *
    * `emit` once, not twice: two patches would paint an intermediate transcript.
    */
@@ -1434,7 +1434,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cardKeeps = !!opts.keep;
     cardSeen = null;
     // The same failure again at the tail (a re-attach that dropped again)
-    // replaces its row: one warning, not a stack of copies (D1711).
+    // replaces its row: one warning, not a stack of copies (D1715).
     const last = state.turns[state.turns.length - 1];
     const again = !!last && last.role === "error" && !last.keep && last.text === row.text;
     emit({ trouble, turns: [...(again ? state.turns.slice(0, -1) : state.turns), row] });
@@ -1447,7 +1447,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   const isPlanLimit = (t: { text: string; quota?: Quota } | null | undefined) =>
     !!t && (limitHit(t.quota) || isPlanLimitText(t.text));
 
-  /** See `ChatController.dismissWarnings` (D1711). The open limit stays open:
+  /** See `ChatController.dismissWarnings` (D1715). The open limit stays open:
    *  its comebacks are a reply's to cancel. */
   const dismissWarnings = (): void => {
     if (disposed) return;
@@ -1462,7 +1462,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   /**
    * A REPLY LANDED (its first bubble opened, or a repair put one on screen):
-   * the rows above it already went (D1711, `emit`); what is left is the
+   * the rows above it already went (D1715, `emit`); what is left is the
    * comeback bookkeeping. A reply after an open plan limit is the proof the
    * window is open — a tool call is already the API answering (Akshil,
    * 2026-10-18) — so the limit's comebacks are cancelled and its run's dedupe
@@ -1642,7 +1642,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // The card's line about the scheduled follow-up, and the CLI's own
         // wait sentence as a note in the log where the failure sits — only
         // while the card is still up: a send or a Retry took it down, and a
-        // note under the newer line would be a warning off the tail (D1711).
+        // note under the newer line would be a warning off the tail (D1715).
         if (state.trouble === trouble) {
           emit({ trouble: { ...trouble, scheduled: true } });
           addNote(continueNote(quota), "\u25f7", "limit");
@@ -1652,7 +1652,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       .catch((err: unknown) => {
         // Not once a reply has retired this limit (D1707): no follow-up is
         // wanted any more, so its failure is no news. Nor once the card is
-        // down (D1711).
+        // down (D1715).
         if ((retiredAt.get(sessionId) ?? 0) !== retiredMark || state.trouble !== trouble) return;
         addNote(
           "Could not schedule the follow-up: " + (err instanceof Error ? err.message : String(err)),
@@ -1904,6 +1904,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
      *  server could not name it. Undefined on the ordinary road — the card then
      *  reads exactly as it always has (PermissionRow.queuedAhead). */
     queuedAhead?: string,
+    /** Why a deny nobody clicked: the reason agent.py latched with it. */
+    reason?: string,
   ) => {
     const prev = permCards.get(id);
     if (!prev) return;
@@ -1919,6 +1921,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // the reader decided, and the card stops taking clicks. Only the sentence
       // differs, because only the delivery is still ahead.
       ...(queuedAhead === undefined ? {} : { queuedAhead }),
+      ...(reason ? { reason } : {}),
     });
     publishPermissions();
   };
@@ -2145,7 +2148,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
   }
 
   /**
-   * BACK ON THE RUN THE NETWORK DROPPED (D1711). The poll loop gave up on
+   * BACK ON THE RUN THE NETWORK DROPPED (D1715). The poll loop gave up on
    * `runId` with a network card up, and the run may well be running still:
    * ask for it again on a backoff and, the moment it answers, stream it again
    * (`pollLoop`) — the reply's first bubble takes the card down. Stops when
@@ -2812,7 +2815,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (!disposed && logGen === gen) {
         for (const c of chunks.values()) if (c.key) dropTurn(c.key);
         reportTrouble(troubleFromError(err, curBackend()));
-        // A NETWORK THAT LET GO IS NOT A RUN THAT ENDED (D1711): the run is
+        // A NETWORK THAT LET GO IS NOT A RUN THAT ENDED (D1715): the run is
         // still going server-side, and nothing else re-attaches to it (it is
         // in `shownRuns`). The next loop skips what this one had already
         // counted as landed, and its first bubble takes the card down.
@@ -3129,7 +3132,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       returnSend(text, opts, true);
       return;
     }
-    // D1711: a send answers every warning on screen.
+    // D1715: a send answers every warning on screen.
     dismissWarnings();
     // …and opens a new turn: a limit this run hits again is a new one, with
     // its own row and card (a host keeps one run id across turns).
@@ -3431,7 +3434,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // counter pollLoop read as a landed follow-up, and the reply split around
     // the gap where the rolled-back row had been (Bugbot, PR #996).
     const spoken = text || stripBlocks(outgoing);
-    // D1711: a send answers every warning on screen, a follow-up's too.
+    // D1715: a send answers every warning on screen, a follow-up's too.
     dismissWarnings();
     scheduledRuns.clear();
     const bubble = addUser(spoken, outgoing, opts.attachments, !!live, opts.optimisticKey);
@@ -3947,7 +3950,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // a decision inside the first prefs read's window used to read "off" and
       // write past the door (Akshil's QA, 2026-09-16).
       await queueFlagReady();
-      if (queueEnabled()) {
+      // A secret card's answer never goes through the queue: its task keeps its
+      // folder while the card is up (the ask raises no `card_raised`), so there
+      // is nothing to wait for, and the queue would have to hold the value.
+      const secretAnswer = fields.decision === "secret_save" || fields.decision === "secret_decline";
+      if (queueEnabled() && !secretAnswer) {
         const held = await decideThroughQueue({
           run_id: runId,
           request_id: id,
@@ -3994,6 +4001,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         ((res && "scope" in res && res.scope) || "") as "" | DecisionScope,
         ((res && "mode" in res && res.mode) || "") as "" | SwitchableMode,
         (res && "answers" in res && res.answers) || optimistic,
+        undefined,
+        (res && "reason" in res && res.reason) || "",
       );
       return res;
     } catch (err) {
@@ -4083,6 +4092,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       wire,
     );
     postLanded(res, id, "allow", wire);
+  }
+
+  async function answerSecret(id: string, value: string | null): Promise<boolean> {
+    // The value rides this one request and is not kept: not on the row, not in
+    // `optimistic`, not in a log line. A decline sends none.
+    const res = await decide(
+      value === null
+        ? { decision: "secret_decline", scope: "once" }
+        : { decision: "secret_save", scope: "once", secret: value },
+      id,
+      {},
+    );
+    // Any latched decision is an answer the card can show as its receipt (a
+    // late save that lost to a cancel reads "Cancelled"); only a failed
+    // request leaves the card open for another try.
+    return !!res && "decision" in res && !!res.decision;
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
@@ -4195,7 +4220,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const sid = restoredSid || "";
     deps.historyCache?.delete?.(FILE || "", sid);
     landHistory(res, false);
-    // A fact, not a warning: it stays whatever lands below it (D1711).
+    // A fact, not a warning: it stays whatever lands below it (D1715).
     reportTrouble(
       troubleFromMessage(
         "This task was deleted. Its conversation is gone; pick another chat or start a new one.",
@@ -4736,10 +4761,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // its own uuid and the wire text (pane-shot block included). Draw it
       // with both, or it also stands in the queued strip and loses its image.
       const probeRaw = poll.message || undefined;
+      const openerId = typeof poll.message_uuid === "string" ? poll.message_uuid : "";
       const probeClientId =
+        openerId ||
         (Array.isArray(poll.inbox) ? poll.inbox : state.inbox).find(
           (r) => r && r.uuid && inboxKey(r.text) === probeMsg,
-        )?.uuid || undefined;
+        )?.uuid ||
+        undefined;
+      /**
+       * IS THIS BUBBLE THE RUN'S OPENING LINE BY ID? The transcript turn carries
+       * the opener's inbox entry id as its uuid, and a bubble this page drew
+       * carries it as `clientId`. Words alone cannot say it for a slash command:
+       * the transcript rebuilds that line from the CLI's own record, which drops
+       * the whitespace typed after the command name (`_slash_turn_text`).
+       */
+      const isOpenerById = (u: UserTurn) =>
+        !!openerId && (u.uuid === openerId || u.clientId === openerId || !!u.aliases?.includes(openerId));
       const addOpener = () => addUser(probeMsg, probeRaw, undefined, false, undefined, probeClientId);
       const users = state.turns.filter((t): t is UserTurn => t.role === "user");
       const lastUser = users.length ? users[users.length - 1] : null;
@@ -4755,7 +4792,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
        * prompt sent twice), never this run's own line, so no match is legitimate.
        */
       const matches =
-        !neverShown && !!lastUser && !isMarkerOnly(probeMsg) && lastUser.text === probeMsg;
+        !neverShown &&
+        !!lastUser &&
+        (isOpenerById(lastUser) || (!isMarkerOnly(probeMsg) && lastUser.text === probeMsg));
       /**
        * `matches` asks the question of the LAST bubble only, because it also
        * decides whether to STRIP rows. `onScreen` only decides whether to PRINT,
@@ -4764,7 +4803,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
        * direction and the same coincidence `matches` refuses to resolve
        * (T:17765-17766).
        */
-      const onScreen = (msg: string) => !!msg && users.some((u) => u.text === msg);
+      const onScreen = (msg: string) => !!msg && users.some((u) => isOpenerById(u) || u.text === msg);
       /**
        * IS THIS RUN'S TURN NEWS TO THIS TRANSCRIPT? (Bugbot PR #1075, second
        * pass.)
@@ -4899,7 +4938,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const stripUnderRefreshedUser = () => {
         const rows = state.turns.filter((t): t is UserTurn => t.role === "user");
         const tail = rows.length ? rows[rows.length - 1]! : null;
-        if (!tail || tail.text === probeMsg) return;
+        if (!tail || isOpenerById(tail) || tail.text === probeMsg) return;
         const cut = state.turns.findIndex((t) => t.key === tail.key);
         if (cut >= 0 && cut < state.turns.length - 1) {
           emit({ turns: state.turns.slice(0, cut + 1) });
@@ -5034,7 +5073,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
             });
             if (at < 0) return -1;
             if (!ownMsg) return at;
-            if (norm((state.turns[at] as UserTurn).text) !== ownMsg) return -1;
+            const prompt = state.turns[at] as UserTurn;
+            if (!isOpenerById(prompt) && norm(prompt.text) !== ownMsg) return -1;
             const after = state.turns.slice(at + 1);
             // The CLI's marker after the prompt IS the stop: whatever reply
             // sits between them was cut by it (history flags `stopped` only
@@ -5348,7 +5388,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
 
   /**
    * DOES THE CARD STILL DESCRIBE THE TAIL of the rows a refresh brought
-   * (D1711)? Its own row on file decides alone: the card stays while that row
+   * (D1715)? Its own row on file decides alone: the card stays while that row
    * is in the trailing run of warnings. With no row to find (a client-side
    * failure, a limit row the reset dropped), a landed turn stamped after the
    * card's instant (`at`: the limit's, else the card's own) is below it — and
@@ -5374,7 +5414,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
    * A CHAT BORN IN THIS PAGE HAS NO WATERMARK: only `history` writes
    * `state.transcript`, so the live watch (`live/watch.ts`) could never see a
    * turn made elsewhere — another window's Retry, a background task's wake —
-   * and a warning stayed at a tail that had moved on (D1711). Learn the file's
+   * and a warning stayed at a tail that had moved on (D1715). Learn the file's
    * path once, with an EMPTY stat, so the watch's next lap re-reads the
    * conversation exactly as it does for a reopened chat.
    */
@@ -5579,6 +5619,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     allowDenied,
     decidePermission,
     answerQuestion,
+    answerSecret,
     decidePlan,
     lastPostLanded,
     dismissCard,

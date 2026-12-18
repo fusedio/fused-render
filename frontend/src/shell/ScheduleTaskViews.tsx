@@ -2164,7 +2164,7 @@ async function performRun(
       },
     };
   }
-  // HELD BEHIND A LIVE TURN (D1712): it goes when that turn ends — a note, not
+  // HELD BEHIND A LIVE TURN (D1716): it goes when that turn ends — a note, not
   // a refusal, so nobody presses again for a second copy.
   if (res.ok === false && res.reason === "held") {
     return { note: res.note || HELD_NOTE, queued: null };
@@ -2177,7 +2177,7 @@ const HELD_NOTE = "Waiting — it goes as soon as the current turn ends.";
 
 /** A row's Run now / Re-run (tasks-lib `rowRunIntent`), performed: a typed
  *  message said again goes through `performRetry`, the Board drop's and the
- *  red chat's own performer (D1712); the rest through `performRun`. */
+ *  red chat's own performer (D1716); the rest through `performRun`. */
 function performRowRun(task: Task, intent: RowRunIntent): Promise<RunOutcome> {
   if (intent.kind === "resay") {
     return performRetry(task, intent).then((note) => ({ note, queued: null }));
@@ -2187,7 +2187,7 @@ function performRowRun(task: Task, intent: RowRunIntent): Promise<RunOutcome> {
 
 /** The entry a `resay` made that is still waiting behind a live turn, by task
  *  key: a second press runs it again instead of saying the words twice
- *  (D1712). A `resend` is joined server-side (`schedule.resend`). */
+ *  (D1716). A `resend` is joined server-side (`schedule.resend`). */
 const resayWaiting = new Map<string, string>();
 
 /**
@@ -2215,7 +2215,7 @@ export function performRetry(
   task: Pick<Task, "key" | "backend"> & Partial<Pick<Task, "model" | "effort">>,
   action: RetryAction,
 ): Promise<string> {
-  // ONE PRESS AT A TIME PER TASK (D1712): a second press while the first is
+  // ONE PRESS AT A TIME PER TASK (D1716): a second press while the first is
   // still on its way joins it — two fast presses were two messages.
   const going = retryGoing.get(task.key);
   if (going) return going;
@@ -2313,7 +2313,7 @@ async function performForceStart(task: Task): Promise<void> {
   await forceStart({ key: task.key });
 }
 
-// ---- one Retry now (D1712) ---------------------------------------------------
+// ---- one Retry now (D1716) ---------------------------------------------------
 // Every Retry now — the chat's limit card, its banner, its waiting row, Switch
 // to <Model>, the red chat's banner, and the Tasks page's List, Board and peek —
 // runs `performLimitRetry`: one model/effort rule, one press in flight per
@@ -4484,7 +4484,7 @@ function TaskNode({
       onReload?.();
     }
   };
-  // Retry now on a usage-limited row: the one press (D1712), its line in the
+  // Retry now on a usage-limited row: the one press (D1716), its line in the
   // row's note; "Retrying…" while any press for this session is out.
   const retrying = useLimitRetrying(task.session_id || task.key);
   const retryLimit = async () => {
@@ -7352,7 +7352,7 @@ function TaskCard({
   const asking = attentionCaption(task);
 
   const [busy, setBusy] = useState(false);
-  /** Retry now is out for this session, from any button (D1712). */
+  /** Retry now is out for this session, from any button (D1716). */
   const retrying = useLimitRetrying(task.session_id || task.key);
   // The Board's own copy of the List row's erase confirm; see the foot.
   const [erasing, setErasing] = useState(false);

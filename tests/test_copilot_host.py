@@ -1473,7 +1473,7 @@ def test_no_approve_drops_the_approval_tool(tmp_path):
         s.close()
     s, names = _tools([tmp_path / "perm", tmp_path / "state"])
     try:
-        assert names == ["approve", "app_state"], "without the flag nothing changes"
+        assert names == ["approve", "request_secret", "app_state"], "without the flag nothing changes"
     finally:
         s.close()
 

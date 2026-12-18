@@ -161,7 +161,7 @@ def test_the_last_failure_always_stays(agent, transcript):
 
 
 def test_a_failure_with_a_later_send_below_it_goes(agent, transcript):
-    """D1711: a warning lives only at the tail. The retry below the first
+    """D1715: a warning lives only at the tail. The retry below the first
     failure takes it away; the newest failure, at the tail, stays."""
     turns = transcript([
         _user("go"),
@@ -174,7 +174,7 @@ def test_a_failure_with_a_later_send_below_it_goes(agent, transcript):
 
 
 def test_failures_together_at_the_tail_all_stay(agent):
-    """D1711: several warnings in a row at the tail sit together."""
+    """D1715: several warnings in a row at the tail sit together."""
     user = {"role": "user", "text": "go"}
     a = {"role": "error", "text": "API Error: overloaded"}
     b = {"role": "error", "text": "API Error: 500"}
@@ -238,7 +238,7 @@ def test_a_limit_still_binding_is_restored(agent, transcript):
 
 
 def test_a_limit_with_only_a_retry_after_it_is_not_restored(agent, transcript):
-    """D1711: the retry below it is a turn landing under the warning, so the
+    """D1715: the retry below it is a turn landing under the warning, so the
     row goes — and the resend is the same message, one bubble (D1707)."""
     turns = transcript([
         _user("go"),
@@ -269,7 +269,7 @@ def test_the_reset_rule_is_the_limits_alone(agent):
 
 
 def test_a_limit_followed_by_another_kind_of_failure_shows_the_newest(agent, transcript):
-    """D1711: the retry under the limit row takes it away; the network
+    """D1715: the retry under the limit row takes it away; the network
     failure the retry died on is the tail, and stays."""
     turns = transcript([
         _user("go"),
@@ -335,7 +335,7 @@ def test_a_limit_followed_by_a_tool_only_reply_is_not_restored(agent, transcript
 
 
 def test_a_tool_only_turn_between_two_failures_takes_the_first(agent, transcript):
-    """D1711: words or not, a turn below a failure takes it away; only the
+    """D1715: words or not, a turn below a failure takes it away; only the
     failure at the tail stays."""
     tool_row = {"type": "assistant",
                 "message": {"role": "assistant", "content": [
@@ -458,7 +458,7 @@ def test_a_failure_already_on_file_is_not_doubled(agent, tmp_path, transcript):
 
 def test_a_dead_run_the_session_went_on_past_adds_no_failure(
         agent, tmp_path, transcript):
-    """D1711: the run died, then the session went on in a terminal — the
+    """D1715: the run died, then the session went on in a terminal — the
     transcript's last rows were written after the run's log stopped. The
     crash line would sit under a good answer for good."""
     d = _stage_run(agent, tmp_path, _OUT_OPEN)

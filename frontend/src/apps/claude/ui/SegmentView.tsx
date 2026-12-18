@@ -15,7 +15,7 @@ import { Fragment, memo, useCallback, useMemo, useRef } from "react";
 import { isSubagentSeg, type TurnPlan } from "../protocol/exchanges";
 import { duplicateAgentIndexes } from "../protocol/agent-card";
 import { rowTime } from "../protocol/row-time";
-import { segText } from "../protocol/summaries";
+import { isSecretTool, segText } from "../protocol/summaries";
 import type { Segment } from "../protocol/types";
 import { viewCardOf, wasWatched, watchShow } from "../experts/view-card";
 import { Caret } from "./Caret";
@@ -216,7 +216,7 @@ export const SegmentView = memo(function SegmentView({
       const view = viewCardOf(seg);
       if (!view) watchShow(seg);
       const isRow = !view && !isSubagentSeg(seg);
-      if (plan && isRow) {
+      if (plan && isRow && !isSecretTool(seg.name)) {
         pending.push({
           seg,
           key,

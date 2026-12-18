@@ -86,15 +86,20 @@
   background: color-mix(in srgb, var(--fg) 4%, var(--bg));
   border-color: color-mix(in srgb, var(--fg-muted) 40%, var(--border));
 }
+/* The grey selection wash is the card's only selection treatment, and at most
+   one card wears it: the open card, or the keyboard cursor while no card is
+   open. The card never draws an outline, border or shadow in the accent
+   colour, and its own focus outline is suppressed; inner controls keep their
+   focus rings. */
+.ws-list:not(:has(.ws-card.is-peeked)) .ws-card.is-selected,
+.ws-list:not(:has(.ws-card.is-peeked)) .ws-card.is-selected:hover,
 .ws-card.is-peeked,
 .ws-card.is-peeked:hover {
   background: var(--row-bg-selected);
 }
-/* The keyboard cursor's ring. A click also moves the cursor, but the open card
-   already wears the peek wash, so the ring would only repeat it. */
-.ws-card.is-selected:not(.is-peeked) {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+.ws-card:focus,
+.ws-card:focus-visible {
+  outline: none;
 }
 .ws-card-head {
   display: flex;

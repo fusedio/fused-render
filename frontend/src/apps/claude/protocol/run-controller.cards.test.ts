@@ -190,6 +190,20 @@ describe("the card watch after a reply ends with a background task running", () 
     expect(controller.getState().working).toBeNull();
   });
 
+  test("a secret answer that lost to a timeout keeps the latched reason on the row", async () => {
+    const { controller, tick } = makeController({
+      poll: (_f, n) => (n === 0 ? poll() : doneWithTasks()),
+      cards: () => cards({ permissions: [permRow({ tool: "request_secret", input: { label: "x", reason: "y" } })] }),
+      decide: () => ({ decided: "p1", decision: "deny", reason: "timeout", scope: "", mode: "", answers: {} }),
+    });
+    await controller.resumeRun("r1");
+    await tick();
+    await controller.answerSecret("p1", "late");
+    const row = controller.getState().permissions[0];
+    expect(row.decision).toBe("deny");
+    expect(row.reason).toBe("timeout");
+  });
+
   test("`tasks_pending: false` ends the watch and retires the run's tasks", async () => {
     const { controller, agent, tick } = makeController({
       poll: (_f, n) => (n === 0 ? poll() : doneWithTasks()),

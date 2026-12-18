@@ -20,13 +20,13 @@ import { showsStuckBanner, stuckRetryAction, stuckTaskLine } from "@shell/tasks-
 
 export interface TaskStuckBannerProps {
   task: Task | null | undefined;
-  /** The chat's one Retry now (D1712), the press every limit button in the
+  /** The chat's one Retry now (D1716), the press every limit button in the
    *  chat runs; the chat says its answer. Absent: no Retry now here (a
    *  breakout, whose retry would drop its research-only policy). */
   onLimitRetry?: () => Promise<unknown>;
   /** A Retry the server took, with its note ("" when it simply went): the
    *  chat clears its warnings and says the note where a limit retry's goes
-   *  (D1712). Absent: the note is said here. */
+   *  (D1716). Absent: the note is said here. */
   onRetried?: (note: string) => void;
 }
 
@@ -36,7 +36,7 @@ export function TaskStuckBanner({ task, onLimitRetry, onRetried }: TaskStuckBann
   const retry = stuckRetryAction(task);
   const actions: StuckAction[] = [];
   // ONE RETRY FOR THE USAGE LIMIT: a task the limit paused retries the way the
-  // limit card's Retry now does — the same press (D1712), never a resay beside
+  // limit card's Retry now does — the same press (D1716), never a resay beside
   // it. Its one label, as on the card and the Tasks rows (D1707); "Retrying…"
   // while any press for this session is out.
   if (canRetryLimit(task)) {

@@ -183,7 +183,7 @@ test("a chat with no key at all reads nothing", async () => {
   expect(h.word()).toBe("");
 });
 
-test("while the word is up it is read again, so a chat that resumed elsewhere stops saying paused (D1711)", async () => {
+test("while the word is up it is read again, so a chat that resumed elsewhere stops saying paused (D1715)", async () => {
   undo.push(liveWindowEvents());
   const h = await mount(
     [{ key: KEY, status: "blocked", blocked_reason: "usage_limit", resumes_at: AT_4AM }],
