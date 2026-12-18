@@ -1644,8 +1644,11 @@ def test_a_task_failure_waits_while_the_probe_is_out(projects_dir, target,
     _broken(projects_dir, target, ago=1200.0)
     _too_long(projects_dir, target, sid="sess-long", ago=900.0)
     assert _pass()["probed"] == [BROKEN]
+    # Each pass a full first step later reads the listing (`next_look`):
+    # due, with the probe still out and its own row no longer a candidate.
     for _ in range(2):
-        assert _pass(advance=60.0).get("retried", 0) == 0
+        report = _pass(advance=auto_retry.cycle_s() + 1)
+        assert "considered" in report and report.get("retried", 0) == 0
     assert _by_session(spawned) == [BROKEN]
 
 
