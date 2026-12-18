@@ -856,9 +856,24 @@ def api_schedule_run_now(body: dict = Body(...),
                 # of waiting for the listing to name it.
                 "task_id": tasks_api._task_number(task_key, tasks),
                 **ahead}
+    if result.get("held"):
+        # HELD BEHIND A LIVE TURN IS NOT A REFUSAL (D1716): the entry stays
+        # pending and goes when that turn ends. A 409 here read as "Retry did
+        # not go through" and invited a second press — a second message.
+        return {"ok": False, "reason": "held", "entry": result["entry"],
+                "note": result["reason"]}
     if not result["ok"]:
-        return _error(result["reason"],
-                      status=404 if not result["found"] else 409)
+        if not result["found"]:
+            return _error(result["reason"], status=404)
+        # THE ENTRY'S STATE beside the sentence: a Retry pressed again tells
+        # "it is already going" (`sending`, or a claim the scheduler won —
+        # no entry) from "it ended", and only the latter is a new message
+        # (CodeRabbit #3062).
+        entry = result.get("entry") or {}
+        return JSONResponse({"error": result["reason"],
+                             "state": str(entry.get("state")
+                                          or schedule.SENDING)},
+                            status_code=409)
     return {"ok": True, "entry": result["entry"]}
 
 

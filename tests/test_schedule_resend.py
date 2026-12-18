@@ -26,6 +26,7 @@ asking for the work a second time is another message in it. So:
 
 Frozen clocks; nothing here sleeps.
 """
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -446,3 +447,64 @@ def test_the_route_carries_the_d3_write_guard(client, target, spawned):
     assert len(schedule.list_entries()) == 1
 
 
+
+
+# ------------------------------------------------- D1716: one Retry
+
+
+def test_d1712_the_re_ask_keeps_the_originals_model_effort_and_mcp(target,
+                                                                   spawned):
+    original = _ran_and_broke(target, model="claude-fable", effort="high",
+                              strict_mcp=True)
+    fresh = schedule.resend(original["id"])["entry"]
+    assert fresh["model"] == "claude-fable"
+    assert fresh["effort"] == "high"
+    assert fresh.get("strict_mcp") is True
+
+
+def test_d1712_the_re_ask_keeps_the_originals_attachments(target, spawned):
+    shots = schedule.shots_dir()
+    os.makedirs(shots, exist_ok=True)
+    kept = os.path.join(shots, "kept.png")
+    gone = os.path.join(shots, "gone.png")
+    for path in (kept, gone):
+        with open(path, "wb") as f:
+            f.write(b"x")
+    original = _ran_and_broke(target, images=[kept, gone])
+    os.remove(gone)
+    fresh = schedule.resend(original["id"])["entry"]
+    assert [os.path.basename(p) for p in fresh["images"]] == ["kept.png"]
+
+
+def test_d1712_a_second_press_joins_the_re_ask_still_waiting(
+        target, spawned, monkeypatch):
+    """Held behind a live turn, the first re-ask waits; a second press runs
+    that one again — never a second copy of the message."""
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: session == "sess-busy")
+    original = _ran_and_broke(target, session="sess-busy")
+    first = schedule.resend(original["id"])
+    second = schedule.resend(original["id"])
+    assert second["entry"]["id"] == first["entry"]["id"]
+    assert "turn running right now" in second["reason"]
+    copies = [e for e in schedule.list_entries()
+              if e.get("resent_from") == original["id"]]
+    assert len(copies) == 1 and spawned == []
+
+
+def test_d1712_run_now_held_behind_a_live_turn_is_a_200(client, target,
+                                                        spawned, monkeypatch):
+    """Held is not refused: the entry goes when the turn ends, so the route
+    answers 200 `held` with the sentence as a note, never a 409. Due now, as
+    every Retry's entry is: one due later goes only at its time with the
+    queue off, so that answer stays a refusal (CodeRabbit #3062)."""
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: session == "sess-busy")
+    entry = schedule.create(str(target), "hi", _at(0), session_id="sess-busy")
+    r = client.post("/api/schedule/run-now", json={"entry_id": entry["id"]},
+                    headers=WRITE)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is False and body["reason"] == "held"
+    assert "turn running right now" in body["note"]
+    assert _entries()[entry["id"]]["state"] == schedule.PENDING

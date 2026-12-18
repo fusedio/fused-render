@@ -464,6 +464,9 @@ export function schedSameRow(a: SchedEntry, b: SchedEntry): boolean {
     a.id === b.id &&
     a.due === b.due &&
     a.state === b.state &&
+    // The verdict a `sent` entry gains later (`turn`) is read too: a Retry's
+    // entry is spent once it has one (`retryEntrySpent`, CodeRabbit #3062).
+    a.turn === b.turn &&
     a.message === b.message &&
     a.template_id === b.template_id &&
     a.repeats === b.repeats &&

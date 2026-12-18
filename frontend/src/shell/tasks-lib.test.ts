@@ -162,6 +162,7 @@ import {
   taskHref,
   taskChatTarget,
   taskRunIntent,
+  rowRunIntent,
   taskUnread,
   taskUnreadLabel,
   taskWhen,
@@ -2070,6 +2071,29 @@ describe("taskRunIntent", () => {
       const action = dropAction(upcoming([T9], { status: FAILED }), lane);
       if (action) expect(["run", "archive"]).toContain(action.kind);
     }
+  });
+});
+
+// D1716: the List row and the Board card re-run what the drag and the red
+// chat's Retry re-run — a typed message included.
+describe("rowRunIntent", () => {
+  it("re-says a typed message the way the drop does", () => {
+    const t = task({
+      status: FAILED,
+      failed: true,
+      messages: [msg({ kind: "chat", entry_id: "", body: "fix it", state: "sent" })],
+    });
+    expect(taskRunIntent(t)).toBe(null);
+    expect(rowRunIntent(t)).toMatchObject({ kind: "resay", body: "fix it", sessionId: "sess-1", label: "Re-run" });
+    expect(dropAction(t, "in_progress")).toMatchObject({ kind: "resay", body: "fix it", sessionId: "sess-1" });
+  });
+
+  it("keeps run-now and resend where taskRunIntent has them", () => {
+    const pending = upcoming([T9], { status: FAILED });
+    expect(rowRunIntent(pending)).toEqual(taskRunIntent(pending));
+    const spent = task({ status: FAILED, failed: true, messages: [msg({ state: "error", entry_id: "e1" })] });
+    expect(rowRunIntent(spent)).toMatchObject({ kind: "resend", entryId: "e1" });
+    expect(rowRunIntent(task({ status: "done" }))).toBe(null);
   });
 });
 

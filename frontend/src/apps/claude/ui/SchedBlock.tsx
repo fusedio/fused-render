@@ -180,7 +180,7 @@ export function SchedBlock({
               disabled={retrying || stopping}
               onClick={onRetry}
             >
-              {LIMIT_RETRY_LABEL}
+              {retrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL}
             </button>
           ) : null}
           <button

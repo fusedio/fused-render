@@ -150,9 +150,9 @@ export interface NoteTurn {
   glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7";
   /** A NOTE ABOUT THE USAGE LIMIT (`"limit"`): the comeback's wait line, a
    *  Retry now's answer, "Could not retry: …", "Your scheduled message is
-   *  running now." for a comeback. It reports a moment that a later reply
-   *  makes stale, so `retireErrors` takes it with the limit's red rows, or
-   *  once a reply lands below it. Any other note stays where it happened. */
+   *  running now." for a comeback. A warning, like a failure note ("Could not
+   *  …"): it lives only at the tail and goes the moment a turn lands below it
+   *  (D1715, run-controller `isWarning`). Any other note stays. */
   retire?: "limit";
 }
 
@@ -179,11 +179,9 @@ export interface ErrorTurn {
   quota?: import("./types").Quota;
   /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
   at?: number;
-  /** The failure that ENDED a run (the CLI's own error result), as opposed to
-   *  a refusal reported while a run was going ("Could not send"). Only such a
-   *  failure is resolved by a reply that comes after it with no new user line
-   *  in between: a background task's wake, the CLI carrying on by itself. */
-  runEnd?: boolean;
+  /** A fact about the chat rather than a failure ("This task was deleted…"):
+   *  not a warning, so nothing landing below it takes it away (D1715). */
+  keep?: true;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not
@@ -736,6 +734,14 @@ export interface ChatController {
   addNote(text: string, glyph?: NoteTurn["glyph"], opts?: { retire?: NoteTurn["retire"] }): void;
 
   /**
+   * TAKE EVERY WARNING DOWN NOW (D1715): every red error row, every failure or
+   * limit note, and the trouble card. For a gesture that answers them without
+   * a turn landing yet — a Retry accepted, a queued line admitted with no
+   * bubble. Comebacks are not touched: only a reply cancels those.
+   */
+  dismissWarnings(): void;
+
+  /**
    * Put a failure in the chat's own error slot — `ChatState.trouble`, the card
    * a failed send already lands on (`sendMessage`'s catch).
    *
@@ -882,7 +888,7 @@ export interface ControllerDeps {
    *  lists as pending on this session was booked (epoch ms, 0 none). A reply
    *  NEWER than it cancels it even when no limit row of this frame's went with
    *  it (a reload already dropped them, another window drew them) —
-   *  `retireErrors`; an older run's reply (a reload re-attaching to the run
+   *  `replyLanded`; an older run's reply (a reload re-attaching to the run
    *  before the limit) does not. Absent: only a retired limit row sends the
    *  cancel. */
   comebackBookedAt?: () => number;

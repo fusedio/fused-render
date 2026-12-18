@@ -214,7 +214,14 @@ import { TaskGitMenu } from "@shell/TaskGitMenu";
 import { TaskHead } from "@shell/TaskHead";
 import { openInTasksItem, openInTasksProps } from "@platform/ui/openInTasks";
 import { TaskPeekProject } from "@shell/TaskPeekWho";
-import { StatusIcon } from "@shell/ScheduleTaskViews";
+import {
+  StatusIcon,
+  lendLimitRetryPick,
+  onLimitRetryTaken,
+  limitRetryInFlight,
+  performLimitRetry,
+  useLimitRetrying,
+} from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
@@ -284,7 +291,6 @@ import {
   cancelScheduledMessage,
   forceStart,
   getClaudeSessionLiveness,
-  retryAfterLimit,
   type Task,
 } from "@platform/lib/api";
 import { hasAgentPeeks, openAgentPeek, publishPeekTurns, useAgentPeeks } from "./agent-peeks";
@@ -1489,9 +1495,6 @@ function ChatBody(props: ChatBodyProps) {
   /** Force start is in flight: the card's one button is dead for its
    *  duration. */
   const [forcing, setForcing] = useState(false);
-  /** Retry now (usage limit) is in flight, and what its last press said when
-   *  it did not simply go — the banner's note line. */
-  const [limitRetrying, setLimitRetrying] = useState(false);
   /** RETRY NOW WAS PRESSED and its turn has not ended yet: the limit card stops
    *  saying "a follow-up is scheduled" from the press, not from whenever the
    *  run is adopted or the schedule is re-read (QA 2026-12-07, ~2 s). Cleared
@@ -1504,6 +1507,8 @@ function ChatBody(props: ChatBodyProps) {
   const [retryQueuedId, setRetryQueuedId] = useState("");
   /** That entry once the poll saw it leave pending, until its verdict. */
   const [retryFiredId, setRetryFiredId] = useState("");
+  /** What the last Retry now press said when it did not simply go — the
+   *  banner's note line. Cleared with the session and by a later turn (D1716). */
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -4473,6 +4478,9 @@ function ChatBody(props: ChatBodyProps) {
               // stamps them: after the request the words went out on.
               if (notes.notes.length) annRef.current?.markSent(notes.notes);
               putDownQueuedShot();
+              // ADMITTED: the old warnings go now, not under the queued row
+              // (D1716).
+              controller.dismissWarnings();
               const entryId = String(verdict.entry?.id ?? "");
               // …and if this chat still has no session, THIS is the entry every
               // later message in it joins (`sched/queue-leader`, which ignores
@@ -6047,6 +6055,9 @@ function ChatBody(props: ChatBodyProps) {
     sessionId: state.sessionId ?? "",
     leaderId,
     inChat,
+    // A Retry now press watching its entry needs the rows with the queue off
+    // too (D1716).
+    watchRows: !!retryQueuedId || !!retryFiredId,
     navLocked: ann.locked,
     followBottom,
     // T:17437 — `history: "replace"`: a fired scheduled run is not a place
@@ -6265,7 +6276,9 @@ function ChatBody(props: ChatBodyProps) {
    *  Retry now seat. Without it (cancelled, never booked) the limit card in
    *  the log carries the press instead, so it is on screen exactly once. */
   const comebackBanner = sched.comebackBooked;
-  const limitRetryLive = useRef(false);
+  // ONE PRESS IN FLIGHT PER SESSION, shared with every Retry now for it — the
+  // Tasks page's included (D1716).
+  const limitRetrying = useLimitRetrying(state.sessionId ?? "");
   // The press is spent once the RETRY'S turn has run and ended (`sched.busy`
   // covers one the scheduler runs that this chat has not adopted), or the chat
   // moved on. A turn seen while the press's answer is out, or while the retry
@@ -6326,49 +6339,82 @@ function ChatBody(props: ChatBodyProps) {
     setRetryPressed(false);
     setRetryQueuedId("");
     setRetryFiredId("");
+    // …and the last press's line: it was about that chat (D1716).
+    setLimitRetryNote("");
   }, [state.sessionId]);
+  // A turn that runs supersedes the last press's line (D1716).
+  useEffect(() => {
+    if (running) setLimitRetryNote("");
+  }, [running]);
   // THE CHAT'S OWN MODEL AND EFFORT ride with every Retry now: a retry naming
-  // none ran on the CLI default (Haiku) while the composer showed Fable.
+  // none ran on the CLI default (Haiku) while the composer showed Fable. Lent
+  // to the one press, so a Retry now from the Tasks page runs on them too
+  // (D1716). A key is sent only when settled: an absent one lets the server
+  // fall back to the task row, then the comeback.
   const pickModel = defaults.modelSettled ? defaults.model : "";
   const pickEffort = defaults.effortSettled ? defaults.effort : "";
-  const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }) => {
+  const lentPick = useRef({ model: pickModel, effort: pickEffort });
+  lentPick.current = { model: pickModel, effort: pickEffort };
+  useEffect(() => {
     const sid = state.sessionId;
-    // One press at a time: the card's button cannot be disabled, so a second
-    // press while the first is out is swallowed here.
-    if (!sid || limitRetryLive.current) return;
-    limitRetryLive.current = true;
-    setLimitRetrying(true);
+    if (!sid) return;
+    return lendLimitRetryPick(sid, () => ({ ...lentPick.current }));
+  }, [state.sessionId]);
+  // A RETRY NOW TAKEN FROM ANY SURFACE (a Tasks row, the board) takes this
+  // chat's warnings down, as its own press does (D1716, CodeRabbit #3062).
+  useEffect(() => {
+    const sid = state.sessionId;
+    if (!sid) return;
+    return onLimitRetryTaken(sid, () => controller.dismissWarnings());
+  }, [state.sessionId, controller]);
+  /** EVERY RETRY NOW IN THIS CHAT (D1716): the limit card, the banner over
+   *  the composer, the waiting row, "Switch to <Model>" and the red chat's
+   *  banner all run this, which runs the one press (`performLimitRetry`). */
+  const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }): Promise<string> => {
+    const sid = state.sessionId;
+    // One press at a time per session, from any button: the card's button
+    // cannot be disabled, so a second press is swallowed here.
+    if (!sid || limitRetryInFlight(sid)) return "";
     setRetryPressed(true);
     setLimitRetryNote("");
-    try {
-      // A key is sent only when it says something: an absent one lets the
-      // server fall back to the task row, then the comeback; "Switch to
-      // <Model>"'s "" effort is sent as "" on purpose (D1707).
-      const res = await retryAfterLimit(
-        sid,
-        override ?? { ...(pickModel ? { model: pickModel } : {}), ...(pickEffort ? { effort: pickEffort } : {}) },
-      );
-      // An answer that started nothing ("already retrying", a lost claim)
-      // leaves no turn of its own to wait for: the press is spent now.
-      if (!retryPressAwaits(res)) setRetryPressed(false);
-      retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
-      setRetryFiredId("");
-      setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
-      setLimitRetryNote(res.note || "");
-      // The limit card has no note line of its own: a press from it that did
-      // not simply go says so in the log, where the card is.
-      if (res.note && !comebackBanner) controller.addNote(res.note, undefined, { retire: "limit" });
-      schedRefresh();
-    } catch (err) {
+    // "Switch to <Model>"'s "" effort is sent as "" on purpose (D1707).
+    const out = await performLimitRetry({ key: sid }, override, { ...lentPick.current });
+    if (!out) return "";
+    // A LATE ANSWER ABOUT ANOTHER CONVERSATION: the chat moved on while the
+    // press was out — its line, its watch and its warnings belong to the
+    // conversation now shown, not to this press (CodeRabbit #3062).
+    if (controller.getState().sessionId !== sid) return out.accepted ? "" : out.note;
+    if (!out.accepted || !out.res) {
       setRetryPressed(false);
-      const said = "Could not retry: " + (err instanceof Error ? err.message : String(err));
-      setLimitRetryNote(said);
-      if (!comebackBanner) controller.addNote(said, undefined, { retire: "limit" });
-    } finally {
-      limitRetryLive.current = false;
-      setLimitRetrying(false);
+      setLimitRetryNote(out.note);
+      if (!comebackBanner) controller.addNote(out.note, undefined, { retire: "limit" });
+      return out.note || "Retry did not go through.";
     }
-  }, [comebackBanner, controller, schedRefresh, state.sessionId, pickModel, pickEffort]);
+    const res = out.res;
+    // TAKEN: the old warnings go at once (D1716). A refusal above keeps its
+    // one line as the newest warning.
+    controller.dismissWarnings();
+    // An answer that started nothing ("already retrying", a lost claim)
+    // leaves no turn of its own to wait for: the press is spent now.
+    if (!retryPressAwaits(res)) setRetryPressed(false);
+    retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
+    setRetryFiredId("");
+    setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
+    setLimitRetryNote(out.note);
+    // The limit card has no note line of its own: a press from it that did
+    // not simply go says so in the log, where the card is.
+    if (out.note && !comebackBanner) controller.addNote(out.note, undefined, { retire: "limit" });
+    schedRefresh();
+    return "";
+  }, [comebackBanner, controller, schedRefresh, state.sessionId]);
+  /** A non-limit Retry the server took, from the red chat's banner (D1716):
+   *  the old warnings go, and its note is said where a Retry now's is. */
+  const retriedHere = useCallback((note: string) => {
+    controller.dismissWarnings();
+    // A warning note (D1715): it goes with the next turn that lands.
+    if (note) controller.addNote(note, undefined, { retire: "limit" });
+    schedRefresh();
+  }, [controller, schedRefresh]);
   // A PER-MODEL LIMIT ("You've hit your Fable limit · … Switch to another model
   // to continue."): the card offers the strongest other model the composer
   // lists, while the composer is still on the limited one. Pressed, the pill
@@ -8362,7 +8408,13 @@ function ChatBody(props: ChatBodyProps) {
             ) : null}
             {/* A RED TASK'S WAY OUT (D1668): Retry or Mark as archived,
                 directly above the box, never over a turn that is running. */}
-            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
+            {!compact && !running ? (
+              <TaskStuckBanner
+                task={stuckRow}
+                onLimitRetry={retryLimitNow}
+                onRetried={retriedHere}
+              />
+            ) : null}
             {!compact ? (
               <Composer
                 {...card}
