@@ -111,16 +111,6 @@
     animation: none;
   }
 }
-/* The Linux window host's GPU rendering (`data-gpu-rendering`) draws an
-   opacity fade inside the scrolling transcript wrong: a band of the log paints
-   black, its text dimmed, while a turn rises in. Turns, opened bodies and the
-   jump pill appear without fading there. `.is-anchored` keeps its halo. */
-:root[data-gpu-rendering] .chat-root .turn:not(.is-anchored),
-:root[data-gpu-rendering] .chat-root .toolchip.is-open > .chip-body,
-:root[data-gpu-rendering] .chat-root .thinking.is-open > .thinking-body,
-:root[data-gpu-rendering] .chat-root .chat-jump-btn {
-  animation: none;
-}
 /* Pause every running animation while the document is hidden (set from
    ClaudeChat's visibilitychange listener). */
 .chat-root[data-hidden] *,

@@ -339,6 +339,20 @@ def gpu_rendering_active() -> bool:
     return os.environ.get("WEBKIT_DISABLE_DMABUF_RENDERER", "0") == "0"
 
 
+CPU_PAINTING_VAR = "WEBKIT_SKIA_ENABLE_CPU_RENDERING"
+
+
+def default_cpu_painting() -> None:
+    """Have WebKit paint page content on the CPU unless the user chose
+    otherwise. With the default GPU painting, WebKitGTK 2.5x leaves parts of a
+    scrolling page unpainted: a band of the chat pane shows black until
+    something repaints it. CPU painting keeps the DMABUF renderer compositing
+    on the GPU, so scrolling stays fast. A value the user set is kept. The
+    web process inherits this process's
+    environment, so it must be set before the first view is created."""
+    os.environ.setdefault(CPU_PAINTING_VAR, "1")
+
+
 # Marks the page so its stylesheets can drop the opacity fades WebKitGTK's
 # DMABUF renderer draws wrong: the faded element vanishes for a few frames as
 # the fade lands. frontend/src/styles keys those overrides on this attribute.
@@ -702,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
     def log(message: str) -> None:
         print(f"window-host: {message}", file=sys.stderr, flush=True)
 
+    default_cpu_painting()
     try:
         tk = load_toolkit()
     except ToolkitUnavailable as error:
