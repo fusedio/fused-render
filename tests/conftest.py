@@ -807,6 +807,16 @@ def _no_schedule_loop_thread(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_auto_retry_thread(monkeypatch):
+    """No test may start the blocked-task retry loop (D1717): it reads the
+    developer's real Claude sign-in and usage, and retries through the
+    scheduler. Its tests call `auto_retry.run_pass()` themselves."""
+    from fused_render.server import auto_retry
+
+    monkeypatch.setattr(auto_retry, "start", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_tasks_watch_thread(monkeypatch):
     """No test may start the Tasks change-watcher thread.
 

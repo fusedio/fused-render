@@ -66,6 +66,10 @@ export interface SchedEntry {
    *  ran ahead of, "" when none was booked. Present means "a person pressed
    *  for this", never a booked comeback. */
   retry_of?: string;
+  /** A typed message said again by Retry (`schedule.resay`, D1717). */
+  resay_of?: string;
+  /** The auto-retry job's own re-ask (D1717). */
+  auto_retry?: boolean;
   /** An "Ask again" copy of the entry named. */
   resent_from?: string;
 }
@@ -1026,7 +1030,9 @@ export function createScheduleWatcher(deps: ScheduleWatcherDeps): ScheduleWatche
       // is the same classifier the composer lock uses.
       // …NOR FOR A RETRY'S (`retry_of`): Retry now is a press, not a calendar
       // entry. The comeback's note is the limit's and goes with it.
-      if (schedIsCalendar(entry) && entry.retry_of === undefined)
+      // …NOR FOR ANY RETRY (`resay_of`, the job's `auto_retry`, D1717): the
+      // sentence stayed in the chat after every automatic retry.
+      if (schedIsCalendar(entry) && entry.retry_of === undefined && !entry.resay_of && !entry.auto_retry)
         deps.addNote(NOTE_OURS, schedIsComeback(entry) ? { retire: "limit" } : undefined);
       attached.add(runId);
       deps.setRunParam(runId);

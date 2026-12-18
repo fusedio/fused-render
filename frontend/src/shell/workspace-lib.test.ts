@@ -83,6 +83,15 @@ describe("statusWord", () => {
     expect(statusWord(task({ status: "blocked", blocked_reason: "usage_limit" }))).toContain("Usage limit");
     expect(statusWord(task({ status: "blocked" }))).toBe("Blocked");
   });
+  // D1717: one suffix for both blocked kinds, only when the job will retry.
+  test("a blocked task the job retries says so, failed and limited alike", () => {
+    const failed = { status: "blocked", blocked_reason: "failed" } as const;
+    const limited = { status: "blocked", blocked_reason: "usage_limit", resumes_at: 0 } as const;
+    expect(statusWord(task({ ...failed, auto_retry: true }))).toBe("Failed · retries automatically");
+    expect(statusWord(task({ ...limited, auto_retry: true }))).toBe("Usage limit · retries automatically");
+    expect(statusWord(task({ ...failed, auto_retry: false }))).toBe("Failed");
+    expect(statusWord(task({ ...limited, auto_retry: false }))).toBe("Usage limit");
+  });
 });
 
 describe("holdReasons / holdMarker", () => {

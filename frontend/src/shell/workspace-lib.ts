@@ -8,7 +8,7 @@
 import type { Task, TaskHold } from "@platform/lib/api";
 import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
-import { BACKGROUND_LABEL, firstLine, isDraftTask, liveJobRow, usageLimitCaption } from "@shell/tasks-lib";
+import { BACKGROUND_LABEL, firstLine, isDraftTask, liveJobRow, usageLimitCaption, withAutoRetry } from "@shell/tasks-lib";
 
 /** What the rows' markers need beyond the task itself. */
 export interface WorkspaceFacts {
@@ -53,8 +53,8 @@ export function statusWord(task: Task): string {
     case "needs_attention":
       return "Needs attention";
     case "blocked":
-      if (task.blocked_reason === "usage_limit") return usageLimitCaption(task) || "Usage limit";
-      if (task.blocked_reason === "failed") return "Failed";
+      if (task.blocked_reason === "usage_limit") return withAutoRetry(usageLimitCaption(task) || "Usage limit", task);
+      if (task.blocked_reason === "failed") return withAutoRetry("Failed", task);
       return "Blocked";
     case "archived":
       return "Archived";

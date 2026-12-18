@@ -77,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption, withAutoRetry } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -2501,9 +2501,19 @@ export const STUCK_TASK_LINE = "This task stopped with an error.";
 /** The line for a task the plan's usage limit stopped: not an error. */
 export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
 
-/** Which of the two lines a blocked task's banner reads. */
-export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
-  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+/** What the banner adds when the server's job will retry the task (D1717). */
+export const STUCK_AUTO_RETRY = "Retries automatically.";
+export const STUCK_LIMIT_AUTO_RETRY = "Retries automatically when usage is back.";
+
+/** Which of the two lines a blocked task's banner reads — and, for a task the
+ *  background job will take (`auto_retry`), that it retries by itself. */
+export function stuckTaskLine(
+  task: Pick<Task, "status" | "kind" | "blocked_reason"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  const limited = isUsageLimited(task);
+  const line = limited ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+  if (!task.auto_retry) return line;
+  return `${line} ${limited ? STUCK_LIMIT_AUTO_RETRY : STUCK_AUTO_RETRY}`;
 }
 
 /** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
@@ -2577,8 +2587,10 @@ export function attentionCaption(
 
 /** "Run failed" for a task `isFailedTask` calls failed (the blocked lane, or a
  *  settled run flagged failed), else "". */
-export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): string {
-  return isFailedTask(task) ? "Run failed" : "";
+export function failedCaption(
+  task: Pick<Task, "status" | "kind" | "failed"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  return isFailedTask(task) ? withAutoRetry("Run failed", task) : "";
 }
 
 /**
@@ -2589,9 +2601,10 @@ export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): s
  * failed run by its ring and lane.
  */
 export function needsYouCaption(
-  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at">,
+  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at"> &
+    Partial<Pick<Task, "auto_retry">>,
 ): string {
-  return attentionCaption(task) || usageLimitCaption(task) || failedCaption(task);
+  return attentionCaption(task) || withAutoRetry(usageLimitCaption(task), task) || failedCaption(task);
 }
 
 // ---- the project queue -------------------------------------------------------
@@ -2661,6 +2674,7 @@ export type { QueueCaption, QueueFacts } from "@platform/lib/queue";
  * actually broke (platform/lib/usage-limit).
  */
 export {
+  withAutoRetry,
   isUsageLimited,
   resumesClock,
   usageLimitCaption,
@@ -2930,8 +2944,9 @@ export type DropAction =
   | { kind: "resend"; entryId: string; messageId: string }
   /** Say a TYPED message again: the schedule has no entry to copy, so the words
    *  travel — a new immediate message into the same session
-   *  (`api.scheduleMessage`). */
-  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string }
+   *  (`api.resayMessage`). `anchor` is the prompt's transcript uuid: the server
+   *  reads its full words there (D1717). */
+  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string; anchor?: string }
   /** Move this task's pending work to the head of its FOLDER's line
    *  (`api.skipQueue`). Carries the task key the endpoint takes — the task's,
    *  not the folder's: skipping is something one task does, and the server
@@ -3093,6 +3108,7 @@ export function rerunAction(task: Task): DropAction | null {
         sessionId: task.session_id,
         target: task.target || task.project,
         messageId: m.message_id,
+        ...(m.anchor ? { anchor: m.anchor } : {}),
       };
   }
   return null;

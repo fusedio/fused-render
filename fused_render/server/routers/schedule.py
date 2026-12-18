@@ -17,7 +17,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, File, Header, UploadFile
 from fastapi.responses import JSONResponse
 
-from fused_render import drafts, recur, schedule, tasks_store, tasks_watch
+from fused_render import (drafts, recur, schedule, session_liveness,
+                          tasks_store, tasks_watch)
 from fused_render.server import image_convert
 from fused_render.server.common import _error, _require_fused
 
@@ -920,6 +921,89 @@ def api_schedule_resend(body: dict = Body(...),
     if not result["ok"]:
         return _error(result["reason"],
                       status=404 if not result["found"] else 409)
+    return {"ok": True, "entry": result["entry"], "note": result["reason"]}
+
+
+@router.post("/api/schedule/resay")
+def api_schedule_resay(body: dict = Body(...),
+                       x_fused: str | None = Header(default=None)):
+    """Say a typed message again: `{session_id, target, message, anchor?,
+    backend?, model?, effort?}` -> `{"ok", "entry", "note"}` — the Retry of a
+    chat whose typed message's run broke (tasks-lib `rerunAction`'s `resay`).
+
+    WHAT IS SAID is the server's reading of the transcript, the background
+    job's too (`tasks.resay_words`, D1717): the prompt's full words when the
+    turn broke before any reply or tool call, else the resume prompt. Only
+    when the transcript cannot be read is `message` (the listing's words)
+    said, as before. When the broken turn's prompt is not `anchor`'s (a
+    re-ask came since), the retry in flight is joined, else 409: the
+    client's possibly cut words are never said over a reading that differs.
+
+    `schedule.resay` is the whole of it, and the background job's road too
+    (D1717): a second ask of the same words on the session — another window,
+    the job — joins the re-ask waiting, going out or just sent rather than
+    making a second message. `note` is the scheduler's sentence while it
+    waits (held behind a live turn), "" when it went. 400 for a missing
+    session, words or target; the target's checks are the create's."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    session = str(body.get("session_id") or "").strip()
+    message = str(body.get("message") or "").strip()
+    if not session or not message:
+        return _error("session_id and message: required", status=400)
+    resolved, refusal = resolve_target(body.get("target"))
+    if refusal is not None:
+        return refusal
+    refusal = expert_home_refusal(resolved)
+    if refusal is not None:
+        return refusal
+    from fused_render.server.routers import tasks as tasks_api  # cycle: deferred
+
+    words, why = tasks_api.resay_reading(
+        session_liveness.transcript_path(session),
+        str(body.get("anchor") or "").strip())
+    if why == tasks_api.RESAY_MISMATCH:
+        going = schedule._retry_going(session, schedule._now())
+        if going is None:
+            return _error("this message was already asked again — reload the "
+                          "chat", status=409)
+        return {"ok": True, "entry": going, "note": ""}
+    # THE DRAFT AS IT STOOD BEFORE THE SEND: only that version is spent, so
+    # one another window saves while the retry starts survives (CodeRabbit
+    # #3065).
+    key = drafts.chat_key(session)
+    try:
+        held = drafts.get_chat(key) if key else None
+    except OSError:
+        held = None
+    try:
+        result = schedule.resay(session, resolved, words or message,
+                                backend=str(body.get("backend") or ""),
+                                model=str(body.get("model") or ""),
+                                effort=str(body.get("effort") or ""))
+    except schedule.BackendRefused as exc:
+        return JSONResponse(exc.body, status_code=400)
+    except ValueError as exc:
+        return _error(str(exc), status=400)
+    if not result["ok"]:
+        # Nothing went: 409 on a re-ask that was cancelled or would not start
+        # (its state beside the sentence, as run-now answers), 400 otherwise.
+        if result.get("found"):
+            entry = result.get("entry") or {}
+            return JSONResponse({"error": result["reason"],
+                                 "state": str(entry.get("state") or "")},
+                                status_code=409)
+        return _error(result["reason"], status=400)
+    # The composer's words are spent, as the create this replaces spent them
+    # (`api_schedule_create`'s session draft) — only by a call that made a
+    # message: one that joined a re-ask sent nothing (D1717).
+    try:
+        if held is not None and result.get("created") and drafts.delete_chat(
+                key, if_version=drafts.version_of(held)):
+            tasks_watch.notify({key})
+    except (OSError, drafts.VersionConflict):
+        pass
     return {"ok": True, "entry": result["entry"], "note": result["reason"]}
 
 
