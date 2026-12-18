@@ -55,6 +55,8 @@ Actions:
   main(action="poll", run_id=...)
       -> {"text": ..., "done": bool, "session_id": ..., "error": ..., "tokens": N,
           "phase": ..., "message": <the run's first message, for re-attach>,
+          "message_uuid": <that message's inbox entry id, which is also its
+                           transcript uuid>,
           "turn_started_at": <epoch seconds the user message that opened
                               the current turn was written, 0 if unknown
                               (auto-turn, older CLI); survives reload>,
@@ -8188,7 +8190,16 @@ def _start(file: str, message: str, session_id: str, model: str,
     # `backend` rides meta (D2) because meta is what every reader of a run
     # has — `_poll`, `_live_run`, `_send`'s fallback, the queue — and nothing
     # else about a run dir says which CLI is behind it.
+    #
+    # `message_uuid` is the id the opening inbox entry is stamped with, which
+    # the CLI keeps as that turn's transcript uuid. A re-attaching page knows
+    # its restored opener by it: the transcript's words are not always the
+    # typed ones (`_slash_turn_text` rebuilds a slash command from the CLI's
+    # record, which drops the whitespace after the command name).
+    opener_uuid = client_uuid if _CLIENT_UUID_RE.match(client_uuid or "") \
+        else str(uuid.uuid4())
     meta = {"file": file, "message": _strip_app_state(message),
+            "message_uuid": opener_uuid,
             "resumed_from": "" if fork_parent else session_id,
             "mode": mode, "backend": backend}
     # A FORK IS NOT A CONTINUATION of the old session, so `resumed_from` stays
@@ -8251,7 +8262,7 @@ def _start(file: str, message: str, session_id: str, model: str,
     # (a later follow-up) writes the exact same shape into the exact same
     # directory, and the host does not know or care which one started the
     # session versus which one rode in on the CLI's own queue mid-turn.
-    _write_inbox_entry(run_dir, _compose_turn(message, terminal_hint), client_uuid,
+    _write_inbox_entry(run_dir, _compose_turn(message, terminal_hint), opener_uuid,
                        typed=typed or message)
 
     # The session host owns the CLI's stdin pipe for the life of the session
@@ -14646,7 +14657,9 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             # its URL (run-controller `foreignRun`).
             "resumed_from": str(meta.get("resumed_from") or ""),
             "tokens": tokens_done + tokens_current, "phase": phase,
-            "message": meta.get("message", ""), "permissions": permissions,
+            "message": meta.get("message", ""),
+            "message_uuid": str(meta.get("message_uuid") or ""),
+            "permissions": permissions,
             "app_state": app_state, "mode": _live_mode(meta, permissions),
             "skills": skills, "retry": retry, "retry_total": retry_total,
             "retry_status": retry_status,

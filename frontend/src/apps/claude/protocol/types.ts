@@ -675,6 +675,9 @@ export interface PollResponse {
   out_size?: number;
   /** The run's original first user message. */
   message: string;
+  /** That message's inbox entry id — the uuid its transcript turn carries.
+   *  Absent on an older agent.py. */
+  message_uuid?: string;
   permissions: PermissionRow[];
   /** [] once done. */
   app_state: AppStateRow[];

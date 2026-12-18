@@ -4747,6 +4747,78 @@ describe("a follow-up that fails after Back stays quiet (D3, QA PR #1061)", () =
   });
 });
 
+// A RUN'S OPENING LINE IS ON SCREEN WHEN ITS ID IS. The transcript rewrites a
+// slash command from the CLI's `<command-name>`/`<command-args>` record, which
+// drops the whitespace the reader typed between the command and its words, so
+// `poll.message` (the words as typed) and the restored bubble differ as text
+// while naming the same inbox entry.
+describe("attaching to a live run whose opener is already restored", () => {
+  const OPENER = "11111111-2222-4333-8444-555555555555";
+  const typed = "/development:investigate \n\ncheck server logs\n\nWhat went wrong";
+  const restored = "/development:investigate check server logs\n\nWhat went wrong";
+  const reply = text("Checking the logs.");
+  const FILE = { path: "/p/s1.jsonl", mtime: 1, size: 1 };
+  const attach = (history: HistoryResponse, message: string, messageUuid?: string) =>
+    makeController({
+      history: () => history,
+      live_run: () => ({ run_id: "r9" }),
+      poll: (_f, n) =>
+        poll({
+          done: n > 0,
+          message,
+          ...(messageUuid ? { message_uuid: messageUuid } : {}),
+          segments: [reply],
+          text: reply.text,
+        }),
+    });
+  const users = (c: ChatController) =>
+    c.getState().turns.filter((t): t is UserTurn => t.role === "user").map((t) => t.text);
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  test("a slash-command opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: restored, uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      typed,
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([restored]);
+  });
+
+  test("an ordinary opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: "check server logs", uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      "check server logs",
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual(["check server logs"]);
+  });
+
+  test("an opener the transcript does not hold yet is drawn from the run", async () => {
+    const { controller } = attach({ turns: [], transcript: FILE, live_run: "r9" }, typed, OPENER);
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([typed]);
+  });
+});
+
 describe("cards ride on the history answer (Akshil 2026-09-11, Tasks cards wall)", () => {
   const question = (id: string): PermissionRow => ({
     id,
