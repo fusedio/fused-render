@@ -48,6 +48,7 @@ if "__file__" not in globals():
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "shared"))
 from procutil import pid_alive as _pid_alive
+from procutil import detach_kwargs as _detach_kwargs
 import pandoc_bin
 
 CACHE_ROOT = os.path.expanduser("~/.fused-render/cache/latex")
@@ -111,7 +112,7 @@ def _tectonic_install():
         [sys.executable, worker, TECTONIC_VERSION, BIN_DIR, INSTALL_DIR,
          TECTONIC_CACHE, WARM_DIR],
         stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=HERE,
-        start_new_session=True)
+        **_detach_kwargs())
     logf.close()
     stamp = os.path.join(INSTALL_DIR, "progress.json")
     with open(stamp + ".tmp", "w", encoding="utf-8") as f:
@@ -171,7 +172,7 @@ def _ensure_warming(main_path: str):
     logf = open(os.path.join(WARM_DIR, "worker.log"), "ab")
     child = subprocess.Popen(
         args, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=HERE,
-        start_new_session=True)
+        **_detach_kwargs())
     logf.close()
     stamp = os.path.join(WARM_DIR, "progress.json")
     with open(stamp + ".tmp", "w", encoding="utf-8") as f:

@@ -19,7 +19,6 @@ import tempfile
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 
-from fused_render import _platform
 from fused_render.bots import registry
 from fused_render.server.common import _error, _require_fused
 
@@ -93,7 +92,7 @@ async def _forward_to_owner(request: Request, body: bytes, read_timeout_s: float
     when allowed, refuse a forward that landed on a non-owner (stale record) instead of bouncing it, and on
     a refused connection retry the election so the page's retry lands on the new owner."""
     from fused_render.bots import routes
-    if not _platform.IS_WINDOWS and registry.needs_start():
+    if registry.needs_start():
         try:
             await asyncio.to_thread(registry.ensure_started)
         except Exception:  # noqa: BLE001 - serve the request regardless (as the middleware does)

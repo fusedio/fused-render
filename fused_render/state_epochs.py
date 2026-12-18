@@ -28,6 +28,8 @@ import os
 import tarfile
 import time
 
+from fused_render import _platform
+
 logger = logging.getLogger(__name__)
 
 # (id, what changed, in the user's words). The first thirteen were backfilled
@@ -133,7 +135,7 @@ def backup(epoch_id: str, paths: list[str]) -> str | None:
             for path in present:
                 archive.add(path, arcname=os.path.abspath(path).lstrip(os.sep),
                             recursive=True)
-        os.replace(partial, target)
+        _platform.replace(partial, target)
         logger.info("state epochs: backed up %s for %s to %s",
                     ", ".join(present), epoch_id, target)
         return target

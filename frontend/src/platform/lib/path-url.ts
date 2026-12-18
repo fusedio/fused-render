@@ -59,11 +59,104 @@ export function isDriveAbs(p: string): boolean {
   return DRIVE_ABS.test(p);
 }
 
-// The shell's canonical forward-slash spelling of a path: backslashes become
-// "/" ONLY for a drive-letter path; every other string is returned untouched.
+// Whether this shell talks to a server on Windows. It decides ONE thing: that
+// a path starting "//" is a UNC share ("//server/share/x") and not a POSIX
+// path with a doubled slash. Learned from the server's own paths, never from
+// the browser: getConfig() reports it (home is a drive or UNC path), and a
+// page URL that decodes to a drive or UNC path proves it before config loads.
+// False on macOS and Linux for the life of the page, so nothing there changes.
+let windowsHost = false;
+
+export function noteWindowsHost(on: boolean): void {
+  windowsHost = on;
+}
+
+export function isWindowsHost(): boolean {
+  return windowsHost;
+}
+
+const LONG_PREFIX = "\\\\?\\";
+const LONG_UNC = /^\\\\\?\\UNC\\/i;
+const DEVICE_NS = "\\\\.\\";
+
+// A UNC path in its canonical spelling ("//server/share/x"). Only on a
+// Windows host: see `windowsHost`.
+export function isUncPath(p: string): boolean {
+  return windowsHost && p.startsWith("//") && !p.startsWith("///");
+}
+
+// The shell's canonical spelling of a path. Mirrors fused_render/paths.py
+// `canon`, and must: both sides key stores and URLs on it.
+//   - a drive path: forward slashes, UPPER-CASE drive letter ("C:/Users/x");
+//   - a backslash UNC path: "//server/share/x";
+//   - the "\\?\" long-path prefix is dropped;
+//   - every other string (a POSIX path, where a backslash is a legal filename
+//     character) is returned untouched.
 export function canonFsPath(p: string): string {
-  const s = String(p);
-  return DRIVE_ABS.test(s) ? s.replace(/\\/g, "/") : s;
+  let s = String(p);
+  if (s.startsWith(LONG_PREFIX)) {
+    if (LONG_UNC.test(s)) s = "\\\\" + s.slice(8);
+    else if (/^[A-Za-z]:(?:[\\/]|$)/.test(s.slice(4))) s = s.slice(4);
+    else return s; // "\\?\Volume{guid}\…" has no shorter spelling
+  }
+  if (DRIVE_ABS.test(s)) return s[0].toUpperCase() + s.slice(1).replace(/\\/g, "/");
+  if (s.startsWith("\\\\") && !s.startsWith(DEVICE_NS) && !s.startsWith(LONG_PREFIX)) {
+    return "//" + s.slice(2).replace(/\\/g, "/").replace(/^\/+/, "");
+  }
+  return s;
+}
+
+// An absolute path on any host the server runs on: POSIX "/x", a drive path
+// ("C:\x", "C:/x") or a UNC path ("\\host\share"). Use this instead of
+// `startsWith("/")`, which is false for every Windows path. Shape-based, so
+// it is right for a path that came from another machine (a transcript).
+export function isAbsFsPath(p: string | null | undefined): boolean {
+  return typeof p === "string" && (p.startsWith("/") || DRIVE_ABS.test(p) || p.startsWith("\\\\"));
+}
+
+// What two spellings of one path share: canonical form, no trailing slash (a
+// root keeps its own), and case folded for a Windows path, whose filesystem
+// ignores case. For comparing and deduping only: never shown, never sent.
+export function fsPathKey(p: string): string {
+  const s = canonFsPath(p);
+  if (!s) return s;
+  const windows = DRIVE_ABS.test(s) || /^[A-Za-z]:$/.test(s) || isUncPath(s);
+  let t = s.replace(/\/+$/, "");
+  if (!t) return "/";
+  if (/^[A-Za-z]:$/.test(t)) t += "/";
+  return windows ? t.toLowerCase() : t;
+}
+
+export function sameFsPath(a: string, b: string): boolean {
+  return fsPathKey(a) === fsPathKey(b);
+}
+
+// Whether `path` is `root` or beneath it, by fsPathKey (so "c:\X\y" is within
+// "C:/x"). Segment-aware: "/a/bc" is not within "/a/b".
+export function isWithinFsPath(path: string, root: string): boolean {
+  if (!path || !root) return false;
+  const p = fsPathKey(path);
+  const r = fsPathKey(root);
+  return p === r || p.startsWith(r.endsWith("/") ? r : r + "/");
+}
+
+// The root a path hangs from, when that root has a NAME: a drive ("C:/",
+// shown "C:") or a UNC share ("//server/share"). null for a POSIX path, whose
+// root is the nameless "/". `parts` are the segments below the root. The path
+// bar's three crumb strips all draw from this.
+export function namedFsRoot(p: string): { root: string; label: string; parts: string[] } | null {
+  const s = canonFsPath(p);
+  const split = (rest: string) => rest.split("/").filter((x) => x.length > 0);
+  if (DRIVE_ABS.test(s) || /^[A-Za-z]:$/.test(s)) {
+    return { root: s.slice(0, 2) + "/", label: s.slice(0, 2), parts: split(s.slice(2)) };
+  }
+  if (isUncPath(s)) {
+    const all = split(s);
+    if (all.length < 2) return { root: s.replace(/\/+$/, ""), label: s.replace(/\/+$/, ""), parts: [] };
+    const root = "//" + all[0] + "/" + all[1];
+    return { root, label: root, parts: all.slice(2) };
+  }
+  return null;
 }
 
 // An `s3://bucket/key` explorer LOCATION (platform/lib/remote.ts) — not a
@@ -87,36 +180,55 @@ export function isRemoteLocation(p: string | null | undefined): boolean {
 // Limits: a key with an empty segment (`a//b`) or a `.`/`..` segment cannot be
 // addressed — this codec drops empty segments and the browser normalises dot
 // segments out of the URL; the server refuses `.`/`..` keys anyway.
+//
+// A first segment that starts with two backslashes is a UNC server: a URL
+// cannot hold the empty segments of "//server", so encodeFsPathSegments marks
+// the server name instead ("%5C%5Cserver/share/x").
 export function rootedFsPath(joined: string): string {
   if (joined === "s3:" || joined.startsWith("s3:/")) {
     const rest = joined.slice(3).replace(/^\/+/, "");
     return "s3://" + rest + (rest && !rest.includes("/") ? "/" : "");
   }
-  if (/^[A-Za-z]:$/.test(joined)) return joined + "/";
-  return /^[A-Za-z]:\//.test(joined) ? joined : "/" + joined;
+  if (/^[A-Za-z]:$/.test(joined)) {
+    windowsHost = true;
+    return joined.toUpperCase() + "/";
+  }
+  if (/^[A-Za-z]:\//.test(joined)) {
+    windowsHost = true;
+    return joined[0].toUpperCase() + joined.slice(1);
+  }
+  if (joined.startsWith("\\\\")) {
+    windowsHost = true;
+    return canonFsPath(joined);
+  }
+  return "/" + joined;
 }
 
 // A fs path as URL path segments (no leading slash). Only a drive-letter path
 // has its backslashes folded -- on POSIX a backslash is a legal filename
 // character and round-trips untouched.
 export function encodeFsPathSegments(fsPath: string): string {
-  return canonFsPath(fsPath)
+  const canonical = canonFsPath(fsPath);
+  const parts = canonical
     .replace(/^\/+/, "")
     .split("/")
-    .filter((s) => s.length > 0)
-    .map(encodeURIComponent)
-    .join("/");
+    .filter((s) => s.length > 0);
+  // A UNC path: the backslash spelling always is one; "//x/y" only on Windows.
+  const unc = canonical.startsWith("//") && (String(fsPath).startsWith("\\\\") || isUncPath(canonical));
+  if (unc && parts.length) parts[0] = "\\\\" + parts[0];
+  return parts.map(encodeURIComponent).join("/");
 }
 
-// The folder a path lives in. A drive path's parent never drops below its
-// root ("C:/x" -> "C:/", never the cwd-relative "C:"); POSIX bottoms out at
-// "/"; a UNC path bottoms out at its "\\server\share". Backslashes split only
-// drive and UNC paths (canonFsPath), so "/tmp/a\\b" -> "/tmp".
+// The folder a path lives in, in canonical form. A drive path's parent never
+// drops below its root ("C:/x" -> "C:/", never the cwd-relative "C:"); POSIX
+// bottoms out at "/"; a UNC path bottoms out at its "//server/share".
+// Backslashes split only drive and UNC paths (canonFsPath), so "/tmp/a\\b" ->
+// "/tmp".
 export function parentFsPath(p: string): string {
   const s = canonFsPath(p);
-  if (s.startsWith("\\\\")) {
-    const parts = s.slice(2).split(/[\\/]+/).filter(Boolean);
-    return "\\\\" + parts.slice(0, Math.max(2, parts.length - 1)).join("\\");
+  if (isUncPath(s) || (s.startsWith("//") && String(p).startsWith("\\\\"))) {
+    const parts = s.slice(2).split("/").filter(Boolean);
+    return "//" + parts.slice(0, Math.max(2, parts.length - 1)).join("/");
   }
   const drive = /^[A-Za-z]:/.test(s) && isDriveAbs(s) ? s.slice(0, 2) : "";
   const body = s.slice(drive.length).replace(/\/+$/, "");

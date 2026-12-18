@@ -54,6 +54,7 @@ import sys
 import tempfile
 import threading
 
+from fused_render import _platform
 from fused_render import _flavor
 
 logger = logging.getLogger(__name__)
@@ -360,13 +361,13 @@ def write_bundle(spec: dict, folder: str) -> str:
         with open(os.path.join(contents, "Info.plist"), "wb") as f:
             plistlib.dump(_plist(spec, has_icon), f)
         launch = os.path.join(contents, "MacOS", "launch")
-        with open(launch, "w") as f:
+        with open(launch, "w", encoding="utf-8") as f:
             f.write(_script(spec))
         os.chmod(launch, 0o755)
         os.chmod(tmp, 0o755)
         if os.path.lexists(dest):  # our own older bundle under this name
             _remove(dest)
-        os.rename(tmp, dest)
+        _platform.rename(tmp, dest)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

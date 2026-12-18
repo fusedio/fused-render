@@ -64,7 +64,7 @@ def _me():
 
 # platutil is stdlib-only and the kernel daemon never imports fused_render.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_me())), "shared"))
-from platutil import venv_python  # noqa: E402
+from platutil import detach_kwargs, venv_python  # noqa: E402
 
 
 def _body():
@@ -216,7 +216,7 @@ def main(action: str = "ensure", path: str = "", name: str = ""):
             subprocess.Popen([sys.executable, _me(), "--serve"],
                              stdin=subprocess.DEVNULL, stdout=lf, stderr=lf,
                              env=env, cwd=os.path.dirname(_me()),
-                             start_new_session=True)
+                             **detach_kwargs())
         st = _wait_alive(version, 15)
         if st:
             return {"port": st["port"], "token": st.get("token"),

@@ -1,9 +1,12 @@
 """What the macOS bundle actually ships, versus what templates assume (D176).
 
 `pyproject.toml`'s `[bundled]` is **not** the bundle. It is the dev-install and
-Linux shipping list:
+Linux/Windows shipping list:
 
   * Linux   — `uv pip install "<wheel>[bundled,...]"` (build_linux_appimage.sh)
+  * Windows — the same install into a python-build-standalone interpreter
+              (build_windows_installer.ps1; the extras come from
+              scripts/desktop_bundle.json, see tests/test_windows_installer.py)
   * macOS   — installs the extra into a build venv, then **py2app copies only
               what setup_py2app.py names**
 
@@ -380,7 +383,7 @@ def test_all_is_every_feature_extra_and_every_build_takes_it():
         f"guards {sorted(fr_extras.EXTRAS)}"
     )
     assert set(fr_extras.EXTRAS) <= set(table), "every guarded extra must be declared"
-    for build in ("dev", "bundled", "app", "linux-desktop"):
+    for build in ("dev", "bundled", "app", "linux-desktop", "windows-desktop"):
         assert "fused-render[all]" in table[build], f"`[{build}]` must include fused-render[all]"
 
 

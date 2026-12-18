@@ -177,7 +177,8 @@ def test_the_chat_goes_on_while_it_learns(world, monkeypatch, client):
     assert sorted(_read(s.home, "memory.md").splitlines()) == ["- [1 · 2026-11-30] The chat's line.",
                                                               "- [1 · 2026-11-30] The run's line."]
     assert _read(s.home, ".claude/skills/x/SKILL.md") == "by hand, mid-run\n"
-    assert [n["text"].split("/")[-1] for n in notes.list(s)] == ["main1.jsonl\nFrom line: 1\n"]  # the chat's own turn waits
+    # The note names the transcript by path: take its last segment on either OS.
+    assert [n["text"].replace("\\", "/").split("/")[-1] for n in notes.list(s)] == ["main1.jsonl\nFrom line: 1\n"]  # the chat's own turn waits
     assert [r["label"] for r in history.changes(s.home)][0] == "Update"
 
 

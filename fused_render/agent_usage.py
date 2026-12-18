@@ -201,7 +201,7 @@ CODEX_URL = "https://chatgpt.com/backend-api/wham/usage"
 def _codex_auth() -> Optional[dict]:
     from fused_render import codex_health
     try:
-        with open(os.path.join(codex_health.config_dir(), "auth.json")) as f:
+        with open(os.path.join(codex_health.config_dir(), "auth.json"), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return None

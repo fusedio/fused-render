@@ -30,6 +30,8 @@ import logging
 import os
 import threading
 
+from fused_render import _platform
+
 logger = logging.getLogger("fused_render.lan_tls")
 
 CERT_DAYS = 3650
@@ -81,8 +83,8 @@ def ensure_cert():
 
 
 class _file_lock:
-    """A cross-process lock on ``<folder>/.lock`` (``fcntl.flock`` where it
-    exists; a no-op elsewhere, where one desktop app owns the folder)."""
+    """A cross-process lock on ``<folder>/.lock`` (``_platform.flock``). A
+    folder the lock file cannot be created in goes unlocked, as before."""
 
     def __init__(self, folder: str):
         self._path = os.path.join(folder, ".lock")
@@ -90,21 +92,19 @@ class _file_lock:
 
     def __enter__(self):
         try:
-            import fcntl
-
-            self._fh = open(self._path, "a+")  # noqa: SIM115 — released in __exit__
-            fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
-        except (ImportError, OSError):
+            self._fh = open(self._path, "a+", encoding="utf-8")  # noqa: SIM115 — released in __exit__
+            _platform.flock(self._fh)
+        except OSError:
+            if self._fh is not None:
+                self._fh.close()
             self._fh = None
         return self
 
     def __exit__(self, *exc):
         if self._fh is not None:
             try:
-                import fcntl
-
-                fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)
-            except (ImportError, OSError):
+                _platform.funlock(self._fh)
+            except OSError:
                 pass
             self._fh.close()
 

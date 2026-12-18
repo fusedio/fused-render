@@ -51,6 +51,35 @@ def _events(b):
     return [ev for _, ev in store.iter_events(b.events_path)]
 
 
+@pytest.fixture(autouse=True)
+def _apple_apps_here(monkeypatch):
+    """ALL_KEYS includes the macOS-only presets (`mac`, `applenotes`); they are listed only where the
+    `apple_apps` capability exists, so the catalog tests run as on a Mac. The filter has its own tests below."""
+    from fused_render import capabilities
+    monkeypatch.setitem(capabilities.FEATURES, "apple_apps", frozenset(capabilities.PLATFORMS))
+
+
+def test_apple_presets_are_listed_only_where_apple_apps_exist(monkeypatch):
+    from fused_render import capabilities
+    monkeypatch.setitem(capabilities.FEATURES, "apple_apps", frozenset({"darwin"}))
+    mac = {p["key"] for p in presets_mod.presets(platform="darwin")}
+    assert {"mac", "applenotes"} <= mac
+    for plat in ("linux", "win32"):
+        keys = {p["key"] for p in presets_mod.presets(platform=plat)}
+        assert not {"mac", "applenotes"} & keys
+        assert keys == mac - {"mac", "applenotes"}
+
+
+def test_a_preset_can_name_its_own_capability(tmp_path, monkeypatch):
+    for key, body in (("everywhere", {"name": "E"}), ("apple", {"name": "A", "requires": "imessage"}),
+                      ("typo", {"name": "T", "requires": "no_such_capability"})):
+        (tmp_path / key).mkdir()
+        (tmp_path / key / "preset.json").write_text(json.dumps(body), encoding="utf-8")
+    monkeypatch.setattr(presets_mod, "PRESETS_DIR", str(tmp_path))
+    assert {p["key"] for p in presets_mod.presets(platform="win32")} == {"everywhere"}
+    assert {p["key"] for p in presets_mod.presets(platform="darwin")} == {"everywhere", "apple"}
+
+
 def test_catalog_lists_every_preset_folder_with_its_playbooks():
     cat = {p["key"]: p for p in presets_mod.presets()}
     for key in ALL_KEYS:

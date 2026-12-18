@@ -1,3 +1,5 @@
+import { isAbsFsPath, isWindowsHost } from "@platform/lib/path-url";
+
 // Selection model + cross-remount stash for the listing's keyboard/mouse
 // selection.
 //
@@ -249,6 +251,10 @@ export function selParam(base: string, path: string | null): string | null {
 export function pathFromSelParam(base: string, raw: string | null): string | null {
   if (!raw || raw.startsWith("/")) return null;
   if (raw.split("/").includes("..")) return null;
+  // On a Windows server a backslash separates too and a drive letter roots a
+  // path, so "C:\\x", "\\\\host\\share", "C:" and "a\\..\\b" are refused as well.
+  // On POSIX those are ordinary file names and stay rows.
+  if (isWindowsHost() && (isAbsFsPath(raw) || /^[A-Za-z]:/.test(raw) || raw.split(/[\\/]/).includes(".."))) return null;
   return base + "/" + raw;
 }
 

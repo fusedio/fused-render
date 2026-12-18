@@ -8,8 +8,8 @@ upgrade). It lives in `fused_render/supervisor/`.
 
 The supervisor is pure Python, organized as a
 platform-neutral core plus a per-OS backend, so a new operating system is a new
-*backend*, not a reimplementation of the run loop. Linux is the one
-out-of-process backend today; macOS runs its own in-process app (below).
+*backend*, not a reimplementation of the run loop. Linux and Windows are the
+out-of-process backends; macOS runs its own in-process app (below).
 
 ## Module layout
 
@@ -34,6 +34,13 @@ fused_render/
       tray.py                 # StatusNotifierItem + dbusmenu over D-Bus
       integration.py          # user-level .desktop / MIME / icon self-integration
       windows.py, window_host.py  # native WebKitGTK app windows
+    _win32/                   # Windows backend (browser tabs, no window host)
+      _api.py                 # every Win32 call, as ctypes (stdlib only)
+      job.py                  # Job Object tree kill, spawn_breakaway()
+      instance.py             # named mutex + named pipe, payload sweep
+      startup.py              # HKCU Run key toggle, launcher discovery, respawn
+      ui.py                   # MessageBoxW, file/folder pickers, os.startfile
+      tray.py                 # pystray tray (windows-desktop extra)
 ```
 
 `core.py` and `__main__.py` reach every OS-specific capability **only** through
@@ -55,6 +62,12 @@ A backend must provide all of these names (see `_backend.__all__`):
 | `ui` | Native dialogs + shell opens: `alert(message)`, `confirm_exit() -> bool`, `report_open_rejected(path)`, `pick_file() -> str | None`, `open_path(path)`, `open_uri(uri)`, `open_url(url)`. `alert` must be usable for fatal reporting even when the rest of the backend failed to import (so `ui` imports only the stdlib at module level). |
 | `SPAWN_ERRORS` | Tuple of extra exception types `Job.spawn` may raise beyond the stdlib `OSError`/`RuntimeError`/`TimeoutError` the run loop already handles (a stdlib-only backend such as Linux: `()`). |
 
+A backend may also offer optional hooks, which `core` finds with `getattr`
+and which are listed in `_backend.py`'s docstring: `integrate`/`deintegrate`
+and `windows` (Linux), `update`, `PYTHON_FLAGS`, `startup.respawn`,
+`instance.reap_payload_processes`, `ui.open_default_apps` and
+`ui.set_app_identity` (Windows).
+
 Readiness and shutdown are **not** in the backend — they are cross-platform and
 live in `desktop_probe.py` + the server's `/api/config` and
 `/api/desktop/shutdown`. Each launch publishes a per-launch instance id + 256-bit
@@ -66,17 +79,23 @@ cannot satisfy startup.
 
 ## Platform matrix
 
-| Capability | Linux (`_linux`) | macOS (`app.py`) |
-| --- | --- | --- |
-| Process model | out-of-process supervisor + child server | in-process server thread under the rumps app |
-| Single instance | `flock` on `$XDG_RUNTIME_DIR/fused-render/supervisor.lock` | pidfile + `/` probe (`find_running_server`) |
-| IPC (forwarded opens) | Unix socket `supervisor.sock`, `protocol` frames | AppKit `openFiles:` / `openURLs:` delegates |
-| No-orphans tree-kill | process group + `PR_SET_PDEATHSIG` (opt-in pid namespace) | *not guaranteed* (deferred; see below) |
-| Tray | StatusNotifierItem over D-Bus | `rumps` status item + pinned-view popover |
-| Autostart | XDG autostart `.desktop` | not wired |
-| Paths root | `~/.fused-render` (flat, shared with dev/CLI; cache under `$XDG_CACHE_HOME/fused-render`, runtime under `$XDG_RUNTIME_DIR`) | `~/Library/Application Support/fused-render` |
-| `/view` URL codec | shared `_view_url_codec` | shared `_view_url_codec` |
-| Token readiness / shutdown | shared `desktop_probe` + `/api/*` | shared `desktop_probe` + `/api/*` |
+| Capability | Linux (`_linux`) | Windows (`_win32`) | macOS (`app.py`) |
+| --- | --- | --- | --- |
+| Process model | out-of-process supervisor + child server | same | in-process server thread under the rumps app |
+| Single instance | `flock` on `$XDG_RUNTIME_DIR/fused-render/supervisor.lock` | named mutex `Local\FusedRender.Supervisor.v1.<sid>` | pidfile + `/` probe (`find_running_server`) |
+| IPC (forwarded opens) | Unix socket `supervisor.sock`, `protocol` frames | message-mode named pipe `\\.\pipe\FusedRender.Supervisor.v1.<sid>`, DACL: the user and SYSTEM, same frames | AppKit `openFiles:` / `openURLs:` delegates |
+| No-orphans tree-kill | process group + `PR_SET_PDEATHSIG` (opt-in pid namespace) | Job Object, `KILL_ON_JOB_CLOSE`; child created suspended, no console window | *not guaranteed* (deferred; see below) |
+| Leaving the tree on purpose | new session | `job.spawn_breakaway()` (`CREATE_BREAKAWAY_FROM_JOB`; the job sets `BREAKAWAY_OK`) | n/a |
+| App windows | WebKitGTK window host, else browser tabs | browser tabs | AppKit windows |
+| Tray | StatusNotifierItem over D-Bus | pystray | `rumps` status item + pinned-view popover |
+| Autostart | XDG autostart `.desktop` | `HKCU\...\Run` value `FusedRenderDesktop` | not wired |
+| Paths root | `~/.fused-render` (flat, shared with dev/CLI; cache under `$XDG_CACHE_HOME/fused-render`, runtime under `$XDG_RUNTIME_DIR`) | `~/.fused-render` (same; cache and runtime under `%LOCALAPPDATA%\FusedRender`) | `~/Library/Application Support/fused-render` |
+| `/view` URL codec | shared `_view_url_codec` | shared `_view_url_codec` | shared `_view_url_codec` |
+| Token readiness / shutdown | shared `desktop_probe` + `/api/*` | shared `desktop_probe` + `/api/*` | shared `desktop_probe` + `/api/*` |
+
+The Windows backend's election, pipe, Job Object and autostart are stdlib
+ctypes/`winreg`, so they run (and are tested) with no extra installed. Only the
+tray and the pickers need the `windows-desktop` extra.
 
 ## Invariants (upgrade compatibility)
 
@@ -85,7 +104,7 @@ supervisor must be able to shut down an already-installed older one during an
 upgrade.** That requires two things to stay stable:
 
 - the **lock/socket paths** (`supervisor.lock` / `supervisor.sock` under the
-  runtime dir), and
+  runtime dir; on Windows the mutex and pipe names above), and
 - the **`protocol` wire frames** a secondary sends (magic/version/opcode
   layout) must keep decoding.
 

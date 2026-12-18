@@ -35,6 +35,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import cursor_health
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -237,7 +238,7 @@ def start() -> dict:
             raise LoginError("a Cursor sign-in is already waiting in the browser")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _platform.cli_argv(cmd),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

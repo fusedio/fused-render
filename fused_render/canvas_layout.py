@@ -95,6 +95,7 @@ import os
 import threading
 import time
 
+from fused_render import _platform
 from fused_render import canvas_marker, canvas_sync_state, canvases
 
 logger = logging.getLogger(__name__)
@@ -480,7 +481,7 @@ def _journal_write(root: str, moves: list[dict]) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"version": _JOURNAL_VERSION, "moves": moves}, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -562,13 +563,13 @@ def _move(root: str, name: str, src: str, dst: str, *,
             "link": staged_link is not None}
     _journal_add(root, move)
     try:
-        os.rename(os.path.join(root, src), os.path.join(root, dst))
+        _platform.rename(os.path.join(root, src), os.path.join(root, dst))
     except OSError:
         _journal_drop(root, move)
         raise
     if staged_link is not None:
         try:
-            os.rename(staged_link, os.path.join(root, src))
+            _platform.rename(staged_link, os.path.join(root, src))
         except OSError:
             # Something took the old path in the instant between the two
             # renames; `_replay` names it.

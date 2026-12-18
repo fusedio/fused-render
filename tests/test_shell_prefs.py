@@ -2123,3 +2123,100 @@ def test_update_supported_follows_start_rules(monkeypatch):
     assert update.supported() is False
     monkeypatch.setenv(DEV_MANAGER_ENV, "1")
     assert update.supported() is True
+
+
+# -- one window-host ask per read; slow sections named (#3033) -------------------
+
+
+def test_a_prefs_read_asks_the_window_host_once(tmp_path, monkeypatch):
+    from fused_render import window_policy
+
+    client, _ = _client(tmp_path, monkeypatch)
+    asked = []
+    monkeypatch.setitem(window_policy.native_hooks, "apply", lambda on: True)
+    monkeypatch.setitem(window_policy.native_hooks, "usable", lambda: asked.append(1) or True)
+    body = client.get("/api/prefs").json()
+    assert body["native_windows"]["available"] is True
+    assert "native_windows" not in body["unavailable"]
+    assert len(asked) == 1
+
+
+def _fake_perf_counter(monkeypatch):
+    import time as real_time
+    import types
+
+    now = [0.0]
+    monkeypatch.setattr(prefs_mod, "time", types.SimpleNamespace(
+        perf_counter=lambda: now[0], time_ns=real_time.time_ns))
+    return now
+
+
+def test_a_slow_prefs_section_is_named_in_one_warning(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    now = _fake_perf_counter(monkeypatch)
+
+    def slow_lan():
+        now[0] += 2.0
+        return {"running": False}
+
+    monkeypatch.setattr(prefs_mod, "_lan_status", slow_lan)
+    with caplog.at_level(logging.WARNING, logger=prefs_mod.logger.name):
+        body = prefs_mod._prefs_response()
+    assert body["lan"]["running"] is False
+    slow = [r.getMessage() for r in caplog.records if "slow sections" in r.getMessage()]
+    assert slow == ["prefs payload: slow sections: lan 2000 ms"]
+
+
+def test_slow_untimed_readers_are_named_as_other(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    now = _fake_perf_counter(monkeypatch)
+
+    def slow_reader():
+        now[0] += 1.0
+        return False
+
+    monkeypatch.setattr(prefs_mod, "reader_enabled", slow_reader)
+    with caplog.at_level(logging.WARNING, logger=prefs_mod.logger.name):
+        prefs_mod._prefs_response()
+    slow = [r.getMessage() for r in caplog.records if "slow sections" in r.getMessage()]
+    assert slow == ["prefs payload: slow sections: other 1000 ms"]
+
+
+def test_a_prefs_read_with_phone_access_off_spawns_no_process(tmp_path, monkeypatch):
+    # The Windows build ran PowerShell from this read, four times (#3033).
+    # Counted on this thread only: other tests' background threads may spawn.
+    import subprocess
+    import threading
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    from fused_render import lan_doctor
+
+    lan_doctor.reset_cache()
+    me, spawned = threading.get_ident(), []
+    real_popen = subprocess.Popen
+
+    class RecordingPopen(real_popen):
+        def __init__(self, args, *a, **k):
+            if threading.get_ident() == me:
+                spawned.append(args)
+                raise OSError("no process from a prefs read")
+            super().__init__(args, *a, **k)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+    body = prefs_mod._prefs_response()
+    assert body["lan"]["enabled"] is False
+    assert spawned == []
+
+
+def test_a_fast_prefs_read_logs_nothing(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    _fake_perf_counter(monkeypatch)
+    with caplog.at_level(logging.WARNING, logger=prefs_mod.logger.name):
+        prefs_mod._prefs_response()
+    assert not [r for r in caplog.records if "slow sections" in r.getMessage()]

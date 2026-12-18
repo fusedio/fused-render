@@ -18,6 +18,11 @@ machine next wakes, which `cron` simply does not do. The agent's program is
 `open -g -a <bundle>` — the same thing double-clicking the app does, only
 without stealing focus — so nothing here needs to know how the app starts.
 
+**Windows: a Task Scheduler task.** The same idea through the platform's own
+scheduler (`_win32_schedule_wake.py`): one per-user task with a time trigger
+per pending due time, running the packaged app's launcher as at sign-in. It is
+replaced whole on every sync and deleted when nothing is due.
+
 **Linux: nothing new, deliberately.** It already has a start-at-login toggle
 that the supervisor owns (`_linux/startup.py`'s freedesktop autostart entry),
 and its packaged app is a supervisor-managed process. Writing a second,
@@ -40,7 +45,7 @@ import threading
 from datetime import datetime
 from xml.sax.saxutils import escape
 
-from fused_render import _flavor
+from fused_render import _flavor, _platform
 
 # Keyed by the bundle id, so the agent wakes this app's bundle.
 LABEL = f"{_flavor.bundle_id()}.schedule-wake"
@@ -154,6 +159,9 @@ def _launchctl(*args: str) -> None:
 
 def remove() -> bool:
     """Unload and delete the wake agent. True if a plist was actually removed."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_schedule_wake as win
+        return win.remove(LABEL)
     if not _is_darwin():
         return False
     path = agent_plist_path()
@@ -213,7 +221,7 @@ def sync(due: list, source: str = "schedule") -> bool:
 
     An empty union (or a run with no app bundle to launch) removes the agent:
     a wake with nothing to fire is a machine woken for no reason."""
-    if not _is_darwin():
+    if not _is_darwin() and not _platform.IS_WINDOWS:
         return False
     from fused_render.schedule import parse_due
 
@@ -226,6 +234,9 @@ def sync(due: list, source: str = "schedule") -> bool:
             parsed.append(parse_due(value))
         except ValueError:
             continue
+    if _platform.IS_WINDOWS:
+        with _SYNC_LOCK:
+            return _sync_windows(parsed + _other_share(source))
     with _SYNC_LOCK:
         # Our share plus the other one as its store stands right now: a Tasks sync from any process and a
         # bots sync from the owner both write the same union, so neither can erase the other's newer wakes.
@@ -263,3 +274,30 @@ def _install(app: str, parsed: list[datetime]) -> bool:
     _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
     _launchctl("bootstrap", f"gui/{os.getuid()}", path)
     return True
+
+
+WAKE_DESCRIPTION = "Starts the app when a scheduled task or a bot routine is due."
+
+
+def _sync_windows(union: list[datetime], win=None) -> bool:
+    """`sync` for Windows, under `_SYNC_LOCK`: the same rules as the LaunchAgent (no launcher to start = leave
+    an installed app's task alone and take back only our own; nothing due = no task; unchanged = no rewrite)."""
+    if win is None:
+        from fused_render import _win32_schedule_wake as win
+    launcher = win.launcher_exe()
+    if launcher is None:
+        if _WRITTEN["intervals"] is not None:
+            _WRITTEN["intervals"] = None
+            win.remove(LABEL)
+        return False
+    if not union:
+        _WRITTEN["intervals"] = None
+        win.remove(LABEL)
+        return False
+    times = win.trigger_times(union, MAX_INTERVALS)
+    key = (LABEL, launcher, times)
+    if _WRITTEN["intervals"] == key and win.exists(LABEL):
+        return True
+    ok = win.install(LABEL, launcher, times, WAKE_DESCRIPTION)
+    _WRITTEN["intervals"] = key if ok else None
+    return ok

@@ -21,12 +21,14 @@
 // missing file is not acceptable compares the counts (the scheduled send does).
 import { rawUrl, uploadTaskShot } from "@platform/lib/api";
 import type { DraftAttachment } from "@platform/lib/drafts";
+import { canonFsPath } from "@platform/lib/path-url";
 import type { Attachment } from "../shots/types";
 
 /** The name a chip falls back to when the attachment carried none. */
 export function basenameOf(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return (cut === -1 ? path : path.slice(cut + 1)) || path;
+  const p = canonFsPath(path);
+  const cut = p.lastIndexOf("/");
+  return (cut === -1 ? p : p.slice(cut + 1)) || path;
 }
 
 export async function copyToTaskShots(

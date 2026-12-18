@@ -73,6 +73,7 @@ import threading
 import time
 import uuid
 
+from fused_render import _platform
 from fused_render import git_upstream as gu
 
 logger = logging.getLogger(__name__)
@@ -391,7 +392,7 @@ def _restore_aside(root, aside) -> None:
                 if os.path.isdir(dest) and not os.path.islink(dest):
                     raise OSError(f"{dest} is a directory")
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
-                os.replace(src, dest)
+                _platform.replace(src, dest)
             except OSError:
                 failed = True
                 logger.error("contrib: could not restore %s from %s", dest, src, exc_info=True)
@@ -427,7 +428,7 @@ def fused_aside(root, target=None):
             dest = os.path.join(aside, rel)
             try:
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
-                os.replace(src, dest)
+                _platform.replace(src, dest)
                 moved += 1
             except OSError:
                 logger.warning("contrib: could not set %s aside", src, exc_info=True)

@@ -1,0 +1,6 @@
+{
+  "_comment": "The WebView2 SDK the Windows window host (window_host.py) is built against. scripts/build_windows_installer.ps1 downloads this NuGet package, checks it against sha256, and copies lib/net462/Microsoft.Web.WebView2.{Core,WinForms}.dll, runtimes/win-x64/native/WebView2Loader.dll and LICENSE.txt (BSD) into webview2/ beside this file in the bundled interpreter. The runtime itself (Microsoft Edge WebView2, Evergreen) comes with Windows, not with the app; the host uses only APIs older than any runtime still in support.",
+  "package": "Microsoft.Web.WebView2",
+  "version": "1.0.4402.50",
+  "sha256": "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
+}

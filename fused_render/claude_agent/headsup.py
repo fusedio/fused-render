@@ -315,6 +315,17 @@ _SETSID_EXEC = ("import os,sys; os.setsid(); os.chdir(sys.argv[1]); "
                 "os.execvp(sys.argv[2], sys.argv[2:])")
 
 
+def _cli_argv(argv: list) -> list:
+    """`argv` with a Windows launcher script (`claude.cmd`) replaced by the
+    executable it runs. `platutil` is the shared seam agent.py already put
+    on sys.path (this file never imports the package)."""
+    try:
+        import platutil
+    except ImportError:
+        return argv
+    return platutil.cli_argv(argv)
+
+
 def _spawn_argv(argv: list, cwd: str) -> tuple:
     """`(argv, cwd_kwarg)` that runs `argv` in `cwd` WITHOUT `Popen(cwd=)`.
 
@@ -328,7 +339,7 @@ def _spawn_argv(argv: list, cwd: str) -> tuple:
     timeout), chdirs and execs. Without an absolute interpreter, a `/bin/sh`
     does only the `cd`. Windows has no fork path to dodge, so it passes cwd."""
     if os.name == "nt":
-        return argv, cwd
+        return _cli_argv(argv), cwd
     if os.path.isabs(sys.executable or ""):
         return ([sys.executable, "-B", "-I", "-c", _SETSID_EXEC, cwd, *argv], None)
     return (["/bin/sh", "-c", 'cd "$1" || exit 1; shift; exec "$@"', "sh", cwd, *argv],
@@ -343,6 +354,15 @@ def _kill_tree(proc) -> None:
             os.killpg(proc.pid, signal.SIGKILL)
             return
         except (ProcessLookupError, PermissionError, OSError):
+            pass
+    else:
+        # No process groups: `Popen.kill` would leave the CLI's MCP children
+        # running, so the seam's tree kill (taskkill /T) ends them all.
+        try:
+            import platutil
+            if platutil.kill_tree(proc.pid):
+                return
+        except ImportError:
             pass
     proc.kill()
 

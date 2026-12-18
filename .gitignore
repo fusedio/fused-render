@@ -84,3 +84,7 @@ ios/FusedRenderWidgets/Info.plist
 # (or on demand by fused_render/ai/apple/host.py); the packaged app carries it in
 # Contents/MacOS instead. Never committed.
 fused_render/ai/apple/bin/
+
+# WebView2 SDK assemblies: fetched by scripts/build_windows_installer.ps1
+# (pinned in fused_render/supervisor/_win32/webview2.json), never committed.
+fused_render/supervisor/_win32/webview2/

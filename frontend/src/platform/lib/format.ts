@@ -1,6 +1,7 @@
 // Pure formatting helpers. No DOM, no fetch. (The vanilla module also carried
 // escapeHtml — dropped: JSX escapes text content itself.)
 import { ORIGIN_BY_ROUTE } from "@platform/lib/originRoutes";
+import { canonFsPath, isDriveAbs, isUncPath, parentFsPath } from "@platform/lib/path-url";
 
 // THE CLIENT-SIDE COUNTERPART TO `origin_for_page` (fused_render/jobs.py) —
 // found and reused for the SAME reason that function exists (a `.dl-origin`
@@ -176,8 +177,10 @@ export function compactAge(epochMs: number, now: number = Date.now()): string {
   return `${Math.floor(mo / 12)}y`;
 }
 
+// A Windows drive or UNC path is split on its backslashes too (canonFsPath);
+// a POSIX path keeps a backslash as an ordinary filename character.
 export function basename(fsPath: string): string {
-  const parts = fsPath.split("/").filter((s) => s.length > 0);
+  const parts = canonFsPath(fsPath).split("/").filter((s) => s.length > 0);
   return parts.length ? parts[parts.length - 1] : "/";
 }
 
@@ -210,6 +213,9 @@ export function joinNames(names: string[]): string {
 }
 
 export function dirname(fsPath: string): string {
+  if (isDriveAbs(fsPath) || canonFsPath(fsPath) !== fsPath || isUncPath(fsPath)) {
+    return parentFsPath(fsPath);
+  }
   const idx = fsPath.replace(/\/+$/, "").lastIndexOf("/");
   if (idx <= 0) return idx === 0 ? "/" : "";
   return fsPath.slice(0, idx);

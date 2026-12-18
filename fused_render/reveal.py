@@ -20,6 +20,7 @@ import sys
 import threading
 
 from fused_render import _wsl
+from fused_render._platform import IS_WINDOWS
 
 
 def _windows_path(path: str):
@@ -49,7 +50,7 @@ def _wsl_argv(path: str, open_dir: bool):
 def argv(path: str, *, open_dir: bool):
     """The command that shows `path`. `open_dir`: a folder is opened; otherwise `path` is shown selected
     inside its folder. On Linux (plain `xdg-open`) the folder is all it can do, so `path` becomes its parent."""
-    if sys.platform == "win32":
+    if IS_WINDOWS:
         return ["explorer", f"/select,{os.path.normpath(path)}"]
     if sys.platform == "darwin":
         return ["open", path] if open_dir else ["open", "-R", path]
@@ -66,7 +67,7 @@ def argv(path: str, *, open_dir: bool):
 def launch(cmd) -> None:
     """Start `cmd` detached from this server's stdio and wait for it on a thread, so it never turns zombie."""
     kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    if sys.platform != "win32":
+    if not IS_WINDOWS:
         kw["start_new_session"] = True
     # posix-spawn-exempt: `cmd` is the OS's file-manager launcher from `argv` above, never git.
     proc = subprocess.Popen(cmd, **kw)
@@ -83,7 +84,7 @@ def _wait(proc) -> None:
 
 def open_path(path: str, *, open_dir: bool = True) -> bool:
     """Show `path` in the file manager. False when this machine has nothing to show it with."""
-    if sys.platform == "win32" and open_dir:
+    if IS_WINDOWS and open_dir:
         os.startfile(path)  # type: ignore[attr-defined]
         return True
     cmd = argv(path, open_dir=open_dir)

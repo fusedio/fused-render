@@ -11,6 +11,7 @@ convention in tests/test_supervisor_linux_instance.py.
 """
 import os
 import queue
+import sys
 import threading
 import time
 import types
@@ -338,18 +339,48 @@ class _FakeRunPaths:
 
 
 class _FakeTrayHandle:
-    """Stand-in for `tray.TrayHandle`."""
+    """Stand-in for `tray.TrayHandle`. Carries `set_update_available` because
+    `run()` passes it to the backend's `update` module whenever there is one
+    (Windows): a fake without it raises AttributeError the moment that branch
+    runs."""
 
     actions = queue.Queue()
 
+    def __init__(self):
+        self.update_calls = []
+
     def stop(self) -> None:
         pass
+
+    def set_update_available(self, version: str) -> None:
+        self.update_calls.append(version)
+
+
+class _FakeUpdateModule:
+    """Stand-in for the backend's optional `update` module: calls `notify`
+    synchronously, so a test sees the real callable
+    (`tray_handle.set_update_available`) get invoked instead of merely
+    skipping past the `update is not None` branch."""
+
+    def __init__(self):
+        self.checked = threading.Event()
+
+    def start_auto_checks(self, paths, notify) -> None:
+        notify("9.9.9")
+
+    def check(self, paths) -> None:
+        self.checked.set()
 
 
 def _patch_run_up_to_the_event_loop(monkeypatch, calls, *, teardown):
     """Stub out every collaborator `run()` touches before and after
     `_event_loop` so the primary-instance branch runs for real, down to the
-    finally block under test, without spawning a real server, tray or pipe."""
+    finally block under test, without spawning a real server, tray or pipe.
+
+    Installs a fake `update` module too, so `run()` takes the
+    `update is not None` branch on every OS, not only where the real backend
+    supplies one."""
+    monkeypatch.setattr(core, "update", _FakeUpdateModule())
     inst = _FakePrimaryInstance(calls)
     monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
     monkeypatch.setattr(core, "DesktopPaths", _FakeRunPaths)
@@ -389,6 +420,7 @@ def test_relaunch_releases_the_lock_before_respawning(monkeypatch):
     core.run(protocol.Open("fused-render://relaunch"))
 
     assert calls == ["release", "respawn"]
+    assert tray_handles[0].update_calls == ["9.9.9"]
 
 
 def test_relaunch_still_respawns_when_teardown_raises_supervisor_stopped_error(monkeypatch):
@@ -410,6 +442,149 @@ def test_relaunch_still_respawns_when_teardown_raises_supervisor_stopped_error(m
         core.run(protocol.Open("fused-render://relaunch"))
 
     assert calls == ["release", "respawn"]
+
+
+# ---- optional backend hooks the Windows backend supplies --------------------
+
+
+class _FakeStartupWithRespawn:
+    """Stand-in for the Windows `startup` module: no `appimage_path`, but a
+    `respawn()` that starts the successor itself (outside the Job Object)."""
+
+    def __init__(self, error=None):
+        self.calls = 0
+        self._error = error
+
+    def respawn(self):
+        self.calls += 1
+        if self._error:
+            raise self._error
+
+
+def test_open_command_signals_relaunch_when_the_backend_can_respawn(monkeypatch):
+    monkeypatch.setattr(core, "startup", _FakeStartupWithRespawn())
+    monkeypatch.setattr(core, "_open_browser", lambda url, token=None: pytest.fail(url))
+    relaunch = queue.Queue()
+
+    core._open_command(9000, protocol.Open("fused-render://relaunch"), relaunch)
+
+    assert relaunch.get_nowait() is None
+
+
+def test_respawn_after_relaunch_uses_the_backend_respawn_hook(monkeypatch):
+    startup = _FakeStartupWithRespawn()
+    monkeypatch.setattr(core, "startup", startup)
+    monkeypatch.setattr(core.subprocess, "Popen", lambda *a, **kw: pytest.fail("core spawned"))
+
+    core._respawn_after_relaunch(_Paths())
+
+    assert startup.calls == 1
+
+
+def test_a_failed_backend_respawn_is_logged_not_raised(monkeypatch):
+    monkeypatch.setattr(core, "startup", _FakeStartupWithRespawn(OSError("no launcher")))
+    paths = _Paths()
+
+    core._respawn_after_relaunch(paths)
+
+    assert paths.messages == ["relaunch respawn failed: no launcher"]
+
+
+def test_primary_shutdown_for_upgrade_runs_the_reap_hook(monkeypatch):
+    # No primary was running, so this launch is elected. Detached workers can
+    # still hold the install directory open; a backend with the hook sweeps.
+    calls = []
+    inst = _FakePrimaryInstance(calls)
+    monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
+    monkeypatch.setattr(core.instance, "reap_payload_processes",
+                        lambda timeout: calls.append(("reap", timeout)), raising=False)
+
+    core.run(protocol.ShutdownForUpgrade())
+
+    assert calls == ["release", ("reap", 20.0)]
+
+
+def test_a_reap_timeout_fails_the_shutdown(monkeypatch):
+    # The installer reads the exit code: a sweep that could not clear the
+    # directory must not report a clean shutdown.
+    inst = _FakePrimaryInstance([])
+    monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
+
+    def boom(timeout):
+        raise TimeoutError("processes under the installed payload did not stop")
+
+    monkeypatch.setattr(core.instance, "reap_payload_processes", boom, raising=False)
+    with pytest.raises(TimeoutError):
+        core.run(protocol.ShutdownForUpgrade())
+
+
+class _FakeJob:
+    def __init__(self):
+        self.spawned = None
+
+    def spawn(self, python, arguments, environment=None, output=None):
+        self.spawned = arguments
+        return object()
+
+
+def _server_arguments(monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "_window_host_environment", lambda paths: {})
+    job = _FakeJob()
+    core._start_server(job, core.DesktopPaths.under(tmp_path), 9000, "token")
+    return job.spawned
+
+
+def test_the_server_gets_the_backends_interpreter_flags(monkeypatch, tmp_path):
+    # `-I` makes the interpreter ignore PYTHONUTF8, so the Windows backend asks
+    # for UTF-8 mode with a flag, which has to come before `-m`.
+    monkeypatch.setattr(core._backend, "PYTHON_FLAGS", ("-X", "utf8"), raising=False)
+    arguments = _server_arguments(monkeypatch, tmp_path)
+    assert arguments[:5] == ["-I", "-X", "utf8", "-m", "fused_render.cli"]
+
+
+def test_the_server_command_is_unchanged_without_interpreter_flags(monkeypatch, tmp_path):
+    monkeypatch.delattr(core._backend, "PYTHON_FLAGS", raising=False)
+    arguments = _server_arguments(monkeypatch, tmp_path)
+    assert arguments == ["-I", "-m", "fused_render.cli", "serve", "--no-browser",
+                         "--port", "9000"]
+
+
+class _ExitedProcess:
+    def wait(self, timeout_ms):
+        return True
+
+
+def _run_tray_action(monkeypatch, action):
+    """One pass of the event loop with `action` queued; the loop then ends
+    because the fake server has exited."""
+    tray_actions = queue.Queue()
+    tray_actions.put(action)
+    reason, _ = core._event_loop(9000, _ExitedProcess(), _Paths(), tray_actions, queue.Queue())
+    assert reason is core._ExitReason.SERVER_DIED
+
+
+def test_check_updates_runs_the_backend_update_check_off_the_loop(monkeypatch):
+    update = _FakeUpdateModule()
+    monkeypatch.setattr(core, "update", update)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.CHECK_UPDATES)
+    assert update.checked.wait(10)
+
+
+def test_check_updates_is_ignored_without_an_update_module(monkeypatch):
+    monkeypatch.setattr(core, "update", None)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.CHECK_UPDATES)  # must not raise
+
+
+def test_default_apps_opens_the_backends_settings_page(monkeypatch):
+    opened = threading.Event()
+    monkeypatch.setattr(core.ui, "open_default_apps", opened.set, raising=False)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.DEFAULT_APPS)
+    assert opened.wait(10)
+
+
+def test_default_apps_is_ignored_where_the_backend_has_none(monkeypatch):
+    monkeypatch.delattr(core.ui, "open_default_apps", raising=False)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.DEFAULT_APPS)  # must not raise
 
 
 # ---- native-window host routing (Linux backend only; core._window_host) ----
@@ -695,3 +870,186 @@ def test_stop_window_host_waits_for_an_in_flight_start_and_never_orphans_it(
 
     assert core._window_host is None  # never published
     assert stop_calls == [1]  # the worker stopped it itself instead
+
+
+# ---- server start: readiness ceiling and retries (#3034) ---------------------
+#
+# Driven on a fake clock: each attempt's script advances it, so nothing here
+# waits on real time or measures it.
+
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class _ServerProcess:
+    def __init__(self):
+        self.dead = False
+
+    def wait(self, timeout_ms):
+        return self.dead
+
+
+def _times_out(clock, process, port, timeout_s, on_poll):
+    clock.now += timeout_s
+    on_poll()  # alive: no error
+    return False
+
+
+def _dies_after(seconds):
+    def run(clock, process, port, timeout_s, on_poll):
+        clock.now += seconds
+        process.dead = True
+        on_poll()  # raises: the child exited
+        raise AssertionError("a dead child must fail the wait")
+    return run
+
+
+def _ready_after(listening_s, ready_s):
+    def run(clock, process, port, timeout_s, on_poll):
+        assert ready_s <= timeout_s
+        clock.now += listening_s
+        port["open"] = True
+        on_poll()
+        clock.now += ready_s - listening_s
+        on_poll()
+        return True
+    return run
+
+
+def _ready_unseen(ready_s):
+    """Ready on the first probe, before any poll saw the port open."""
+    def run(clock, process, port, timeout_s, on_poll):
+        on_poll()
+        clock.now += ready_s
+        port["open"] = True
+        return True
+    return run
+
+
+def _start(monkeypatch, attempts, ceiling=None):
+    """Run `_start_ready_server` with one script per attempt. `ceiling` is the
+    backend's READY_TIMEOUT_S hook (None: the backend has none)."""
+    if ceiling is None:
+        monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
+    else:
+        monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
+    clock = _Clock()
+    monkeypatch.setattr(core, "time", types.SimpleNamespace(
+        monotonic=clock.monotonic, sleep=time.sleep, time=time.time))
+    jobs, processes, waits = [], [], []
+    port = {"open": False}
+
+    class FakeJob:
+        def __init__(self):
+            self.closed = False
+            jobs.append(self)
+
+        def close(self):
+            self.closed = True
+
+    def start_server(job, paths, port_number, token):
+        port["open"] = False
+        processes.append(_ServerProcess())
+        return processes[-1]
+
+    script = iter(attempts)
+
+    def wait_until_ready(port_number, token, timeout_s, *, instance_id, on_poll):
+        waits.append(timeout_s)
+        return next(script)(clock, processes[-1], port, timeout_s, on_poll)
+
+    monkeypatch.setattr(core, "Job", FakeJob)
+    monkeypatch.setattr(core, "_available_port", lambda: 9000)
+    monkeypatch.setattr(core, "_start_server", start_server)
+    monkeypatch.setattr(core, "_port_in_use", lambda port_number: port["open"])
+    monkeypatch.setattr(core.desktop_probe, "wait_until_ready", wait_until_ready)
+    paths = _Paths()
+    result = error = None
+    try:
+        result = core._start_ready_server(paths, "token")
+    except Exception as raised:  # noqa: BLE001 - returned for the test to assert on
+        error = raised
+    return types.SimpleNamespace(result=result, error=error, jobs=jobs,
+                                 waits=waits, log=paths.messages)
+
+
+def test_a_slow_cold_start_is_waited_for_not_killed(monkeypatch):
+    # The reporter's machine needed ~14 s before the server's first log line
+    # and was killed at 20 s, a second short of ready (#3034).
+    run = _start(monkeypatch, [_ready_after(40.0, 60.0)], ceiling=90.0)
+
+    assert run.error is None and run.result[2] == 9000
+    assert run.waits == [90.0]
+    assert not run.jobs[0].closed
+    assert run.log == ["server ready in 60.0s (attempt 1, port open after 40.0s)"]
+
+
+def test_a_live_server_at_the_long_ceiling_is_not_restarted(monkeypatch):
+    # Starting over only repeats the slow import; one 90 s wait is the limit.
+    run = _start(monkeypatch, [_times_out, _times_out, _times_out], ceiling=90.0)
+
+    assert isinstance(run.error, TimeoutError)
+    assert run.waits == [90.0]
+    assert len(run.jobs) == 1 and run.jobs[0].closed
+    assert run.log == ["start attempt 1 failed after 90.0s (port never opened): "
+                       "Python server did not become ready"]
+
+
+def test_a_dead_server_fails_fast_and_retries_with_the_time_left(monkeypatch):
+    run = _start(monkeypatch, [_dies_after(5.0), _ready_after(2.0, 3.0)], ceiling=90.0)
+
+    assert run.error is None
+    assert run.waits == [90.0, 85.0]
+    assert [job.closed for job in run.jobs] == [True, False]
+    assert run.log[0] == ("start attempt 1 failed after 5.0s (port never opened): "
+                          "Python server failed during startup")
+    assert run.log[1] == "server ready in 3.0s (attempt 2, port open after 2.0s)"
+
+
+def test_without_the_hook_each_of_three_attempts_waits_twenty_seconds(monkeypatch):
+    # Linux keeps its old behaviour: three 20 s attempts, a timeout retried.
+    run = _start(monkeypatch, [_times_out, _times_out, _times_out])
+
+    assert isinstance(run.error, TimeoutError)
+    assert run.waits == [20.0, 20.0, 20.0]
+    assert all(job.closed for job in run.jobs) and len(run.jobs) == 3
+
+
+def test_a_port_that_opened_between_polls_reads_open_at_ready(monkeypatch):
+    run = _start(monkeypatch, [_ready_unseen(4.0)])
+
+    assert run.log == ["server ready in 4.0s (attempt 1, port open after 4.0s)"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows backend's own hook")
+def test_the_windows_backend_waits_ninety_seconds_once():
+    assert core._ready_budget() == (90.0, 90.0)
+
+
+@pytest.mark.parametrize("ceiling, timeout", [(None, 75.0), (90.0, 105.0)])
+def test_a_second_launch_waits_out_the_whole_start_budget(monkeypatch, ceiling, timeout):
+    # The primary answers its pipe only after its server is ready, so a
+    # second launch during a slow first start must not give up first.
+    if ceiling is None:
+        monkeypatch.delattr(core._backend, "READY_TIMEOUT_S", raising=False)
+    else:
+        monkeypatch.setattr(core._backend, "READY_TIMEOUT_S", ceiling, raising=False)
+    sent = []
+
+    class Secondary(core.instance.SecondaryInstance):
+        def __init__(self):
+            pass
+
+        def send(self, command, timeout):
+            sent.append(timeout)
+
+    monkeypatch.setattr(core, "_claim_activation_token", lambda: None)
+    monkeypatch.setattr(core.instance.InstanceNames, "current_user", lambda: None)
+    monkeypatch.setattr(core.instance, "acquire", lambda names: Secondary())
+    core.run(protocol.OpenHome())
+
+    assert sent == [timeout]

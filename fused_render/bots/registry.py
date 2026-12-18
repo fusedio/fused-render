@@ -370,34 +370,69 @@ def _record() -> dict:
             "boot_id": bid, "ticked_at": time.time()}
 
 
+#: Windows only. A Windows file lock is mandatory: while the owner holds it, another process may be refused
+#: when it reads the lock file, so the record written inside that file would be invisible to exactly the
+#: processes that need it (a forwarder would answer 503 for ever). The same record is therefore also kept in
+#: a sidecar beside the lock, which nobody locks. POSIX locks are advisory and need none.
+RECORD_SUFFIX = ".owner.json"
+
+
+def _write_sidecar(lock_path: str, rec: dict) -> None:
+    if not _platform.IS_WINDOWS:
+        return
+    tmp = f"{lock_path}{RECORD_SUFFIX}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f)
+        os.replace(tmp, lock_path + RECORD_SUFFIX)
+    except OSError:  # a reader has it open this instant: the next pass (every SCHED_EVERY_S) writes it again
+        logger.debug("bots: could not write %s%s", lock_path, RECORD_SUFFIX, exc_info=True)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _read_record_file(lock_path: str) -> dict | None:
+    """The record a lock holder wrote: from the lock file itself, else (Windows, where that read can be
+    refused or come back empty) from its sidecar. None when there is none."""
+    paths = [lock_path] + ([lock_path + RECORD_SUFFIX] if _platform.IS_WINDOWS else [])
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as f:
+                raw = f.read().strip()
+        except (OSError, ValueError):
+            continue
+        if not raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            return rec
+    return None
+
+
 def _write_lock_record() -> None:
     fh = _OWNER["fh"]
     if fh is None:
         return
+    rec = _record()
     try:
         fh.seek(0)
         fh.truncate()
-        fh.write(json.dumps(_record()))
+        fh.write(json.dumps(rec))
         fh.flush()
     except OSError:
         logger.debug("bots: could not write the lock record", exc_info=True)
+    _write_sidecar(os.path.join(bpaths.data_root(), "routines.lock"), rec)
 
 
 def _read_lock_record() -> dict | None:
     """The owner's record from the lock file; None when the file is empty or
     unreadable (no owner, or an owner from before records existed)."""
-    try:
-        with open(os.path.join(bpaths.data_root(), "routines.lock"), encoding="utf-8") as f:
-            raw = f.read().strip()
-    except OSError:
-        return None
-    if not raw:
-        return None
-    try:
-        rec = json.loads(raw)
-    except ValueError:
-        return None
-    return rec if isinstance(rec, dict) else None
+    return _read_record_file(os.path.join(bpaths.data_root(), "routines.lock"))
 
 
 def _pid_alive(pid) -> bool:
@@ -538,26 +573,19 @@ def _write_ws_record() -> None:
     fh = _OWNER["ws_fh"]
     if fh is None:
         return
+    rec = {**_record(), "home": bpaths.root()}
     try:
         fh.seek(0)
         fh.truncate()
-        fh.write(json.dumps({**_record(), "home": bpaths.root()}))
+        fh.write(json.dumps(rec))
         fh.flush()
     except OSError:
         logger.debug("bots: could not write the workspace lock record", exc_info=True)
+    _write_sidecar(os.path.join(bpaths.bots_root(), WS_LOCK), rec)
 
 
 def _read_ws_record() -> dict | None:
-    try:
-        with open(os.path.join(bpaths.bots_root(), WS_LOCK), encoding="utf-8") as f:
-            raw = f.read().strip()
-    except OSError:
-        return None
-    try:
-        rec = json.loads(raw) if raw else None
-    except ValueError:
-        return None
-    return rec if isinstance(rec, dict) else None
+    return _read_record_file(os.path.join(bpaths.bots_root(), WS_LOCK))
 
 
 def workspace_info() -> dict | None:

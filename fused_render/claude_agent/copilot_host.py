@@ -1862,7 +1862,8 @@ def main() -> None:
     err_fh = _append_private(os.path.join(run_dir, "err.log"))
     try:
         cli = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            agent._cli_argv(argv, env), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
             stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
     except Exception as exc:  # noqa: BLE001
         err_fh.write(str(exc).encode("utf-8", "replace"))

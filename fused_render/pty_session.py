@@ -45,7 +45,7 @@ import uuid
 from queue import SimpleQueue
 from typing import Optional
 
-from fused_render import _platform
+from fused_render import _platform, _win32_pty_child
 from fused_render.shell_integration import ShellEventParser, integrate
 from fused_render.terminal_profiles import TerminalProfile, resolve_profile
 
@@ -656,6 +656,12 @@ class PtySession:
         self._reader.join(timeout=timeout)
 
 
+#: What pywinpty's reader thread sends in place of an empty read, and how
+#: long an idle tick waits before reading again.
+_WINPTY_IDLE_MARK = "0011Ignore"
+_WINPTY_IDLE_S = 0.01
+
+
 class WinPtySession(PtySession):
     """The Windows session: a ConPTY pseudo-console driven by pywinpty.
 
@@ -679,24 +685,28 @@ class WinPtySession(PtySession):
         self._write_decoder = codecs.getincrementaldecoder("utf-8")(
             errors="replace")
         rows, cols = size if size is not None else (DEFAULT_ROWS, DEFAULT_COLS)
+        # One PATH: `Path` beside `PATH` in the block would leave it to the
+        # C runtime which one the shell sees.
         self._pty = winpty.PtyProcess.spawn(
-            list(profile.argv), cwd=profile.cwd, env=dict(profile.env),
+            list(profile.argv), cwd=profile.cwd,
+            env=_platform.merge_env(profile.env, platform="win32"),
             dimensions=(rows, cols))
         # Same attribute the POSIX class exposes; `.pid` is all callers use.
         self.proc = self._pty
 
     def _read_chunk(self) -> bytes:
-        # pywinpty decodes for us (`read` returns str) and signals the end
-        # with EOFError. An empty str is a no-data tick, not EOF.
-        while True:
-            try:
-                text = self._pty.read(_READ_CHUNK)
-            except Exception:  # EOFError, OSError, winpty.WinptyError
-                return b""
-            if text:
-                return text.encode("utf-8")
-            if not self._pty.isalive():
-                return b""
+        # pywinpty has no bytes-level read in any release this app accepts
+        # (>=2.0.14, checked through 3.1.2): the native `PTY.read` itself
+        # returns `str`, so the text is re-encoded here. It signals the end
+        # with EOFError. An empty str is a no-data tick, not EOF: pywinpty's
+        # reader thread sends a marker for it (which can arrive glued to real
+        # output), and with `PYWINPTY_BLOCK=0` in the environment it sends one
+        # every millisecond, so an idle tick sleeps instead of spinning.
+        # `read_console` also bounds each wait: pywinpty's blocking read
+        # does not return when the shell exits, so liveness is polled.
+        text = _win32_pty_child.read_console(
+            self._pty, _READ_CHUNK, idle_s=_WINPTY_IDLE_S)
+        return b"" if text is None else text.encode("utf-8")
 
     def _write_raw(self, data: bytes) -> None:
         try:
@@ -781,7 +791,8 @@ class PtySessionRegistry:
         if profile is None:
             raise RuntimeError("no usable shell found ($SHELL, /bin/bash, /bin/sh)")
         if env:
-            profile = dataclasses.replace(profile, env={**profile.env, **env})
+            profile = dataclasses.replace(
+                profile, env=_platform.merge_env(profile.env, env))
         return self.spawn(integrate(profile), rows=rows, cols=cols, owner=owner)
 
     def spawn(self, profile: TerminalProfile,

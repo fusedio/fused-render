@@ -136,7 +136,7 @@ def _image_jpeg(path: str, max_width: int = MAX_IMAGE_WIDTH) -> bytes | None:
     """A JPEG no wider than max_width, through sips. The original is never
     touched."""
     if not shutil.which("sips"):
-        return None
+        return _image_jpeg_portable(path, max_width)
     with tempfile.TemporaryDirectory(prefix="fb-read-") as d:
         out = os.path.join(d, "img.jpg")
         cmd = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80",
@@ -154,6 +154,17 @@ def _image_jpeg(path: str, max_width: int = MAX_IMAGE_WIDTH) -> bytes | None:
             return None
 
 
+def _image_jpeg_portable(path: str, max_width: int) -> bytes | None:
+    """The same JPEG through Pillow, where there is no sips (Linux, Windows)."""
+    from fused_render.bots import _imaging
+    with tempfile.TemporaryDirectory(prefix="fb-read-") as d:
+        out = os.path.join(d, "img.jpg")
+        if not _imaging.to_jpeg(path, out, 80, max_width=max_width):
+            return None
+        with open(out, "rb") as f:
+            return f.read()
+
+
 # --------------------------------------------------------------------- pdf ---
 def _quartz():
     try:
@@ -169,7 +180,8 @@ def _read_pdf(path: str, name: str, page: int) -> tuple[str, bytes | None]:
         # No PDFKit: rasterise page 1 with sips and say so.
         img = _image_jpeg(path)
         if not img:
-            return f"error: cannot read {name}: no PDF reader available on this Mac", None
+            return (f"error: cannot read {name}: no PDF reader is available on this system. "
+                    "Open it in the browser instead (goto its file:// URL), which shows PDFs."), None
         return (f"PDF {name}: page 1 is attached as an image (text extraction is unavailable here; "
                 "other pages cannot be shown)."), img
     url = Q.NSURL.fileURLWithPath_(path)
@@ -221,7 +233,7 @@ def _render_pdf_page(Q, pg, width: int = MAX_IMAGE_WIDTH) -> bytes | None:
 # -------------------------------------------------------------------- rich ---
 def _textutil(path: str) -> str | None:
     if not shutil.which("textutil"):
-        return None
+        return _rich_text_portable(path)
     try:
         r = subprocess.run(["textutil", "-convert", "txt", "-stdout", path], capture_output=True, timeout=30, close_fds=False)
     except Exception:  # noqa: BLE001
@@ -229,3 +241,113 @@ def _textutil(path: str) -> str | None:
     if r.returncode != 0:
         return None
     return r.stdout.decode("utf-8", errors="replace")
+
+
+# Without macOS `textutil` (Linux, Windows): the formats that are plain zip+XML or plain text underneath.
+# .doc (binary Word) and .webarchive have no stdlib reader and stay unreadable there.
+_W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_ODT_TEXT_NS = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+_ZIP_XML_MAX = 50 * 1024 * 1024
+
+
+def _rich_text_portable(path: str) -> str | None:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+        if head.startswith(b"{\\rtf"):
+            with open(path, "rb") as f:
+                return rtf_to_text(f.read().decode("latin-1"))
+        if head.startswith(b"PK"):
+            return _zip_doc_text(path)
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _zip_doc_text(path: str) -> str | None:
+    """A .docx's or .odt's paragraphs, one per line."""
+    import zipfile
+    from xml.etree import ElementTree as ET
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        member = "word/document.xml" if "word/document.xml" in names else "content.xml" if "content.xml" in names else None
+        if member is None or z.getinfo(member).file_size > _ZIP_XML_MAX:
+            return None
+        root = ET.fromstring(z.read(member))
+    out = []
+    if member.startswith("word/"):
+        for para in root.iter(_W_NS + "p"):
+            parts = []
+            for node in para.iter():
+                if node.tag == _W_NS + "t":
+                    parts.append(node.text or "")
+                elif node.tag == _W_NS + "tab":
+                    parts.append("\t")
+                elif node.tag in (_W_NS + "br", _W_NS + "cr"):
+                    parts.append("\n")
+            out.append("".join(parts))
+    else:
+        for para in root.iter():
+            if para.tag in (_ODT_TEXT_NS + "p", _ODT_TEXT_NS + "h"):
+                out.append("".join(para.itertext()))
+    return "\n".join(out)
+
+
+_RTF_SKIP = frozenset({"fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "generator",
+                       "themedata", "datastore", "latentstyles", "listtable", "listoverridetable", "rsidtbl",
+                       "xmlnstbl", "object", "fldinst"})
+_RTF_BREAK = {"par": "\n", "line": "\n", "sect": "\n", "page": "\n", "tab": "\t", "cell": "\t", "row": "\n",
+              "emdash": "\u2014", "endash": "\u2013", "bullet": "\u2022", "lquote": "\u2018", "rquote": "\u2019",
+              "ldblquote": "\u201c", "rdblquote": "\u201d"}
+
+
+def rtf_to_text(rtf: str) -> str:
+    """The readable text of an RTF document: control words dropped, the font / colour / picture groups
+    skipped, `\\'hh` and `\\uN` escapes decoded. Enough for a bot to read a letter; not a converter."""
+    import re
+    out: list[str] = []
+    stack: list[bool] = []   # is the enclosing group skipped
+    skip = False
+    uc_skip = 0              # fallback chars to drop after a \uN
+    tok = re.compile(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\(\*)|\\([^a-zA-Z])|([{}])|\r?\n|([^\\{}\r\n]+)")
+    star = False
+    for m in tok.finditer(rtf):
+        word, arg, hexch, is_star, sym, brace, text = m.groups()
+        if brace == "{":
+            stack.append(skip)
+            star = False
+            continue
+        if brace == "}":
+            skip = stack.pop() if stack else False
+            continue
+        if is_star:
+            star = True
+            continue
+        if word:
+            if word in _RTF_SKIP or star:
+                skip = True
+            star = False
+            if skip:
+                continue
+            if word == "u" and arg:
+                n = int(arg)
+                out.append(chr(n + 65536 if n < 0 else n))
+                uc_skip = 1
+            elif word in _RTF_BREAK:
+                out.append(_RTF_BREAK[word])
+            continue
+        star = False
+        if skip:
+            continue
+        if hexch:
+            if uc_skip:
+                uc_skip -= 1
+            else:
+                out.append(bytes([int(hexch, 16)]).decode("cp1252", "replace"))
+        elif sym:
+            out.append({"~": "\u00a0", "_": "-", "-": ""}.get(sym, sym if sym in "\\{}" else ""))
+        elif text:
+            if uc_skip:
+                text, uc_skip = text[uc_skip:], 0
+            out.append(text)
+    return "".join(out).strip()

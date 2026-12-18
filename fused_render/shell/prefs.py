@@ -1197,12 +1197,14 @@ def _workbench_state() -> dict:
     }
 
 
-def _unavailable_features() -> dict:
+def _unavailable_features(native_windows: dict | None = None) -> dict:
     """`{feature: reason}` for what this device cannot do; an absent key means
     available. The Preferences rows tagged `needs: <feature>` stay visible but
     disabled, and show the reason in place of their status line. Cheap and
     never raises: each probe is wrapped, and a probe that fails reports
-    nothing (a row left enabled is better than one wrongly locked)."""
+    nothing (a row left enabled is better than one wrongly locked).
+    ``native_windows`` is `_native_windows_state()` when the caller already
+    has it, so one prefs read asks the window host once."""
     from fused_render import _platform, extras
 
     out: dict = {}
@@ -1231,7 +1233,9 @@ def _unavailable_features() -> dict:
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only the packaged desktop app updates itself \u2014 "
                "update with pip install -U fused-render")
-    probe("native_windows", lambda: not _native_windows_state()["available"],
+    probe("native_windows",
+          lambda: not (native_windows if native_windows is not None
+                       else _native_windows_state())["available"],
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only in the desktop app")
 
@@ -1244,14 +1248,35 @@ def _unavailable_features() -> dict:
     return out
 
 
+#: A section of GET /api/prefs slower than this is named in a warning
+#: (`_prefs_response`), so a report of a slow Preferences page says which.
+_SLOW_SECTION_S = 0.5
+
+
 def _prefs_response() -> dict:
-    return {
-        # Read FIRST: everything below is read after it, so the payload is at
-        # least as new as the revision it carries (see `_REVISION`).
-        "revision": revision(),
+    # Read FIRST: everything below is read after it, so the payload is at
+    # least as new as the revision it carries (see `_REVISION`).
+    rev = revision()
+    begun = time.perf_counter()
+    # Each section that reaches past prefs.json (another module, a process, the
+    # network) is timed; the slow ones are logged in one line at the end. A
+    # Windows build once spent ~33 s per read in one of them and nothing said
+    # which (#3033).
+    timings: list[tuple[str, float]] = []
+
+    def timed(name: str, fn, *args):
+        start = time.perf_counter()
+        try:
+            return fn(*args)
+        finally:
+            timings.append((name, time.perf_counter() - start))
+
+    native_windows = timed("native_windows", _native_windows_state)
+    payload = {
+        "revision": rev,
         # Features this device lacks, with the reason (see `_unavailable_features`).
-        "unavailable": _unavailable_features(),
-        "engine": engine_state(),
+        "unavailable": timed("unavailable", _unavailable_features, native_windows),
+        "engine": timed("engine", engine_state),
         # Whether the Reader (listen-to-files) accessibility mode is offered (opt-in).
         "reader": {"enabled": reader_enabled()},
         # Whether the Canvases feature is offered at all — its sidebar row and
@@ -1284,21 +1309,21 @@ def _prefs_response() -> dict:
         # uploads. Canvases carry their own env, so writing it (PUT below)
         # touches no sync manager. `locked` means FUSED_RENDER_WORKBENCH_ENV
         # pins it for the process.
-        "workbench": _workbench_state(),
+        "workbench": timed("workbench", _workbench_state),
         # Whether the macOS app opens the shell in native windows rather than
         # browser tabs (default ON, opt-out). `available` says whether THIS
         # process can honour it — the packaged macOS app installs the hook; a
         # `fused-render serve` or another platform has no windows to offer, so
         # the Preferences section stays hidden there.
-        "native_windows": _native_windows_state(),
+        "native_windows": native_windows,
         # Whether Fused apps get launcher bundles for macOS Spotlight
         # (experimental, opt-in, default off); `available` only in the
         # release Mac app.
-        "spotlight_apps": _spotlight_apps_state(),
+        "spotlight_apps": timed("spotlight_apps", _spotlight_apps_state),
         # The experimental Chromium engine for the macOS windows (opt-in):
         # `available` is "this process has native windows on macOS", and
         # `engine` is the download state the page shows next to the toggle.
-        "chromium_windows": _chromium_windows_state(),
+        "chromium_windows": timed("chromium_windows", _chromium_windows_state, native_windows),
         # Whether a finished-task notification fires for a session that
         # entered from an interactive terminal (default off, opt-in) — see
         # `notify_terminal_sessions_enabled`'s own doc comment for why this
@@ -1332,11 +1357,12 @@ def _prefs_response() -> dict:
                  "clear_enabled": bots_clear_enabled()},
         "tasks_view_tabs": tasks_view_tabs(),
         # The workspace's pinned tabs, one list for every window (WS-58).
-        "pinned_tabs": pinned_tabs(),
+        "pinned_tabs": timed("pinned_tabs", pinned_tabs),
         # Local-network sharing of ~/Fused/local (lan.py): the STORED switch plus
         # the live listener state (url once it is up, error when it is not), so
         # the Preferences section can show the address a phone types.
-        "lan": {"enabled": lan_enabled(), "remote_enabled": lan_remote_enabled(), **_lan_status()},
+        "lan": {"enabled": lan_enabled(), "remote_enabled": lan_remote_enabled(),
+                **timed("lan", _lan_status)},
         # The six agent switches and the agent new chats/tasks start from
         # (docs/COPILOT_BACKEND.md D17, docs/CODEX_BACKEND.md D17,
         # docs/GEMINI_BACKEND.md D17, docs/OPENCODE_BACKEND.md D17,
@@ -1344,7 +1370,7 @@ def _prefs_response() -> dict:
         # is the EFFECTIVE one — the stored choice re-pointed to an enabled
         # agent by the registry — so the page never shows a default that is
         # switched off.
-        "agents": _agents_state(),
+        "agents": timed("agents", _agents_state),
         # Whether background file-index scanning may run (default ON), and
         # whether index-backed search orders hits by relevance score (default
         # ON — D720; off is `depth ASC, rel ASC` instead of scored).
@@ -1364,7 +1390,7 @@ def _prefs_response() -> dict:
         # `calls` below: the control shows the choice, a line beside it reports
         # reality, and the two are allowed to differ because a preference set on
         # one machine can arrive on another that cannot honour it.
-        "engines": _inference_engines_state(),
+        "engines": timed("engines", _inference_engines_state),
         # The app call log (calls.py): capture state, param redaction, retention.
         # `dir` lets the page reveal the store through the existing
         # /api/fs/reveal, exactly as `log.path` does.
@@ -1375,8 +1401,8 @@ def _prefs_response() -> dict:
             "enabled": calls_enabled(),
             "params": calls_params_mode(),
             "retention_days": calls_retention_days(),
-            **_calls_store(),
-            **_calls_effective(),
+            **timed("calls_store", _calls_store),
+            **timed("calls_effective", _calls_effective),
         },
         "claude_sessions": {"max_concurrent": claude_max_concurrent_sessions()},
         # How long an idle local AI model stays resident before the reaper
@@ -1390,24 +1416,36 @@ def _prefs_response() -> dict:
         # serve` never does). `available`
         # says whether the panel exists on this platform at all; the
         # Preferences section renders only then.
-        "launcher": _launcher_state(),
+        "launcher": timed("launcher", _launcher_state),
         # The in-app search's shortcut (SPEC §57; launcher.get_search_hotkey):
         # every platform, an in-app key the pages match — nothing binds it.
         "search": {"hotkey": _search_hotkey()},
     }
+    slow = [(name, took) for name, took in timings if took > _SLOW_SECTION_S]
+    # Everything not wrapped above (the plain prefs.json readers) as one more.
+    other = time.perf_counter() - begun - sum(took for _name, took in timings)
+    if other > _SLOW_SECTION_S:
+        slow.append(("other", other))
+    if slow:
+        logger.warning("prefs payload: slow sections: %s",
+                       ", ".join(f"{name} {took * 1000:.0f} ms" for name, took in slow))
+    return payload
 
 
-def _chromium_windows_state() -> dict:
+def _chromium_windows_state(native_windows: dict | None = None) -> dict:
     from fused_render import chromium
     from fused_render import window_policy
 
     hooks = window_policy.native_hooks
     engine = chromium.status()
     # Only the macOS app has windows to put the engine in: the hook says this
-    # process shows native windows, `status` says the platform can host CEF
-    # (`missing` there = this build carries no engine, e.g. Intel).
-    available = ("apply" in hooks and engine["state"] != chromium.UNSUPPORTED
-                 and hooks.get("usable", lambda: True)())
+    # process shows native windows (`_native_windows_state`, passed in when the
+    # caller has it so one prefs read asks the host once), `status` says the
+    # platform can host CEF (`missing` there = this build carries no engine,
+    # e.g. Intel).
+    available = (engine["state"] != chromium.UNSUPPORTED
+                 and (native_windows if native_windows is not None
+                      else _native_windows_state())["available"])
     enabled = chromium_windows_enabled()
     # Open windows keep the engine they were born with: how many are not on
     # the one a NEW window gets now (the row offers "Reopen windows"). The

@@ -29,6 +29,8 @@ import os
 import shutil
 import time
 
+from fused_render import _platform
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STARTERS_DIR = os.path.join(HERE, "starters")
 SKIP = {".venv", ".fused", "__pycache__", ".DS_Store", ".pytest_cache"}
@@ -129,7 +131,7 @@ def _record(dst, s):
     tmp = os.path.join(dst, ".fused", "starter.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"starter": s["key"], "version": s["version"], "installed_at": time.time()}, f)
-    os.replace(tmp, os.path.join(dst, ".fused", "starter.json"))
+    _platform.replace(tmp, os.path.join(dst, ".fused", "starter.json"))
 
 
 def install(key, root, update=False):

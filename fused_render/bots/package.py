@@ -32,6 +32,7 @@ import shutil
 import tempfile
 from datetime import datetime, timezone
 
+from fused_render import _platform
 from fused_render import appfile
 from fused_render import appfile_container as container
 from fused_render.bots import paths as bpaths
@@ -764,7 +765,7 @@ def _publish_exclusive(part: str, dst: str) -> None:
             raise
     os.close(os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o666))
     try:
-        os.replace(part, dst)
+        _platform.replace(part, dst)
     except BaseException:
         try:
             os.unlink(dst)
@@ -786,7 +787,7 @@ def _rename_noreplace(src: str, dst: str) -> None:
     RENAME_EXCL; Linux: renameat2 with RENAME_NOREPLACE; Windows: os.rename, which already refuses a taken name."""
     global _noreplace_fn
     if os.name == "nt":
-        os.rename(src, dst)
+        _platform.rename(src, dst)
         return
     if _noreplace_fn is None:
         _noreplace_fn = _load_noreplace()

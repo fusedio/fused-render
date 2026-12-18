@@ -26,6 +26,8 @@ import os
 import re
 import time
 
+from fused_render import _platform
+
 STATE_DIR = os.environ.get("FUSED_RENDER_HOME") or os.path.expanduser("~/.fused-render")
 # v2: rules carry `load` (the community handle reference). A v1 table has no
 # `load`, and publish serves a cache for up to a year, so it is left behind
@@ -241,7 +243,7 @@ def _write_cache(rules: list[dict]) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"built_at": time.time(), "rules": rules}, f, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def load_rules(ttl: float = RULES_TTL_INTERACTIVE) -> list[dict]:

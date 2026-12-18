@@ -27,15 +27,15 @@ from fused_render.desktop_probe import DESKTOP_INSTANCE_ID as _INSTANCE_ID
 from fused_render.supervisor import _backend, protocol, tray
 from fused_render.supervisor.paths import DesktopPaths
 
-# The single live backend (Linux today). Every platform-specific call in this
+# The single live backend (Linux or Windows). Every platform-specific call in this
 # module goes through these names; see supervisor/_backend.py for the contract.
 Job = _backend.Job
 instance = _backend.instance
 startup = _backend.startup
 ui = _backend.ui
 
-# Optional backend hook (Linux): the native-window host. None elsewhere, and on
-# Linux until the launch-time start succeeds — `_open_browser` then uses the
+# Optional backend hook (Linux): the native-window host. None elsewhere
+# (Windows opens browser tabs by design), and on Linux until the launch-time start succeeds — `_open_browser` then uses the
 # browser.
 _window_host = None
 _activation: str | None = None  # see _claim_activation_token
@@ -63,9 +63,14 @@ _host_start_lock = threading.Lock()
 #: keeps starting either way.
 _HOST_WAIT_S = 3.0
 
+update = getattr(_backend, "update", None)  # optional hook (Windows only)
 deintegrate = getattr(_backend, "deintegrate", None)  # optional hook (Linux only)
 
+#: How long one start attempt waits for the server to answer its readiness
+#: probe before killing it and starting over. A backend with a slower cold
+#: start raises it with a READY_TIMEOUT_S hook (Windows, #3034).
 _READY_TIMEOUT_S = 20.0
+_START_ATTEMPTS = 3
 _SHUTDOWN_TIMEOUT_S = 5.0
 _STOP_PIPE_TIMEOUT_S = 10.0
 
@@ -86,9 +91,9 @@ class _ExitReason(Enum):
     UPGRADE = auto()        # installer sent ShutdownForUpgrade over the pipe
     SERVER_DIED = auto()    # the Python server exited on its own
     RELAUNCH = auto()       # fused-render://relaunch: quit, then respawn the
-                             # AppImage on disk (Linux only — see
-                             # _open_command's appimage_path() capability
-                             # probe and _respawn_after_relaunch)
+                             # app (Linux: the AppImage on disk; Windows: the
+                             # launcher — see _can_relaunch and
+                             # _respawn_after_relaunch)
 
 
 def run(initial: protocol.Command) -> None:
@@ -99,7 +104,9 @@ def run(initial: protocol.Command) -> None:
 
     if isinstance(inst, instance.SecondaryInstance):
         try:
-            inst.send(initial, 75.0)
+            # The primary answers its pipe only once its server is ready, so
+            # a launch during its start waits out the whole start budget.
+            inst.send(initial, _ready_budget()[1] + 15.0)
         except (instance.CommandRejected, UnicodeEncodeError):
             # CommandRejected: a healthy primary answered and rejected the
             # specific command. UnicodeEncodeError: a non-UTF-8 (surrogateescape)
@@ -128,6 +135,11 @@ def run(initial: protocol.Command) -> None:
     # Primary instance.
     if isinstance(initial, protocol.ShutdownForUpgrade):
         inst.release()
+        # No primary to tear down, but detached workers (template daemons)
+        # may still hold the install directory locked (Windows-only hook).
+        reap = getattr(instance, "reap_payload_processes", None)
+        if reap is not None:
+            reap(20.0)
         return
 
     paths = DesktopPaths.discover()
@@ -150,6 +162,8 @@ def run(initial: protocol.Command) -> None:
         login_enabled = False
 
     tray_handle = tray.start(port, login_enabled, paths)
+    if update is not None:
+        update.start_auto_checks(paths, tray_handle.set_update_available)
     pipe_requests: "queue.Queue[instance.Request]" = queue.Queue()
     pipe_thread = inst.serve(pipe_requests, paths.log)
 
@@ -239,6 +253,13 @@ def _event_loop(
                 _spawn_file_dialog(port, paths, relaunch=relaunch_requested)
             elif action is tray.TrayAction.OPEN_LOGS:
                 _spawn_call(paths, lambda: ui.open_path(paths.logs))
+            elif action is tray.TrayAction.DEFAULT_APPS:
+                open_default_apps = getattr(ui, "open_default_apps", None)
+                if open_default_apps is not None:
+                    _spawn_call(paths, open_default_apps)
+            elif action is tray.TrayAction.CHECK_UPDATES:
+                if update is not None:
+                    _spawn_update_check(paths)
             elif action is tray.TrayAction.UNINSTALL:
                 _spawn_uninstall_confirm(uninstall_confirm)
             elif action is tray.TrayAction.EXIT:
@@ -420,6 +441,15 @@ def _spawn_open(
     threading.Thread(target=worker, daemon=True, name="fused-render-open").start()
 
 
+def _spawn_update_check(paths: DesktopPaths) -> None:
+    """Run the manual update check off the loop — it blocks on network I/O and
+    its own dialogs. update.check is self-guarded, so a second click while a
+    check is already running is a no-op."""
+    threading.Thread(
+        target=update.check, args=(paths,), daemon=True, name="fused-render-update"
+    ).start()
+
+
 def _spawn_call(paths: DesktopPaths, action) -> None:
     """Run a tray action (Open app logs, ...) on a dedicated thread
     (same idiom as `_spawn_open`). These land on the loop thread that services
@@ -520,20 +550,20 @@ def _open_command(
             from fused_render import deeplink
 
             if deeplink.is_relaunch_url(command.path):
-                # fused-render://relaunch (D273), Linux only: signal the
+                # fused-render://relaunch (D273): signal the
                 # event loop rather than tearing the process down HERE — this
                 # runs on one of `_spawn_open`'s worker threads, and
                 # `_teardown` (tray -> pipe -> graceful shutdown -> job.close)
                 # must run on the loop thread that owns those queues/handles.
-                # `hasattr(startup, "appimage_path")` is the same capability
-                # probe `_respawn_after_relaunch` uses for the actual respawn:
-                # present on the Linux backend; a backend without it degrades
-                # to the untouched pre-Task-5 behaviour below (no tab, no
-                # relaunch; same as is_launch_url). `?reason=fda`
+                # `_can_relaunch()` is the same capability probe
+                # `_respawn_after_relaunch` uses for the actual respawn; a
+                # backend that cannot respawn degrades to the untouched
+                # pre-Task-5 behaviour below (no tab, no relaunch; same as
+                # is_launch_url). `?reason=fda`
                 # (deeplink.is_fda_relaunch_url) never reaches this branch —
                 # the two match disjoint, mutually exclusive URL forms — so it
                 # keeps falling through exactly as before.
-                if relaunch is not None and hasattr(startup, "appimage_path"):
+                if relaunch is not None and _can_relaunch():
                     relaunch.put(None)
                 return
             if deeplink.is_launch_url(command.path):
@@ -601,11 +631,13 @@ def _resolve_window_host():
     `_open_browser` without going through `run()`; that open goes straight to
     the browser. Never starts a host itself — the only start is the one
     `run()` kicks off at launch (`_start_window_host_at_launch`); this just
-    waits out that start, bounded by `_HOST_WAIT_S`, for an open that got here
-    first."""
+    waits out that start, bounded by `_HOST_WAIT_S` (or the backend's
+    `open_wait_s`), for an open that got here first."""
     if _host_paths is None:
         return None
-    _host_attempt_done.wait(_HOST_WAIT_S)
+    # A backend whose host is slow to start (Windows: .NET) may ask for longer.
+    module = getattr(_backend, "windows", None)
+    _host_attempt_done.wait(getattr(module, "open_wait_s", _HOST_WAIT_S))
     return _window_host
 
 
@@ -690,6 +722,12 @@ def _window_host_environment(paths: DesktopPaths) -> dict[str, str]:
     return module.server_environment(paths)
 
 
+def _can_relaunch() -> bool:
+    """Whether the live backend can restart the app: `startup.appimage_path`
+    (Linux) or `startup.respawn` (Windows)."""
+    return hasattr(startup, "appimage_path") or hasattr(startup, "respawn")
+
+
 def _respawn_after_relaunch(paths: DesktopPaths) -> None:
     """fused-render://relaunch, after `run()`'s call to `_teardown` above has
     already stopped the tray, pipe, and supervised server exactly as for
@@ -703,9 +741,26 @@ def _respawn_after_relaunch(paths: DesktopPaths) -> None:
     guard. `appimage_path()` itself returning None means this Linux process
     isn't running from an AppImage at all (an unpackaged dev supervisor) —
     nothing to Popen, so the process just exits."""
+    # A staged update takes the relaunch over (Windows: the downloaded
+    # installer is run now, with nothing of ours left running, and starts the
+    # new version itself). False on every other platform and when nothing is
+    # staged — see fused_render/update/__init__.py.
+    from fused_render import update as _update
+
+    if _update.apply_on_relaunch(paths.log):
+        return
     appimage_path = getattr(startup, "appimage_path", None)
     appimage = appimage_path() if appimage_path is not None else None
     if appimage is None:
+        # No AppImage: a backend with `startup.respawn` (Windows) starts its
+        # own successor. There it has to be created outside the Job Object,
+        # which only the backend knows how to do.
+        respawn = getattr(startup, "respawn", None)
+        if respawn is not None:
+            try:
+                respawn()
+            except OSError as error:
+                paths.log(f"relaunch respawn failed: {error}")
         return
     try:
         subprocess.Popen([str(appimage)], start_new_session=True, close_fds=True)
@@ -786,7 +841,11 @@ def _start_server(job: Job, paths: DesktopPaths, port: int, token: str):
     python = Path(sys.executable)
     if not python.is_file():
         raise FileNotFoundError(f"private Python runtime not found: {python}")
-    arguments = ["-I", "-m", "fused_render.cli", "serve", "--no-browser", "--port", str(port)]
+    arguments = [
+        "-I",
+        *getattr(_backend, "PYTHON_FLAGS", ()),  # optional backend hook
+        "-m", "fused_render.cli", "serve", "--no-browser", "--port", str(port),
+    ]
     return job.spawn(
         python,
         arguments,
@@ -798,40 +857,75 @@ def _start_server(job: Job, paths: DesktopPaths, port: int, token: str):
     )
 
 
-def _wait_until_ready(process, port: int, token: str, timeout_s: float) -> None:
-    def _fail_fast_if_child_died() -> None:
+def _ready_budget() -> tuple[float, float]:
+    """(one attempt's wait, all attempts' waits together). The total is three
+    default attempts, or one whole backend ceiling if that is longer: a server
+    still alive and starting at the long ceiling is not killed and restarted
+    (which only starts the slow import over), while one that dies early is
+    retried with what is left."""
+    attempt_s = getattr(_backend, "READY_TIMEOUT_S", _READY_TIMEOUT_S)  # optional hook
+    return attempt_s, max(attempt_s, _START_ATTEMPTS * _READY_TIMEOUT_S)
+
+
+def _wait_until_ready(process, port: int, token: str, timeout_s: float,
+                      listening: list[float] | None = None) -> None:
+    """Raises RuntimeError at once if the child dies, TimeoutError if it is
+    alive but has not answered the probe within `timeout_s`. Appends the
+    monotonic time the port first accepted a connection to `listening`."""
+    def _poll() -> None:
         if process.wait(0):
             raise RuntimeError("Python server failed during startup")
+        if listening is not None and not listening and _port_in_use(port):
+            listening.append(time.monotonic())
 
     if not desktop_probe.wait_until_ready(
-        port, token, timeout_s, instance_id=_INSTANCE_ID, on_poll=_fail_fast_if_child_died
+        port, token, timeout_s, instance_id=_INSTANCE_ID, on_poll=_poll
     ):
         raise TimeoutError("Python server did not become ready")
 
 
 def _start_ready_server(paths: DesktopPaths, token: str):
+    attempt_s, budget_s = _ready_budget()
+    waited = 0.0
     last_error = None
-    for attempt in range(3):
+    for attempt in range(_START_ATTEMPTS):
+        timeout_s = min(attempt_s, budget_s - waited)
+        if timeout_s <= 0:
+            break
         port = _available_port()
         job = Job()
         process = None
+        listening: list[float] = []
         t0 = time.monotonic()
         try:
             # job.spawn must be inside this try too: its failure modes
             # (FileNotFoundError, OSError) would otherwise escape the
             # loop and skip job.close() below.
             process = _start_server(job, paths, port, token)
-            _wait_until_ready(process, port, token, _READY_TIMEOUT_S)
-            paths.log(f"server ready in {time.monotonic() - t0:.1f}s (attempt {attempt + 1})")
+            _wait_until_ready(process, port, token, timeout_s, listening)
+            if not listening:  # bound between the last port check and the probe
+                listening.append(time.monotonic())
+            paths.log(f"server ready in {time.monotonic() - t0:.1f}s "
+                      f"(attempt {attempt + 1}, {_listening_note(listening, t0)})")
             return job, process, port
         except (OSError, RuntimeError, TimeoutError, *_backend.SPAWN_ERRORS) as error:
-            paths.log(f"start attempt {attempt + 1} failed after "
-                      f"{time.monotonic() - t0:.1f}s: {error}")
+            elapsed = time.monotonic() - t0
+            paths.log(f"start attempt {attempt + 1} failed after {elapsed:.1f}s "
+                      f"({_listening_note(listening, t0)}): {error}")
+            waited += timeout_s if isinstance(error, TimeoutError) else elapsed
             job.close()
             if process is not None:
                 process.wait(5000)
             last_error = error
     raise last_error or RuntimeError("Python server failed to start")
+
+
+def _listening_note(listening: list[float], t0: float) -> str:
+    """Spawn to port bound: the interpreter start and imports a cold start
+    spends its time in, apart from the server's own startup after it."""
+    if not listening:
+        return "port never opened"
+    return f"port open after {listening[0] - t0:.1f}s"
 
 
 def _graceful_shutdown(port: int, token: str) -> None:

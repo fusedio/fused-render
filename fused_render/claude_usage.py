@@ -127,7 +127,7 @@ def _credential() -> tuple[Optional[str], Optional[float]]:
             if oauth:
                 return oauth["accessToken"], _expiry(oauth)
     try:
-        with open(os.path.join(config_dir(), ".credentials.json")) as f:
+        with open(os.path.join(config_dir(), ".credentials.json"), encoding="utf-8") as f:
             oauth = _oauth_from(f.read())
     except OSError:
         oauth = None
@@ -152,7 +152,7 @@ def _account() -> Optional[dict]:
     path = (os.path.join(custom, ".claude.json") if custom
             else os.path.expanduser("~/.claude.json"))
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             acct = (json.load(f) or {}).get("oauthAccount") or {}
     except (OSError, ValueError, AttributeError):
         return None

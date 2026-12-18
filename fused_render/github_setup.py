@@ -44,6 +44,7 @@ import urllib.request
 import zipfile
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import jobs
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.shell import storage
@@ -89,13 +90,23 @@ POSIX_CANDIDATES = (
 )
 
 
+# Windows: the MSI (and `winget install GitHub.cli`, which runs it) installs
+# under Program Files; winget's portable links and scoop's shims are the
+# other two places a user-level install lands.
+WINDOWS_CANDIDATES = (
+    r"%ProgramFiles%\GitHub CLI\gh.exe",
+    r"%LOCALAPPDATA%\Microsoft\WinGet\Links\gh.exe",
+    "~/scoop/shims/gh.exe",
+)
+
+
 def candidates() -> tuple:
     """The known install locations, unexpanded except for this
     app's own entry (first), which is already an absolute path — it comes
     from `install_dir()`, which already resolves `FUSED_RENDER_HOME` and any
     active branch ref via `storage.home_dir()`."""
     own = os.path.join(install_dir(), _binary_name())
-    return (own,) + POSIX_CANDIDATES
+    return (own,) + (WINDOWS_CANDIDATES if _platform.IS_WINDOWS else POSIX_CANDIDATES)
 
 
 # `gh --version` prints e.g. "gh version 2.63.0 (2024-10-30)". Take the first
@@ -450,11 +461,16 @@ _ARCH_ALIASES = {
 }
 
 
-def _target_os() -> str:
-    """gh's release-asset OS name for this machine: `macOS` or `linux` — the
-    exact spellings its asset filenames use."""
-    if sys.platform == "darwin":
+def _target_os(platform_name: Optional[str] = None) -> str:
+    """gh's release-asset OS name for this machine: `macOS`, `linux` or
+    `windows` — the exact spellings its asset filenames use. Pure when
+    `platform_name` (a `sys.platform` value) is passed."""
+    if platform_name is None:
+        platform_name = "win32" if _platform.IS_WINDOWS else sys.platform
+    if platform_name == "darwin":
         return "macOS"
+    if platform_name == "win32":
+        return "windows"
     return "linux"
 
 
@@ -497,14 +513,21 @@ def _member_for(os_kind: str, arch: str, version: str) -> str:
     unpack into one top-level dir named after the asset (minus its
     extension) containing a `bin/` with the binary, a LICENSE, and man
     pages/shell completions this app has no use for."""
+    if os_kind == "windows":
+        # The Windows zip has no top-level directory: `bin/gh.exe` and a
+        # LICENSE sit at its root.
+        return "bin/gh.exe"
     root = f"gh_{version}_{os_kind}_{arch}"
     return f"{root}/bin/gh"
 
 
-def _binary_name() -> str:
+def _binary_name(os_kind: Optional[str] = None) -> str:
     """What the installed binary is called once it is out of the archive —
-    the same name every probe in this module already looks for."""
-    return "gh"
+    the same name every probe in this module already looks for (`gh.exe` on
+    Windows, where a file with no extension cannot be run)."""
+    if os_kind is None:
+        os_kind = _target_os()
+    return "gh.exe" if os_kind == "windows" else "gh"
 
 
 def install_dir() -> str:
@@ -557,6 +580,17 @@ def _unpack(archive_path: str, member: str, dest_path: str) -> None:
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     if archive_path.endswith(".zip"):
         with zipfile.ZipFile(archive_path) as zf:
+            if member not in zf.namelist():
+                # The same binary under another top-level folder (gh has
+                # shipped the Windows zip both with and without one).
+                leaf = "bin/" + member.rsplit("/", 1)[-1]
+                alike = [n for n in zf.namelist()
+                         if n == leaf or n.endswith("/" + leaf)]
+                if len(alike) != 1:
+                    raise InstallError(
+                        f"{member!r} was not found in the downloaded archive — "
+                        "gh may have changed how it packages this release")
+                member = alike[0]
             with zf.open(member) as src, open(dest_path, "wb") as dst:
                 shutil.copyfileobj(src, dst)
     else:

@@ -1,11 +1,14 @@
 import logging
 import os
+import queue
 import select
 import subprocess
 import tempfile
 import threading
 import time
 from collections import OrderedDict
+
+from fused_render import _platform
 
 logger = logging.getLogger(__name__)
 
@@ -365,9 +368,12 @@ class _IgnoreOracle:
         that many bytes and is now empty, which brings back the exact
         unbounded wait this exists to remove.)
 
-        `select.select` is the portable way to put a timeout on a blocking
-        pipe read.
+        `select.select` puts a timeout on a blocking pipe read on POSIX. On
+        Windows it only accepts sockets, so there a reader thread does the
+        blocking reads and this waits on its queue (`_read_chunk_threaded`).
         """
+        if _platform.IS_WINDOWS:
+            return self._read_chunk_threaded()
         remaining = self._deadline - time.monotonic()
         if remaining <= 0 or not select.select(
                 [self.proc.stdout], [], [], remaining)[0]:
@@ -376,6 +382,74 @@ class _IgnoreOracle:
         chunk = os.read(self.proc.stdout.fileno(), self._READ_SIZE)
         if chunk:
             self._deadline = time.monotonic() + self.DEADLINE_S
+        return chunk
+
+    def _pump(self, stream, chunks):
+        """The reader thread: every chunk the co-process writes, then `b""`
+        once at end of stream (or when the pipe breaks).
+
+        It is handed the pipe's file object, not just the fd, and is the ONE
+        place that object is closed. On Windows the C runtime locks an fd for
+        the length of a read, so closing it from another thread waits for the
+        read to return: with a stalled child that is never. `close()` drops
+        the last other reference to this pipe (it drops the `Popen`), and the
+        close that would follow, by refcount, on the thread that just gave up
+        on the child, hung `ignored()` for good after its deadline had fired.
+        Held here, the object is closed by this thread once its own read is
+        over; a child that never lets go costs one parked daemon thread."""
+        fd = stream.fileno()
+        try:
+            while True:
+                try:
+                    chunk = os.read(fd, self._READ_SIZE)
+                except OSError:
+                    chunk = b""
+                chunks.put(chunk)
+                if not chunk:
+                    return
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    def _ensure_pump(self):
+        """Start the reader thread if it is not running; its queue.
+
+        Called BEFORE a batch is written, not at the first read. `ignored()`
+        writes a whole batch to the co-process and only then reads the
+        answers; git answers as it goes, so with nobody draining its stdout
+        the pipe fills, git blocks on its write and stops reading stdin, and
+        our own write then blocks for good, with no deadline on it. POSIX pipes
+        hold 64 KiB, which a batch stays under; a Windows pipe holds 4 KiB.
+        (Seen on windows-latest as a test that hung until its 600 s timeout.)"""
+        chunks = getattr(self, "_chunks", None)
+        if chunks is None:
+            chunks = self._chunks = queue.Queue()
+            threading.Thread(target=self._pump, args=(self.proc.stdout, chunks),
+                             name="check-ignore-reader", daemon=True).start()
+        return chunks
+
+    def _read_chunk_threaded(self):
+        """`_read_chunk` where a pipe cannot be `select`ed: the same contract
+        (bytes, `b""` at end of stream, `TimeoutError` when nothing arrived
+        before `self._deadline`), with the blocking `os.read` moved to a
+        daemon thread that lives as long as the pipe does. It is still the
+        only reader of the fd, and still never goes through the
+        `BufferedReader`."""
+        chunks = self._ensure_pump()
+        remaining = self._deadline - time.monotonic()
+        try:
+            if remaining <= 0:
+                raise queue.Empty
+            chunk = chunks.get(timeout=remaining)
+        except queue.Empty:
+            raise TimeoutError(
+                f"check-ignore made no progress for {self.DEADLINE_S}s") from None
+        if chunk:
+            self._deadline = time.monotonic() + self.DEADLINE_S
+        else:
+            chunks.put(b"")  # end of stream stays the answer for any later read
         return chunk
 
     def ignored(self, rel_paths):
@@ -388,6 +462,8 @@ class _IgnoreOracle:
             for i in range(0, len(rel_paths), self.CHUNK):
                 chunk = rel_paths[i : i + self.CHUNK]
                 payload = b"".join(os.fsencode(r) + b"\0" for r in chunk)
+                if _platform.IS_WINDOWS:
+                    self._ensure_pump()  # drain stdout while we write: see there
                 self.proc.stdin.write(payload)
                 self.proc.stdin.flush()
                 for r in chunk:

@@ -57,6 +57,19 @@ describe("WorktreeHintChip", () => {
   });
 });
 
+describe("isSameFolder on Windows", () => {
+  test("the server's backslashed path is the chat's forward-slashed folder", () => {
+    expect(isSameFolder("C:\\repo\\wt", "C:/repo/wt")).toBe(true);
+    expect(isSameFolder("c:/Repo/WT/", "C:\\repo\\wt")).toBe(true);
+    expect(isSameFolder("C:\\repo\\other", "C:/repo/wt")).toBe(false);
+    expect(isSameFolder("wt", "C:\\repo\\wt")).toBe(true);
+  });
+  test("a breakout starts in an absolute Windows folder", () => {
+    expect(breakoutCwdFor({ path: "C:\\repo\\wt", branch: "b", via: "bash" } as never)).toBe("C:\\repo\\wt");
+    expect(breakoutCwdFor({ path: "wt", branch: "b", via: "bash" } as never)).toBeUndefined();
+  });
+});
+
 describe("isSameFolder", () => {
   test("a relative hint matches only by name or trailing path, never with ..", () => {
     expect(isSameFolder("../p", "/x/p")).toBe(false);

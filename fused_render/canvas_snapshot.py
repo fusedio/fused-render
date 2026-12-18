@@ -92,6 +92,8 @@ import pathlib
 import time
 from typing import Any, Callable, Iterable
 
+from fused_render import _platform
+
 # -- the studio → compact key table ---------------------------------------
 #
 # Mirrors toml_translator._studio_node_to_compact in fusedlabs/application.
@@ -598,7 +600,7 @@ def _write_atomic(path: str, text: str) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 class DiskMoved(OSError):
@@ -625,7 +627,7 @@ def _replace_if_unchanged(path: str, text: str, before: bytes | None) -> None:
         if _read_bytes(path) != before:
             raise DiskMoved(f"{os.path.basename(path)} changed on disk while it was being "
                             "updated; it will be re-read")
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -652,7 +654,7 @@ def _create_exclusive(path: str, text: str) -> bool:
         # A file system without hard links: the exists check is the best left.
         if os.path.exists(path):
             return False
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
         return True
     finally:
         try:
@@ -821,7 +823,7 @@ def _move_file(clone_dir: str, file_from: str | None, file_to: str | None) -> st
     if not os.path.isfile(src) or os.path.exists(dst):
         return None
     try:
-        os.replace(src, dst)
+        _platform.replace(src, dst)
     except OSError:
         return None
     return file_to

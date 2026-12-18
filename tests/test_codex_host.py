@@ -28,6 +28,8 @@ import uuid
 
 import pytest
 
+import _proc
+
 from fused_render import session_liveness, tasks_store
 
 AGENT_DIR = os.path.abspath(os.path.join("fused_render", "claude_agent"))
@@ -253,11 +255,7 @@ class Session:
         except (OSError, ValueError):
             pass
         for pid in pids:
-            for fn in (os.killpg, os.kill):
-                try:
-                    fn(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+            _proc.kill_hard(pid)
         try:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -361,7 +359,7 @@ def test_initialized_precedes_every_other_request(start):
     assert inbound[1]["msg"] == {"jsonrpc": "2.0", "method": "initialized"}
     init_reply = next(e for e in log if (e.get("sent") or {}).get("id") == 1
                       and "userAgent" in (e["sent"].get("result") or {}))
-    assert inbound[1]["t"] > init_reply["t"]
+    assert log.index(inbound[1]) > log.index(init_reply)  # log order: Windows clocks are coarse
     assert [m for m in s.methods_seen()][:4] == ["initialize", "initialized",
                                                  "configRequirements/read",
                                                  "thread/start"]
@@ -580,13 +578,15 @@ def test_a_second_prompt_waits_for_the_first_result(start, agent):
     assert len(s.turn_starts()) == 1
     open(gate, "w").close()
     s.wait_results(2)
-    assert s.inbox_pending() == []
+    # The host writes the result row, then clears the inbox entry it answered:
+    # wait for the entry to go (seen still there once on Windows).
+    assert _wait_for(lambda: s.inbox_pending() == [])
     log = s.fake()
     starts = [e for e in log if e.get("msg", {}).get("method") == "turn/start"]
     completions = [e for e in log
                    if (e.get("sent") or {}).get("method") == "turn/completed"]
     assert len(starts) == 2 and len(completions) == 2
-    assert starts[1]["t"] > completions[0]["t"], "second turn sent before the first ended"
+    assert log.index(starts[1]) > log.index(completions[0]), "second turn sent before the first ended"
     assert [e["msg"]["params"]["input"][0]["text"] for e in starts] == ["one", "two"]
     assert s.overlaps() == []
     rows = s.out()

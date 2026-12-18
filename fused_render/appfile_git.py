@@ -52,6 +52,8 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from fused_render import _platform
+
 logger = logging.getLogger(__name__)
 
 TIMEOUT_S = 300
@@ -216,7 +218,7 @@ def clone(url: str, repo: str, *, commit: str | None = None) -> tuple[str, str, 
               .replace("+00:00", "Z") if ct.isdigit() else None)
         shutil.rmtree(root, ignore_errors=True)
         try:
-            os.rename(work, root)
+            _platform.rename(work, root)
         except OSError:
             # Another click on the same link landed its clone first.
             raise GitInstallError("this repository is already being downloaded; "
@@ -560,11 +562,11 @@ def _place(staged: str, dest: str, *, park_existing: bool, kind: str = "github",
         try:
             if park_existing:                                   # 2. SWAP
                 parked = os.path.join(work, "old")
-                os.rename(dest, parked)
+                _platform.rename(dest, parked)
                 undo.append((parked, dest))
             elif os.path.lexists(dest):
                 raise GitInstallError(f"{dest} appeared during the install; open the link again")
-            os.rename(clone_in, dest)
+            _platform.rename(clone_in, dest)
             undo.append((dest, clone_in))
             for name in _CARRY:
                 for src_root in (carry_from, parked):
@@ -575,14 +577,14 @@ def _place(staged: str, dest: str, *, park_existing: bool, kind: str = "github",
                         continue
                     into = os.path.join(dest, name)
                     if not os.path.lexists(into):
-                        os.rename(src, into)
+                        _platform.rename(src, into)
                         undo.append((into, src))
                     elif os.path.isdir(into) and not os.path.islink(into):
                         _carry_tree(src, into, undo)
         except BaseException:
             for a, b in reversed(undo):
                 try:
-                    os.rename(a, b)
+                    _platform.rename(a, b)
                 except OSError:
                     logger.error("install rollback: could not move %s back to %s", a, b, exc_info=True)
             raise
@@ -595,7 +597,7 @@ def _place(staged: str, dest: str, *, park_existing: bool, kind: str = "github",
                     fs_mutate._move_to_trash(parked)
                 except Exception:  # noqa: BLE001 — no bin: keep it, never delete
                     keep = os.path.join(root, f".replaced-{os.path.basename(dest)}-{int(time.time())}")
-                    os.rename(parked, keep)
+                    _platform.rename(parked, keep)
                     logger.warning("replace: no Trash for the old copy; kept at %s", keep)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -608,7 +610,7 @@ def _carry_tree(src: str, into: str, undo: list) -> None:
     for entry in os.listdir(src):
         a, b = os.path.join(src, entry), os.path.join(into, entry)
         if not os.path.lexists(b):
-            os.rename(a, b)
+            _platform.rename(a, b)
             undo.append((b, a))
         elif os.path.isdir(a) and not os.path.islink(a) and os.path.isdir(b) and not os.path.islink(b):
             _carry_tree(a, b, undo)

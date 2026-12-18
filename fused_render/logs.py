@@ -37,6 +37,8 @@ import sys
 import tempfile
 import time
 
+from fused_render import _platform
+
 # FUSED_RENDER_LOG_DIR relocates the log home.
 LOG_DIR_ENV = "FUSED_RENDER_LOG_DIR"
 LOG_NAME_PREFIX = "fused-render"
@@ -55,6 +57,31 @@ KEEP_SESSIONS = 10
 KEEP_BYTES = 150_000_000
 
 FORMAT = "%(asctime)s %(levelname)s [%(process)d %(threadName)s] %(name)s: %(message)s"
+
+
+class _RotatingFileHandler(logging.handlers.RotatingFileHandler):
+    """`RotatingFileHandler` whose rollover survives Windows.
+
+    A rollover renames the live log and removes the oldest backup. Windows
+    refuses both while any other handle is open on the file: an editor from
+    "Open app logs", the diagnostics bundle reading it, antivirus. The stock
+    handler then raises out of `emit` with its stream closed, so the record
+    that triggered the rollover is dropped, and so is every later one until
+    the other handle goes away. Here a refused rollover is skipped: the
+    handler reopens the same file and keeps appending, and tries again on the
+    next record. The file can outgrow `ROTATE_BYTES` for as long as someone
+    holds it, which `prune_log_home` bounds at the next boot.
+
+    POSIX renames an open file without complaint, so nothing changes there."""
+
+    def doRollover(self):
+        try:
+            super().doRollover()
+        except PermissionError:
+            if not _platform.IS_WINDOWS:
+                raise
+            if self.stream is None:
+                self.stream = self._open()
 
 
 def default_log_dir() -> str:
@@ -255,7 +282,7 @@ def setup_logging() -> str:
         ):
             return path
 
-    handler = logging.handlers.RotatingFileHandler(
+    handler = _RotatingFileHandler(
         path, maxBytes=ROTATE_BYTES, backupCount=ROTATE_BACKUPS, encoding="utf-8"
     )
     handler.setFormatter(logging.Formatter(FORMAT))

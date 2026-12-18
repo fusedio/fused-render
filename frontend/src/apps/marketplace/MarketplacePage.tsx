@@ -28,6 +28,7 @@ import { AppDetailPage } from "./AppDetailPage";
 import { FusedFilePage } from "./FusedFilePage";
 import { InstallSheetHost } from "./install-flow";
 import { EmptyState } from "./shared";
+import { isAbsFsPath } from "@platform/lib/path-url";
 
 type Route =
   | { kind: "discover" }
@@ -49,7 +50,7 @@ export function parseMarketplacePath(pathname: string, search = ""): Route {
   if (p === MARKETPLACE_HOME + "/installed") return { kind: "installed" };
   if (p === MARKETPLACE_FILE) {
     const path = new URLSearchParams(search).get("path") || "";
-    return path.startsWith("/") ? { kind: "file", path } : { kind: "unknown" };
+    return isAbsFsPath(path) ? { kind: "file", path } : { kind: "unknown" };
   }
   const m = /^\/marketplace\/app\/([^/]+)$/.exec(p);
   if (m) {

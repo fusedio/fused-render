@@ -103,10 +103,17 @@ def _tree_kills(monkeypatch, answer=True):
     return seen
 
 
+def _on(monkeypatch, platform):
+    """Pretend to be `platform` for the tree-kill paths: `kill_tree` reads
+    `_platform.IS_WINDOWS`, the sign-in's terminate-vs-kill `sys.platform`."""
+    monkeypatch.setattr(copilot_health.sys, "platform", platform)
+    monkeypatch.setattr(copilot_health._platform, "IS_WINDOWS", platform == "win32")
+
+
 def test_on_windows_the_tree_is_killed_instead_of_the_child(monkeypatch):
     """copilot.cmd -> node -> copilot.exe: a kill of cmd.exe alone leaves the
     CLI running, so Windows gets `taskkill /T` from the live root."""
-    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    _on(monkeypatch, "win32")
     seen = _tree_kills(monkeypatch)
     proc = _Proc()
     copilot_health.kill_tree(proc)
@@ -114,7 +121,7 @@ def test_on_windows_the_tree_is_killed_instead_of_the_child(monkeypatch):
 
 
 def test_a_tree_kill_that_fails_falls_back_to_the_child(monkeypatch):
-    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    _on(monkeypatch, "win32")
     seen = _tree_kills(monkeypatch, answer=False)
     proc = _Proc()
     copilot_health.kill_tree(proc)
@@ -122,7 +129,7 @@ def test_a_tree_kill_that_fails_falls_back_to_the_child(monkeypatch):
 
 
 def test_posix_keeps_the_plain_kill(monkeypatch):
-    monkeypatch.setattr(copilot_health.sys, "platform", "linux")
+    _on(monkeypatch, "linux")
     seen = _tree_kills(monkeypatch)
     proc = _Proc()
     copilot_health.kill_tree(proc)
@@ -162,7 +169,7 @@ def test_a_probe_past_its_deadline_is_tree_killed_and_raises(tmp_path, monkeypat
 def test_stopping_a_sign_in_ends_the_cli_not_just_its_wrapper(
         monkeypatch, platform, force, ended, tree):
     from fused_render import copilot_login
-    monkeypatch.setattr(copilot_health.sys, "platform", platform)
+    _on(monkeypatch, platform)
     seen = _tree_kills(monkeypatch)
     login = types.SimpleNamespace(proc=_Proc())
     copilot_login._stop(login, force=force)
@@ -201,7 +208,7 @@ def test_probe_version_says_why_it_failed(monkeypatch):
 
 
 def test_a_windows_status_exit_reads_in_hex(monkeypatch):
-    monkeypatch.setattr(copilot_health.sys, "platform", "win32")
+    monkeypatch.setattr(copilot_health._platform, "IS_WINDOWS", True)
     assert copilot_health._exit_code(0xC0000135) == "0xC0000135"
     assert copilot_health._exit_code(-1073741515) == "0xC0000135"
     assert copilot_health._exit_code(1) == "1"

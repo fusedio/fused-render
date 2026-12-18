@@ -8,9 +8,9 @@ frames and the file, and is asked for a short list — `probe`, `start_screen`,
 so a platform is a module, not a second design (the same seam
 `fused_render/supervisor/_backend.py` uses).
 
-**Two backends, and one of them is not native.** `_darwin.py` records with
-ScreenCaptureKit and AVFoundation. `_linux.py` takes the STILL natively — the
-desktop portal — and hands screen RECORDING to `_sink.py`, which receives
+**Three backends, and two of them are not fully native.** `_darwin.py` records with
+ScreenCaptureKit and AVFoundation. `_windows.py` (a GDI `BitBlt`) and `_linux.py`
+(the desktop portal) take the STILL natively and hand screen RECORDING to `_sink.py`, which receives
 already-encoded chunks from the page's own `MediaRecorder` over a WebSocket and
 appends them to the file. That split is not a shortcut: Chromium already does
 exactly what a native recorder would, through the same portal, hardware-encoded
@@ -43,7 +43,7 @@ import threading
 import time
 import uuid
 
-from fused_render import jobs, recording_pill
+from fused_render import _platform, jobs, recording_pill
 from fused_render.capture import _pause
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,10 @@ def _backend():
     prose of a refusal, belongs there: a sentence naming System Settings is
     wrong on Linux, and this module cannot be the place it is written.
     """
+    if _platform.IS_WINDOWS:
+        from fused_render.capture import _windows
+
+        return _windows
     if sys.platform.startswith("linux"):
         from fused_render.capture import _linux
 

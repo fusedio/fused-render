@@ -29,7 +29,7 @@ describe("canonFsPath", () => {
     expect(canonFsPath("C:\\Users\\x")).toBe("C:/Users/x");
     expect(canonFsPath("C:/Users\\x")).toBe("C:/Users/x");
     expect(canonFsPath("/tmp/a\\b")).toBe("/tmp/a\\b");
-    expect(canonFsPath("\\\\srv\\share")).toBe("\\\\srv\\share");
+    expect(canonFsPath("\\\\srv\\share")).toBe("//srv/share");
   });
   test("isDriveAbs needs a separator after the colon", () => {
     expect(isDriveAbs("C:\\")).toBe(true);
@@ -53,9 +53,9 @@ describe("parentFsPath", () => {
     expect(parentFsPath("/tmp/a\\b.ipynb")).toBe("/tmp");
   });
   test("UNC bottoms out at the share", () => {
-    expect(parentFsPath("\\\\srv\\share\\a\\b")).toBe("\\\\srv\\share\\a");
-    expect(parentFsPath("\\\\srv\\share\\a")).toBe("\\\\srv\\share");
-    expect(parentFsPath("\\\\srv\\share")).toBe("\\\\srv\\share");
+    expect(parentFsPath("\\\\srv\\share\\a\\b")).toBe("//srv/share/a");
+    expect(parentFsPath("\\\\srv\\share\\a")).toBe("//srv/share");
+    expect(parentFsPath("\\\\srv\\share")).toBe("//srv/share");
   });
 });
 

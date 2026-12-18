@@ -1,0 +1,9 @@
+{
+  "_comment": "What the Linux AppImage and Windows installer builds put in the bundled interpreter. scripts/build_windows_installer.ps1 reads this file; scripts/build_linux_appimage.sh spells the same values inline and tests/test_windows_installer.py fails when the two disagree. platform_extra is the one per-OS difference.",
+  "python_version": "3.12",
+  "extras": ["bundled", "fused"],
+  "platform_extra": {"linux": "linux-desktop", "windows": "windows-desktop"},
+  "duckdb_extensions": ["httpfs", "excel", "spatial"],
+  "prune_packages": ["ty"],
+  "prune_dir_names": ["tests", "test"]
+}

@@ -91,11 +91,12 @@ POSIX_CANDIDATES = (
 # Windows installs: npm, WinGet and the install script. Expanded by the same
 # expanduser(expandvars()) the resolvers already apply.
 WINDOWS_CANDIDATES = (
-    r"%APPDATA%\npm\copilot.cmd",
     r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
     # WinGet's machine scope: where the portable links when installed elevated.
     r"%PROGRAMFILES%\WinGet\Links\copilot.exe",
+    r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
     "~/.local/bin/copilot.exe",
+    r"%APPDATA%\npm\copilot.cmd",
 )
 
 
@@ -203,7 +204,7 @@ def kill_tree(proc) -> None:
     POSIX keeps the plain kill: these children are not group leaders
     (`_acp_probe` has the fork argument), so a group kill reaches nothing more.
     """
-    if sys.platform == "win32" and _platform.kill_tree(proc.pid):
+    if _platform.IS_WINDOWS and _platform.kill_tree(proc.pid):
         return
     proc.kill()
 
@@ -223,7 +224,7 @@ def _run_probe(path: str, *args: str, timeout: float):
     long as copilot.exe lives. Here the whole tree is killed (`kill_tree`) and
     the drain after it is bounded."""
     proc = subprocess.Popen(
-        [path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        _platform.cli_argv([path, *args]), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
     try:
@@ -233,7 +234,7 @@ def _run_probe(path: str, *args: str, timeout: float):
             kill_tree(proc)
         except OSError:
             pass
-        if sys.platform == "win32":
+        if _platform.IS_WINDOWS:
             # Windows reads the pipes on helper threads; collect them, bounded
             # (the tree is gone, so they close unless something escaped it).
             try:
@@ -375,7 +376,7 @@ def _tail(*texts: Optional[str]) -> str:
 def _exit_code(rc: int) -> str:
     """A Windows NTSTATUS exit (0xC0000135, a missing DLL) reads in hex, as
     every search result for it is spelled; anything small stays decimal."""
-    if sys.platform == "win32" and (rc < 0 or rc > 0xFFFF):
+    if _platform.IS_WINDOWS and (rc < 0 or rc > 0xFFFF):
         return f"0x{rc & 0xFFFFFFFF:08X}"
     return str(rc)
 
@@ -547,7 +548,8 @@ def _acp_probe(path: str, token: Optional[str]) -> Optional[bool]:
 
     try:
         proc = subprocess.Popen(
-            [path, "--acp", "--no-auto-update", "--disable-builtin-mcps"],
+            _platform.cli_argv(
+                [path, "--acp", "--no-auto-update", "--disable-builtin-mcps"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=_child_env(extra),
             **SUBPROCESS_KWARGS,
@@ -787,7 +789,8 @@ def _headless_session(path: str, token: Optional[str]) -> dict:
     answers: list = []
     try:
         proc = subprocess.Popen(
-            [path, "--headless", "--stdio", "--no-auto-update"],
+            _platform.cli_argv(
+                [path, "--headless", "--stdio", "--no-auto-update"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=_child_env(extra), **kwargs,
         )

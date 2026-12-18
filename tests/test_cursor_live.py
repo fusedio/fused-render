@@ -28,6 +28,8 @@ import time
 
 import pytest
 
+import _proc
+
 pytestmark = pytest.mark.integration
 
 
@@ -219,11 +221,7 @@ class Live:
         except (OSError, subprocess.TimeoutExpired):
             pass
         for pid in pids:
-            for fn in (os.killpg, os.kill):
-                try:
-                    fn(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+            _proc.kill_hard(pid)
         try:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:

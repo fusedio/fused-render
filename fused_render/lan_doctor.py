@@ -28,11 +28,21 @@ import sys
 import threading
 import time
 
+from fused_render import _platform
+
 logger = logging.getLogger("fused_render.lan_doctor")
 
 _CACHE_TTL_S = 8.0
 _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
+#: One lock per key, so callers asking for the same probe at once wait for the
+#: run in flight and share its answer rather than each starting their own.
+_key_locks: dict[str, threading.Lock] = {}
+#: Keys whose background refresh is running (`_cached_stale_ok`).
+_refreshing: set[str] = set()
+#: Bumped by `reset_cache`, so a refresh that started before a reset never
+#: writes its (older) answer into the cleared cache.
+_generation = 0
 
 #: Interfaces that are tunnels, not LANs: a phone cannot reach an address on
 #: one of these, and when the default route goes through one a VPN is hiding
@@ -44,33 +54,101 @@ _TUNNEL_PREFIXES = ("utun", "ipsec", "ppp", "tun", "tap", "wg", "gpd", "vpn", "z
 _VIRTUAL_PREFIXES = ("docker", "vmnet", "vboxnet", "virbr", "br-", "veth", "lxc", "lxd", "podman")
 
 
-def _cached(key: str, compute):
-    """``compute()`` at most once per ``_CACHE_TTL_S`` for ``key``."""
-    now = time.monotonic()
+def _fresh(key: str):
+    """``(True, value)`` for an unexpired entry, else ``(False, None)``."""
     with _cache_lock:
         hit = _cache.get(key)
-        if hit is not None and now - hit[0] < _CACHE_TTL_S:
-            return hit[1]
-    value = compute()
+        if hit is not None and time.monotonic() - hit[0] < _CACHE_TTL_S:
+            return True, hit[1]
+    return False, None
+
+
+def _cached(key: str, compute):
+    """``compute()`` at most once per ``_CACHE_TTL_S`` for ``key``, one run at
+    a time per key (concurrent callers share it).
+
+    The age counts from when ``compute`` RETURNED. Counted from when it
+    started, a probe that ran into its own timeout (PowerShell's 8 s, the same
+    as the TTL) was stored already expired and ran again on the very next
+    call: four PowerShell runs per prefs read on Windows, ~33 s (#3033)."""
+    ok, value = _fresh(key)
+    if ok:
+        return value
     with _cache_lock:
-        _cache[key] = (now, value)
-    return value
+        lock = _key_locks.setdefault(key, threading.Lock())
+    with lock:
+        ok, value = _fresh(key)  # another caller may have just computed it
+        if ok:
+            return value
+        value = compute()
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), value)
+        return value
+
+
+def _cached_stale_ok(key: str, compute):
+    """`_cached` for a probe too slow to wait on per read (Windows
+    PowerShell: a second or more warm, up to its 8 s timeout cold). Once
+    there is an answer it is returned at once, and an expired one is
+    refreshed on a thread; only a first call (nothing read yet) waits."""
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is not None:
+            if time.monotonic() - hit[0] >= _CACHE_TTL_S and key not in _refreshing:
+                _refreshing.add(key)
+                threading.Thread(target=_refresh, args=(key, compute, _generation), daemon=True,
+                                 name="fused-render-lan-doctor").start()
+            return hit[1]
+    return _cached(key, compute)
+
+
+def _refresh(key: str, compute, generation: int) -> None:
+    try:
+        value = compute()
+    except Exception:  # noqa: BLE001 - a probe never raises; keep the old answer if one does
+        logger.debug("lan_doctor: refreshing %s failed", key, exc_info=True)
+        with _cache_lock:
+            _refreshing.discard(key)
+        return
+    with _cache_lock:
+        _refreshing.discard(key)
+        if generation == _generation:
+            _cache[key] = (time.monotonic(), value)
 
 
 def reset_cache() -> None:
     """Forget every cached answer (tests, and a sharing restart)."""
+    global _generation
     with _cache_lock:
         _cache.clear()
+        _key_locks.clear()
+        _refreshing.clear()
+        _generation += 1
 
 
 def _run(args: list[str], timeout: float = 2.0) -> str | None:
-    """stdout of a tool, or None when it is missing, fails or hangs."""
+    """stdout of a tool, or None when it is missing, fails or hangs.
+
+    No stdin: none of these tools reads it, and Windows PowerShell 5.1 does
+    not exit while an inherited stdin pipe stays open (a server started with
+    one would see every probe run into its timeout and answer None)."""
     try:
         out = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout, check=False)
+                             timeout=timeout, check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout if out.returncode == 0 else None
+
+
+def _win_net() -> dict:
+    """Windows: every IPv4 address with its adapter and prefix, and the default route's adapter
+    (`_win32_lan`), from one PowerShell call shared by `interfaces`, `networks` and the route."""
+    from fused_render import _win32_lan
+
+    def read() -> dict:
+        return _win32_lan.parse_net(_run(_win32_lan.net_argv(), timeout=_win32_lan.TIMEOUT_S))
+
+    return _cached_stale_ok("win_net", read)
 
 
 def _is_mac() -> bool:
@@ -191,6 +269,8 @@ def _interfaces() -> list[tuple[str, str]]:
             m = re.match(r"^\s+inet\s+(\d+\.\d+\.\d+\.\d+)", line)
             if m and name:
                 found.append((name, m.group(1)))
+    elif _platform.IS_WINDOWS:
+        found = [(alias, ip) for alias, ip, _prefix in _win_net()["addrs"]]
     elif sys.platform.startswith("linux"):
         out = _run(["ip", "-4", "-o", "addr", "show"]) or ""
         for line in out.splitlines():
@@ -230,6 +310,9 @@ def _networks() -> list[tuple[str, "ipaddress.IPv4Network"]]:
             m = re.match(r"^\s+inet\s+(\d+\.\d+\.\d+\.\d+)\s+netmask\s+0x([0-9a-fA-F]{8})", line)
             if m and name:
                 add(name, m.group(1), str(ipaddress.ip_address(int(m.group(2), 16))))
+    elif _platform.IS_WINDOWS:
+        for alias, ip, prefix in _win_net()["addrs"]:
+            add(alias, ip, str(prefix))
     elif sys.platform.startswith("linux"):
         out = _run(["ip", "-4", "-o", "addr", "show"]) or ""
         for line in out.splitlines():
@@ -267,11 +350,17 @@ def best_ip() -> str | None:
 
 def _is_tunnel(name: str) -> bool:
     """A VPN or other tunnel interface, by name."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return name.lower().startswith(_win32_lan.TUNNEL_PREFIXES)
     return name.lower().startswith(_TUNNEL_PREFIXES)
 
 
 def _is_virtual(name: str) -> bool:
     """A container or VM adapter, by name."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return name.lower().startswith(_win32_lan.VIRTUAL_PREFIXES)
     return name.lower().startswith(_VIRTUAL_PREFIXES)
 
 
@@ -294,6 +383,8 @@ def default_route_interface() -> str | None:
 
 def _default_route_interface() -> str | None:
     """Uncached ``default_route_interface``."""
+    if _platform.IS_WINDOWS:
+        return _win_net()["route"]
     if _is_mac():
         out = _run(["route", "-n", "get", "default"]) or ""
         m = re.search(r"interface:\s*(\S+)", out)
@@ -317,12 +408,21 @@ def firewall(port: int | None = None) -> dict | None:
     .app bundle, or the python binary under ``fused serve``) is listed with
     incoming connections blocked. Linux (``"ufw"`` / ``"firewalld"``):
     ``blocked`` is True when the firewall is active and no rule names
-    ``port``; ``block_all``/``stealth`` are always False there."""
-    return _cached(f"firewall:{port}", lambda: _firewall(port))
+    ``port``; ``block_all``/``stealth`` are always False there. Windows
+    (``"windows"``, Defender Firewall): ``block_all`` is "block all incoming"
+    on the profile in use, ``blocked`` an inbound Block rule naming this
+    program."""
+    # Windows asks PowerShell (slow, see `_cached_stale_ok`); the others are quick tools.
+    cache = _cached_stale_ok if _platform.IS_WINDOWS else _cached
+    return cache(f"firewall:{port}", lambda: _firewall(port))
 
 
 def _firewall(port: int | None) -> dict | None:
     """Uncached ``firewall``."""
+    if _platform.IS_WINDOWS:
+        from fused_render import _win32_lan
+        return _win32_lan.parse_firewall(_run(_win32_lan.firewall_argv(), timeout=_win32_lan.TIMEOUT_S),
+                                         sys.executable)
     if sys.platform.startswith("linux"):
         return _firewall_linux(port)
     if not _is_mac() or not os.path.exists(_FW):
@@ -451,6 +551,9 @@ def warnings(*, running: bool, port: int | None, ip: str | None, fingerprint: st
         if fw.get("kind") == "macos":
             message = ("The macOS firewall may block phones from reaching this computer. Allow incoming "
                        "connections for Fused Render in System Settings → Network → Firewall.")
+        elif fw.get("kind") == "windows":
+            message = ("Windows Defender Firewall is blocking incoming connections to Fused Render. Allow it in "
+                       "Windows Security → Firewall & network protection → Allow an app through firewall.")
         else:
             message = (f"The firewall ({fw.get('kind')}) is active and has no rule for port {port}. "
                        f"Allow incoming TCP on {port} so phones can reach this computer.")
