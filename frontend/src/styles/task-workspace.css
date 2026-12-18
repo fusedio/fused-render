@@ -86,11 +86,13 @@
   background: color-mix(in srgb, var(--fg) 4%, var(--bg));
   border-color: color-mix(in srgb, var(--fg-muted) 40%, var(--border));
 }
-/* Keyboard cursor and open card share one treatment: the grey selection wash.
-   The card never draws an outline, border or shadow in the accent colour, and
-   its own focus outline is suppressed; inner controls keep their focus rings. */
-.ws-card.is-selected,
-.ws-card.is-selected:hover,
+/* The grey selection wash is the card's only selection treatment, and at most
+   one card wears it: the open card, or the keyboard cursor while no card is
+   open. The card never draws an outline, border or shadow in the accent
+   colour, and its own focus outline is suppressed; inner controls keep their
+   focus rings. */
+.ws-list:not(:has(.ws-card.is-peeked)) .ws-card.is-selected,
+.ws-list:not(:has(.ws-card.is-peeked)) .ws-card.is-selected:hover,
 .ws-card.is-peeked,
 .ws-card.is-peeked:hover {
   background: var(--row-bg-selected);
