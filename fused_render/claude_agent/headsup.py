@@ -31,8 +31,14 @@ import uuid
 logger = logging.getLogger(__name__)
 
 HEADSUP_TIMEOUT = 120.0
-#: A check fires every this many main-thread tool calls within one turn.
+#: A finished turn gets its one review only if it took at least this many
+#: main-thread tool calls.
 STEPS_PER_CHECK = 6
+#: While a turn is still running, a check fires every this many main-thread
+#: tool calls. Far more than `STEPS_PER_CHECK`: a fork reading a short, still
+#: open turn keeps answering the user's question ahead of the agent, which is
+#: about to answer it itself. Only a long autonomous run earns a mid-turn look.
+MID_TURN_STEPS = 20
 _MAX_RUNS = 64
 _MAX_BULLETS = 3
 _MAX_TITLE = 120
@@ -350,7 +356,11 @@ def _kill_tree(proc) -> None:
 _OPEN_TURN = ("\nThe main agent is still working on this turn right now. The "
               "conversation above stops partway through its work and may not show "
               "its latest step, so only judge steps that already finished. Never "
-              "report anything as missing, unfinished or stopped.\n")
+              "report anything as missing, unfinished, unanswered or stopped. The "
+              "user's latest message is still being answered: do not answer it, "
+              "summarise what the agent has found about it so far, or restate its "
+              "numbers. The agent's reply will do that. If the only thing worth "
+              "saying is part of that answer, reply `learn: none`.\n")
 
 
 def _build_prompt(seen: list, known: list, turn_open: bool = False) -> str:
@@ -693,7 +703,8 @@ def _poll(agent, run_id: str) -> dict:
         if st["inflight"]:
             return {"state": "checking"}
     turn_index, steps, turn_open = main_steps(run_dir, agent)
-    if steps < STEPS_PER_CHECK:
+    every = MID_TURN_STEPS if turn_open else STEPS_PER_CHECK
+    if steps < every:
         return {"state": "idle"}
     if turn_open and pending_tools(run_dir, agent):
         # Mid-step: a fork now would end in an unanswered tool call. Leave the
@@ -706,7 +717,7 @@ def _poll(agent, run_id: str) -> dict:
         withdrawn = st["withdrawn_turn"] == turn_index and not turn_open
         if st["offered_turn"] == turn_index and not withdrawn:
             return {"state": "idle"}
-        bucket = steps // STEPS_PER_CHECK
+        bucket = steps // MID_TURN_STEPS
         key = (turn_index, bucket)
         if not withdrawn and key in st["checked"]:
             return {"state": "idle"}

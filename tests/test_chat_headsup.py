@@ -190,6 +190,16 @@ def fake_claude_store(tmp_path, monkeypatch):
     return store
 
 
+REAL_MID_TURN_STEPS = headsup.MID_TURN_STEPS
+
+
+@pytest.fixture(autouse=True)
+def mid_turn_every_six(monkeypatch):
+    """The scheduling tests below drive open turns in steps of 6: run them with
+    the mid-turn interval equal to the turn-end floor."""
+    monkeypatch.setattr(headsup, "MID_TURN_STEPS", headsup.STEPS_PER_CHECK)
+
+
 @pytest.fixture(autouse=True)
 def fresh_state():
     headsup._state.clear()
@@ -272,6 +282,33 @@ def test_poll_schedule_buckets(runs, gen):
     assert headsup.poll(agent, "r1")["state"] == "checking"
     _wait(agent, None)
     assert len(calls) == 2
+
+
+def test_open_turn_waits_far_longer_than_a_finished_one(runs, gen, monkeypatch):
+    monkeypatch.setattr(headsup, "MID_TURN_STEPS", REAL_MID_TURN_STEPS)
+    calls, _ = gen
+    agent = FakeAgent(runs)
+    assert headsup.MID_TURN_STEPS > headsup.STEPS_PER_CHECK
+    # A short turn still running: the agent is about to answer, no check.
+    _rows(runs, _asst(headsup.MID_TURN_STEPS - 1))
+    assert headsup.poll(agent, "r1") == {"state": "idle"}
+    assert calls == []
+    # The same turn once finished gets its one review.
+    _rows(runs, _asst(headsup.STEPS_PER_CHECK), RESULT)
+    assert headsup.poll(agent, "r1")["state"] == "checking"
+    _wait(agent, None)
+    assert len(calls) == 1
+    # A long run still going earns a mid-turn look.
+    _rows(runs, _asst(headsup.STEPS_PER_CHECK), RESULT, _asst(headsup.MID_TURN_STEPS))
+    assert headsup.poll(agent, "r1")["state"] == "checking"
+    _wait(agent, None)
+    assert len(calls) == 2
+
+
+def test_open_turn_prompt_forbids_answering_the_users_question():
+    text = headsup._build_prompt([], [], turn_open=True)
+    assert "do not answer it" in text
+    assert "unanswered" in text
 
 
 def test_poll_note_blocks_further_checks_until_dismissed(runs, gen):
