@@ -1195,11 +1195,17 @@ def _emit(kind: str, entry: dict, detail: str = "") -> None:
     lock, and keeping the two un-nested means neither can ever wait on the
     other.
 
-    A Retry now (`retry_of`, D1707) emits nothing: the reader pressed it in
-    their own chat, and that chat already says how it went — a "Scheduled
-    message failed" toast over the limit card it just re-drew is noise."""
+    A Retry now (`retry_of`, D1707) and a typed message said again
+    (`resay_of`, D1717) emit nothing: the chat they ran in already says how it
+    went — a "Scheduled message failed" toast over the card it just re-drew is
+    noise."""
     global _event_seq
-    if "retry_of" in entry:
+    if "retry_of" in entry or entry.get("resay_of"):
+        return
+    # THE JOB'S OWN RE-ASK (`auto_retry`, D1717) narrates only its success: a
+    # probe that fails again every two minutes said nothing new about a task
+    # that was already blocked, and a toast per probe is noise.
+    if entry.get("auto_retry") and kind != EVENT_DONE:
         return
     with _events_lock:
         _event_seq += 1
@@ -5327,7 +5333,8 @@ def _resend_refusal(entry: dict) -> str:
     return f"cannot be re-sent (it is {state or 'in an unknown state'})"
 
 
-def resend(entry_id: str, now: datetime | None = None) -> dict:
+def resend(entry_id: str, now: datetime | None = None, *,
+           auto: bool = False) -> dict:
     """Ask again: store the original's message as a NEW one-off due now and send
     it. `{"ok", "entry", "reason", "found"}`, where `entry` is the NEW entry.
 
@@ -5390,7 +5397,7 @@ def resend(entry_id: str, now: datetime | None = None) -> dict:
     # conversation at once (D1717).
     session = str(original.get("claude_session_id") or "")
     with _retry_lock(session or "resend:" + entry_id):
-        return _resend(original, entry_id, now)
+        return _resend(original, entry_id, now, auto)
 
 
 def _resend_attachments(original: dict) -> list[dict]:
@@ -5406,7 +5413,8 @@ def _resend_attachments(original: dict) -> list[dict]:
     return kept
 
 
-def _resend(original: dict, entry_id: str, now: datetime) -> dict:
+def _resend(original: dict, entry_id: str, now: datetime,
+            auto: bool = False) -> dict:
     """`resend` under its original's lock."""
     # A RE-ASK OF THIS MESSAGE STILL WAITING (held behind a live turn) is the
     # answer to a second press: it is run again, never joined by another
@@ -5471,7 +5479,10 @@ def _resend(original: dict, entry_id: str, now: datetime) -> dict:
     # re-ask of the first. Written after creation rather than threaded through
     # `create`: a re-send is the only caller that has anything to say here, and
     # a merge on a pending entry is safe whatever a tick does in between.
-    _update(fresh["id"], resent_from=entry_id)
+    # `auto_retry`: the job's own re-ask (D1717) — quiet while it fails
+    # (`_emit`).
+    _update(fresh["id"], resent_from=entry_id,
+            **({"auto_retry": True} if auto else {}))
     outcome = run_now(fresh["id"], now)
     with _lock:
         stored = next((e for e in _read()

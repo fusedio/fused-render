@@ -679,7 +679,7 @@ def _retry_one(row: dict, road: str, ref: str,
             res = tasks_router.limit_retry(key, {"key": key}, tasks())
             res = res if isinstance(res, dict) else {}
         elif road == "resend":
-            res = schedule.resend(ref)
+            res = schedule.resend(ref, auto=True)
         elif road == "resay":
             # The prompt's full words, or the resume prompt, off the
             # transcript (D1707's rule); unreadable: nothing is said.

@@ -1127,3 +1127,18 @@ def test_d1717_an_entry_still_joins_the_prompt_of_its_own_run():
                 "failed": False, "limit": False, "resets_at": 0.0}]
     messages = t._merge(prompts, [entry])
     assert [m["kind"] for m in messages] == ["scheduled"], messages
+
+
+def test_d1717_an_automatic_re_ask_is_quiet_until_it_succeeds():
+    """A probe that fails again every cycle must not toast every cycle: the
+    job's own re-ask narrates only its success; a typed message said again
+    (`resay_of`) narrates nothing, like Retry now."""
+    before = schedule._event_seq
+    schedule._emit(schedule.EVENT_FAILED, {"id": "a1", "auto_retry": True}, "no seat")
+    schedule._emit(schedule.EVENT_STARTED, {"id": "a1", "auto_retry": True})
+    schedule._emit(schedule.EVENT_FAILED, {"id": "a2", "resay_of": "again"}, "no seat")
+    assert schedule._event_seq == before
+    schedule._emit(schedule.EVENT_DONE, {"id": "a1", "auto_retry": True})
+    assert schedule._event_seq == before + 1
+    schedule._emit(schedule.EVENT_FAILED, {"id": "a3"}, "broke")
+    assert schedule._event_seq == before + 2
