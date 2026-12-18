@@ -66,6 +66,10 @@ export interface SchedEntry {
    *  ran ahead of, "" when none was booked. Present means "a person pressed
    *  for this", never a booked comeback. */
   retry_of?: string;
+  /** A typed message said again by Retry (`schedule.resay`, D1717). */
+  resay_of?: string;
+  /** The auto-retry job's own re-ask (D1717). */
+  auto_retry?: boolean;
   /** An "Ask again" copy of the entry named. */
   resent_from?: string;
 }
