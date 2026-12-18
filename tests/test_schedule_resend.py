@@ -495,10 +495,12 @@ def test_d1712_a_second_press_joins_the_re_ask_still_waiting(
 def test_d1712_run_now_held_behind_a_live_turn_is_a_200(client, target,
                                                         spawned, monkeypatch):
     """Held is not refused: the entry goes when the turn ends, so the route
-    answers 200 `held` with the sentence as a note, never a 409."""
+    answers 200 `held` with the sentence as a note, never a 409. Due now, as
+    every Retry's entry is: one due later goes only at its time with the
+    queue off, so that answer stays a refusal (CodeRabbit #3062)."""
     monkeypatch.setattr(schedule, "_session_live",
                         lambda session, now, seen=None: session == "sess-busy")
-    entry = schedule.create(str(target), "hi", _at(3600), session_id="sess-busy")
+    entry = schedule.create(str(target), "hi", _at(0), session_id="sess-busy")
     r = client.post("/api/schedule/run-now", json={"entry_id": entry["id"]},
                     headers=WRITE)
     assert r.status_code == 200, r.text

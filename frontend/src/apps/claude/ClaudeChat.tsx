@@ -217,6 +217,7 @@ import { TaskPeekProject } from "@shell/TaskPeekWho";
 import {
   StatusIcon,
   lendLimitRetryPick,
+  onLimitRetryTaken,
   limitRetryInFlight,
   performLimitRetry,
   useLimitRetrying,
@@ -6359,24 +6360,35 @@ function ChatBody(props: ChatBodyProps) {
     if (!sid) return;
     return lendLimitRetryPick(sid, () => ({ ...lentPick.current }));
   }, [state.sessionId]);
+  // A RETRY NOW TAKEN FROM ANY SURFACE (a Tasks row, the board) takes this
+  // chat's warnings down, as its own press does (D1716, CodeRabbit #3062).
+  useEffect(() => {
+    const sid = state.sessionId;
+    if (!sid) return;
+    return onLimitRetryTaken(sid, () => controller.dismissWarnings());
+  }, [state.sessionId, controller]);
   /** EVERY RETRY NOW IN THIS CHAT (D1716): the limit card, the banner over
    *  the composer, the waiting row, "Switch to <Model>" and the red chat's
    *  banner all run this, which runs the one press (`performLimitRetry`). */
-  const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }) => {
+  const retryLimitNow = useCallback(async (override?: { model?: string; effort?: string }): Promise<string> => {
     const sid = state.sessionId;
     // One press at a time per session, from any button: the card's button
     // cannot be disabled, so a second press is swallowed here.
-    if (!sid || limitRetryInFlight(sid)) return;
+    if (!sid || limitRetryInFlight(sid)) return "";
     setRetryPressed(true);
     setLimitRetryNote("");
     // "Switch to <Model>"'s "" effort is sent as "" on purpose (D1707).
-    const out = await performLimitRetry({ key: sid }, override);
-    if (!out) return;
+    const out = await performLimitRetry({ key: sid }, override, { ...lentPick.current });
+    if (!out) return "";
+    // A LATE ANSWER ABOUT ANOTHER CONVERSATION: the chat moved on while the
+    // press was out — its line, its watch and its warnings belong to the
+    // conversation now shown, not to this press (CodeRabbit #3062).
+    if (controller.getState().sessionId !== sid) return out.accepted ? "" : out.note;
     if (!out.accepted || !out.res) {
       setRetryPressed(false);
       setLimitRetryNote(out.note);
       if (!comebackBanner) controller.addNote(out.note, undefined, { retire: "limit" });
-      return;
+      return out.note || "Retry did not go through.";
     }
     const res = out.res;
     // TAKEN: the old warnings go at once (D1716). A refusal above keeps its
@@ -6393,6 +6405,7 @@ function ChatBody(props: ChatBodyProps) {
     // not simply go says so in the log, where the card is.
     if (out.note && !comebackBanner) controller.addNote(out.note, undefined, { retire: "limit" });
     schedRefresh();
+    return "";
   }, [comebackBanner, controller, schedRefresh, state.sessionId]);
   /** A non-limit Retry the server took, from the red chat's banner (D1716):
    *  the old warnings go, and its note is said where a Retry now's is. */

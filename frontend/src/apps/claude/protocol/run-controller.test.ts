@@ -2212,9 +2212,13 @@ describe("follow-ups (T:16024, D687)", () => {
     // `send`, and polls. Anything that cancelled or restarted the run would
     // break Surya's mid-response drain — the CLI reads the queued message
     // inside the turn it is already running, which a respawn throws away.
+    // The one `history` after the turn is `learnTranscriptMark` (D1715): a
+    // chat born in this page asks once for its transcript path — a read, not
+    // a cancel or a restart.
     expect(made.agent.calls.filter((c) => c.action !== "poll").map((c) => c.action)).toEqual([
       "start",
       "send",
+      "history",
     ]);
     expect(made.agent.of("cancel")).toEqual([]);
     const sent = made.agent.of("send")[0]!.fields;
@@ -2558,9 +2562,11 @@ describe("live-run adoption on openSession (T:17506)", () => {
     const seen: boolean[] = [];
     let controller!: ChatController;
     const made = makeController({
-      history: () => {
-        // The very first frame — before the transcript has even arrived.
-        seen.push(controller.getState().adopting);
+      history: (_f, n) => {
+        // The very first frame — before the transcript has even arrived. Only
+        // the restore's own call: the run's end asks `history` once more to
+        // learn the transcript path (D1715), long after the gate came down.
+        if (n === 0) seen.push(controller.getState().adopting);
         return { turns: [], transcript: null };
       },
       live_run: () => {

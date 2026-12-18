@@ -4979,6 +4979,16 @@ def _asked_now(entry: dict, now: datetime) -> dict:
     return stored or dict(entry, run_now_at=stamp)
 
 
+def _goes_when_quiet(entry: dict, now: datetime) -> bool:
+    """Will the ordinary tick send this pending entry once its session goes
+    quiet — is it due by the line's reckoning (`_queue_due`: its `due`, or a
+    Run now stamped under the flag)? A held run-now promises exactly that."""
+    try:
+        return _queue_due(entry, parse_due(entry.get("due"))) <= now
+    except ValueError:
+        return False
+
+
 def _run_now_managed(manager, entry: dict, now: datetime) -> tuple[dict | None,
                                                                     bool, str]:
     """`(answer, took, token)`: run-now's answer when another task owns this
@@ -5170,8 +5180,18 @@ def run_now(entry_id: str, now: datetime | None = None, *,
             _release_folder(manager, task_key)
         elif absorbed:
             _uncount_folder(manager, entry, task_key, token)
+        stored = _asked_now(entry, now)
+        if not _goes_when_quiet(stored, now):
+            # Flag off, a message due later: nothing stamps it into the line
+            # (`_asked_now`), so "it will go when that turn ends" would be a
+            # promise nobody keeps — refused, as before D1716 (CodeRabbit
+            # #3062).
+            return {"ok": False, "found": True, "entry": stored,
+                    "reason": ("the conversation this message continues has a "
+                               "turn running right now — try again when that "
+                               "turn ends")}
         # `held`: not a refusal — the entry goes when the turn ends (D1716).
-        return {"ok": False, "found": True, "entry": _asked_now(entry, now),
+        return {"ok": False, "found": True, "entry": stored,
                 "held": True,
                 "reason": ("the conversation this message continues has a turn "
                            "running right now — it will go on its own as soon "
@@ -5705,12 +5725,49 @@ def _dead_run_echo(session_id: str, target: str) -> bool:
         path = session_liveness.transcript_path(session_id)
         if not path:
             return False
-        ended = os.path.getmtime(os.path.join(last_run, "out.jsonl"))
-        return os.path.getmtime(path) <= ended + _DEAD_RUN_SLACK_S
+        out = os.path.join(last_run, "out.jsonl")
+        if os.path.getmtime(path) > os.path.getmtime(out) + _DEAD_RUN_SLACK_S:
+            return False
+        # …AND THE TRANSCRIPT'S LAST ROW IS THAT RUN'S OWN (CodeRabbit
+        # #3062): the clock alone let a terminal that resumed the chat inside
+        # the slack read as the dead run's echo — a second `claude` beside it.
+        # The CLI streams each row's `uuid` to the run's log, so a last row
+        # the log never named was written by somebody else.
+        uuid = _last_row_uuid(session_liveness._tail_lines(path) or [])
+        return bool(uuid) and _log_names(out, uuid)
     except Exception:  # noqa: BLE001 — no evidence is no echo
         logger.debug("could not read the last run of %s", session_id,
                      exc_info=True)
         return False
+
+
+def _last_row_uuid(lines) -> str:
+    """The `uuid` of the transcript's last main-thread user/assistant row, ""
+    when it has none or a row is still being written."""
+    uuid = ""
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            uuid = ""
+            continue
+        if (isinstance(obj, dict) and not obj.get("isSidechain")
+                and obj.get("type") in ("user", "assistant")):
+            uuid = str(obj.get("uuid") or "")
+    return uuid
+
+
+# How much of a run's log the row lookup reads: the transcript's last row is
+# the last thing the run wrote, so it sits near the end.
+_LOG_TAIL_BYTES = 4 * 1024 * 1024
+
+
+def _log_names(out_path: str, uuid: str) -> bool:
+    """Does this run's log (its tail) carry `uuid` — a row it wrote itself?"""
+    with open(out_path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - _LOG_TAIL_BYTES))
+        return uuid.encode() in fh.read()
 
 
 def _over_echo(session_id: str, target: str,

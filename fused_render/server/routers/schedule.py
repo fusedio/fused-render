@@ -863,8 +863,17 @@ def api_schedule_run_now(body: dict = Body(...),
         return {"ok": False, "reason": "held", "entry": result["entry"],
                 "note": result["reason"]}
     if not result["ok"]:
-        return _error(result["reason"],
-                      status=404 if not result["found"] else 409)
+        if not result["found"]:
+            return _error(result["reason"], status=404)
+        # THE ENTRY'S STATE beside the sentence: a Retry pressed again tells
+        # "it is already going" (`sending`, or a claim the scheduler won —
+        # no entry) from "it ended", and only the latter is a new message
+        # (CodeRabbit #3062).
+        entry = result.get("entry") or {}
+        return JSONResponse({"error": result["reason"],
+                             "state": str(entry.get("state")
+                                          or schedule.SENDING)},
+                            status_code=409)
     return {"ok": True, "entry": result["entry"]}
 
 

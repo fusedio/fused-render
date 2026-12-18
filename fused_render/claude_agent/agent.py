@@ -9155,6 +9155,59 @@ def _written_after_run(turn: dict, run_dir: str) -> bool:
                and t > ended + _AFTER_RUN_SLACK_SEC for t in stamps)
 
 
+#: How much of a dead run's log and of the transcript `_went_on_past_run`
+#: reads: the run's last rows, and what came after them, sit at the ends.
+_AFTER_RUN_TAIL_BYTES = 2 * 1024 * 1024
+
+
+def _file_tail(path: str) -> list[str]:
+    """The lines of the last `_AFTER_RUN_TAIL_BYTES` of `path`, a mid-file
+    seek's partial first line dropped. Raises OSError."""
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - _AFTER_RUN_TAIL_BYTES))
+        lines = fh.read().decode("utf-8", "replace").split("\n")
+    return lines[1:] if size > _AFTER_RUN_TAIL_BYTES else lines
+
+
+def _went_on_past_run(path: str, run_dir: str) -> bool:
+    """Does the transcript at `path` hold a message AFTER the last one
+    `run_dir`'s log streamed — written by somebody else, a terminal that went
+    on inside `_written_after_run`'s slack (CodeRabbit #3062)? The CLI streams
+    each row's `uuid` to the run's log, so the run's last word is found by
+    identity, not by the clock. False when it cannot be told."""
+    try:
+        logged = _file_tail(os.path.join(run_dir, "out.jsonl"))
+        rows = _file_tail(path)
+    except OSError:
+        return False
+    last = ""
+    for line in logged:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(obj, dict) and obj.get("type") in ("user", "assistant")
+                and obj.get("uuid") and not obj.get("parent_tool_use_id")):
+            last = str(obj["uuid"])
+    if not last:
+        return False
+    seen = False
+    for line in rows:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("isSidechain"):
+            continue
+        if obj.get("uuid") == last:
+            seen = True
+        elif seen and obj.get("type") in ("user", "assistant"):
+            return True
+    return False
+
+
 def _turn_state_row(row: dict, state: dict) -> None:
     """Fold one parsed `out.jsonl` row into `state` (`{"idle": bool, "tasks":
     dict}`, mutated in place) — the per-row rules `_turn_state` documents."""
@@ -11184,6 +11237,15 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
 
     standing = {id(t) for t in _drop_resolved_errors(turns, now)}
 
+    def same_words(prev: dict, turn: dict, between: list) -> bool:
+        # Past the limit alone, whitespace-folded (D1707). Past any other
+        # failure, the text exactly: `a  b` and `a b` may be two commands
+        # (CodeRabbit #3062).
+        if all(_is_limit_turn(t) for t in between):
+            return words(prev) == words(turn)
+        return (str(prev.get("text") or "").strip()
+                == str(turn.get("text") or "").strip())
+
     def passed_limit(turn: dict) -> bool:
         # Any failure the conversation went on below (D1716): a Retry after a
         # login or plan error says the words again exactly as one after the
@@ -11199,7 +11261,7 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
             said = words(turn)
             if (prev is not None and said and between
                     and all(passed_limit(t) for t in between)
-                    and words(prev) == said):
+                    and same_words(prev, turn, between)):
                 aliases = [*(prev.get("aliases") or []),
                            *([prev["uuid"]] if prev.get("uuid") else [])]
                 del out[last_user:]
@@ -16761,7 +16823,8 @@ def _history(file: str, session_id: str, app_reads: bool = False,
             not _written_after_run(turns[-1], last_run) and \
             not _stopped_last(file, session_id):
         death = _died_mid_turn(last_run)
-        if death:
+        # Read only for a death: it reads two file tails.
+        if death and not _went_on_past_run(path, last_run):
             if turns[-1].get("role") == "assistant":
                 for seg in turns[-1].get("segments") or []:
                     if (isinstance(seg, dict) and seg.get("kind") == "tool"

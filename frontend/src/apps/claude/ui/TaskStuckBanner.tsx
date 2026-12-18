@@ -21,9 +21,11 @@ import { showsStuckBanner, stuckRetryAction, stuckTaskLine } from "@shell/tasks-
 export interface TaskStuckBannerProps {
   task: Task | null | undefined;
   /** The chat's one Retry now (D1716), the press every limit button in the
-   *  chat runs; the chat says its answer. Absent: no Retry now here (a
-   *  breakout, whose retry would drop its research-only policy). */
-  onLimitRetry?: () => Promise<unknown>;
+   *  chat runs; the chat says its answer. Resolves to "" when the press was
+   *  taken, else the refusal's sentence — the banner then stays with its
+   *  controls. Absent: no Retry now here (a breakout, whose retry would drop
+   *  its research-only policy). */
+  onLimitRetry?: () => Promise<string>;
   /** A Retry the server took, with its note ("" when it simply went): the
    *  chat clears its warnings and says the note where a limit retry's goes
    *  (D1716). Absent: the note is said here. */
@@ -45,7 +47,12 @@ export function TaskStuckBanner({ task, onLimitRetry, onRetried }: TaskStuckBann
         label: retrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL,
         busyLabel: "Retrying\u2026",
         title: LIMIT_RETRY_HINT,
-        run: onLimitRetry,
+        run: async () => {
+          // A refused press (a network failure, a 409) did not move the task:
+          // the banner keeps its Retry and Archive (CodeRabbit #3062).
+          const refused = await onLimitRetry();
+          if (refused) throw new StuckNotLanded(refused);
+        },
       });
     }
   } else if (retry) {

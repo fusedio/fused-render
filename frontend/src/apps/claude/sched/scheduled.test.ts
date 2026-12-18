@@ -21,6 +21,7 @@ import {
   schedPendingHere,
   schedRowName,
   schedRowState,
+  schedSameRow,
   schedStopTarget,
   schedWhenText,
   schedWhyLine,
@@ -688,5 +689,13 @@ describe("retryEntrySpent", () => {
     expect(retryEntrySpent(rows, "wait", "", false)).toBe(false);
     expect(retryEntrySpent(rows, "q", "", true)).toBe(false);
     expect(retryEntrySpent(rows, "", "", false)).toBe(false);
+  });
+});
+
+describe("schedSameRow", () => {
+  test("a `sent` entry that gains its verdict is a changed row (CodeRabbit #3062)", () => {
+    const sent: SchedEntry = { id: "r", state: "sent", due: "2026-12-17T10:00:00Z" };
+    expect(schedSameRow(sent, { ...sent })).toBe(true);
+    expect(schedSameRow(sent, { ...sent, turn: "unknown" })).toBe(false);
   });
 });

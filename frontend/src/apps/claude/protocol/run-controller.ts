@@ -5254,7 +5254,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // The same "a reply landed" fact as `pollLoop`'s done branch, on the
         // road a comeback takes when it finished while this frame was away:
         // the red rows are over, and a limit's comeback is spent.
-        if (probeText.trim() || probeSegs.length) replyLanded();
+        // ONLY A REPLY THIS PROBE PUT AT THE TAIL (`appended`) is below the
+        // open limit: one already on screen — an earlier run's, named by a
+        // stale `?run=` — proves nothing about the window, and cancelling
+        // the newer limit's comeback on it left the chat stuck (CodeRabbit
+        // #3062).
+        if (appended && (probeText.trim() || probeSegs.length)) replyLanded();
         // A REPAIR IS NEWS THAT HAS TO BE SCROLLED TO (T:17851, P4-10). T calls
         // `scrollBottom()` here unconditionally, and the reason it must be
         // unconditional is that a repair has no `running` → `idle` edge for the

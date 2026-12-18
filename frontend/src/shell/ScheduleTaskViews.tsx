@@ -89,7 +89,7 @@ import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
 import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
-import type { LimitRetryResult, Task, TaskMessage } from "@platform/lib/api";
+import type { HttpError, LimitRetryResult, Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
 import { BOARD_COLUMNS, BOARD_LANES, laneOf } from "./schedule-lib";
@@ -2248,11 +2248,15 @@ async function performRetryOnce(
     } catch (err) {
       // It has gone since (404) or cannot run any more (409): this press is a
       // new one. Any other failure is thrown: saying it again would send twice.
-      const status = (err as { status?: number } | null)?.status;
+      const { status, body } = (err as HttpError | null) ?? {};
       if (status !== 404 && status !== 409) {
         resayWaiting.set(task.key, waiting);
         throw err;
       }
+      // …unless it is SENDING (claimed a moment ago, by the scheduler or
+      // another window's press): the first press is going, and this one joins
+      // it instead of saying the words twice (CodeRabbit #3062).
+      if (status === 409 && (body as { state?: string } | null)?.state === "sending") return "";
     }
   }
   const made = await scheduleMessage({
@@ -2332,7 +2336,8 @@ export interface LimitRetryOutcome {
 type LimitRetryPick = { model?: string; effort?: string };
 const limitRetryLive = new Set<string>();
 const limitRetryRings = new Set<() => void>();
-const limitRetryPicks = new Map<string, () => LimitRetryPick>();
+/** Lenders by session, one per mounted chat, newest last (`lendLimitRetryPick`). */
+const limitRetryPicks = new Map<string, (() => LimitRetryPick)[]>();
 
 function ringLimitRetry(): void {
   for (const ring of limitRetryRings) ring();
@@ -2342,6 +2347,24 @@ function subscribeLimitRetry(ring: () => void): () => void {
   limitRetryRings.add(ring);
   return () => {
     limitRetryRings.delete(ring);
+  };
+}
+
+/** Chats listening for a Retry now the server took on their session, from
+ *  ANY surface (`onLimitRetryTaken`). */
+const limitRetryTakenBy = new Map<string, Set<() => void>>();
+
+/** Run `cb` whenever a Retry now on `sessionId` is accepted — a Tasks row's,
+ *  the board's or a chat's own press alike — so the open chat drops its
+ *  warnings on every road (D1715/D1716, CodeRabbit #3062). Returns the
+ *  release. */
+export function onLimitRetryTaken(sessionId: string, cb: () => void): () => void {
+  const set = limitRetryTakenBy.get(sessionId) ?? new Set<() => void>();
+  set.add(cb);
+  limitRetryTakenBy.set(sessionId, set);
+  return () => {
+    set.delete(cb);
+    if (!set.size && limitRetryTakenBy.get(sessionId) === set) limitRetryTakenBy.delete(sessionId);
   };
 }
 
@@ -2356,12 +2379,16 @@ export function useLimitRetrying(sessionId: string): boolean {
 }
 
 /** A chat mounted on `sessionId` lends its composer's settled model and
- *  effort, so a press from any surface runs on what that chat shows. Returns
- *  the release. */
+ *  effort, so a press from another surface (a Tasks row, the board) runs on
+ *  what that chat shows — the newest mount's, while it stays mounted; its
+ *  release hands the session back to the mounts still there. A chat's own
+ *  press passes its own pick (`performLimitRetry` `own`). Returns the release. */
 export function lendLimitRetryPick(sessionId: string, pick: () => LimitRetryPick): () => void {
-  limitRetryPicks.set(sessionId, pick);
+  limitRetryPicks.set(sessionId, [...(limitRetryPicks.get(sessionId) ?? []), pick]);
   return () => {
-    if (limitRetryPicks.get(sessionId) === pick) limitRetryPicks.delete(sessionId);
+    const left = (limitRetryPicks.get(sessionId) ?? []).filter((p) => p !== pick);
+    if (left.length) limitRetryPicks.set(sessionId, left);
+    else limitRetryPicks.delete(sessionId);
   };
 }
 
@@ -2375,13 +2402,17 @@ export function lendLimitRetryPick(sessionId: string, pick: () => LimitRetryPick
 export async function performLimitRetry(
   task: Pick<Task, "key"> & Partial<Pick<Task, "session_id" | "model" | "effort">>,
   override?: LimitRetryPick,
+  /** The pressing chat's own composer pick: a press from a chat runs on what
+   *  THAT chat shows, never another mount's (CodeRabbit #3062). */
+  own?: LimitRetryPick,
 ): Promise<LimitRetryOutcome | null> {
   const sid = task.session_id || task.key;
   if (!sid || limitRetryLive.has(sid)) return null;
   limitRetryLive.add(sid);
   ringLimitRetry();
   try {
-    const lent = limitRetryPicks.get(sid)?.() ?? {};
+    const lenders = limitRetryPicks.get(sid) ?? [];
+    const lent = own ?? lenders[lenders.length - 1]?.() ?? {};
     const model = lent.model || task.model;
     const effort = lent.effort || task.effort;
     const res = await retryAfterLimit(
@@ -2389,6 +2420,7 @@ export async function performLimitRetry(
       override ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
     );
     announceTasksChanged();
+    for (const cb of [...(limitRetryTakenBy.get(sid) ?? [])]) cb();
     return { accepted: true, note: res.note || "", res };
   } catch (err) {
     return { accepted: false, note: "Could not retry: " + (err instanceof Error ? err.message : String(err)), res: null };

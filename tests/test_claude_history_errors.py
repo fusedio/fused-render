@@ -471,6 +471,22 @@ def test_a_dead_run_the_session_went_on_past_adds_no_failure(
     assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"]
 
 
+def test_a_terminal_that_went_on_inside_the_slack_adds_no_failure(
+        agent, tmp_path, transcript):
+    """CodeRabbit #3062: the run died and a terminal answered seconds later —
+    inside the clock's slack. The run's log names its own last row by uuid;
+    a message after it in the transcript was somebody else's."""
+    _stage_run(agent, tmp_path, [
+        *_OUT_OPEN[:2], {**_OUT_OPEN[2], "uuid": "run-own"}])
+    turns = transcript([_user("build it"), {**_tool_call(), "uuid": "run-own"},
+                        {**_user("carry on"), "uuid": "term-1"},
+                        {**_assistant("Done."), "uuid": "term-2"}])
+    assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"]
+    # …while a transcript that ends on the run's own row still says it died.
+    turns = transcript([_user("build it"), {**_tool_call(), "uuid": "run-own"}])
+    assert [t["role"] for t in turns] == ["user", "assistant", "error"]
+
+
 def test_a_stop_older_than_the_slack_is_still_a_stop_not_a_crash(
         agent, tmp_path, transcript):
     """Bugbot (PR #2063): `_died_mid_turn` vouches for a Stop marker only

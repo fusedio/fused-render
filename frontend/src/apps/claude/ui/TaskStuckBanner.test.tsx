@@ -65,12 +65,23 @@ describe("TaskStuckBanner", () => {
     let pressed = 0;
     let r!: ReactTestRenderer;
     act(() => {
-      r = create(createElement(TaskStuckBanner, { task: limited, onLimitRetry: async () => { pressed += 1; } }));
+      r = create(createElement(TaskStuckBanner, { task: limited, onLimitRetry: async () => { pressed += 1; return ""; } }));
     });
     mounted.push(r);
     expect(words(r)).toEqual(["Retry now", "Mark as archived"]);
     await act(async () => { buttons(r)[0].props.onClick(); });
     expect(pressed).toBe(1);
+  });
+
+  test("a refused Retry now keeps the banner and its controls (CodeRabbit #3062)", async () => {
+    const limited = task("m", { blocked_reason: "usage_limit" });
+    let r!: ReactTestRenderer;
+    act(() => {
+      r = create(createElement(TaskStuckBanner, { task: limited, onLimitRetry: async () => "Could not retry: offline" }));
+    });
+    mounted.push(r);
+    await act(async () => { buttons(r)[0].props.onClick(); });
+    expect(words(r)).toEqual(["Retry now", "Mark as archived"]);
   });
 
   test("a Retry the server took hands its note to the chat", async () => {

@@ -1307,18 +1307,22 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     transcript: { path: "/p", mtime: 1, size: 1 },
   });
 
-  test("a tool-only reply under the card does not drop it (history refresh)", async () => {
+  test("a tool-only reply under the card drops it too (history refresh, D1715)", async () => {
+    // #3058 kept the card under a reply with no words; D1715 has no such
+    // exception — anything that lands below a warning takes it down.
     let resumed = false;
     const c = rig({}, () => (resumed ? toolOnly(FAILED_AT + 60) : { turns: [], transcript: null }));
     await c.sendMessage("go");
     await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
     resumed = true;
     await c.refreshHistory("s1");
     await flush();
-    expect(c.getState().trouble?.message).toContain("subscription");
+    expect(c.getState().trouble).toBeNull();
+    expect(c.getState().turns.some((t) => t.role === "error")).toBe(false);
   });
 
-  test("a tool-only retry on the probe road does not drop the card", async () => {
+  test("a tool-only retry on the probe road drops the card too (D1715)", async () => {
     let live = "";
     const c = rig(
       {
@@ -1332,13 +1336,17 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     );
     await c.sendMessage("go");
     await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
     live = "r2";
     await c.adoptLiveRun("s1");
     await flush();
-    expect(c.getState().trouble?.message).toContain("subscription");
+    expect(c.getState().trouble).toBeNull();
+    expect(c.getState().turns.some((t) => t.role === "error")).toBe(false);
   });
 
-  test("a run that started before the failure (another window re-sending the line) does not drop the card", async () => {
+  test("a run that started before the failure (another window re-sending the line) drops the card once its reply streams below (D1715)", async () => {
+    // #3058 asked whether the run was the retry; D1715 asks only where the
+    // reply landed — below the warning, so the warning goes.
     let live = "";
     const c = rig(
       {
@@ -1352,10 +1360,11 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     );
     await c.sendMessage("go");
     await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
     live = "r2";
     await c.adoptLiveRun("s1");
     await flush();
-    expect(c.getState().trouble?.message).toContain("subscription");
+    expect(c.getState().trouble).toBeNull();
   });
 
   test("a retry is told by the server's stamps, not the browser's clock (browser ahead)", async () => {
@@ -1380,9 +1389,10 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     FAILED_RUN_AT = FAILED_AT - 60;
   });
 
-  test("an earlier run is not the retry even when the browser's clock is behind the server's", async () => {
+  test("an earlier run's reply streaming below drops the card, whatever the clocks say (D1715)", async () => {
     // The server dated the failed run at 5 000 s and the other run at 4 000 s:
-    // earlier, though past the browser's 2 000 s stamp.
+    // earlier, though past the browser's 2 000 s stamp. Not the retry — but its
+    // reply lands below the card on screen, and that alone takes it down.
     FAILED_RUN_AT = 5_000;
     let live = "";
     const c = rig(
@@ -1394,10 +1404,11 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     );
     await c.sendMessage("go");
     await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
     live = "r2";
     await c.adoptLiveRun("s1");
     await flush();
-    expect(c.getState().trouble?.message).toContain("subscription");
+    expect(c.getState().trouble).toBeNull();
     FAILED_RUN_AT = FAILED_AT - 60;
   });
 
@@ -1427,18 +1438,47 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     expect(c.getState().trouble).toBeNull();
   });
 
-  test("a reply that predates the failure does not drop the card", async () => {
+  test("a reply the screen did not have lands below the card and drops it, whatever its stamp (D1715)", async () => {
+    // The reply's stamp predates the failure, but the transcript holds no
+    // failure row: the screen's tail is now that reply, so the card goes.
     let resumed = false;
     const c = rig({}, () => (resumed ? replied(FAILED_AT - 60) : { turns: [], transcript: null }));
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("subscription");
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+  });
+
+  test("a failure row on file at the tail, under an older reply, keeps the card (D1715)", async () => {
+    // The card's own row decides alone: still in the trailing warnings, so
+    // the card still describes the tail.
+    let resumed = false;
+    const c = rig({}, () =>
+      resumed
+        ? {
+            turns: [
+              ...replied(FAILED_AT - 60).turns,
+              { role: "error" as const, text: SUBSCRIPTION, at: FAILED_AT },
+            ],
+            transcript: { path: "/p", mtime: 1, size: 1 },
+          }
+        : { turns: [], transcript: null },
+    );
     await c.sendMessage("go");
     await flush();
     resumed = true;
     await c.refreshHistory("s1");
     await flush();
     expect(c.getState().trouble?.message).toContain("subscription");
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "assistant", "error"]);
   });
 
-  test("a refused send's card is not a run's end: a later reply leaves it", async () => {
+  test("a refused send's card goes once a reply lands below it (D1715)", async () => {
+    // #3058 left a refused send's card up under a later reply; D1715 holds
+    // every warning to the tail, the "Could not send" card included.
     let resumed = false;
     const c = rig(
       {
@@ -1450,12 +1490,12 @@ describe("a run-ending failure that is not the plan limit, over a conversation t
     );
     await c.sendMessage("go");
     await flush();
-    const card = c.getState().trouble;
-    expect(card).not.toBeNull();
+    expect(c.getState().trouble).not.toBeNull();
     resumed = true;
     await c.refreshHistory("s1");
     await flush();
-    expect(c.getState().trouble).toEqual(card);
+    expect(c.getState().trouble).toBeNull();
+    expect(c.getState().turns.some((t) => t.role === "error")).toBe(false);
   });
 });
 

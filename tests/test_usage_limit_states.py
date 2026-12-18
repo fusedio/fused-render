@@ -1604,6 +1604,16 @@ def test_d1712_history_collapses_a_retry_after_any_error(agent):
     assert out[0]["uuid"] == "u2" and out[0]["aliases"] == ["u1"]
 
 
+def test_d1712_a_retry_after_an_error_collapses_on_the_exact_text(agent):
+    """Past a failure that is not the limit, the copies must match exactly:
+    `echo 'a  b'` then `echo 'a b'` are two commands (CodeRabbit #3062)."""
+    broke = {"role": "error", "text": "API Error: 500 boom"}
+    turns = [{"role": "user", "text": "Run `echo 'a  b'`", "uuid": "u1"},
+             dict(broke),
+             {"role": "user", "text": "Run `echo 'a b'`", "uuid": "u2"}]
+    assert agent._collapse_limit_resends(turns) == turns
+
+
 def test_d1707_history_never_collapses_a_send_with_no_words(agent):
     limit = {"role": "error", "text": "usage limit"}
     turns = [{"role": "user", "text": "", "uuid": "u1"}, limit,
@@ -1886,6 +1896,35 @@ def test_d1712_a_retry_after_a_run_that_died_goes_now(
     out = schedule.run_now(entry["id"])
     assert out["ok"] is True, out
     assert len(spawned) == 1 and out["entry"].get("fresh_host") is True
+
+
+def test_d1712_dead_run_echo_needs_the_runs_own_last_row(
+        projects_dir, target, tmp_path, monkeypatch):
+    """A dead run's echo is the transcript ending on a row the run's own log
+    streamed; a row it never named (a terminal that resumed the chat inside
+    the clock's slack) is somebody's live turn, never an echo (CodeRabbit
+    #3062)."""
+    from types import SimpleNamespace
+
+    run = tmp_path / "run-dead"
+    run.mkdir()
+    out = run / "out.jsonl"
+    out.write_text(json.dumps({"type": "assistant", "uuid": f"{SID}-1"}) + "\n")
+    fake = SimpleNamespace(
+        _session_task_registry=lambda file, sid: ({}, "", str(run)),
+        _died_mid_turn=lambda run_dir: "claude stopped unexpectedly")
+    monkeypatch.setattr(schedule._pq(), "agent_module", lambda: fake)
+    path = _write(projects_dir, [_user("dont we have query sql?", -20),
+                                 _tool_call(-10)], cwd=str(target))
+    now = time.time()
+    os.utime(path, (now, now))
+    os.utime(out, (now, now))
+    assert schedule._dead_run_echo(SID, str(target)) is True
+    _write(projects_dir, [_user("dont we have query sql?", -20),
+                          _tool_call(-10), _user("from the terminal", -1)],
+           cwd=str(target))
+    os.utime(path, (now + 1, now + 1))
+    assert schedule._dead_run_echo(SID, str(target)) is False
 
 
 def test_d1712_no_run_on_file_is_no_dead_run_echo(projects_dir, target):
