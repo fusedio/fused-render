@@ -1085,3 +1085,45 @@ def test_a_missing_cli_waits_until_it_is_found_then_retries_once(
     monkeypatch.setattr(tasks_mod, "_cli_found", lambda backend: True)
     assert _cycle_pass()["retried"] == 1
     assert len(spawned) == 1
+
+
+def test_d1717_an_old_answered_re_ask_never_claims_the_same_words_typed_later():
+    """"again", retried and answered an hour ago, then typed again and failed:
+    the old entry (its turn long over) must not join the new prompt — the row
+    read Done and the job never retried it."""
+    from fused_render.server.routers import tasks as t
+
+    now = 1_800_000_000.0
+
+    def iso(ts):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+    old = {"id": "e1", "state": "sent", "message": "again", "turn": "ok",
+           "due": iso(now - 3600), "fired": iso(now - 3600),
+           "turn_at": iso(now - 3590)}
+    prompts = [{"body": "again", "at": now - 30, "anchor": "u9",
+                "failed": True, "limit": False, "resets_at": 0.0}]
+    messages = t._merge(prompts, [old])
+    kinds = sorted(m["kind"] for m in messages)
+    assert kinds == ["chat", "scheduled"], messages
+    chat = next(m for m in messages if m["kind"] == "chat")
+    assert chat["turn"] == "error"
+
+
+def test_d1717_an_entry_still_joins_the_prompt_of_its_own_run():
+    from fused_render.server.routers import tasks as t
+
+    now = 1_800_000_000.0
+
+    def iso(ts):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+    entry = {"id": "e2", "state": "sent", "message": "again", "turn": "ok",
+             "due": iso(now - 100), "fired": iso(now - 100),
+             "turn_at": iso(now - 40)}
+    prompts = [{"body": "again", "at": now - 97, "anchor": "u3",
+                "failed": False, "limit": False, "resets_at": 0.0}]
+    messages = t._merge(prompts, [entry])
+    assert [m["kind"] for m in messages] == ["scheduled"], messages

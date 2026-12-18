@@ -322,9 +322,12 @@ def test_3_retry_while_still_limited_is_blocked_again_with_one_comeback(
     _backdate(first["id"], 880)
 
     body = _retry(client).json()
+    # `fired` before its own prompt, as a real send is (the join is by run).
     schedule._update(body["entry"]["id"], state=schedule.SENT, turn="failed",
-                     turn_at=_iso(-60), claude_session_id=SID)
-    records += [_user(schedule.COMEBACK_PROMPT, -120), _limit(-110)]
+                     fired=_iso(-125), turn_at=_iso(-60),
+                     claude_session_id=SID)
+    # The retry's own words are what its run wrote (D1707 resends the prompt).
+    records += [_user(str(body["entry"]["message"]), -120), _limit(-110)]
     _write(projects_dir, records)
 
     row = _row(client)

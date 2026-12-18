@@ -1790,6 +1790,11 @@ def _fold_sent_mark(messages: list[dict], mark: dict) -> bool:
     return True
 
 
+# How far outside an entry's own run (`fired` … `turn_at`) a prompt's timestamp
+# may sit and still be the prompt that entry became: clocks and write order.
+_MERGE_SLACK_S = 60.0
+
+
 def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
     """One thread, oldest first, with the scheduled entries joined onto the
     prompts they became.
@@ -1822,8 +1827,20 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
         if str(entry.get("state") or "") in _IN_TRANSCRIPT:
             body = _body_key(entry.get("message"))
             best = None
+            # THE PROMPT AN ENTRY BECAME SITS INSIDE ITS OWN RUN (D1717): not
+            # before the send (`fired`), not after the turn's verdict
+            # (`turn_at`). Body alone joined a re-ask's old, answered entry
+            # onto the same words typed again later ("again"), so a prompt
+            # that had just failed read Done and was never retried.
+            verdict_at = (tasks_store.epoch(entry.get("turn_at")) or 0.0
+                          if entry.get("turn") else 0.0)
             for j, prompt in enumerate(prompts):
                 if j in taken or _body_key(prompt["body"]) != body:
+                    continue
+                asked = prompt["at"] or 0.0
+                if asked and ((ran_at and asked < ran_at - _MERGE_SLACK_S)
+                              or (verdict_at
+                                  and asked > verdict_at + _MERGE_SLACK_S)):
                     continue
                 distance = abs((prompt["at"] or 0.0) - at)
                 if best is None or distance < best[0]:
