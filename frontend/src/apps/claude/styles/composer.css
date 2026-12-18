@@ -2547,23 +2547,21 @@ select.c-pill {
   font-size: calc(11px * var(--c-zoom, 1));
 }
 
-/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; D1689) ------------
-   The card's first row, above the box: "This task is for [folder/file].
-   Create + New Task in <tab's place>". A warning band the card's full width
-   (it bleeds through the card's padding to its border), a full-width line
-   under it; warning words, the place pill in the accent, the action accent
-   text only (Akshil, 2026-12-15). ONE LINE, never two: the pill and the
-   tab's name give width (ellipsis), the words never wrap. The card grows
-   from the top; the box and the tool row keep their seats. When the row
+/* ---- THE CHAT IS FOR ANOTHER PLACE (ui/PlaceSwitchRow; D1689, D1709) ------------
+   The card's first row, above the box: "Chat in [chat's place ↗] · not the
+   open tab" on the left, one outlined button on the right, "New task in
+   [tab's place]". The chat's place is the one bright thing and the door back
+   to it; nothing here wears the accent. It bleeds through the card's padding
+   to its border, a full-width line under it. ONE LINE, never two: the ladder
+   drops parts (PlaceSwitchRow `RUNGS`), then the names are cut. The card
+   grows from the top; the box and the tool row keep their seats. When the row
    shows is a trial, picked with a right-click on it (`is-<variant>`). */
 .c-place-switch {
   margin: -12px -14px 10px;
-  padding: 7px 14px;
-  /* No warning tint (Akshil, 2026-12-15: "remove the orange bg"): the
-     card's own surface, a full-width line under it; warning words. */
+  padding: 8px 10px 8px 14px;
   border-bottom: 1px solid var(--border);
   border-radius: 19px 19px 0 0;
-  color: var(--warning-soft);
+  color: var(--fg-muted);
   font-size: calc(12.5px * var(--c-zoom, 1));
   line-height: calc(20px * var(--c-zoom, 1));
   white-space: nowrap;
@@ -2572,137 +2570,157 @@ select.c-pill {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 5px;
+  gap: 12px;
   min-width: 0;
   overflow: hidden;
 }
+.c-place-switch-where {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 7px;
+  min-width: 0;
+}
+.c-place-switch-icon,
+.c-place-switch-lead {
+  flex: 0 0 auto;
+}
 .c-place-switch-icon {
-  display: none;
-  flex: 0 0 auto;
-  line-height: 0;
-  color: var(--warning);
-  cursor: help;
+  opacity: 0.7;
 }
-.c-place-switch-words.is-short {
-  display: none;
-}
-.c-place-switch-in {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 1 auto;
-  gap: 5px;
-  min-width: 0;
-}
-.c-place-switch-words {
-  flex: 0 0 auto;
-}
-.c-place-switch-seat {
-  display: inline-flex;
-  align-items: center;
-  /* The chat's place matters most: it gives width last, and never below
-     ~8 letters; whole up to a cap while the sentence stands. */
-  flex: 0 1 auto;
-  gap: 1px;
-  /* A short name is never cut (and leaves no empty seat behind it); a long
-     one keeps ~8 letters, cut in its middle. */
-  min-width: max-content;
-  /* Cut in the middle at 240px while the sentence stands, so a long name is
-     cut before the words go; free once the sentence is down to the pill. */
-  max-width: 240px;
-}
-.c-place-switch-seat:has(.mid-name-head) {
-  min-width: 76px;
-}
-/* …but not for a folder half rung 3 hides: then only the file counts. */
-.c-place-switch[data-rung="3"] .c-place-switch-seat:has(.place-tag-leaf):not(:has(.place-tag-leaf .mid-name-head)) {
-  min-width: max-content;
-}
-.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-seat {
-  max-width: none;
-}
-.c-place-switch-in {
-  flex-shrink: 4;
-}
-.c-place-switch-here {
-  display: inline-flex;
-  min-width: 48px;
-  max-width: 160px;
-  font-weight: 600;
-}
-/* THE LADDER (PlaceSwitchRow `RUNGS`, measured): 1 drops "This task is" and
-   "Create"; 2 drops "in <place>" (it is the action's hint) for the ⚠ mark;
-   3 keeps the pill's file alone. */
-.c-place-switch[data-rung="1"] .c-place-switch-words:is(.is-long, .is-create),
-.c-place-switch[data-rung="2"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
-.c-place-switch[data-rung="3"] .c-place-switch-words:is(.is-long, .is-create, .is-short),
-.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-in {
-  display: none;
-}
-.c-place-switch[data-rung="1"] .c-place-switch-words.is-short {
-  display: inline;
-}
-.c-place-switch:is([data-rung="2"], [data-rung="3"]) .c-place-switch-icon {
-  display: inline-flex;
-}
-.c-place-switch[data-rung="3"] .place-tag.is-joined:has(.place-tag-leaf) :is(.place-tag-dir, .place-tag-slash) {
-  display: none;
-}
-/* While a rung is tried, nothing gives width (the caps above hold). */
-.c-place-switch.is-measuring .c-place-switch-line > * {
-  flex-shrink: 0;
-}
-/* …and the pill is tried at its cap on every rung: past it, the folder half
-   goes before the file is cut to nothing. */
-.c-place-switch.is-measuring .c-place-switch-seat {
-  max-width: 240px;
-}
-.c-place-switch .place-tags {
+/* THE CHAT'S PLACE: the door back to it (PlaceTags `is-verb`), or its name
+   in plain when the place has no door. */
+.c-place-switch .place-tags.is-verb {
   display: inline-flex;
   flex: 0 1 auto;
   min-width: 0;
 }
-.c-place-switch .place-tags .place-tag {
+.c-place-switch .place-tags a.place-tag.is-verb,
+.c-place-switch-plain {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  height: 20px;
+  flex: 0 1 auto;
+  gap: 4px;
+  height: auto;
   min-width: 0;
-  max-width: 100%;
-  /* The head's pill, to the pixel (Akshil, 2026-12-15: "padding not same in
-     component we are using in composer and top left"): task-head.css
-     `.task-head-crumb.is-joined`. */
-  padding: 0 9px;
-  border: 1px solid rgba(var(--accent-rgb), 0.45);
-  border-radius: 9px;
-  background: rgba(var(--accent-rgb), 0.14);
-  color: var(--accent-soft);
-  font-size: calc(11px * var(--c-zoom, 1));
-  line-height: calc(18px * var(--c-zoom, 1));
-  text-decoration: none;
-}
-.c-place-switch .place-tags a.place-tag.is-door:hover {
-  background: rgba(var(--accent-rgb), 0.22);
-}
-.c-place-switch-new {
-  flex: 0 0 auto;
+  max-width: none;
+  overflow: hidden;
   padding: 0;
   border: 0;
+  border-radius: 3px;
   background: none;
-  color: var(--accent-soft);
+  color: var(--fg);
   font: inherit;
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.c-place-switch .place-tags a.place-tag.is-verb {
   cursor: pointer;
 }
+.c-place-switch .place-tags a.place-tag.is-verb > svg {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+  opacity: 0.8;
+}
+.c-place-switch .place-tags a.place-tag.is-verb .mid-name {
+  min-width: 0;
+}
+.c-place-switch .place-tags a.place-tag.is-verb:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.c-place-switch .place-tags a.place-tag.is-verb:hover > svg {
+  color: var(--fg);
+  opacity: 1;
+}
+.c-place-switch .place-tags + .c-place-switch-plain {
+  display: none;
+}
+/* The tail gives its room long before a name does. */
+.c-place-switch-tail {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+}
+.c-place-switch-new {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  /* Short of room, the tab's name in the button gives before the chat's. */
+  flex: 0 2 auto;
+  gap: 6px;
+  height: calc(26px * var(--c-zoom, 1));
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.c-place-switch-new > svg {
+  flex: 0 0 auto;
+}
+.c-place-switch-new-words {
+  display: inline-flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+.c-place-switch-in {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: pre;
+}
+/* The tab's place in the button: a long one ends in an ellipsis, the hint
+   says it whole. */
+.c-place-switch-name {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 6ch;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  font-weight: 500;
+}
 .c-place-switch-new:hover {
-  color: var(--accent);
+  background: rgba(var(--tint), 0.06);
+  color: var(--fg);
 }
 .c-place-switch-new:focus-visible,
 .c-place-switch .place-tags a.place-tag:focus-visible {
   outline: 2px solid rgba(var(--accent-rgb), 0.6);
-  outline-offset: 1px;
-  border-radius: 4px;
+  outline-offset: -2px;
+}
+/* THE LADDER (PlaceSwitchRow RUNGS, measured). The chat's place never goes. */
+.c-place-switch:not([data-rung="0"]) .c-place-switch-tail,
+.c-place-switch[data-rung="2"] .c-place-switch-in {
+  display: none;
+}
+/* While a rung is tried nothing gives width, and the chat's name counts at
+   its shortest: a rung stays as long as a cut name still fits. */
+.c-place-switch.is-measuring .c-place-switch-where,
+.c-place-switch.is-measuring .c-place-switch-where > *,
+.c-place-switch.is-measuring .c-place-switch-new {
+  flex-shrink: 0;
+  max-width: none;
+}
+.c-place-switch.is-measuring .place-tags a.place-tag.is-verb,
+.c-place-switch.is-measuring .c-place-switch-plain {
+  max-width: 96px;
 }
 /* Show while typing: the row is gone unless the keyboard is in the card. */
 .c-composer:not(:focus-within) .c-place-switch.is-composer {
@@ -2713,31 +2731,10 @@ select.c-pill {
   display: none;
 }
 /* Always there, but grey until the side panel has focus. */
-.ws-panel:not(:focus-within) .c-place-switch.is-quiet {
-  border-bottom-color: var(--border);
-  background: rgba(var(--tint), 0.05);
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .place-tags a.place-tag.is-verb,
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-plain,
+.ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-name {
   color: var(--fg-muted);
-}
-.ws-panel:not(:focus-within) .c-place-switch.is-quiet .place-tags .place-tag {
-  border-color: var(--border);
-  background: rgba(var(--tint), 0.08);
-  color: var(--fg-muted);
-}
-.ws-panel:not(:focus-within) .c-place-switch.is-quiet .c-place-switch-new {
-  color: var(--fg-muted);
-}
-/* THE SAME PLACE, ANOTHER PART OF IT (`tone-where`; D1698): the same row,
-   at the same size (Akshil, 2026-12-15: "there is also size diff between
-   two warnings let's avoid that"), only quieter — muted words and mark; the
-   pill and + New Task keep the accent. */
-.c-place-switch.tone-where {
-  color: var(--fg-muted);
-}
-.c-place-switch.tone-where .c-place-switch-icon {
-  color: var(--fg-muted);
-}
-.ws-panel:not(:focus-within) .c-place-switch.tone-where.is-quiet {
-  background: none;
 }
 
 /* ONE `folder/file` PILL (PlaceTags `joined`; the row above, and — by the

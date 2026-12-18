@@ -67,8 +67,6 @@ import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config, CurrentAppEntry } from "@platform/lib/api";
-import { AgentMark } from "@platform/ui/AgentMark";
-import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { returnToCatalog, showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import NewTabMenu from "./NewTabMenu";
@@ -131,6 +129,7 @@ import {
   blankChat,
   homeFollowsTab,
   HOME_URL,
+  isBotsUrl,
   isHomeUrl,
   isNewTabUrl,
   isSpaUrl,
@@ -2713,8 +2712,6 @@ export default function WorkspaceHost({
   // that tab, like fused-render or application"): the canvas, else the
   // folder (a file's own folder) — "Fused" for the default workspace and for
   // every page with no place of its own.
-  // The agent a new chat opens on: its mark is the tab bar's "Ask AI".
-  const askAgent = useAgentBackends().default;
   const newTaskTag = useMemo(() => {
     const trim = (p: string) => p.replace(/\/+$/, "");
     const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -2887,6 +2884,7 @@ export default function WorkspaceHost({
   const newTaskHere = useMemo(
     (): NewTaskHere => ({
       word: newTaskWord,
+      fallback: !railNewTask.target && newTaskWord !== null,
       target: railNewTask.target || null,
       open: (carry, landed) => openHomeRef.current(false, carry, landed),
     }),
@@ -3036,26 +3034,40 @@ export default function WorkspaceHost({
   // would open what stands. Another folder's new chat (a chat's Back) is not
   // this one, so the button stays live there; nor is a chat known only by
   // its run (a first send, before its session id exists).
+  // IT SAYS "New task", IN A BORDER (D1710; user, 2026-12-18: "we just want
+  // a simple way for the user to create a new task for what they are
+  // seeing"): on a soft plate, so it reads as a button, in the seat Ask AI had
+  // ("don't move the button"). No folder name on it: names look alike
+  // (canvas_47, canvas_48).
   const askStands = !!view && view.kind === "chat" && blankChat(view.query) && view.file === homeOf;
+  // …nor on Home (user, 2026-12-18: "same with home page, remove the button
+  // there as well").
+  const onTasksPage = isTasksUrl(activeUrl) || isBotsUrl(activeUrl) || isHomeUrl(activeUrl);
   const stripTail = useMemo(
     () =>
-      tasksLeft ? (
+      // NOT ON THE TASKS PAGE (D1711; user, 2026-12-18: "remove the new task
+      // button when in task list page"; "same with bots page"): the page has
+      // its own.
+      tasksLeft && !onTasksPage ? (
         <button
           type="button"
           className="ws-strip-ask"
           data-ws-ask=""
           // Its name, also while the bar is full and it is its mark alone
           // (D1680, workspace.css `.is-full`).
-          aria-label="Ask AI"
+          aria-label="New task for this tab"
           title={`New task in ${newTaskTag}`}
           disabled={askStands}
           onClick={() => openHomeRef.current()}
         >
-          <AgentMark backend={askAgent} />
-          <span className="ws-strip-ask-label">Ask AI</span>
+          <svg width="13" height="13" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 4.5H5.5A1.5 1.5 0 0 0 4 6v10.5A1.5 1.5 0 0 0 5.5 18H16a1.5 1.5 0 0 0 1.5-1.5V12" />
+            <path d="m15.5 3.8 2.7 2.7L11 13.7l-3.2.5.5-3.2z" />
+          </svg>
+          <span className="ws-strip-ask-label">New task</span>
         </button>
       ) : null,
-    [tasksLeft, newTaskTag, askAgent, askStands],
+    [tasksLeft, newTaskTag, askStands, onTasksPage],
   );
 
   // THE ACTIVE TAB'S HOME, SAID TO THE PANEL (D1682): its new chat's target
@@ -3091,6 +3103,10 @@ export default function WorkspaceHost({
       // 2026-12-15): every task listed there belongs to it, so a panel chat
       // opened from it is not on "another place".
       newTaskHere={isTasksUrl(activeUrl) ? null : newTaskHere}
+      // …NOR A BACK (D1711; user, 2026-12-18: "remove the back button when in
+      // tasks list page"; "same with bots page"): the list a chat's Back would
+      // go to is the page.
+      noBack={isTasksUrl(activeUrl) || isBotsUrl(activeUrl)}
     />
   );
 

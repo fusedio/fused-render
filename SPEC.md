@@ -14698,13 +14698,14 @@ off side.
   (the Tasks page in a tab). Its Files list is headed by the user's
   directory ("~", the account's name, the folder's path; the explorer on it)
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
-  favourites under them. The tab bar ends in a box never narrower than 80px,
+  favourites under them. The tab bar ends in a box never narrower than 100px (D1710; 80px, D1624),
   so its + stops 80px from the panel's seam or the window's edge. The
   chevron (tab search) is not drawn while the tabs have room; once the bar
   has shrunk them to 120px each or less (D1680; at that box until then,
   D1626) it stands between the last tab and the +, and it stays while its
-  list is open. The box holds "Ask AI" under the default agent's mark
-  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  list is open. The box holds "New task", a hairline-outlined button at its far end
+  (D1710; it said "Ask AI" until then, D1625; not on the Tasks, Bots or Home page, D1711), its
+  icon alone while the chevron stands (D1680), panel open or
   closed (D1626), which opens the panel on the shown tab's new chat; it is
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
