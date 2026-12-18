@@ -28,7 +28,7 @@ then the job idles until the next cycle. Ended on an API-error row — it does
 NOT work: nothing else goes, and the next cycle probes the same oldest task
 again. No verdict after `ABANDON_CYCLES` cycles: dropped, another goes.
 
-WHEN THE PROBE GOES: every `cycle_s()` (ten minutes, monotonic, counted from
+WHEN THE PROBE GOES: every `cycle_s()` (two minutes, monotonic, counted from
 the last verdict); at once when a limit-blocked task's own reset (+
 `schedule.COMEBACK_GRACE_S`) passes — a limit task is not probed before its
 reset, and a comeback already due is the scheduler's (`tasks.auto_retry_road`)
@@ -70,7 +70,7 @@ from fused_render.shell import prefs as shell_prefs
 logger = logging.getLogger(__name__)
 
 #: The probe cycle; `FUSED_RENDER_AUTO_RETRY_SECONDS` overrides it (QA).
-PROBE_EVERY_S = 600.0
+PROBE_EVERY_S = 120.0
 _INTERVAL_ENV = "FUSED_RENDER_AUTO_RETRY_SECONDS"
 #: The display-only usage read's cadence (the status bar's chip).
 USAGE_EVERY_S = 600.0

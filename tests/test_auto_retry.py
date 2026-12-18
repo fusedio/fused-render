@@ -634,7 +634,7 @@ def test_the_interval_env_sets_the_probe_cycle(monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_AUTO_RETRY_SECONDS", "20")
     assert auto_retry.cycle_s() == 20.0 and auto_retry.tick_s() == 20.0
     monkeypatch.setenv("FUSED_RENDER_AUTO_RETRY_SECONDS", "nope")
-    assert auto_retry.cycle_s() == 600.0 and auto_retry.tick_s() == 60.0
+    assert auto_retry.cycle_s() == 120.0 and auto_retry.tick_s() == 60.0
 
 
 # ----------------------------------------------- review round 2 (D1717)
