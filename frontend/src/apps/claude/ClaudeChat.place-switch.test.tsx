@@ -2,7 +2,7 @@
 // panel's chat stays on its task while the tab on the left moves. Another
 // place → the row (`tone-place`); the same place, another part of it (a
 // node, the whole canvas) → the same row (`tone-where`); the very thing the
-// tab would start a task on → no row. "New task here" opens the tab's place
+// tab would start a task on → no row. "New task in [place]" opens the tab's place
 // with the box's words; "Switch back" is the door to the chat's own place. `switchToneOf` itself is covered in claude-rail-lib.test.ts.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
@@ -87,43 +87,44 @@ const textOf = (n: ReactTestInstance): string =>
   n.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const tone = (r: ReturnType<typeof create>) => String(row(r)[0]?.props.className ?? "").match(/tone-(\w+)/)?.[1] ?? null;
 
-test("another place than the tab's: the row, and New task here opens the tab's place", async () => {
+test("another place than the tab's: the row, and New task opens the tab's place", async () => {
   const opened: string[] = [];
   const r = await mountChat("folder:/u/Fused/GOES", "/u/Fused/GOES", opened);
   expect(row(r)).toHaveLength(1);
   expect(tone(r)).toBe("place");
   const text = textOf(row(r)[0]!);
-  expect(text).toContain("Viewing");
-  expect(text).toContain("Here");
-  expect(text).toContain("Switch back");
-  expect(text).toContain("New task here");
+  expect(text).toContain("Chat in");
+  expect(text).toContain("udf_2 on c");
+  expect(text).toContain("· not the open tab");
+  expect(text).toContain("New task in Here");
+  expect(text).not.toContain("Switch back");
   expect(text).not.toContain("This task is for");
   expect(text).not.toContain("Create");
-  expect(String(row(r)[0]!.props["aria-label"])).toStartWith("Viewing ");
+  expect(String(row(r)[0]!.props["aria-label"])).toStartWith("This chat is in ");
   const door = row(r)[0]!.findAll((n) => n.type === "a" && String(n.props.className).includes("is-door"))[0]!;
-  expect(String(door.props["aria-label"])).toStartWith("Switch back");
+  expect(String(door.props["aria-label"])).toStartWith("udf_2 on c");
+  expect(textOf(door)).toBe("udf_2 on c");
   const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
   act(() => btn.props.onClick());
   expect(opened).toEqual(["/u/Fused/GOES|"]);
 });
 
-test("a tab with no place of its own: no \"Viewing\", and the button reads \"New task\"", async () => {
+test("a tab with no place of its own: the button reads \"New task\"", async () => {
   const r = await mountChat("folder:/u/Fused/GOES", "/u/Fused/GOES", [], null);
   expect(row(r)).toHaveLength(1);
   const text = textOf(row(r)[0]!);
-  expect(text).not.toContain("Viewing");
-  expect(String(row(r)[0]!.props["aria-label"])).not.toContain("Viewing");
+  expect(text).toContain("Chat in");
+  expect(text).toContain("· not the open tab");
   const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
   expect(textOf(btn)).toBe("New task");
 });
 
-test("a folder that is only the fallback: no \"Viewing\", and the button says where it lands", async () => {
+test("a folder that is only the fallback: the button says where it lands", async () => {
   const r = await mountChat("folder:/u/Fused/GOES", null, [], "Fused", true);
   expect(row(r)).toHaveLength(1);
   const text = textOf(row(r)[0]!);
-  expect(text).not.toContain("Viewing");
+  expect(text).toContain("Chat in");
   expect(text).toContain("New task in Fused");
-  expect(String(row(r)[0]!.props["aria-label"])).not.toContain("Viewing");
 });
 
 test("the same canvas, another part of it: the same row", async () => {
@@ -177,7 +178,7 @@ test("a new chat's home on another file of the tab's folder: the row; on the tab
   expect(row(same)).toHaveLength(0);
 });
 
-test("the Switch back verb is a door to the chat's own folder, though it is the tab's place", async () => {
+test("the chat's name is a door to the chat's own folder, though it is the tab's place", async () => {
   const app = "/u/Fused/app/say-hi";
   const SID = "sess-folder-1";
   const folderChat = {

@@ -2,9 +2,10 @@
 // chat is open when they switch tab and talk and then find out they were
 // talking to another session"). The right panel's chat stays on its task when
 // the tab on the left moves to another place, so its composer's first row says
-// what the tab shows and offers the two ways out: "Viewing [tab's place]  ⇄
-// Switch back  ✎ New task here" (D1709). The card grows from the top; the box and the
-// tool row stay put.
+// which place the chat is in, that it is not the open tab, and offers the one
+// other way to go: "Chat in [chat's place ↗] · not the open tab   [✎ New task
+// in [tab's place]]" (D1709). The chat's name is the door back to its place.
+// The card grows from the top; the box and the tool row stay put.
 //
 // WHEN THE ROW SHOWS is a trial (owner, same day: "try out variants like
 // hiding it unless we click on composer … or when focus on right sidebar then
@@ -12,7 +13,7 @@
 // browser (`localStorage`), read by every panel chat at once.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
-import { ArrowLeftRight, SquarePen } from "lucide-react";
+import { ArrowUpRight, MessageCircle, SquarePen } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
@@ -24,11 +25,12 @@ const VARIANTS: { id: PlaceSwitchVariant; label: string }[] = [
   { id: "always", label: "Always show" },
   { id: "composer", label: "Show while typing in the composer" },
   { id: "panel", label: "Show while the side panel has focus" },
-  { id: "quiet", label: "Always show, accent while the side panel has focus" },
+  { id: "quiet", label: "Always show, dim until the side panel has focus" },
 ];
 const listeners = new Set<() => void>();
-/** The row's rungs (composer.css `[data-rung]`): 0 `Viewing [chip]` and both
- *  verbs, 1 the verbs alone, 2 `New task` without `here`. */
+/** The row's rungs (composer.css `[data-rung]`): 0 everything, 1 without
+ *  `· not the open tab`, 2 the button reads `New task` alone. The chat's place
+ *  is on every rung, cut in the middle when it must. */
 const RUNGS = 3;
 
 function readVariant(): PlaceSwitchVariant {
@@ -69,8 +71,9 @@ export interface PlaceSwitchRowProps {
   /** `place`: another place than the tab's. `where`: the same place, another
    *  part of it (a node, a file, the whole). Both draw alike. */
   tone: "place" | "where";
-  /** The door back to the chat's own place, drawn as a verb (PlaceTags
-   *  `joined` + `doorFace`); null-rendering when the place has no door. */
+  /** The door back to the chat's own place, its face the place's name
+   *  (PlaceTags `joined` + `doorFace` = `SwitchBackFace`); it renders nothing
+   *  when the place has no door, and the row then says the name in plain. */
   switchBack: ReactNode;
   /** The chat's place in full, for the row's hint. */
   placePath: string;
@@ -86,12 +89,18 @@ export interface PlaceSwitchRowProps {
   onNewTask: () => void;
 }
 
-/** The "Switch back" verb's face (handed to PlaceTags as `doorFace`). */
-export function SwitchBackFace() {
+/** A place's own name: the last part of its path. */
+export function placeName(placePath: string): string {
+  return placePath.replace(/\/+$/, "").split("/").pop() || placePath;
+}
+
+/** The face of the door back (handed to PlaceTags as `doorFace`): the chat's
+ *  place by name, and an arrow that says it goes there. */
+export function SwitchBackFace({ name }: { name: string }) {
   return (
     <>
-      <ArrowLeftRight size={13} strokeWidth={2} aria-hidden="true" />
-      <span>Switch back</span>
+      <MidName name={name} />
+      <ArrowUpRight size={12} strokeWidth={2} aria-hidden="true" />
     </>
   );
 }
@@ -111,20 +120,19 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
   };
   // ONE LINE, ALWAYS (Akshil, 2026-12-15: "should be one line only, never two
   // line"), and a ladder when it is short of room: the panel's width picks the
-  // rung (measured below, composer.css `[data-rung]`) — "Viewing [chip]" goes
-  // first, then the word "here"; the chip's name cuts in the middle. Whatever
-  // a rung leaves out, the row's hint says whole.
+  // rung (measured below, composer.css `[data-rung]`) — "· not the open tab"
+  // goes first, then the button's "in [place]"; the chat's name cuts in the
+  // middle. Whatever a rung leaves out, the row's hint says whole.
   const whereNew = here ?? "the default folder";
-  // What the tab shows: nothing when `here` is only where the task falls back to.
-  const viewing = here && !hereIsFallback ? here : null;
+  const tail = tone === "where" ? "not what's open" : "not the open tab";
   // WHAT A SHORT RUNG LEAVES OUT, in plain words, on hover (Akshil,
   // 2026-12-15): on the row itself.
-  const chatName = placePath.replace(/\/+$/, "").split("/").pop() || placePath;
+  const chatName = placeName(placePath);
   // The same place, another part of it, says so as gently.
   const plain =
     tone === "where"
-      ? `This chat is for ${chatName}, not what you have open. New task here starts one in ${here ?? "Fused"}.`
-      : `This chat is for ${chatName}, not the tab you're on. New task here starts one in ${here ?? "Fused"}.`;
+      ? `This chat is for ${chatName}, not what you have open. New task starts one in ${here ?? "Fused"}.`
+      : `This chat is for ${chatName}, not the tab you're on. New task starts one in ${here ?? "Fused"}.`;
   // THE RUNG IS MEASURED, NOT GUESSED FROM THE WIDTH: two short names fit the
   // whole sentence in a narrow panel, two long ones do not in a wide one. On
   // every resize (and new names) the row tries each rung from the fullest,
@@ -165,7 +173,7 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
       className={`c-place-switch is-${variant} tone-${tone}`}
       data-rung="0"
       role="note"
-      aria-label={viewing ? `Viewing ${viewing}. This chat is for ${placePath}.` : `This chat is for ${placePath}.`}
+      aria-label={`This chat is in ${placePath}, ${tail}.`}
       data-hint={plain}
       data-testid="place-switch-row"
       onContextMenu={onContextMenu}
@@ -175,28 +183,33 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="c-place-switch-line">
-        {viewing ? (
-          <span className="c-place-switch-view">
-            <span className="c-place-switch-words">Viewing</span>
-            <span className="c-place-switch-here" data-hint={viewing}>
-              <MidName name={viewing} />
-            </span>
-          </span>
-        ) : null}
-        <span className="c-place-switch-verbs">
+        {/* WHICH PLACE THE CHAT IS IN LEADS AND NEVER DROPS (Surya's
+            teammates, 2026-12-17: they could not tell which project the chat
+            was from, nor that it was not the tab's): the one bright thing on
+            the row, and the way back to it. */}
+        <span className="c-place-switch-where">
+          <MessageCircle className="c-place-switch-icon" size={13} strokeWidth={2} aria-hidden="true" />
+          <span className="c-place-switch-lead">Chat in</span>
           {switchBack}
-          <button type="button" className="c-place-switch-new" onClick={onNewTask} data-hint={`New task in ${whereNew}`}>
-            <SquarePen size={13} strokeWidth={2} aria-hidden="true" />
-            <span>
-              New task
-              {viewing ? (
-                <span className="c-place-switch-here-word"> here</span>
-              ) : here ? (
-                <span className="c-place-switch-here-word"> in {here}</span>
-              ) : null}
-            </span>
-          </button>
+          {/* No door to the place: its name in plain (composer.css hides this
+              one after a door). */}
+          <span className="c-place-switch-plain" data-hint={placePath}>
+            <MidName name={chatName} />
+          </span>
+          <span className="c-place-switch-tail">· {tail}</span>
         </span>
+        <button type="button" className="c-place-switch-new" onClick={onNewTask} data-hint={`New task in ${whereNew}`}>
+          <SquarePen size={13} strokeWidth={2} aria-hidden="true" />
+          <span className="c-place-switch-new-words">
+            New task
+            {here ? (
+              <span className="c-place-switch-in">
+                {" in "}
+                <span className="c-place-switch-name">{here}</span>
+              </span>
+            ) : null}
+          </span>
+        </button>
       </div>
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} /> : null}
     </div>

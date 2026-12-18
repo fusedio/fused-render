@@ -203,7 +203,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
-import { PlaceSwitchRow, SwitchBackFace } from "./ui/PlaceSwitchRow";
+import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
 import { TaskGitMenu } from "@shell/TaskGitMenu";
@@ -367,6 +367,9 @@ export interface ClaudeChatProps {
    *  its place's name and the press that opens a new chat there. Given, a
    *  chat whose place is not the active tab's says so in its composer. */
   newTaskHere?: NewTaskHere;
+  /** NO "BACK TO CHATS" IN THE HEAD (D1711; the workspace's panel beside the
+   *  Tasks page): the list Back would go to is the page beside the chat. */
+  noBack?: boolean;
   params: ChatParamsSource;
   /** A HOST stated this conversation's model/effort through `ChatMount`'s
    *  `model`/`effort` props, so the `model`/`effort` params on this mount's
@@ -7502,8 +7505,8 @@ function ChatBody(props: ChatBodyProps) {
             pageRoot={switchTone === "where" && switchAt.at.kind !== "canvas" ? null : (props.pageRoot ?? null)}
             sessionId={switchAt.sessionId}
             part="joined"
-            doorFace={<SwitchBackFace />}
-            doorFaceLabel="Switch back"
+            doorFace={<SwitchBackFace name={placeName(chipPath(switchAt.scope, switchAt.at))} />}
+            doorFaceLabel={placeName(chipPath(switchAt.scope, switchAt.at))}
           />
         }
         placePath={chipPath(switchAt.scope, switchAt.at)}
@@ -7797,7 +7800,9 @@ function ChatBody(props: ChatBodyProps) {
       className="c-task-head"
       {...(inChat && hidePaneBtn ? { preLead: hidePaneBtn } : {})}
       lead={
-        inChat
+        inChat && props.noBack
+          ? null
+          : inChat
           ? {
               kind: "back",
               label: "Back to chats",

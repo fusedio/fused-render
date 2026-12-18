@@ -197,9 +197,12 @@
 .ws-strip-bar.has-end > .ws-strip-new {
   margin-right: 0;
 }
+/* "New task" keeps Ask AI's seat, the box's far end (D1710: "don't move the
+   button"). The floor is the bordered button's own width with its margins,
+   so the 80px of D1624 still holds. */
 .ws-strip-end {
-  flex: 1 0 80px;
-  min-width: 80px;
+  flex: 1 0 100px;
+  min-width: 100px;
   display: flex;
   justify-content: flex-end;
   align-items: flex-start;
@@ -210,22 +213,32 @@
   align-items: center;
   gap: 5px;
   height: 24px;
-  margin: calc(var(--chrome-head-pad) + 2px + (var(--ws-strip-gap) + 1px) / 2) 6px 0 0;
-  padding: 0 6px;
-  border: none;
+  /* Centred in the bar's height, level with the panel head's × and ← across
+     the seam, not on the tab labels' lower line: a filled plate 2px low
+     reads as off (user, 2026-12-18). */
+  align-self: center;
+  margin: 0 8px 0 6px;
+  padding: 0 9px 0 7px;
+  /* A hairline outline and no fill (D1710; user, 2026-12-18: "i don't like
+     the dark shade on the button. can we make it borderd"): the fill comes
+     only under the pointer. */
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: none;
-  color: var(--fg-muted);
+  background: transparent;
+  color: var(--fg);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
+.ws-strip-ask > svg {
+  color: var(--fg-muted);
+}
 .ws-strip-ask:hover:not(:disabled) {
   color: var(--fg);
-  background: rgba(var(--tint), 0.1);
+  background: rgba(var(--tint), 0.08);
 }
 /* Greyed while the panel already shows the new chat it opens (D1627). */
 .ws-strip-ask:disabled {

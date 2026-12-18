@@ -212,12 +212,12 @@ describe('Terminal drawer', () => {
   });
 });
 
-describe('Ask AI', () => {
-  // The tab bar's Ask AI is the panel's new chat on the shown tab's folder
+describe('New task for this tab', () => {
+  // The tab bar's New task is the panel's new chat on the shown tab's folder
   // (D1624, D1626); the task rail on the left has no New task button of its own.
-  test('Ask AI opens the side panel composer on the workspace folder', async ({ app, screen }) => {
+  test('New task opens the side panel composer on the workspace folder', async ({ app, screen }) => {
     const panel = screen.getByRole('complementary', 'Side panel');
-    const newTask = screen.getByRole('button', 'Ask AI');
+    const newTask = screen.getByRole('button', 'New task for this tab');
     await app.open('/home');
     await newTask.waitFor();
 
