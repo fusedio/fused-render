@@ -1,10 +1,11 @@
-"""Blocked tasks retry themselves when usage is back or the account changes
-(D1717): `fused_render.server.auto_retry`, its eligibility rule
-(`tasks.auto_retry_road`) and the send-once joins it leans on
+"""Blocked tasks retry themselves (D1717): `fused_render.server.auto_retry` —
+one probe task per cycle, the limit's own reset time, an account change — its
+eligibility rule (`tasks.auto_retry_road`) and the send-once joins it leans on
 (`schedule.resay`, `schedule._resend`).
 
-Every pass is driven by hand (`auto_retry.run_pass`) with the usage reader and
-the account read stood in for; nothing spawns and nothing reads ~/.claude.
+Every pass is driven by hand (`auto_retry.run_pass`, on a monotonic clock the
+tests move) with the usage reader and the account read stood in for; nothing
+spawns and nothing reads ~/.claude.
 """
 import json
 import os
@@ -55,6 +56,7 @@ def state_dir(tmp_path, monkeypatch):
     d.mkdir(parents=True)
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(d))
     monkeypatch.setattr(sessions_mod, "STATE_DIR", str(d))
+    monkeypatch.setattr(drafts, "STATE_DIR", str(d))
     return d
 
 
@@ -70,6 +72,7 @@ def _quiet(monkeypatch):
     monkeypatch.setattr(schedule, "_run_live", lambda session, target: False)
     monkeypatch.setattr(schedule, "_fresh_host", lambda entry: None)
     monkeypatch.setattr(registry, "enabled_ids", lambda: ["claude"])
+    _MONO[0] = 10_000.0
     yield
     tasks_mod.reset_cache()
     auto_retry.reset_for_tests()
@@ -92,16 +95,14 @@ def spawned(monkeypatch):
 
 
 class Plan:
-    """The usage endpoint stood in for, and the sign-in written where Claude
-    Code keeps it (`.claude.json` under CLAUDE_CONFIG_DIR)."""
+    """The usage endpoint stood in for (display only: it decides nothing), and
+    the sign-in written where Claude Code keeps it (`.claude.json` under
+    CLAUDE_CONFIG_DIR)."""
 
     def __init__(self, config_dir):
         self.config = config_dir / ".claude.json"
-        self.full = False
-        self.state = "ok"
-        self.scoped: list = []
-        self.fetched_at = None  # None: the read is fresh
         self.reads = 0
+        self.broken = False
         self._writes = 0
         self.account = "a@example.com"
 
@@ -120,16 +121,10 @@ class Plan:
     def usage(self, force=False):
         assert not force, "the job never forces a read"
         self.reads += 1
-        if self.state != "ok":
-            return {"state": self.state, "limits": [], "spend": None,
-                    "fetched_at": None, "now": time.time()}
-        return {"state": "ok", "stale": False,
-                "fetched_at": self.fetched_at or time.time(),
-                "spend": None, "limits": [{
-                    "key": "session", "label": "Current session",
-                    "window": "short", "percent": 100.0 if self.full else 20.0,
-                    "resets_at": time.time() + 3600, "severity": "normal"},
-                    *self.scoped]}
+        if self.broken:
+            raise RuntimeError("429 Retry-After: 3600")
+        return {"state": "ok", "stale": False, "fetched_at": time.time(),
+                "spend": None, "limits": []}
 
 
 @pytest.fixture()
@@ -137,10 +132,6 @@ def plan(tmp_path, monkeypatch):
     config = tmp_path / "claude-config"
     config.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    for name in auto_retry._API_LOGIN_ENV:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(claude_usage, "no_plan_token", lambda: False)
-    monkeypatch.setattr(auto_retry, "_claude_default_model", lambda: "")
     p = Plan(config)
     monkeypatch.setattr(claude_usage, "usage", p.usage)
     return p
@@ -180,10 +171,12 @@ def _api_error(text, offset):
     return row
 
 
-def _limit(offset):
+def _limit(offset, resets_in=3600.0):
+    """The usage-limit row; `resets_in` None: one that names no reset."""
     row = _api_error("You've hit your session limit · resets 7:20pm", offset)
-    row["quotaLimits"] = {"status": "rejected", "rateLimitType": "five_hour",
-                          "resetsAt": int(time.time() + 3600)}
+    if resets_in is not None:
+        row["quotaLimits"] = {"status": "rejected", "rateLimitType": "five_hour",
+                              "resetsAt": int(time.time() + resets_in)}
     return row
 
 
@@ -204,27 +197,54 @@ def _write(projects_dir, sid, records, cwd):
     return path
 
 
-def _limited(projects_dir, target, ago=900.0):
-    _write(projects_dir, LIMITED, [_user("wire up the chart", -ago),
-                                   _limit(-ago + 10)], target)
+def _limited(projects_dir, target, ago=900.0, resets_in=3600.0,
+             sid=LIMITED):
+    _write(projects_dir, sid, [_user("wire up the chart", -ago),
+                               _limit(-ago + 10, resets_in)], target)
 
 
-def _broken(projects_dir, target, ago=900.0):
-    _write(projects_dir, BROKEN, [
+def _broken(projects_dir, target, ago=900.0, sid=BROKEN):
+    _write(projects_dir, sid, [
         _user("fix the build", -ago),
         _api_error("Claude Code can't use your Claude subscription", -ago + 10)],
         target)
 
 
-def _pass(**kw):
+#: The job's monotonic clock, moved by the tests (`_pass`'s `advance`).
+_MONO = [10_000.0]
+
+
+def _pass(advance=0.0, **kw):
     tasks_mod.reset_cache()
+    _MONO[0] += advance
+    kw.setdefault("mono", _MONO[0])
     return auto_retry.run_pass(**kw)
 
 
-def _read_pass():
-    """A pass that reads usage again (the ten minutes gone by)."""
-    auto_retry._state.usage_at = None
-    return _pass()
+def _cycle_pass(**kw):
+    """A pass one probe cycle later."""
+    return _pass(advance=auto_retry.cycle_s() + 1, **kw)
+
+
+def _probe_entry():
+    """The scheduler entry of the probe out."""
+    probe = auto_retry._state.probes["claude"]
+    return next(e for e in schedule.list_entries() if e["id"] == probe.entry_id)
+
+
+def _settle(projects_dir, turn, api_error=None):
+    """The probe's turn ends: `turn` stamped on its entry, and `api_error`
+    (words) written as the transcript's last row when it ended on one."""
+    entry = _probe_entry()
+    sid = entry.get("session_id") or entry.get("claude_session_id")
+    # The run learned its session, as a real one does.
+    schedule._update(entry["id"], state=schedule.SENT, turn=turn,
+                     turn_at=_iso(1), claude_session_id=sid)
+    if api_error is not None:
+        path = projects_dir / ("-encoded-" + sid) / f"{sid}.jsonl"
+        with open(path, "a") as f:
+            f.write(json.dumps(dict(_api_error(api_error, 2), sessionId=sid,
+                                    uuid=f"{sid}-err")) + "\n")
 
 
 def _tool_use(offset):
@@ -241,68 +261,147 @@ def _by_session(spawned):
 # --------------------------------------------------------------- the rule
 
 
-def test_room_retries_a_limited_and_a_broken_task_once_each(
+def test_one_probe_goes_and_nothing_else_while_its_verdict_is_open(
         projects_dir, target, plan, spawned):
-    _limited(projects_dir, target)
-    _broken(projects_dir, target)
+    _broken(projects_dir, target, ago=900.0)
+    _broken(projects_dir, target, ago=1200.0, sid="sess-b2")
     report = _pass()
-    assert report["retried"] == 2
-    assert _by_session(spawned) == [BROKEN, LIMITED]
-    # The limit stopped the first message before Claude said anything: its
-    # words go again (D1707); the broken chat's typed words are said again.
-    assert {c["session_id"]: c["message"] for c in spawned} == {
-        LIMITED: "wire up the chart", BROKEN: "fix the build"}
-    # The next tick, with the retries in flight: nothing more.
+    assert report["probed"] == ["sess-b2"]  # the OLDEST account failure
+    assert _by_session(spawned) == ["sess-b2"]
+    assert spawned[0]["message"] == "fix the build"
+    # Still no verdict, a cycle later: nothing else goes.
+    report = _cycle_pass()
+    assert report.get("probed", []) == [] and len(spawned) == 1
+
+
+def test_a_served_probe_releases_the_rest_paced(projects_dir, target, plan,
+                                                spawned, monkeypatch):
+    monkeypatch.setattr(auto_retry, "MAX_PER_PASS", 2)
+    _broken(projects_dir, target, ago=600.0)
+    for i in range(3):
+        _broken(projects_dir, target, ago=900.0 + i * 60, sid=f"sess-b{i}")
+    assert _pass()["probed"] == ["sess-b2"]
+    _settle(projects_dir, "ok")
+    report = _pass()
+    assert report["verdicts"] == {"claude": auto_retry.WORKS}
+    assert report["retried"] == 2 and report["skipped"]["paced"] == 1
+    assert _pass()["retried"] == 1  # the rest on the next tick
+    assert len(spawned) == 4
+    # The release is over: nothing more, and no probe before the next cycle.
     assert _pass().get("retried", 0) == 0
-    assert len(spawned) == 2
+    assert len(spawned) == 4
+    assert "claude" not in auto_retry._state.release
 
 
-def test_exhausted_usage_retries_nothing(projects_dir, target, plan, spawned):
-    plan.full = True
-    _limited(projects_dir, target)
-    _broken(projects_dir, target)
-    report = _pass()
-    assert report["retried"] == 0 and report["skipped"]["no_usage"] == 2
-    assert spawned == []
-
-
-def test_unreadable_usage_alone_retries_nothing(projects_dir, target, plan,
-                                                spawned):
-    plan.state = "error"
-    _limited(projects_dir, target)
-    assert _pass()["retried"] == 0
-    assert spawned == []
-
-
-def test_an_account_switch_retries_once_even_when_usage_is_unreadable(
+def test_an_account_failure_holds_the_rest_and_the_next_cycle_probes_it_again(
         projects_dir, target, plan, spawned):
-    plan.state = "error"
-    _limited(projects_dir, target)
-    assert _pass()["retried"] == 0  # the first look only learns the account
-    plan.account = "b@example.com"
-    assert _pass()["retried"] == 1
+    _broken(projects_dir, target, ago=900.0)
+    _broken(projects_dir, target, ago=1200.0, sid="sess-b2")
+    assert _pass()["probed"] == ["sess-b2"]
+    _settle(projects_dir, "failed",
+            api_error="Claude Code can't use your Claude subscription")
+    report = _pass()
+    assert report["verdicts"] == {"claude": auto_retry.FAILS}
+    assert len(spawned) == 1  # nothing else went
+    assert _pass(advance=60.0).get("probed", []) == []  # inside the cycle
+    # The next cycle probes the same oldest task again.
+    assert _cycle_pass()["probed"] == ["sess-b2"]
+    assert _by_session(spawned) == ["sess-b2", "sess-b2"]
+
+
+def test_a_failure_about_the_task_says_the_account_works(
+        projects_dir, target, plan, spawned):
+    _broken(projects_dir, target, ago=900.0)
+    _broken(projects_dir, target, ago=1200.0, sid="sess-b2")
+    _pass()
+    _settle(projects_dir, "failed")  # no API-error row: a crash mid-work
+    report = _pass()
+    assert report["verdicts"] == {"claude": auto_retry.WORKS}
+    assert report["retried"] == 1
+    assert _by_session(spawned) == sorted([BROKEN, "sess-b2"])
+
+
+def test_a_running_probe_that_replied_says_the_account_works(
+        projects_dir, target, plan, spawned):
+    _broken(projects_dir, target)
+    _pass()
+    path = projects_dir / ("-encoded-" + BROKEN) / f"{BROKEN}.jsonl"
+    with open(path, "a") as f:
+        f.write(json.dumps(dict(_tool_use(2), sessionId=BROKEN,
+                                uuid="t")) + "\n")
+    assert _pass()["verdicts"] == {"claude": auto_retry.WORKS}
+
+
+def test_a_limit_waits_for_its_reset_then_goes_with_no_page_open(
+        projects_dir, target, plan, spawned):
+    _limited(projects_dir, target, resets_in=3600.0)
+    assert _pass().get("probed", []) == []
+    assert _cycle_pass(now=time.time() + 1800).get("probed", []) == []
+    # The reset plus the comeback's grace: it goes, whatever the cycle says.
+    later = time.time() + 3600 + schedule.COMEBACK_GRACE_S + 5
+    assert _pass(advance=1.0, now=later)["probed"] == [LIMITED]
     assert _by_session(spawned) == [LIMITED]
-    # That retry failed (B is limited too): no second try on the same change.
-    retry = [e for e in schedule.list_entries() if "retry_of" in e][-1]
-    schedule._update(retry["id"], state=schedule.SENT, turn="failed",
-                     turn_at=_iso(-1))
-    assert _pass().get("retried", 0) == 0
+
+
+def test_a_limit_past_its_reset_reads_done_and_still_goes(
+        projects_dir, target, plan, spawned):
+    _limited(projects_dir, target, ago=7200.0, resets_in=-600.0)
+    row = {r["key"]: r for r in tasks_mod._task_rows()}[LIMITED]
+    assert row["status"] == "done" and row["auto_retry"] is False
+    assert _pass()["probed"] == [LIMITED]
+
+
+def test_a_limit_with_no_reset_time_follows_the_cycle(projects_dir, target,
+                                                      plan, spawned):
+    _limited(projects_dir, target, resets_in=None)
+    assert _pass()["probed"] == [LIMITED]
+
+
+def test_an_account_change_probes_at_once_even_before_the_reset(
+        projects_dir, target, plan, spawned):
+    _limited(projects_dir, target, resets_in=3600.0)
+    assert _pass().get("probed", []) == []  # learns the account
+    plan.account = "b@example.com"
+    assert _pass(advance=60.0)["probed"] == [LIMITED]
+    # One probe per change: its failure is an ordinary verdict.
+    _settle(projects_dir, "failed", api_error="You've hit your session limit")
+    assert _pass(advance=60.0)["verdicts"] == {"claude": auto_retry.FAILS}
     assert len(spawned) == 1
 
 
-def test_an_account_switch_beats_exhausted_usage(projects_dir, target, plan,
-                                                 spawned):
-    plan.full = True
-    _broken(projects_dir, target)
+def test_a_due_comeback_is_not_doubled(projects_dir, target, plan, spawned):
+    _limited(projects_dir, target, ago=1800.0, resets_in=-120.0)
+    schedule.create(str(target), schedule.COMEBACK_PROMPT,
+                    datetime.fromtimestamp(time.time() - 60, timezone.utc),
+                    session_id=LIMITED, title=schedule.COMEBACK_TITLE)
     _pass()
-    plan.account = "b@example.com"
-    assert _pass()["retried"] == 1
-    assert _by_session(spawned) == [BROKEN]
+    assert spawned == []  # the scheduler's comeback is the one that goes
+
+
+def test_no_usage_read_is_needed_to_retry(projects_dir, target, plan, spawned):
+    plan.broken = True  # the usage endpoint throttled for an hour
+    _broken(projects_dir, target)
+    assert _pass()["probed"] == [BROKEN]
+    assert plan.reads == 1  # still read once, for the chip
+
+
+def test_an_abandoned_probe_makes_way_after_its_cycles(
+        projects_dir, target, plan, spawned):
+    _broken(projects_dir, target, ago=900.0)
+    _broken(projects_dir, target, ago=1200.0, sid="sess-b2")
+    _pass()
+    cycle = auto_retry.cycle_s()
+    assert _pass(advance=cycle * (auto_retry.ABANDON_CYCLES - 1)).get(
+        "probed", []) == []
+    report = _pass(advance=cycle + 1)
+    assert report["verdicts"] == {"claude": auto_retry.GONE}
+    # Its own task's send is still in flight (`_going`): the next oldest goes.
+    assert report["probed"] == [BROKEN]
 
 
 def test_a_block_older_than_seven_days_is_left(projects_dir, target, plan,
                                               spawned):
-    _limited(projects_dir, target, ago=8 * 86400.0)
+    _limited(projects_dir, target, ago=8 * 86400.0, resets_in=None)
     _broken(projects_dir, target, ago=8 * 86400.0)
     assert _pass().get("considered", 0) == 0
     assert spawned == []
@@ -316,15 +415,23 @@ def test_an_archived_task_is_left(client, projects_dir, target, plan, spawned):
     assert spawned == []
 
 
+def test_a_task_archived_after_the_listing_is_left(projects_dir, target, plan,
+                                                  spawned, monkeypatch):
+    _broken(projects_dir, target)
+    monkeypatch.setattr(tasks_mod, "_filed_on_disk", lambda key: True)
+    assert _pass()["skipped"] == {"archived": 1}
+    assert spawned == []
+
+
 def test_a_running_session_is_left_and_looked_at_again(
         projects_dir, target, plan, spawned, monkeypatch):
     _broken(projects_dir, target)
     monkeypatch.setattr(schedule, "_run_live", lambda session, t: True)
     report = _pass()
     assert report["skipped"] == {"busy": 1} and spawned == []
-    # The run ends: the next tick takes it, on the same reading.
+    # The run ends: the next tick takes it.
     monkeypatch.setattr(schedule, "_run_live", lambda session, t: False)
-    assert _pass()["retried"] == 1
+    assert _pass(advance=60.0)["probed"] == [BROKEN]
 
 
 def test_a_retry_already_going_is_joined_not_repeated(
@@ -359,6 +466,10 @@ def test_the_rule_skips_rows_waiting_on_a_person_or_not_blocked():
     # …one already due is the scheduler's to send.
     assert tasks_mod.auto_retry_road({**limited, "next_run": now - 5},
                                      now) == ("", "")
+    # A limit past its reset reads done and is still the job's.
+    past = {**base, "status": "done", "blocked_reason": "", "messages": [
+        {**base["messages"][0], "limit_resets_at": now - 60}]}
+    assert tasks_mod.auto_retry_road(past, now) == ("limit", "")
     # A scheduled message is resent by its entry, when its run learned this
     # row's session.
     sched = {**base, "status": "blocked", "messages": [
@@ -369,6 +480,10 @@ def test_the_rule_skips_rows_waiting_on_a_person_or_not_blocked():
     assert tasks_mod.auto_retry_road(sched, now, ctx) == ("resend", "e1")
     ctx = tasks_mod.RetryContext(
         [{"id": "e1", "claude_session_id": "other"}], {}, None)
+    assert tasks_mod.auto_retry_road(sched, now, ctx) == ("", "")
+    # One that NAMED a conversation and never learned one: a resend would
+    # open a new conversation, so the job leaves it.
+    ctx = tasks_mod.RetryContext([{"id": "e1", "session_id": "s"}], {}, None)
     assert tasks_mod.auto_retry_road(sched, now, ctx) == ("", "")
 
 
@@ -401,15 +516,15 @@ def test_the_row_says_which_tasks_the_job_takes(client, projects_dir, target,
 
 def test_one_task_raising_never_stops_the_pass(projects_dir, target, plan,
                                               spawned, monkeypatch):
-    _limited(projects_dir, target)
-    _broken(projects_dir, target)
+    _limited(projects_dir, target, ago=900.0, resets_in=None)
+    _broken(projects_dir, target, ago=1500.0)
 
     def boom(*a, **kw):
         raise RuntimeError("disk on fire")
 
     monkeypatch.setattr(schedule, "resay", boom)
     report = _pass()
-    assert report["retried"] == 1 and report["skipped"] == {"error": 1}
+    assert report["probed"] == [LIMITED] and report["skipped"] == {"error": 1}
     assert _by_session(spawned) == [LIMITED]
 
 
@@ -417,13 +532,12 @@ def test_pacing_stops_at_the_session_cap(projects_dir, target, plan, spawned,
                                          monkeypatch):
     from fused_render import session_cap
 
-    _limited(projects_dir, target)
     _broken(projects_dir, target)
     monkeypatch.setattr(session_cap, "at_cap", lambda: True)
     report = _pass()
-    assert report["retried"] == 0 and report["skipped"]["paced"] == 2
+    assert report["probed"] == [] and report["skipped"]["paced"] == 1
     monkeypatch.setattr(session_cap, "at_cap", lambda: False)
-    assert _pass()["retried"] == 2  # the backlog goes on the next tick
+    assert _pass(advance=60.0)["probed"] == [BROKEN]  # on the next tick
 
 
 # ------------------------------------------------------- send once (finding E)
@@ -516,11 +630,11 @@ def test_the_loop_starts_as_a_machine_duty_and_stops(monkeypatch):
     auto_retry._starter.reset_for_tests()
 
 
-def test_the_interval_env_sets_the_usage_cadence(monkeypatch):
+def test_the_interval_env_sets_the_probe_cycle(monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_AUTO_RETRY_SECONDS", "20")
-    assert auto_retry.usage_every_s() == 20.0 and auto_retry.tick_s() == 20.0
+    assert auto_retry.cycle_s() == 20.0 and auto_retry.tick_s() == 20.0
     monkeypatch.setenv("FUSED_RENDER_AUTO_RETRY_SECONDS", "nope")
-    assert auto_retry.usage_every_s() == 600.0 and auto_retry.tick_s() == 60.0
+    assert auto_retry.cycle_s() == 600.0 and auto_retry.tick_s() == 60.0
 
 
 # ----------------------------------------------- review round 2 (D1717)
@@ -536,7 +650,9 @@ def _no_session_entry(target, words="pull the news"):
 def test_an_entry_that_never_got_a_session_is_asked_again_once(
         target, plan, spawned):
     entry = _no_session_entry(target)
-    assert _pass()["retried"] == 1
+    # A task-level failure, alone: its one retry, no probe.
+    report = _pass()
+    assert report["retried"] == 1 and report["probed"] == []
     assert len(spawned) == 1
     reask = [e for e in schedule.list_entries()
              if e.get("resent_from") == entry["id"]]
@@ -546,7 +662,7 @@ def test_an_entry_that_never_got_a_session_is_asked_again_once(
     schedule._update(reask[0]["id"], state=schedule.SENT, turn="failed",
                      turn_at=_iso(-1))
     for _ in range(3):
-        _read_pass()
+        _cycle_pass()
     assert [e["id"] for e in schedule.list_entries()
             if e.get("resent_from") == entry["id"]] == [reask[0]["id"]]
     assert len(spawned) == 1
@@ -617,7 +733,7 @@ def test_a_long_prompt_is_said_again_whole(client, projects_dir, target, plan,
         _user(words, -900), _api_error("API Error: overloaded", -890)], target)
     row = {r["key"]: r for r in tasks_mod._task_rows()}[BROKEN]
     assert len(row["messages"][0]["body"]) < len(words.strip())
-    assert _pass()["retried"] == 1
+    assert _pass()["probed"] == [BROKEN]
     assert spawned[0]["message"] == words.strip()
     # The press says the same, from the cut words it holds.
     schedule._update(next(e["id"] for e in schedule.list_entries()
@@ -636,7 +752,7 @@ def test_a_turn_claude_had_worked_in_is_resumed_not_restarted(
     _write(projects_dir, BROKEN, [
         _user("migrate the database", -900), _tool_use(-895),
         _api_error("API Error: overloaded", -890)], target)
-    assert _pass()["retried"] == 1
+    assert _pass()["probed"] == [BROKEN]
     assert spawned[0]["message"] == schedule.RETRY_CONTINUE_PROMPT
     # The press: the same rule.
     schedule._update(next(e["id"] for e in schedule.list_entries()
@@ -657,24 +773,6 @@ def test_unreadable_words_are_never_guessed(projects_dir, target):
     assert tasks_mod.resay_words(str(path), "someone-else") is None
     assert tasks_mod.resay_words("", f"{BROKEN}-0") is None
     assert tasks_mod.resay_words(str(path) + ".gone", "") is None
-
-
-def test_a_login_with_no_plan_reads_as_room_and_signed_out_does_not(
-        projects_dir, target, plan, spawned, monkeypatch):
-    plan.state = "signed_out"
-    _broken(projects_dir, target)
-    assert _pass()["retried"] == 0  # really signed out: no evidence
-    monkeypatch.setattr(claude_usage, "no_plan_token", lambda: True)
-    assert _read_pass()["retried"] == 1
-    assert _by_session(spawned) == [BROKEN]
-
-
-def test_an_api_key_login_reads_as_room(projects_dir, target, plan, spawned,
-                                        monkeypatch):
-    plan.state = "signed_out"
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    _limited(projects_dir, target)
-    assert _pass()["retried"] == 1
 
 
 def test_the_row_says_no_when_its_agent_is_switched_off(
@@ -719,9 +817,8 @@ def test_a_joined_press_keeps_the_composer_draft(client, projects_dir, target,
     assert drafts.get_chat(BROKEN)["text"] == "the next thought"
 
 
-def test_a_task_that_keeps_failing_never_starves_the_rest(
+def test_a_refused_probe_makes_way_for_the_next_oldest(
         projects_dir, target, plan, spawned, monkeypatch):
-    monkeypatch.setattr(auto_retry, "MAX_PER_PASS", 1)
     _broken(projects_dir, target, ago=900.0)
     _write(projects_dir, "sess-older", [
         _user("tidy the docs", -1800),
@@ -733,20 +830,17 @@ def test_a_task_that_keeps_failing_never_starves_the_rest(
         return {"ok": False}
 
     monkeypatch.setattr(schedule, "resay", refuse)
-    report = _pass(mono=1000.0)
-    # A refusal is an attempt: the cap is spent and the other waits.
-    assert report["skipped"] == {"refused": 1, "paced": 1}
-    assert tried == [BROKEN]  # the newest block first…
-    auto_retry._state.usage_at = None
-    _pass(mono=2000.0)
-    assert tried == [BROKEN, "sess-older"]  # …then the one never tried
+    report = _pass()
+    assert report["skipped"] == {"refused": 2} and report["probed"] == []
+    assert tried == ["sess-older", BROKEN]  # the oldest first, then the next
 
 
 def test_one_transcript_walk_per_pass_for_limit_retries(
         projects_dir, target, plan, spawned, monkeypatch):
-    _limited(projects_dir, target)
+    _limited(projects_dir, target, resets_in=None)
     _write(projects_dir, "sess-limited-2", [
-        _user("draw the map", -1200), _limit(-1190)], target)
+        _user("draw the map", -1200), _limit(-1190, None)], target)
+    auto_retry._state.release["claude"] = set()  # the account works
     seen = []
     real = tasks_mod.limit_retry
 
@@ -759,7 +853,7 @@ def test_one_transcript_walk_per_pass_for_limit_retries(
     assert len(seen) == 2 and seen[0] is not None and seen[0] is seen[1]
 
 
-def test_the_cadence_runs_on_the_monotonic_clock(plan):
+def test_the_chip_read_runs_on_the_monotonic_clock(plan):
     wall = time.time()
     _pass(now=wall, mono=5000.0)
     assert plan.reads == 1
@@ -772,13 +866,12 @@ def test_the_cadence_runs_on_the_monotonic_clock(plan):
 
 def test_a_switch_made_while_the_app_was_closed_is_seen(
         projects_dir, target, plan, spawned):
-    plan.state = "error"
     _limited(projects_dir, target)
     _pass()  # learns A, and keeps it on disk
     assert spawned == []
     auto_retry.reset_for_tests()  # the app restarts…
     plan.account = "b@example.com"  # …after a switch made while it was closed
-    assert _pass()["retried"] == 1
+    assert _pass()["probed"] == [LIMITED]
     stored = tasks_store.load_state(tasks_mod.AUTO_RETRY_FILE)["accounts"]
     assert "b@example.com" not in json.dumps(stored)  # a hash, not the email
 
@@ -798,27 +891,6 @@ def test_claude_json_is_parsed_again_only_when_it_moved(plan, monkeypatch):
     assert auto_retry._account_of("claude") != first and len(parses) == 2
 
 
-def test_a_per_model_window_holds_back_only_its_own_family(
-        projects_dir, target, plan, spawned, monkeypatch):
-    now = time.time()
-    opus_full = {"key": "weekly_scoped:Opus", "percent": 100.0,
-                 "resets_at": now + 86400}
-    auto_retry._state.room["claude"] = (auto_retry.ROOM, now, [opus_full])
-    assert auto_retry._room_for("claude", "sonnet", now) == now
-    assert auto_retry._room_for("claude", "opus", now) == 0.0
-    assert auto_retry._room_for("claude", "", now) == now  # not known: not held
-    assert auto_retry._family("claude-opus-5-5") == "opus"
-    # A task naming no model runs on the global default: Opus here — held.
-    plan.scoped = [opus_full]
-    monkeypatch.setattr(auto_retry, "_claude_default_model",
-                        lambda: "claude-opus-5-5")
-    _broken(projects_dir, target)
-    assert _pass()["skipped"] == {"no_usage": 1}
-    # …Sonnet: the Opus window is not its own.
-    monkeypatch.setattr(auto_retry, "_claude_default_model", lambda: "sonnet")
-    assert _read_pass()["retried"] == 1
-
-
 def test_the_switch_rings_the_listing(client, monkeypatch):
     rung = []
     monkeypatch.setattr(tasks_watch, "notify_all", lambda: rung.append(1))
@@ -826,17 +898,6 @@ def test_the_switch_rings_the_listing(client, monkeypatch):
                    json={"auto_retry_blocked": False})
     assert r.status_code == 200, r.text
     assert rung == [1]
-
-
-def test_a_cached_read_older_than_the_block_waits_for_the_next(
-        projects_dir, target, plan, spawned):
-    plan.fetched_at = time.time() - 3600  # held from before the task broke
-    _broken(projects_dir, target)
-    report = _pass()
-    assert report["retried"] == 0
-    assert report["skipped"] == {"waiting_for_newer_read": 1}
-    plan.fetched_at = None
-    assert _read_pass()["retried"] == 1
 
 
 def test_a_press_and_a_pass_join_under_the_lock(client, projects_dir, target,
@@ -851,7 +912,7 @@ def test_a_press_and_a_pass_join_under_the_lock(client, projects_dir, target,
         "session_id": BROKEN, "target": str(target),
         "message": "fix the build"})
     assert r.status_code == 200, r.text
-    assert _pass()["retried"] == 1  # joined, not sent
+    assert _pass()["probed"] == [BROKEN]  # joined, not sent
     assert len(spawned) == 1
     # A scheduled message: a press and a pass on `resend`.
     original = schedule.create(str(target), "pull the news",
@@ -884,3 +945,138 @@ def test_two_asks_in_the_same_instant_make_one_message(target, monkeypatch):
     assert len(calls) == 1
     assert len({r["entry"]["id"] for r in results}) == 1
     assert [r["created"] for r in results].count(True) == 1
+
+
+# ----------------------------------------------- review round 3 (CodeRabbit #3065)
+
+
+def test_a_reask_that_never_went_is_a_refusal(client, projects_dir, target,
+                                              plan, spawned, monkeypatch):
+    _broken(projects_dir, target)
+    drafts.put_chat(BROKEN, "half a thought")
+
+    def wont_start(entry):
+        schedule._update(entry["id"], state=schedule.ERROR,
+                         error="claude would not start")
+
+    monkeypatch.setattr(schedule, "_send", wont_start)
+    r = client.post("/api/schedule/resay", headers=WRITE, json={
+        "session_id": BROKEN, "target": str(target),
+        "message": "fix the build"})
+    assert r.status_code == 409, r.text
+    assert "claude would not start" in r.json()["error"]
+    assert drafts.get_chat(BROKEN)["text"] == "half a thought"  # kept
+
+
+def test_a_draft_saved_while_the_retry_starts_survives(
+        client, projects_dir, target, plan, spawned, monkeypatch):
+    _broken(projects_dir, target)
+    drafts.put_chat(BROKEN, "half a thought")
+    real = schedule.resay
+
+    def resay_then_save(*a, **kw):
+        out = real(*a, **kw)
+        drafts.put_chat(BROKEN, "typed in another window")
+        return out
+
+    monkeypatch.setattr(schedule, "resay", resay_then_save)
+    r = client.post("/api/schedule/resay", headers=WRITE, json={
+        "session_id": BROKEN, "target": str(target),
+        "message": "fix the build"})
+    assert r.status_code == 200, r.text
+    assert drafts.get_chat(BROKEN)["text"] == "typed in another window"
+
+
+def test_a_stale_continue_joins_the_retry_going(target, spawned):
+    first = schedule.resay(BROKEN, str(target), "fix the build")
+    again = schedule.resay(BROKEN, str(target), schedule.RETRY_CONTINUE_PROMPT)
+    assert not again["created"]
+    assert again["entry"]["id"] == first["entry"]["id"]
+    assert len(spawned) == 1
+
+
+def test_a_message_that_never_ran_starts_no_streak():
+    now = time.time()
+    cancelled = {"kind": "scheduled", "state": schedule.CANCELLED,
+                 "entry_id": "c", "body": "later", "at": now - 60,
+                 "ran_at": 0.0}
+    old = {"kind": "chat", "state": "sent", "entry_id": "", "body": "hi",
+           "at": now - 8 * 86400, "ran_at": now - 8 * 86400, "anchor": "u"}
+    row = {"key": "k", "messages": [cancelled, old], "last_active": now}
+    ctx = tasks_mod.RetryContext([{"id": "c"}], {}, None)
+    assert tasks_mod.blocked_since(row, ctx) == now - 8 * 86400
+
+
+# ------------------------------------------------- failure kinds (D1717)
+
+
+TOO_LONG = ('API Error: 400 {"type":"error","error":{"type":'
+            '"invalid_request_error","message":"Prompt is too long"}}')
+
+
+def _too_long(projects_dir, target, sid=BROKEN, ago=900.0):
+    _write(projects_dir, sid, [_user("summarise the repo", -ago),
+                               _api_error(TOO_LONG, -ago + 10)], target)
+
+
+def test_a_request_the_api_rejected_is_a_task_failure(projects_dir, target):
+    _too_long(projects_dir, target)
+    _limited(projects_dir, target)
+    _write(projects_dir, "sess-529", [
+        _user("go", -900), _api_error("API Error: 529 Overloaded", -890)],
+        target)
+    rows = {r["key"]: r for r in tasks_mod._task_rows()}
+    ctx = tasks_mod.retry_context()
+    assert tasks_mod.failure_kind(rows[BROKEN], ctx) == tasks_mod.FAIL_TASK
+    assert tasks_mod.failure_kind(rows[LIMITED], ctx) == tasks_mod.FAIL_ACCOUNT
+    assert tasks_mod.failure_kind(rows["sess-529"], ctx) == \
+        tasks_mod.FAIL_ACCOUNT
+
+
+def test_a_task_failure_gets_one_retry_per_streak_across_restarts(
+        projects_dir, target, plan, spawned):
+    _too_long(projects_dir, target)
+    assert _pass()["retried"] == 1
+    assert len(spawned) == 1
+    reask = next(e for e in schedule.list_entries() if e.get("resay_of"))
+    schedule._update(reask["id"], state=schedule.SENT, turn="failed",
+                     turn_at=_iso(1), claude_session_id=BROKEN)
+    assert _cycle_pass().get("retried", 0) == 0
+    auto_retry.reset_for_tests()  # the app restarts: no second retry
+    assert _cycle_pass().get("retried", 0) == 0
+    assert len(spawned) == 1
+    row = {r["key"]: r for r in tasks_mod._task_rows()}[BROKEN]
+    assert row["status"] == "blocked" and row["auto_retry"] is False
+
+
+def test_only_task_failures_each_get_their_retry_without_a_probe(
+        projects_dir, target, plan, spawned):
+    _too_long(projects_dir, target)
+    _too_long(projects_dir, target, sid="sess-long-2", ago=1200.0)
+    report = _pass()
+    assert report["retried"] == 2 and report["probed"] == []
+    assert "claude" not in auto_retry._state.probes
+
+
+def test_task_failures_wait_for_the_account_beside_them(
+        projects_dir, target, plan, spawned):
+    _too_long(projects_dir, target)
+    _broken(projects_dir, target, sid="sess-seat", ago=1200.0)
+    report = _pass()
+    assert report["probed"] == ["sess-seat"] and report["retried"] == 0
+    _settle(projects_dir, "ok")
+    assert _pass()["retried"] == 1  # released: the task failure's one retry
+    assert _by_session(spawned) == sorted([BROKEN, "sess-seat"])
+
+
+def test_a_missing_cli_waits_until_it_is_found_then_retries_once(
+        target, plan, spawned, monkeypatch):
+    entry = _no_session_entry(target)
+    schedule._update(entry["id"], error="claude CLI not found — install it")
+    monkeypatch.setattr(tasks_mod, "_cli_found", lambda backend: False)
+    assert _pass().get("retried", 0) == 0 and spawned == []
+    rows = {r["key"]: r for r in tasks_mod._task_rows()}
+    assert rows[tasks_store.pending_key(entry["id"])]["auto_retry"] is False
+    monkeypatch.setattr(tasks_mod, "_cli_found", lambda backend: True)
+    assert _cycle_pass()["retried"] == 1
+    assert len(spawned) == 1

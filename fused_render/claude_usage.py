@@ -152,14 +152,6 @@ def account_path() -> str:
             else os.path.expanduser("~/.claude.json"))
 
 
-def no_plan_token() -> bool:
-    """Is the held sign-in one the usage endpoint refused with 403 — signed
-    in, with no plan to read (`_no_plan`)? Off what is held: no read."""
-    token = _cred[1][0]
-    return bool(token) and hashlib.sha256(
-        token.encode()).hexdigest()[:16] in _no_plan
-
-
 def _account() -> Optional[dict]:
     """Who is signed in — name and email — off Claude Code's own
     `oauthAccount` record (`account_path`). A file read, never a request: the

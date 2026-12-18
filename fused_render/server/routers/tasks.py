@@ -734,6 +734,16 @@ def _limit_facts(line: str) -> tuple[bool, float]:
     return words or limits.get("status") == "rejected", resets_at
 
 
+def _raw_limit_reset(prompt: dict | None) -> float:
+    """When this prompt's usage-limit failure reopens, by the transcript alone
+    — kept past the reset, unlike `limited` (D1717: the background job retries
+    at that time) — 0.0 when it did not end on the limit or the row named no
+    reset. Cleared, like `failed`, by any later reply."""
+    if not prompt or not prompt.get("failed") or not prompt.get("limit"):
+        return 0.0
+    return float(prompt.get("resets_at") or 0.0)
+
+
 def _limit_resolved(prompt: dict, now: float | None = None) -> bool:
     """Is this prompt's usage-limit failure OVER by the clock — its reset (the
     CLI's own number) behind us? The chat stops drawing the limit row at that
@@ -1591,6 +1601,7 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
         # One shape for both kinds: true when the transcript says this run
         # ended on the plan's usage limit (see above).
         "limited": limited,
+        "limit_resets_at": _raw_limit_reset(prompt),
         # When the turn's verdict LANDED — 0.0 until it has (and for entries a
         # pre-stamp version of the store wrote). `ran_at` is when the run
         # started; this is when it was pronounced over, which is the moment
@@ -1684,6 +1695,7 @@ def _chat_message(prompt: dict, held: bool = False) -> dict:
         # turns it into `blocked_reason: "usage_limit"` and `resumes_at`; the
         # verdict itself stays `error`, because the turn really did not finish.
         "limited": bool(fate) and bool(prompt.get("limit")),
+        "limit_resets_at": _raw_limit_reset(prompt),
         "anchor": prompt["anchor"],
     }
 
@@ -7164,8 +7176,9 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     retry_ctx = (retry_context(entries)
                  if shell_prefs.auto_retry_blocked_enabled() else None)
     for row in rows:
-        row["auto_retry"] = retry_ctx is not None and bool(
-            auto_retry_road(row, now, retry_ctx)[0])
+        row["auto_retry"] = (retry_ctx is not None
+                             and row.get("status") == "blocked"
+                             and bool(auto_retry_road(row, now, retry_ctx)[0]))
     t_rows = time.monotonic() - t2
     if recap_wants is not None:
         _recap_feed(recap_wants,
@@ -7297,6 +7310,8 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
                 # put the gone folder's app back on the desk off a row that
                 # is about to vanish.
                 row["status"] = _FILED
+                # Filed is never retried: the flag follows (CodeRabbit #3065).
+                row["auto_retry"] = False
                 auto_filed.add(row["key"])
         # `repo`: the PR view's "which repository" (and its link), read once
         # here rather than by every window.
@@ -11575,6 +11590,8 @@ AUTO_RETRY_FILE = "auto_retry.json"
 # The marks every retry road stamps on the message it makes (D1707, D1716,
 # D1717): a message carrying one is a retry, never a new ask.
 _RETRY_MARKS = ("retry_of", "resent_from", "resay_of")
+#: Message states whose message never ran (`_streak_marks`).
+_NOT_RUN_STATES = (schedule.PENDING, schedule.CANCELLED, schedule.MISSED)
 
 
 class RetryContext:
@@ -11583,24 +11600,146 @@ class RetryContext:
     (`resent_from`), the stored streak starts, the enabled agents (None: all)."""
 
     def __init__(self, entries: list[dict], since: dict,
-                 backends: set[str] | None) -> None:
+                 backends: set[str] | None, once: dict | None = None) -> None:
         self.by_id = {str(e.get("id") or ""): e for e in entries}
         self.reasked = {str(e.get("resent_from")) for e in entries
                         if e.get("resent_from")}
         self.since = since
         self.backends = backends
+        #: task key -> the streak start its one task-level retry was spent on
+        self.once = once if once is not None else {}
 
 
 def retry_context(entries: list[dict] | None = None) -> RetryContext:
     if entries is None:
         entries = schedule.list_entries()
-    stored = tasks_store.load_state(AUTO_RETRY_FILE).get("since")
+    state = tasks_store.load_state(AUTO_RETRY_FILE)
+    stored, once = state.get("since"), state.get("once")
     try:
         backends: set[str] | None = set(agent_registry.enabled_ids())
     except Exception:  # noqa: BLE001 — unknown agents: none is held back
         backends = None
     return RetryContext(entries, stored if isinstance(stored, dict) else {},
-                        backends)
+                        backends, once if isinstance(once, dict) else {})
+
+
+# ---- what kind of failure blocked the row (D1717) ----------------------------
+#
+# ACCOUNT: the account or the service refused (the limit, a login, no seat, an
+# overload, the network) — the probe cycle retries it, no cap. TASK: anything
+# else (a run that died, a request the API rejected as such, an unrecognised
+# error) — ONE automatic retry per blocked streak. LOCAL: a retry cannot even
+# start (the CLI missing, the agent switched off) — it waits until that is
+# seen fixed, then gets its one retry.
+FAIL_ACCOUNT = "account"
+FAIL_TASK = "task"
+FAIL_LOCAL = "local"
+
+_SERVICE_RE = re.compile(
+    r"api error:\s*(429|5\d\d)\b|overloaded|rate.?limit|too many requests"
+    r"|can't use your claude subscription|can.t use your .* subscription"
+    r"|connection error|connection refused|connection reset|econnre"
+    r"|etimedout|enotfound|fetch failed|socket hang up|network"
+    r"|could not reach the api|unable to connect|request timed out")
+_LOCAL_RE = re.compile(r"cli not found|backend_disabled|switched off")
+
+# (path, mtime_ns, size) -> the newest assistant row's API-error words
+_error_tail_cache: dict[str, tuple[tuple, str]] = {}
+
+
+def _error_tail(session: str) -> str:
+    """The words of the session's newest main-thread assistant row when it is
+    an API-error row, "" otherwise or unreadable. Read again only when the
+    transcript moved."""
+    path = session_liveness.transcript_path(session) if session else ""
+    if not path:
+        return ""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ""
+    sig = (st.st_mtime_ns, st.st_size)
+    held = _error_tail_cache.get(path)
+    if held is not None and held[0] == sig:
+        return held[1]
+    words = ""
+    for line in reversed(session_liveness._tail_lines(path) or []):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if (not isinstance(obj, dict) or obj.get("isSidechain")
+                or obj.get("type") != "assistant"):
+            continue
+        if obj.get("isApiErrorMessage") is True:
+            message = obj.get("message")
+            words = tasks_store.first_text(
+                message.get("content") if isinstance(message, dict) else "") \
+                or "API error"
+        break
+    _error_tail_cache[path] = (sig, words)
+    return words
+
+
+def _failure_words(row: dict, ctx: RetryContext) -> str:
+    """What the row's failed turn said: its API-error row, else the
+    scheduler entry's error."""
+    messages = row.get("messages") or []
+    newest = messages[0] if messages else {}
+    entry = ctx.by_id.get(str(newest.get("entry_id") or "")) \
+        if newest.get("entry_id") else None
+    if entry is not None:
+        session = str(entry.get("claude_session_id") or entry.get("session_id")
+                      or "")
+        return _error_tail(session) or str(entry.get("error") or "")
+    return _error_tail(str(row.get("session_id") or ""))
+
+
+def _cli_found(backend: str) -> bool:
+    """Is the agent's CLI there now (its own resolver does not raise)?"""
+    try:
+        from fused_render.claude_agent import agent as claude_agent
+
+        resolve = getattr(claude_agent, f"_{backend}_bin", None)
+        if resolve is None:
+            return True
+        resolve()
+        return True
+    except Exception:  # noqa: BLE001 — not found, or unreadable: not fixed
+        return False
+
+
+def failure_kind(row: dict, ctx: RetryContext) -> str:
+    """`FAIL_ACCOUNT`, `FAIL_TASK` or `FAIL_LOCAL` for a blocked row — off
+    the failed turn's own words, server-side (D1717). A LOCAL failure whose
+    cause is seen fixed (the CLI found again; a switched-off agent is not
+    listed eligible at all until it is back) reads TASK: its one retry."""
+    if row.get("blocked_reason") == "usage_limit" or limit_resets_at(row):
+        return FAIL_ACCOUNT
+    backend = str(row.get("backend") or "claude")
+    words = _failure_words(row, ctx)
+    low = words.lower()
+    if _LOCAL_RE.search(low):
+        if "cli not found" in low and not _cli_found(backend):
+            return FAIL_LOCAL
+        return FAIL_TASK
+    try:
+        spec = agent_registry.get(backend)
+        markers = tuple(spec.account_error_markers) + tuple(spec.limit_error_markers)
+    except Exception:  # noqa: BLE001 — an unknown agent: the shared words only
+        markers = ()
+    if (any(m in low for m in markers) or _SERVICE_RE.search(low)
+            or (words and _limit_hit(words))):
+        return FAIL_ACCOUNT
+    return FAIL_TASK
+
+
+def once_spent(row: dict, ctx: RetryContext) -> bool:
+    """Has this row's one task-level automatic retry been spent on its
+    current blocked streak (kept on disk: a restart grants no second)?"""
+    spent = ctx.once.get(str(row.get("key") or ""))
+    return (isinstance(spent, (int, float)) and not isinstance(spent, bool)
+            and spent >= blocked_since(row, ctx) - 1.0)
 
 
 def _streak_marks(row: dict, ctx: RetryContext) -> tuple[float, float]:
@@ -11610,6 +11749,10 @@ def _streak_marks(row: dict, ctx: RetryContext) -> tuple[float, float]:
     prompt (a comeback, a resume)."""
     oldest = 0.0
     for m in row.get("messages") or []:
+        if not m.get("ran_at") and m.get("state") in _NOT_RUN_STATES:
+            # Waiting, cancelled or missed: it never ran, so it starts no
+            # streak (CodeRabbit #3065).
+            continue
         at = float(m.get("ran_at") or m.get("at") or 0.0)
         entry = ctx.by_id.get(str(m.get("entry_id") or "")) \
             if m.get("entry_id") else None
@@ -11653,11 +11796,45 @@ def _resend_road(row: dict, entry_id: str, ctx: RetryContext) -> tuple[str, str]
         return ("resend", entry_id) if same else ("", "")
     if entry_id in ctx.reasked or entry.get("resent_from"):
         return "", ""
+    if entry.get("session_id"):
+        # A follow-up that NAMED a conversation and failed before its run
+        # learned one: `resend` copies only the learned id, so its re-ask
+        # would open a new conversation and leave this one blocked
+        # (CodeRabbit #3065). Its Retry button stays the way.
+        return "", ""
     return "resend", entry_id
+
+
+def limit_resets_at(row: dict) -> float:
+    """When the usage limit the row's newest message ended on reopens (the
+    CLI's own `resetsAt`), past the reset too; 0.0 when that message did not
+    end on the limit or the limit named no time (D1717)."""
+    messages = row.get("messages") or []
+    try:
+        return float((messages[0] if messages else {}).get("limit_resets_at")
+                     or 0.0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
 
 
 def auto_retry_road(row: dict, now: float,
                     ctx: RetryContext | None = None) -> tuple[str, str]:
+    """`(road, ref)` the background job retries this row by (`_retry_road`),
+    or `("", "")` — also for a failure a retry cannot start past
+    (`FAIL_LOCAL`) and a task-level one whose one retry is spent
+    (`once_spent`, D1717)."""
+    ctx = ctx if ctx is not None else retry_context()
+    road, ref = _retry_road(row, now, ctx)
+    if not road:
+        return "", ""
+    kind = failure_kind(row, ctx)
+    if kind == FAIL_LOCAL or (kind == FAIL_TASK and once_spent(row, ctx)):
+        return "", ""
+    return road, ref
+
+
+def _retry_road(row: dict, now: float,
+                ctx: RetryContext | None = None) -> tuple[str, str]:
     """`(road, ref)`: how the background job retries this listing row —
     the road its Retry button takes (D1716) — or `("", "")` when it does not.
 
@@ -11674,7 +11851,12 @@ def auto_retry_road(row: dict, now: float,
     for later does not stop it (Retry now leaves the comeback where it is),
     one already due does. The re-run reads the same messages `rerunAction`
     (tasks-lib) does, newest first."""
-    if row.get("status") != "blocked":
+    resets = limit_resets_at(row)
+    # A LIMIT PAST ITS RESET, STILL UNANSWERED, reads `done` (the chat stops
+    # drawing the limit row then, `_limit_resolved`) yet is the job's to send
+    # at that time (D1717): the transcript still ends on the limit.
+    if row.get("status") != "blocked" and not (
+            row.get("status") == "done" and resets and now >= resets):
         return "", ""
     ctx = ctx if ctx is not None else retry_context()
     if ctx.backends is not None \
@@ -11687,7 +11869,7 @@ def auto_retry_road(row: dict, now: float,
         return "", ""
     reason = str(row.get("blocked_reason") or "")
     next_run = float(row.get("next_run") or 0.0)
-    if reason == "usage_limit":
+    if reason == "usage_limit" or resets:
         if not row.get("session_id") or (next_run and next_run <= now):
             return "", ""
         return "limit", ""

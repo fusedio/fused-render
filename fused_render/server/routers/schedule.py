@@ -960,6 +960,14 @@ def api_schedule_resay(body: dict = Body(...),
 
     words = tasks_api.resay_words(session_liveness.transcript_path(session),
                                   str(body.get("anchor") or "").strip())
+    # THE DRAFT AS IT STOOD BEFORE THE SEND: only that version is spent, so
+    # one another window saves while the retry starts survives (CodeRabbit
+    # #3065).
+    key = drafts.chat_key(session)
+    try:
+        held = drafts.get_chat(key) if key else None
+    except OSError:
+        held = None
     try:
         result = schedule.resay(session, resolved, words or message,
                                 backend=str(body.get("backend") or ""),
@@ -970,15 +978,22 @@ def api_schedule_resay(body: dict = Body(...),
     except ValueError as exc:
         return _error(str(exc), status=400)
     if not result["ok"]:
+        # Nothing went: 409 on a re-ask that was cancelled or would not start
+        # (its state beside the sentence, as run-now answers), 400 otherwise.
+        if result.get("found"):
+            entry = result.get("entry") or {}
+            return JSONResponse({"error": result["reason"],
+                                 "state": str(entry.get("state") or "")},
+                                status_code=409)
         return _error(result["reason"], status=400)
     # The composer's words are spent, as the create this replaces spent them
     # (`api_schedule_create`'s session draft) — only by a call that made a
     # message: one that joined a re-ask sent nothing (D1717).
-    key = drafts.chat_key(session) if result.get("created") else ""
     try:
-        if key and drafts.delete_chat(key):
+        if held is not None and result.get("created") and drafts.delete_chat(
+                key, if_version=drafts.version_of(held)):
             tasks_watch.notify({key})
-    except OSError:
+    except (OSError, drafts.VersionConflict):
         pass
     return {"ok": True, "entry": result["entry"], "note": result["reason"]}
 

@@ -6009,6 +6009,17 @@ def resay(session_id: str, target: str, message: str, *, backend: str = "",
         if newest is not None and _still_going(newest, session_id, now):
             return {"ok": True, "found": True, "entry": dict(newest),
                     "queued": False, "reason": "", "created": False}
+        if mark == _said(RETRY_CONTINUE_PROMPT):
+            # A RESUME IS NEVER A NEW ASK (CodeRabbit #3065): a retry already
+            # waiting or going on this session, whatever its words, is the
+            # answer. A stale press resolves to "continue" once the job's
+            # re-ask of the words has worked; it must not add a second one.
+            going = retry_in_flight(session_id, now, resay=True)
+            if going is not None:
+                return {"ok": True, "found": True, "entry": going,
+                        "queued": False, "created": False,
+                        "reason": (RETRY_WAITING
+                                   if going.get("state") == PENDING else "")}
         fresh = create(target, words, now, session_id=session_id,
                        backend=backend, model=model,
                        effort=effort, immediate=True, resay_of=mark,
@@ -6022,20 +6033,36 @@ def resay(session_id: str, target: str, message: str, *, backend: str = "",
 def _resay_sent(entry_id: str, entry: dict, now: datetime, *,
                 created: bool) -> dict:
     """`run_now` on a re-ask, and its answer in `resay`'s shape: a note only
-    while it still waits (held behind a turn, a closing process); a project
-    queue hold is `queued` with no sentence of its own. `created`: this call
-    made the message (not a join) — the endpoint spends the draft only
-    then (D1717)."""
+    while it still waits (held behind a turn, a closing process, the project
+    queue). Nothing went — cancelled before the claim, an agent that would not
+    start — is a refusal (`ok` false). `created`: this call made the message
+    (not a join) — the endpoint spends the draft only then (D1717)."""
     outcome = run_now(entry_id, now)
     with _lock:
         stored = next((e for e in _read()
                        if str(e.get("id") or "") == entry_id), None)
     stored = stored or entry
-    still = stored.get("state") == PENDING
+    state = stored.get("state")
+    if state in (CANCELLED, ERROR, MISSED):
+        # NOTHING WENT (CodeRabbit #3065): archived before the claim, or the
+        # agent would not start. Never "sent": the press shows why and keeps
+        # the draft; the job counts it as not retried.
+        return {"ok": False, "found": True, "entry": stored, "queued": False,
+                "reason": _run_now_refusal(stored), "created": created}
+    still = state == PENDING
     reason = str(outcome.get("reason") or "") if still else ""
+    if reason == "queued":
+        # The project queue holds it: a sentence, never a "" that reads as
+        # sent (CodeRabbit #3065).
+        reason = RESAY_QUEUED
     return {"ok": True, "found": True, "entry": stored,
             "queued": bool(outcome.get("queued")) and still,
-            "reason": "" if reason == "queued" else reason, "created": created}
+            "reason": reason, "created": created}
+
+
+#: `resay`'s note when the project queue holds the re-ask.
+RESAY_QUEUED = ("queued — another task is working in this folder; the retry "
+                "goes when it finishes")
 
 
 def _send_going(session_id: str, now: datetime, entries: list[dict]) -> bool:
