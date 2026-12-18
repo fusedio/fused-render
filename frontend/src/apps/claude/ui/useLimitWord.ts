@@ -11,8 +11,11 @@
 // SO IT IS ITS OWN READ, and a cheap one: the listing on mount, again on
 // `tasks-changed` (which is exactly what the comeback's own POST announces —
 // protocol/run-controller `scheduleComeback`), and never twice inside
-// `LIMIT_REFRESH_MS`. No poll: a usage limit is an event, and the two things
-// that can produce one both ring the announcement.
+// `LIMIT_REFRESH_MS`. A limit is an event, and the two things that can produce
+// one both ring the announcement; so does a chat taking its warnings down
+// (D1711, run-controller `emit`). And WHILE the word is up it is re-read every
+// `LIMIT_RECHECK_MS`, so a chat that resumed somewhere that rang nothing here
+// does not stay "paused" in red.
 //
 // THE LISTING IS THE DOCUMENT'S HELD ONE (shell/tasksPulse `readListingOnce`),
 // not a download of this hook's own: on mount the rows as held when they have
@@ -30,6 +33,9 @@ import { usageLimitStatusWord, type UsageLimitFacts } from "@platform/lib/usage-
  *  every transcript on the machine. */
 export const LIMIT_REFRESH_MS = 5000;
 
+/** While the paused word is showing, how often it is read again (D1711). */
+export const LIMIT_RECHECK_MS = 30_000;
+
 /** Injectable for the suite's sake, so a test proving the floor does not sleep
  *  five real seconds per assertion. */
 export interface LimitWordDeps {
@@ -39,6 +45,8 @@ export interface LimitWordDeps {
   }) => Promise<{ tasks?: UsageLimitFactsRow[] }>;
   now?: () => number;
   floorMs?: number;
+  /** `LIMIT_RECHECK_MS`, for the suite. */
+  recheckMs?: number;
 }
 
 /** Only what this reads — `key` to find the row, and the three fields the
@@ -58,6 +66,7 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
   const fetchTasks = deps.getTasks;
   const clock = deps.now;
   const floor = deps.floorMs;
+  const recheck = deps.recheckMs;
   useEffect(() => {
     if (!taskKey) {
       setWord("");
@@ -67,6 +76,8 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
     let busy = false;
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    /** The word as last read: the recheck runs only while it says something. */
+    let shown = "";
     const now = clock ?? Date.now;
     const gap = floor ?? LIMIT_REFRESH_MS;
     const api =
@@ -84,7 +95,8 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
         .then((data) => {
           if (!live) return;
           const row = (data.tasks || []).find((t) => t && t.key === taskKey);
-          setWord(usageLimitStatusWord(row));
+          shown = usageLimitStatusWord(row);
+          setWord(shown);
         })
         .catch(() => {
           // The header stands: an unreadable listing is not a reason to tell
@@ -111,11 +123,15 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
     };
     read(false);
     window.addEventListener(TASKS_CHANGED_EVENT, poke);
+    const every = setInterval(() => {
+      if (live && shown) poke();
+    }, recheck ?? LIMIT_RECHECK_MS);
     return () => {
       live = false;
       if (timer !== null) clearTimeout(timer);
+      clearInterval(every);
       window.removeEventListener(TASKS_CHANGED_EVENT, poke);
     };
-  }, [taskKey, fetchTasks, clock, floor]);
+  }, [taskKey, fetchTasks, clock, floor, recheck]);
   return word;
 }

@@ -7555,9 +7555,10 @@ export function restoreScheduledMessage(id: string): Promise<{ entry: ScheduledM
 //
 // Rejects rather than silently doing nothing: 404 when there is no such entry,
 // 409 with a reason when there is one that cannot run — already sent, already
-// sending, cancelled, or its conversation has a turn open right now (two
-// `claude --resume` processes on one transcript is the one thing this must
-// never do). The reason is written to be shown.
+// sending, or cancelled. The reason is written to be shown.
+//
+// A conversation with a turn open right now HOLDS it (`reason: "held"`, a 200
+// with the sentence in `note`, D1712): it goes when that turn ends.
 //
 // `ok: false` WITH A REASON IS NOT A REFUSAL. Under the project queue a folder
 // that is busy with another task holds this message instead of sending it — the
@@ -7571,9 +7572,12 @@ export function runScheduledNow(entryId: string): Promise<RunNowResult> {
 export interface RunNowResult {
   ok: boolean;
   entry: ScheduledMessage;
-  /** `"queued"` — the only value today, and the only one that means "held, not
-   *  refused". Absent on `ok: true` and on an older server. */
+  /** `"queued"` (the project queue holds it) or `"held"` (behind a live turn,
+   *  D1712) — both "held, not refused". Absent on `ok: true` and on an older
+   *  server. */
   reason?: string;
+  /** With `"held"`: the server's sentence to show. */
+  note?: string;
   position?: number;
   ahead?: string;
   ahead_title?: string;

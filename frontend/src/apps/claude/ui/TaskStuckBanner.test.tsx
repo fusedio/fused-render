@@ -57,4 +57,31 @@ describe("TaskStuckBanner", () => {
     await act(async () => { release?.(); await new Promise((ok) => setTimeout(ok, 0)); });
     expect(words(r)).toEqual(["Retry", "Mark as archived"]);
   });
+
+  // D1712: one Retry now — the chat's own press, never a second performer.
+  test("a limit-paused task's Retry now is the chat's press, and absent without one", async () => {
+    const limited = task("l", { blocked_reason: "usage_limit" });
+    expect(words(mount(limited).r)).toEqual(["Mark as archived"]);
+    let pressed = 0;
+    let r!: ReactTestRenderer;
+    act(() => {
+      r = create(createElement(TaskStuckBanner, { task: limited, onLimitRetry: async () => { pressed += 1; } }));
+    });
+    mounted.push(r);
+    expect(words(r)).toEqual(["Retry now", "Mark as archived"]);
+    await act(async () => { buttons(r)[0].props.onClick(); });
+    expect(pressed).toBe(1);
+  });
+
+  test("a Retry the server took hands its note to the chat", async () => {
+    const said: string[] = [];
+    let r!: ReactTestRenderer;
+    act(() => {
+      r = create(createElement(TaskStuckBanner, { task: task("n"), onRetried: (note: string) => said.push(note) }));
+    });
+    mounted.push(r);
+    act(() => buttons(r)[0].props.onClick());
+    await act(async () => { release?.(); await new Promise((ok) => setTimeout(ok, 0)); });
+    expect(said).toEqual([""]);
+  });
 });

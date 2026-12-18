@@ -1591,6 +1591,19 @@ def test_d1707_history_keeps_a_repeat_that_got_an_answer(agent):
     assert agent._collapse_limit_resends(turns) == turns
 
 
+def test_d1712_history_collapses_a_retry_after_any_error(agent):
+    """A Retry after a login or plan error says the words again: one bubble
+    after a reload, as the live chat drew it."""
+    broke = {"role": "error", "text": "Claude Code can't use your subscription"}
+    turns = [{"role": "user", "text": "dont we have query sql?", "uuid": "u1"},
+             dict(broke),
+             {"role": "user", "text": "dont we have query sql?", "uuid": "u2"},
+             {"role": "assistant", "text": "We do."}]
+    out = agent._collapse_limit_resends(turns)
+    assert [t["role"] for t in out] == ["user", "assistant"]
+    assert out[0]["uuid"] == "u2" and out[0]["aliases"] == ["u1"]
+
+
 def test_d1707_history_never_collapses_a_send_with_no_words(agent):
     limit = {"role": "error", "text": "usage limit"}
     turns = [{"role": "user", "text": "", "uuid": "u1"}, limit,
@@ -1764,3 +1777,119 @@ def test_d1707_a_model_switch_above_the_prompt_still_resends_it(
            cwd=str(target))
     assert _retry(client).status_code == 200
     assert [c["message"] for c in spawned] == ["yohoo"]
+
+
+# ------------------------------------------- D1712: one Retry, same answer
+
+
+def test_d1712_past_the_reset_a_transcript_still_on_the_limit_is_retried(
+        client, projects_dir, target, spawned):
+    """No comeback (cancelled, or never booked) and the reset already passed:
+    the transcript still ends on the limit with no reply, so the press SENDS —
+    never 409 "not paused on the usage limit"."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890, resets_in=-60)], cwd=str(target))
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert [c["message"] for c in spawned] == [schedule.COMEBACK_PROMPT]
+
+
+def test_d1712_a_retry_whose_run_died_unstamped_is_not_already_retrying(
+        client, projects_dir, target, spawned):
+    """The last retry went out minutes ago and its run died without a
+    verdict: nothing is in flight, so the press makes a NEW retry instead of
+    answering "already retrying" with nothing sent."""
+    _write(projects_dir, [_user("wire up the chart", -900), _tool_call(-895),
+                          _limit(-890)], cwd=str(target))
+    _book_comeback(client, target)
+    dead = schedule.create(str(target), schedule.COMEBACK_PROMPT,
+                           schedule._now(), session_id=SID, origin="chat",
+                           retry_of="")
+    schedule._update(dead["id"], state=schedule.SENT, fired=_iso(-300),
+                     claude_session_id=SID)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert not r.json()["note"].startswith("already retrying")
+    fresh = [e for e in schedule.list_entries()
+             if "retry_of" in e and e["id"] != dead["id"]]
+    assert len(fresh) == 1
+
+
+def test_d1712_a_live_run_that_is_no_retry_is_not_already_retrying(
+        client, projects_dir, target, spawned, monkeypatch):
+    """Nothing to retry and the chat's own turn is running: a quiet 200 with
+    nothing sent, not "already retrying"."""
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("done", -890)], cwd=str(target))
+    monkeypatch.setattr(schedule, "_run_live", lambda session, target: True)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["note"] == "" and r.json()["entry"] is None
+    assert spawned == []
+
+
+# ----------------------------------------------- D1712: a retry after any error
+
+
+def _queued_resay(target):
+    """A typed message said again (the red chat's Retry): a pending one-off on
+    the session, the entry run-now is asked to fire."""
+    return schedule.create(str(target), "dont we have query sql?",
+                           datetime.now(timezone.utc), session_id=SID)
+
+
+def test_d1712_a_retry_seconds_after_an_api_error_goes_now(
+        projects_dir, target, spawned, monkeypatch):
+    """Retry pressed seconds after a turn the API refused: the transcript
+    still reads live (its last write is the error row), but that turn is
+    over — the retry goes NOW on a fresh process, not 45 s later behind
+    "Retry did not go through" (Akshil's recording, 2026-12-17)."""
+    _write(projects_dir, [_user("dont we have query sql?", -20), _broke(-10)],
+           cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    entry = _queued_resay(target)
+    out = schedule.run_now(entry["id"])
+    assert out["ok"] is True, out
+    assert len(spawned) == 1
+    assert out["entry"].get("fresh_host") is True
+
+
+def test_d1712_a_retry_still_waits_for_a_turn_opened_after_the_error(
+        projects_dir, target, spawned, monkeypatch):
+    """…but a turn somebody opened after the error (the reader typed again)
+    is live: the error is no longer the last word, and the retry is held."""
+    _write(projects_dir, [_user("dont we have query sql?", -60), _broke(-50),
+                          _user("hello?", -5)], cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    entry = _queued_resay(target)
+    out = schedule.run_now(entry["id"])
+    assert out["ok"] is False and out.get("held") is True
+    assert spawned == []
+
+
+def test_d1712_a_retry_after_a_run_that_died_goes_now(
+        projects_dir, target, spawned, monkeypatch):
+    """The chat's process died mid-turn ("claude stopped unexpectedly…"): the
+    transcript ends on the open turn and reads live, but the run is gone
+    (`_dead_run_echo`) — the retry goes now, on a fresh process."""
+    _write(projects_dir, [_user("dont we have query sql?", -20),
+                          _tool_call(-10)], cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    entry = _queued_resay(target)
+    held = schedule.run_now(entry["id"])
+    assert held["ok"] is False and held.get("held") is True
+    monkeypatch.setattr(schedule, "_dead_run_echo",
+                        lambda session, target: True)
+    out = schedule.run_now(entry["id"])
+    assert out["ok"] is True, out
+    assert len(spawned) == 1 and out["entry"].get("fresh_host") is True
+
+
+def test_d1712_no_run_on_file_is_no_dead_run_echo(projects_dir, target):
+    """Nothing the agent ran for this session: never an echo."""
+    _write(projects_dir, [_user("hello", -20)], cwd=str(target))
+    assert schedule._dead_run_echo(SID, str(target)) is False
+    assert schedule._dead_run_echo("", str(target)) is False

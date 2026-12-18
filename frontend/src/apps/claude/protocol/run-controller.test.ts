@@ -1179,12 +1179,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(followTimeout()),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1711).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1206,12 +1205,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new Error("Failed to fetch")),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1711).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1230,12 +1228,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new AgentError({ type: "NotRun", message: "cancelled while queued" })),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1711).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1255,11 +1252,8 @@ describe("follow-ups (T:16024, D687)", () => {
       send: () => Promise.reject(followTimeout()),
       // No session id ever named, so there is nothing to probe about.
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("and this");
-          return poll({ session_id: "", segments: [text("working")] });
-        }
-        return poll({ session_id: "", done: true, segments: [text("working")] });
+        if (n === 1) await controller.sendFollowUp("and this");
+        return poll({ session_id: "", done: n > 1, segments: [text("working")] });
       },
     });
     controller = made.controller;
@@ -2243,12 +2237,11 @@ describe("follow-ups (T:16024, D687)", () => {
     const made = makeController({
       start: () => ({ run_id: "r1" }),
       send: () => ({ error: "no such run" }),
+      // Refused once the reply's bubble is up, so the failure is the tail:
+      // the rest of the reply streams into that bubble (D1711).
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("late");
-          return poll({ segments: [text("still going")] });
-        }
-        return poll({ done: true, segments: [text("still going")] });
+        if (n === 1) await controller.sendFollowUp("late");
+        return poll({ done: n > 1, segments: [text("still going")] });
       },
     });
     controller = made.controller;
@@ -2269,11 +2262,8 @@ describe("follow-ups (T:16024, D687)", () => {
       start: () => ({ run_id: "r1" }),
       send: () => ({ error: "stop in progress — try again in a moment" }),
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("late");
-          return poll({ segments: [text("still going")] });
-        }
-        return poll({ done: true, segments: [text("still going")] });
+        if (n === 1) await controller.sendFollowUp("late");
+        return poll({ done: n > 1, segments: [text("still going")] });
       },
     });
     controller = made.controller;
@@ -2883,14 +2873,15 @@ describe("stop (T:15901)", () => {
     const made = makeController({
       start: () => ({ run_id: "r1" }),
       cancel: () => Promise.reject(new Error("socket closed")),
+      // Pressed once the reply's bubble is up: the rest streams into it, so
+      // the failure stays the tail (D1711).
       poll: async (_f, n) => {
-        if (n === 0) {
+        if (n === 1) {
           await controller.stopRun();
           // The run is still going, so a SECOND press must be allowed through.
           await controller.stopRun();
-          return poll();
         }
-        return poll({ done: true, segments: [text("finished anyway")] });
+        return n < 2 ? poll({ segments: [text("working")] }) : poll({ done: true, segments: [text("finished anyway")] });
       },
     });
     controller = made.controller;
@@ -3849,13 +3840,51 @@ describe("poll refusals and throws", () => {
       poll: (_f, n) => (n === 0 ? poll({ segments: [text("half")] }) : Promise.reject(timeout())),
     });
     await controller.sendMessage("go");
-    // One good poll, the budget's worth of retries, and the one that gives up.
-    expect(agent.of("poll").length).toBe(1 + POLL_TIMEOUT_RETRIES + 1);
+    // One good poll, the budget's worth of retries, and the one that gives up —
+    // then the re-attach keeps asking for the run on its own backoff (D1711),
+    // and every one of those fails too.
+    expect(agent.of("poll").length).toBeGreaterThanOrEqual(1 + POLL_TIMEOUT_RETRIES + 1);
     expect(controller.getState().trouble?.message).toBe("poll timed out after 20s");
     expect(assistants(controller).length).toBe(0);
     // Same as any thrown poll: `?run=` stays so a reload re-attaches.
     expect(params.get("run")).toBe("r1");
     expect(controller.getState().status).toBe("idle");
+  });
+
+  test("a network blip past the budget re-attaches to the SAME run; its reply takes the card down (D1711)", async () => {
+    const burst = POLL_NETWORK_RETRIES;
+    const { controller, agent } = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: (_f, n) => {
+        if (n === 0) return poll({ segments: [text("half")], text: "half" });
+        if (n <= burst + 1) return Promise.reject(new Error("Failed to fetch"));
+        // The network is back: the re-attach's probe, then the run's own end.
+        if (n === burst + 2) return poll({ segments: [text("half and")], text: "half and" });
+        return poll({ done: true, segments: [text("half and whole")], text: "half and whole" });
+      },
+    });
+    await controller.sendMessage("go");
+    expect(controller.getState().trouble).toMatchObject({ kind: "network" });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(agent.of("poll").every((c) => c.fields.run_id === "r1")).toBe(true);
+    expect(controller.getState().trouble).toBeNull();
+    expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(assistants(controller).map((t) => t.text)).toEqual(["half and whole"]);
+  });
+
+  test("a run the server no longer knows after the blip keeps the card (D1711)", async () => {
+    const { controller } = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: (_f, n) => {
+        if (n === 0) return poll({ segments: [text("half")], text: "half" });
+        if (n <= POLL_NETWORK_RETRIES + 1) return Promise.reject(new Error("Failed to fetch"));
+        return unknownRunPoll();
+      },
+    });
+    await controller.sendMessage("go");
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(controller.getState().trouble).toMatchObject({ kind: "network" });
+    expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
   });
 
   test("a non-transient throw still draws the card on the first failure", async () => {
@@ -4556,18 +4585,16 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
   });
 
-  test("a SECOND failure stacks a row while the slot keeps only the newest", async () => {
+  test("a SECOND failure replaces the first: the send took the first down (D1711)", async () => {
     const { controller } = makeController({
       start: (_f, n) => (n === 0 ? { error: "first thing broke" } : { error: "then another" }),
       poll: () => poll({ done: true }),
     });
     await controller.sendMessage("one");
+    expect(errors(controller).map((t) => t.text)).toEqual(["first thing broke"]);
     await controller.sendMessage("two");
-    expect(errors(controller).map((t) => t.text)).toEqual(["first thing broke", "then another"]);
+    expect(errors(controller).map((t) => t.text)).toEqual(["then another"]);
     expect(controller.getState().trouble?.message).toBe("then another");
-    // Each row has its own key, so the transcript can render both.
-    const keys = errors(controller).map((t) => t.key);
-    expect(new Set(keys).size).toBe(2);
   });
 
   test("the next send clears the slot; its REPLY retires the row", async () => {
@@ -4589,14 +4616,14 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
   });
 
-  test("a send that fails again keeps the earlier row — nothing was resolved", async () => {
+  test("a send that fails again shows only the newest failure (D1711)", async () => {
     const { controller } = makeController({
       start: (_f, n) => ({ error: n === 0 ? "it broke" : "still broken" }),
       poll: () => poll({ done: true }),
     });
     await controller.sendMessage("one");
     await controller.sendMessage("two");
-    expect(errors(controller).map((t) => t.text)).toEqual(["it broke", "still broken"]);
+    expect(errors(controller).map((t) => t.text)).toEqual(["still broken"]);
   });
 
   test("a recognised failure keeps its kind, so the card copy still applies", async () => {

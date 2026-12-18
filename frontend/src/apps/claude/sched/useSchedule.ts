@@ -93,6 +93,10 @@ export interface UseScheduleOptions {
    * GET for (`feature-flag`), so asking here costs nothing.
    */
   queueEnabled?: boolean;
+  /** A Retry now press is watching its entry (`pendingIds` / `allRows`): those
+   *  two feeds are published with the queue off too while this is true, or a
+   *  queued retry held the press until the session changed (D1712). */
+  watchRows?: boolean;
   /**
    * The three endpoint calls, injectable — and injectable rather than
    * module-mocked for a reason worth recording: `bun test` runs every suite in
@@ -412,8 +416,9 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
   const queueOn = opts.queueEnabled ?? queuePref;
 
   // Read by the poller, which outlives any one render.
-  const live = useRef({ sessionId, inChat, leaderId, queueOn });
-  live.current = { sessionId, inChat, leaderId, queueOn };
+  const watchRows = !!opts.watchRows;
+  const live = useRef({ sessionId, inChat, leaderId, queueOn, watchRows });
+  live.current = { sessionId, inChat, leaderId, queueOn, watchRows };
 
   /**
    * SAME LIST, SAME OBJECT. The poll answers every 15 s and hands back a fresh
@@ -671,10 +676,10 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
         // would never learn a later flip (Bugbot). `live.current` is what the
         // poller already reads for the session and the chat state.
         onPending: (ids) => {
-          if (live.current.queueOn) absorbPending(ids);
+          if (live.current.queueOn || live.current.watchRows) absorbPending(ids);
         },
         onAllRows: (rows) => {
-          if (live.current.queueOn) absorbAllRows(rows);
+          if (live.current.queueOn || live.current.watchRows) absorbAllRows(rows);
         },
         onSessions: (map) => {
           if (live.current.queueOn) absorbSessions(map);

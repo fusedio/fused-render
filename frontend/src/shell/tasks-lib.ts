@@ -2824,6 +2824,33 @@ export function taskRunIntent(task: Task): TaskRunIntent | null {
   };
 }
 
+/** A row's Run now / Re-run (`rowRunIntent`): `taskRunIntent`'s two calls, or
+ *  a TYPED message said again (`rerunAction`'s `resay`). */
+export type RowRunIntent =
+  | TaskRunIntent
+  | (Omit<TaskRunIntent, "kind"> & Extract<DropAction, { kind: "resay" }>);
+
+/**
+ * ONE RE-RUN FOR EVERY SURFACE (D1712): the List row's and the Board card's
+ * button re-run a failed task with the message the Board's Blocked → In
+ * Progress drop and the red chat's Retry pick (`rerunAction`, typed messages
+ * included); a waiting message still wins (`taskRunIntent`'s run-now).
+ * `taskRunIntent` stays the calendar's, whose chips are scheduled messages.
+ */
+export function rowRunIntent(task: Task): RowRunIntent | null {
+  const now = taskRunIntent(task);
+  if (now?.kind === "run-now" || !isFailedTask(task)) return now;
+  const a = rerunAction(task);
+  if (!a || (a.kind !== "resend" && a.kind !== "resay")) return now;
+  const face = {
+    messageId: a.messageId,
+    rerun: true,
+    label: "Re-run",
+    title: "Re-run — sends this message again, as a new one in the same thread",
+  };
+  return a.kind === "resend" ? { ...face, kind: "resend", entryId: a.entryId } : { ...face, ...a, entryId: "" };
+}
+
 /**
  * Which lanes this card may be dropped on. Empty ⇒ do not let it lift.
  *

@@ -362,9 +362,10 @@ describe("after the limit", () => {
     expect(c.getState().trouble).toBeNull();
   });
 
-  test("an empty end after the limit retires nothing", async () => {
-    // No text, no error: nothing proves the limit lifted, and the server would
-    // keep the row too (no reply after it) — live and reload must agree.
+  test("an empty end after the limit cancels nothing, though the send took the row down", async () => {
+    // No text, no error: nothing proves the limit lifted, so the comeback
+    // stays booked. The row and its note went with the send (D1711): a
+    // warning lives only at the tail.
     let turn = 0;
     const cancelled: string[] = [];
     const c = make(
@@ -384,7 +385,7 @@ describe("after the limit", () => {
     await flush();
     await c.sendMessage("go");
     await flush();
-    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "error", "note", "user"]);
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "user"]);
     expect(cancelled).toEqual([]);
   });
 
@@ -439,7 +440,7 @@ describe("after the limit", () => {
     expect(c.getState().trouble).toBeNull();
   });
 
-  test("a failure followed only by another failure keeps both", async () => {
+  test("a failure with a retry below it goes; the retry's own failure is the tail (D1711)", async () => {
     let turn = 0;
     const c = make({
       start: () => ({ run_id: "r" + ++turn }),
@@ -450,7 +451,8 @@ describe("after the limit", () => {
     await flush();
     await c.sendMessage("go");
     await flush();
-    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "error", "user", "error"]);
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "user", "error"]);
+    expect(c.getState().trouble?.message).toContain("reach the API");
   });
 });
 
@@ -519,10 +521,9 @@ describe("a tool-only reply", () => {
     await flush();
   });
 
-  test("a retired limit card goes even when an older failure of another kind stays above it", async () => {
-    // overload → limit → "try again" → tool call. The overload row is still
-    // unanswered (the rule for ordinary failures is unchanged), but the card
-    // at the tail was the LIMIT's, and the limit is over.
+  test("a retired limit card goes, and the older failure of another kind with it", async () => {
+    // overload → limit → "try again" → tool call. Every warning above the
+    // newest line goes (D1711), and the card at the tail was the limit's.
     let turn = 0;
     const c = make(
       {
@@ -546,7 +547,7 @@ describe("a tool-only reply", () => {
     await flush();
     const state = c.getState();
     // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
-    expect(state.turns.map((t) => t.role)).toEqual(["user", "error", "user", "user", "assistant"]);
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "user", "user", "assistant"]);
     expect(state.trouble).toBeNull();
   });
 
@@ -580,7 +581,7 @@ describe("a tool-only reply", () => {
     expect(cancelled).toEqual(["e1"]);
   });
 
-  test("retires nothing ELSE — an ordinary failure is not answered by a tool call", async () => {
+  test("an ordinary failure goes with the next send, and its reply fetches no schedule", async () => {
     let turn = 0;
     let listed = 0;
     const c = make(
@@ -602,7 +603,7 @@ describe("a tool-only reply", () => {
     await flush();
     await c.sendMessage("go");
     await flush();
-    expect(c.getState().turns.filter((t) => t.role === "error").length).toBe(1);
+    expect(c.getState().turns.filter((t) => t.role === "error").length).toBe(0);
     expect(listed).toBe(0);
   });
 });
@@ -1186,10 +1187,9 @@ describe("a run-ending failure Claude went on past", () => {
     expect(c.getState().trouble).toBeNull();
   });
 
-  test("its card goes with it while an older mid-run refusal stays as a plain row", async () => {
-    // A failed Stop ("Could not stop the run") is reported mid-run and is
-    // about the reader's own action: it stays. The card is the run-ending
-    // failure's, and must not keep describing it once it is over (Bugbot #2818).
+  test("its card goes with it, and the mid-run refusal beside it too (D1711)", async () => {
+    // A failed Stop ("Could not stop the run") and the run-ending failure sit
+    // together at the tail; the wake's reply lands below both, and both go.
     let stopFailed = false;
     const polls = { n: 0 };
     const c = make(
@@ -1226,9 +1226,7 @@ describe("a run-ending failure Claude went on past", () => {
     await c.adoptLiveRun("s1", { laps: 1, quiet: true });
     for (let i = 0; i < 5; i++) await flush();
     const state = c.getState();
-    expect(state.turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
-      expect.stringContaining("Could not stop the run"),
-    ]);
+    expect(state.turns.filter((t) => t.role === "error")).toEqual([]);
     expect(state.trouble).toBeNull();
   });
 });
@@ -1306,5 +1304,138 @@ describe("restored and repeated failures", () => {
     // The limit's booking note (`retire: "limit"`) goes with its row (D1707).
     expect(state.turns.map((t) => t.role)).toEqual(["user", "error", "note"]);
     expect(state.trouble?.kind).toBe("limit");
+  });
+});
+
+// D1711: CHAT WARNINGS LIVE ONLY AT THE TAIL. Anything landing below a red
+// row, a failure note or the card takes them down; a send or a Retry does it
+// at once. Only a REPLY cancels the limit's comebacks.
+describe("warnings live only at the tail (D1711)", () => {
+  const roles = (c: ReturnType<typeof make>) => c.getState().turns.map((t) => t.role);
+  /** A chat restored from `history()`, with nothing live. */
+  const reloaded = (history: () => unknown) =>
+    createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(action === "history" ? history() : { run_id: "" })) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+
+  test("dismissWarnings takes rows, notes and the card down; the comeback waits for a reply", async () => {
+    let turn = 0;
+    const cancelled: string[] = [];
+    const c = make(
+      {
+        start: () => ({ run_id: "r" + ++turn }),
+        poll: () =>
+          turn === 1 ? poll({ done: true, error: LIMIT_TEXT, quota: rejected() }) : poll({ done: true, text: "Back." }),
+      },
+      () => Promise.resolve({ entry: { id: "e1" } }),
+      (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      () =>
+        Promise.resolve({
+          entries: [{ id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }],
+        }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    expect(roles(c)).toEqual(["user", "error", "note"]);
+    c.dismissWarnings();
+    expect(roles(c)).toEqual(["user"]);
+    expect(c.getState().trouble).toBeNull();
+    await flush();
+    // A Retry is not proof the window opened: the comeback stays booked…
+    expect(cancelled).toEqual([]);
+    // …until a reply lands, which still cancels it with no row or card left.
+    await c.sendMessage("go on");
+    await flush();
+    await flush();
+    expect(roles(c)).toEqual(["user", "user", "assistant"]);
+    expect(cancelled).toEqual(["e1"]);
+  });
+
+  test("a follow-up into a live run takes the warnings down; a stop note and a queued line do not", async () => {
+    let polls = 0;
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () => poll({ text: "working", done: ++polls > 40 }),
+        send: () => ({ sent: true }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      flush,
+    );
+    const sent = c.sendMessage("go");
+    for (let i = 0; i < 5; i++) await flush();
+    c.reportTrouble({ kind: "generic", message: "Could not stop the run: boom" });
+    c.addNote("Couldn't send that now. It stays queued and runs when the current turn ends.", "◆");
+    c.addNote("Stopped.", "⏹");
+    // A line waiting in the queue strip has not landed: nothing goes.
+    c.postOptimisticUser("later", "queued");
+    expect(c.getState().turns.filter((t) => t.role === "error").length).toBe(1);
+    expect(c.getState().trouble).not.toBeNull();
+    await c.sendFollowUp("and this");
+    const state = c.getState();
+    expect(state.trouble).toBeNull();
+    expect(state.turns.filter((t) => t.role === "error")).toEqual([]);
+    expect(state.turns.filter((t): t is NoteTurn => t.role === "note").map((n) => n.text)).toEqual(["Stopped."]);
+    await sent;
+  });
+
+  test("a refresh keeps the card when nothing new landed, and drops it under a reply the screen lacked", async () => {
+    let reply = false;
+    const c = reloaded(() => ({
+      turns: [
+        { role: "user" as const, text: "go", uuid: "u1" },
+        ...(reply ? [{ role: "assistant" as const, text: "Answer.", uuid: "a1" }] : []),
+      ],
+      transcript: { path: "/p", mtime: reply ? 2 : 1, size: 1 },
+      live_run: "",
+    }));
+    await c.openSession("s1");
+    await flush();
+    // The network dropped the poll and its partial bubble: "send it again".
+    c.reportTrouble({ kind: "network", message: "Failed to fetch" });
+    await c.refreshHistory("s1");
+    expect(c.getState().trouble?.message).toBe("Failed to fetch");
+    // The run finished anyway; the transcript has its reply.
+    reply = true;
+    await c.refreshHistory("s1");
+    expect(c.getState().trouble).toBeNull();
+    expect(roles(c)).toEqual(["user", "assistant"]);
+  });
+
+  test("a reload ending on a per-model limit (no window) keeps its card", async () => {
+    const said = "You've hit your Fable limit · resets 3pm. Switch to another model to continue.";
+    const c = reloaded(() => ({
+      turns: [
+        { role: "user" as const, text: "go", uuid: "u1" },
+        { role: "error" as const, text: said },
+      ],
+      transcript: { path: "/p", mtime: 1, size: 1 },
+      live_run: "",
+    }));
+    await c.openSession("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(c.getState().trouble?.quota).toBeUndefined();
+  });
+
+  test("the deleted-task line is a fact, not a warning: dismissWarnings leaves it", async () => {
+    const c = reloaded(() => ({ turns: [], transcript: null, deleted: true }));
+    await c.openSession("s1");
+    await flush();
+    expect(c.getState().trouble?.message).toContain("deleted");
+    c.dismissWarnings();
+    expect(c.getState().trouble?.message).toContain("deleted");
+    expect(roles(c)).toEqual(["error"]);
   });
 });

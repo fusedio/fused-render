@@ -11551,7 +11551,10 @@ def api_limit_retry(body: dict = Body(...),
         # derivation's reading.
         rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
     newest = rec["tail"][-1] if rec and rec["tail"] else None
-    limited = bool(newest is not None and _prompt_fate(newest, held=comeback)
+    # ON THE RAW ROW, not `_prompt_fate` (D1712): past the reset that turns
+    # False, yet a transcript still ending on the limit with no reply after it
+    # (a weekly limit, a cancelled comeback) is exactly what Retry now is for.
+    limited = bool(newest is not None and newest.get("failed")
                    and newest.get("limit"))
     if task is not None:
         _place(task)
@@ -11582,15 +11585,19 @@ def api_limit_retry(body: dict = Body(...),
                         if not outcome.get("ok") else "",
                         "queued": bool(outcome.get("queued")),
                         "comeback": ""}
-            live = going is not None or schedule._run_live(
-                session, str(task.get("target") or task.get("project") or ""))
-            if live:
+            if going is not None:
                 # A retry that has already been answered needs no sentence.
-                done = going is not None and bool(going.get("turn"))
+                done = bool(going.get("turn"))
                 # …and no entry to wait on: its turn has been and gone.
                 return {"ok": True, "entry": None if done else going,
                         "note": "" if done else
                         "already retrying — the continue is running now",
+                        "queued": False, "comeback": ""}
+            if schedule._run_live(
+                    session, str(task.get("target") or task.get("project") or "")):
+                # A run going that is no retry (the chat's own turn): it is
+                # the answer, and "already retrying" would be untrue (D1712).
+                return {"ok": True, "entry": None, "note": "",
                         "queued": False, "comeback": ""}
             return _error("This task is not paused on the usage limit",
                           status=409)

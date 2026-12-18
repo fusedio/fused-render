@@ -8878,6 +8878,27 @@ def _died_mid_turn(run_dir: str) -> str:
                     "reply. Send your message again to continue.")
 
 
+#: How far past a dead run's last log write a transcript row must be stamped
+#: before it counts as written by something else (`_written_after_run`).
+_AFTER_RUN_SLACK_SEC = 30.0
+
+
+def _written_after_run(turn: dict, run_dir: str) -> bool:
+    """Whether `turn` (a `_history` turn) holds a row stamped after `run_dir`
+    stopped writing its log — the session went on without that run (a
+    terminal, another run), so its death is not the tail's story (D1711).
+    False when either time is unknown."""
+    try:
+        ended = os.path.getmtime(os.path.join(run_dir, "out.jsonl"))
+    except OSError:
+        return False
+    stamps = [turn.get("ts"), turn.get("at")]
+    stamps += [s.get("ts") for s in turn.get("segments") or []
+               if isinstance(s, dict)]
+    return any(isinstance(t, (int, float)) and not isinstance(t, bool)
+               and t > ended + _AFTER_RUN_SLACK_SEC for t in stamps)
+
+
 def _turn_state_row(row: dict, state: dict) -> None:
     """Fold one parsed `out.jsonl` row into `state` (`{"idle": bool, "tasks":
     dict}`, mutated in place) — the per-row rules `_turn_state` documents."""
@@ -10888,19 +10909,16 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
     Retry now resends the reader's words (or the continue prompt) when the
     limit stopped them before any reply, and every resend is a real user row:
     a reload drew "yohoo" five times where the live chat drew one. So a user
-    turn whose words equal the NEXT user turn's, with only usage-limit rows
-    between them (at least one; no reply, no tool call) that the conversation
-    has already moved past (`_drop_resolved_errors` would drop each: a reply
-    or a newer limit after it, or its reset gone by), is the same message sent
-    again — it goes, with those rows, and the LATEST is kept: its uuid is the
-    one that got answered. The dropped uuids ride on the kept turn as
-    `aliases`, so a `?msg=` naming one still lands.
+    turn whose words equal the NEXT user turn's, with only error rows (the
+    limit's, or any other failure a Retry answered, D1712) between them (at
+    least one; no reply, no tool call) that
+    `_drop_resolved_errors` drops (the resend below them is enough, D1711), is
+    the same message sent again — it goes, with those rows, and the LATEST is
+    kept: its uuid is the one that got answered. The dropped uuids ride on the
+    kept turn as `aliases`, so a `?msg=` naming one still lands.
 
-    Not collapsed: a send with no words (a screenshot alone); a message
-    repeated after Claude answered it; copies with any OTHER failure between
-    them (a reader who retried a broken send sees what happened each time);
-    and copies whose limit row still binds (a retry in flight, or one that
-    died on something else) — that row is the card the reader acts on.
+    Not collapsed: a send with no words (a screenshot alone), and a message
+    repeated after Claude answered it.
 
     Run BEFORE `_drop_resolved_errors`, which would take the limit rows out
     from between the two and leave them reading as two messages back to
@@ -10911,8 +10929,10 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
     standing = {id(t) for t in _drop_resolved_errors(turns, now)}
 
     def passed_limit(turn: dict) -> bool:
-        return (turn.get("role") == "error" and _is_limit_turn(turn)
-                and id(turn) not in standing)
+        # Any failure the conversation went on below (D1712): a Retry after a
+        # login or plan error says the words again exactly as one after the
+        # limit does, and the error row between the copies is gone (D1711).
+        return turn.get("role") == "error" and id(turn) not in standing
 
     out: list = []
     last_user = -1
@@ -10935,57 +10955,30 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
 
 
 def _drop_resolved_errors(turns: list, now: float = None) -> list:
-    """`turns` without the error rows the conversation has already resolved.
+    """`turns` without the error rows that are no longer at the tail (D1711).
 
-    A red row is a report of something the reader may still have to act on:
-    wait for the plan window, fix the network, retry. Once a REPLY sits after
-    it, the thing it reported is over — whatever lifted it (the reset, a switch
-    of account, the Wi-Fi coming back, a retry) the transcript cannot name,
-    but it can see that the next turn ran. Kept past that point the row stops
-    being a report and becomes a scar: "Your Claude plan's usage limit was
-    reached" above an answer that plainly arrived reads as something still
-    wrong (Akshil, 2026-10-16 — and "the same for other error cards").
+    Chat warnings live only at the end of the transcript: an error row stays
+    only while nothing but other error rows follow it. Any later user or
+    assistant turn — words, a bare tool call, a retry still in flight — means
+    the conversation went on below it, and the row goes (Akshil, 2026-12-17:
+    "no error stays in the transcript"). The live chat applies the same rule
+    (run-controller `tailOnly`).
 
-    So an error row goes when:
-
-      * A REPLY FOLLOWS IT — an `assistant` turn WITH WORDS later in the log.
-        A tool-only turn (a retry that called a tool and then failed again)
-        answered nothing, and does not retire anything (CodeRabbit #1699).
-      * IT IS THE PLAN'S LIMIT (`_is_limit_turn`) AND EITHER ANY `assistant`
-        turn follows — words or a bare tool call: the API served the retry,
-        so the window is open (Akshil, 2026-10-18: the reset came, the retry
-        was already running a Bash call, and the card still sat above it) —
-        OR a newer limit row follows (that one is the card now) OR its reset
-        (`quota.resets_at`, the CLI's own `quotaLimits` on the failed row) is
-        behind `now`: nothing to wait for any more.
-
-    A row with only a later USER turn, or only a later failure of another
-    kind, stays: the retry is in flight, died writing nothing, or died
-    differently — nothing says the first problem is over. The LAST failure
-    always stays: it is the one the reader has to act on."""
+    The plan's limit (`_is_limit_turn`) at the tail also goes once its reset
+    (`quota.resets_at`, the CLI's own `quotaLimits` on the failed row) is
+    behind `now`: nothing to wait for any more."""
     if now is None:
         now = time.time()
     out = []
     for i, turn in enumerate(turns):
         if turn.get("role") == "error":
-            later = turns[i + 1:]
-            resolved = any(t.get("role") == "assistant"
-                           and str(t.get("text") or "").strip()
-                           for t in later)
-            if not resolved and _is_limit_turn(turn):
-                any_reply = any(t.get("role") == "assistant"
-                                and (str(t.get("text") or "").strip()
-                                     or t.get("segments"))
-                                for t in later)
-                newer_limit = any(t.get("role") == "error" and _is_limit_turn(t)
-                                  for t in later)
+            if any(t.get("role") != "error" for t in turns[i + 1:]):
+                continue
+            if _is_limit_turn(turn):
                 quota = turn.get("quota") or {}
                 resets = quota.get("resets_at") or 0
-                reset_passed = (isinstance(resets, (int, float))
-                                and 0 < resets <= now)
-                resolved = any_reply or newer_limit or reset_passed
-            if resolved:
-                continue
+                if isinstance(resets, (int, float)) and 0 < resets <= now:
+                    continue
         out.append(turn)
     return out
 
@@ -11457,6 +11450,13 @@ def _segments_from_rows(rows: list, shape: tuple = (),
                 # break their texts concatenate mid-word ("orange.After").
                 pending_sep = any_text
         elif t == "assistant" and isinstance(content, list):
+            # THE CLI'S OWN FAILURE SENTENCE IS NOT A REPLY. A live stream
+            # carries the usage limit as an assistant row too ("You've hit
+            # your 5-hour limit"), marked `is_api_error_message`; `_poll`
+            # reports it as `error`. Read as prose it printed the limit as
+            # the model's answer in any window that streamed no text.
+            if _is_api_error_stream_row(row):
+                continue
             # Thinking BEFORE text, because that is the order a real message
             # carries them (thinking, then text, then tool_use) and segments are
             # an ordered record. Read only when no thinking delta carried text:
@@ -13396,6 +13396,15 @@ def _is_api_error_row(row: dict) -> bool:
     return isinstance(row, dict) and row.get("isApiErrorMessage") is True
 
 
+def _is_api_error_stream_row(row: dict) -> bool:
+    """`_is_api_error_row` for a row off the LIVE stream as well: `out.jsonl`
+    spells the same flag `is_api_error_message` (snake case) where the
+    transcript writes `isApiErrorMessage`. `is True` for the same reason."""
+    return isinstance(row, dict) and (
+        row.get("is_api_error_message") is True
+        or row.get("isApiErrorMessage") is True)
+
+
 def _tool_result_row(row: dict) -> bool:
     """Whether `row` is the CLI's `tool_result` user row for a tool call."""
     if row.get("type") != "user":
@@ -14092,6 +14101,22 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             elif sub == "hook_response":
                 hooks_open.pop(row.get("hook_id"), None)
         elif t == "assistant":
+            # THE API ANSWERED AFTER THE FAILED `result`, so that failure is
+            # over. One poll window can hold a turn the usage limit ended AND
+            # the turn a background job woke afterwards (a wake has no user
+            # echo, so the cursor never moves past the first `result`): the
+            # old `error` stayed set to the end of the window, and the page
+            # dropped the woken reply and printed the limit a second time.
+            # Only this conversation's own real reply clears it — not the
+            # CLI's failure sentence, not a subagent's row.
+            if (error and saw_result and not row.get("parent_tool_use_id")
+                    and not _is_api_error_stream_row(row)):
+                error = ""
+                gave_up = None
+                # …and the reply now in flight has no `result` of its own
+                # yet: a process that dies before writing one is an abnormal
+                # exit, not a clean turn closed by the FAILED result above.
+                saw_result = False
             skills += _skill_calls(row)
             # THE WINDOW AS OF THIS MESSAGE. Same filter and same shape as the
             # transcript walk uses (`_context_usage`), because it is the same
@@ -16466,9 +16491,13 @@ def _history(file: str, session_id: str, app_reads: bool = False,
     # has just stamped `stopped` keeps its ⏹ note alone — a Stop whose CLI
     # wrote past `_died_mid_turn`'s own five-second slack must not wear the
     # note AND a red crash line (Bugbot, PR #2063).
+    # …AND NEVER UNDER ROWS WRITTEN AFTER THAT RUN DIED (D1711): the session
+    # went on in a terminal or another run, and the line would sit under a
+    # good answer for good (`_written_after_run`).
     if last_run and turns and not transcript and \
             turns[-1].get("role") in ("assistant", "user") and \
             not turns[-1].get("stopped") and \
+            not _written_after_run(turns[-1], last_run) and \
             not _stopped_last(file, session_id):
         death = _died_mid_turn(last_run)
         if death:
