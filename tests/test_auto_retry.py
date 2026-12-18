@@ -1637,3 +1637,28 @@ def test_d1717_resume_prompts_fold_into_the_question():
                "uuid": "c0"}]
     assert len([t for t in agent._collapse_limit_resends(worked)
                 if t["role"] == "user"]) == 2
+
+
+def test_a_task_failure_waits_while_the_probe_is_out(projects_dir, target,
+                                                    plan, spawned):
+    _broken(projects_dir, target, ago=1200.0)
+    _too_long(projects_dir, target, sid="sess-long", ago=900.0)
+    assert _pass()["probed"] == [BROKEN]
+    for _ in range(2):
+        assert _pass(advance=60.0).get("retried", 0) == 0
+    assert _by_session(spawned) == [BROKEN]
+
+
+def test_the_failed_turn_is_read_past_a_message_still_waiting():
+    now = time.time()
+    waiting = {"kind": "scheduled", "state": "pending", "entry_id": "w",
+               "body": "tomorrow", "at": now + 86400, "ran_at": 0.0}
+    skipped = {**waiting, "state": "skipped", "at": now - 30}
+    failed = {"kind": "chat", "state": "sent", "body": "go", "at": now - 900,
+              "anchor": "u", "limit_resets_at": now + 600}
+    row = {"messages": [waiting, skipped, failed]}
+    assert tasks_mod.limit_resets_at(row) == now + 600
+    # A skipped occurrence never ran: it starts no streak.
+    ctx = tasks_mod.RetryContext([], {}, None)
+    assert tasks_mod._streak_marks({"messages": [skipped, failed]}, ctx) == (
+        now - 900, now - 900)

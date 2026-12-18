@@ -697,6 +697,11 @@ def _act(backends: list[str], now: float, mono: float) -> dict:
         account = [c for c in cands if c.kind == tasks_router.FAIL_ACCOUNT]
         if backend in _state.release:
             _release(backend, cands, tick)
+        elif backend in _state.probes:
+            # Nothing else of the agent goes while its probe is out — a
+            # task-level retry neither (CodeRabbit #3065): it waits for the
+            # release.
+            tick.skipped["probe_out"] += len(cands)
         elif not account:
             # Only task-level failures: each its one retry, no probe; then
             # nothing to look at before the next first step. A new account
@@ -705,8 +710,6 @@ def _act(backends: list[str], now: float, mono: float) -> dict:
             _state.probe_key.pop(backend, None)
             if not _each_once(cands, tick):
                 _state.next_probe[backend] = mono + cycle_s()
-        elif backend in _state.probes:
-            tick.skipped["probe_out"] += len(cands)
         else:
             _maybe_probe(backend, account, tick, now)
     report: dict[str, Any] = {"considered": considered, "probed": tick.probed,

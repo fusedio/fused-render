@@ -11635,7 +11635,19 @@ AUTO_RETRY_FILE = "auto_retry.json"
 # D1717): a message carrying one is a retry, never a new ask.
 _RETRY_MARKS = ("retry_of", "resent_from", "resay_of")
 #: Message states whose message never ran (`_streak_marks`).
-_NOT_RUN_STATES = (schedule.PENDING, schedule.CANCELLED, schedule.MISSED)
+#: ("skipped": a cancelled or missed occurrence of a series, `_entry_state`.)
+_NOT_RUN_STATES = (schedule.PENDING, schedule.CANCELLED, schedule.MISSED,
+                   "skipped")
+
+
+def _failed_message(row: dict) -> dict:
+    """The row's newest message that RAN — the failed turn — past any
+    message still waiting (a send booked for tomorrow is listed first)."""
+    for m in row.get("messages") or []:
+        if isinstance(m, dict) and not (
+                not m.get("ran_at") and m.get("state") in _NOT_RUN_STATES):
+            return m
+    return {}
 
 
 class RetryContext:
@@ -11793,8 +11805,7 @@ def _failure(row: dict, ctx: RetryContext) -> dict:
     """What the row's failed turn said: its own API-error row
     (`_error_after`), else the scheduler entry's error — `{"words", "type",
     "status"}`, all empty when neither."""
-    messages = row.get("messages") or []
-    newest = messages[0] if messages else {}
+    newest = _failed_message(row)
     try:
         asked = float(newest.get("ran_at") or newest.get("at") or 0.0)
     except (TypeError, ValueError):
@@ -11945,10 +11956,8 @@ def limit_resets_at(row: dict) -> float:
     """When the usage limit the row's newest message ended on reopens (the
     CLI's own `resetsAt`), past the reset too; 0.0 when that message did not
     end on the limit or the limit named no time (D1717)."""
-    messages = row.get("messages") or []
     try:
-        return float((messages[0] if messages else {}).get("limit_resets_at")
-                     or 0.0)
+        return float(_failed_message(row).get("limit_resets_at") or 0.0)
     except (TypeError, ValueError, AttributeError):
         return 0.0
 
