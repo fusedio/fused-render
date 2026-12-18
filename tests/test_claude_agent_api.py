@@ -627,3 +627,21 @@ def test_a_breakout_start_marks_its_session_so_tasks_never_lists_it(
                     {"error": "no", "reason": "unsupported"})
     _post(client, {"action": "start", "file": "/x", "breakout": "1"})
     assert marked == ["sess-b"]
+
+
+def test_a_secret_answer_reaches_the_handler_but_not_the_call_log(client, stub,
+                                                                  monkeypatch):
+    """The value on a `request_secret` card rides a `decide` body. The handler
+    needs it; the call log (which files the params as sent) must never hold it."""
+    value = "s3cret value"
+    stub["install"](lambda action="", run_id="", request_id="", decision="",
+                    secret="": {"decided": request_id})
+    filed = []
+    monkeypatch.setattr(calls, "enrich_run",
+                        lambda call, **kw: filed.append(kw["params"]))
+    r = _post(client, {"action": "decide", "run_id": "r", "request_id": "q",
+                       "decision": "secret_save", "secret": value})
+    assert r.status_code == 200
+    assert stub["main"][0]["secret"] == value
+    assert filed and value not in repr(filed)
+    assert filed[0]["decision"] == "secret_save"

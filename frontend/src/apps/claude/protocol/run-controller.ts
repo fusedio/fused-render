@@ -1927,6 +1927,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
      *  server could not name it. Undefined on the ordinary road — the card then
      *  reads exactly as it always has (PermissionRow.queuedAhead). */
     queuedAhead?: string,
+    /** Why a deny nobody clicked: the reason agent.py latched with it. */
+    reason?: string,
   ) => {
     const prev = permCards.get(id);
     if (!prev) return;
@@ -1942,6 +1944,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // the reader decided, and the card stops taking clicks. Only the sentence
       // differs, because only the delivery is still ahead.
       ...(queuedAhead === undefined ? {} : { queuedAhead }),
+      ...(reason ? { reason } : {}),
     });
     publishPermissions();
   };
@@ -3925,7 +3928,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // a decision inside the first prefs read's window used to read "off" and
       // write past the door (Akshil's QA, 2026-09-16).
       await queueFlagReady();
-      if (queueEnabled()) {
+      // A secret card's answer never goes through the queue: its task keeps its
+      // folder while the card is up (the ask raises no `card_raised`), so there
+      // is nothing to wait for, and the queue would have to hold the value.
+      const secretAnswer = fields.decision === "secret_save" || fields.decision === "secret_decline";
+      if (queueEnabled() && !secretAnswer) {
         const held = await decideThroughQueue({
           run_id: runId,
           request_id: id,
@@ -3972,6 +3979,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         ((res && "scope" in res && res.scope) || "") as "" | DecisionScope,
         ((res && "mode" in res && res.mode) || "") as "" | SwitchableMode,
         (res && "answers" in res && res.answers) || optimistic,
+        undefined,
+        (res && "reason" in res && res.reason) || "",
       );
       return res;
     } catch (err) {
@@ -4061,6 +4070,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
       wire,
     );
     postLanded(res, id, "allow", wire);
+  }
+
+  async function answerSecret(id: string, value: string | null): Promise<boolean> {
+    // The value rides this one request and is not kept: not on the row, not in
+    // `optimistic`, not in a log line. A decline sends none.
+    const res = await decide(
+      value === null
+        ? { decision: "secret_decline", scope: "once" }
+        : { decision: "secret_save", scope: "once", secret: value },
+      id,
+      {},
+    );
+    // Any latched decision is an answer the card can show as its receipt (a
+    // late save that lost to a cancel reads "Cancelled"); only a failed
+    // request leaves the card open for another try.
+    return !!res && "decision" in res && !!res.decision;
   }
 
   async function decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note = ""): Promise<void> {
@@ -5546,6 +5571,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     allowDenied,
     decidePermission,
     answerQuestion,
+    answerSecret,
     decidePlan,
     lastPostLanded,
     dismissCard,

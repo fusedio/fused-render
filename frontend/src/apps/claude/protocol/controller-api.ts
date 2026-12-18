@@ -662,6 +662,11 @@ export interface ChatController {
   allowDenied(toolUseId: string): Promise<void>;
   /** Question card (T:14056 buildQuestionCard → decide with answers/custom). */
   answerQuestion(id: string, answers: Record<string, string[]>, custom?: Record<string, string>): Promise<void>;
+  /** Secret card: `value` is saved to a private file (`secret_save`), `null`
+   *  declines. Resolves true when the server latched a decision (the card then shows its receipt), false when the request failed. The value
+   *  goes straight to the agent's decide door: never through the project queue,
+   *  never into chat state. */
+  answerSecret(id: string, value: string | null): Promise<boolean>;
   /** Plan card (T:14476 buildPlanCard). `note` ADDED: the free text beside
    *  "Keep planning", <= PLAN_NOTE_LIMIT (2000) chars (T:14601, D146). */
   decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note?: string): Promise<void>;

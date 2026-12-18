@@ -151,6 +151,8 @@ EXPECTED_STARTUP = [
     # Added 2026-11-25: saved UDF results older than 7 days deleted at
     # startup and daily (udf/store.py `start_pruner`), a daemon thread.
     "_startup_udf_cache_prune",
+    # Saved `request_secret` files of ended runs, swept at startup and on a timer.
+    "_startup_secret_sweeper",
     # Event-loop lag gauge + pool/lane snapshots for the Monitor dashboard.
     "_startup_loop_lag",
     "_startup_resource_trail",

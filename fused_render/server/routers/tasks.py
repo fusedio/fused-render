@@ -2308,6 +2308,9 @@ def _attention_of(agent, perm: dict) -> dict:
         # The open-canvas ask (D1471) is not a tool the user knows: the line
         # alone ("Open demo to take a screenshot") says what it waits on.
         return {"tool": "", "summary": agent._tool_detail(tool, inp)}
+    if tool == getattr(agent, "SECRET_TOOL", None):
+        # A secret ask is not a tool call either: "Needs sudo password".
+        return {"tool": "", "summary": agent._tool_detail(tool, inp)}
     if tool == getattr(agent, "ANSWERABLE_TOOL", "AskUserQuestion"):
         questions = inp.get("questions")
         if isinstance(questions, list) and questions:

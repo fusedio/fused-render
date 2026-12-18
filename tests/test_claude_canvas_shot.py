@@ -84,7 +84,7 @@ def test_the_tool_rides_the_canvas_flag_and_the_flag_alone(run_dir):
     with_canvas = _server(run_dir, canvas=True)
     try:
         names = [t["name"] for t in with_canvas.call("tools/list")["result"]["tools"]]
-        assert names == ["approve", "canvas_screenshot"]
+        assert names == ["approve", "request_secret", "canvas_screenshot"]
         schema = next(t for t in with_canvas.call("tools/list")["result"]["tools"]
                       if t["name"] == "canvas_screenshot")["inputSchema"]
         assert schema.get("required", []) == []          # never blocked on phrasing
@@ -94,7 +94,7 @@ def test_the_tool_rides_the_canvas_flag_and_the_flag_alone(run_dir):
     without = _server(run_dir, canvas=False)
     try:
         names = [t["name"] for t in without.call("tools/list")["result"]["tools"]]
-        assert names == ["approve"]
+        assert names == ["approve", "request_secret"]
         err = without.call("tools/call", {"name": "canvas_screenshot",
                                           "arguments": {}})["error"]
         assert "unknown tool" in err["message"]

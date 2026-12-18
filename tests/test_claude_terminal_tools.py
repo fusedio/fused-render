@@ -106,7 +106,7 @@ def test_tools_absent_without_a_terminal_origin(tmp_path):
     s = _server(tmp_path, env)
     try:
         names = [t["name"] for t in s.call("tools/list")["result"]["tools"]]
-        assert names == ["approve"]
+        assert names == ["approve", "request_secret"]
     finally:
         s.close()
 
@@ -115,7 +115,7 @@ def test_tools_listed_when_an_origin_is_given(tmp_path, stub):
     s = _server(tmp_path, {"FUSED_RENDER_TERMINAL_ORIGIN": stub.origin})
     try:
         names = [t["name"] for t in s.call("tools/list")["result"]["tools"]]
-        assert names == ["approve", "terminal_list", "terminal_read", "terminal_send"]
+        assert names == ["approve", "request_secret", "terminal_list", "terminal_read", "terminal_send"]
     finally:
         s.close()
 

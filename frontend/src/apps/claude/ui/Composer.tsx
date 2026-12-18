@@ -609,6 +609,9 @@ export interface ComposerCardProps {
   /** The chat box's placeholder while a card is open (D1583,
    *  `composerCardPlaceholder`): what a line typed now does to that card. */
   cardPlaceholder?: string;
+  /** A secret card is open: the box's words are not saved as the chat's draft
+   *  (they may be a password typed in the wrong place). */
+  holdDraft?: boolean;
   /** A question owns the box (`ComposerAnswer`); unset: the chat's draft. */
   answer?: ComposerAnswer | null;
   /** The box's typing, caret and sends, for the typing guard
@@ -880,6 +883,7 @@ export function ComposerCard({
   autoFocus,
   placeholder,
   cardPlaceholder,
+  holdDraft = false,
   answer: answerProp = null,
   onBoxActivity,
   noSchedule = false,
@@ -1163,6 +1167,8 @@ export function ComposerCard({
     histIdx.current = null;
   }, [history?.length]);
   const draftKeyRef = useRef(draftKey);
+  const holdDraftRef = useRef(holdDraft);
+  holdDraftRef.current = holdDraft;
   draftKeyRef.current = draftKey;
   const discardAttachments = useRef(onDiscardAttachments);
   discardAttachments.current = onDiscardAttachments;
@@ -1555,6 +1561,12 @@ export function ComposerCard({
     { text, attachments: trayDraft },
     (value) => {
       if (!draftKeyRef.current) return;
+      // A SECRET CARD IS OPEN: the change is absorbed into the baseline and
+      // nothing is stated, so no draft write carries what was typed.
+      if (holdDraftRef.current) {
+        autosaveRef.current.reset(value);
+        return;
+      }
       // THE TRAY IS STILL FILLING FROM THE RECORD (Bugbot 4027549715). This
       // value's `attachments` is the tray as it is RIGHT NOW, which during a
       // restore is empty — writing it would persist a wipe of the very files
@@ -1629,6 +1641,31 @@ export function ComposerCard({
       setText(words);
     });
   }, [hasSession, draftKey, echoToken]);
+
+  // THE WORDS TYPED OVER A SECRET CARD DO NOT OUTLIVE IT. The box is put back
+  // to what it held when the card opened (empty if it was), the baseline moves
+  // with it, so neither a later send nor a draft write can carry a password
+  // typed into the wrong field.
+  const heldText = useRef<string | null>(null);
+  useEffect(() => {
+    if (holdDraft) {
+      if (heldText.current === null) heldText.current = textRef.current;
+      return;
+    }
+    const before = heldText.current;
+    if (before === null) return;
+    heldText.current = null;
+    if (textRef.current === before) return;
+    textRef.current = before;
+    // A box put back to a line that was there states it as a draft again: a
+    // refused send may have spent the record. An empty box has nothing to say.
+    if (before) {
+      if (settledKey.current === draftKeyRef.current) settledKey.current = null;
+    } else {
+      autosaveRef.current.reset({ text: before, attachments: trayDraftRef.current });
+    }
+    setText(before);
+  }, [holdDraft]);
 
   /**
    * THE MOMENT THE CHAT GETS A SESSION, AND WHAT IS IN THE BOX WHEN IT DOES
@@ -2590,6 +2627,7 @@ export function ComposerCard({
     // THE LIVE HALF FIRST-CLASS, not a fallback: a round of notes committed a
     // microtask ago is exactly as real as one the last paint drew a chip for.
     if (!message && !hasAttachments && !hasAttachmentsNow?.()) return false;
+    const secretOpen = holdDraftRef.current;
     // A LOCAL SLASH COMMAND IS ANSWERED HERE AND NEVER SENT (SPEC C-3). Only a
     // typed line: a programmatic send's seed is never a command.
     const local = onLocalCommand && !extra && !pickSubmit ? classifyCommand(message) : null;
@@ -2617,7 +2655,7 @@ export function ComposerCard({
     // go) and not a breakout pick. Words are required — a task is an
     // instruction — and a take still being transcribed holds it, the rule the
     // calendar button kept.
-    if (scheduling && !extra && !pickSubmit) {
+    if (scheduling && !extra && !pickSubmit && !secretOpen) {
       if (!message) {
         notify({ title: "Write what the task should do to schedule it", tone: "error" });
         return false;
@@ -2687,11 +2725,14 @@ export function ComposerCard({
       if (!hasSessionRef.current) onHeldGoneRef.current?.();
     }
     // PICK MODE: the words are the breakout's first message.
-    if (pickSubmit) pickSubmit.onStart(message);
+    // WHILE A SECRET CARD IS OPEN every mode below goes the ordinary road, the
+    // one the host routes through the card (`secretOpen`): a held, now,
+    // scheduled or breakout send would carry the words past it.
+    if (pickSubmit && !secretOpen) pickSubmit.onStart(message);
     // SEND NOW (Ctrl+X while live): the turn is interrupted and this line runs next.
-    else if (mode === "now" && running && onSendNow) onSendNow(message);
+    else if (mode === "now" && running && onSendNow && !secretOpen) onSendNow(message);
     // HOLD (Ctrl+Enter while live): the line waits for the session to be done.
-    else if (mode === "hold" && running && onSendHeld) onSendHeld(message);
+    else if (mode === "hold" && running && onSendHeld && !secretOpen) onSendHeld(message);
     // A live run gets this message DIRECTLY instead of parking it in a
     // page-side array (T:17889-17899).
     else if (running && onFollowUp) onFollowUp(message);
@@ -2709,7 +2750,10 @@ export function ComposerCard({
     // box they had just used. `preventScroll`, like every other focus call
     // here: the transcript's own follow effect owns the scroll, and a focus
     // that also scrolls fights it.
-    boxRef.current?.focus({ preventScroll: true });
+    //
+    // UNLESS THE SEND ITSELF MOVED FOCUS INTO A CARD (a secret card's field,
+    // `composerCard`'s `secret` route): the caret stays where the send put it.
+    if (!document.activeElement?.closest?.("[data-perm-id]")) boxRef.current?.focus({ preventScroll: true });
     return true;
   }, [
     blocked,
