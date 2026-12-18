@@ -5912,19 +5912,19 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab), D1710 (the end box's floor is 100px).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
 ## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
 Amends D1586, D1624.
-Amended by D1626 (Ask AI stays).
+Amended by D1626 (Ask AI stays), D1710 (it says "New task", outlined).
 - **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
 - **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone), D1711 (not on the Tasks, Bots or Home page).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -6243,16 +6243,16 @@ Amends D1705.
 - **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
 - **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
-## D1709: The composer's place-switch row says "Viewing", with two verbs (2026-12-17)
-- **Decision.** The row above the box reads "Viewing [the tab's place]" with two outlined verbs on the right: "Switch back" (the chat's own place's door, formerly the accent pill) and "New task here". The accent is on the verb labels only; nothing is amber and there is no warning icon. Both tones (`place`, `where`) draw alike. The width ladder is 3 rungs: everything, the verbs alone, "New task" without "here".
-- **Why.** The owner asked for a quieter row after a design round; this reverses the 2026-12-15 "warning words" choice recorded under D1689.
-- **Amended 2026-12-17.** The row leads with the chat's place, not the tab's: "Chat in [the chat's place ↗] · not the open tab", then one outlined button, "New task in [the tab's place]". The chat's name is the one bright thing on the row and is itself the door back (no separate "Switch back"); the button names where the new task lands instead of saying "here". The name is on every rung; the ladder drops "· not the open tab" first, then the button's "in [place]". No accent, no amber, no warning icon. Teammates could not tell which project the chat was from, nor that it differed from the tab: "Viewing" named only the tab, and two accent verbs pulled the eye from the name.
+## D1709: The composer's place-switch row leads with the chat's place and has one button (2026-12-17)
+- **Decision.** The row above the box reads "Chat in [the chat's place ↗] · not the open tab", then one outlined button, "New task in [the tab's place]". The chat's name is the one bright thing on the row and is the door back; there is no separate "Switch back". The name is on every rung; short of room, "· not the open tab" goes first, then the button's "in [place]". No accent, no amber, no warning icon.
+- **Why.** The owner asked for a quieter row, reversing the 2026-12-15 "warning words" choice under D1689. A first cut said "Viewing [the tab's place]" with two accent verbs: teammates could not tell which project the chat was from, nor that it differed from the tab.
 
 ## D1710: The tab bar's "Ask AI" is a "New task" button (2026-12-18)
+Amends D1625, D1624.
+- **Decision.** The button at the tab bar's far end says "New task", with a compose icon in a hairline outline and no fill; it fills only under the pointer. It does what Ask AI did (D1626, D1627, D1680 hold) and names no folder; its hint does. The end box's floor is 100px.
+- **Why.** User: "we just want a simple way for the user to create a new task for what they are seeing"; "more text is not helping us", project names look alike. Seat kept: "don't move the button". A hard outline "looks ugly"; a filled plate: "i don't like the dark shade". Not chosen: the path row (too busy), a floating pill, inside the tab.
 
-User, 2026-12-18: "we just want a simple way for the user to create a new task for what they are seeing"; "more text is not helping us. in most cases the project names will be similar". Amends D1625 (the words, the look) and D1624 (the floor is 100px, the button's width). The button does what Ask AI did (D1626, D1627, D1680 hold): it opens the panel on the shown tab's new chat. It keeps Ask AI's seat at the bar's far end (user, same day, on seeing it beside the +: "don't move the button"); with a compose icon in a hairline outline and no fill, filled only under the pointer (a hard outline first, user: "looks ugly"; then a soft filled plate, user: "i don't like the dark shade on the button. can we make it borderd"). It names no folder; its hint still does. Not chosen: beside the +, the page's path row (too busy), a pill floating over the page, a button inside the active tab.
-
-## D1711: Beside the Tasks and Bots pages, no "New task" in the tab bar and no Back in a chat's head (2026-12-18)
-
-User, 2026-12-18: "remove the back button when in tasks list page"; "also remove the new task button when in task list page"; "same with bots page". With the Tasks page or the Bots page as the active tab, the list a chat's Back goes to is the page itself, and the page has its own way to start one. The panel's close (×) stays. Amends D1626 (the button never goes) for these two pages. The button is not drawn on Home either (user, same day: "same with home page, remove the button there as well"); Back is unchanged there.
-
+## D1711: No "New task" in the tab bar on the Tasks, Bots and Home pages, and no Back beside Tasks and Bots (2026-12-18)
+Amends D1626.
+- **Decision.** With the Tasks, Bots or Home page as the active tab, the tab bar draws no "New task" button. Beside the Tasks or Bots page, a chat in the panel has no Back in its head; the close (×) stays.
+- **Why.** User: "remove the back button when in tasks list page"; "also remove the new task button when in task list page"; "same with bots page"; "same with home page, remove the button there as well". The list Back goes to is the page itself, and these pages have their own way to start a task.
