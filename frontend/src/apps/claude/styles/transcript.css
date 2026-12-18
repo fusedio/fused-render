@@ -1902,7 +1902,7 @@
 .chat-root .row-meta,
 .chat-root .row-stamp {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1934,7 +1934,7 @@
 }
 .chat-root .row-fail {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
 }
 /* A RUNNING row: a slow light sweep across the words, no spinner. */
 .chat-root .toolrow.is-running .row-label,
@@ -2349,7 +2349,7 @@
 .chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
   font-variant-numeric: tabular-nums;
   color: var(--c-faint);
 }

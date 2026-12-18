@@ -99,3 +99,24 @@ describe("leaveChatCopy — the question's words", () => {
     expect(c.body).toContain("nothing is sent");
   });
 });
+
+describe("unsent messages — wait or discard (owner, 2026-12-17)", () => {
+  test("a line the server does not have is something to ask about", () => {
+    expect(leaveHeld(0, false, false, 0)).toBeNull();
+    expect(leaveHeld(0, false, false, 2)).toEqual({ notes: 0, round: false, voice: false, unsent: 2 });
+  });
+  test("the words: Wait stays, Discard leaves, no Done", () => {
+    expect(leaveChatCopy({ notes: 0, round: false, voice: false, unsent: 1 })).toEqual({
+      title: "Message not sent yet",
+      body: "It hasn't reached the server yet. If you leave now, it is discarded.",
+      leave: "Discard",
+      done: null,
+      stay: "Wait",
+    });
+    const many = leaveChatCopy({ notes: 2, round: true, voice: false, unsent: 3 });
+    expect(many.title).toBe("3 messages not sent yet");
+    expect(many.body).toBe(
+      "They haven't reached the server yet. If you leave now, they are discarded. Your 2 unsent notes stay with this chat.",
+    );
+  });
+});
