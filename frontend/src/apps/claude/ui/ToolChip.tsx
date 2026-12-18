@@ -33,6 +33,7 @@ import {
   planFilePath,
   PLAN_HIDDEN_INPUT_KEYS,
   PLAN_TOOL,
+  isSecretTool,
   toolRowLabel,
 } from "../protocol/summaries";
 import { COPY_RESET_MS } from "../protocol/markdown";
@@ -453,7 +454,18 @@ export interface ToolChipProps {
 /** THE QUIET ROW (Part 2 / 2b): a 24px icon cell, a 14px muted sentence, muted
  *  meta, a trailing chevron that is always there. No spinner (a running row's
  *  words shimmer), no status glyph. */
-function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null | undefined; stamp?: string }) {
+function ChipHeader({
+  seg,
+  cwd,
+  stamp,
+  plain,
+}: {
+  seg: ToolSegment;
+  cwd?: string | null | undefined;
+  stamp?: string;
+  /** A row with nothing to open onto: no trigger, no chevron. */
+  plain?: boolean;
+}) {
   const index = useTaskIndex();
   const failed = seg.status === "error";
   // A BACKGROUND shell outlives its tool call: the call stays "running" in the
@@ -481,8 +493,9 @@ function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null
     const id = setTimeout(() => setJustDone(false), 250);
     return () => clearTimeout(id);
   }, [running]);
+  const Row = plain ? "div" : CollapsibleTrigger;
   return (
-    <CollapsibleTrigger
+    <Row
       className={cn("chip-summary toolrow", running && "is-running", failed && "is-error", justDone && "is-just-done")}
       {...(kindHint ? { "data-acp-kind": kindHint } : {})}
       title={l.title !== l.text || !kindHint ? l.title : `${l.title} (${kindHint})`}
@@ -512,8 +525,8 @@ function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null
         </span>
       ) : null}
       {stamp ? <span className="row-stamp">{stamp}</span> : null}
-      <ChevronRight className="row-chev size-3" aria-hidden="true" />
-    </CollapsibleTrigger>
+      {plain ? null : <ChevronRight className="row-chev size-3" aria-hidden="true" />}
+    </Row>
   );
 }
 
@@ -522,6 +535,15 @@ function ChipHeader({ seg, cwd, stamp }: { seg: ToolSegment; cwd?: string | null
 export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested, stamp }: ToolChipProps) {
   const [open, toggle] = useCardOpen(cardKey);
   const raw = String(seg.name || "tool");
+  // A secret ask's output names the file holding the value: its row is the
+  // receipt and opens onto nothing.
+  if (isSecretTool(raw)) {
+    return (
+      <div className="toolchip">
+        <ChipHeader seg={seg} cwd={cwd} plain {...(stamp ? { stamp } : {})} />
+      </div>
+    );
+  }
   const body = <ChipBody seg={seg} cwd={cwd} {...(nested ? { nested } : {})} />;
   if (isAgentTool(raw) || seg.orphan) return <AgentCard seg={seg} cardKey={cardKey} cwd={cwd} body={body} />;
   return (

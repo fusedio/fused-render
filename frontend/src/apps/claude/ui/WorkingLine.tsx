@@ -150,6 +150,9 @@ export interface WorkingLineProps {
   tasks?: readonly TaskRecord[] | null;
   /** A fixed verb in place of the phase-derived one (the subagent peek's "Working"). */
   label?: string;
+  /** While the run waits on a secret ask: what it asks for, so the awaiting
+   *  line reads "Waiting for your sudo password" rather than "approval". */
+  waitingOn?: string;
   /** Read-only: no stop button (the subagent peek has no run to control). */
   readOnly?: boolean;
   /** The backgroundable call no row named: the hint rides this line, which
@@ -194,7 +197,7 @@ export function workingLineHidden(working: Working, status: RunStatus, lastRowRu
   );
 }
 
-export function WorkingLine({ working, status, onStop, showStop = false, tasks, label, readOnly, bg, now = Date.now }: WorkingLineProps) {
+export function WorkingLine({ working, status, onStop, showStop = false, tasks, label, waitingOn, readOnly, bg, now = Date.now }: WorkingLineProps) {
   const agent = useAgent();
   const rootRef = useRef<HTMLDivElement>(null);
   // One mood per line, drawn when it appears rather than per second.
@@ -260,7 +263,9 @@ export function WorkingLine({ working, status, onStop, showStop = false, tasks, 
           working.retry
           ? retryVerb(working.retry, agent.label)
           : working.phase === "awaiting"
-            ? "Waiting for your approval"
+            ? waitingOn
+              ? "Waiting for your " + waitingOn
+              : "Waiting for your approval"
             : activityVerb(stats, thinkVerb.current, quiet, agent.label)) + "…";
 
   // With the hint on this line, the verb names the call it refers to.

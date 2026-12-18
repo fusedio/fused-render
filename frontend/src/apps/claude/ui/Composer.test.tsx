@@ -817,6 +817,66 @@ test("clicking Send puts focus back in the textarea", () => {
   }
 });
 
+test("a send that moved focus into a card leaves it there instead of pulling it back to the box", () => {
+  // The secret card's route focuses the card's field from inside `onSend`; the
+  // caret-back-in-the-box step that follows a send must not undo it.
+  const focused: Array<Record<string, unknown> | undefined> = [];
+  const node = {
+    focus: (opts?: Record<string, unknown>) => focused.push(opts),
+    style: {} as Record<string, string>,
+    scrollHeight: 20,
+  };
+  const doc = globalThis.document as unknown as { activeElement: unknown };
+  const realActive = doc.activeElement;
+  const G = globalThis as Record<string, unknown>;
+  const realCS = G.getComputedStyle;
+  G.getComputedStyle = () => ({
+    paddingTop: "0px",
+    paddingBottom: "0px",
+    lineHeight: "16px",
+    paddingLeft: "0px",
+    paddingRight: "0px",
+    columnGap: "6px",
+    marginLeft: "0px",
+    marginRight: "0px",
+    display: "flex",
+  });
+  let renderer!: ReactTestRenderer;
+  try {
+    act(() => {
+      renderer = create(
+        <ComposerCard
+          variant="chat"
+          file="/p/app.py"
+          sessionId=""
+          controls={controls}
+          status="idle"
+          boxRef={{ current: null } as never}
+          onSend={() => {
+            doc.activeElement = { closest: (sel: string) => (sel === "[data-perm-id]" ? {} : null) };
+          }}
+          onFollowUp={() => {}}
+          onStop={() => {}}
+        />,
+        { createNodeMock: (el) => (el.type === "textarea" ? node : null) },
+      );
+    });
+    mounted.push(renderer);
+    const root = renderer.root;
+    act(() => {
+      root.findByType("textarea").props.onChange({ currentTarget: { value: "hunter2" } });
+    });
+    act(() => {
+      root.findByType("form").props.onSubmit({ preventDefault() {} });
+    });
+    expect(focused).toHaveLength(0);
+  } finally {
+    doc.activeElement = realActive;
+    if (realCS === undefined) delete G.getComputedStyle;
+    else G.getComputedStyle = realCS;
+  }
+});
+
 // ---- the two guards on the When pill, and the one NOT on Send --------------
 // The calendar button's guards, kept by the When pill that replaced it (Akshil,
 // 2026-11-29): the pill is what turns Send into a schedule.
@@ -1197,6 +1257,120 @@ test("a session's typing WAITS FOR A FLUSH, then goes out on the syncer's own or
   expect((puts[0]!.body as { form?: unknown }).form).toBeUndefined();
   expect(c.box().props.value).toBe("a follow-up in progress");
   forgetDraftVersion("sess-typing");
+});
+
+test("while a secret card is open a session's typing is never stated as a draft", async () => {
+  const seen = storeWith({});
+  const c = mount({ file: "/p/held.py", sessionId: "sess-secret", holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  await act(async () => {
+    blurWindow("sess-secret");
+    await new Promise((r) => setTimeout(r, 700));
+    await tick();
+  });
+  expect(seen.filter((r) => r.method !== "GET")).toEqual([]);
+  // A send with the card open leaves the box empty; no request ever carries
+  // the words.
+  c.press("Enter");
+  await act(async () => {
+    blurWindow("sess-secret");
+    await tick();
+  });
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  expect(c.box().props.value).toBe("");
+  forgetDraftVersion("sess-secret");
+});
+
+test("words typed while a secret card was open are gone when it closes", async () => {
+  const seen = storeWith({});
+  const c = mount({ file: "/p/closed.py", sessionId: "sess-closed", holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  expect(c.box().props.value).toBe("hunter2");
+  c.rerender({ holdDraft: false });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("");
+  await act(async () => {
+    blurWindow("sess-closed");
+    await new Promise((r) => setTimeout(r, 700));
+    await tick();
+  });
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  forgetDraftVersion("sess-closed");
+});
+
+test("while a secret card is open every send mode takes the ordinary road, never the held, now, schedule or pick one", async () => {
+  const { bodies } = watchSchedule();
+  const held: string[] = [];
+  const now: string[] = [];
+  const picked: string[] = [];
+  const live = mount({
+    status: "running",
+    sessionId: "S1",
+    holdDraft: true,
+    onSendNow: (t: string) => now.push(t),
+    onSendHeld: (t: string) => held.push(t),
+  });
+  live.type("hunter2");
+  live.press("Enter", { ctrlKey: true });
+  expect(held).toEqual([]);
+  expect(live.followups).toEqual(["hunter2"]);
+  const idle = mount({ holdDraft: true, pickSubmit: { canStart: true, onStart: (t: string) => picked.push(t) } });
+  idle.type("hunter3");
+  idle.press("Enter");
+  expect(picked).toEqual([]);
+  expect(idle.sent.map((s) => s.text)).toEqual(["hunter3"]);
+  const timed = mount({ status: "running", sessionId: "S1", holdDraft: true });
+  pickTime(timed);
+  timed.type("hunter4");
+  await act(async () => {
+    timed.press("Enter");
+    await tick();
+  });
+  expect(bodies).toHaveLength(0);
+  expect(timed.followups).toEqual(["hunter4"]);
+  expect(now).toEqual([]);
+});
+
+test("a draft the box is put back to after a refused password send is on the record again", async () => {
+  const seen = storeWith({
+    "sess-back": { text: "keep this draft", attachments: [], updated_at: 1, version: 3, form: {} },
+  });
+  const c = mount({ file: "/p/back.py", sessionId: "sess-back" });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("keep this draft");
+  c.rerender({ holdDraft: true });
+  await act(async () => {
+    await tick();
+  });
+  c.type("hunter2");
+  c.press("Enter");
+  await act(async () => {
+    await tick();
+  });
+  c.rerender({ holdDraft: false });
+  await act(async () => {
+    await tick();
+  });
+  expect(c.box().props.value).toBe("keep this draft");
+  await act(async () => {
+    blurWindow("sess-back");
+    await tick();
+  });
+  const last = seen.filter((r) => r.method !== "GET").pop();
+  expect(last?.method).toBe("PUT");
+  expect(last?.body?.text).toBe("keep this draft");
+  expect(JSON.stringify(seen)).not.toContain("hunter2");
+  forgetDraftVersion("sess-back");
 });
 
 test("LEAVING THE BOX is not leaving the page: a textarea blur alone writes nothing", async () => {

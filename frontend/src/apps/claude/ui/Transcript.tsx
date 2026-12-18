@@ -76,7 +76,7 @@ import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
-import { openCardRows } from "./WaitingBar";
+import { openCardRows, waitingSecretLabel } from "./WaitingBar";
 import "../styles/transcript.css";
 
 /** T:12754 — how close to the tail re-arms the follow. */
@@ -1502,7 +1502,7 @@ export const Transcript = memo(function Transcript({
                 actions={actions}
               />
               {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} waitingOn={waitingSecretLabel(state.permissions)} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>
