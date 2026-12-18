@@ -6015,7 +6015,10 @@ def resay(session_id: str, target: str, message: str, *, backend: str = "",
             # answer. A stale press resolves to "continue" once the job's
             # re-ask of the words has worked; it must not add a second one.
             going = retry_in_flight(session_id, now, resay=True)
-            if going is not None:
+            # …only one still waiting or with no verdict: one already
+            # answered is over, and a press after it is a new attempt.
+            if going is not None and (going.get("state") == PENDING
+                                      or _still_going(going, session_id, now)):
                 return {"ok": True, "found": True, "entry": going,
                         "queued": False, "created": False,
                         "reason": (RETRY_WAITING

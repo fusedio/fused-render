@@ -993,6 +993,11 @@ def test_a_stale_continue_joins_the_retry_going(target, spawned):
     assert not again["created"]
     assert again["entry"]["id"] == first["entry"]["id"]
     assert len(spawned) == 1
+    # That retry answered: a continue pressed after it is a new attempt.
+    schedule._update(first["entry"]["id"], state=schedule.SENT, turn="ok",
+                     fired=_iso(-5))
+    third = schedule.resay(BROKEN, str(target), schedule.RETRY_CONTINUE_PROMPT)
+    assert third["created"] and len(spawned) == 2
 
 
 def test_a_message_that_never_ran_starts_no_streak():
