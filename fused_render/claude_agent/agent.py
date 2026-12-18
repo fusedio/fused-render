@@ -11211,6 +11211,14 @@ def _is_limit_turn(turn: dict) -> bool:
     return isinstance(quota, dict) and quota.get("status") == "rejected"
 
 
+#: The resume a retry says when the person's words were already said again
+#: (`schedule.RETRY_CONTINUE_PROMPT`, pinned equal by a test): the background
+#: retry's every later probe (D1717).
+_RETRY_CONTINUE_PROMPT = ("Continue the task you were working on where it "
+                          "stopped. Do not repeat steps that were already "
+                          "completed.")
+
+
 def _collapse_limit_resends(turns: list, now: float = None) -> list:
     """`turns` with each message the usage limit made us SEND AGAIN shown once
     (D1707).
@@ -11225,6 +11233,12 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
     the same message sent again — it goes, with those rows, and the LATEST is
     kept: its uuid is the one that got answered. The dropped uuids ride on the
     kept turn as `aliases`, so a `?msg=` naming one still lands.
+
+    THE RESUME PROMPT folds the same way into the question it follows
+    (D1717): a `_RETRY_CONTINUE_PROMPT` with only such error rows between it
+    and the user turn before it is that question asked again — the earlier
+    turn stays (its words are the question), the resume's uuid rides on it as
+    an alias. N failed background probes read as one question.
 
     Not collapsed: a send with no words (a screenshot alone), and a message
     repeated after Claude answered it.
@@ -11259,6 +11273,16 @@ def _collapse_limit_resends(turns: list, now: float = None) -> list:
             prev = out[last_user] if last_user >= 0 else None
             between = out[last_user + 1:]
             said = words(turn)
+            if (prev is not None and said and between
+                    and all(passed_limit(t) for t in between)
+                    and said == _RETRY_CONTINUE_PROMPT
+                    and words(prev) != said):
+                # The resume after the question: the question stays.
+                del out[last_user + 1:]
+                out[last_user] = {**prev, "aliases": [
+                    *(prev.get("aliases") or []),
+                    *([turn["uuid"]] if turn.get("uuid") else [])]}
+                continue
             if (prev is not None and said and between
                     and all(passed_limit(t) for t in between)
                     and same_words(prev, turn, between)):

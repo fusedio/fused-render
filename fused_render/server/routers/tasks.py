@@ -451,6 +451,8 @@ def reset_cache() -> None:
     _FULL.clear()
     _WINDOW.clear()
     _RETIRED_MEMO.clear()
+    _error_tail_cache.clear()
+    _resay_cache.clear()
     _reset_recaps()
     with _GZ_LOCK:
         _GZ_CACHE.clear()
@@ -1834,11 +1836,16 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
             # that had just failed read Done and was never retried.
             verdict_at = (tasks_store.epoch(entry.get("turn_at")) or 0.0
                           if entry.get("turn") else 0.0)
+            # The lower bound is the entry's FIRST possible send: a claim put
+            # back (`_LEAVE_PENDING`) and claimed again stamps `fired` anew,
+            # after a prompt the first claim may already have delivered.
+            made = tasks_store.epoch(entry.get("created")) or 0.0
+            sent_from = min(ran_at, made) if ran_at and made else ran_at
             for j, prompt in enumerate(prompts):
                 if j in taken or _body_key(prompt["body"]) != body:
                     continue
                 asked = prompt["at"] or 0.0
-                if asked and ((ran_at and asked < ran_at - _MERGE_SLACK_S)
+                if asked and ((sent_from and asked < sent_from - _MERGE_SLACK_S)
                               or (verdict_at
                                   and asked > verdict_at + _MERGE_SLACK_S)):
                     continue
@@ -7192,9 +7199,10 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     # streak past seven days): the words are never a promise the job breaks.
     retry_ctx = (retry_context(entries)
                  if shell_prefs.auto_retry_blocked_enabled() else None)
+    # By the same rule the job's road takes (a limit past its reset that
+    # reads done included).
     for row in rows:
         row["auto_retry"] = (retry_ctx is not None
-                             and row.get("status") == "blocked"
                              and bool(auto_retry_road(row, now, retry_ctx)[0]))
     t_rows = time.monotonic() - t2
     if recap_wants is not None:
@@ -11578,21 +11586,37 @@ def resay_words(path: str, anchor: str = "") -> str | None:
     `anchor` is the failed prompt's record uuid (the listing message's): own
     words that are not that prompt's are not trusted. None when the
     transcript cannot be read or the prompt is not found in it."""
+    return resay_reading(path, anchor)[0]
+
+
+#: `resay_reading`'s whys.
+RESAY_UNREADABLE = "unreadable"
+RESAY_MISMATCH = "mismatch"
+
+
+def resay_reading(path: str, anchor: str = "") -> tuple[str | None, str]:
+    """`(words, why)` — `resay_words` and why it has none: `RESAY_UNREADABLE`
+    (no transcript, or the turn's start not found) or `RESAY_MISMATCH` (the
+    broken turn's prompt is not `anchor`'s: another ask, a re-ask, came
+    since). The press falls back to its own words only when unreadable
+    (D1717)."""
     if not path:
-        return None
+        return None, RESAY_UNREADABLE
     for size in _RESEND_WINDOWS:
         lines, whole = _tail_window(path, size)
         if lines is None:
-            return None
+            return None, RESAY_UNREADABLE
         seen: set[str] = set()
         found = _resend_from(lines, whole, any_error=True, seen=seen)
         if found is not None:
             if not found:
-                return schedule.RETRY_CONTINUE_PROMPT
-            return found if not anchor or anchor in seen else None
+                return schedule.RETRY_CONTINUE_PROMPT, ""
+            if anchor and anchor not in seen:
+                return None, RESAY_MISMATCH
+            return found, ""
         if whole:
-            return None
-    return None
+            return None, RESAY_UNREADABLE
+    return None, RESAY_UNREADABLE
 
 
 # ---- the background retry's reading of a row (D1717) -------------------------
@@ -11601,7 +11625,10 @@ def resay_words(path: str, anchor: str = "") -> str | None:
 AUTO_RETRY_MAX_AGE_S = 7 * 24 * 3600.0
 
 #: The background job's small store (`auto_retry`, in `tasks_store.STATE_DIR`):
-#: `since` — when each task's current blocked streak began — and `accounts`.
+#: `since` — when each task's current blocked streak began — `once`, `worded`
+#: and `declined` (task key -> the streak start they belong to: its one
+#: task-level retry spent, its first re-ask made, a person's Cancel of one)
+#: and `accounts`.
 AUTO_RETRY_FILE = "auto_retry.json"
 
 # The marks every retry road stamps on the message it makes (D1707, D1716,
@@ -11617,7 +11644,8 @@ class RetryContext:
     (`resent_from`), the stored streak starts, the enabled agents (None: all)."""
 
     def __init__(self, entries: list[dict], since: dict,
-                 backends: set[str] | None, once: dict | None = None) -> None:
+                 backends: set[str] | None, once: dict | None = None,
+                 declined: dict | None = None) -> None:
         self.by_id = {str(e.get("id") or ""): e for e in entries}
         self.reasked = {str(e.get("resent_from")) for e in entries
                         if e.get("resent_from")}
@@ -11625,19 +11653,25 @@ class RetryContext:
         self.backends = backends
         #: task key -> the streak start its one task-level retry was spent on
         self.once = once if once is not None else {}
+        #: task key -> the streak start a person cancelled a job's re-ask in
+        self.declined = declined if declined is not None else {}
 
 
 def retry_context(entries: list[dict] | None = None) -> RetryContext:
     if entries is None:
         entries = schedule.list_entries()
     state = tasks_store.load_state(AUTO_RETRY_FILE)
-    stored, once = state.get("since"), state.get("once")
+
+    def part(name: str) -> dict:
+        value = state.get(name)
+        return value if isinstance(value, dict) else {}
+
     try:
         backends: set[str] | None = set(agent_registry.enabled_ids())
     except Exception:  # noqa: BLE001 — unknown agents: none is held back
         backends = None
-    return RetryContext(entries, stored if isinstance(stored, dict) else {},
-                        backends, once if isinstance(once, dict) else {})
+    return RetryContext(entries, part("since"), backends, part("once"),
+                        part("declined"))
 
 
 # ---- what kind of failure blocked the row (D1717) ----------------------------
@@ -11652,64 +11686,131 @@ FAIL_ACCOUNT = "account"
 FAIL_TASK = "task"
 FAIL_LOCAL = "local"
 
+# The API-error row's own type (`error`) and status (`apiErrorStatus`) decide
+# first (D1717). Seen on real rows: `rate_limit` 429 (the plan's limit),
+# `oauth_org_not_allowed` 403 (no seat), `authentication_failed`,
+# `server_error` (529 overloaded, ENOTFOUND) — the account or the service;
+# `invalid_request` ("Prompt is too long"), `model_not_found` 404 — the task.
+_ACCOUNT_ERROR_TYPES = frozenset({
+    "rate_limit", "oauth_org_not_allowed", "authentication_failed",
+    "authentication_error", "permission_error", "billing_error",
+    "server_error", "overloaded_error", "api_error", "timeout_error"})
+_TASK_ERROR_TYPES = frozenset({
+    "invalid_request", "invalid_request_error", "model_not_found",
+    "not_found_error", "request_too_large"})
+#: The words, only when the row carries neither: tight phrases, never a bare
+#: "network" or "rate limit" in free text.
 _SERVICE_RE = re.compile(
-    r"api error:\s*(429|5\d\d)\b|overloaded|rate.?limit|too many requests"
-    r"|can't use your claude subscription|can.t use your .* subscription"
-    r"|connection error|connection refused|connection reset|econnre"
-    r"|etimedout|enotfound|fetch failed|socket hang up|network"
-    r"|could not reach the api|unable to connect|request timed out")
+    r"api error:\s*(429|5\d\d)\b|\boverloaded\b|too many requests"
+    r"|can.t use your claude subscription|can.t use your \w+ subscription"
+    r"|can.t reach the api|could not reach the api|connection error"
+    r"|econnrefused|econnreset|etimedout|enotfound|fetch failed"
+    r"|socket hang up|unable to connect to (the )?api|request timed out")
 _LOCAL_RE = re.compile(r"cli not found|backend_disabled|switched off")
 
-# (path, mtime_ns, size) -> the newest assistant row's API-error words
-_error_tail_cache: dict[str, tuple[tuple, str]] = {}
+# How far before the failed prompt's own time its error row may be stamped
+# and still be that prompt's (clocks, write order).
+_ERROR_SLACK_S = 2.0
+# path -> ((mtime_ns, size), the facts, when cached (wall s))
+_error_tail_cache: dict[str, tuple[tuple, dict | None, float]] = {}
 
 
-def _error_tail(session: str) -> str:
-    """The words of the session's newest main-thread assistant row when it is
-    an API-error row, "" otherwise or unreadable. Read again only when the
-    transcript moved."""
-    path = session_liveness.transcript_path(session) if session else ""
-    if not path:
-        return ""
+def _tail_error(path: str) -> dict | None:
+    """The transcript's broken turn's API-error row — `{"at", "words",
+    "type", "status"}` — when its newest main-thread assistant row is one AND
+    no prompt of the person's came after it; None otherwise or unreadable.
+    Read again only when the file moved."""
     try:
         st = os.stat(path)
     except OSError:
-        return ""
+        return None
     sig = (st.st_mtime_ns, st.st_size)
     held = _error_tail_cache.get(path)
     if held is not None and held[0] == sig:
         return held[1]
-    words = ""
+    facts: dict | None = None
     for line in reversed(session_liveness._tail_lines(path) or []):
         try:
             obj = json.loads(line)
         except ValueError:
             continue
         if (not isinstance(obj, dict) or obj.get("isSidechain")
-                or obj.get("type") != "assistant"):
+                or obj.get("isMeta")):
+            continue
+        if obj.get("type") == "user":
+            message = obj.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if isinstance(content, list) and any(
+                    isinstance(b, dict) and b.get("type") == "tool_result"
+                    for b in content):
+                continue  # a tool's answer, inside the turn
+            break  # a prompt after any error row: none is this turn's
+        if obj.get("type") != "assistant":
             continue
         if obj.get("isApiErrorMessage") is True:
             message = obj.get("message")
-            words = tasks_store.first_text(
-                message.get("content") if isinstance(message, dict) else "") \
-                or "API error"
+            try:
+                at = schedule.parse_due(str(obj.get("timestamp") or "")).timestamp()
+            except ValueError:
+                at = 0.0
+            status = obj.get("apiErrorStatus")
+            facts = {"at": at,
+                     "words": tasks_store.first_text(
+                         message.get("content") if isinstance(message, dict)
+                         else "") or "API error",
+                     "type": str(obj.get("error") or ""),
+                     "status": status if isinstance(status, int)
+                     and not isinstance(status, bool) else 0}
         break
-    _error_tail_cache[path] = (sig, words)
-    return words
+    _error_tail_cache[path] = (sig, facts, time.time())
+    return facts
 
 
-def _failure_words(row: dict, ctx: RetryContext) -> str:
-    """What the row's failed turn said: its API-error row, else the
-    scheduler entry's error."""
+def prune_error_cache(older_than: float) -> None:
+    """Drop cached transcript readings made before `older_than` (wall s) —
+    the job's seven-day sweep (D1717)."""
+    for cache in (_error_tail_cache, _resay_cache):
+        for key, held in list(cache.items()):
+            if held[2] < older_than:
+                cache.pop(key, None)
+
+
+def _error_after(session: str, asked: float) -> dict | None:
+    """The session's broken turn's API-error row (`_tail_error`) when it
+    belongs to the failed prompt itself — stamped after it (`asked`, the
+    prompt's own time; 0: unknown, any). An older row (a limit, a refusal) a
+    later run left untouched is never this failure's (D1717)."""
+    path = session_liveness.transcript_path(session) if session else ""
+    facts = _tail_error(path) if path else None
+    if facts is None:
+        return None
+    if asked and facts["at"] and facts["at"] < asked - _ERROR_SLACK_S:
+        return None
+    return facts
+
+
+def _failure(row: dict, ctx: RetryContext) -> dict:
+    """What the row's failed turn said: its own API-error row
+    (`_error_after`), else the scheduler entry's error — `{"words", "type",
+    "status"}`, all empty when neither."""
     messages = row.get("messages") or []
     newest = messages[0] if messages else {}
+    try:
+        asked = float(newest.get("ran_at") or newest.get("at") or 0.0)
+    except (TypeError, ValueError):
+        asked = 0.0
     entry = ctx.by_id.get(str(newest.get("entry_id") or "")) \
         if newest.get("entry_id") else None
+    session = str(row.get("session_id") or "")
     if entry is not None:
         session = str(entry.get("claude_session_id") or entry.get("session_id")
                       or "")
-        return _error_tail(session) or str(entry.get("error") or "")
-    return _error_tail(str(row.get("session_id") or ""))
+        asked = tasks_store.epoch(entry.get("fired")) or asked
+    facts = _error_after(session, asked)
+    if facts is not None:
+        return facts
+    return {"words": str((entry or {}).get("error") or ""), "type": "",
+            "status": 0}
 
 
 def _cli_found(backend: str) -> bool:
@@ -11728,17 +11829,29 @@ def _cli_found(backend: str) -> bool:
 
 def failure_kind(row: dict, ctx: RetryContext) -> str:
     """`FAIL_ACCOUNT`, `FAIL_TASK` or `FAIL_LOCAL` for a blocked row — off
-    the failed turn's own words, server-side (D1717). A LOCAL failure whose
-    cause is seen fixed (the CLI found again; a switched-off agent is not
-    listed eligible at all until it is back) reads TASK: its one retry."""
+    the failed turn's OWN error (D1717): the API-error row's type and status
+    first, its words only when it carries neither; a run that died with no
+    error row of its own is TASK. A LOCAL failure whose cause is seen fixed
+    (the CLI found again; a switched-off agent is not listed eligible at all
+    until it is back) reads TASK: its one retry."""
     if row.get("blocked_reason") == "usage_limit" or limit_resets_at(row):
         return FAIL_ACCOUNT
     backend = str(row.get("backend") or "claude")
-    words = _failure_words(row, ctx)
+    failed = _failure(row, ctx)
+    words = failed["words"]
     low = words.lower()
     if _LOCAL_RE.search(low):
         if "cli not found" in low and not _cli_found(backend):
             return FAIL_LOCAL
+        return FAIL_TASK
+    kind, status = failed["type"], failed["status"]
+    if kind in _ACCOUNT_ERROR_TYPES:
+        return FAIL_ACCOUNT
+    if kind in _TASK_ERROR_TYPES:
+        return FAIL_TASK
+    if status in (401, 403, 429) or 500 <= status <= 599:
+        return FAIL_ACCOUNT
+    if status:
         return FAIL_TASK
     try:
         spec = agent_registry.get(backend)
@@ -11751,12 +11864,18 @@ def failure_kind(row: dict, ctx: RetryContext) -> str:
     return FAIL_TASK
 
 
+def in_streak(record: dict, row: dict, ctx: RetryContext) -> bool:
+    """Does `record` (task key -> a streak start, the job's store) hold this
+    row's CURRENT blocked streak?"""
+    value = record.get(str(row.get("key") or ""))
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and value >= blocked_since(row, ctx) - 1.0)
+
+
 def once_spent(row: dict, ctx: RetryContext) -> bool:
     """Has this row's one task-level automatic retry been spent on its
     current blocked streak (kept on disk: a restart grants no second)?"""
-    spent = ctx.once.get(str(row.get("key") or ""))
-    return (isinstance(spent, (int, float)) and not isinstance(spent, bool)
-            and spent >= blocked_since(row, ctx) - 1.0)
+    return in_streak(ctx.once, row, ctx)
 
 
 def _streak_marks(row: dict, ctx: RetryContext) -> tuple[float, float]:
@@ -11844,10 +11963,61 @@ def auto_retry_road(row: dict, now: float,
     road, ref = _retry_road(row, now, ctx)
     if not road:
         return "", ""
+    if in_streak(ctx.declined, row, ctx):
+        # A person cancelled one of the job's re-asks of this streak: they
+        # declined, and the job never asks again until a new streak (D1717).
+        return "", ""
     kind = failure_kind(row, ctx)
     if kind == FAIL_LOCAL or (kind == FAIL_TASK and once_spent(row, ctx)):
         return "", ""
+    if road == "resay" and not _resay_readable(
+            session_liveness.transcript_path(str(row.get("session_id") or "")),
+            ref):
+        # Nothing the job could say: never promised, never attempted.
+        return "", ""
     return road, ref
+
+
+# (path, anchor) -> ((mtime_ns, size), readable, when cached (wall s))
+_resay_cache: dict[tuple[str, str], tuple[tuple, bool, float]] = {}
+
+
+def _resay_readable(path: str, anchor: str) -> bool:
+    """Has `resay_words` something to say for this prompt — read again only
+    when the transcript moved (every listing build asks)."""
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        st = None
+    if st is None:
+        return False
+    sig = (st.st_mtime_ns, st.st_size)
+    held = _resay_cache.get((path, anchor))
+    if held is not None and held[0] == sig:
+        return held[1]
+    readable = resay_words(path, anchor) is not None
+    _resay_cache[(path, anchor)] = (sig, readable, time.time())
+    return readable
+
+
+def job_permission(row: dict, ctx: RetryContext | None = None) -> str:
+    """The permission mode a background retry of this row runs in (D1717):
+    the chat's OWN — the Approvals pill it recorded
+    (`tasks_store.session_permission`), else the mode of the message that
+    started the conversation — else "prompt", never lifted to the
+    scheduler's "auto" by a retry nobody pressed; and never above the
+    scheduler's default either way."""
+    session = str(row.get("session_id") or "")
+    mode = tasks_store.session_permission(tasks_store.settings_state(),
+                                          session) if session else ""
+    if not mode and session and ctx is not None:
+        mode = next((str(e.get("permission_mode") or "")
+                     for e in ctx.by_id.values()
+                     if str(e.get("claude_session_id") or "") == session
+                     and not e.get("session_id") and not e.get("follow_of")
+                     and not any(k in e for k in _RETRY_MARKS)), "")
+    return schedule.least_permissive(mode or "prompt",
+                                     schedule._SCHEDULED_PERMISSION_MODE)
 
 
 def _retry_road(row: dict, now: float,
@@ -11945,13 +12115,17 @@ def api_limit_retry(body: dict = Body(...),
     return limit_retry(key, body)
 
 
-def limit_retry(key: str, body: dict, tasks: dict[str, dict] | None = None):
+def limit_retry(key: str, body: dict, tasks: dict[str, dict] | None = None, *,
+                message: str = "", permission_mode: str = "",
+                auto: bool = False):
     """`api_limit_retry` past its guard: the 200 payload, or the error
     response. ONE ROAD for the press and the background job (D1716, D1717):
     `auto_retry` calls this with `{"key": key}`, so a job's retry runs on the
     row's model, effort and agent and joins a press exactly as a second press
     would. `tasks`: a `_collect()` the caller already made (one per job pass,
-    not one per retry); else one is made here."""
+    not one per retry); else one is made here. `message` / `permission_mode`
+    / `auto`: the job's (its later probes say the resume prompt; the chat's
+    own mode; its mark) — a press names none of them."""
     if tasks_store.pending_entry(key):
         return _error("this task has no conversation to continue yet",
                       status=400)
@@ -12027,12 +12201,14 @@ def limit_retry(key: str, body: dict, tasks: dict[str, dict] | None = None):
                           status=409)
         target = str(task.get("target") or task.get("project") or "")
         backend = _row_backend(task, tasks_store.settings_state())
-    message = (_limit_resend_words(task["path"])
-               if limited and task is not None else "")
+    message = message or (_limit_resend_words(task["path"])
+                          if limited and task is not None else "")
     try:
         result = schedule.retry_after_limit(session, target=target,
                                             backend=backend, model=model,
-                                            effort=effort, message=message)
+                                            effort=effort, message=message,
+                                            permission_mode=permission_mode,
+                                            auto=auto)
     except schedule.BackendRefused as exc:
         return JSONResponse(exc.body, status_code=400)
     except ValueError as exc:

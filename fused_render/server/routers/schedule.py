@@ -935,7 +935,9 @@ def api_schedule_resay(body: dict = Body(...),
     job's too (`tasks.resay_words`, D1717): the prompt's full words when the
     turn broke before any reply or tool call, else the resume prompt. Only
     when the transcript cannot be read is `message` (the listing's words)
-    said, as before.
+    said, as before. When the broken turn's prompt is not `anchor`'s (a
+    re-ask came since), the retry in flight is joined, else 409: the
+    client's possibly cut words are never said over a reading that differs.
 
     `schedule.resay` is the whole of it, and the background job's road too
     (D1717): a second ask of the same words on the session — another window,
@@ -958,8 +960,15 @@ def api_schedule_resay(body: dict = Body(...),
         return refusal
     from fused_render.server.routers import tasks as tasks_api  # cycle: deferred
 
-    words = tasks_api.resay_words(session_liveness.transcript_path(session),
-                                  str(body.get("anchor") or "").strip())
+    words, why = tasks_api.resay_reading(
+        session_liveness.transcript_path(session),
+        str(body.get("anchor") or "").strip())
+    if why == tasks_api.RESAY_MISMATCH:
+        going = schedule._retry_going(session, schedule._now())
+        if going is None:
+            return _error("this message was already asked again — reload the "
+                          "chat", status=409)
+        return {"ok": True, "entry": going, "note": ""}
     # THE DRAFT AS IT STOOD BEFORE THE SEND: only that version is spent, so
     # one another window saves while the retry starts survives (CodeRabbit
     # #3065).

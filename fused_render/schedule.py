@@ -200,6 +200,16 @@ _SCHEDULED_PERMISSION_MODE = "auto"
 # opposite, and did. A composer sitting on `acceptEdits` had its schedule refused
 # with "expected one of (...)", naming a mode the user had never chosen.
 PERMISSION_MODES = ("prompt", "auto", "acceptEdits", "plan")
+# Least permissive first: what an unattended retry may never rise above (D1717).
+_MODE_RANK = ("plan", "prompt", "acceptEdits", "auto")
+
+
+def least_permissive(*modes: str) -> str:
+    """The least permissive of the known modes given ("" when none is known):
+    a background retry runs on the chat's own mode, never one above it and
+    never above the scheduler's default (D1717)."""
+    known = [m for m in modes if m in _MODE_RANK]
+    return min(known, key=_MODE_RANK.index) if known else ""
 
 # ------------------------------------------------------------------ reporting
 #
@@ -1601,14 +1611,15 @@ def create(target: str, message: str, due=None, session_id: str = "",
            follow_of: str = "", origin: str = "", bot: str = "",
            backend: str = "", strict_mcp: bool = False,
            retry_of: str | None = None, fresh_host: bool = False,
-           resay_of: str = "") -> dict:
+           resay_of: str = "", auto_retry: bool = False) -> dict:
     """Validate and store one scheduled message; return the stored entry.
 
     `retry_of` / `fresh_host` are Retry now's marks (`retry_after_limit`,
     D1707), stored WITH the entry rather than written after it: `_ring` below
     can wake a tick that sends it before a second write lands. `resay_of` is
-    a typed message's re-ask key (`resay`, D1717), stored with it for the same
-    reason.
+    a typed message's re-ask key (`resay`, D1717), and `auto_retry` the
+    background job's own mark (quiet while failing, `_emit`; a Cancel of it is
+    the person declining, `auto_retry`), stored with it for the same reason.
 
     `backend` — "claude" | "copilot" | "" — is which agent runs the turn (D2),
     stored beside `model`/`effort` and handed to `spawn_helper` by `_send`.
@@ -2080,6 +2091,8 @@ def create(target: str, message: str, due=None, session_id: str = "",
         entry["fresh_host"] = True
     if resay_of:
         entry["resay_of"] = str(resay_of)
+    if auto_retry:
+        entry["auto_retry"] = True
     if spec is not None:
         # The first run of the series, kept where materialization cannot move
         # it — see the docstring. Every occurrence is "the anchor plus k steps",
@@ -5334,7 +5347,7 @@ def _resend_refusal(entry: dict) -> str:
 
 
 def resend(entry_id: str, now: datetime | None = None, *,
-           auto: bool = False) -> dict:
+           auto: bool = False, permission_mode: str = "") -> dict:
     """Ask again: store the original's message as a NEW one-off due now and send
     it. `{"ok", "entry", "reason", "found"}`, where `entry` is the NEW entry.
 
@@ -5397,7 +5410,7 @@ def resend(entry_id: str, now: datetime | None = None, *,
     # conversation at once (D1717).
     session = str(original.get("claude_session_id") or "")
     with _retry_lock(session or "resend:" + entry_id):
-        return _resend(original, entry_id, now, auto)
+        return _resend(original, entry_id, now, auto, permission_mode)
 
 
 def _resend_attachments(original: dict) -> list[dict]:
@@ -5414,8 +5427,10 @@ def _resend_attachments(original: dict) -> list[dict]:
 
 
 def _resend(original: dict, entry_id: str, now: datetime,
-            auto: bool = False) -> dict:
-    """`resend` under its original's lock."""
+            auto: bool = False, permission_mode: str = "") -> dict:
+    """`resend` under its original's lock. `auto` / `permission_mode`: the
+    background job's re-ask (D1717) — marked, and never on a mode above the
+    one it names (the chat's own)."""
     # A RE-ASK OF THIS MESSAGE STILL WAITING (held behind a live turn) is the
     # answer to a second press: it is run again, never joined by another
     # copy — two presses were two messages (D1716).
@@ -5430,6 +5445,15 @@ def _resend(original: dict, entry_id: str, now: datetime,
     if waiting is None and newest is not None and _still_going(
             newest, _reask_session(newest), now):
         return {"ok": True, "found": True, "entry": dict(newest), "reason": ""}
+    session = str(original.get("claude_session_id") or "")
+    if waiting is None:
+        # …AND ANY OTHER RETRY OF THIS CONVERSATION in flight (`resay`, Retry
+        # now), checked under the session's lock all three roads hold: a
+        # press on one road and the job on another never make two messages
+        # (D1717).
+        going = _retry_going(session, now)
+        if going is not None:
+            return {"ok": True, "found": True, "entry": going, "reason": ""}
     if waiting is not None:
         waiting_id = str(waiting.get("id") or "")
         outcome = run_now(waiting_id, now)
@@ -5440,7 +5464,7 @@ def _resend(original: dict, entry_id: str, now: datetime,
                 if stored.get("state") == PENDING else "")
         return {"ok": True, "found": True, "entry": stored, "reason": note}
 
-    session = str(original.get("claude_session_id") or "")
+    own_mode = str(original.get("permission_mode") or "")
     fresh = create(
         str(original.get("target") or ""), str(original.get("message") or ""),
         now,
@@ -5448,7 +5472,10 @@ def _resend(original: dict, entry_id: str, now: datetime,
         # Copied rather than defaulted: the mode is a choice made per message
         # (see `_SCHEDULED_PERMISSION_MODE`), and asking the same thing again
         # under a different one would be a different ask.
-        permission_mode=str(original.get("permission_mode") or ""),
+        # The job's re-ask: never above the chat's own mode (D1717).
+        permission_mode=(least_permissive(own_mode or _SCHEDULED_PERMISSION_MODE,
+                                          permission_mode)
+                         if permission_mode else own_mode),
         title=original.get("title"), description=original.get("description"),
         # The system learned this id from a run; nobody chose it. Same marker
         # `_chain_session` writes, for the same fact.
@@ -5473,16 +5500,13 @@ def _resend(original: dict, entry_id: str, now: datetime,
         strict_mcp=bool(original.get("strict_mcp")),
         # Into a conversation that exists, a re-ask never spawns beside its
         # idle host (`_fresh_host`, D1717).
-        fresh_host=bool(session))
+        fresh_host=bool(session), auto_retry=auto)
     # Provenance, and the ONLY link between the two rows — the original is not
     # written to, so without this nothing records that the second message is a
     # re-ask of the first. Written after creation rather than threaded through
     # `create`: a re-send is the only caller that has anything to say here, and
     # a merge on a pending entry is safe whatever a tick does in between.
-    # `auto_retry`: the job's own re-ask (D1717) — quiet while it fails
-    # (`_emit`).
-    _update(fresh["id"], resent_from=entry_id,
-            **({"auto_retry": True} if auto else {}))
+    _update(fresh["id"], resent_from=entry_id)
     outcome = run_now(fresh["id"], now)
     with _lock:
         stored = next((e for e in _read()
@@ -5974,6 +5998,34 @@ def _still_going(entry: dict, session_id: str, now: datetime, *,
     return not (session_id and _ended_on_limit(entry, session_id))
 
 
+def _retry_going(session_id: str, now: datetime,
+                 entries: list[dict] | None = None) -> dict | None:
+    """ANY retry of this conversation still in flight, whichever road made it
+    (D1717): a Retry now or a chat's send-again (`retry_in_flight`), or a
+    re-ask (`resent_from`) — waiting, going out, or sent with no verdict yet
+    (`_still_going`). Every retry road asks it under the session's retry lock
+    before it creates, so a press on one road and the job on another make one
+    message, never two."""
+    if not session_id:
+        return None
+    if entries is None:
+        with _lock:
+            entries = _read()
+    going = retry_in_flight(session_id, now, entries, resay=True)
+    if going is not None and (going.get("state") == PENDING
+                              or _still_going(going, session_id, now)):
+        return going
+    for entry in reversed(entries):
+        if not entry.get("resent_from") or session_id not in (
+                str(entry.get("session_id") or ""),
+                str(entry.get("claude_session_id") or "")):
+            continue
+        if entry.get("state") == PENDING or _still_going(entry, session_id, now):
+            return dict(entry)
+        break
+    return None
+
+
 def _reask_session(entry: dict) -> str:
     """The conversation a re-ask went into: the one it named, else the one its
     run learned."""
@@ -5981,7 +6033,8 @@ def _reask_session(entry: dict) -> str:
 
 
 def resay(session_id: str, target: str, message: str, *, backend: str = "",
-          model: str = "", effort: str = "", now: datetime | None = None) -> dict:
+          model: str = "", effort: str = "", now: datetime | None = None,
+          permission_mode: str = "", auto: bool = False) -> dict:
     """SAY A TYPED MESSAGE AGAIN — the Retry of a chat whose typed message's
     run broke (tasks-lib `rerunAction`'s `resay`): `{"ok", "found", "entry",
     "reason", "queued", "created"}`, `entry` the re-ask, `created` true only when
@@ -6000,7 +6053,12 @@ def resay(session_id: str, target: str, message: str, *, backend: str = "",
     sent in the last `RETRY_JOIN_S` with no verdict yet (`_still_going`); one
     already answered is over, and a new ask is a new message.
     The check, the create and the send hold the session's retry lock, so a
-    person's press and a job pass in the same instant make one message."""
+    person's press and a job pass in the same instant make one message — and
+    any OTHER retry of the session in flight (`_retry_going`) is joined too.
+
+    `permission_mode` / `auto`: the background job's re-ask — the chat's own
+    mode (never above the scheduler's default) and its mark (D1717). A press
+    names neither and runs as it always did."""
     now = now or _now()
     words = str(message or "").strip()
     if not session_id or not words:
@@ -6020,23 +6078,22 @@ def resay(session_id: str, target: str, message: str, *, backend: str = "",
         if newest is not None and _still_going(newest, session_id, now):
             return {"ok": True, "found": True, "entry": dict(newest),
                     "queued": False, "reason": "", "created": False}
-        if mark == _said(RETRY_CONTINUE_PROMPT):
-            # A RESUME IS NEVER A NEW ASK (CodeRabbit #3065): a retry already
-            # waiting or going on this session, whatever its words, is the
-            # answer. A stale press resolves to "continue" once the job's
-            # re-ask of the words has worked; it must not add a second one.
-            going = retry_in_flight(session_id, now, resay=True)
-            # …only one still waiting or with no verdict: one already
-            # answered is over, and a press after it is a new attempt.
-            if going is not None and (going.get("state") == PENDING
-                                      or _still_going(going, session_id, now)):
-                return {"ok": True, "found": True, "entry": going,
-                        "queued": False, "created": False,
-                        "reason": (RETRY_WAITING
-                                   if going.get("state") == PENDING else "")}
+        # ANY RETRY OF THIS CONVERSATION already waiting or going, whatever
+        # its words or road, is the answer (CodeRabbit #3065, D1717): a stale
+        # press resolves to "continue" once the job's re-ask of the words has
+        # worked, and a Retry now beside it must not add a second message.
+        # Only one still waiting or with no verdict: one already answered is
+        # over, and a press after it is a new attempt.
+        going = _retry_going(session_id, now)
+        if going is not None:
+            return {"ok": True, "found": True, "entry": going,
+                    "queued": False, "created": False,
+                    "reason": (RETRY_WAITING
+                               if going.get("state") == PENDING else "")}
         fresh = create(target, words, now, session_id=session_id,
                        backend=backend, model=model,
                        effort=effort, immediate=True, resay_of=mark,
+                       permission_mode=permission_mode, auto_retry=auto,
                        # A re-ask after a failure never spawns beside the
                        # chat's idle host (`_fresh_host`, D1717): each
                        # auto-retry left one more process on the session.
@@ -6123,7 +6180,8 @@ def _retry_lock(session_id: str):
 def retry_after_limit(session_id: str, target: str = "", backend: str = "",
                       now: datetime | None = None, *,
                       model: str | None = None, effort: str | None = None,
-                      message: str = "") -> dict:
+                      message: str = "", permission_mode: str = "",
+                      auto: bool = False) -> dict:
     """RETRY NOW on a conversation the plan's usage limit stopped:
     `{"ok", "found", "entry", "reason", "comeback", "queued"}`.
 
@@ -6160,16 +6218,22 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     in the same instant as another joins it rather than racing it.
 
     With no comeback booked (cancelled, or the chat never got to post it) the
-    caller names the `target` and `backend` the conversation runs in."""
+    caller names the `target` and `backend` the conversation runs in.
+
+    `permission_mode` / `auto`: the background job's retry (D1717) — never
+    above the mode it names (the chat's own) — and its mark. A press names
+    neither."""
     now = now or _now()
     with _retry_lock(session_id or ""):
         return _retry_after_limit(session_id, target, backend, now,
-                                  model=model, effort=effort, message=message)
+                                  model=model, effort=effort, message=message,
+                                  permission_mode=permission_mode, auto=auto)
 
 
 def _retry_after_limit(session_id: str, target: str, backend: str,
                        now: datetime, *, model: str | None,
-                       effort: str | None, message: str) -> dict:
+                       effort: str | None, message: str,
+                       permission_mode: str = "", auto: bool = False) -> dict:
     """`retry_after_limit` under its session's lock."""
     with _lock:
         entries = _read()
@@ -6224,6 +6288,15 @@ def _retry_after_limit(session_id: str, target: str, backend: str,
         return {"ok": True, "found": True,
                 "entry": None if joined.get("turn") else joined,
                 "comeback": comeback, "queued": False, "reason": ""}
+    # A re-ask of another road waiting or going (`resay`, `resend`): the
+    # answer too — one message per conversation (D1717).
+    going = _retry_going(session_id, now, entries)
+    if going is not None:
+        return {"ok": True, "found": True, "entry": going,
+                "comeback": comeback, "queued": False,
+                "reason": (RETRY_WAITING if going.get("state") == PENDING
+                           else "")}
+    asked_mode = permission_mode
     permission_mode = ""
     fallback = COMEBACK_PROMPT
     if lead is not None:
@@ -6231,6 +6304,10 @@ def _retry_after_limit(session_id: str, target: str, backend: str,
         fallback = str(lead.get("message") or "") or COMEBACK_PROMPT
         permission_mode = str(lead.get("permission_mode") or "")
         backend = _entry_backend(lead)
+    if asked_mode:
+        # The job's retry: never above the chat's own mode (D1717).
+        permission_mode = least_permissive(
+            permission_mode or _SCHEDULED_PERMISSION_MODE, asked_mode)
     message = str(message or "").strip() or fallback
     if not session_id or not target:
         return {"ok": False, "found": False, "entry": None, "comeback": "",
@@ -6245,7 +6322,8 @@ def _retry_after_limit(session_id: str, target: str, backend: str,
                    origin="chat", backend=backend, model=model, effort=effort,
                    # `fresh_host` (D1707): a new process, never the live
                    # host's inbox.
-                   retry_of=str((lead or {}).get("id") or ""), fresh_host=True)
+                   retry_of=str((lead or {}).get("id") or ""), fresh_host=True,
+                   auto_retry=auto)
     outcome = run_now(fresh["id"], now, after_limit=True)
     with _lock:
         stored = next((e for e in _read()

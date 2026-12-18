@@ -21,21 +21,35 @@ scheduler entry's error):
 
 THE PROBE, per agent: the OLDEST eligible account-level task is retried, and
 nothing else of that agent goes while it is out. Its verdict
-(`_probe_verdict`, off its own send): served — the turn ended without an
-API-error row, or it is running and Claude has replied or called a tool — the
-account WORKS: every other eligible task of that agent is retried (paced),
-then the job idles until the next cycle. Ended on an API-error row — it does
-NOT work: nothing else goes, and the next cycle probes the same oldest task
-again. No verdict after `ABANDON_CYCLES` cycles: dropped, another goes.
+(`_probe_verdict`, off its own send): SERVED — the turn ended ok, or Claude
+replied or called a tool after the send, and it did not end on an API-error
+row — the account WORKS: every other eligible task of that agent is retried
+(paced). Ended on an API-error row — FAILS: nothing else goes, and the same
+oldest task is probed again after the next backoff step. Ended with neither
+(a spawn that failed, a run that died, `unknown`), cancelled, or no verdict
+after `ABANDON_CYCLES` base steps: GONE — nothing is released, and the next
+probe waits a full step. A person's Cancel of any of the job's re-asks is a
+decline: that task is never retried again in its streak.
 
-WHEN THE PROBE GOES: every `cycle_s()` (two minutes, monotonic, counted from
-the last verdict), limit-blocked tasks included (a seat moved to another plan
-lifts the limit under the same login; a probe into a shut window fails at once
-and spends nothing); at once when a limit-blocked task's own reset (+
-`schedule.COMEBACK_GRACE_S`) passes — a comeback already due is the
-scheduler's (`tasks.auto_retry_road`)
-— and at once when the signed-in account changes (local files, every
-`ACCOUNT_EVERY_S`, kept on disk as a hash), ignoring reset times.
+WHEN THE PROBE GOES — the BACKOFF (owner, 2026-12-18): the first probe of a
+newly blocked situation on the first look; after each failure the wait grows
+2 min, 5 min, then 10 min for every later one (`step_s`, monotonic). It goes
+back to 2 min when a probe is served, when the probe task changes because the
+old one left the pool, and — probing at once — when the signed-in account
+changes (local files, every `ACCOUNT_EVERY_S`, kept on disk as a hash) or a
+limit-blocked task's own reset (+ `schedule.COMEBACK_GRACE_S`) passes. Limit
+tasks are probed on the same steps before their reset (a seat moved to
+another plan lifts the limit under the same login); a comeback already due is
+the scheduler's (`tasks.auto_retry_road`).
+
+ONE QUESTION IN THE CHAT: every failed probe adds a prompt and an error row
+to the transcript Claude resumes with, so only the FIRST automatic re-ask of a
+streak may say the person's words (D1707's rule); every later one says
+`schedule.RETRY_CONTINUE_PROMPT` (`worded`, kept on disk). The history folds
+the repeats (`agent._collapse_limit_resends`).
+
+A job retry runs in the chat's OWN permission mode (`tasks.job_permission`),
+never above it nor above the scheduler's default.
 
 The usage API is DISPLAY ONLY: one non-forced read per agent every
 `USAGE_EVERY_S` through the chip's held readers; a failed or throttled read
@@ -71,8 +85,12 @@ from fused_render.shell import prefs as shell_prefs
 
 logger = logging.getLogger(__name__)
 
-#: The probe cycle; `FUSED_RENDER_AUTO_RETRY_SECONDS` overrides it (QA).
+#: The first backoff step; `FUSED_RENDER_AUTO_RETRY_SECONDS` overrides it
+#: (QA), and the later steps scale by the same ratios.
 PROBE_EVERY_S = 120.0
+#: The backoff after the 1st, 2nd and every later failed probe, as multiples
+#: of the first step: 2 min, 5 min, 10 min.
+BACKOFF = (1.0, 2.5, 5.0)
 _INTERVAL_ENV = "FUSED_RENDER_AUTO_RETRY_SECONDS"
 #: The display-only usage read's cadence (the status bar's chip).
 USAGE_EVERY_S = 600.0
@@ -80,12 +98,18 @@ USAGE_EVERY_S = 600.0
 ACCOUNT_EVERY_S = 60.0
 #: Most attempts one tick makes.
 MAX_PER_PASS = 3
-#: Cycles a probe may go without a verdict before another goes.
+#: First steps a probe may go without a verdict before another goes.
 ABANDON_CYCLES = 3
+#: How long the job's records (streaks, retries spent, declines) are kept.
+KEEP_S = 7 * 24 * 3600.0
 
 WORKS = "works"
 FAILS = "fails"
 GONE = "gone"
+#: `_probe_verdict`'s why for a GONE the person made (a Cancel).
+CANCELLED = "cancelled"
+#: Outcomes of `_retry_one` that made no message: nothing is spent on them.
+_NOTHING_MADE = frozenset({"busy", "archived", "unreadable", "no_road"})
 
 
 def cycle_s() -> float:
@@ -101,18 +125,26 @@ def tick_s() -> float:
     return min(ACCOUNT_EVERY_S, cycle_s())
 
 
+def step_s(fails: int) -> float:
+    """The wait before the next probe after `fails` failures in a row (at
+    least the first step): 2, 5, 10, 10, … minutes."""
+    return cycle_s() * BACKOFF[min(max(fails, 1), len(BACKOFF)) - 1]
+
+
 class _Probe:
     """One probe out: the task, its session, the send it made (entry id, ""
     when it joined a retry already going), and when it went."""
 
     def __init__(self, key: str, session: str, target: str, entry_id: str,
-                 wall: float, mono: float) -> None:
+                 wall: float, mono: float, since: float = 0.0) -> None:
         self.key = key
         self.session = session
         self.target = target
         self.entry_id = entry_id
         self.wall = wall
         self.mono = mono
+        #: the task's blocked streak start (a Cancel declines this streak)
+        self.since = since
 
 
 class _State:
@@ -127,8 +159,14 @@ class _State:
         self.claude_login: tuple[Any, str] = (None, "")
         #: backend -> the probe out
         self.probes: dict[str, _Probe] = {}
-        #: backend -> when its next cycle probe may go (monotonic; absent = now)
+        #: backend -> when its next probe may go (monotonic; absent = now)
         self.next_probe: dict[str, float] = {}
+        #: backend -> failed probes in a row (the backoff step)
+        self.fails: dict[str, int] = {}
+        #: backend -> the task its last probe went to
+        self.probe_key: dict[str, str] = {}
+        #: backend -> when its last verdict landed (monotonic)
+        self.verdict_at: dict[str, float] = {}
         #: backends whose account changed and whose probe has not gone yet
         self.account_probe: set[str] = set()
         #: backend -> task keys already retried in its release (present = released)
@@ -137,6 +175,16 @@ class _State:
         self.reset_tried: dict[str, float] = {}
         #: the earliest reset (+ grace) a listed limit task waits for (wall s)
         self.next_reset = float("inf")
+        #: when the listing is read again at the latest (monotonic): a probe
+        #: task leaving the pool resets a long backoff step
+        self.next_look = float("-inf")
+
+    def forget(self, backend: str) -> None:
+        """Drop every probe, release and backoff of `backend` (switched off)."""
+        for part in (self.probes, self.next_probe, self.fails, self.probe_key,
+                     self.verdict_at, self.release):
+            part.pop(backend, None)
+        self.account_probe.discard(backend)
 
 
 _state = _State()
@@ -159,9 +207,12 @@ def _store_part(name: str) -> dict:
 
 
 def _store_put(name: str, value: dict, merge: bool = False) -> None:
+    """Write part `name`; `merge`: over what is held, a None value deleting
+    its key."""
     def mutate(data: dict):
         held = data.get(name) if isinstance(data.get(name), dict) else {}
-        data[name] = {**held, **value} if merge else value
+        out = {**held, **value} if merge else dict(value)
+        data[name] = {k: v for k, v in out.items() if v is not None}
         return None, True
 
     try:
@@ -311,12 +362,14 @@ def _since(session: str, since: float) -> tuple[bool, str | None]:
 def _probe_verdict(probe: _Probe) -> tuple[str, str]:
     """`(verdict, why)` of the probe's own send:
 
-      * `WORKS` — its turn is over and did not end on an API-error row (an
-        answer, or a failure about the task, not the account), or it is still
-        running and Claude has already replied or called a tool;
+      * `WORKS` — it was SERVED: its turn ended `ok`, or Claude replied or
+        called a tool after the send, and it did not end on an API-error row;
       * `FAILS` — its turn is over and ended on an API-error row (the limit,
         no seat, a login, an overload); `why` is that row's words;
-      * `GONE` — the send was cancelled or missed: no verdict will come;
+      * `GONE` — no verdict will come: cancelled (`why` `CANCELLED`, the
+        person declined), missed, or over with nothing served and no API-error
+        row (a spawn that failed, a run that died, `unknown`) — never a
+        release;
       * "" — no verdict yet (still held, starting or running silently).
 
     Over: the entry's `turn` verdict (`ok`, `failed`, `unknown`) or `error`
@@ -324,10 +377,13 @@ def _probe_verdict(probe: _Probe) -> tuple[str, str]:
     the session going any more (`_going`)."""
     entry = _entry(probe.entry_id)
     session, since = probe.session, probe.wall
+    turn = ""
     if entry is not None:
         state = entry.get("state")
         turn = str(entry.get("turn") or "")
-        if state in (schedule.CANCELLED, schedule.MISSED) or turn == "cancelled":
+        if state == schedule.CANCELLED or turn == "cancelled":
+            return GONE, CANCELLED
+        if state == schedule.MISSED:
             return GONE, ""
         if state == schedule.PENDING:
             return "", ""  # held behind a turn, or a closing process
@@ -341,10 +397,14 @@ def _probe_verdict(probe: _Probe) -> tuple[str, str]:
     else:
         over = not _going(session, probe.target)
     served, error = _since(session, since)
-    if over:
-        return (FAILS, error) if error is not None else (WORKS, "")
-    if served:
+    if over and error is not None:
+        return FAILS, error
+    if served or turn == "ok":
         return WORKS, ""
+    if over:
+        # Over, nothing served and no API-error row: says nothing about the
+        # account (D1717) — no release on it.
+        return GONE, ""
     return "", ""
 
 
@@ -354,7 +414,7 @@ def run_pass(now: Optional[float] = None, mono: Optional[float] = None) -> dict:
     """One look: what it did — `probed` (task keys a probe went to),
     `verdicts` (backend → verdict), `retried` (released retries made) and a
     `skipped` reason → count map. `now` is the wall clock (compared with task
-    and reset times), `mono` the monotonic one (the cycle). Never raises."""
+    and reset times), `mono` the monotonic one (the backoff). Never raises."""
     with _pass_lock:
         try:
             return _pass(time.time() if now is None else now,
@@ -367,7 +427,6 @@ def run_pass(now: Optional[float] = None, mono: Optional[float] = None) -> dict:
 def _settle_probes(changed: set[str], mono: float) -> dict[str, str]:
     """Read each open probe's verdict and act on it."""
     verdicts: dict[str, str] = {}
-    cycle = cycle_s()
     for backend, probe in list(_state.probes.items()):
         if backend in changed:
             # Its verdict would be the old account's.
@@ -375,41 +434,68 @@ def _settle_probes(changed: set[str], mono: float) -> dict[str, str]:
             continue
         verdict, why = _probe_verdict(probe)
         if not verdict:
-            if mono - probe.mono < ABANDON_CYCLES * cycle:
+            if mono - probe.mono < ABANDON_CYCLES * cycle_s():
                 continue
             verdict = GONE
             logger.info("auto-retry: %s probe on %s abandoned (no verdict)",
                         backend, probe.key)
         del _state.probes[backend]
         verdicts[backend] = verdict
+        _state.verdict_at[backend] = mono
         if verdict == WORKS:
             logger.info("auto-retry: %s account works (probe %s)", backend,
                         probe.key)
+            _state.fails.pop(backend, None)
             _state.release[backend] = {probe.key}
         elif verdict == FAILS:
-            logger.info("auto-retry: %s account does not work (probe %s): %s",
-                        backend, probe.key, (why or "")[:120])
-            _state.next_probe[backend] = mono + cycle
+            fails = _state.fails.get(backend, 0) + 1
+            _state.fails[backend] = fails
+            logger.info("auto-retry: %s account does not work (probe %s, "
+                        "failure %d): %s", backend, probe.key, fails,
+                        (why or "")[:120])
+            _state.next_probe[backend] = mono + step_s(fails)
         else:
-            _state.next_probe[backend] = mono  # probe again now
+            if why == CANCELLED:
+                # The person cancelled it: declined for this streak (D1717).
+                _decline({probe.key: probe.since})
+            # No verdict on the account: a full step at the current backoff.
+            _state.next_probe[backend] = mono + step_s(
+                _state.fails.get(backend, 0))
     for backend in changed:
         _state.account_probe.add(backend)
         _state.release.pop(backend, None)
+        _state.fails.pop(backend, None)
         _state.next_probe[backend] = mono
     return verdicts
 
 
+def _decline(found: dict[str, float]) -> None:
+    if found:
+        _store_put("declined", found, merge=True)
+
+
 def _pass(now: float, mono: float) -> dict:
     if not shell_prefs.auto_retry_blocked_enabled():
+        # Switched off: no probe, release or backoff outlives it (the account
+        # baseline stays, so a switch made meanwhile is still seen).
+        for backend in {*_state.probes, *_state.next_probe, *_state.release,
+                        *_state.fails, *_state.account_probe}:
+            _state.forget(backend)
+        _state.reset_tried.clear()
+        _state.next_reset = float("inf")
+        _state.next_look = float("-inf")
         return {}
     from fused_render.agent_backends import registry
 
     backends = list(registry.enabled_ids())
+    for backend in {*_state.probes, *_state.next_probe, *_state.release,
+                    *_state.fails, *_state.account_probe} - set(backends):
+        _state.forget(backend)  # an agent switched off
     changed = _check_accounts(backends, now)
     _read_usage_for_display(backends, mono)
     verdicts = _settle_probes(changed, mono)
     due = (bool(_state.release) or bool(_state.account_probe)
-           or now >= _state.next_reset
+           or now >= _state.next_reset or mono >= _state.next_look
            or any(b not in _state.probes
                   and mono >= _state.next_probe.get(b, float("-inf"))
                   for b in backends))
@@ -427,14 +513,22 @@ def _rows() -> list[dict]:
     return tasks_router._task_rows()
 
 
-def _note_streaks(rows: list[dict], ctx: Any) -> None:
+def _fresh(record: dict, now: float) -> dict:
+    """`record` (key -> epoch s) without what is older than `KEEP_S`."""
+    return {k: v for k, v in record.items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and now - v <= KEEP_S}
+
+
+def _note_streaks(rows: list[dict], ctx: Any, now: float) -> None:
     """Keep when each blocked task's streak began (`tasks.blocked_since`), on
-    disk: a blocked row's (a limit past its reset still unanswered too), and a
-    running or queued row's already held (a retry going is the same streak);
-    any other row's is dropped."""
+    disk: a blocked row's (a limit past its reset still unanswered too). A key
+    goes only when its task reads done or archived, or the streak ages past
+    `KEEP_S`: a running, waiting or unlisted task keeps it (a retry going is
+    the same streak; a short listing is no news)."""
     from fused_render.server.routers import tasks as tasks_router
 
-    since: dict[str, float] = {}
+    since = _fresh(ctx.since, now)
     for row in rows:
         key = str(row.get("key") or "")
         status = row.get("status")
@@ -442,11 +536,53 @@ def _note_streaks(rows: list[dict], ctx: Any) -> None:
             continue
         if status == "blocked" or tasks_router.limit_resets_at(row):
             since[key] = tasks_router.blocked_since(row, ctx)
-        elif status in ("in_progress", "queued") and key in ctx.since:
-            since[key] = ctx.since[key]
+        elif status in ("done", "archived"):
+            since.pop(key, None)
     if since != ctx.since:
         ctx.since = since
         _store_put("since", since)
+
+
+def _prune(ctx: Any, now: float) -> None:
+    """The job's records past `KEEP_S` go: retries spent, first re-asks,
+    declines, reset times tried, cached transcript readings."""
+    for name in ("once", "worded", "declined"):
+        held = _store_part(name)
+        kept = _fresh(held, now)
+        if kept != held:
+            _store_put(name, kept)
+    ctx.once = _fresh(ctx.once, now)
+    ctx.declined = _fresh(ctx.declined, now)
+    for key, due in list(_state.reset_tried.items()):
+        if now - due > KEEP_S:
+            del _state.reset_tried[key]
+    _tasks().prune_error_cache(now - KEEP_S)
+
+
+def _note_declined(rows: list[dict], ctx: Any) -> None:
+    """A job re-ask (`auto_retry` mark) the person CANCELLED — before it ran,
+    or mid-turn — inside a task's current streak: that task is declined for
+    the streak (D1717), kept on disk."""
+    tasks_router = _tasks()
+    by_session = {str(r.get("session_id") or ""): r for r in rows
+                  if r.get("session_id")}
+    found: dict[str, float] = {}
+    for entry in ctx.by_id.values():
+        if not entry.get("auto_retry") or not (
+                entry.get("state") == schedule.CANCELLED
+                or entry.get("turn") == "cancelled"):
+            continue
+        row = by_session.get(str(entry.get("session_id")
+                                 or entry.get("claude_session_id") or ""))
+        if row is None or tasks_router.in_streak(ctx.declined, row, ctx):
+            continue
+        since = tasks_router.blocked_since(row, ctx)
+        made = tasks_store.epoch(entry.get("created")) or 0.0
+        if made >= since - 1.0:
+            found[str(row.get("key") or "")] = since
+    if found:
+        ctx.declined.update(found)
+        _decline(found)
 
 
 class _Candidate:
@@ -465,31 +601,53 @@ class _Candidate:
 class _Tick:
     """One tick's shared pace and counts."""
 
-    def __init__(self, tasks: Callable[[], dict], mono: float) -> None:
+    def __init__(self, tasks: Callable[[], dict], mono: float, ctx: Any) -> None:
         self.tasks = tasks
         self.mono = mono
+        self.ctx = ctx
         self.budget = MAX_PER_PASS
         self.skipped: Counter = Counter()
         self.probed: list[str] = []
         self.retried = 0
-        self.spent: dict[str, float] = {}
+        self.worded = _store_part("worded")
 
     def paced(self) -> bool:
         return self.budget <= 0 or session_cap.at_cap()
 
     def attempt(self, cand: _Candidate) -> tuple[str, str]:
-        """Retry one candidate: `(outcome, entry id)`; "busy" spends nothing."""
+        """Retry one candidate: `(outcome, entry id)`. What it spends — the
+        task-level ONE retry, the account-level first re-ask in full words —
+        is written BEFORE the send and taken back when nothing was made."""
+        tasks_router = _tasks()
+        key = cand.key
+        # Only the FIRST automatic re-ask of a streak says the person's
+        # words; every later one the resume prompt (D1717).
+        resume = tasks_router.in_streak(self.worded, cand.row, self.ctx)
+        spends: dict[str, dict] = {"worded": {key: cand.since}}
+        if cand.kind != tasks_router.FAIL_ACCOUNT:
+            # Its ONE automatic retry, on this streak (kept on disk).
+            spends["once"] = {key: cand.since}
+        held = {name: _store_part(name).get(key) for name in spends}
+        for name, value in spends.items():
+            _store_put(name, value, merge=True)
         outcome, entry_id = _retry_one(cand.row, cand.road, cand.ref,
-                                       self.tasks)
+                                       self.tasks, resume=resume,
+                                       permission_mode=tasks_router.job_permission(
+                                           cand.row, self.ctx))
+        if outcome in _NOTHING_MADE:
+            # No message made: nothing spent (put back as it was).
+            for name in spends:
+                _store_put(name, {key: held[name]}, merge=True)
+        else:
+            self.worded[key] = cand.since
+            if "once" in spends:
+                self.ctx.once[key] = cand.since
         if outcome == "busy":
             # A run or a send is going (a listing a moment behind): no
             # attempt made — looked at again next tick.
             self.skipped["busy"] += 1
             return outcome, entry_id
         self.budget -= 1
-        if cand.kind != _tasks().FAIL_ACCOUNT:
-            # Its ONE automatic retry, on this streak (kept on disk).
-            self.spent[cand.key] = cand.since
         if outcome != "retried":
             self.skipped[outcome] += 1
         return outcome, entry_id
@@ -503,9 +661,12 @@ def _tasks():
 
 def _act(backends: list[str], now: float, mono: float) -> dict:
     tasks_router = _tasks()
+    _state.next_look = mono + cycle_s()
     rows = _rows()
     ctx = tasks_router.retry_context()
-    _note_streaks(rows, ctx)
+    _note_streaks(rows, ctx, now)
+    _prune(ctx, now)
+    _note_declined(rows, ctx)
     by_backend: dict[str, list[_Candidate]] = {}
     next_reset = float("inf")
     for row in rows:
@@ -528,26 +689,26 @@ def _act(backends: list[str], now: float, mono: float) -> dict:
             collected["tasks"] = tasks_router._collect()
         return collected["tasks"]
 
-    tick = _Tick(tasks, mono)
+    tick = _Tick(tasks, mono, ctx)
     considered = sum(len(c) for c in by_backend.values())
-    cycle = cycle_s()
     for backend in backends:
         # Oldest blocked streak first: the probe is the OLDEST account task.
         cands = sorted(by_backend.get(backend, []), key=lambda c: c.since)
         account = [c for c in cands if c.kind == tasks_router.FAIL_ACCOUNT]
         if backend in _state.release:
-            _release(backend, cands, tick, cycle)
+            _release(backend, cands, tick)
         elif not account:
             # Only task-level failures: each its one retry, no probe; then
-            # nothing to look at before the next cycle.
+            # nothing to look at before the next first step. A new account
+            # failure starts a new backoff.
+            _state.fails.pop(backend, None)
+            _state.probe_key.pop(backend, None)
             if not _each_once(cands, tick):
-                _state.next_probe[backend] = mono + cycle
+                _state.next_probe[backend] = mono + cycle_s()
         elif backend in _state.probes:
             tick.skipped["probe_out"] += len(cands)
         else:
-            _maybe_probe(backend, account, tick, now, cycle)
-    if tick.spent:
-        _store_put("once", tick.spent, merge=True)
+            _maybe_probe(backend, account, tick, now)
     report: dict[str, Any] = {"considered": considered, "probed": tick.probed,
                               "retried": tick.retried,
                               "skipped": dict(tick.skipped)}
@@ -559,31 +720,38 @@ def _act(backends: list[str], now: float, mono: float) -> dict:
 
 
 def _maybe_probe(backend: str, account: list[_Candidate], tick: _Tick,
-                 now: float, cycle: float) -> None:
+                 now: float) -> None:
     """Send the probe when it is due: an account change, a limit's reset
-    passed, or the cycle — over every account-level task, limits included."""
+    passed, or the backoff step — over every account-level task, limits
+    included."""
     mono = tick.mono
     changed = backend in _state.account_probe
     reset_due = [c for c in account if c.due and now >= c.due
                  and _state.reset_tried.get(c.key) != c.due]
+    last = _state.probe_key.get(backend)
+    if last and all(c.key != last for c in account):
+        # The task the backoff was counted on left the pool (answered,
+        # archived, declined): the step goes back to the first.
+        _state.probe_key.pop(backend, None)
+        if _state.fails.pop(backend, None):
+            _state.next_probe[backend] = min(
+                _state.next_probe.get(backend, mono),
+                _state.verdict_at.get(backend, mono) + step_s(1))
+    if changed or reset_due:
+        _state.fails.pop(backend, None)  # probed at once, from the first step
     if not (changed or reset_due
             or mono >= _state.next_probe.get(backend, float("-inf"))):
         return
     # A LIMIT TASK IS PROBED LIKE ANY OTHER (owner, 2026-12-18): a seat moved
     # to another plan lifts the limit under the same login, and a probe into
     # a window still shut fails at once and spends nothing.
-    pool = account
-    if not pool:
-        _state.account_probe.discard(backend)
-        _state.next_probe[backend] = mono + cycle
-        return
     refused = False
-    for cand in pool:
+    for cand in account:
         if tick.paced():
             tick.skipped["paced"] += 1
             return
         outcome, entry_id = tick.attempt(cand)
-        if outcome == "busy":
+        if outcome in _NOTHING_MADE:
             continue
         if outcome != "retried":
             refused = True
@@ -593,15 +761,16 @@ def _maybe_probe(backend: str, account: list[_Candidate], tick: _Tick,
         _state.probes[backend] = _Probe(
             cand.key, str(cand.row.get("session_id") or ""),
             str(cand.row.get("target") or cand.row.get("project") or ""),
-            entry_id, now, mono)
+            entry_id, now, mono, cand.since)
+        _state.probe_key[backend] = cand.key
         _state.account_probe.discard(backend)
         tick.probed.append(cand.key)
         logger.info("auto-retry: %s probe sent to %s", backend, cand.key)
         return
     if refused:
-        # Every candidate refused: the next cycle tries again.
+        # Every candidate refused: tried again after the current step.
         _state.account_probe.discard(backend)
-        _state.next_probe[backend] = mono + cycle
+        _state.next_probe[backend] = mono + step_s(_state.fails.get(backend, 0))
 
 
 def _each_once(cands: list[_Candidate], tick: _Tick) -> bool:
@@ -619,11 +788,10 @@ def _each_once(cands: list[_Candidate], tick: _Tick) -> bool:
     return left
 
 
-def _release(backend: str, cands: list[_Candidate], tick: _Tick,
-             cycle: float) -> None:
+def _release(backend: str, cands: list[_Candidate], tick: _Tick) -> None:
     """The account works: every eligible task of `backend` once — account
     tasks, and task-level ones within their one retry — paced; when none is
-    left, the release ends and the next cycle waits."""
+    left, the release ends and the next probe waits the first step."""
     done = _state.release[backend]
     todo = [c for c in cands if c.key not in done]
     busy = False
@@ -641,7 +809,7 @@ def _release(backend: str, cands: list[_Candidate], tick: _Tick,
     if not busy:
         logger.info("auto-retry: %s release done", backend)
         del _state.release[backend]
-        _state.next_probe[backend] = tick.mono + cycle
+        _state.next_probe[backend] = tick.mono + step_s(1)
 
 
 def _going(session: str, target: str) -> bool:
@@ -662,11 +830,14 @@ def _going(session: str, target: str) -> bool:
             and not schedule._over_echo(session, target, entries))
 
 
-def _retry_one(row: dict, road: str, ref: str,
-               tasks: Callable[[], dict]) -> tuple[str, str]:
+def _retry_one(row: dict, road: str, ref: str, tasks: Callable[[], dict], *,
+               resume: bool = False,
+               permission_mode: str = "") -> tuple[str, str]:
     """Retry one task by its road: `(outcome, entry id)` — "retried" (sent,
     or joined one going; the id of that send, "" when unknown), "busy",
-    "archived", or why it did not go."""
+    "archived", or why it did not go. `resume`: a later re-ask of the streak
+    — the resume prompt, never the person's words again (D1717).
+    `permission_mode`: the chat's own (`tasks.job_permission`)."""
     from fused_render.server.routers import tasks as tasks_router
 
     key = str(row.get("key") or "")
@@ -680,22 +851,28 @@ def _retry_one(row: dict, road: str, ref: str,
             return "archived", ""
         res: Any
         if road == "limit":
-            res = tasks_router.limit_retry(key, {"key": key}, tasks())
+            res = tasks_router.limit_retry(
+                key, {"key": key}, tasks(),
+                message=schedule.RETRY_CONTINUE_PROMPT if resume else "",
+                permission_mode=permission_mode, auto=True)
             res = res if isinstance(res, dict) else {}
-        elif road == "resend":
-            res = schedule.resend(ref, auto=True)
-        elif road == "resay":
+        elif road == "resend" and not (resume and session):
+            res = schedule.resend(ref, auto=True,
+                                  permission_mode=permission_mode)
+        elif road in ("resay", "resend"):
             # The prompt's full words, or the resume prompt, off the
-            # transcript (D1707's rule); unreadable: nothing is said.
-            words = tasks_router.resay_words(
-                session_liveness.transcript_path(session), ref)
+            # transcript (D1707's rule); a later re-ask: the resume prompt.
+            words = (schedule.RETRY_CONTINUE_PROMPT if resume else
+                     tasks_router.resay_words(
+                         session_liveness.transcript_path(session), ref))
             if not words:
                 return "unreadable", ""
             res = schedule.resay(
                 session, target, words,
                 backend=str(row.get("backend") or ""),
                 model=str(row.get("model") or ""),
-                effort=str(row.get("effort") or ""))
+                effort=str(row.get("effort") or ""),
+                permission_mode=permission_mode, auto=True)
         else:
             return "no_road", ""
     except Exception:  # noqa: BLE001 — one task never stops the pass
