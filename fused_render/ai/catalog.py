@@ -440,14 +440,16 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # `tools` call (parsed to `get_weather(city, days)`), and a 3:1 picture
         # described with left and right the right way round.
         #
-        # **Images are right on THIS pin, and a bump past 0.8.4 breaks them.**
-        # 1.5 sets `vision_config.use_ij_pos_encoding` (row-major position
-        # grid). mlx-vlm 0.7.x-0.8.4 always sample the grid row-major, which
-        # is what 1.5 wants; 0.8.5 swapped height and width to fix Muse
-        # Glimmer 1.0 and reads no flag to undo it for 1.5, so non-square
-        # pictures get wrong position embeddings with no error (the repo
-        # ships `mlx-vlm-muse-glimmer-1.5.patch` for exactly that). Re-check
-        # before widening the runner's `mlx-vlm` range.
+        # **Images need a shim on the runner's mlx-vlm 0.8.5.** 1.5 sets
+        # `vision_config.use_ij_pos_encoding` (row-major position grid).
+        # mlx-vlm 0.7.x-0.8.4 always sample the grid row-major, which is what
+        # 1.5 wants; 0.8.5 swapped height and width to fix Muse Glimmer 1.0
+        # and reads no flag to undo it for 1.5, so non-square pictures would
+        # get wrong position embeddings with no error (the repo ships
+        # `mlx-vlm-muse-glimmer-1.5.patch` for exactly that).
+        # `mlx_text/worker._row_major_vision_grid` swaps the grid back at load
+        # when the flag is set and the installed code swaps; it steps aside
+        # once mlx-vlm reads the flag itself.
         #
         # **It speaks its own wire format, not `<think>` tags.** Replies are
         # recipient-addressed messages (`<|start|>assistant to=self<|message|>
@@ -478,6 +480,45 @@ SUGGESTIONS: dict[str, list[dict]] = {
             "note": "Meta's agent model: built for tool use and coding, and it "
                     "always reasons before answering. Its 20GB of weights want "
                     "a 32GB machine.",
+        },
+        # Inkling 2 Mini (Thinking Machines, 2026-12), Apache-2.0, ungated. A
+        # 26.4B-total / ~3.4B-active MoE that scores 79.2% on SWE-bench
+        # Verified. The OFFICIAL repo, as Thinking Machines ships it: NVFP4
+        # quantized with modelopt (`quantization_config.quant_method`
+        # `modelopt`, `hf_quant_config.json`), which mlx-vlm 0.8.5's
+        # `inkling2` module repacks into MLX's own nvfp4 mode at load, so no
+        # community conversion is needed. 20.19GB Hub byte sum on 2026-12-19
+        # (it includes a `mtp.safetensors` head mlx-vlm does not use).
+        # `model_type` `inkling2_loop`, which mlx-vlm 0.8.3+ remaps to
+        # `inkling2` (`hub_loadable._mlx_vlm_aliases` reads that remap so
+        # admission accepts it). **Load-gated 2026-12-19** on mlx-vlm 0.8.5 on
+        # a 32GB M5 through the worker's own `load`/`generate`: chat,
+        # reasoning, a 3:1 picture described left/right correctly, and a
+        # `tools` call parsed to `get_weather(city, days)`. ~11.7 tok/s
+        # decode, 20.9GB peak.
+        #
+        # **Its own wire format.** Replies are framed messages
+        # (`<|message_model|><|content_thinking|>…<|end_message|>`), split by
+        # `worker_base.FramedSplitter`; a tool call is a
+        # `<|content_invoke_tool_json|>{"name":…,"args":{…}}` frame, parsed by
+        # `toolcalls`' `inkling` family. The template's `reasoning_effort`
+        # (none…max) gets `low` when thinking is off, as Glimmer does.
+        {
+            "id": "thinkingmachines/Inkling-2-Mini",
+            "useCases": ["coding", "reasoning", "writing"],
+            "params": "26.4B (~3.4B active)",
+            "quantization": "NVFP4",
+            "label": "Inkling 2 Mini (NVFP4)",
+            "nickname": "Inkling 2 Mini",
+            "size_gb": 20.2,
+            "context": 32768,
+            # Reasoning shares the reply budget with the answer.
+            "max_output": 16384,
+            "tool_family": "inkling",
+            "tools": True,
+            "note": "Strong at code and agent work for its speed: a 26B "
+                    "model that runs like a 3B, with tool calls and "
+                    "pictures. Its 20GB of weights want a 32GB machine.",
         },
         # LAST, and the only entry here that is not a 16GB-machine model. It
         # lands at the bottom on size alone now, which happens to agree with
@@ -990,6 +1031,27 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "quickness — worth a try when klein's look is not the "
                     "one you want.",
             "defaults": {"steps": 8},
+        },
+        # FLUX 3 Image Klein (Black Forest Labs), 5.6B, built for image
+        # editing as much as text-to-image. mflux-community's q5 conversion,
+        # 6.48GB Hub byte sum on 2026-12-19, under the FLUX Kommunity License
+        # (non-commercial, with exceptions). Distilled: 16 steps is mflux's
+        # own default for it, and guidance is ignored. **Render-gated
+        # 2026-12-19** on mflux 0.25.0 on a 32GB M5 through the worker's own
+        # `load`/`generate`, load and render on separate threads as served:
+        # 512x512 in 21s, 768x512 in 32s, and an edit (`image`) that recoloured
+        # the subject and kept the scene. Peak 7.9GB. An edit with no size
+        # renders at the worker's 1024x1024 default (~2 min here).
+        {
+            "id": "mflux-community/flux-3-image-klein-mflux-q5",
+            "params": "5.6B",
+            "quantization": "MLX 5-bit",
+            "label": "FLUX 3 Image Klein (MLX 5-bit)",
+            "nickname": "FLUX 3 klein",
+            "size_gb": 6.5,
+            "note": "The newest klein, and the best of these at editing an "
+                    "image you give it. Non-commercial licence.",
+            "defaults": {"steps": 16},
         },
         # The 9B klein, and the reason this list has a second row at all: an
         # engine whose whole shortlist is one model gives a reader nothing to
@@ -2000,6 +2062,7 @@ _AGENT_TRAITS_BY_PREFIX: tuple[tuple[str, tuple[int, str, bool]], ...] = (
     ("hermes", (AGENT_CONTEXT_TOKENS, "hermes", True)),
     ("llama", (AGENT_CONTEXT_TOKENS, "llama3", True)),
     ("muse-", (AGENT_CONTEXT_TOKENS, "muse", True)),
+    ("inkling", (AGENT_CONTEXT_TOKENS, "inkling", True)),
 )
 
 

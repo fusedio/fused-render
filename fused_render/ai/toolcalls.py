@@ -42,6 +42,10 @@ the model id's name prefix; the catalog's `tool_family` field overrides):
   mlx-vlm's own `tools/parsers/atem.py` applies. The `to=<name>` message
   header around the block is the worker's to strip (`worker_base.
   ChannelSplitter`); only the block reaches this parser.
+* `inkling` — Inkling 2's `<|content_invoke_tool_json|>{"name": …, "args":
+  {…}}<|end_message|>`, one call per frame (`worker_base.FramedSplitter`
+  keeps those two markers around the JSON and strips the rest of the frame).
+  `"args"` is Inkling's spelling of `"arguments"`.
 
 `arguments` is a dict when the shape gave one and a string otherwise
 (LFM's bare positional call, say) — the gateway JSON-encodes a dict and
@@ -58,7 +62,7 @@ import ast
 import json
 import re
 
-FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm", "muse")
+FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm", "muse", "inkling")
 
 _PREFIXES = (
     ("qwen", "qwen"),
@@ -71,6 +75,7 @@ _PREFIXES = (
     ("gemma", "gemma"),
     ("lfm", "lfm"),
     ("muse-", "muse"),
+    ("inkling", "inkling"),
 )
 
 
@@ -106,7 +111,7 @@ def _calls_from_json(value) -> list[dict] | None:
         name = value.get("name")
         if not isinstance(name, str) or not name:
             return None
-        args = value.get("arguments", value.get("parameters", {}))
+        args = value.get("arguments", value.get("parameters", value.get("args", {})))
         if isinstance(args, str):
             try:
                 parsed = json.loads(args)
@@ -272,6 +277,7 @@ _SHAPES: dict[str, list[tuple[str, tuple[str, ...] | None, object]]] = {
     ],
     "lfm": [("<|tool_call_start|>", ("<|tool_call_end|>",), _decode_lfm)],
     "muse": [("<atem:function_calls>", ("</atem:function_calls>",), _decode_atem)],
+    "inkling": [("<|content_invoke_tool_json|>", ("<|end_message|>",), _decode_json_text)],
 }
 #: Terminators the end-less (`None`) shapes also stop at when the model
 #: writes them; stripped from the call body, never emitted as text.

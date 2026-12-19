@@ -575,6 +575,128 @@ class ChannelSplitter:
         out.append((self._kind or "text", text))
 
 
+#: Inkling 2's message framing: every turn is `<|message_model|>[recipient]
+#: <|content_KIND|>body<|end_message|>`, and the reply ends on
+#: `<|content_model_end_sampling|>`.
+_FRAME_START = "<|message_model|>"
+_FRAME_CONTENT = "<|content_"
+_FRAME_TOOL = "<|content_invoke_tool_json|>"
+_FRAME_END = "<|end_message|>"
+_FRAME_STOPS = ("<|content_model_end_sampling|>", "<|endoftext|>")
+
+
+def framed_prompt(prompt: str) -> bool:
+    """Does the rendered prompt use Inkling 2's `<|message_…|>` framing, so
+    the reply is a run of `<|message_model|><|content_KIND|>…<|end_message|>`
+    messages rather than text with optional `<think>` tags?"""
+    tail = (prompt or "").rstrip()
+    return tail.endswith(_FRAME_END) and "<|message_user|>" in tail
+
+
+class FramedSplitter:
+    """`ChannelSplitter`'s sibling for Inkling 2, whose messages are framed by
+    CONTENT KIND rather than addressed to a recipient:
+
+        `<|message_model|><|content_thinking|>…<|end_message|>`
+        `<|message_model|><|content_text|>…<|end_message|>`
+        `<|message_model|>get_weather<|content_invoke_tool_json|>{…}<|end_message|>`
+        `<|content_model_end_sampling|>`
+
+    `thinking` is reasoning; `text` (and any other kind) is the answer; a
+    tool invocation goes out as answer text with its
+    `<|content_invoke_tool_json|>…<|end_message|>` markers kept, which is the
+    block `toolcalls`' `inkling` family parses. Frames, terminators and the
+    end-of-sampling token never reach the wire. Two answer messages in a row
+    are joined by a blank line. Streaming-safe like the others: nothing is
+    emitted while a frame header is incomplete, and a body tail that could
+    begin a marker is held until it provably does not."""
+
+    def __init__(self):
+        self._buffer = ""
+        self._kind: str | None = None  # None while reading a header
+        self._tool = False
+        self._text_seen = False
+        self._text_open = False
+
+    def feed(self, text: str) -> list:
+        if not text:
+            return []
+        self._buffer += text
+        out: list = []
+        while self._buffer:
+            if self._kind is None:
+                if not self._read_header(out):
+                    break
+                continue
+            markers = (_FRAME_END, _FRAME_START) + _FRAME_STOPS
+            hit = min(((i, m) for m in markers for i in [self._buffer.find(m)] if i >= 0),
+                      default=None)
+            if hit is not None:
+                i, marker = hit
+                self._emit(out, self._buffer[:i])
+                if self._tool:
+                    self._emit(out, _FRAME_END)
+                self._buffer = self._buffer[i + (0 if marker == _FRAME_START else len(marker)):]
+                self._kind = None
+                continue
+            keep = 0
+            for m in markers:
+                for n in range(min(len(m) - 1, len(self._buffer)), 0, -1):
+                    if self._buffer.endswith(m[:n]):
+                        keep = max(keep, n)
+                        break
+            cut = len(self._buffer) - keep
+            self._emit(out, self._buffer[:cut])
+            self._buffer = self._buffer[cut:]
+            break
+        return out
+
+    def finish(self) -> list:
+        out: list = []
+        rest = self._buffer
+        for marker in _FRAME_STOPS + (_FRAME_END,):
+            rest = rest.replace(marker, "")
+        if self._kind is None:
+            # A header that never completed is not one (a model that ignored
+            # the format): show it rather than eat it.
+            if rest.strip() and _FRAME_START not in rest:
+                self._kind, self._tool = "text", False
+                self._emit(out, rest)
+        else:
+            self._emit(out, rest)
+            if self._tool:
+                self._emit(out, _FRAME_END)
+        self._buffer = ""
+        return out
+
+    def _read_header(self, out: list) -> bool:
+        buf = self._buffer
+        for marker in _FRAME_STOPS + (_FRAME_END,):  # strays between frames
+            buf = buf.replace(marker, "")
+        start = buf.find(_FRAME_CONTENT)
+        close = buf.find("|>", start + len(_FRAME_CONTENT)) if start >= 0 else -1
+        if close < 0:
+            self._buffer = buf
+            return False
+        kind = buf[start + len(_FRAME_CONTENT):close]
+        self._buffer = buf[close + 2:]
+        self._tool = kind == "invoke_tool_json"
+        self._kind = "reasoning" if kind == "thinking" else "text"
+        self._text_open = False
+        if self._tool:
+            self._emit(out, _FRAME_TOOL)
+        return True
+
+    def _emit(self, out: list, text: str) -> None:
+        if not text:
+            return
+        if self._kind == "text":
+            if self._text_seen and not self._text_open and not self._tool:
+                text = "\n\n" + text.lstrip("\n")
+            self._text_seen = self._text_open = True
+        out.append((self._kind or "text", text))
+
+
 class TextWriter:
     """The worker's `write`, with the think split applied ONCE, here, in the
     one process that knows the rendered prompt (docs/LOCAL_MODEL_GATEWAY.md
@@ -589,6 +711,8 @@ class TextWriter:
         self._write = write
         if channel_prompt(prompt):
             self._split = ChannelSplitter()
+        elif framed_prompt(prompt):
+            self._split = FramedSplitter()
         else:
             self._split = ThinkSplitter(open=open_think(prompt) if open is None else bool(open))
 

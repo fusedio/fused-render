@@ -195,6 +195,44 @@ def _unsupported_architecture(config):
     return None
 
 
+def _row_major_vision_grid(model, config):
+    """Muse Glimmer 1.5 on an mlx-vlm that only knows 1.0's position grid.
+
+    1.5 sets `vision_config.use_ij_pos_encoding`: its vision tower samples
+    the position-embedding grid row-major ("ij"). mlx-vlm 0.8.5 hard-codes
+    1.0's "xy" order — `PatchEmbedder._position_embeddings` swaps height and
+    width — and reads no flag to undo it, so every NON-SQUARE picture gets
+    wrong position embeddings with no error (square ones are unaffected).
+    The checkpoint's own repo ships a patch for exactly this.
+
+    Undone here by handing that method each grid with height and width
+    pre-swapped, so its own swap lands back on row-major. Applied only when
+    the checkpoint asks for "ij" AND the installed code still swaps (read off
+    its source), so a release that learns the flag — it would set
+    `use_ij_pos_encoding` on the embedder — makes this a no-op on its own,
+    and a 1.0 checkpoint is never touched."""
+    vision = (config or {}).get("vision_config") or {}
+    if not vision.get("use_ij_pos_encoding"):
+        return
+    embedder = getattr(getattr(model, "vision_tower", None), "patch_embedder", None)
+    method = getattr(embedder, "_position_embeddings", None)
+    if method is None or hasattr(embedder, "use_ij_pos_encoding"):
+        return
+    try:
+        import inspect
+
+        swaps = "int(width), int(height)" in inspect.getsource(type(embedder)._position_embeddings)
+    except (OSError, TypeError):
+        swaps = False
+    if not swaps:
+        return
+
+    def row_major(grid, _method=method):
+        return _method([(t, w, h) for t, h, w in grid])
+
+    object.__setattr__(embedder, "_position_embeddings", row_major)
+
+
 def load(model_id, path):
     """`path` is what `download` returned — the snapshot directory."""
     mlx_load = _mlx_load()
@@ -284,6 +322,8 @@ def load(model_id, path):
         # not silently keep the honest-reporting bug this fix exists for; it
         # costs the full eager load instead, same as mlx-lm always did.
         mx.eval(model.parameters())
+
+    _row_major_vision_grid(model, config)
 
     _loaded["model"] = model
     _loaded["processor"] = processor

@@ -41,7 +41,10 @@
 #                   the 0.19 and 0.23 environments both resolve torch 2.14.1 and
 #                   transformers 5.20.2 and weigh the same ~1.1GB, so the
 #                   bump adds no download; the floors only stop an old torch
-#                   from being kept. Re-run the stream measurements in
+#                   from being kept.
+#                   Now `>=0.25,<0.26` (latest, 2026-12-18; still `mlx>=0.32,
+#                   <0.33`). Render-gated on FLUX 3 Image Klein through
+#                   `worker.py`'s own `load`/`generate`. Re-run the stream measurements in
 #                   `worker.py::_pin_stream` with a render when this is bumped.
 #   pillow          CEILING <13, named here though mflux pulls it in: Pillow
 #                   13.0.0 imports `numbers._IntegralLike`, which exists only on
@@ -78,7 +81,7 @@ name = "fused-render-runner-mflux-image"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "mflux>=0.23,<0.24",
+    "mflux>=0.25,<0.26",
     "pillow>=12.3,<13",
     "huggingface_hub",
     "psutil",
