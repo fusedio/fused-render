@@ -190,27 +190,27 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   });
 });
 
-describe("the Bots tabs keep the inbox's bots (D1673)", () => {
-  test("botsTabsOf reads the Bots page and the bot each tab names", () => {
+describe("a Bots tab lists its own bot alone (D1719)", () => {
+  test("botsTabsOf reads the bot each Bots tab names", () => {
     expect(botsTabsOf(["/home", "/tasks"])).toEqual(NO_BOTS_TABS);
-    expect(botsTabsOf(["/home", "/bots"])).toEqual({ open: true, ids: [] });
-    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ open: true, ids: ["b 2", "b1"] });
+    expect(botsTabsOf(["/home", "/bots"])).toEqual(NO_BOTS_TABS);
+    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ ids: ["b 2", "b1"] });
     expect(botsTabsOf(["/botsy", "/folder/bots/b1"])).toEqual(NO_BOTS_TABS);
   });
 
   const was = new Set(["read", "card"]);
   const keep = (tabs: typeof NO_BOTS_TABS, card: string | null = null) => {
-    const o = inboxBotKeep(was, tabs, card, []);
+    const o = inboxBotKeep(tabs, card, []);
     return inboxKeep(["read", "card", "tab", "other"], (k) => k, () => false, { was, ...o });
   };
 
-  test("while a Bots tab is open a listed bot stays, read or not; the tab's bot is listed", () => {
-    expect(keep({ open: true, ids: [] })).toEqual(["read", "card"]);
-    expect(keep({ open: true, ids: ["tab"] })).toEqual(["read", "card", "tab"]);
+  test("an open Bots tab lists the bot it shows and keeps no other read bot", () => {
+    expect(keep({ ids: [] })).toEqual([]);
+    expect(keep({ ids: ["tab"] })).toEqual(["tab"]);
   });
 
-  test("with no Bots tab the read ones go, bar the one whose card is open", () => {
-    expect(keep(NO_BOTS_TABS)).toEqual([]);
+  test("a read bot stays under its open card, with or without a Bots tab", () => {
     expect(keep(NO_BOTS_TABS, "card")).toEqual(["card"]);
+    expect(keep({ ids: ["tab"] }, "card")).toEqual(["card", "tab"]);
   });
 });

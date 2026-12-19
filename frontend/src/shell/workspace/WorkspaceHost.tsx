@@ -2618,9 +2618,9 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
-  // active one's included — while one shows the Bots page the inbox's bots
-  // stay, as a tab's tasks do.
+  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): every tab's URL,
+  // the active one's included — the bot a Bots tab shows is listed in the
+  // inbox.
   const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));
   const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
   const otherPlaces = useMemo(() => {
