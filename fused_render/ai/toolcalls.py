@@ -34,6 +34,14 @@ the model id's name prefix; the catalog's `tool_family` field overrides):
   parses as none of these is released as text.
 * `lfm` — `<|tool_call_start|>[{"name": …, "arguments": {…}}]<|tool_call_end|>`
   (a JSON list or object), or LFM2's Python-style `[name(k=v, …)]`.
+* `muse` — Meta's Muse Glimmer "ATEM" block: `<atem:function_calls>` holding
+  `<atem:invoke name="…">` elements, each with `<atem:parameter name="…">
+  value</atem:parameter>` children. The template tells the model to write
+  strings bare and lists/objects as JSON, so a value is JSON-decoded where it
+  parses and kept as the raw string where it does not — the same rule
+  mlx-vlm's own `tools/parsers/atem.py` applies. The `to=<name>` message
+  header around the block is the worker's to strip (`worker_base.
+  ChannelSplitter`); only the block reaches this parser.
 
 `arguments` is a dict when the shape gave one and a string otherwise
 (LFM's bare positional call, say) — the gateway JSON-encodes a dict and
@@ -50,7 +58,7 @@ import ast
 import json
 import re
 
-FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm")
+FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm", "muse")
 
 _PREFIXES = (
     ("qwen", "qwen"),
@@ -62,6 +70,7 @@ _PREFIXES = (
     ("meta-llama", "llama3"),
     ("gemma", "gemma"),
     ("lfm", "lfm"),
+    ("muse-", "muse"),
 )
 
 
@@ -203,6 +212,33 @@ def _decode_lfm(text: str) -> list[dict] | None:
     return _decode_json_text(text) or _calls_from_python(text)
 
 
+_ATEM_INVOKE_RE = re.compile(
+    r'<atem:invoke\b[^>]*?\bname="([^"]+)"[^>]*>(.*?)</atem:invoke>', re.S)
+_ATEM_PARAM_RE = re.compile(
+    r'<atem:parameter\b[^>]*?\bname="([^"]+)"[^>]*>(.*?)</atem:parameter>', re.S)
+
+
+def _atem_value(raw: str):
+    """A bare ATEM parameter value: JSON where it parses (numbers, booleans,
+    null, the lists and objects the template asks for as JSON), else the
+    string exactly as written — the template says spaces are not stripped."""
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def _decode_atem(text: str) -> list[dict] | None:
+    """The body of an `<atem:function_calls>` block -> calls, or None when it
+    holds no `<atem:invoke>` at all."""
+    calls = []
+    for invoke in _ATEM_INVOKE_RE.finditer(text):
+        args = {name: _atem_value(value)
+                for name, value in _ATEM_PARAM_RE.findall(invoke.group(2))}
+        calls.append({"name": invoke.group(1), "arguments": args})
+    return calls or None
+
+
 def _json_complete(text: str) -> bool:
     """Does `text` (after whitespace) hold at least one complete JSON value
     and nothing but whitespace/separators after the last one?"""
@@ -235,6 +271,7 @@ _SHAPES: dict[str, list[tuple[str, tuple[str, ...] | None, object]]] = {
         ("<start_function_call>", ("<end_function_call>",), _decode_gemma),
     ],
     "lfm": [("<|tool_call_start|>", ("<|tool_call_end|>",), _decode_lfm)],
+    "muse": [("<atem:function_calls>", ("</atem:function_calls>",), _decode_atem)],
 }
 #: Terminators the end-less (`None`) shapes also stop at when the model
 #: writes them; stripped from the call body, never emitted as text.

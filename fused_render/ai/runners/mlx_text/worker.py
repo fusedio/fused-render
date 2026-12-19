@@ -508,6 +508,12 @@ def _messages_to_prompt(processor, messages, prompt, enable_thinking=None,
         kwargs = {}
         if enable_thinking is not None:
             kwargs["enable_thinking"] = enable_thinking
+        if enable_thinking is False:
+            # A template that cannot turn reasoning off reads an effort level
+            # instead (Muse Glimmer: low/medium/high/xhigh, default xhigh;
+            # gpt-oss: low/medium/high) — "off" is its lowest. Templates that
+            # never reference it ignore the extra variable.
+            kwargs["reasoning_effort"] = "low"
         if tools:
             kwargs["tools"] = tools
         try:

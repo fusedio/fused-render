@@ -445,6 +445,136 @@ class ThinkSplitter:
             out.append(("reasoning" if self.reasoning else "text", text))
 
 
+#: The generation prompt a recipient-addressed template (Muse Glimmer) ends
+#: on: the model writes its own ` to=<recipient><|message|>` header next.
+_CHANNEL_PROMPT_TAIL = "<|start|>assistant"
+_CHANNEL_START = "<|start|>"
+_CHANNEL_MESSAGE = "<|message|>"
+#: Message terminators (`<|eom|>` = more messages follow, `<|eot|>` = turn
+#: over) and the end-of-text token; dropped, never shown.
+_CHANNEL_ENDS = ("<|eom|>", "<|eot|>", "<|end_of_text|>")
+#: Recipients whose message is the model talking to itself.
+_CHANNEL_PRIVATE = ("self", "analysis")
+
+
+def channel_prompt(prompt: str) -> bool:
+    """Does the rendered prompt end on a recipient-addressed generation
+    prompt (`<|start|>assistant`, Muse Glimmer's template), so the reply is a
+    run of `to=<recipient><|message|>…<|eom|>` messages rather than text with
+    optional `<think>` tags?"""
+    return (prompt or "").rstrip().endswith(_CHANNEL_PROMPT_TAIL)
+
+
+class ChannelSplitter:
+    """`ThinkSplitter`'s counterpart for a template that addresses every
+    message to a recipient instead of wrapping thought in tags (Muse
+    Glimmer 1.5). The reply, as mlx-vlm streams it with special tokens left
+    in, is a sequence of
+
+        ` to=self<|message|>…<|eom|><|start|>assistant to=user<|message|>…<|eot|>`
+
+    and this turns it into the same `("reasoning"|"text", str)` pieces
+    `ThinkSplitter` yields: a message to `self` is reasoning; to `user` or
+    `commentary` (the user-visible interim update before a tool call) it is
+    the answer; to anything else it is a tool call, whose
+    `<atem:function_calls>` body goes out as answer text for the gateway's
+    `toolcalls` parser to pick up. Headers and terminators never reach the
+    wire. Two answer messages in a row are joined by a blank line, so an
+    interim update and the final answer do not run together.
+
+    Streaming-safe the same way: while a header is being read nothing is
+    emitted, and a body tail that might be the start of a terminator or of
+    the next `<|start|>` is held until it provably is not."""
+
+    def __init__(self):
+        self._buffer = ""
+        self._kind: str | None = None  # None while reading a header
+        self._text_seen = False
+        self._text_open = False  # current text message has emitted something
+        self._spoken = False  # current message is to `user`/`commentary`
+
+    def feed(self, text: str) -> list:
+        if not text:
+            return []
+        self._buffer += text
+        out: list = []
+        while self._buffer:
+            if self._kind is None:
+                if not self._read_header():
+                    break
+                continue
+            markers = _CHANNEL_ENDS + (_CHANNEL_START,)
+            hit = min(((i, m) for m in markers for i in [self._buffer.find(m)] if i >= 0),
+                      default=None)
+            if hit is not None:
+                i, marker = hit
+                self._emit(out, self._buffer[:i])
+                # `<|start|>` without a terminator still ends the message; it
+                # stays in the buffer to be read as the next header.
+                self._buffer = self._buffer[i + (0 if marker == _CHANNEL_START else len(marker)):]
+                self._kind = None
+                continue
+            keep = 0
+            for m in markers:
+                for n in range(min(len(m) - 1, len(self._buffer)), 0, -1):
+                    if self._buffer.endswith(m[:n]):
+                        keep = max(keep, n)
+                        break
+            cut = len(self._buffer) - keep
+            self._emit(out, self._buffer[:cut])
+            self._buffer = self._buffer[cut:]
+            break
+        return out
+
+    def finish(self) -> list:
+        out: list = []
+        if self._kind is None:
+            # A header never finished: what is left is not a header after all
+            # (a model that ignored the format) — show it rather than eat it.
+            rest = self._buffer
+            for marker in _CHANNEL_ENDS:
+                rest = rest.replace(marker, "")
+            if rest.strip() and not rest.lstrip().startswith(_CHANNEL_START):
+                self._kind, self._spoken = "text", True
+                self._emit(out, rest)
+        else:
+            self._emit(out, self._buffer)
+        self._buffer = ""
+        return out
+
+    def _read_header(self) -> bool:
+        """Consume one `[<|start|>][assistant] [to=<recipient>]<|message|>`
+        header from the buffer; False when it is not complete yet."""
+        buf = self._buffer
+        for marker in _CHANNEL_ENDS:  # a stray terminator between messages
+            buf = buf.replace(marker, "")
+        end = buf.find(_CHANNEL_MESSAGE)
+        if end < 0:
+            self._buffer = buf
+            return False
+        header = buf[:end].replace(_CHANNEL_START, " ").split()
+        recipient = "user"
+        for word in header:
+            if word.startswith("to="):
+                recipient = word[3:] or "user"
+        self._buffer = buf[end + len(_CHANNEL_MESSAGE):]
+        self._kind = "reasoning" if recipient in _CHANNEL_PRIVATE else "text"
+        self._spoken = recipient in ("user", "commentary")
+        self._text_open = False
+        return True
+
+    def _emit(self, out: list, text: str) -> None:
+        if not text:
+            return
+        if self._kind == "text":
+            # A tool call's block is for the parser, not the reader: no
+            # separator in front of it.
+            if self._text_seen and not self._text_open and self._spoken:
+                text = "\n\n" + text.lstrip("\n")
+            self._text_seen = self._text_open = True
+        out.append((self._kind or "text", text))
+
+
 class TextWriter:
     """The worker's `write`, with the think split applied ONCE, here, in the
     one process that knows the rendered prompt (docs/LOCAL_MODEL_GATEWAY.md
@@ -457,7 +587,10 @@ class TextWriter:
 
     def __init__(self, write, prompt: str = "", *, open=None):
         self._write = write
-        self._split = ThinkSplitter(open=open_think(prompt) if open is None else bool(open))
+        if channel_prompt(prompt):
+            self._split = ChannelSplitter()
+        else:
+            self._split = ThinkSplitter(open=open_think(prompt) if open is None else bool(open))
 
     def __call__(self, event: dict) -> None:
         if isinstance(event, dict) and event.get("type") == "chunk":

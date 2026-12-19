@@ -429,6 +429,51 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "about a 3B's speed, but its 17GB of weights want a 32GB "
                     "machine.",
         },
+        # Muse Glimmer 1.5 30B (Meta, 2026-12-10), Apache-2.0, ungated. 19.54GB
+        # Hub byte sum on 2026-12-19; 4-bit affine gs64 on the language model,
+        # vision tower left bf16 (mlx-community's conversion, made with
+        # mlx-vlm 0.8.5). `model_type` `muse_glimmer`, which every mlx-vlm
+        # 0.7.x the runner's pin resolves already ships.
+        #
+        # **Images are right on THIS pin, and a bump past 0.8.4 breaks them.**
+        # 1.5 sets `vision_config.use_ij_pos_encoding` (row-major position
+        # grid). mlx-vlm 0.7.x-0.8.4 always sample the grid row-major, which
+        # is what 1.5 wants; 0.8.5 swapped height and width to fix Muse
+        # Glimmer 1.0 and reads no flag to undo it for 1.5, so non-square
+        # pictures get wrong position embeddings with no error (the repo
+        # ships `mlx-vlm-muse-glimmer-1.5.patch` for exactly that). Re-check
+        # before widening the runner's `mlx-vlm` range.
+        #
+        # **It speaks its own wire format, not `<think>` tags.** Replies are
+        # recipient-addressed messages (`<|start|>assistant to=self<|message|>
+        # …<|eom|>`), split into reasoning and answer by
+        # `worker_base.ChannelSplitter`; tool calls are `<atem:function_calls>`
+        # blocks, parsed by `toolcalls`' `muse` family. Thinking cannot be
+        # switched off — its template's knob is `reasoning_effort`
+        # (low/medium/high/xhigh, default xhigh), and thinking OFF maps to
+        # `low` (`mlx_text/worker._messages_to_prompt`).
+        #
+        # One row for the family: the 1.0 conversions are superseded, and
+        # Meta's QAT INT4 weights have no stock-mlx-vlm conversion yet (the
+        # community ports either re-quantize or need a patched mlx-vlm).
+        {
+            "id": "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit",
+            "useCases": ["coding", "reasoning", "writing"],
+            "params": "30B",
+            "quantization": "MLX 4-bit",
+            "label": "Muse Glimmer 1.5 30B (MLX 4-bit)",
+            "nickname": "Muse Glimmer 1.5",
+            "size_gb": 19.5,
+            "context": 32768,
+            # Reasoning comes out of the same reply budget as the answer, and
+            # at its default effort it can spend thousands of tokens first.
+            "max_output": 16384,
+            "tool_family": "muse",
+            "tools": True,
+            "note": "Meta's agent model: built for tool use and coding, and it "
+                    "always reasons before answering. Its 20GB of weights want "
+                    "a 32GB machine.",
+        },
         # LAST, and the only entry here that is not a 16GB-machine model. It
         # lands at the bottom on size alone now, which happens to agree with
         # where its memory cost belongs: 20.7GB of weights resident is a 32GB Mac,
@@ -1949,6 +1994,7 @@ _AGENT_TRAITS_BY_PREFIX: tuple[tuple[str, tuple[int, str, bool]], ...] = (
     ("ternary-bonsai", (AGENT_CONTEXT_TOKENS, "hermes", True)),
     ("hermes", (AGENT_CONTEXT_TOKENS, "hermes", True)),
     ("llama", (AGENT_CONTEXT_TOKENS, "llama3", True)),
+    ("muse-", (AGENT_CONTEXT_TOKENS, "muse", True)),
 )
 
 
