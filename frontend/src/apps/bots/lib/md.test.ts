@@ -137,7 +137,7 @@ describe("md", () => {
     test("owner/repo#N links to the pull request, shown as repo#N, with the GitHub mark", () => {
       const html = parse("see fusedio/fused-render#3066 now");
       expect(html).toContain('<a href="https://github.com/fusedio/fused-render/pull/3066" title="fusedio/fused-render#3066" target="_blank" rel="noopener">');
-      expect(html).toContain("fused-render#3066</a>");
+      expect(html.replace(/<[^>]+>/g, "")).toContain("see fused-render#3066 now");
       expect(html).toContain('class="c-link-ico c-link-brand"');
       expect(html).toContain("<svg");
       expect(html).toContain("<path");
