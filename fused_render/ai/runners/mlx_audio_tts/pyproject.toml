@@ -3,10 +3,11 @@ name = "fused-render-runner-mlx-audio-tts"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "mlx-audio>=0.6,<0.7",
-    # mlx-audio 0.6.0 itself requires `mlx==0.32.4`, inside this window;
-    # the window keeps the bound visible beside it.
-    "mlx>=0.32,<0.33",
+    "mlx-audio>=0.6.12,<0.7",
+    # mlx-audio 0.6.12 asks only `mlx>=0.32.4`; this venv is its own, so it
+    # takes mlx 0.33 (latest) without waiting on mflux or laya-mlx, which
+    # still cap below it. The window keeps the bound visible beside it.
+    "mlx>=0.33,<0.34",
     "numpy>=1.26,<3",
     "huggingface_hub",
     "psutil",

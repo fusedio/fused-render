@@ -227,6 +227,17 @@ MFLUX_VARIANTS = {
         "module": "mflux.models.z_image.variants",
         "config": "z_image_turbo",
     },
+    # FLUX 3 Image Klein, mflux-community's own q5 conversion. mflux's
+    # registry lists only the BFL repo (`flux3-image-klein`), so the derived
+    # map cannot see this id; the row names the same config the BFL id
+    # derives to. Distilled: mflux drops guidance and defaults 16 steps. No
+    # `vae` key: it decodes through `Flux2VAE`, but its latents are packed by
+    # `Flux3LatentCreator`, and the klein projection is not fitted on those.
+    "mflux-community/flux-3-image-klein-mflux-q5": {
+        "variant": "Flux3Klein",
+        "module": "mflux.models.flux3.variants",
+        "config": "flux3_image_klein",
+    },
     # Qwen-Image 2.1 Turbo. The package `__init__`s under `qwen21/variants`
     # are empty, so `module` is the full submodule path. No `vae` key: its VAE
     # is `AutoencoderKLQwenImage`, which `preview.PROJECTIONS` has no row for,
@@ -465,6 +476,12 @@ MFLUX_EDIT_VARIANTS = {
     "mlx-community/flux2-klein-9b-4bit": {
         "variant": "Flux2KleinEdit",
         "module": "mflux.models.flux2.variants.edit.flux2_klein_edit",
+    },
+    # FLUX 3 Image Klein is built for editing; its edit class takes the same
+    # config `MFLUX_VARIANTS`' row names.
+    "mflux-community/flux-3-image-klein-mflux-q5": {
+        "variant": "Flux3KleinEdit",
+        "module": "mflux.models.flux3.variants",
     },
 }
 

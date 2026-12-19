@@ -218,8 +218,17 @@ export function TextStage({
     numParam("temp", DEFAULTS.temperature, ...LIMITS.temperature),
   );
   const [topP, setTopP] = useState(() => numParam("topp", DEFAULTS.top_p, ...LIMITS.top_p));
+  // A model that always reasons first (Muse Glimmer) carries its own reply
+  // budget on its curated row (`max_output`): at 1024 its thinking can use
+  // the whole reply and leave no answer. That budget is this model's default
+  // here — the slider starts and resets there — while `settings()` below
+  // still compares against the WORKER's 1024, so it is actually sent.
+  const maxTokensDefault = Math.min(
+    entry.max_output && entry.max_output > 0 ? entry.max_output : DEFAULTS.max_tokens,
+    LIMITS.max_tokens[1],
+  );
   const [maxTokens, setMaxTokens] = useState(() =>
-    numParam("maxtok", DEFAULTS.max_tokens, ...LIMITS.max_tokens),
+    numParam("maxtok", maxTokensDefault, ...LIMITS.max_tokens),
   );
   const [system, setSystem] = useState(() => readParam("system") ?? "");
   useEffect(() => {
@@ -228,13 +237,13 @@ export function TextStage({
         prompt: prompt ? prompt : null,
         temp: temperature !== DEFAULTS.temperature ? String(temperature) : null,
         topp: topP !== DEFAULTS.top_p ? String(topP) : null,
-        maxtok: maxTokens !== DEFAULTS.max_tokens ? String(maxTokens) : null,
+        maxtok: maxTokens !== maxTokensDefault ? String(maxTokens) : null,
         // Empty is the default now, so the param appears only when there IS one.
         system: system.trim() ? system : null,
       });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [prompt, temperature, topP, maxTokens, system]);
+  }, [prompt, temperature, topP, maxTokens, maxTokensDefault, system]);
 
   const abortRef = useRef<AbortController | null>(null);
   const { ref: boxRef } = useAutoGrow(prompt);
@@ -616,7 +625,7 @@ export function TextStage({
           max={LIMITS.max_tokens[1]}
           step={1}
           value={maxTokens}
-          fallback={DEFAULTS.max_tokens}
+          fallback={maxTokensDefault}
           onChange={setMaxTokens}
         />
         {/* "clear", not the other controls' "reset": resetting this one IS

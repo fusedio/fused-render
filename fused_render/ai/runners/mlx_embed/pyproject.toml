@@ -43,8 +43,9 @@
 #                   MLX half comes from mlx's own allocator (see `memory()`),
 #                   exactly `mlx_text/pyproject.toml`'s reasoning.
 #
-# mlx-vlm comes from PyPI as a wheel at `>=0.7.9,<0.8`, the floor `mlx_text`
-# carries too. This folder used to pin a GitHub source archive with
+# mlx-vlm comes from PyPI as a wheel at `>=0.8.5,<0.9`, the floor `mlx_text`
+# carries too (`embedding_loader.load_embedding_model` and
+# `EmbeddingGemma2Processor` were re-probed on 0.8.5). This folder used to pin a GitHub source archive with
 # `allow_build = true` because `embedding_gemma2` was not in a release yet;
 # 0.7.9 ships it, so the archive and the setuptools build it forced are gone.
 [project]
@@ -53,7 +54,7 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "mlx-embeddings>=0.1,<0.2",
-    "mlx-vlm>=0.7.9,<0.8",
+    "mlx-vlm>=0.8.5,<0.9",
     # <13: Pillow 13.0.0 does not import on Python 3.12 (see mflux_image).
     "pillow>=12.3,<13",
     # HEIC/HEIF and AVIF, which plain Pillow cannot open. iPhones have shot
