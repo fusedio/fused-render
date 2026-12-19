@@ -7787,6 +7787,12 @@ describe("taskHomeTarget — the panel's ← lands on the chat's own home (D1718
       "/u/Fused/canvas/custom/T",
     );
   });
+
+  it("a node reached through a link lands on the node in the clone", () => {
+    expect(taskHomeTarget({ ...base, target: "/u/alias.py", canvas: canvas("hex.py") })).toBe(
+      "/u/Fused/canvas/custom/T/hex.py",
+    );
+  });
 });
 
 describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it (SPEC §56 WS-49)", () => {

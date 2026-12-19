@@ -1867,8 +1867,14 @@ export function taskHomeTarget(
 ): string {
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
   if (task.canvas && task.session_id && task.target) {
-    const clone = strip(taskChatTarget(task));
-    return task.canvas.file ? clone + "/" + task.canvas.file : clone;
+    const file = task.canvas.file;
+    if (!file) return strip(taskChatTarget(task));
+    // The node's own file when the target names it; a target reached through
+    // another path (a link the server resolved to the node, CodeRabbit on
+    // #3073) is the node in the clone, the task's project.
+    const target = strip(task.target);
+    const base = target.slice(Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\")) + 1);
+    return base === file || !task.project ? target : strip(task.project) + "/" + file;
   }
   return strip(task.target || task.project || "");
 }
