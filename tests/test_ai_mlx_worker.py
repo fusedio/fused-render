@@ -384,7 +384,9 @@ def test_explicit_thinking_false_passes_the_kwarg(worker):
     processor = _ProcessorWithTemplate()
     worker._messages_to_prompt(processor, [{"role": "user", "content": "hi"}], "",
                                enable_thinking=False)
-    assert processor.calls == [{"enable_thinking": False}]
+    # Thinking off also asks for the lowest reasoning effort, for templates
+    # (Muse Glimmer, Inkling) that cannot switch thinking off; others ignore it.
+    assert processor.calls == [{"enable_thinking": False, "reasoning_effort": "low"}]
 
 
 def test_a_template_that_rejects_the_kwarg_is_retried_without_it(worker):
@@ -673,7 +675,7 @@ def test_generate_threads_enable_thinking_into_the_text_path(worker, monkeypatch
     worker.generate({"messages": [{"role": "user", "content": "hi"}],
                      "enable_thinking": False}, frames.append)
 
-    assert processor.calls == [{"enable_thinking": False}]
+    assert processor.calls == [{"enable_thinking": False, "reasoning_effort": "low"}]
     assert frames[-1]["ok"] is True
 
 
