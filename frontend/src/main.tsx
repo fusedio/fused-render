@@ -243,7 +243,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     installWorkspaceCloseTabKey();
-    // ⌥⇧T: reopen the newest closed tab or window (§56 WS-61).
+    // ⌘⇧T: reopen the newest closed tab or window (§56 WS-61).
     installWorkspaceReopenKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.

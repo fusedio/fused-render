@@ -203,20 +203,21 @@ describe("reopening a closed tab", () => {
 describe("the reopen key", () => {
   const press = (over: Partial<{ code: string; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }>) => ({
     code: "KeyT",
-    altKey: true,
+    altKey: false,
     shiftKey: true,
-    metaKey: false,
+    metaKey: true,
     ctrlKey: false,
     ...over,
   });
-  test("⌥⇧T by its physical key (it types ˇ on a Mac)", () => {
+  test("⌘⇧T by its physical key (Chrome's key, D1720)", () => {
     expect(isReopenChord(press({}))).toBe(true);
   });
-  test("not ⌘⇧T (Window → Tasks), not ⌥T, not another key", () => {
-    expect(isReopenChord(press({ metaKey: true }))).toBe(false);
+  test("not ⌥⇧T (Window → Tasks), not ⌘T (new tab), not another key", () => {
+    expect(isReopenChord(press({ metaKey: false, altKey: true }))).toBe(false);
+    expect(isReopenChord(press({ altKey: true }))).toBe(false);
     expect(isReopenChord(press({ ctrlKey: true }))).toBe(false);
     expect(isReopenChord(press({ shiftKey: false }))).toBe(false);
-    expect(isReopenChord(press({ altKey: false }))).toBe(false);
+    expect(isReopenChord(press({ metaKey: false }))).toBe(false);
     expect(isReopenChord(press({ code: "KeyR" }))).toBe(false);
   });
 });

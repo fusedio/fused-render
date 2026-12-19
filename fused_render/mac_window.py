@@ -1462,7 +1462,7 @@ class _MenuTarget(NSObject):
     # ---- recently closed (SPEC §56 WS-61) ------------------------------------
 
     def reopenClosedTab_(self, _s):
-        # ⌥⇧T heard natively (a host page takes the key itself, in every one
+        # ⌘⇧T heard natively (a host page takes the key itself, in every one
         # of its documents, and the menu then never sees it) or the item
         # clicked: the front host reopens the newest entry, else a window.
         NSApp.activateIgnoringOtherApps_(True)
@@ -1934,7 +1934,7 @@ class WindowManager:
             logger.exception("session save hook failed")
 
     def show_tasks(self) -> None:
-        """Window → Tasks (⌘⇧T): a window already on the Tasks page comes to
+        """Window → Tasks (⌥⇧T, D1720): a window already on the Tasks page comes to
         the front, else one opens. Main thread."""
         self.show_page("/tasks")
 
@@ -2406,8 +2406,8 @@ def _build_main_menu(target) -> NSMenu:
         item("New Window", b"newWindow:", "n"),
         item("Open…", b"openDocument:", "o"),
         sep(),
-        # ⌥⇧T, not ⌘⇧T (that is Window → Tasks): SPEC §56 WS-61.
-        item("Reopen Closed Tab", b"reopenClosedTab:", "T", _ALT | _SHIFT),
+        # ⌘⇧T, Chrome's key (Window → Tasks is ⌥⇧T): SPEC §56 WS-61, D1720.
+        item("Reopen Closed Tab", b"reopenClosedTab:", "T", CMD | _SHIFT),
         item("Reopen Closed Window", b"reopenClosedWindow:"),
         sep(),
         item("Close Window", b"performClose:", "w", tgt=None),
@@ -2451,7 +2451,7 @@ def _build_main_menu(target) -> NSMenu:
         item("Minimize", b"performMiniaturize:", "m", tgt=None),
         item("Zoom", b"performZoom:", tgt=None),
         sep(),
-        item("Tasks", b"showTasks:", "T", CMD | _SHIFT),
+        item("Tasks", b"showTasks:", "T", _ALT | _SHIFT),
         sep(),
         item("Bring All to Front", b"arrangeInFront:", tgt=None),
     ], main)

@@ -371,7 +371,7 @@ OPEN_LINK_IN_NEW_TAB = "Open Link in New Tab"
 WORKSPACE_HANDLER_NAME = "fusedWorkspace"
 WORKSPACE_OPEN_EVENT = "fused:ws-native-open"
 #: …and the one that asks a host to reopen the newest recently closed entry
-#: (File → Reopen Closed Tab, ⌥⇧T heard natively; SPEC §56 WS-61; frontend
+#: (File → Reopen Closed Tab, ⌘⇧T heard natively; SPEC §56 WS-61; frontend
 #: WS_NATIVE_REOPEN_EVENT).
 WORKSPACE_REOPEN_EVENT = "fused:ws-native-reopen"
 

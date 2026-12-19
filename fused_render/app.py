@@ -2334,7 +2334,7 @@ def main() -> None:
         # The last restores never stood (the app died within
         # SESSION_SURVIVE_S of each): after MAX_FAILED_RESTORES in a row this
         # one is skipped — Home opens — and its windows go on the recently
-        # closed list, so Reopen Closed Window / ⌥⇧T bring them back. One
+        # closed list, so Reopen Closed Window / ⌘⇧T bring them back. One
         # death (a force-quit, a kill in the first seconds) restores again.
         failed = relaunch_windows.failed_restores(RESTORING_MARKER)
         if relaunch_windows.should_skip_restore(failed):
