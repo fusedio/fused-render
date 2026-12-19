@@ -35,6 +35,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGuard } from "@platform/lib/router";
+import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
@@ -5485,7 +5486,7 @@ function ChatBody(props: ChatBodyProps) {
   /** THE CHAT'S OWN HOME (`taskHomeTarget`), when the side panel's chat
    *  stands on another file than it — an app's folder chat runs on its entry
    *  page, a canvas node's on the clone. Set at render, off the head's row. */
-  const backHome = useRef<string | null>(null);
+  const backHome = useRef<{ path: string; backend: string } | null>(null);
   const onBack = useCallback(() => {
     void askLeave.current().then((ok) => {
       if (ok) backNow();
@@ -5501,9 +5502,11 @@ function ChatBody(props: ChatBodyProps) {
     // its unsent words stay with it and browser Back returns to it, and the
     // host asks the leave question a switch asks (`confirmLeave`).
     const home = backHome.current;
-    if (home) onNavigate(paneChatUrl(home, ""));
-    else onBack();
-  }, [onBack, onNavigate]);
+    if (!home) return onBack();
+    // The chat's agent comes along, as the in-place Back keeps it.
+    const backend = params.get("backend") || home.backend;
+    onNavigate(paneChatUrl(home.path, "") + (backend ? "&backend=" + encodeURIComponent(backend) : ""));
+  }, [onBack, onNavigate, params]);
   /**
    * LEAVING THIS CONVERSATION FOR ANOTHER ONE — every road that does it: a
    * session opened from this pane (`openSessionNow`) and a `session_id` the
@@ -7422,7 +7425,10 @@ function ChatBody(props: ChatBodyProps) {
   // The side panel's ← (`onBackPress`): the chat's own home when it is not the
   // file this chat runs on.
   const ownHome = props.placeInHead && inChat && head.task ? taskHomeTarget(head.task) : "";
-  backHome.current = ownHome && ownHome !== (file ?? "").replace(/[/\\]+$/, "") ? ownHome : null;
+  backHome.current =
+    ownHome && canonFsPath(ownHome) !== canonFsPath((file ?? "").replace(/[/\\]+$/, ""))
+      ? { path: ownHome, backend: head.task?.backend && head.task.backend !== "claude" ? head.task.backend : "" }
+      : null;
   const tasksOpenNode = tasksOpenHref ? (
     <a
       className="task-head-open is-wordy c-head-open"
