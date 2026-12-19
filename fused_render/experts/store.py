@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fused_render.experts import history, paths
 from fused_render.experts import home as hm
@@ -73,10 +73,13 @@ class Expert:
     effort: str = DEFAULT_EFFORT
     #: The `fused-app-id` of the app that owns it (experts/owned.py), "" for an expert of the user's own.
     app: str = ""
+    #: The patterns of the folders it lives in (places.py); none: it lives nowhere.
+    places: list[str] = field(default_factory=list)
 
     def manifest(self) -> dict:
         return {"id": self.id, "name": self.name, "about": self.about, "folder": self.folder, "face": self.face,
-                "backend": self.backend, "model": self.model, "effort": self.effort, "app": self.app}
+                "backend": self.backend, "model": self.model, "effort": self.effort, "app": self.app,
+                "places": list(self.places)}
 
 
 class Invalid(ValueError):
@@ -97,9 +100,12 @@ def _load(folder: str) -> Expert | None:
     model = m.get("model") if isinstance(m.get("model"), str) and _MODEL_RE.fullmatch(m["model"]) \
         else default_model(backend)
     effort = m.get("effort") if isinstance(m.get("effort"), str) and len(m["effort"]) <= 16 else default_effort(backend)
+    from fused_render.experts import places
+
     return Expert(id=m["id"], name=m.get("name") or m["id"], about=m.get("about") or "",
                       folder=m.get("folder") or "", face=m.get("face") or None, home=folder, backend=backend,
-                      model=model, effort=effort, app=m.get("app") if isinstance(m.get("app"), str) else "")
+                      model=model, effort=effort, app=m.get("app") if isinstance(m.get("app"), str) else "",
+                      places=places.approved(m["id"]))  # never the manifest's own copy (places.approved)
 
 
 def all() -> list[Expert]:  # noqa: A001
@@ -185,20 +191,26 @@ def _clean(fields: dict, own_id: str = "", backend: str = "claude") -> dict:
         if app and not app_id.is_valid(app):
             raise Invalid(f"{app!r} is not an app id")
         out["app"] = app
+    if "places" in fields:
+        from fused_render.experts import places
+
+        out["places"] = places.clean(fields["places"])
     return out
 
 
 def create(name: str, about: str, folder: str = "", face: dict | None = None, *, subject: str = "",
            skills: dict[str, str] | None = None, backend: str = "claude", model: str = "",
-           effort: str | None = None, app: str = "") -> Expert:
+           effort: str | None = None, app: str = "", places: list | None = None) -> Expert:
     """A new home with its first commit. `subject` (a charter section) and `skills` (`{name: SKILL.md text}`) are
     the shipped Canvas expert's content. `model` "" and `effort` None are the agent's defaults (`default_model`,
     `default_effort`). `app` is the owning app's id, in the first manifest already when an app's packed file
-    installs it (`owned.apply`), so no window exists in which the new expert is nobody's."""
+    installs it (`owned.apply`), so no window exists in which the new expert is nobody's. `places`: the patterns
+    of the folders it lives in (places.py)."""
     with _LOCK:
         f = _clean({"name": name, "about": about, "folder": folder, "face": face, "backend": backend,
                     "model": model or default_model(backend),
-                    "effort": default_effort(backend) if effort is None else effort, "app": app})
+                    "effort": default_effort(backend) if effort is None else effort, "app": app,
+                    "places": places})
         slug = re.sub(r"[^a-z0-9]+", "-", f["name"].lower()).strip("-")[:48] or "expert"
         home, n = os.path.join(paths.root(), slug), 2
         while os.path.exists(home):
@@ -209,6 +221,10 @@ def create(name: str, about: str, folder: str = "", face: dict | None = None, *,
         for skill, text in (skills or {}).items():
             hm.write_text(hm.skill_path(home, skill), text)
         paths._reset()
+    if s.places:
+        from fused_render.experts import places as places_mod
+
+        places_mod.approve(s.id, s.places)
     history.init(home)
     return s
 
@@ -226,15 +242,21 @@ def update(spec_id: str, **fields) -> Expert:
         cleaned.setdefault("effort", default_effort(cleaned["backend"]))
     for k, v in cleaned.items():
         setattr(s, k, v)
+    if "places" in cleaned:
+        from fused_render.experts import places
+
+        places.approve(s.id, s.places)
     hm.write_json(os.path.join(s.home, paths.MANIFEST), s.manifest())
     hm.rewrite_charter(s.home, s.name, s.about)
     history.commit(s.home, "Settings", [paths.MANIFEST, "CLAUDE.md"])
     if s.backend != was:
         # A new agent is a new chat (a session never changes agent): the main chat is folded as Clear folds it,
         # so the page still shows it as the earlier conversation and the next message starts on the new agent.
-        from fused_render.experts import chat
+        from fused_render.experts import chat, places
 
         chat.clear(s.home)
+        for place in places.of(s):  # each folder's chat too: its recorded session is the old agent's
+            places.clear(place)
     return s
 
 
@@ -285,10 +307,15 @@ def delete(spec_id: str, *, tombstone: bool = True) -> None:
 
     agent = agent_module()
     tree = paths.learn_dir(s.id)  # a learning run's own working tree
-    for folder in (s.home, tree):
+    from fused_render.experts import places
+
+    # Its places' chats, and their learning runs' folders.
+    held = [(p.home, paths.digest_dir(s.id, p.id)) for p in places.of(s)]
+    for folder in (s.home, tree, *(f for pair in held for f in pair)):
         for run in agent._live_runs_in(folder, idle=True):
             agent._cancel_run(run["run_id"], interrupt_first=False)
-    shutil.rmtree(tree, ignore_errors=True)
+    for folder in (tree, *(scratch for _, scratch in held)):
+        shutil.rmtree(folder, ignore_errors=True)
     trash = os.path.join(paths.state_root(), "trash")
     os.makedirs(trash, exist_ok=True)
     shutil.move(s.home, os.path.join(trash, f"{s.id}-{int(time.time())}"))

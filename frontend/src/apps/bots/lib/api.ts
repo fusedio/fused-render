@@ -583,7 +583,8 @@ export const api = {
 };
 
 const sid = (id: string) => `/api/experts/${encodeURIComponent(id)}`;
-export interface ExpertBody { name: string; about: string; folder: string; face: Face | null; backend?: string; model?: string; effort?: string }
+/** `places`: where it lives, one pattern per entry (platform/lib/expert-places.ts); empty = nowhere. */
+export interface ExpertBody { name: string; about: string; folder: string; face: Face | null; backend?: string; model?: string; effort?: string; places?: string[] }
 /** An inbox file: a note's text, or a conversation's pointer; `kind` and `title` from its first line. */
 export interface ExpertEntry { name: string; text: string; at: number; kind: "note" | "task" | "breakout" | "chat"; title: string }
 /** A commit of its history: a learning run ("Update"; `read` entries) or a change to memory or skills. */

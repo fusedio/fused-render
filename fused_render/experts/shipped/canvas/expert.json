@@ -6,5 +6,8 @@
     "color": "#2a9a86",
     "icon": ""
   },
-  "folder": "canvases"
+  "folder": "canvases",
+  "places": [
+    "has:canvas.toml"
+  ]
 }

@@ -640,6 +640,10 @@ div.bots-page.sideapp .preview > :is(.shotwrap, .viewsw, .termwrap, .toast, .cap
 .bots-page .viewsw { display: flex; gap: 4px; margin: 0 14px 8px; }
 .bots-page .viewsw .satab { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; background: transparent; color: var(--muted); }
 .bots-page .viewsw .satab.on { background: var(--card); color: var(--text); }
+/* An expert that lives in folders has five tabs, and their counts can make the strip wider than the pane: then it
+   scrolls sideways by itself and its tabs never wrap. An expert that lives nowhere keeps the four-tab strip as it was. */
+.bots-page .xpane .viewsw:has([id$="-folders"]) { position: relative; flex: none; overflow-x: auto; scrollbar-width: none; }
+.bots-page .xpane .viewsw:has([id$="-folders"]) .satab { flex: none; white-space: nowrap; }
 .bots-page .termwrap { position: relative; margin: 0 14px; height: 320px; border-radius: 14px; background: #000; overflow: hidden; box-shadow: 0 1px 0 var(--line); }
 .bots-page:not(.stage) .shotwrap.termup { display: none; }
 div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
@@ -748,6 +752,9 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-ov .xp-when { font-size: 11.5px; color: var(--muted); }
 .bots-page a.xp-head.xp-ov-link { display: flex; flex-direction: column; color: var(--muted); text-decoration: none; }
 .bots-page a.xp-head.xp-ov-link:hover { background: var(--hover); }
+/* The folder whose chat is open in the middle column (ExpertFolders.tsx FolderRow). */
+.bots-page a.xp-head.xp-ov-link[aria-current="page"] { background: var(--card); }
+.bots-page a.xp-head.xp-ov-link[aria-current="page"] .xp-origin { color: var(--text); }
 .bots-page .xp-ov-kind { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 11px; line-height: 16px;
   color: color-mix(in srgb, var(--k) 80%, var(--text)); background: color-mix(in srgb, var(--k) 16%, transparent); }
 .bots-page .xp-ov-asks { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -799,7 +806,7 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-fact-when { margin-left: auto; }
 .bots-page .xp-fact-acts { display: inline-flex; opacity: 0; margin-left: auto; gap: 4px; }
 .bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-acts { opacity: 1; }
-.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-when { display: none; }
+.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-when:has(+ .xp-fact-acts) { display: none; }
 .bots-page .xp-chipbtn { padding: 1px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); background: none; color: var(--text); font-size: 11px; }
 .bots-page .xp-chipbtn:hover { background: var(--hover); }
 .bots-page .xp-chipbtn.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); }

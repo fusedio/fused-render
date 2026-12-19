@@ -47,11 +47,16 @@ def _schema(required=(), **props) -> dict:
     return out
 
 
-def specs(everything: bool = False, folder_default: str = "") -> dict[str, dict]:
+def specs(everything: bool = False, folder_default: str = "", reach: str = "", card: bool = True) -> dict[str, dict]:
     """`{name: {description, inputSchema}}` in MCP's shape. `everything`: the caller sees every task (Super Bot);
-    `folder_default`: the sentence saying where a task starts when `folder` is left out."""
-    reach = ("every task on this machine, the user's own included (yours are marked)" if everything
-             else "only the tasks you started")
+    `folder_default`: the sentence saying where a task starts when `folder` is left out. `reach`: other words for
+    which tasks the caller sees; `card` False: a start raises no approval card (an expert in a folder it lives
+    in, experts/tasks.py)."""
+    reach = reach or ("every task on this machine, the user's own included (yours are marked)" if everything
+                      else "only the tasks you started")
+    approval = ("The user approves every new task on a card that shows the prompt, the folder and how it will run, "
+                "so put the work in one call. " if card else
+                "It starts at once, with no approval card, so put the work in one call. ")
     return {
         START: {
             "description": (
@@ -59,9 +64,8 @@ def specs(everything: bool = False, folder_default: str = "") -> dict[str, dict]
                 "changes, research across files, a long job) while you carry on. Use it when the user asks you to "
                 "start, delegate or run something as a task, or when work is better done by a coding session in a "
                 "folder than by you. `prompt` is everything that session gets: write it whole and self-contained "
-                "(the goal, the paths, what done looks like); it knows nothing of this chat. The user approves "
-                "every new task on a card that shows the prompt, the folder and how it will run, so put the work "
-                "in one call. " + folder_default + " You are told in this chat when it finishes or gets stuck; "
+                "(the goal, the paths, what done looks like); it knows nothing of this chat. " + approval
+                + folder_default + " You are told in this chat when it finishes or gets stuck; "
                 "do not poll for it."),
             "inputSchema": _schema(("title", "prompt"),
                                    title={"type": "string", "description": f"a short name for the task, at most {TITLE_MAX} characters"},

@@ -1,6 +1,6 @@
 // Pieces of a bot's preview column that shows files instead of a browser (ExpertPane.tsx): the tab strip, and a
 // memory diff read as a document.
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { diffDoc } from "../lib/memdiff";
 import { MdDoc } from "./MdDoc";
 
@@ -16,8 +16,18 @@ export function PaneTabs<T extends string>({ label, tabs, tab, onTab, uid }: {
     onTab(next);
     document.getElementById(`${uid}-${next}`)?.focus();
   };
+  // More tabs than the strip is wide (an expert with a folder open has six): the strip scrolls by itself, and the
+  // chosen tab is brought into it.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Only the strip moves, and only when it overflows: `scrollIntoView` would scroll the pane's ancestors too.
+    const el = strip.current, on = el?.querySelector?.<HTMLElement>('[aria-selected="true"]');
+    if (!el || !on || el.scrollWidth <= el.clientWidth) return;
+    if (on.offsetLeft < el.scrollLeft) el.scrollLeft = on.offsetLeft;
+    else if (on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = on.offsetLeft + on.offsetWidth - el.clientWidth;
+  }, [tab, tabs.length]);
   return (
-    <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey}>
+    <div className="viewsw" role="tablist" aria-label={label} onKeyDown={onKey} ref={strip}>
       {tabs.map(([t, l]) => (
         <button key={t} type="button" id={`${uid}-${t}`} role="tab" className={`satab${tab === t ? " on" : ""}`} aria-selected={tab === t}
           aria-controls={`${uid}-panel`} tabIndex={tab === t ? 0 : -1} onClick={() => onTab(t)}>{l}</button>

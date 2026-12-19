@@ -5,6 +5,8 @@
 //   /bots                      the bare door: the page redirects to the selected bot once the list knows one
 //                              (store.ts writeUrl, a replaceState; `?new=1` / `?phone=1` one-shots ride along)
 //   /bots/<id>                 one bot's chat (ids are uuid4().hex[:8], bots/bot.py create)
+//   /bots/<id>/<folder>        an expert's chat in one folder it lives in (platform/lib/expert-places.ts; the
+//                              segment is that place's id). `/bots/<id>` alone is its main chat.
 //   /bots/tasks[?task=<key>]   the Tasks page: the shell's Tasks UI framed and filtered to builds (builds/TasksPage)
 //   /bots/apps                 the Apps gallery (apps/AppsPanel)
 //   /bots/apps/<folder>        one app full-size (apps/AppViewer); `folder` is the basename under the apps root
@@ -15,8 +17,9 @@
 //
 // A reserved first segment (`tasks`, `apps`) can never be a bot id: ids are eight hex characters,
 // and a bot imported from FusedBot (its directory's basename, any characters) is still refused these names. An
-// unknown shape (`/bots/<id>/x`, `/bots/tasks/x`) falls back to the nearest page rather than erroring — the same
-// forgiving posture AI Models takes for an unknown tab.
+// unknown shape (`/bots/<id>/x/y`, `/bots/tasks/x`) falls back to the nearest page rather than erroring — the same
+// forgiving posture AI Models takes for an unknown tab. A second segment after a bot that lives in no such folder
+// names nothing: the page shows the bot's chat (and takes the segment off the URL).
 //
 // LEGACY: `/bots?bot=<id>` is rewritten to `/bots/<id>` for good by the platform router (router.ts
 // rewriteLegacyUrl, at boot and inside navigateUrl — the platform may not import this module, so the rule lives
@@ -40,7 +43,7 @@ export const RESERVED = ["tasks", "apps"] as const;
 
 export type BotsRoute =
   | { kind: "list" }
-  | { kind: "bot"; id: string }
+  | { kind: "bot"; id: string; /** An expert's open folder (its place's id); absent for its main chat and for any other bot. */ place?: string }
   | { kind: "tasks"; task: string | null }
   | { kind: "apps"; folder: string | null };
 
@@ -71,7 +74,10 @@ export function parseBotsPath(pathname: string, search: string = ""): BotsRoute 
   }
   if (head === "apps") return { kind: "apps", folder: second ? decode(second) : null };
   const id = decode(head);
-  if (isBotId(id)) return { kind: "bot", id };
+  if (isBotId(id)) {
+    const place = second ? decode(second) : "";
+    return place && isBotId(place) ? { kind: "bot", id, place } : { kind: "bot", id };
+  }
   return { kind: "list" };
 }
 
@@ -81,6 +87,9 @@ export function parseBotsPath(pathname: string, search: string = ""): BotsRoute 
 const withSearch = (path: string, search: string): string => path + (search && search !== "?" ? (search.startsWith("?") ? search : "?" + search) : "");
 export const listHref = (search = ""): string => withSearch(BOTS_PREFIX, search);
 export const botHref = (id: string, search = ""): string => withSearch(`${BOTS_PREFIX}/${encodeURIComponent(id)}`, search);
+/** An expert's chat in one folder it lives in: `/bots/<id>/<place>`. */
+export const placeHref = (id: string, place: string, search = ""): string =>
+  withSearch(`${BOTS_PREFIX}/${encodeURIComponent(id)}/${encodeURIComponent(place)}`, search);
 export const tasksHref = (task?: string | null, search = ""): string => {
   const q = new URLSearchParams(search);
   q.delete("task");

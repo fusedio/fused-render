@@ -50,6 +50,24 @@ describe("expert rows", () => {
     expect(calls.some((c) => c.startsWith("POST /api/bots/canvas") || c.endsWith("/seen"))).toBe(false);
   });
 
+  test("a press on its row while one of its folders is open goes back to its main chat", async () => {
+    const loc = globalThis.location as { pathname: string }, h = globalThis.history as { pushState: (...a: unknown[]) => void };
+    const wasPath = loc.pathname, realPush = h.pushState, pushed: string[] = [];
+    h.pushState = (_state, _title, url) => { pushed.push(String(url)); };
+    try {
+      loc.pathname = "/bots/canvas/ab12cd34";
+      openBot("canvas");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(pushed).toEqual(["/bots/canvas"]);
+      // On its main chat already, the same press goes nowhere.
+      pushed.length = 0;
+      loc.pathname = "/bots/canvas";
+      openBot("canvas");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(pushed).toEqual([]);
+    } finally { loc.pathname = wasPath; h.pushState = realPush; }
+  });
+
   test("a failed refresh keeps the rows, and the open expert stays selected", async () => {
     const { actExpert } = await import("./store");
     failList = true;
