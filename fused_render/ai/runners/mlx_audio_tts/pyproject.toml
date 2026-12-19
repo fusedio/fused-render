@@ -1,7 +1,9 @@
 [project]
 name = "fused-render-runner-mlx-audio-tts"
 version = "0.1.0"
-requires-python = ">=3.10"
+# mlx 0.33 ships for >=3.11 only, and uv resolves every Python this allows,
+# so a 3.10 floor made the manifest unresolvable. The runner runs on 3.12.
+requires-python = ">=3.11"
 dependencies = [
     "mlx-audio>=0.6.12,<0.7",
     # mlx-audio 0.6.12 asks only `mlx>=0.32.4`; this venv is its own, so it

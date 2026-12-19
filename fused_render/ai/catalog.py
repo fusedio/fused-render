@@ -1004,7 +1004,6 @@ SUGGESTIONS: dict[str, list[dict]] = {
             "id": "mlx-community/FLUX.2-Klein-4B-4bit",
             "params": "4B",
             "quantization": "MLX 4-bit",
-            "recommended": True,
             "label": "FLUX.2 klein 4B (MLX 4-bit)",
             "nickname": "FLUX.2 klein",
             "size_gb": 4.6,
@@ -1046,6 +1045,10 @@ SUGGESTIONS: dict[str, list[dict]] = {
             "id": "mflux-community/flux-3-image-klein-mflux-q5",
             "params": "5.6B",
             "quantization": "MLX 5-bit",
+            # The recommended pick on Macs: newer than FLUX.2 klein and
+            # better at edits. FLUX.2 klein stays position 0, so it is still
+            # the smallest and what a bare `fused.ai.image()` resolves to.
+            "recommended": True,
             "label": "FLUX 3 Image Klein (MLX 5-bit)",
             "nickname": "FLUX 3 klein",
             "size_gb": 6.5,
