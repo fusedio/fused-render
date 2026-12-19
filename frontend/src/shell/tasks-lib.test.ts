@@ -162,6 +162,7 @@ import {
   taskColumn,
   taskHref,
   taskChatTarget,
+  taskHomeTarget,
   taskRunIntent,
   rowRunIntent,
   taskUnread,
@@ -7760,6 +7761,31 @@ describe("taskChatTarget — the peek's chat runs where Open's does", () => {
     expect(taskChatTarget({ ...base, target: "/a", entry: "/a/index.html" })).toBe("/a/index.html");
     expect(taskChatTarget({ ...base, target: "/a/b.py" })).toBe("/a/b.py");
     expect(taskChatTarget({ ...base, target: "" })).toBe(base.project);
+  });
+});
+
+describe("taskHomeTarget — the panel's ← lands on the chat's own home (D1718)", () => {
+  const base = { target: "", project: "/u/Fused/canvas/custom/T", session_id: "s1" };
+  const canvas = (file: string) => ({ env: "custom" as const, name: "T", file });
+
+  it("an app folder's chat lands on the folder, not the entry page it runs on", () => {
+    const app = { project: "/u/app/a", target: "/u/app/a", entry: "/u/app/a/index.html", session_id: "s1" };
+    expect(taskChatTarget(app)).toBe("/u/app/a/index.html");
+    expect(taskHomeTarget(app)).toBe("/u/app/a");
+  });
+
+  it("a file chat lands on its file, a folder chat on its folder", () => {
+    expect(taskHomeTarget({ ...base, project: "/u/app/a", target: "/u/app/a/index.html" })).toBe("/u/app/a/index.html");
+    expect(taskHomeTarget({ ...base, project: "/u/f", target: "/u/f/" })).toBe("/u/f");
+  });
+
+  it("a canvas node's chat lands on the node the server resolved, a whole canvas's on the clone", () => {
+    expect(taskHomeTarget({ ...base, target: "/u/Fused/canvas/custom/T/hex.py", canvas: canvas("hex.py") })).toBe(
+      "/u/Fused/canvas/custom/T/hex.py",
+    );
+    expect(taskHomeTarget({ ...base, target: "/u/Fused/canvas/custom/T/", canvas: canvas("") })).toBe(
+      "/u/Fused/canvas/custom/T",
+    );
   });
 });
 

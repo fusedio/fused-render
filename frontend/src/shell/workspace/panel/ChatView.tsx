@@ -176,8 +176,9 @@ export const ChatView = memo(function ChatView({
         {...(newTaskHere ? { newTaskHere } : {})}
         {...(noBack ? { noBack: true } : {})}
         // × THEN ← (owner, 2026-12-17, undoing 2026-11-28's "no back"): the
-        // canvas pane's corner — × hides the panel, ← goes back to this
-        // folder's Claude home and its chats, between the × and the place.
+        // canvas pane's corner — × hides the panel, ← goes back to the
+        // chat's own Claude home and its chats (D1718), between the × and
+        // the place.
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
         focusRef={focusRef}

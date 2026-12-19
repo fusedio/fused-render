@@ -1849,6 +1849,30 @@ export function taskChatTarget(
   return task.entry || task.target || task.project;
 }
 
+/**
+ * THE CHAT'S OWN HOME — where the side panel's ← lands (D1718; Akshil, 2026-12-19:
+ * "back button goes to the home of the chat not the left tab"; "if it is on a
+ * file it opens on a file, if it is on a folder it opens on the folder"). The
+ * place its head's tag names (claude-rail-lib `ownPlace` + `railScope`): the
+ * file of a file chat, the folder of a folder chat — an app's FOLDER, not the
+ * entry page `taskChatTarget` runs it on — the node's file of a canvas node
+ * chat (the clone it runs on, plus `canvas.file`, the node the server
+ * resolved), the clone of a whole-canvas chat.
+ */
+export function taskHomeTarget(
+  task: Pick<Task, "target" | "project"> & {
+    session_id?: string;
+    canvas?: Task["canvas"];
+  },
+): string {
+  const strip = (p: string) => p.replace(/[/\\]+$/, "");
+  if (task.canvas && task.session_id && task.target) {
+    const clone = strip(taskChatTarget(task));
+    return task.canvas.file ? clone + "/" + task.canvas.file : clone;
+  }
+  return strip(task.target || task.project || "");
+}
+
 export function taskHref(
   task: Pick<Task, "session_id" | "target" | "project"> & {
     key?: string;

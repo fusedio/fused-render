@@ -222,7 +222,7 @@ import {
   performLimitRetry,
   useLimitRetrying,
 } from "@shell/ScheduleTaskViews";
-import { shortTaskId } from "@shell/tasks-lib";
+import { shortTaskId, taskHomeTarget } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
@@ -5482,11 +5482,28 @@ function ChatBody(props: ChatBodyProps) {
    *  late answers send and file nothing (`discardedSends`); the parked lines
    *  go with the outbox the hop empties. Set below, beside the question. */
   const askLeave = useRef<() => Promise<boolean>>(() => confirmLeave());
+  /** THE CHAT'S OWN HOME (`taskHomeTarget`), when the side panel's chat
+   *  stands on another file than it — an app's folder chat runs on its entry
+   *  page, a canvas node's on the clone. Set at render, off the head's row. */
+  const backHome = useRef<string | null>(null);
   const onBack = useCallback(() => {
     void askLeave.current().then((ok) => {
       if (ok) backNow();
     });
   }, [backNow]);
+  /** THE ← BUTTON ITSELF (the head's and the strip's "← Chats"), not the other
+   *  roads `onBack` serves (Archive, `/clear`, a cancelled queue). */
+  const onBackPress = useCallback(() => {
+    // ← LANDS ON THE CHAT'S OWN HOME, NOT THE FILE IT RAN ON, NOR THE LEFT
+    // TAB'S (D1718; Akshil, 2026-12-19: "back button goes to the home of the
+    // chat not the left tab"): that home is another panel view, opened as a
+    // rail switch opens one — the chat stays kept behind it (panel-chats), so
+    // its unsent words stay with it and browser Back returns to it, and the
+    // host asks the leave question a switch asks (`confirmLeave`).
+    const home = backHome.current;
+    if (home) onNavigate(paneChatUrl(home, ""));
+    else onBack();
+  }, [onBack, onNavigate]);
   /**
    * LEAVING THIS CONVERSATION FOR ANOTHER ONE — every road that does it: a
    * session opened from this pane (`openSessionNow`) and a `session_id` the
@@ -7402,6 +7419,10 @@ function ChatBody(props: ChatBodyProps) {
     file,
   );
   const tasksOpenHref = onTasksPage && inChat && head.task ? placeTabHref(head.task) : null;
+  // The side panel's ← (`onBackPress`): the chat's own home when it is not the
+  // file this chat runs on.
+  const ownHome = props.placeInHead && inChat && head.task ? taskHomeTarget(head.task) : "";
+  backHome.current = ownHome && ownHome !== (file ?? "").replace(/[/\\]+$/, "") ? ownHome : null;
   const tasksOpenNode = tasksOpenHref ? (
     <a
       className="task-head-open is-wordy c-head-open"
@@ -7664,7 +7685,7 @@ function ChatBody(props: ChatBodyProps) {
           // strip (P2-1), so the lock moved with it.
           disabled={ann.locked}
           aria-disabled={ann.locked ? "true" : "false"}
-          onClick={onBack}
+          onClick={onBackPress}
         >
           ← Chats
         </button>
@@ -7863,7 +7884,7 @@ function ChatBody(props: ChatBodyProps) {
               kind: "back",
               label: "Back to chats",
               hint: "Back to chats",
-              onPress: onBack,
+              onPress: onBackPress,
               disabled: ann.locked,
               reason: NAV_LOCKED_REASON,
             }
