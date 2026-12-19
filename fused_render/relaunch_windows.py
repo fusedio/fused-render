@@ -354,7 +354,7 @@ def clear_restoring(path: str) -> None:
 
 def park_skipped_session(paths: list[str], push_window) -> list[str]:
     """A skipped restore's windows go on the recently closed list, so File →
-    Reopen Closed Window / ⌥⇧T bring them back: ``push_window(path)`` for
+    Reopen Closed Window / ⌘⇧T bring them back: ``push_window(path)`` for
     each, oldest-used first, so the most recently used ends newest. The
     paths NOT kept (a failed write), in order — the caller keeps the session
     file until they are (app.py `_write_session`). Never raises."""

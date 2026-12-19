@@ -1371,7 +1371,7 @@ export default function WorkspaceHost({
   // the shared list, and every other window closes it too — told after it
   // left this strip, so the close stays one history step of its own. Only
   // here: a close the host makes on its own never unpins.
-  // The push is CHAINED (`closedChain`): a ⌥⇧T pressed right after waits for
+  // The push is CHAINED (`closedChain`): a ⌘⇧T pressed right after waits for
   // it, so it never pops an older entry.
   const closeByUser = (id: string) => {
     const t = st.tabs.get(id);
@@ -1562,7 +1562,7 @@ export default function WorkspaceHost({
     rerender();
   };
 
-  // ⌥⇧T (WS-61): the newest entry of the recently closed list — a tab back
+  // ⌘⇧T (WS-61): the newest entry of the recently closed list — a tab back
   // into THIS window's strip at its old place (`planReopen`: a page already
   // here is shown, never opened twice; a pin comes back a pin, in every
   // window), a window as a new window. True: the host takes the press
