@@ -6461,6 +6461,11 @@ export interface AiCatalogModel {
    *  on a cached entry — nobody has curated a repo the user found themselves,
    *  same reason `note` is null there. */
   resident_gb?: number | null;
+  /** A curated text row's own reply budget, where it needs more than the
+   *  usual one (catalog.py `max_output`): a model that always reasons before
+   *  answering (Muse Glimmer) spends that budget on thinking first. The
+   *  Playground starts its Max tokens there. Absent everywhere else. */
+  max_output?: number | null;
   /** Why you would or would not pick this one. Null on a CACHED entry: nobody
    *  wrote a note for a repo the user found themselves, and null says so where
    *  prose generated from a repo id would claim otherwise. */
