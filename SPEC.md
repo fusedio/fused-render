@@ -14609,6 +14609,10 @@ off side.
   read — the count list's "Mark all as read", a bot opened on the Bots page
   — tells every other window at once, so their rings, list and count follow
   without waiting for their next pulse.
+  AS OF D1719, over the inbox above: an open Bots tab lists the one bot it
+  shows and no other. Every other bot, an expert included, is listed only
+  while it is running, waiting, in error or unread, Bots tab open or not; a
+  read one goes, bar the bot whose card is open or whose window is pinned.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag

@@ -6160,8 +6160,8 @@ Amends D1642.
 
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
-Amended by D1685.
 Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1719 (a Bots tab lists its own bot alone; read bots go).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
@@ -6170,12 +6170,6 @@ Amends D1617, D1661.
 Amended by D1692 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
-
-## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
-Amends D1673.
-Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
-- **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
-- **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
 ## D1686: "Tasks on the left" and "Inbox on the left bar" are always on; their switches are gone (2026-12-14)
 Amends D1614, D1632.
@@ -6202,7 +6196,8 @@ Amends D1661, D1684.
 - **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.
 
 ## D1690: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
-Amends D1640, D1673, D1685.
+Amends D1640, D1673.
+Amended by D1719 (an open Bots tab no longer lists every bot).
 - **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
 - **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"
 
@@ -6271,3 +6266,8 @@ Amends D1626.
 ## D1718: The side panel's ← lands on the chat's own home: its folder, its file or its node (2026-12-19)
 - **Decision.** In the right panel, ← from a chat opens the new chat of the place its head's tag names (`taskHomeTarget`): an app's folder chat lands on the folder, not the entry page it runs on; a canvas node's chat on that node, not the whole canvas; a file chat on its file. The left tab never decides it. When that home is the file the chat runs on, ← works as before; otherwise it is a panel switch, so the chat stays kept behind it and browser Back returns to it.
 - **Why.** Akshil, 2026-12-19: "back button goes to the home of the chat not the left tab"; "if it is on a file it opens on a file, if it is on a folder it open on the folder". ← from an app folder's chat landed on `index.html`, a place neither the tab nor the chat named.
+
+## D1719: An open Bots tab lists its own bot alone; a read bot leaves the left bar (2026-12-19)
+Amends D1673, D1690.
+- **Decision.** In the left bar's inbox a bot is listed only while it calls for the reader (running, waiting, in error or unread, the week's limit included), or while it is the bot a Bots tab shows, its card is open or its window is pinned. An open Bots tab no longer lists every bot (the dropped D1685), experts included, and no longer keeps the other read bots (D1673): they go once read. A pinned bot's foot seat is unchanged.
+- **Why.** Owner, 2026-12-19 (P0): "as soon as you click on one bot all the bots are showing up in the left side which clutter everything. it should only show the selected bot or the ones that have not been read". Bots are closer to projects than tasks and cannot be archived, so a tab's "all its tasks" rule filled the bar for good.
