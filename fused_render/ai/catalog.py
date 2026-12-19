@@ -433,7 +433,12 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # Hub byte sum on 2026-12-19; 4-bit affine gs64 on the language model,
         # vision tower left bf16 (mlx-community's conversion, made with
         # mlx-vlm 0.8.5). `model_type` `muse_glimmer`, which every mlx-vlm
-        # 0.7.x the runner's pin resolves already ships.
+        # 0.7.x the runner's pin resolves already ships. **Load-gated
+        # 2026-12-19** on mlx-vlm 0.7.12 (what the `>=0.7.9,<0.8` range
+        # resolves today) on a 32GB M5, through the worker's own
+        # `load`/`generate`: thinking-off chat, default-effort reasoning, a
+        # `tools` call (parsed to `get_weather(city, days)`), and a 3:1 picture
+        # described with left and right the right way round.
         #
         # **Images are right on THIS pin, and a bump past 0.8.4 breaks them.**
         # 1.5 sets `vision_config.use_ij_pos_encoding` (row-major position
