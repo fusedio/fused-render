@@ -2482,6 +2482,37 @@ def _handle_expert(name: str, args: dict) -> dict:
     return _plain(str(payload.get("text") or ""))
 
 
+# The canvas bot's note (docs/characters.md): a task that works in a canvas
+# sends the canvas's bot one or two sentences worth keeping. Listed only
+# when agent.py stamped `FUSED_RENDER_CHARACTER_ORIGIN` (a task in a canvas
+# that has a bot). Pre-allowed: it writes one file in the bot's own inbox.
+CHARACTER_NOTE_TOOL = "character_note"
+CHARACTER_NOTE_SCHEMA = {
+    "name": CHARACTER_NOTE_TOOL,
+    "description": ("Send this canvas's bot a note to keep: a rule or preference the "
+                    "user stated for this canvas, or something about it that cost "
+                    "time and the next task here should know. One or two plain "
+                    "sentences."),
+    "inputSchema": {"type": "object", "properties": {
+        "note": {"type": "string", "maxLength": 2000, "description": "The note, in plain sentences."}},
+        "required": ["note"], "additionalProperties": False}}
+
+
+def _character_origin() -> str:
+    return (os.environ.get("FUSED_RENDER_CHARACTER_ORIGIN") or "").rstrip("/")
+
+
+def _handle_character_note(args: dict) -> dict:
+    try:
+        status, payload = _server_http(_character_origin(), "POST", "/api/characters/tools/note",
+                                       {"note": args.get("note"), "run_id": _run_id()})
+    except OSError as exc:
+        return _error_result("could not reach the Fused Render server: %s" % exc)
+    if status != 200 or not isinstance(payload, dict):
+        return _error_result(_http_error_text(status, payload))
+    return _plain(str(payload.get("text") or ""))
+
+
 _EXPERT_ARG = {"type": "string", "description": "The expert's name."}
 EXPERT_SCHEMAS = [
     {"name": "expert_pull",
@@ -2793,6 +2824,8 @@ def _dispatch(method: str, params: dict) -> dict:
             tools.append(ENVS_SCHEMA)
         if _expert_origin():
             tools.extend(EXPERT_SCHEMAS)
+        if _character_origin():
+            tools.append(CHARACTER_NOTE_SCHEMA)
         return {"tools": tools}
     if method == "tools/call":
         name = params.get("name")
@@ -2809,6 +2842,8 @@ def _dispatch(method: str, params: dict) -> dict:
             known = known + S3_TOOLS + (ENVS_TOOL,)
         if _expert_origin():
             known = known + EXPERT_TOOLS
+        if _character_origin():
+            known = known + (CHARACTER_NOTE_TOOL,)
         if name not in known:
             raise LookupError("unknown tool: %s" % name)
         args = params.get("arguments")
@@ -2827,6 +2862,8 @@ def _dispatch(method: str, params: dict) -> dict:
             return _handle_canvas_rename(args)
         if name in EXPERT_TOOLS:
             return _handle_expert(name, args)
+        if name == CHARACTER_NOTE_TOOL:
+            return _handle_character_note(args)
         return _handle_approve(args) if name == TOOL_NAME \
             else _handle_app_state(args)
     if method == "ping":

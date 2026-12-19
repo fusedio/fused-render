@@ -1502,6 +1502,29 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         scheduler.stop()
 
+    # Characters (fused_render/characters/, docs/characters.md): `/api/characters*`, a bot that lives in every
+    # canvas. Its shipped one (the Canvas Bot) is installed while Canvases are on.
+    from fused_render.characters import routes as ch_routes
+
+    app.include_router(ch_routes.router)
+
+    @on_startup
+    async def _startup_characters():
+        from fused_render.characters import scheduler as ch_scheduler
+        from fused_render.characters import seed as ch_seed
+
+        try:
+            await asyncio.to_thread(ch_seed.seed)
+        except Exception:  # noqa: BLE001 — the shipped bot is a convenience; the server still starts
+            logger.exception("could not create the shipped characters")
+        ch_scheduler.start()
+
+    @on_shutdown_always
+    async def _shutdown_characters():
+        from fused_render.characters import scheduler as ch_scheduler
+
+        ch_scheduler.stop()
+
     # Share an app as a public link (share_app.py): the .fused export handed
     # to the user's Fused account as a one-node canvas, through the same
     # `fused login` provider canvases.py owns (credentials-file presence,

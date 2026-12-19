@@ -12,6 +12,7 @@ import { isLanHost } from "@platform/lib/host";
 import { api, apiHooks, isWorkspaceBusy, markBotSeen, type Bot, type BotEvent, type Face, type ImessageState, type SlowCall, type StatusReply, type UsageSummary, ApiError } from "../lib/api";
 import { readBotsMissing } from "@platform/lib/bots-available";
 import { listExperts, type Expert } from "@platform/lib/experts";
+import { characterApi, type Character } from "@platform/lib/characters";
 import { SEEN_KEY, newMarkFor, parseSeenMap, unreadOf, unviewedOf } from "../lib/unread";
 import { landingBot } from "../lib/landing";
 import { botHasUnread } from "@platform/lib/botsPulse";
@@ -329,8 +330,8 @@ function pushSeen(id: string, seq: number): void {
   });
 }
 export function markSeen(id: string | null | undefined, seq: number): void {
-  // An expert has no read mark: the bots backend does not know it.
-  if (!id || S.seen[id] >= seq || botById(id)?.expert) return;
+  // An expert has no read mark: the bots backend does not know it. Nor has a character.
+  if (!id || S.seen[id] >= seq || botById(id)?.expert || botById(id)?.character) return;
   const b = botById(id);
   if (b && botHasUnread({ seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[id] }) && seq >= (b.news_seq ?? b.seq)) seenAnnounce.set(id, Math.max(seq, seenAnnounce.get(id) ?? seq));
   pushSeen(id, seq);
@@ -348,7 +349,8 @@ function publishPulse(): void {
   // …and the page's own recency (BotList `recency`: your last message, else when it was made), so the rail's pinned
   // bots sort as this list does while the page feeds them (owner, 2026-11-09: the foot's order disagreed with the page).
   // An expert rides as its own kind of row (botsPulse `expertPulseRow`): pinned, it stands on the rail like a bot.
-  publishBots(S.bots.map((b) => b.expert ? expertPulseRow(b.expert) : ({
+  // A character (Canvas Bot) is the page's own row: the rail and the sidebar list bots and experts only.
+  publishBots(S.bots.filter((b) => !b.character).map((b) => b.expert ? expertPulseRow(b.expert) : ({
     id: b.id, status: b.status, seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[b.id], hidden: b.hidden, pinned: b.pinned,
     name: b.name, face: b.face, last_user_ts: lastUserTs(eventsOf(b.id)) || b.last_user_ts || 0, created: b.created,
     // …and what was last said: the left +'s bot rows read it off these rows (D1630), and a publish without it
@@ -478,8 +480,8 @@ const OPEN_RETRY_MS = 3_000;
  *  OPEN_RETRY_MS so linking Claude later, or a measure landing, still starts it. The server rate-limits the measure
  *  itself (one a minute) and finishes a recent open on its own once it lands, so asking often is cheap and a fallback. */
 function sendOpen(id: string): void {
-  // An expert is not a bot of the bots backend: there is nothing to open there.
-  if (botById(id)?.expert) return;
+  // An expert is not a bot of the bots backend: there is nothing to open there. Nor is a character.
+  if (botById(id)?.expert || botById(id)?.character) return;
   if (openedOnce.has(id) || (openRetryAt[id] || 0) > Date.now()) return;
   openedOnce.add(id);
   void act(() => api.open(id), true).then((r) => {
@@ -614,6 +616,36 @@ export function actExpert<T>(call: () => Promise<T>): Promise<T | undefined> {
   return act(() => call().then((r) => { specAt = 0; return r; }));
 }
 
+// ------------------------------------------------------------------ characters ----
+// A character (platform/lib/characters.ts: Canvas Bot, one bot living in many canvases) is a row of its own kind
+// too: read from /api/characters at most every CHARACTERS_MS and right after a character action, on the page only
+// (the rail's Bots card and the sidebar do not list it). A server without the route (a 404) has none.
+const CHARACTERS_MS = 10_000;
+let charRows: Bot[] = [], charAt = 0;
+const NO_CHARACTERS: Bot[] = [];
+const asCharacterBot = (c: Character): Bot => ({
+  id: c.id, name: c.name, kind: "character", character: c, status: c.running > 0 || c.learning ? "running" : "idle", seq: 0, events: [],
+  model: "", effort: "", face: c.face as Face | null, created: c.last?.at || c.updated || 0,
+});
+async function characterBots(): Promise<Bot[]> {
+  if (isLanHost()) return NO_CHARACTERS;
+  if (Date.now() - charAt < CHARACTERS_MS) return charRows;
+  charAt = Date.now();
+  // A failed refresh keeps the rows it had (none, until the first one answers).
+  charRows = await characterApi.list().then((r) => r.map(asCharacterBot), () => charRows);
+  return charRows;
+}
+/** A character action, then a poll that reads the characters again. */
+export function actCharacter<T>(call: () => Promise<T>): Promise<T | undefined> {
+  return act(() => call().then((r) => { charAt = 0; return r; }));
+}
+/** The characters' row moved (the selected one's own read saw it): the list follows at once, without a poll. */
+export function putCharacter(c: Character): void {
+  const row = asCharacterBot(c);
+  charRows = charRows.map((b) => (b.id === c.id ? row : b));
+  if (S.bots.some((b) => b.id === c.id && b.character)) commit({ bots: S.bots.map((b) => (b.id === c.id && b.character ? row : b)) });
+}
+
 // ------------------------------------------------------------------ poll ----
 /** The status a server without bots would give (Windows; `readBotsMissing`): no rows, nothing else. */
 const NO_BOTS: StatusReply = { bots: [], ts: 0, usage: null, imessage: null };
@@ -646,10 +678,12 @@ export async function pollOnce(): Promise<void> {
     // never asked — its failure would also take the experts' rows down with it. Off the page this poll is the
     // rail's bot card's, which only stands where the server has bots (useBotsAvailable), so nothing is read there.
     const botsOff = page && await readBotsMissing();
-    const [r, spec] = await Promise.all([
+    const [r, spec, chars] = await Promise.all([
       botsOff ? NO_BOTS : api.status({ cursors: S.cursors, shot_for: page ? S.sel || "" : "", fast: page && S.fast }),
       // Off the page too, for the rail's Bots card (it lists them and opens their chats, BotChat).
       expertBots(),
+      // The page's own rows: off it nothing lists a character.
+      page ? characterBots() : NO_CHARACTERS,
     ]);
     // What landing picks from: the bots, or with none on this server the experts (on a Mac an expert is never
     // landed on by itself, as before).
@@ -686,7 +720,7 @@ export async function pollOnce(): Promise<void> {
       // Nothing moved (and no bot left): keep the reference.
       if (seenSame && Object.keys(seen).length === Object.keys(S.seen).length) seen = S.seen;
       commit({
-        bots: [...r.bots, ...spec], events, cursors, seen, polled: true,
+        bots: [...r.bots, ...spec, ...chars], events, cursors, seen, polled: true,
         ...(r.usage ? { usage: r.usage } : {}), ...(r.imessage ? { imessage: r.imessage } : {}),
       });
       // The sidebar's Bots entry: while this page polls, it is the one source, and the rail moves on the same tick

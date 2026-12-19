@@ -49,8 +49,8 @@ export function activeHandoff(b: Pick<Bot, "handoffs">): Handoff | null {
   return best;
 }
 
-/** An expert: no browser, so no Stage, live view, screenshot or logins. */
-export const noBrowser = (b: Pick<Bot, "kind"> | undefined): boolean => b?.kind === "expert";
+/** An expert or a character (Canvas Bot): no browser, so no Stage, live view, screenshot or logins. */
+export const noBrowser = (b: Pick<Bot, "kind"> | undefined): boolean => b?.kind === "expert" || b?.kind === "character";
 
 /** "running · step 3", "waiting for you", "idle · browser off", … — every surface's words (platform/lib/bot-status
  *  `botStatusWords`, D1691) with the page's own detail: the step, and for idle (which says nothing elsewhere) the

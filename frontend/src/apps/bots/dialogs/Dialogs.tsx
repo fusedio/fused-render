@@ -18,6 +18,7 @@ import { CreateBot } from "./CreateBot";
 import { ExportBotDialog } from "./ExportBot";
 import { FailuresDialog } from "./Failures";
 import { PresetPicker } from "./PresetPicker";
+import { CharacterSkillsDialog } from "./CharacterSkills";
 import { ExpertDialog } from "./ExpertDialog";
 import { ExportExpertDialog } from "./ExportExpert";
 import { UsageDialog } from "./Usage";
@@ -66,6 +67,8 @@ export function Dialogs() {
     const bid = b.id, tab = typeof req.tab === "string" ? req.tab : undefined;
     dialog = <BotSettings key={key} bot={b} tab={tab} onClose={(v) => { closeDialog(); if (v) void saveSettings(bid, v); }} />;
   }
+  // A character's hand-written skills (Canvas Bot's pane, Skills › New / Edit).
+  if (req?.kind === "characterSkills" && b?.character) dialog = <CharacterSkillsDialog key={key} c={b.character} skill={typeof req.skill === "string" ? req.skill : undefined} onClose={closeDialog} />;
   if (req?.kind === "usage") dialog = <UsageDialog key={key} onClose={closeDialog} />;
   if (req?.kind === "browsers") dialog = <BrowsersDialog key={key} onClose={closeDialog} />;
   // Export bot… (the `.fusedbot` package): reads its own plan, so no detail gate like Settings'.

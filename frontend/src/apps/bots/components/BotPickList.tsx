@@ -21,7 +21,7 @@
 // styles/bots.css is scoped to it) and `.bots-peek`, with `section.bots` for
 // the column's own rules — the list's container query hides the time where
 // the card is narrow, as the page's column does.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import "../styles/bots.css";
 import { feedBotQuietly, setShowHidden, useBots } from "../state/store";
 import { Row, listRows } from "./BotList";
@@ -42,7 +42,9 @@ export default function BotPickList({ selected, onPick, onOrder }: BotPickListPr
   const S = useBots();
   const [q, setQ] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
-  const { shown, hidden, query } = listRows(S, q);
+  // A character (Canvas Bot) is the Bots page's own row: this card lists bots and experts, never it.
+  const bots = useMemo(() => S.bots.filter((b) => !b.character), [S.bots]);
+  const { shown, hidden, query } = listRows({ ...S, bots }, q);
   // A poll has landed (store `polled`): an empty answer is "No bots yet", not "Loading…" (Bugbot on #2206).
   const polled = S.polled;
   const orderKey = [...shown, ...(S.showHidden ? hidden : [])].map((b) => b.id).join("\n");
@@ -73,7 +75,7 @@ export default function BotPickList({ selected, onPick, onOrder }: BotPickListPr
           <div className="botlist" ref={listRef} role="list" aria-label="Bots">
             {!polled ? (
               <div className="empty">{S.banner.show ? S.banner.text : "Loading…"}</div>
-            ) : !S.bots.length ? (
+            ) : !bots.length ? (
               <div className="empty">
                 No bots yet.
                 <br />

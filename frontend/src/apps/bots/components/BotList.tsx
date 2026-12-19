@@ -8,6 +8,7 @@ import { isLanHost } from "@platform/lib/host";
 import type { Bot, BotEvent } from "../lib/api";
 import { activeHandoff, lastBotMsg, lastTs, previewLine, lastUserTs, routineGlyph, routineNote, statusLabel } from "../lib/derive";
 import { fmtAgo, fmtWhen } from "../lib/format";
+import { learningLine, snippet } from "@platform/lib/characters";
 import { glideRows, rowOffsets, toggleLeft } from "../lib/layout";
 import { botOrder } from "../lib/order";
 import { waitingUnread } from "../lib/unread";
@@ -45,19 +46,24 @@ export interface RowProps {
 }
 
 export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
-  const evs = S.events[b.id] || EMPTY, spec = b.expert, sel = selProp ?? b.id === S.sel;
+  const evs = S.events[b.id] || EMPTY, spec = b.expert, chr = b.character, sel = selProp ?? b.id === S.sel;
   // An expert never shows a dot or badge: it has no unread messages, and its learning runs are background work.
-  const n = spec ? 0 : unreadCount(b);
-  const msg = spec ? previewLine(spec.last?.text || spec.about || "") : lastBotMsg(evs), ts = spec ? spec.last?.at || 0 : lastTs(evs), glyph = routineGlyph(b), note = b.status === "idle" ? routineNote(b) : null;
+  // A character (Canvas Bot) has none either; its dot says a chat in some canvas, or a learning run, is going.
+  const n = spec || chr ? 0 : unreadCount(b);
+  // A character's line: what it is learning now, else its newest reply in any canvas, else what it is.
+  const msg = spec ? previewLine(spec.last?.text || spec.about || "")
+    : chr ? (chr.learning ? learningLine(chr.learning) : snippet(chr.last?.text || chr.about || "")) : lastBotMsg(evs);
+  const ts = spec ? spec.last?.at || 0 : chr ? chr.last?.at || 0 : lastTs(evs), glyph = routineGlyph(b), note = b.status === "idle" ? routineNote(b) : null;
   // Super Bot with a hand-off in flight (docs §11): that outranks its last message, which is "I asked <Bot>…" anyway.
   const ho = b.kind === "super" ? activeHandoff(b) : null;
   // The selected row's avatar opens Settings, like the header avatar; on any other row it just selects. Only on the
   // page (`onContextMenu` present): the card mounts no dialogs.
-  const settings = sel && !!onContextMenu;
+  // A character has neither: its settings are in its pane, and nothing in the bots' menu applies to it.
+  const settings = sel && !!onContextMenu && !chr, menu = chr ? undefined : onContextMenu;
   return (
-    <div className={`bot${sel ? " sel" : ""}`} data-id={b.id} title={onContextMenu ? "Right-click for options" : undefined}
+    <div className={`bot${sel ? " sel" : ""}`} data-id={b.id} title={menu ? "Right-click for options" : undefined}
       onClick={() => (onOpen ?? openBot)(b.id)}
-      onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(b.id, e.clientX, e.clientY); } : undefined}>
+      onContextMenu={menu ? (e) => { e.preventDefault(); menu(b.id, e.clientX, e.clientY); } : undefined}>
       <span className={`av${settings ? " settings" : ""}`} title={settings ? "Settings" : undefined}
         onClick={settings ? (e) => { e.stopPropagation(); openDialog({ kind: "settings", id: b.id }); } : undefined}>
         <Face b={b} svgId={sel ? "lface" : undefined} />
@@ -69,6 +75,7 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
         {b.pinned ? <span className="pin">📌</span> : null}<span className="nm">{b.name}</span>
         {b.kind === "super" ? <span className="super" title="Super Bot: Claude Code's own tools on this Mac">SUPER</span> : null}
         {spec ? <span className="expert" title={spec.app_name ? `Expert from ${spec.app_name}: ${spec.about}` : `Expert: ${spec.about}`}>EXPERT</span> : null}
+        {chr ? <span className="expert" title={`Lives in your canvases: ${chr.about}`}>CANVAS</span> : null}
         {glyph ? <span className={`rt ${glyph.warn ? "warn" : ""}`} title={glyph.title}>{MI.routines}</span> : null}
       </div>
       <div className="meta">

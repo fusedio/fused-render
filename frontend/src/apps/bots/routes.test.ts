@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BOTS_PREFIX, RESERVED, appsHref, botHref, isBotId, isBotsPath, parseBotsPath, searchSansTask, tasksHref } from "./routes";
+import { BOTS_PREFIX, RESERVED, appsHref, botHref, isBotId, isBotsPath, parseBotsPath, searchSansTask, sessionHref, tasksHref } from "./routes";
 
 test("every page round-trips through its own href", () => {
   expect(parseBotsPath(botHref("859e80cc"))).toEqual({ kind: "bot", id: "859e80cc" });
@@ -35,8 +35,21 @@ test("reserved names are pages, never bot ids", () => {
   expect(isBotId("")).toBe(false);
 });
 
+test("a character's session is a second segment, and round-trips through its href", () => {
+  expect(sessionHref("canvas", "r1")).toBe("/bots/canvas/r1");
+  expect(parseBotsPath(sessionHref("canvas", "r 1"))).toEqual({ kind: "bot", id: "canvas", session: "r 1" });
+  expect(sessionHref("canvas", "r1", "?tab=2")).toBe("/bots/canvas/r1?tab=2");
+  // The list of sessions is the bot's own path: no session key at all.
+  expect(parseBotsPath(botHref("canvas"))).toEqual({ kind: "bot", id: "canvas" });
+  expect(parseBotsPath("/bots/canvas/")).toEqual({ kind: "bot", id: "canvas" });
+  // A segment that cannot be an id names no session; the bot still opens.
+  expect(parseBotsPath("/bots/canvas/..")).toEqual({ kind: "bot", id: "canvas" });
+});
+
 test("unknown shapes land on the nearest page instead of erroring", () => {
-  expect(parseBotsPath("/bots/859e80cc/extra")).toEqual({ kind: "bot", id: "859e80cc" });
+  // A bot with no sessions ignores the second segment (the page shows its chat); deeper segments name nothing.
+  expect(parseBotsPath("/bots/859e80cc/extra")).toEqual({ kind: "bot", id: "859e80cc", session: "extra" });
+  expect(parseBotsPath("/bots/859e80cc/extra/more")).toEqual({ kind: "bot", id: "859e80cc", session: "extra" });
   expect(parseBotsPath("/bots/tasks/x")).toEqual({ kind: "tasks", task: null });
   expect(parseBotsPath("/bots/%2F")).toEqual({ kind: "list" });
   expect(parseBotsPath("/bots/..")).toEqual({ kind: "list" });

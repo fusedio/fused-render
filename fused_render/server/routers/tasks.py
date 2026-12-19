@@ -3728,8 +3728,12 @@ def _expert_session(task: dict) -> bool:
         return False
     try:
         from fused_render.experts import paths as sp_paths  # noqa: PLC0415
-        return _cwd_fact("expert", _head(task["path"])[0],
-                         sp_paths.hidden_from_tasks)
+        if _cwd_fact("expert", _head(task["path"])[0], sp_paths.hidden_from_tasks):
+            return True
+        # A character's sessions (a resident's chat in a canvas, a learning run; docs/characters.md) are
+        # conversations on the Bots page too, never tasks.
+        from fused_render.characters import paths as ch_paths  # noqa: PLC0415
+        return _cwd_fact("character", _head(task["path"])[0], ch_paths.hidden_from_tasks)
     except Exception:  # noqa: BLE001 — "cannot tell" must not hide a task
         return False
 
