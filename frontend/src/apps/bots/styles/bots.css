@@ -414,6 +414,8 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 .bots-page .msg.md:has(> .tpanel:first-child) .when { right: 184px; }
 .bots-page .msg.md th:first-child, .bots-page .msg.md td:first-child { padding-left: 0; }
 .bots-page .msg.md th:last-child, .bots-page .msg.md td:last-child { padding-right: 0; }
+.bots-page .msg.md .tpanel th:first-child, .bots-page .msg.md .tpanel td:first-child { padding-left: 12px; }
+.bots-page .msg.md .tpanel th:last-child, .bots-page .msg.md .tpanel td:last-child { padding-right: 12px; }
 .bots-page .msg.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* An S3 address the local index holds (HtmlMsg → linkifyPaths): the Claude chat's path-link look (filepreview.css). */
 .bots-page .msg.md .c-path-link { cursor: pointer; }
