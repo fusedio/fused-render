@@ -212,7 +212,8 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isPageHidden, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_QUERY_EMBED, IS_WS_FRAME, WS_ROLE, NAV_EVENT, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { HOST_SELECTION_MESSAGE, hostBridgeOrigin, hostSelectAsk } from "./host-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { fixOf, type FixId } from "@platform/lib/fixes";
 import { FixButton } from "@platform/ui/FixButton";
@@ -371,6 +372,17 @@ const FAILED_POLLS_BEFORE_RELEASE = 3;
 // A focus-triggered server check at most this often: a window that is
 // clicked in and out of repeatedly must not become a probe per click.
 const FOCUS_CHECK_MIN_MS = 3000;
+
+/** The editor webview framing this page, by its exact origin (host-bridge.ts),
+ *  or null. Read once: a document cannot be re-parented. */
+const HOST_BRIDGE_ORIGIN: string | null =
+  typeof window === "undefined" || IS_WS_FRAME
+    ? null
+    : hostBridgeOrigin({
+        embed: IS_QUERY_EMBED,
+        framed: window.parent !== window,
+        ancestorOrigins: window.location.ancestorOrigins,
+      });
 
 /** The workspace host's window when this page is one of its frames (D1514:
  *  same origin, one level up); null on a page of its own. */
@@ -2580,6 +2592,27 @@ export default function CanvasWorkspace({
 
   // Mirror the node onto this page's URL so a reload lands on it.
   useEffect(() => mirrorNodeToUrl(node), [node]);
+
+  // An editor webview framing this page (host-bridge.ts) cannot read that
+  // URL: it is told the node instead, and may ask for one like a place tag.
+  const nodeUdf = node?.udfName ?? null;
+  const nodeFileName = node?.file ?? null;
+  useEffect(() => {
+    if (!HOST_BRIDGE_ORIGIN) return;
+    window.parent.postMessage({ type: HOST_SELECTION_MESSAGE, udfName: nodeUdf, file: nodeFileName }, HOST_BRIDGE_ORIGIN);
+  }, [nodeUdf, nodeFileName]);
+  useEffect(() => {
+    if (!HOST_BRIDGE_ORIGIN) return;
+    const onHostMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== HOST_BRIDGE_ORIGIN) return;
+      const ask = hostSelectAsk(event.data);
+      if (!ask) return;
+      setListing(false);
+      selectFromTag(ask.udfName);
+    };
+    window.addEventListener("message", onHostMessage);
+    return () => window.removeEventListener("message", onHostMessage);
+  }, [selectFromTag]);
 
   // After every push, tell the workbench's save chip it is published. This
   // names the UDFs it changed; the frame never reloads or re-fetches on it (the

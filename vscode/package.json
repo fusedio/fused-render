@@ -1,0 +1,177 @@
+{
+  "name": "fused-canvas",
+  "displayName": "Fused Canvas",
+  "description": "Develop Fused Workbench canvases from VS Code: clone, live sync, a canvas panel beside the code, and canvas tools for AI agents.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "fused",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "engines": {
+    "vscode": "^1.101.0",
+    "node": ">=20"
+  },
+  "categories": [
+    "Other",
+    "AI"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:fused.canvasPanel"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "fused",
+          "title": "Fused",
+          "icon": "media/fused.svg"
+        }
+      ]
+    },
+    "views": {
+      "fused": [
+        {
+          "id": "fused.canvases",
+          "name": "Canvases"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "fused.canvases",
+        "contents": "Fused Render is not running.\n[Start Fused Render](command:fused.startServer)\n[Show output](command:fused.showOutput)",
+        "when": "fused.state == 'no-server'"
+      },
+      {
+        "view": "fused.canvases",
+        "contents": "Starting Fused Render…",
+        "when": "fused.state == 'starting'"
+      },
+      {
+        "view": "fused.canvases",
+        "contents": "Fused Workbench is turned off in Fused Render. Turn it on to work with canvases here.\n[Turn on Fused Workbench](command:fused.enableCanvases)",
+        "when": "fused.state == 'disabled'"
+      },
+      {
+        "view": "fused.canvases",
+        "contents": "Sign in to list your canvases.\n[Sign in to Fused](command:fused.signIn)",
+        "when": "fused.state == 'signed-out'"
+      }
+    ],
+    "commands": [
+      { "command": "fused.startServer", "title": "Start Fused Render", "category": "Fused" },
+      { "command": "fused.showOutput", "title": "Show output", "category": "Fused" },
+      { "command": "fused.enableCanvases", "title": "Turn on Fused Workbench", "category": "Fused" },
+      { "command": "fused.signIn", "title": "Sign in", "category": "Fused" },
+      { "command": "fused.signOut", "title": "Sign out", "category": "Fused" },
+      { "command": "fused.refresh", "title": "Refresh canvases", "category": "Fused", "icon": "$(refresh)" },
+      { "command": "fused.switchEnvironment", "title": "Switch environment", "category": "Fused" },
+      { "command": "fused.openCanvas", "title": "Open canvas", "category": "Fused" },
+      { "command": "fused.showCanvasPanel", "title": "Show canvas panel", "category": "Fused", "icon": "$(open-preview)" },
+      { "command": "fused.openInBrowser", "title": "Open canvas in browser", "category": "Fused" },
+      { "command": "fused.pull", "title": "Pull server changes now", "category": "Fused" },
+      { "command": "fused.publish", "title": "Publish now", "category": "Fused" },
+      { "command": "fused.showSyncLog", "title": "Show sync log", "category": "Fused" },
+      { "command": "fused.syncMenu", "title": "Sync actions", "category": "Fused" },
+      { "command": "fused.installAgentTools", "title": "Set up canvas tools for Claude Code", "category": "Fused" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "fused.refresh", "when": "view == fused.canvases", "group": "navigation" }
+      ],
+      "view/item/context": [
+        { "command": "fused.showCanvasPanel", "when": "view == fused.canvases && viewItem =~ /^canvas/", "group": "inline" },
+        { "command": "fused.openCanvas", "when": "view == fused.canvases && viewItem =~ /^canvas/", "group": "1_open@1" },
+        { "command": "fused.openInBrowser", "when": "view == fused.canvases && viewItem =~ /^canvas/", "group": "1_open@2" }
+      ]
+    },
+    "configuration": {
+      "title": "Fused Canvas",
+      "properties": {
+        "fused.serverUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Address of a running Fused Render server, for example http://127.0.0.1:1777. Leave empty to find one on the default port or start one."
+        },
+        "fused.serverCommand": {
+          "type": "string",
+          "default": "fused-render",
+          "description": "Command used to start Fused Render when none is running."
+        },
+        "fused.environment": {
+          "type": "string",
+          "default": "",
+          "description": "Fused environment to list canvases from. Leave empty to use Fused Render's default."
+        }
+      }
+    },
+    "languageModelTools": [
+      {
+        "name": "fused_canvas_status",
+        "displayName": "Fused canvas sync status",
+        "toolReferenceName": "fusedCanvasStatus",
+        "canBeReferencedInPrompt": true,
+        "modelDescription": "Report the sync status of the Fused canvas open in this workspace: whether local edits have been published, whether the server has changes waiting, who holds the edit lease, and the error output of a failed publish. Call this after editing canvas files to confirm the change reached the canvas.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "fused_canvas_structure",
+        "displayName": "Fused canvas structure",
+        "toolReferenceName": "fusedCanvasStructure",
+        "canBeReferencedInPrompt": true,
+        "modelDescription": "Describe the Fused canvas open in this workspace: its nodes (name, kind, file, title), folders and the edges between nodes, read from canvas.toml on disk. Call this before editing to learn which file backs which node.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "fused_canvas_screenshot",
+        "displayName": "Fused canvas screenshot",
+        "toolReferenceName": "fusedCanvasScreenshot",
+        "canBeReferencedInPrompt": true,
+        "modelDescription": "Take a picture of the layout of the Fused canvas open in this workspace as its canvas.toml on disk describes it, fitted to the whole canvas or framed on one node or folder. Nothing is run. Use it to check a layout edit.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "focus": { "type": "string", "description": "Name of a node or folder to frame. Omit for the whole canvas." }
+          }
+        }
+      },
+      {
+        "name": "fused_canvas_publish",
+        "displayName": "Publish Fused canvas",
+        "toolReferenceName": "fusedCanvasPublish",
+        "canBeReferencedInPrompt": true,
+        "modelDescription": "Publish the local files of the Fused canvas open in this workspace to the server now, through the sync engine's merge guard, without waiting for the automatic debounce. Never run 'fused canvas push' directly; use this tool.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "fused_canvas_pull",
+        "displayName": "Pull Fused canvas",
+        "toolReferenceName": "fusedCanvasPull",
+        "canBeReferencedInPrompt": true,
+        "modelDescription": "Merge the server's version of the Fused canvas open in this workspace into the local files now. Local edits are kept; canvas.toml merges per node. Where the installed fused CLI cannot merge, the server's files replace the local ones and the answer names the backup copy.",
+        "inputSchema": { "type": "object", "properties": {} }
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "fused.canvasTools",
+        "label": "Fused canvas tools"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/build.mjs && node --test \"test/**/*.test.mjs\"",
+    "package": "node scripts/build.mjs --production && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "~1.101.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.7.2"
+  }
+}
