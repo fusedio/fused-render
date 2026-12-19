@@ -528,7 +528,9 @@ export function installWorkspaceReopenKey(): void {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.isComposing || e.repeat || !isReopenChord(e)) return;
+      // A press another listener already took (the in-app search set to
+      // ⌘⇧T in Settings › Keyboard) is not also a reopen.
+      if (e.isComposing || e.repeat || e.defaultPrevented || !isReopenChord(e)) return;
       if (workspaceHost()?.reopenClosed?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
