@@ -9,7 +9,7 @@
 // column table or a code fence with a line over 80 chars); `.capped` hides table rows past the 12th; `.tfoot` holds the
 // "Show all N rows" (data-tmore) button, and a wide table's `.tpanel` title bar the "Copy as CSV" (data-tcsv) one; Thread.tsx's
 // delegated click handles both through `closest(".wide")`; `.seg` is the bubble around a run of prose beside a panel;
-// GitHub links (a github.com href, or a bare `owner/repo#N`) carry the GitHub mark;
+// GitHub links (a github.com href, or a bare `owner/repo#N`) carry the GitHub mark (D1720);
 // `.nw` marks a short cell that stays on one line.
 // Replaced the hand-rolled port of OpenBot's md() (no tables, so a comparison came out as a wall of `|`).
 import DOMPurify from "dompurify";
@@ -51,7 +51,7 @@ function linkHtml(href: string, text: string, title?: string): string {
   return `<a href="${esc(href || "")}"${t} target="_blank" rel="noopener">${body}</a>`;
 }
 
-/** Inline `owner/repo#123` becomes a link to that pull request (GitHub redirects /pull/N to the issue when N is one). */
+/** Inline `owner/repo#123` becomes a link to that pull request (D1720; GitHub redirects /pull/N to the issue when N is one). */
 const githubRefExt = {
   name: "ghref",
   level: "inline" as const,
@@ -117,7 +117,7 @@ const isWide = (tok: Token): boolean =>
   (tok.type === "code" && (tok as Tokens.Code).text.split("\n").some((l) => l.length > 80));
 
 /** Parse the top-level tokens. A message with a wide TABLE lays out as stacked blocks: each run of other tokens is a
- * `.seg` (the bubble), each wide table its own `.tpanel` (title bar, table, footer when capped). A message with only wide
+ * `.seg` (the bubble), each wide table its own `.tpanel` (title bar, table, footer when capped; D1720). A message with only wide
  * code fences keeps the older shape: each fence in its own `.wide`, the rest unwrapped. */
 function wrapWide(tokens: Token[]): string {
   const parse = (run: Token[]) => stage!.parser(run);
