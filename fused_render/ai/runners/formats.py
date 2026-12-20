@@ -610,7 +610,7 @@ DIFFUSERS_MODULAR_INDEX = "modular_model_index.json"
 #: The modular-only repos `torch_image._load_modular` has been render-gated on.
 #: An ALLOW-list by repo id, not "any modular index": the same layout is
 #: MiniMax H3's, whose blocks nothing here can drive, and a block graph's
-#: inputs are per-pipeline, so each repo is admitted by a real render (D1723).
+#: inputs are per-pipeline, so each repo is admitted by a real render (D1731).
 MODULAR_LOADABLE = frozenset({"OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit"})
 
 #: The `model_type`s of the DUAL ENCODERS the embedding runners read — one

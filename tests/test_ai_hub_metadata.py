@@ -330,9 +330,7 @@ def test_the_store_is_now_a_parquet_table_not_the_old_json_file():
     """Item 5's whole point: the JSON file is no longer where this data
     lives — a fresh store's first write must land in the new table/log under
     the hub-catalog metadata dir, never in the legacy path."""
-    from fused_render.ai import hub_catalog
-
-    monkeypatch_free_cfg = hub_catalog.load_config()
+    monkeypatch_free_cfg = hub_metadata._load_config()
     hub_metadata._write({"repos": {"org/m": {"meta": {"modelType": "x"}, "fetchedAt": 1.0}}})
     assert os.path.exists(hub_metadata._table_path(monkeypatch_free_cfg))
     assert not os.path.exists(hub_metadata._path())
@@ -342,12 +340,10 @@ def test_get_upserts_via_the_log_not_a_full_table_rewrite(monkeypatch):
     """`get()`'s hot path must not rewrite the whole table on every call —
     it appends to the log (`_upsert`), which `_load()` still merges over the
     table transparently."""
-    from fused_render.ai import hub_catalog
-
     monkeypatch.setattr(hub_metadata, "_fetch_raw", lambda repo_id: _raw(CONFIG))
     hub_metadata.get("org/m")
 
-    cfg = hub_catalog.load_config()
+    cfg = hub_metadata._load_config()
     assert os.path.exists(hub_metadata._log_path(cfg))
     # The log holds the write; the table itself may not exist yet (nothing
     # has forced a compaction), but a plain _load() still sees the entry.
@@ -355,13 +351,11 @@ def test_get_upserts_via_the_log_not_a_full_table_rewrite(monkeypatch):
 
 
 def test_the_log_compacts_into_the_table_past_the_threshold(monkeypatch):
-    from fused_render.ai import hub_catalog
-
     monkeypatch.setattr(hub_metadata, "_fetch_raw", lambda repo_id: _raw(CONFIG))
     for i in range(hub_metadata._LOG_COMPACT_THRESHOLD):
         hub_metadata.get(f"org/m{i}", force=True)
 
-    cfg = hub_catalog.load_config()
+    cfg = hub_metadata._load_config()
     table_repos = hub_metadata._read_repo_rows(hub_metadata._table_path(cfg))
     # Compaction folds the log into the table at least once past the
     # threshold — every repo written so far must be readable straight off
@@ -425,3 +419,27 @@ def test_a_legacy_json_store_is_imported_once(monkeypatch):
     assert hub_metadata.cached("org/legacy")["modelType"] == "legacy-type"
     assert not os.path.exists(legacy_path)
     assert os.path.exists(legacy_path + ".imported")
+
+
+def test_legacy_hub_catalog_cleanup_keeps_only_metadata(tmp_path, monkeypatch):
+    """The retired on-device catalog's pools/manifest/tmp files are removed
+    from `<home>/hub_catalog`; the live `metadata/` harvest survives."""
+    from fused_render.ai import supervisor
+    from fused_render.shell import storage
+
+    monkeypatch.setattr(storage, "home_dir", lambda: str(tmp_path))
+    root = tmp_path / "hub_catalog"
+    (root / "pools").mkdir(parents=True)
+    (root / "pools" / "text.parquet").write_bytes(b"x")
+    (root / "manifest.json").write_text("{}")
+    (root / ".catalog.lock").write_text("")
+    (root / "metadata").mkdir()
+    (root / "metadata" / "repos.parquet").write_bytes(b"keep")
+
+    supervisor._cleanup_legacy_hub_catalog()
+    assert sorted(p.name for p in root.iterdir()) == ["metadata"]
+    assert (root / "metadata" / "repos.parquet").read_bytes() == b"keep"
+
+    # No-op when the directory is absent.
+    monkeypatch.setattr(storage, "home_dir", lambda: str(tmp_path / "nowhere"))
+    supervisor._cleanup_legacy_hub_catalog()

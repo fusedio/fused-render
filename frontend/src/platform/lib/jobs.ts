@@ -249,7 +249,7 @@ export const SCHEDULE_JOB_PREFIX = "sys:schedule:";
 
 // The app's own self-update job (fused_render/update/_manager.py,
 // "sys:update:<version>"). Never an Activity row, Notification or popup: the
-// self-update lives only in the left Updates chip (shell/UpdatesDock.tsx).
+// self-update lives only in the left Updates chip (shell/UpdatesDock.tsx), D1721.
 export const UPDATE_JOB_PREFIX = "sys:update:";
 
 function isHiddenSystemJob(j: Job): boolean {
