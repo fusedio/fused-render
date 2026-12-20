@@ -29,6 +29,9 @@ def env(tmp_path, monkeypatch):
     state.mkdir()
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(state))
     monkeypatch.setattr(bp, "_STORE_RELEASE", None)
+    # No engine in this process unless a test says so (bp._ENGINE).
+    monkeypatch.setitem(bp._ENGINE, "started", False)
+    monkeypatch.setitem(bp._ENGINE, "live", False)
     bp._RECONCILED.update(at=None, root=None)
     bp._LIST_MEMO.update(key=None, rows=[])
     sites._WEB_MEMO.update(key=None, data={})
@@ -341,6 +344,7 @@ def test_reconcile_is_throttled(tmp_path, monkeypatch):
 
 
 def test_engine_store(tmp_path):
+    bp._ENGINE["live"] = True
     assert bp.engine_store(None) is None, "switch off: the global store"
     _on()
     assert bp.engine_store(None) is None, "no profile yet: the global store"
@@ -430,6 +434,7 @@ def test_engine_store_never_reconciles_or_moves_chats(tmp_path, monkeypatch):
     import threading
 
     _on()
+    bp._ENGINE["live"] = True
     row = bp.ensure_default()
     work, _ = bp.create("Work")
 
@@ -470,6 +475,7 @@ def test_engine_store_never_reconciles_or_moves_chats(tmp_path, monkeypatch):
 
 
 def test_engine_ready_needs_the_switch_and_a_profile(tmp_path):
+    bp._ENGINE["live"] = True
     assert bp.engine_ready() is False
     _on()
     assert bp.engine_ready() is False, "no profile yet"
@@ -477,3 +483,22 @@ def test_engine_ready_needs_the_switch_and_a_profile(tmp_path):
     assert bp.engine_ready() is True
     prefs.write_pref("browser_tabs_enabled", False)
     assert bp.engine_ready() is False
+
+
+def test_profiles_come_alive_only_in_a_run_whose_engine_started_with_them(tmp_path):
+    """The switch turned on while the app runs: no store, no hello.profiles,
+    "restart" — Personal's one-time cookie copy needs the next start."""
+    root = str(tmp_path / "home" / "chromium" / "profile")
+    os.makedirs(root)
+    bp.before_engine_start(root)                      # the engine starts, switch off
+    assert bp._ENGINE == {"started": True, "live": False}
+    _on()                                             # turned on mid-run
+    assert bp.waiting_for_restart() is True
+    assert bp.engine_store(None) is None and bp.engine_ready() is False
+    assert not _browser(tmp_path).exists(), "nothing is made before the restart"
+    bp.before_engine_start(root)                      # the next start, switch on
+    assert bp._ENGINE == {"started": True, "live": True}
+    assert bp.waiting_for_restart() is False
+    personal = bp.default_profile()
+    assert bp.engine_store(None) == os.path.join(root, "tab-" + personal["id"])
+    assert bp.engine_ready() is True

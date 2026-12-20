@@ -28,6 +28,18 @@ router = APIRouter()
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$")
 _OFF = "Browser tabs are off."
+_RESTART = "Restart the app to use profiles."
+
+
+def _off_guard() -> JSONResponse | None:
+    """409 while the switch is off, or while this run's engine started
+    without profiles (the switch turned on mid-run: nothing is made before
+    the next start, D1741)."""
+    if not profiles.enabled():
+        return _error(_OFF, 409)
+    if profiles.waiting_for_restart():
+        return _error(_RESTART, 409)
+    return None
 
 
 def _engine_supports_profiles() -> bool:
@@ -75,15 +87,36 @@ def _session_arg(value) -> str | None:
 
 @router.get("/api/browser/profiles")
 def api_browser_profiles():
+    """`supported`: the page may use profiles in this run — the switch is
+    on, this run's engine keeps them apart and started with them on.
+    `restart`: the switch is on but profiles wait for the next start."""
     on = profiles.enabled()
-    if on:
+    restart = on and profiles.waiting_for_restart()
+    if on and not restart:
         profiles.ensure_default()
-    rows = profiles.list_profiles(include_missing=True)
+    rows = profiles.list_profiles(include_missing=True) if not restart else []
     default = next((r["id"] for r in rows if not r["missing"]), None)
-    return {"supported": on and _engine_supports_profiles(),
+    return {"supported": on and not restart and _engine_supports_profiles(),
+            "restart": restart,
             "default": default,
             "last_used": profiles.last_used() if default else None,
             "profiles": [_public(r) for r in rows]}
+
+
+@router.post("/api/browser/profiles/{profile_id}/used")
+def api_browser_profile_used(profile_id: str, x_fused: str | None = Header(default=None)):
+    """A browser tab of this profile was opened or shown: the last used one,
+    which the + menu's Browser row opens (one source of truth)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    off = _off_guard()
+    if off is not None:
+        return off
+    if profiles.get(profile_id) is None:
+        return _error("No such profile.", 404)
+    profiles.set_last_used(profile_id)
+    return {"last_used": profile_id}
 
 
 @router.post("/api/browser/profiles")
@@ -92,8 +125,9 @@ def api_browser_profile_create(body: dict = Body(...),
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    if not profiles.enabled():
-        return _error(_OFF, 409)
+    off = _off_guard()
+    if off is not None:
+        return off
     profiles.ensure_default()
     row, error = profiles.create(body.get("name"), body.get("colour"))
     if error:
@@ -107,8 +141,9 @@ def api_browser_profile_edit(profile_id: str, body: dict = Body(...),
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    if not profiles.enabled():
-        return _error(_OFF, 409)
+    off = _off_guard()
+    if off is not None:
+        return off
     if not profiles.valid_id(profile_id) or profiles.get(profile_id) is None:
         return _error("No such profile.", 404)
     row = profiles.get(profile_id)
@@ -129,8 +164,9 @@ def api_browser_profile_delete(profile_id: str, x_fused: str | None = Header(def
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    if not profiles.enabled():
-        return _error(_OFF, 409)
+    off = _off_guard()
+    if off is not None:
+        return off
     if not profiles.valid_id(profile_id):
         return _error("No such profile.", 404)
     result, error, status = profiles.delete(profile_id)
@@ -173,8 +209,9 @@ def api_browser_visit(body: dict = Body(...), x_fused: str | None = Header(defau
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    if not profiles.enabled():
-        return _error(_OFF, 409)
+    off = _off_guard()
+    if off is not None:
+        return off
     if not isinstance(body.get("url"), str):
         return _error("'url' must be a string.")
     row, err = _profile_arg(body.get("profile"))
@@ -199,8 +236,9 @@ def api_browser_chat_attach(body: dict = Body(...), x_fused: str | None = Header
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    if not profiles.enabled():
-        return _error(_OFF, 409)
+    off = _off_guard()
+    if off is not None:
+        return off
     session = _session_arg(body.get("session"))
     if session is None:
         return _error("'session' is not a session id.")

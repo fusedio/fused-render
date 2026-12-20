@@ -26,6 +26,9 @@ def env(tmp_path, monkeypatch):
     (tmp_path / "state").mkdir()
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(bp, "_STORE_RELEASE", None)
+    # No engine in this process unless a test says so (bp._ENGINE).
+    monkeypatch.setitem(bp._ENGINE, "started", False)
+    monkeypatch.setitem(bp._ENGINE, "live", False)
     monkeypatch.setattr(routes, "_engine_supports_profiles", lambda: True)
     monkeypatch.setattr(claude_session_move, "relocate", lambda a, b, **k: {})
     bp._RECONCILED.update(at=None, root=None)
@@ -46,7 +49,8 @@ def _on():
 def test_switch_off_lists_nothing_and_refuses_writes(client, tmp_path):
     r = client.get("/api/browser/profiles")
     assert r.status_code == 200
-    assert r.json() == {"supported": False, "default": None, "last_used": None, "profiles": []}
+    assert r.json() == {"supported": False, "restart": False, "default": None, "last_used": None,
+                        "profiles": []}
     assert not (tmp_path / "Fused" / "browser").exists()
     for method, url, body in (("post", "/api/browser/profiles", {"name": "W"}),
                               ("post", "/api/browser/visit", {"url": "https://a.com/"}),
@@ -195,3 +199,30 @@ def test_chat_attach_visit_and_record(client, tmp_path):
     assert client.post("/api/browser/chat/attach", headers=H,
                        json={"session": "s", "profile": "bad", "url": ""}).status_code == 400
     assert prefs.read_prefs()[bp.LAST_USED_PREF] == pid
+
+
+def test_switched_on_mid_run_waits_for_the_restart(client, tmp_path):
+    """The engine started with the switch off: GET says `restart`, lists
+    nothing and makes nothing; writes answer 409 with the sentence."""
+    bp._ENGINE.update(started=True, live=False)
+    prefs.write_pref("browser_tabs_enabled", True)
+    r = client.get("/api/browser/profiles").json()
+    assert r["supported"] is False and r["restart"] is True and r["profiles"] == []
+    assert not (tmp_path / "Fused" / "browser").exists()
+    r = client.post("/api/browser/profiles", json={"name": "Work"}, headers=H)
+    assert r.status_code == 409 and r.json() == {"error": "Restart the app to use profiles."}
+    bp._ENGINE.update(live=True)
+    r = client.get("/api/browser/profiles").json()
+    assert r["supported"] is True and r["restart"] is False and r["profiles"][0]["name"] == "Personal"
+
+
+def test_last_used_is_set_by_the_used_route(client):
+    prefs.write_pref("browser_tabs_enabled", True)
+    first = client.get("/api/browser/profiles").json()
+    work = client.post("/api/browser/profiles", json={"name": "Work"}, headers=H).json()
+    assert first["last_used"] == first["default"]
+    assert client.post(f"/api/browser/profiles/{work['id']}/used").status_code == 403
+    r = client.post(f"/api/browser/profiles/{work['id']}/used", headers=H)
+    assert r.status_code == 200 and r.json() == {"last_used": work["id"]}
+    assert client.get("/api/browser/profiles").json()["last_used"] == work["id"]
+    assert client.post("/api/browser/profiles/bp_000000000000/used", headers=H).status_code == 404

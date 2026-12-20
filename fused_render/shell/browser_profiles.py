@@ -71,6 +71,13 @@ _RECONCILED: dict = {"at": None, "root": None}
 #: Set by the Chromium side (`set_store_release`): asked before a deleted
 #: profile's store is removed while the app runs.
 _STORE_RELEASE = None
+#: This process's engine (`before_engine_start`): did it start, and were
+#: profiles live then (the switch on and a default profile)? Profiles only
+#: come alive in a run whose engine started with them: the one-time cookie
+#: copy runs before the engine starts, so a switch turned on mid-run waits
+#: for the next start (D1741). No engine in this process (a plain server):
+#: `started` stays False and nothing is held back.
+_ENGINE = {"started": False, "live": False}
 
 
 # ---- places ---------------------------------------------------------------------
@@ -667,7 +674,7 @@ def engine_store(profile_id=None) -> str | None:
     relocation, no `_LOCK` (a reconcile on the server thread may hold it
     while it carries chats). The server-side callers (the profiles routes,
     the task listing) run the reconcile (D1741)."""
-    if not enabled():
+    if not enabled() or not _ENGINE["live"]:
         return None
     if profile_id is not None and not valid_id(profile_id):
         profile_id = None
@@ -680,9 +687,17 @@ def engine_store(profile_id=None) -> str | None:
 
 def engine_ready() -> bool:
     """The page may use profiles (`hello.profiles`, with the engine's own
-    support): the switch is on and a default profile exists. Main thread,
-    the same cheap lookup as `engine_store`."""
-    return enabled() and bool(_live_rows())
+    support): the switch is on, it was on when this run's engine started,
+    and a default profile exists. Main thread, the same cheap lookup as
+    `engine_store`."""
+    return enabled() and _ENGINE["live"] and bool(_live_rows())
+
+
+def waiting_for_restart() -> bool:
+    """This process's engine started with profiles off (the switch was off,
+    or no profile could be made): the switch is on now, but profiles wait
+    for the next start (Settings says "Restart the app to use profiles.")."""
+    return _ENGINE["started"] and not _ENGINE["live"]
 
 
 def set_store_release(fn) -> None:
@@ -756,7 +771,9 @@ def before_engine_start(root_cache_path: str) -> None:
     """Called once before the engine starts. With the switch on: the first
     profile exists, and — once ever — today's sign-ins (the cookie jar only)
     are copied into it. Always: the stores of profiles deleted here are
-    removed. Never raises."""
+    removed. Never raises. Records whether profiles are live in this run
+    (`_ENGINE`)."""
+    live = False
     try:
         reconcile(force=True)
         if enabled():
@@ -774,11 +791,14 @@ def before_engine_start(root_cache_path: str) -> None:
                 reg = _read_registry()
                 reg["cookies_copied"] = row["id"]
                 _write_registry(reg)
+            live = row is not None
         for pid, entry in list(_read_registry()["profiles"].items()):
             if entry.get("deleted"):
                 purge_store(pid, root_cache_path)
     except Exception:  # noqa: BLE001
         logger.warning("browser: profile setup before the engine failed", exc_info=True)
+    finally:
+        _ENGINE.update(started=True, live=live)
 
 
 # ---- signed-in sites ----------------------------------------------------------
