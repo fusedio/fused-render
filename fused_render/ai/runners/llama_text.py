@@ -1044,17 +1044,40 @@ def _render_chat(template_str, llm, messages, enable_thinking=True, tools=None):
     `apply_chat_template` can raise on an unexpected keyword.
     """
     from jinja2 import Environment
+    from jinja2.exceptions import TemplateError
+    from jinja2.ext import Extension
+
+    class _Generation(Extension):
+        """`{% generation %}…{% endgeneration %}`: HF's training-mask marker
+        (transformers' own sandbox registers the same tag). LFM3's template
+        wraps every assistant turn in it; it renders its body unchanged."""
+
+        tags = {"generation"}
+
+        def parse(self, parser):
+            next(parser.stream)  # the `generation` tag name
+            return parser.parse_statements(("name:endgeneration",),
+                                           drop_needle=True)
+
+    def _raise_exception(message):
+        raise TemplateError(message)
 
     # `trim_blocks`/`lstrip_blocks`: the same whitespace convention
     # transformers' own Jinja sandbox uses for chat templates, so a template
     # written against that convention (which is all of them — this is the
     # convention the ecosystem settled on) renders identically here.
-    env = Environment(trim_blocks=True, lstrip_blocks=True)
+    env = Environment(trim_blocks=True, lstrip_blocks=True,
+                      extensions=[_Generation])
+    env.globals["raise_exception"] = _raise_exception
     template = env.from_string(template_str)
     return template.render(
         messages=messages, add_generation_prompt=True,
         bos_token=_bos_token_for_template(llm),
         eos_token=_eos_token_for_template(llm), enable_thinking=enable_thinking,
+        # Muse Glimmer's template has no on/off switch, only an effort level;
+        # `enable_thinking=False` maps to "low" as the mlx worker does. A
+        # template that never reads the name simply never sees it.
+        reasoning_effort="low" if not enable_thinking else None,
         tools=tools)
 
 
@@ -1234,9 +1257,27 @@ def generate(body, write):
     temperature = float(body.get("temperature", 0.7))
     top_p = float(body.get("top_p", 0.95))
 
-    completion = llm.create_completion(
-        prompt, max_tokens=max_tokens, temperature=temperature, top_p=top_p,
-        stream=True, stop=options["stop"] or None)
+    # A channel template (Muse Glimmer: the prompt ends `<|start|>assistant`)
+    # puts its structure in special tokens — `<|message|>`, `<|eom|>`,
+    # `<|start|>` — and `create_completion` detokenizes with `special=False`,
+    # so they would vanish and `ChannelSplitter` could never see a message
+    # boundary. Streaming them as text is what the mlx path does.
+    keep_specials = prompt.rstrip().endswith("<|start|>assistant")
+    if keep_specials:
+        plain_detokenize = llm.detokenize
+
+        def _detokenize(tokens, prev_tokens=None, special=False):
+            return plain_detokenize(tokens, prev_tokens=prev_tokens, special=True)
+
+        llm.detokenize = _detokenize
+    try:
+        completion = llm.create_completion(
+            prompt, max_tokens=max_tokens, temperature=temperature,
+            top_p=top_p, stream=True, stop=options["stop"] or None)
+    except BaseException:
+        if keep_specials:
+            llm.detokenize = plain_detokenize
+        raise
 
     count = 0
     started = time.time()
@@ -1244,16 +1285,20 @@ def generate(body, write):
     # or a stop string, `"length"` for the budget); read when present, else
     # derived from the count below.
     reported = None
-    for chunk in completion:
-        if worker_base.CANCEL.is_set():
-            break
-        choice = chunk["choices"][0]
-        reported = choice.get("finish_reason") or reported
-        text = choice["text"]
-        if not text:
-            continue
-        count += 1
-        write({"type": "chunk", "text": text})
+    try:
+        for chunk in completion:
+            if worker_base.CANCEL.is_set():
+                break
+            choice = chunk["choices"][0]
+            reported = choice.get("finish_reason") or reported
+            text = choice["text"]
+            if not text:
+                continue
+            count += 1
+            write({"type": "chunk", "text": text})
+    finally:
+        if keep_specials:
+            llm.detokenize = plain_detokenize
 
     if worker_base.CANCEL.is_set():
         write({"type": "done", "ok": True, "cancelled": True, "tokens": count,
