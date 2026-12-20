@@ -15,6 +15,7 @@ import {
   frameFocusTarget,
   hostOf,
   intersect,
+  isProfileMenuKey,
   MAX_HOLES,
   normalizeAddress,
   rectTuple,
@@ -300,5 +301,17 @@ describe("the stand-in's document", () => {
     expect(STAND_IN_SRCDOC).toContain("body." + STAND_IN_BLANK_CLASS + "::after{");
     expect(STAND_IN_SRCDOC).toContain("pointer-events:none");
     expect(STAND_IN_SRCDOC).toContain("<body></body>");
+  });
+});
+
+describe("⌘⇧M, the profile menu (D1741)", () => {
+  const k = (key: string, code: string, o: Partial<{ shiftKey: boolean; altKey: boolean; repeat: boolean }> = {}) => ({ key, code, shiftKey: true, altKey: false, ...o });
+  test("the primary key with Shift and M, by the character or the physical key", () => {
+    expect(isProfileMenuKey(k("M", "KeyM"), true)).toBe(true);
+    expect(isProfileMenuKey(k("µ", "KeyM"), true)).toBe(true);
+    expect(isProfileMenuKey(k("M", "KeyM"), false)).toBe(false);
+    expect(isProfileMenuKey(k("m", "KeyM", { shiftKey: false }), true)).toBe(false);
+    expect(isProfileMenuKey(k("M", "KeyM", { altKey: true }), true)).toBe(false);
+    expect(isProfileMenuKey(k("M", "KeyM", { repeat: true }), true)).toBe(false);
   });
 });

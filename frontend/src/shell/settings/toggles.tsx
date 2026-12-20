@@ -36,6 +36,8 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
 import { ArrowRight } from "lucide-react";
+import { profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -259,10 +261,22 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
 // before its first render — so a saved change reloads the TOP window (this
 // page is itself a tab inside it).
 export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+  // BROWSER PROFILES (D1741, BT-15): the second door to Manage profiles,
+  // while the tabs are on and this server has profiles.
+  const profiles = useBrowserProfiles();
+  const on = prefs.browser_tabs?.enabled === true;
   return (
     <PrefToggleRow
       id="browser-tabs"
-      checked={prefs.browser_tabs?.enabled === true}
+      checked={on}
+      controlLead={
+        on &&
+        profilesOn(profiles) && (
+          <button type="button" className="wb-open" onClick={() => openProfileDialog({ kind: "manage" })}>
+            Profiles
+          </button>
+        )
+      }
       put={putBrowserTabsEnabled}
       after={() => {
         try {

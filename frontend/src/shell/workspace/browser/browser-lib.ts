@@ -423,6 +423,15 @@ export function zoomStepOf(e: {
   return null;
 }
 
+/** ⌘⇧M (Ctrl+Shift+M off a Mac, `mod` the platform's primary key held): the
+ *  browser tab's profile menu (D1741, as Chrome). By physical key too. */
+export function isProfileMenuKey(
+  e: { key: string; code: string; altKey: boolean; shiftKey: boolean; repeat?: boolean; isComposing?: boolean },
+  mod: boolean,
+): boolean {
+  return !e.isComposing && !e.repeat && e.shiftKey && !e.altKey && mod && (e.code === "KeyM" || e.key.toLowerCase() === "m");
+}
+
 // ---- the stand-in: Screenshot and Comment on a web page (D1708) --------------
 
 /** The stand-in's body while a round has no picture of the view (BrowserPage

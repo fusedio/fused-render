@@ -26,7 +26,7 @@ import {
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 
 /** What the controller reads off the host (WorkspaceHost). */
@@ -136,12 +136,6 @@ export function typingIn(active: Element | null): boolean {
   if (!active) return false;
   const tag = active.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (active as HTMLElement).isContentEditable === true;
-}
-
-/** ⌘⇧M (Ctrl+Shift+M off a Mac): the shown browser tab's profile menu
- *  (D1741, as Chrome). By physical key too. */
-export function isProfileMenuKey(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat?: boolean; isComposing?: boolean }, mod: boolean): boolean {
-  return !e.isComposing && !e.repeat && e.shiftKey && !e.altKey && mod && (e.code === "KeyM" || e.key.toLowerCase() === "m");
 }
 
 /** How many popups that closed before their page attached are remembered. */

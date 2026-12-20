@@ -38,12 +38,16 @@ import {
   frameFocusTarget,
   hostOf,
   isWebUrl,
+  keptOf,
   normalizeAddress,
   STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
   webUrlOf,
   zoomStepOf,
 } from "./browser-lib";
+// Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
+import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { useTabProfile } from "./use-tab-profile";
 
 type Status =
   | { kind: "ok" }
@@ -108,6 +112,8 @@ export default function BrowserPage() {
   // What the field holds while it has the keyboard; null at rest (it then
   // shows the view's url).
   const [draft, setDraft] = useState<string | null>(null);
+  // The view waits for its profile (D1741): fixed when it is made.
+  const tab = useTabProfile(api);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -116,7 +122,7 @@ export default function BrowserPage() {
   const viewUrl = useRef<string | null>(boot.url);
   // Is the view on screen (read by the host every frame through `rect`)? An
   // adopted popup is, before it has a web url (it opened blank).
-  const shown = !!api && (!!url || boot.adopt) && status.kind === "ok";
+  const shown = !!api && tab.ready && !tab.gone && (!!url || boot.adopt) && status.kind === "ok";
   const shownRef = useRef(shown);
   shownRef.current = shown;
   // The view's picture stands in for it (a comment round is on): native
@@ -173,7 +179,7 @@ export default function BrowserPage() {
     setUrl(next);
     setShownAddress(next);
     setStatus(OK);
-    if (webUrlOf(location.href) !== next) history.replaceState(history.state, "", browserPageUrl(next));
+    if (webUrlOf(location.href) !== next) history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
     send({ op: "nav", do: "load", url: next });
   };
 
@@ -195,7 +201,7 @@ export default function BrowserPage() {
         if (iconHostRef.current !== null && hostOf(e.url) !== iconHostRef.current) setIcon(null);
         viewUrl.current = e.url;
         setUrl(e.url);
-        if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url));
+        if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url, keptOf(location.href)));
         return;
       }
       case "icon":
@@ -221,11 +227,13 @@ export default function BrowserPage() {
   // ATTACH: the host shows this page's view from now on, and lets go of it
   // when the page goes (unmount, or the document being left).
   useEffect(() => {
-    if (!api) return;
+    if (!api || !tab.ready || tab.gone) return;
     const port: BrowserPort = {
       id: boot.id,
       url: boot.url,
       adopt: boot.adopt,
+      profile: tab.profile,
+      openProfiles: () => openProfileMenu(),
       rect: () => {
         const el = slotRef.current;
         if (!shownRef.current || frozenRef.current || !el) return null;
@@ -251,7 +259,7 @@ export default function BrowserPage() {
     };
     attach();
     // The adopted id is spent: a reload makes a view of its own.
-    if (boot.adopt) history.replaceState(history.state, "", browserPageUrl(boot.url));
+    if (boot.adopt) history.replaceState(history.state, "", browserPageUrl(boot.url, keptOf(location.href)));
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) attach();
     };
@@ -266,8 +274,9 @@ export default function BrowserPage() {
       window.removeEventListener("pageshow", onShow);
       detach();
     };
-    // Once per mount: everything it reads is fixed at mount or read live.
-  }, []);
+    // Once per mount, once its profile is known (D1741): everything it reads
+    // is fixed at mount or read live.
+  }, [tab.ready, tab.gone]);
 
   // A LOCATION THE VIEW IS NOT ON, not from a `state` (Back / Forward over
   // this frame's own entries): the view goes there.
@@ -574,7 +583,7 @@ export default function BrowserPage() {
         viewUrl.current = next;
         setUrl(next);
         setShownAddress(next);
-        history.replaceState(history.state, "", browserPageUrl(next));
+        history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
         e.currentTarget.blur();
         return;
       }
@@ -675,6 +684,7 @@ export default function BrowserPage() {
           onKeyDown={onFieldKey}
         />
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        <ProfileButton api={api} profile={tab.profile} on={tab.on} url={url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
       <div id="content" className="browser-content">
@@ -700,7 +710,8 @@ export default function BrowserPage() {
               style={frozen ? { pointerEvents: "auto" } : undefined}
             />
           )}
-          {note && (
+          {api && tab.gone && <ProfileGone api={api} url={url} />}
+          {note && !tab.gone && (
             <div className="browser-note" role="status">
               <div className="browser-note-title">{note.title}</div>
               {note.line && <div className="browser-note-line">{note.line}</div>}
