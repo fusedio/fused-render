@@ -55,6 +55,23 @@ _BIDI = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 # Every domain-file write in this process: a visit is a read-modify-write of
 # one or two small files, and two tabs settling at once must not lose one.
 _LOCK = threading.RLock()
+# Bumped on every domain-file write or removal here: the per-profile history
+# index (`browser_profile_history`, D1743) is stamped with it, so it is never
+# stale after a write that went through this module.
+_WRITES = 0
+#: A visit that is not typed counts once per this long (D1740's rule, kept
+#: for the domain files, D1743): a reload or a back/forward hop only moves
+#: `last`.
+THROTTLE_S = 30 * 60
+
+
+def write_count() -> int:
+    return _WRITES
+
+
+def _wrote() -> None:
+    global _WRITES
+    _WRITES += 1
 
 
 # ---- strings from web pages -------------------------------------------------
@@ -292,6 +309,7 @@ def write_file(path: str, data: dict) -> bool:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
+        _wrote()
         return True
     except OSError:
         logger.warning("browser: could not write %s", path, exc_info=True)
@@ -300,6 +318,21 @@ def write_file(path: str, data: dict) -> bool:
         except OSError:
             pass
         return False
+
+
+def remove_file(path: str) -> bool:
+    """Delete one domain file (its history cleared, no chats left in it,
+    D1743). False when it could not be."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        logger.warning("browser: could not remove %s", path, exc_info=True)
+        return False
+    finally:
+        _wrote()
+    return True
 
 
 def empty_file(site: str, now: int | None = None) -> dict:
@@ -392,7 +425,7 @@ def _add_visit(data: dict, url: str, title: str, typed: bool, bump: bool, now: i
         visits.append({"url": url, "title": title, "count": 1,
                        "typed": 1 if typed else 0, "last": now})
     else:
-        if bump:
+        if bump and (typed or now - hit["last"] >= THROTTLE_S):
             hit["count"] += 1
         if typed:
             hit["typed"] += 1
