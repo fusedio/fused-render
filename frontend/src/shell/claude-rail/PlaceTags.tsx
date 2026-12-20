@@ -35,8 +35,10 @@ import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
-import type { RailGitRepo } from "@platform/lib/api";
-import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
+import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
+import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
+import { useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
+import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 
 export interface PlaceTagsProps {
   scope: RailScope;
@@ -81,6 +83,16 @@ export interface PlaceTagsProps {
   doorFace?: ReactNode;
   /** `doorFace` only: the face's visible words, so the accessible name starts with them. */
   doorFaceLabel?: string;
+  /** A WEB CHAT'S FACTS (`Task.web`, D1742, BT-16): its tags name the
+   *  profile (a dot in its colour) and the site, and open the chat's tab. A
+   *  folder that is a profile shows the dot without them too. */
+  web?: TaskWeb | null;
+}
+
+/** THE PROFILE'S DOT (D1742): a small disc in the profile's colour before its
+ *  name — what tells a profile from a plain folder of the same name. */
+export function ProfileDot({ face }: { face: ProfileFace }) {
+  return <span className="place-profile-dot" style={{ background: profileHue(face.colour) }} aria-hidden="true" />;
 }
 
 /** The where-tag's icon — CANVASES ONLY (Akshil, 2026-11-16: "the icons for
@@ -147,9 +159,12 @@ export function withoutSession(href: string): string {
   return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
 }
 
-export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace, doorFaceLabel }: PlaceTagsProps) {
+export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace, doorFaceLabel, web }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
-  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
+  const face = useProfileFace(at.kind === "folder" ? at.dir : null, web);
+  const webHref = web ? webChatHref({ web, session_id: sessionId ?? null }) : null;
+  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref });
+  const dot = face ? <ProfileDot face={face} /> : null;
   const tags = part && part !== "joined"
     ? all.filter((t) => (t.kind === "place") === (part === "place"))
     : secondaryOnly
@@ -173,7 +188,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const ws = workspaceHost();
     if (ws) {
       onTabDoor?.();
-      ws.openPage(tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
+      ws.openPage(door.web ? door.href : tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
       return;
     }
     if (onNavigate) onNavigate(door.href, { keyboard: e.detail === 0, ...(door.isDir === undefined ? {} : { isDir: door.isDir }) });
@@ -204,6 +219,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const face = (
       <>
         <span className="place-tag-dir">
+          {tags[0]!.kind === "place" ? dot : null}
           <MidName name={tags[0]!.label} />
         </span>
         {leaf ? (
@@ -251,6 +267,11 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
             <span className="place-tag-word">
               <MidName name={tag.label} />
             </span>
+          </>
+        ) : tag.kind === "place" && dot ? (
+          <>
+            {dot}
+            <MidName name={tag.label} />
           </>
         ) : (
           <MidName name={tag.label} />

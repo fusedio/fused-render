@@ -1435,6 +1435,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         at={head.at}
         pageRoot={pageRoot ?? null}
         sessionId={head.t.session_id ?? null}
+        web={head.t.web ?? null}
         {...(part ? { part } : {})}
         {...(here?.()?.tag
           ? {
