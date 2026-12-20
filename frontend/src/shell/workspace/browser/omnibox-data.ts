@@ -46,6 +46,8 @@ const CATALOG_FRESH_MS = 10_000;
 /** The server's caps, kept by the local copy too. */
 const VISITS_MAX = 2000;
 const SHORTCUTS_MAX = 500;
+/** The server's visit throttle (`browser_history.THROTTLE_S`). */
+const VISIT_COUNT_EVERY_S = 30 * 60;
 
 let history: BrowserHistory = { visits: [], shortcuts: [] };
 let historyAt = 0;
@@ -173,9 +175,9 @@ export function refreshOmniData(home: string | null, canvasesOn: boolean): void 
   }
 }
 
-/** The launcher's recents, as last read. */
-export function omniRecents(): OmniRow[] {
-  return recents;
+/** The launcher's recents, as last read (no canvas once Canvases is off). */
+export function omniRecents(canvasesOn: boolean): OmniRow[] {
+  return canvasesOn ? recents : recents.filter((r) => r.kind !== "canvas");
 }
 
 /** An app's or canvas's icon as the shell's rows draw it: an app's own
@@ -284,8 +286,10 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   const i = visits.findIndex((x) => x.url === url);
   if (i !== -1) {
     const was = visits[i];
+    // Counted as the server counts it: once per 30 minutes unless typed (D1740).
+    const count = was.count + (v.typed || nowSeconds() - was.last >= VISIT_COUNT_EVERY_S ? 1 : 0);
     const next = bump
-      ? { ...was, title: v.title || was.title, count: was.count + 1, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
+      ? { ...was, title: v.title || was.title, count, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
       : { ...was, title: v.title || was.title };
     visits.splice(i, 1);
     if (bump) visits.unshift(next);

@@ -270,6 +270,12 @@ describe("row 1 is what Enter does", () => {
     expect(withRoot.rows[0]).toMatchObject({ kind: "url", href: "http://devbox.internal/", name: "Root" });
   });
 
+  test("(c') the host in any case, the path only as typed (D1740)", () => {
+    const report = visit("https://site.test/report", { title: "Report" });
+    expect(rankLocal("Site.Test/report", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "url", href: report.url });
+    expect(rankLocal("site.test/Report", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "go", href: "https://site.test/Report" });
+  });
+
   test("(c') never over a scheme the reader typed, nor for plain words", () => {
     const dev = visit("http://devbox.internal/");
     expect(rankLocal("https://devbox.internal", src({ visits: [dev] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "go", href: "https://devbox.internal/" });
@@ -372,6 +378,27 @@ describe("one row per place: the open tab wins", () => {
     expect(filled.rows.map((x) => x.kind)).toEqual(["tab", "search"]);
     const onEntry: OmniTab = { ...onPage, id: "t4", url: app.href + "?v=1" };
     expect(rankLocal("stand", src({ places: [app], tabs: [onEntry] }), NOW, { inline: false }).rows.map((x) => x.kind)).toEqual(["search", "tab"]);
+  });
+
+  test("an app found by its folder name, its tab labelled otherwise: still the tab (D1740)", () => {
+    const app: OmniPlace = { ...place("standup-recap", NOW), name: "Standup Recap", alt: "standup-recap" };
+    const onApp: OmniTab = { id: "t5", label: "Standup Recap", url: app.href, kind: "app", icon: null, home: false };
+    const r = rankLocal("standup-r", src({ places: [app], tabs: [onApp] }), NOW, { inline: false });
+    expect(r.rows.map((x) => [x.kind, x.tabId ?? null])).toEqual([
+      ["search", null],
+      ["tab", "t5"],
+    ]);
+    // A tab the text names nothing of, and no row to its place: not listed.
+    const other: OmniTab = { id: "t6", label: "Gizmo", url: "/apps/gizmo", kind: "app", icon: null, home: false };
+    expect(rankLocal("standup-r", src({ places: [app], tabs: [onApp, other] }), NOW, { inline: false }).rows.some((x) => x.tabId === "t6")).toBe(false);
+  });
+
+  test("a tab taking a learned row keeps its learned rank above history (D1740)", () => {
+    const sc: OmniShortcut = { text: "down", kind: "url", href: "https://dl.example.com/", name: "Downloads", n: 1, last: NOW };
+    const visits = [visit(sc.href, { title: "Downloads" }), visit("https://other.example.com/down", { title: "down", count: 40 })];
+    const r = rankLocal("down", src({ visits, shortcuts: [sc], tabs: [webTab("t7", sc.href, "Downloads")] }), NOW, { inline: false });
+    expect(r.rows.map((x) => x.kind)).toEqual(["search", "tab", "url"]);
+    expect(r.rows[1]).toMatchObject({ tabId: "t7", learned: true });
   });
 
   test("a shell page's destination: decoded, its params and a trailing slash aside", () => {
@@ -530,6 +557,17 @@ describe("the next key, while its answer is pending", () => {
     const next = carryOver(shown, rankLocal("zqy", sources, NOW, { inline: true }).rows, "zqy");
     expect(next.map((x) => x.kind)).toEqual(["search", "app"]);
     expect(dropStale(next, "zqy", null).map((x) => x.kind)).toEqual(["search"]);
+  });
+
+  test("a held row learned for an earlier text loses that rank though it still matches (D1740)", () => {
+    const sc: OmniShortcut = { text: "n", kind: "file", href: notesMd.href, name: "notes.md", sub: "~", path: notesMd.path, n: 1, last: NOW };
+    const shown = rankLocal("n", src({ shortcuts: [sc] }), NOW, { inline: false }).rows;
+    expect(shown.find((x) => x.href === notesMd.href)?.learned).toBe(true);
+    const next = carryOver(shown, rankLocal("no", src({ shortcuts: [sc] }), NOW, { inline: false }).rows, "no");
+    expect(next.find((x) => x.href === notesMd.href)?.learned).toBe(false);
+    // So an exact name that lands outranks it, as when "no" is typed at once.
+    const exactNo = file("no");
+    expect(mergeLanded(dropStale(next, "no", null), [exactNo], "no", { inlined: false, inList: false }).map((x) => x.name)).toEqual(["no", "no", "notes.md"]);
   });
 
   test("row 1 switches at once (here to the typed address); the search row stays last", () => {

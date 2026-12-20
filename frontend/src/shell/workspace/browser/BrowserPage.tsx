@@ -228,7 +228,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         // load the field sent (its address, or the first finish after that
         // load began: a redirect); a title arriving later only names it.
         // A sent load native never began is spent after a while.
-        if (typedLoad.current && Date.now() - typedLoad.current.at > TYPED_LOAD_MS) typedLoad.current = null;
+        if (typedLoad.current && !typedLoad.current.started && Date.now() - typedLoad.current.at > TYPED_LOAD_MS) typedLoad.current = null;
         const sent = typedLoad.current;
         if (e.loading) {
           if (failedUrl.current === e.url) failedUrl.current = null;

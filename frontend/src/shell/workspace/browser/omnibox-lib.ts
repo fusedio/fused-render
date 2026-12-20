@@ -572,11 +572,12 @@ export function carryOver(shown: readonly OmniRow[], fresh: readonly OmniRow[], 
   for (const r of shown) {
     if (r.kind === "go" || r.kind === "search" || r.pasted) continue;
     const matches = rowMatches(r, typed);
-    // A held learned row was learned for an earlier text (one learned for
-    // this text came in `local`): as stale, it is no longer learned (D1740).
     if (!take(r)) continue;
-    if (matches) matching.push(r);
-    else stale.push(r.learned ? { ...r, learned: false } : r);
+    // A held learned row was learned for an earlier text (one learned for
+    // this text came in `local`): it is no longer learned (D1740).
+    const held = r.learned ? { ...r, learned: false } : r;
+    if (matches) matching.push(held);
+    else stale.push(held);
   }
   const extra = tail ? 1 : 0;
   const total = Math.min(max, Math.max(shown.length, 1 + local.length + matching.length + extra));
@@ -640,37 +641,43 @@ export function rankLocal(
   }
   // Open tabs: a browser tab by its page and its title, any other by its
   // label; a little above history of the same tier.
+  // A tab the text does not name is kept too, at -1 (left out below unless a
+  // row to its place takes it): it still replaces that row (D1740).
   const tabs: OmniRow[] = [];
   for (const t of src.tabs) {
     const web = tabWebUrl(t);
     const tier = allTier(tokens, (w) => Math.max(nameTier(w, t.label), web ? urlTier(w, web, t.label) : 0));
-    if (tier) tabs.push(tabRow(t, tier * TIER + 2000, src));
+    tabs.push(tabRow(t, tier ? tier * TIER + 2000 : -1, src));
   }
 
   // ---- dedupe by destination: an open tab beats any other row to it, and
-  // carries its score; else the best-scored row wins ----
+  // carries its score and its learned rank; else the best-scored row wins ----
   const byDest = new Map<string, OmniRow>();
   for (const r of tabs) {
     const had = byDest.get(r.dest);
     if (!had || had.score < r.score) byDest.set(r.dest, r);
   }
+  const intoTab = (tab: OmniRow, r: OmniRow) => {
+    tab.score = Math.max(tab.score, r.score);
+    if (r.learned) tab.learned = true;
+  };
   for (const r of cands) {
     // An open tab on an app's own app page is that app too.
     const onTab = r.alias ? byDest.get(r.alias) : undefined;
     if (onTab?.kind === "tab") {
-      onTab.score = Math.max(onTab.score, r.score);
+      intoTab(onTab, r);
       continue;
     }
     const had = byDest.get(r.dest);
     if (!had) byDest.set(r.dest, r);
-    else if (had.kind === "tab") had.score = Math.max(had.score, r.score);
+    else if (had.kind === "tab") intoTab(had, r);
     // A history row keeps Shift+Delete when a shortcut to it scored higher.
     else if (had.score < r.score) byDest.set(r.dest, { ...r, canForget: r.canForget || had.canForget });
     else if (r.canForget && !had.canForget) byDest.set(r.dest, { ...had, canForget: true });
   }
   // By how well the text names it first (across kinds: an exact folder name
   // beats a word deep in an app's title), then visits, recency, the rest.
-  const ranked = [...byDest.values()].sort((a, b) => quality(b, text) - quality(a, text) || b.score - a.score);
+  const ranked = [...byDest.values()].filter((r) => r.score >= 0).sort((a, b) => quality(b, text) - quality(a, text) || b.score - a.score);
 
   // ---- row 1 ----
   const fill = opts.inline || opts.accepted ? inlineFill(typed, src, now, opts.accepted === true) : null;
@@ -735,6 +742,9 @@ function strippedTyped(typed: string): string | null {
 export function typedVisit(typed: string, visits: readonly OmniVisit[], now: number, next: string | null): OmniRow | null {
   const t = strippedTyped(typed);
   if (!t) return null;
+  // The host in any case; the path and query only as typed (D1740).
+  const at = t.search(/[/?#]/);
+  const kept = typed.trim().replace(/^www\./i, "").replace(/(.)\/$/, "$1");
   let exact: { v: OmniVisit; f: number } | null = null;
   let onHost: { v: OmniVisit; f: number } | null = null;
   for (const v of visits) {
@@ -742,6 +752,7 @@ export function typedVisit(typed: string, visits: readonly OmniVisit[], now: num
     const p: UrlParts = partsOf(v.url);
     const f: number = frecency(v, now);
     if (p.lowStripped === t) {
+      if (at !== -1 && p.stripped.slice(at) !== kept.slice(at)) continue;
       if (!exact || f > exact.f) exact = { v, f };
       continue;
     }
