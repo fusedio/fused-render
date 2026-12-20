@@ -9,7 +9,7 @@ import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
 import { Input } from "@platform/shadcn/ui/input";
 import { settleConfirm, useConfirm } from "./ask";
-import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS } from "./shell";
+import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "./shell";
 
 export function Confirm() {
   const c = useConfirm();
@@ -32,7 +32,7 @@ export function Confirm() {
   }, [c]);
   return (
     <Dialog open={!!c} modal={false} onOpenChange={(open) => { if (!open && c) settleConfirm(c.id, false); }}>
-      <DialogContent showCloseButton={false} id="cmodal" role="alertdialog" className={cn(DIALOG_CLASS, "z-[60] flex flex-col sm:max-w-[420px]")}>
+      <DialogContent showCloseButton={false} id="cmodal" role="alertdialog" className={cn(DIALOG_CLASS, "z-[60]", POPOVER_SIZE)}>
         <DialogHeader className={HEADER_CLASS}>
           <DialogTitle id="cmtitle">{c?.title ?? "Delete?"}</DialogTitle>
           {/* !: .bots-page [data-slot=dialog-description] in bots.css mutes every description; a confirm's text is the point. */}

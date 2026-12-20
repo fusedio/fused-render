@@ -51,9 +51,18 @@ describe("parseRgba", () => {
     expect(parseRgba("transparent")).toEqual([0, 0, 0, 0]);
   });
 
+  test("oklab / oklch: a shadcn scrim (`bg-black/10` computes to oklab) is a see-through black, not an opaque cover", () => {
+    expect(parseRgba("oklab(0 0 0 / 0.1)")).toEqual([0, 0, 0, 0.1]);
+    expect(parseRgba("oklab(1 0 0)")).toEqual([255, 255, 255, 1]);
+    expect(parseRgba("oklch(1 0 0 / 0.1)")).toEqual([255, 255, 255, 0.1]);
+    expect(parseRgba("oklch(0.205 0 0)")).toEqual([23, 23, 23, 1]);
+    expect(parseRgba("oklab(50% none none / 40%)")?.[3]).toBe(0.4);
+  });
+
   test("what it cannot read is null", () => {
     expect(parseRgba("")).toBeNull();
-    expect(parseRgba("oklch(0.5 0.1 200)")).toBeNull();
+    expect(parseRgba("lab(50 10 10)")).toBeNull();
+    expect(parseRgba("oklab(0 0)")).toBeNull();
   });
 });
 

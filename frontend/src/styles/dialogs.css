@@ -464,3 +464,11 @@
     transform: rotate(360deg);
   }
 }
+
+/* ---- The shadcn dialog shell (platform/ui/dialog-shell.ts) ----------------
+   The bots' dialogs and the browser profiles' (D1741). They portal onto
+   <body>, so their surface is pinned here per theme rather than left to the
+   shell's --popover (dark grey): near-black in dark, white in light. Moved
+   from apps/bots/styles/bots.css, which only the bots page loads. */
+.bots-dialog { background: #0a0a0a; color: #fafafa; }
+[data-theme="light"] .bots-dialog { background: #ffffff; color: #1b1d21; }
