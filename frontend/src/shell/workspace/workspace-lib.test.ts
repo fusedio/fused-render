@@ -3,6 +3,8 @@ import { appLandingUrl } from "@platform/lib/appLanding";
 import { chatUrl } from "@platform/lib/queue";
 import { owedNow } from "@platform/lib/workspace-bridge";
 import {
+  panelWebLinkUrl,
+  webLinkProfile,
   adoptLegacyRight,
   adoptedRun,
   botsOpenListener,
@@ -1913,5 +1915,39 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
     expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
+});
+
+
+describe("a web link in the right panel's chat (D1742)", () => {
+  const click = (over: Partial<Parameters<typeof panelWebLinkUrl>[0]> = {}) => ({
+    type: "click",
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    href: "https://en.wikipedia.org/wiki/Cat",
+    resolved: "https://en.wikipedia.org/wiki/Cat",
+    download: false,
+    ...over,
+  });
+  test("a plain click, a modified click or the middle button opens it by the open rule", () => {
+    expect(panelWebLinkUrl(click())).toBe("https://en.wikipedia.org/wiki/Cat");
+    expect(panelWebLinkUrl(click({ metaKey: true }))).toBe("https://en.wikipedia.org/wiki/Cat");
+    expect(panelWebLinkUrl(click({ type: "auxclick", button: 1 }))).toBe("https://en.wikipedia.org/wiki/Cat");
+  });
+  test("left alone: taken by a component, Alt, a download, not http(s), the right button", () => {
+    expect(panelWebLinkUrl(click({ defaultPrevented: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ altKey: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ download: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ href: "file:///tmp/x", resolved: "file:///tmp/x" }))).toBeNull();
+    expect(panelWebLinkUrl(click({ href: "mailto:a@b.c", resolved: "mailto:a@b.c" }))).toBeNull();
+    expect(panelWebLinkUrl(click({ type: "auxclick", button: 2 }))).toBeNull();
+  });
+  test("its profile: the panel's web chat's from the host's own document, else none (the last used)", () => {
+    expect(webLinkProfile(true, "bp_000000000002")).toBe("bp_000000000002");
+    expect(webLinkProfile(true, null)).toBeNull();
+    expect(webLinkProfile(false, "bp_000000000002")).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ import {
   type CurrentAppEntry,
 } from "@platform/lib/api";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { canvasRowHref } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
@@ -310,7 +311,13 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   history = { ...history, visits: visits.slice(0, VISITS_MAX) };
   if (via) {
     void postProfileVisit({ profile: via.profile, url, title: v.title, typed: v.typed, bump, chat: via.chat })
-      .then((r) => via.done?.(r?.site ?? null))
+      .then((r) => {
+        // The chat's origin moved to this site just now (its first real site
+        // after a blank or search start): the chat was "started on" it, so
+        // the site enters Recents (default D8). A plain visit never does.
+        if (r?.origin?.changed && !r.origin.provisional) noteSiteOpened(r.origin.path);
+        via.done?.(r?.site ?? null);
+      })
       .catch(() => undefined);
     return;
   }

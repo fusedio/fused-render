@@ -101,7 +101,8 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { browserTabsActive } from "@platform/lib/browser-native";
 import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@platform/lib/browser-profiles";
-import { siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
+import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
+import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { browserPageUrl, chatOf, keptOf, profileOf, webUrlOf } from "./browser/browser-lib";
 import { webChatHref } from "@shell/claude-rail/claude-rail-lib";
@@ -199,6 +200,8 @@ import {
   tabKindOf,
   tabLabel,
   urlFileLeaf,
+  panelWebLinkUrl,
+  webLinkProfile,
   type RightView,
 } from "./workspace-lib";
 
@@ -1137,7 +1140,7 @@ export default function WorkspaceHost({
       // Browser tabs on (SPEC §58): a web page opens as a tab of this window.
       // …in the PROFILE of the web chat the right panel shows, when the link
       // came from the panel (D1742; scope D3), else the last used.
-      if (browserCtl.current) browserCtl.current.open(n.href, { profile: opts?.from && opts.from !== window ? null : panelWebProfile() });
+      if (browserCtl.current) browserCtl.current.open(n.href, { profile: webLinkProfile(!opts?.from || opts.from === window, panelWebProfile()) });
       else window.open(n.href, "_blank", "noopener");
       return;
     }
@@ -1145,6 +1148,7 @@ export default function WorkspaceHost({
     // every open (a bookmark, a new tab's pick, a hop): one push, on the page
     // it ends on — and the arm that open took follows that address.
     const url = gitSideAsMode(n.url);
+    noteWebChatSite(url);
     const armed = taken && url !== n.url && taken.url === n.url ? { ...taken, url } : taken;
     // The setup wizard is the whole window (App), never a tab: an ordinary
     // push here (the sink lets it through), and App shows it.
@@ -1734,7 +1738,13 @@ export default function WorkspaceHost({
   // address carries the chat from now on. A tab closed meanwhile is only told
   // to the server.
   const attachWebChat = (id: string, sid: string, profile: string | null, web: string | null) => {
-    void attachBrowserChat({ session: sid, profile, url: web }).catch(() => undefined);
+    // A chat started on a site: that site enters Recents (default D8) — not
+    // a blank or search start, whose origin is only provisional.
+    void attachBrowserChat({ session: sid, profile, url: web })
+      .then((r) => {
+        if (r?.origin?.path && !r.origin.provisional) noteSiteOpened(r.origin.path);
+      })
+      .catch(() => undefined);
     const t = st.tabs.get(id);
     if (!t) return;
     const frame = frames.get(id);
@@ -1758,6 +1768,17 @@ export default function WorkspaceHost({
 
   // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
   // null: no chat there, or one that is no web chat.
+  // A CHAT OPENED FOR A SITE (default D8): every door to a web chat's tab
+  // (`/browser?…&chat=<session>`: the rail, a Tasks row, Recents, a door in
+  // the panel) puts its origin site file in Recents.
+  const noteWebChatSite = (url: string) => {
+    if (!isBrowserUrl(url)) return;
+    const sid = chatOf(url);
+    if (!sid) return;
+    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
+    if (row?.web && isSiteFile(row.target)) noteSiteOpened(row.target);
+  };
+
   const panelWebProfile = (): string | null => {
     const v = parseRight(st.right);
     const sid = v?.kind === "chat" ? new URLSearchParams(v.query).get("session_id") : null;
@@ -2561,6 +2582,32 @@ export default function WorkspaceHost({
       live.current.open(n.url, { newTab: true });
     };
     document.addEventListener("click", onClick, true);
+    // A WEB LINK IN THE RIGHT PANEL'S CHAT (D1742) goes by the open rule, so
+    // it opens in the profile of the web chat shown there (`open`'s foreign
+    // arm) — never through the native link policy, which knows no profile.
+    // Bubble phase: a link a component took (a path, a remote link) is its own.
+    const onPanelLink = (e: MouseEvent) => {
+      if (!browserCtl.current) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || !a.closest(".ws-panel-chat")) return;
+      const href = panelWebLinkUrl({
+        type: e.type,
+        button: e.button,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        defaultPrevented: e.defaultPrevented,
+        href: a.getAttribute("href"),
+        resolved: a.href,
+        download: a.hasAttribute("download"),
+      });
+      // Only a web page: a link to the app's own pages is the new-tab rule's.
+      if (!href || normalizeOpenUrl(href, location.href)?.kind !== "foreign") return;
+      e.preventDefault();
+      live.current.open(href);
+    };
+    document.addEventListener("click", onPanelLink);
+    document.addEventListener("auxclick", onPanelLink);
     // A WINDOW OPENED ON AN APP OR A CANVAS opens it (`bootOpenStamp`): read
     // off the boot URL before the first mirror writes `_tabs` into it, once
     // for the document (a remount finds `_tabs` there, and the guard).
@@ -2597,6 +2644,8 @@ export default function WorkspaceHost({
       delete window._fusedClaudeAsk;
       window.removeEventListener("popstate", onPop);
       document.removeEventListener("click", onClick, true);
+      document.removeEventListener("click", onPanelLink);
+      document.removeEventListener("auxclick", onPanelLink);
       for (const id of Array.from(wiring.keys())) unwire(id);
     };
   }, []);

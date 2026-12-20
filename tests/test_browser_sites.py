@@ -247,7 +247,7 @@ def test_roaming_keeps_the_origin_and_moves_the_last_page(profile):
     sites.record_visit(profile, "https://en.wikipedia.org/wiki/Dog", "Dog", chat="sess-1", now=11)
     out = sites.record_visit(profile, "https://www.yahoo.com/", "Yahoo", chat="sess-1", now=12)
     origin = os.path.join(profile["path"], "en.wikipedia.org.fusedsite")
-    assert out["origin"] == {"path": origin, "provisional": False}
+    assert out["origin"] == {"path": origin, "provisional": False, "changed": False}
     rec = sites.web_record("sess-1")
     assert rec["origin"] == origin
     assert rec["last_url"] == "https://www.yahoo.com/" and rec["title"] == "Yahoo"
@@ -265,12 +265,14 @@ def test_blank_start_then_search_then_first_site(profile):
     assert out == {"origin": {"path": google, "provisional": True}}
     assert os.path.isfile(google)
     out = sites.record_visit(profile, "https://www.google.com/search?q=cats", "cats", chat="sess-2", now=2)
-    assert out["origin"] == {"path": google, "provisional": True}, "never leaves for a search page"
+    assert out["origin"] == {"path": google, "provisional": True, "changed": False}, \
+        "never leaves for a search page"
     out = sites.record_visit(profile, "https://www.bing.com/search?q=x", "x", chat="sess-2", now=3)
     assert out["origin"]["provisional"] is True
     out = sites.record_visit(profile, "https://en.wikipedia.org/wiki/Cat", "Cat", chat="sess-2", now=4)
     wiki = os.path.join(profile["path"], "en.wikipedia.org.fusedsite")
-    assert out["origin"] == {"path": wiki, "provisional": False}
+    # `changed`: the origin moved here just now (the page notes it in Recents).
+    assert out["origin"] == {"path": wiki, "provisional": False, "changed": True}
     # The trail so far moved with it, and the search file no longer holds the chat.
     trail = _file(profile, "en.wikipedia.org")["chats"]["sess-2"]["trail"]
     assert [s["url"] for s in trail] == ["https://www.google.com/search?q=cats",
@@ -279,7 +281,7 @@ def test_blank_start_then_search_then_first_site(profile):
     assert "sess-2" not in _file(profile, "google.com")["chats"]
     # …once: the next site does not move it again.
     out = sites.record_visit(profile, "https://github.com/", "GitHub", chat="sess-2", now=5)
-    assert out["origin"] == {"path": wiki, "provisional": False}
+    assert out["origin"] == {"path": wiki, "provisional": False, "changed": False}
     assert sites.web_record("sess-2")["provisional"] is False
 
 
@@ -296,7 +298,7 @@ def test_typed_site_after_a_blank_start_is_the_origin(profile):
     sites.attach("sess-4", profile, "", now=1)
     out = sites.record_visit(profile, "https://fused.io/", "Fused", typed=True, chat="sess-4", now=2)
     assert out["origin"] == {"path": os.path.join(profile["path"], "fused.io.fusedsite"),
-                             "provisional": False}
+                             "provisional": False, "changed": True}
 
 
 def test_attach_again_keeps_the_first_origin(profile):

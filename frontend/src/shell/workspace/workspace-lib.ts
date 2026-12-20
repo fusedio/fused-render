@@ -388,6 +388,30 @@ export function newTabClickUrl(c: NewTabClick, base: string, here: string): stri
   return url;
 }
 
+/**
+ * A WEB LINK PRESSED IN THE RIGHT PANEL'S CHAT (D1742): the web address it
+ * opens as a browser tab by the host's open rule — in the PROFILE of the web
+ * chat the panel shows (`webLinkProfile`) — else null (left alone). The chat's
+ * links are plain `target=_blank` anchors that would otherwise leave through
+ * the native window's link policy, which knows no profile. A plain click or a
+ * new-tab gesture (⌘/Ctrl, the middle button); never one a component took,
+ * Alt, a `download`, or anything but http(s).
+ */
+export function panelWebLinkUrl(c: Omit<NewTabClick, "target" | "isMac" | "shiftKey">): string | null {
+  if (c.defaultPrevented || c.download || c.altKey || c.href === null) return null;
+  const gesture = c.type === "auxclick" ? c.button === 1 : c.type === "click" && c.button === 0;
+  if (!gesture || !/^https?:\/\//i.test(c.resolved)) return null;
+  return c.resolved;
+}
+
+/** WHICH PROFILE A WEB LINK OPENS IN (D1742): a link from the host's own
+ *  document (the right panel) takes the profile of the web chat the panel
+ *  shows; from a tab's page, or with no web chat there, none — the browser
+ *  host then takes the last used. */
+export function webLinkProfile(fromOwnDocument: boolean, panelChatProfile: string | null): string | null {
+  return fromOwnDocument ? panelChatProfile : null;
+}
+
 /** A url's `_mode`, "" when it names none. */
 function modeOf(url: string): string {
   return new URLSearchParams(splitUrl(url).query).get("_mode") ?? "";

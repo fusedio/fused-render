@@ -7928,7 +7928,7 @@ export function postProfileVisit(body: {
   typed?: boolean;
   bump?: boolean;
   chat?: string | null;
-}): Promise<{ site: BrowserSiteRef | null; origin?: { path: string; provisional: boolean } }> {
+}): Promise<{ site: BrowserSiteRef | null; origin?: { path: string; provisional: boolean; changed?: boolean } }> {
   const { chat, profile, ...rest } = body;
   return postJson("/api/browser/visit", { ...rest, ...(profile ? { profile } : {}), ...(chat ? { chat } : {}) });
 }
