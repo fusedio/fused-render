@@ -1737,9 +1737,11 @@ export default function WorkspaceHost({
     void attachBrowserChat({ session: sid, profile, url: web }).catch(() => undefined);
     const t = st.tabs.get(id);
     if (!t) return;
-    const win = frames.get(id)?.contentWindow ?? null;
+    const frame = frames.get(id);
+    const win = frame?.contentWindow ?? null;
     try {
-      const href = win ? win.location.href : t.url;
+      // Same-origin path + query (`readFrameLoc`), as every tab url is kept.
+      const href = (win ? readFrameLoc(frame) : null) ?? t.url;
       if (!isBrowserUrl(href) || chatOf(href) === sid) return;
       const next = browserPageUrl(webUrlOf(href), { ...keptOf(href), chat: sid });
       // The frame's own address (its replaceState reports to `readTab`), else
