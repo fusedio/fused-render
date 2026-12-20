@@ -384,7 +384,7 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 /* The hover affordances assume a bubble narrower than the thread: on a full-width bubble the react/reply pair and the time move inside its top-right corner. */
 .bots-page .msg.md:has(> .wide) .acts { left: auto; right: 10px; top: 10px; transform: none; margin: 0; }
 .bots-page .msg.md:has(> .wide) .when { left: auto; right: 64px; top: 10px; transform: none; }
-/* A reply holding a wide table (md.ts wrapWide, D1722): the message drops its own bubble and stacks full-width blocks. Each run
+/* A reply holding a wide table (md.ts wrapWide, D1723): the message drops its own bubble and stacks full-width blocks. Each run
    of prose is a .seg that wears the bubble; the table is a bordered .tpanel with a title bar. The :has() chain outranks
    the .thought/.done/.question card backgrounds declared further down. */
 .bots-page .msg.md:has(> .tpanel), .bots-page .msg.thought.md:has(> .tpanel), .bots-page .msg.done.md:has(> .tpanel), .bots-page .msg.question.md:has(> .tpanel) {
