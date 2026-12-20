@@ -14477,7 +14477,7 @@ off side.
   restore); ONE such death restores again next time (a force-quit or a kill
   in the first seconds is no crash loop), and only after TWO in a row does a
   launch skip the restore and open Home, its windows going on the recently
-  closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
+  closed list (WS-60) so Reopen Closed Window / ⌘⇧T bring them back — a
   skipped session is never lost (one the list could not take holds the
   file, unsaved over, until it can). Each window comes back at its size and
   place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
@@ -14551,16 +14551,16 @@ off side.
   it with its host path, its whole strip. The app closing its windows to
   quit, relaunch, switch engines or turn windows off adds nothing, nor does
   a tab the host closes on its own (a tab yielding to another on its page).
-- **WS-61 Reopen** (D1593). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
-  Tasks) reopens the newest entry, wherever the keyboard is in the window
-  (the host or any tab's frame, read by its physical key — it types "ˇ" on a
-  Mac — a text field's focus included, and taken so nothing is typed): a tab
+- **WS-61 Reopen** (D1593, D1720). ⌘⇧T (Command+Shift+T, Chrome's key;
+  Window → Tasks is ⌥⇧T) reopens the newest entry, wherever the keyboard is
+  in the window (the host or any tab's frame, read by its physical key, a
+  text field's focus included, and taken so nothing else acts on it): a tab
   goes back into THIS window's strip at its old index, clamped into its own
   group — a pin comes back a pin, among the shared pins of every window —
   and a page the strip already shows is shown instead of opened twice (the
   open rules; a closed pin found as a window's own tab is pinned again); a
   window opens a new window on its strip (in a browser, a new browser tab
-  on it). The desktop app's File menu has Reopen Closed Tab (⌥⇧T) and
+  on it). The desktop app's File menu has Reopen Closed Tab (⌘⇧T) and
   Reopen Closed Window (the newest window entry; tab entries stay), the
   Dock menu Reopen Closed Window, each greyed with nothing to reopen. A
   press a page took never reaches the menu, so one press reopens one thing;

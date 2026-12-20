@@ -5,7 +5,7 @@ A tab closed in a workspace strip (its ×, ⌘W, Delete, its menu's Close) is
 pushed by the host page (``POST /api/workspace/closed``); a native window the
 user closed (the red button, ⌘W on Home alone, File → Close Window — never the
 app tearing its windows down for a quit or a relaunch) is pushed by the window
-manager in this same process (`push`). ⌥⇧T, File → Reopen Closed Tab and Reopen
+manager in this same process (`push`). ⌘⇧T, File → Reopen Closed Tab and Reopen
 Closed Window take the newest entry off (`pop`, ``POST
 /api/workspace/closed/pop``) and reopen it.
 
