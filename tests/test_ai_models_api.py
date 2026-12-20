@@ -1749,7 +1749,7 @@ def test_a_diffusers_video_pipeline_is_supported_but_has_no_engine(client, hub, 
 
 def test_a_genuine_image_to_image_repo_keeps_its_label_and_gets_no_load(client, hub):
     """D1235: `image-to-image` now maps to IMAGE_GENERATION in tasks.py (the
-    hub_catalog spec — the FLUX.2-klein family and the mflux edit path do
+    tags table — the FLUX.2-klein family and the mflux edit path do
     take a base image), so the CLAIM is one the app can act on. This repo
     still gets no Load, though: it carries no decisive diffusers/mlx format
     evidence, so `_engine` cannot name a runner for it (see `_engine`'s
