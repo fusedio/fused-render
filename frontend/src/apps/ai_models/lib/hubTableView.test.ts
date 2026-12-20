@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ageLabel, downloadedVariantLabel, hubWaitSlowLabel, hubWaitStageText, matchCell, matchRowTip, matchScoreInt, matchTitle, nextPoolPhase, pagesFetchedLabel, poolBuildBanner, popLabel, quantLabel, shouldSkipHubWait, splitRepoId, variantIsDownloadable, verdictGlyph } from "./hubTableView";
+import { ageLabel, downloadedVariantLabel, hubWaitSlowLabel, hubWaitStageText, matchCell, matchRowTip, matchScoreInt, matchTitle, popLabel, quantLabel, shouldSkipHubWait, splitRepoId, variantIsDownloadable, verdictGlyph } from "./hubTableView";
 import type { AiFitVerdict, HubMatchAxis } from "@platform/lib/api";
 
 // Every cell rule the search screen draws a value from, tested as a pure
@@ -316,104 +316,6 @@ describe("verdictGlyph", () => {
   });
 });
 
-describe("poolBuildBanner", () => {
-  const now = 1_700_000_000_000;
-
-  it("is null when the pool is ready", () => {
-    expect(poolBuildBanner("ready", null, null, now)).toBeNull();
-  });
-
-  it("is null when there is no pool at all", () => {
-    expect(poolBuildBanner("none", null, null, now)).toBeNull();
-  });
-
-  it("is null when poolState is undefined (older API response)", () => {
-    expect(poolBuildBanner(undefined, null, null, now)).toBeNull();
-  });
-
-  it("reports pages built so far while building", () => {
-    expect(poolBuildBanner("building", 4, null, now)).toBe(
-      "Building the full catalog for this capability (4 pages so far)… showing live Hub results until it finishes.",
-    );
-  });
-
-  it("singularizes 'page' for exactly one page done", () => {
-    expect(poolBuildBanner("building", 1, null, now)).toBe(
-      "Building the full catalog for this capability (1 page so far)… showing live Hub results until it finishes.",
-    );
-  });
-
-  it("treats a missing pagesDone as zero while building", () => {
-    expect(poolBuildBanner("building", null, null, now)).toBe(
-      "Building the full catalog for this capability (0 pages so far)… showing live Hub results until it finishes.",
-    );
-  });
-
-  it("reports a short countdown when blocked", () => {
-    const blockedUntil = now / 1000 + 45; // epoch seconds, 45s out
-    expect(poolBuildBanner("blocked", null, blockedUntil, now)).toBe(
-      "Hub rate limit hit; the full catalog resumes after 45s. Showing live results.",
-    );
-  });
-
-  it("falls back to 'shortly' when blockedUntil is missing or already past", () => {
-    expect(poolBuildBanner("blocked", null, null, now)).toBe(
-      "Hub rate limit hit; the full catalog resumes after shortly. Showing live results.",
-    );
-    const past = now / 1000 - 10;
-    expect(poolBuildBanner("blocked", null, past, now)).toBe(
-      "Hub rate limit hit; the full catalog resumes after shortly. Showing live results.",
-    );
-  });
-});
-
-describe("pagesFetchedLabel", () => {
-  it("shows a connecting placeholder before any page has landed", () => {
-    expect(pagesFetchedLabel(null)).toBe("connecting to the Hub…");
-    expect(pagesFetchedLabel(undefined)).toBe("connecting to the Hub…");
-    expect(pagesFetchedLabel(0)).toBe("connecting to the Hub…");
-  });
-
-  it("singularizes 'page' for exactly one", () => {
-    expect(pagesFetchedLabel(1)).toBe("1 page fetched");
-  });
-
-  it("pluralizes for more than one", () => {
-    expect(pagesFetchedLabel(4)).toBe("4 pages fetched");
-  });
-});
-
-describe("nextPoolPhase", () => {
-  it("goes to building whenever poolState is building, from any phase", () => {
-    expect(nextPoolPhase("hidden", "building")).toBe("building");
-    expect(nextPoolPhase("building", "building")).toBe("building");
-    expect(nextPoolPhase("done", "building")).toBe("building");
-  });
-
-  it("only reaches done by leaving building for ready", () => {
-    expect(nextPoolPhase("building", "ready")).toBe("done");
-  });
-
-  it("never celebrates a pane that opened already ready", () => {
-    expect(nextPoolPhase("hidden", "ready")).toBe("hidden");
-  });
-
-  it("holds done until the component's timer clears it", () => {
-    expect(nextPoolPhase("done", "ready")).toBe("done");
-    expect(nextPoolPhase("done", "none")).toBe("done");
-    expect(nextPoolPhase("done", undefined)).toBe("done");
-  });
-
-  it("is hidden for blocked/none/undefined outside a hold", () => {
-    expect(nextPoolPhase("hidden", "blocked")).toBe("hidden");
-    expect(nextPoolPhase("hidden", "none")).toBe("hidden");
-    expect(nextPoolPhase("hidden", undefined)).toBe("hidden");
-    expect(nextPoolPhase("building", "blocked")).toBe("hidden");
-  });
-});
-
-
-
 describe("downloadedVariantLabel", () => {
   it("names the plain quant for the default variant", () => {
     expect(
@@ -539,7 +441,7 @@ describe("hubWaitStageText", () => {
 
   it("Size stage folds in ram/runner facts when the caller has them", () => {
     expect(
-      hubWaitStageText("size", "huggingface.co", false, { ramGb: 26.4, runnerCount: 4 }),
+      hubWaitStageText("size", "huggingface.co", { ramGb: 26.4, runnerCount: 4 }),
     ).toEqual({
       line: "Sizing each model for this Mac",
       sub: "26.4 GB of unified memory, 4 runners installed",
@@ -548,7 +450,7 @@ describe("hubWaitStageText", () => {
 
   it("Size stage singularizes one runner", () => {
     expect(
-      hubWaitStageText("size", "huggingface.co", false, { ramGb: 26.4, runnerCount: 1 }),
+      hubWaitStageText("size", "huggingface.co", { ramGb: 26.4, runnerCount: 1 }),
     ).toEqual({
       line: "Sizing each model for this Mac",
       sub: "26.4 GB of unified memory, 1 runner installed",
@@ -561,40 +463,12 @@ describe("hubWaitStageText", () => {
       sub: "memory fit first, then speed, freshness, popularity",
     });
   });
-
-  // D1273: when the pool is (or was last seen) ready, the search never hits
-  // the Hub at all — the "hub" stage copy must say so instead of claiming
-  // to ask a host it never contacts.
-  it("Hub stage reads as a local catalog search when the pool is ready", () => {
-    expect(hubWaitStageText("hub", "huggingface.co", true)).toEqual({
-      line: "Searching the local catalog",
-      sub: "every model on the Hub this Mac can run, already on disk",
-    });
-  });
-
-  it("a ready pool does not change the size/rank stages' copy", () => {
-    expect(hubWaitStageText("size", "huggingface.co", true)).toEqual({
-      line: "Sizing each model for this Mac",
-      sub: "sized against this Mac's memory",
-    });
-    expect(hubWaitStageText("rank", "huggingface.co", true)).toEqual({
-      line: "Ranking for this Mac",
-      sub: "memory fit first, then speed, freshness, popularity",
-    });
-  });
 });
 
 describe("hubWaitSlowLabel", () => {
   it("names the live seconds count", () => {
     expect(hubWaitSlowLabel(12)).toBe("The Hub is slow right now. 12 s and counting.");
     expect(hubWaitSlowLabel(47)).toBe("The Hub is slow right now. 47 s and counting.");
-  });
-
-  // D1273: a ready-pool wait never touches the Hub, so the slow line must
-  // not blame it — only ranking could plausibly still be running long.
-  it("does not blame the Hub when the pool is ready", () => {
-    expect(hubWaitSlowLabel(12, true)).toBe("Still ranking. 12 s and counting.");
-    expect(hubWaitSlowLabel(47, true)).toBe("Still ranking. 47 s and counting.");
   });
 });
 

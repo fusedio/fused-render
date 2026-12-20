@@ -1,7 +1,7 @@
-"""Hub `config.json` harvest, cached in the hub-catalog store's own parquet
-table (`hub_catalog_config.HubCatalogConfig.metadata_dir`), keyed by repo id
-(SPEC AI-17, D518; migrated off a single JSON file per docs/HUB_CATALOG_SPEC.md
-item 5).
+"""Hub `config.json` harvest, cached in its own parquet table under
+`<home>/hub_catalog/metadata` (the directory name predates the removal of the
+on-device Hub catalog and is kept so already-harvested data survives), keyed
+by repo id (SPEC AI-17, D518).
 
 **Why this exists.** `hub_cache.has_vision_tower` and every KV-cache/fit
 computation in `fit.py` need a model's architecture facts — layer count,
@@ -17,9 +17,8 @@ themselves.
 
 **One HTTP GET, cached in a small repo-keyed parquet table + append log**
 (item 5): `_table_path()`/`_log_path()` under the catalog's `metadata_dir`,
-read with a fresh DuckDB connection per call (the same "never a long-lived
-connection" rule `hub_catalog.py` documents) and written under that module's
-`store_lock`. A single repo's `get()` writes one row to the LOG rather than
+read with a fresh DuckDB connection per call (never a long-lived
+connection) and written under this module's own `_store_lock`. A single repo's `get()` writes one row to the LOG rather than
 rewriting the whole table — `_upsert` — and the log is folded back into the
 table (`_compact`) once it grows past `_LOG_COMPACT_THRESHOLD` rows, so a
 store with thousands of harvested repos still costs one small append per
@@ -33,14 +32,9 @@ rather than discarding it. A corrupt or missing table/log file reads as
 present, its `repos` are folded into the new table on first access and the
 old file is renamed `.imported` so this only happens once.
 
-**13-day TTL, now a FALLBACK rather than the only freshness signal**
-(item 5). The primary freshness signal is `invalidate(repo_id)`, called by
-`hub_catalog_builder.refresh_capability_pool_delta` (item 4) for every repo
-its daily `lastModified` delta actually saw change — a repo tracked by some
-capability's pool is re-harvested the day its Hub metadata actually moves,
-not up to 13 days later. `TTL_SECONDS` still matters for a repo NO pool
-tracks at all (an id the on-device catalog has simply never indexed), where
-there is no delta signal to lean on; 13 days matches the analogous cache in
+**13-day TTL.** `invalidate(repo_id)` can force an earlier re-harvest, but
+nothing feeds it on a schedule any more, so `TTL_SECONDS` is the freshness
+signal; 13 days matches the analogous cache in
 the comparative study this build was derived from (`llmfit`, read-only
 reference, not vendored) — a `config.json` changes when a repo is
 re-published under the same id, which happens on the order of weeks, not
@@ -68,6 +62,8 @@ encode — is caught here and answered as "no metadata", the same contract
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 import os
 import time
@@ -75,8 +71,42 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fused_render.ai import hub_catalog
+from fused_render import _platform
 from fused_render.shell import storage
+
+@dataclasses.dataclass
+class _StoreConfig:
+    """Where the harvest lives: `<home>/hub_catalog/metadata`."""
+
+    dir: str = dataclasses.field(
+        default_factory=lambda: os.path.join(storage.home_dir(), "hub_catalog"))
+
+    @property
+    def metadata_dir(self) -> str:
+        return os.path.join(self.dir, "metadata")
+
+
+def _load_config() -> _StoreConfig:
+    return _StoreConfig()
+
+
+@contextlib.contextmanager
+def _store_lock(cfg: _StoreConfig):
+    """Mutual exclusion for writers (OS lock held by an open fd, so a crashed
+    writer releases it with its process; readers never take it). Two servers
+    sharing a home dir must not race a table rewrite."""
+    os.makedirs(cfg.metadata_dir, exist_ok=True)
+    f = open(os.path.join(cfg.metadata_dir, ".lock"), "a")
+    try:
+        _platform.flock(f)
+        yield
+    finally:
+        try:
+            _platform.funlock(f)
+        except OSError:
+            pass
+        f.close()
+
 
 #: `huggingface.co/{repo}/resolve/main/config.json` — the same URL shape a
 #: browser's "raw file" link uses, and (per AI-17's own text) a few KB, no
@@ -164,11 +194,11 @@ def _path() -> str:
     return os.path.join(storage.home_dir(), "ai_hub_metadata.json")
 
 
-def _table_path(cfg: hub_catalog.HubCatalogConfig) -> str:
+def _table_path(cfg: _StoreConfig) -> str:
     return os.path.join(cfg.metadata_dir, "repos.parquet")
 
 
-def _log_path(cfg: hub_catalog.HubCatalogConfig) -> str:
+def _log_path(cfg: _StoreConfig) -> str:
     return os.path.join(cfg.metadata_dir, "repos_log.parquet")
 
 
@@ -223,7 +253,7 @@ def _read_log_rows(path: str) -> list[tuple[str, str, int]]:
     return [(r[0], r[1], int(r[2])) for r in rows]
 
 
-def _write_table(cfg: hub_catalog.HubCatalogConfig, repos: dict) -> None:
+def _write_table(cfg: _StoreConfig, repos: dict) -> None:
     """Replace the WHOLE table with `repos` and clear the log — the
     full-replace path used by `_write`/`clear()`/the legacy import, always
     called with `store_lock` already held."""
@@ -245,7 +275,7 @@ def _write_table(cfg: hub_catalog.HubCatalogConfig, repos: dict) -> None:
         pass
 
 
-def _write_log_rows(cfg: hub_catalog.HubCatalogConfig,
+def _write_log_rows(cfg: _StoreConfig,
                      rows: list[tuple[str, str, int]]) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -261,7 +291,7 @@ def _write_log_rows(cfg: hub_catalog.HubCatalogConfig,
     os.replace(tmp, _log_path(cfg))
 
 
-def _merge_all_nolegacy(cfg: hub_catalog.HubCatalogConfig) -> dict:
+def _merge_all_nolegacy(cfg: _StoreConfig) -> dict:
     repos = _read_repo_rows(_table_path(cfg))
     for repo_id, payload, _seq in _read_log_rows(_log_path(cfg)):
         try:
@@ -273,7 +303,7 @@ def _merge_all_nolegacy(cfg: hub_catalog.HubCatalogConfig) -> dict:
     return repos
 
 
-def _maybe_import_legacy(cfg: hub_catalog.HubCatalogConfig) -> None:
+def _maybe_import_legacy(cfg: _StoreConfig) -> None:
     """Fold the old single-JSON store into the new table, once. Cheap no-op
     on every call after the first: the legacy file is renamed away as soon
     as it's imported, so the `os.path.exists` check below is the entire cost
@@ -281,7 +311,7 @@ def _maybe_import_legacy(cfg: hub_catalog.HubCatalogConfig) -> None:
     legacy = _path()
     if not os.path.exists(legacy):
         return
-    with hub_catalog.store_lock(cfg):
+    with _store_lock(cfg):
         if not os.path.exists(legacy):
             return  # another writer imported it first
         data = storage.read_json(legacy)
@@ -296,7 +326,7 @@ def _maybe_import_legacy(cfg: hub_catalog.HubCatalogConfig) -> None:
             pass
 
 
-def _merge_all(cfg: hub_catalog.HubCatalogConfig) -> dict:
+def _merge_all(cfg: _StoreConfig) -> dict:
     _maybe_import_legacy(cfg)
     return _merge_all_nolegacy(cfg)
 
@@ -306,7 +336,7 @@ def _load() -> dict:
     and never `None`: unlike `footprints`, a missing table and a corrupt one
     are not meaningfully different outcomes for THIS store (there is no
     machine-identity question to fail), so both simply start empty."""
-    cfg = hub_catalog.load_config()
+    cfg = _load_config()
     return {"repos": _merge_all(cfg)}
 
 
@@ -316,8 +346,8 @@ def _write(store: dict) -> None:
     one key, `_write(store)` back). Production's hot path (`get()`'s own
     single-repo write) uses `_upsert` instead, which appends to the log
     rather than paying this full rewrite on every call."""
-    cfg = hub_catalog.load_config()
-    with hub_catalog.store_lock(cfg):
+    cfg = _load_config()
+    with _store_lock(cfg):
         _write_table(cfg, store["repos"])
 
 
@@ -327,8 +357,8 @@ def _upsert(repo_id: str, entry: dict) -> None:
     Compacts the log into the table once it passes `_LOG_COMPACT_THRESHOLD`
     rows, so a long-running process doing many individual harvests never
     grows the log without bound."""
-    cfg = hub_catalog.load_config()
-    with hub_catalog.store_lock(cfg):
+    cfg = _load_config()
+    with _store_lock(cfg):
         rows = _read_log_rows(_log_path(cfg))
         next_seq = (rows[-1][2] + 1) if rows else 0
         rows.append((repo_id, json.dumps(entry), next_seq))
@@ -347,18 +377,14 @@ def _upsert(repo_id: str, entry: dict) -> None:
 
 def invalidate(repo_id: str) -> None:
     """Force the next `get()` call for `repo_id` to refetch, regardless of
-    how much of `TTL_SECONDS` remains — the item 4/5 delta-refresh hook:
-    `hub_catalog_builder.refresh_capability_pool_delta` calls this for every
-    repo its daily `lastModified` delta actually saw change, so a tracked
-    repo's harvested metadata goes stale on the day the Hub says it changed,
-    not up to 13 days later.
+    how much of `TTL_SECONDS` remains.
 
     Resets `fetchedAt` to `0.0` rather than deleting the entry, so `get()`'s
     existing stale-cache-fallback behaviour (a failed refetch still serves
     the last known-good `meta`) is unaffected — this is a freshness signal,
     not a forget. A repo with no entry yet is a no-op: there is nothing to
     invalidate, and `get()` will fetch it fresh on first ask regardless."""
-    cfg = hub_catalog.load_config()
+    cfg = _load_config()
     entry = _merge_all(cfg).get(repo_id)
     if not isinstance(entry, dict):
         return
