@@ -45,7 +45,8 @@ WebKit; the row there reads off and disabled.
 A dev checkout (`python -m fused_render.app`) has no bundle: run
 `native/build.sh arm64` once and point `FUSED_RENDER_CHROMIUM_ENGINE_DIR` at
 `native/out/FusedChromium`. The Chromium profile is
-`<base home>/chromium/profile/` for every host.
+`<base home>/chromium/profile/` for every host (browser profiles' stores
+are folders inside it: "Browser profiles" below).
 
 Rules the window layer follows:
 
@@ -96,6 +97,49 @@ Rules the window layer follows:
   Storage") did, and its name is compile-time in Chromium. The windows only
   ever show the local server, whose one cookie is the LAN pairing secret;
   file permissions guard the profile the way they guard the WKWebView store.
+
+## Browser profiles (D1741 / SPEC BT-15)
+
+The app's own pages use one store, the engine's global request context at
+`chromium.profile_dir()`. A browser tab of a browser profile keeps its
+cookies and site data in a store of its own, `<profile_dir()>/tab-<id>`
+(`chromium.profile_engine_dir`; which store a tab gets is
+`chromium.profile_store`, which asks `shell.browser_profiles.engine_store`
+when that module is there):
+
+* `-[FRChromiumView initWithFrame:engine:profilePath:]` (nil = the global
+  store) makes a view on that store; `chromium.mac.make_view(frame,
+  profile_path)` calls it. A store the engine refuses is no view, never
+  the global store in its place. `chromium.mac.profiles_supported()` probes
+  the selector: an engine without it puts every tab in the global store,
+  and the page's `hello` says `profiles: false`.
+* The engine keeps one `CefRequestContext` per store (a DIRECT child of
+  `root_cache_path`, not `Default`, not dot-prefixed; `validProfilePath:`)
+  with a user count, made on first use (`cache_path` = the store,
+  `persist_session_cookies`), with the automatic-downloads defaults the
+  global context gets at start-up repeated on it. Browsers are only created
+  asynchronously on it (`CreateBrowserSync` on a fresh context crashed in
+  #3018's spike).
+* A popup lives in its opener's context (CEF's rule); `browser_views` makes
+  its view for the opener's store, and the framework drops a popup whose
+  view names another store.
+* A view lets go of its store when its browser closes (`OnBeforeClose`).
+  A browser tab's view is out of its window when it closes, where CEF's
+  standard close (performClose: on the window) reaches nothing: `DoClose`
+  tears the browser's own NSView down on the next turn instead, so the
+  browser is destroyed at once. `isProfileInUse:` then answers NO and,
+  after a short grace for Chromium to close its files, the folder may be
+  deleted (`chromium.mac.profile_in_use`).
+* `chromium.mac` runs `shell.browser_profiles.before_engine_start(root)`
+  (when it exists) before CEF starts: the one-time Personal cookie copy and
+  deleting stores marked deleted happen while no context holds them.
+* Site permission answers are kept per (profile, origin, kind).
+
+Checked natively (2026-12-21, CEF 139 arm64, a dev build in an off-screen
+window): a cookie and localStorage set in profile A are absent in B and in
+the global store; a second view and a popup of A see them; they survive
+closing every A view; once A's last view closed nothing under its store is
+open and the folder deletes cleanly, a new A starting signed out.
 
 ## Building the engine
 
