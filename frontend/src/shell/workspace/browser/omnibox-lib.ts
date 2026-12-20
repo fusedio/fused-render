@@ -572,7 +572,11 @@ export function carryOver(shown: readonly OmniRow[], fresh: readonly OmniRow[], 
   for (const r of shown) {
     if (r.kind === "go" || r.kind === "search" || r.pasted) continue;
     const matches = rowMatches(r, typed);
-    if (take(r)) (matches ? matching : stale).push(r);
+    // A held learned row was learned for an earlier text (one learned for
+    // this text came in `local`): as stale, it is no longer learned (D1740).
+    if (!take(r)) continue;
+    if (matches) matching.push(r);
+    else stale.push(r.learned ? { ...r, learned: false } : r);
   }
   const extra = tail ? 1 : 0;
   const total = Math.min(max, Math.max(shown.length, 1 + local.length + matching.length + extra));
@@ -582,9 +586,11 @@ export function carryOver(shown: readonly OmniRow[], fresh: readonly OmniRow[], 
 
 /** The held rows that no longer match `typed` leave (its answer landed,
  *  failed, or is late): row 1, the typed address, the search row, the rows
- *  that match, and the one the reader's arrows are on (`keepKey`) stay. */
+ *  that match, a row picked before for this text (`learned`, though its name
+ *  may not hold the text: D1740), and the one the reader's arrows are on
+ *  (`keepKey`) stay. */
 export function dropStale(rows: readonly OmniRow[], typed: string, keepKey: string | null): OmniRow[] {
-  return rows.filter((r, i) => i === 0 || r.kind === "search" || r.kind === "go" || r.key === keepKey || rowMatches(r, typed));
+  return rows.filter((r, i) => i === 0 || r.kind === "search" || r.kind === "go" || r.learned || r.key === keepKey || rowMatches(r, typed));
 }
 
 export interface Ranked {

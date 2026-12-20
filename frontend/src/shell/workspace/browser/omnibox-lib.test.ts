@@ -519,6 +519,19 @@ describe("the next key, while its answer is pending", () => {
     expect(dropStale(held, "notes", file("note_2").key).map((x) => x.key)).toEqual(["search", notesMd.key, file("note_2").key]);
   });
 
+  test("a row picked once for this text stays when the answer lands, though its name lacks the text (D1740)", () => {
+    const app: OmniPlace = { ...place("standup-recap", NOW), name: "Standup Recap" };
+    const sc: OmniShortcut = { text: "zq", kind: "app", href: app.href, name: "Standup Recap", sub: "", path: app.path, n: 1, last: NOW };
+    const sources = src({ places: [app], shortcuts: [sc] });
+    const shown = rankLocal("zq", sources, NOW, { inline: true }).rows;
+    expect(shown.map((x) => x.kind)).toEqual(["search", "app"]);
+    expect(dropStale(shown, "zq", null).map((x) => x.kind)).toEqual(["search", "app"]);
+    // One more key the shortcut was not learned for: held, then it leaves.
+    const next = carryOver(shown, rankLocal("zqy", sources, NOW, { inline: true }).rows, "zqy");
+    expect(next.map((x) => x.kind)).toEqual(["search", "app"]);
+    expect(dropStale(next, "zqy", null).map((x) => x.kind)).toEqual(["search"]);
+  });
+
   test("row 1 switches at once (here to the typed address); the search row stays last", () => {
     const out = carryOver([searchRow("notes"), notesMd], rankLocal("notes.md", src(), NOW, { inline: true }).rows, "notes.md");
     expect(out.map((x) => x.kind)).toEqual(["go", "file", "search"]);
