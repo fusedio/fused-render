@@ -862,11 +862,10 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # too (where a startup hook would have been skipped) and never starts
     # it at all on a process that never touches an AI route.
 
-    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17)
-    # and the daily Hub-catalog delta refresh (docs/HUB_CATALOG_SPEC.md item 4):
-    # no startup hooks. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
+    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17):
+    # no startup hook. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
     # read on the AI catalog path) and `api_hub_search` call
-    # `supervisor.start_hub_metadata_refresh()` / `start_hub_catalog_refresh()`
+    # `supervisor.start_hub_refreshers()`
     # on first use — idempotent, started in `lean` mode too, never started on a
     # process that never opens an AI catalog page. Same shape as
     # `hw_detect.cached_hardware()` -> `start_hardware_refresh()` above. The
