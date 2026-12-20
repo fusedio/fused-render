@@ -1,0 +1,111 @@
+// BROWSER PROFILE FOLDERS AND SITE FILES IN THE EXPLORER (D1742, SPEC BT-16),
+// the pure half: which folder is a profile, which file is a site, what a site
+// file's name shows, where opening one goes. DOM-free, for its test.
+//
+// A PROFILE is a folder the profiles store lists (the server's rule: a direct
+// child of `<fused_dir>/browser/` with a readable marker) whose folder is
+// there. A SITE is any file ending `.fusedsite`, wherever it sits (one outside
+// `browser/` opens in the default profile). Its label everywhere is the site
+// key: the name without the extension (the frontend never computes a key).
+import type { BrowserProfile, BrowserSiteFile, BrowserSiteVisit } from "@platform/lib/api";
+
+export const SITE_EXT = ".fusedsite";
+
+const SITE_RE = /.\.fusedsite$/i;
+
+/** A site file's name (or path): something before `.fusedsite`. */
+export function isSiteName(name: string): boolean {
+  return SITE_RE.test(name);
+}
+
+/** What a name shows: a site file's without its extension, any other as is. */
+export function siteLabel(name: string): string {
+  return isSiteName(name) ? name.slice(0, -SITE_EXT.length) : name;
+}
+
+function trim(p: string): string {
+  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+}
+
+function parentOf(p: string): string {
+  const t = trim(p);
+  const cut = t.lastIndexOf("/");
+  return cut <= 0 ? "/" : t.slice(0, cut);
+}
+
+/** `<fused_dir>/browser`, or null while the config is not known. */
+export function browserDirOf(fusedDir: string | null | undefined): string | null {
+  return fusedDir ? trim(fusedDir) + "/browser" : null;
+}
+
+/** Is `path` the profiles' own folder, `<fused_dir>/browser`? */
+export function isBrowserDir(path: string, fusedDir: string | null | undefined): boolean {
+  const dir = browserDirOf(fusedDir);
+  return !!dir && trim(path) === dir;
+}
+
+/** Is `path` the browser folder or anywhere under it (the explorer reads the
+ *  profiles only there, so no other listing asks the server about them)? */
+export function isUnderBrowserDir(path: string, fusedDir: string | null | undefined): boolean {
+  const dir = browserDirOf(fusedDir);
+  if (!dir) return false;
+  const p = trim(path);
+  return p === dir || p.startsWith(dir + "/");
+}
+
+/** The profile whose folder `path` is: a direct child of the browser folder
+ *  that the store lists and that is there. Null for anything else. */
+export function profileOfFolder(
+  path: string,
+  fusedDir: string | null | undefined,
+  profiles: readonly BrowserProfile[],
+): BrowserProfile | null {
+  const dir = browserDirOf(fusedDir);
+  const p = trim(path);
+  if (!dir || parentOf(p) !== dir) return null;
+  return profiles.find((r) => !r.missing && trim(r.path) === p) ?? null;
+}
+
+/** The profile a site file belongs to (the one whose folder holds it), else
+ *  null (a site file elsewhere: the default profile opens it). */
+export function profileOfSiteFile(
+  path: string,
+  fusedDir: string | null | undefined,
+  profiles: readonly BrowserProfile[],
+): BrowserProfile | null {
+  return isSiteName(path) ? profileOfFolder(parentOf(path), fusedDir, profiles) : null;
+}
+
+function isHttp(url: string | null | undefined): url is string {
+  return typeof url === "string" && /^https?:\/\//i.test(url);
+}
+
+/** Where opening a site goes: its last page, else the site's front page.
+ *  Null when neither is a web address (a broken file names no site). */
+export function siteOpenUrl(data: Pick<BrowserSiteFile, "site" | "last_url"> | null, fallbackSite?: string): string | null {
+  if (data && isHttp(data.last_url)) return data.last_url;
+  const site = data?.site || fallbackSite || "";
+  // A key with a port reads `host_port` (contract §1); an IPv6 key or a
+  // hashed one is no host to type, so it gets no front page.
+  const m = /^([a-z0-9.-]+?)(?:_(\d+))?$/.exec(site);
+  if (!m) return null;
+  const [, host, port] = m;
+  if (!host.includes(".") && host !== "localhost") return null;
+  return port ? `http://${host}:${port}/` : `https://${host}/`;
+}
+
+/** The pages a card lists: newest first, at most `n`. */
+export function recentPages(visits: readonly BrowserSiteVisit[] | null | undefined, n = 10): BrowserSiteVisit[] {
+  return [...(visits ?? [])].sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, n);
+}
+
+/** The chats started on a site, newest first. */
+export function siteChats(data: Pick<BrowserSiteFile, "chats"> | null): { id: string; started: number; lastUrl: string; title: string }[] {
+  const chats = data?.chats ?? {};
+  return Object.entries(chats)
+    .map(([id, c]) => {
+      const last = c.trail?.length ? c.trail[c.trail.length - 1] : null;
+      return { id, started: c.started || 0, lastUrl: c.last_url || last?.url || c.origin_url || "", title: last?.title || "" };
+    })
+    .sort((a, b) => b.started - a.started);
+}

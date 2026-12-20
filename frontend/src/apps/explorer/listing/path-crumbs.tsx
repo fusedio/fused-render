@@ -6,6 +6,7 @@
 // GNOME-style shrink-on-overflow. Those stay with the plain-file bar
 // (deferred) — the decision is the merge itself, not carrying every
 // crumb-strip behavior into the new home.
+import { siteLabel } from "@apps/explorer/lib/browser-entries";
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
@@ -97,7 +98,8 @@ export function PathCrumbs({
     if (isLast) {
       pieces.push(
         <span key={target} className="path-crumb last" title={part}>
-          {part}
+          {/* A site file shows its site key, no extension (D1742). */}
+          {siteLabel(part)}
         </span>,
       );
     } else {

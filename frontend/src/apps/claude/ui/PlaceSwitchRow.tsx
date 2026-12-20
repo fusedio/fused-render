@@ -17,6 +17,7 @@ import { ArrowUpRight, MessageCircle, SquarePen } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
+import { siteLabel } from "@platform/lib/web-chat";
 
 export type PlaceSwitchVariant = "always" | "composer" | "panel" | "quiet";
 
@@ -91,7 +92,8 @@ export interface PlaceSwitchRowProps {
 
 /** A place's own name: the last part of its path. */
 export function placeName(placePath: string): string {
-  return placePath.replace(/\/+$/, "").split("/").pop() || placePath;
+  // A site file prints its key, never `.fusedsite` (D1742).
+  return siteLabel(placePath.replace(/\/+$/, "").split("/").pop() || placePath);
 }
 
 /** The face of the door back (handed to PlaceTags as `doorFace`): the chat's

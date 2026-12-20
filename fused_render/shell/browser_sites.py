@@ -501,6 +501,7 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
         return None
     origin = str(rec.get("origin") or "")
     provisional = bool(rec.get("provisional"))
+    changed = False
     if provisional and not is_search(url) and origin != site_file:
         # The FIRST real site after a blank or search start: the origin moves
         # here, once, and takes the chat's trail so far with it.
@@ -514,7 +515,7 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
             data["chats"][sid] = moved
         _add_step(data, sid, url, title, now, origin_url=url)
         write_file(site_file, data)
-        origin, provisional = site_file, False
+        origin, provisional, changed = site_file, False, True
     elif origin:
         if os.path.isfile(origin) or os.path.isdir(os.path.dirname(origin)):
             data = read_file(origin) if os.path.isfile(origin) else empty_file(_stem(origin), now)
@@ -536,7 +537,9 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
         tasks_store._update(WEB_FILE, mutate)
     except OSError:
         logger.warning("browser: could not save chat %s's page", sid, exc_info=True)
-    return {"path": origin, "provisional": provisional}
+    # `changed`: the origin moved to this site just now (the page puts the
+    # site in Recents then: a chat "started on" it, default D8).
+    return {"path": origin, "provisional": provisional, "changed": changed}
 
 
 # ---- chats on web tabs (web.json) -----------------------------------------------

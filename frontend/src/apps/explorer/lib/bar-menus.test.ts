@@ -239,6 +239,26 @@ test("file: open rows, Send to bot, Share…, edit, clipboard + Copy path, Delet
   ]);
 });
 
+test("site file: its open rows | Copy link | Delete, whatever else a surface passes (D1742)", () => {
+  const items = entryMenu("site", {
+    ...full(),
+    open: rows("Open", "Open in New Tab", "Open in default browser", "New task here"),
+    link: rows("Copy link"),
+    reveal: rows("Reveal in Finder"),
+  });
+  expect(labels(items)).toEqual(["Open", "Open in New Tab", "Open in default browser", "New task here", "—", "Copy link", "—", "Delete"]);
+});
+
+test("profile folder: Open · New browser tab · Edit profile · Reveal | Delete profile… (D1742)", () => {
+  const items = entryMenu("profile", {
+    ...full(),
+    open: rows("Open", "New browser tab", "Edit profile"),
+    reveal: rows("Reveal in Finder"),
+    remove: rows("Delete profile…"),
+  });
+  expect(labels(items)).toEqual(["Open", "New browser tab", "Edit profile", "Reveal in Finder", "—", "Delete profile…"]);
+});
+
 test("S3 (read-only): Open in New Tab flattened, then Copy path / Refresh", () => {
   expect(
     labels(entryMenu("plain", { openIn: rows("New Tab"), copyPath: rows("Copy path"), refresh: rows("Refresh") })),

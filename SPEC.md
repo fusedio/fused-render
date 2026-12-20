@@ -15253,8 +15253,16 @@ links go to the default browser (§12), and nothing of this section is drawn.
   page; the tab URL gains `chat=<session>`. Opening the chat shows the tab
   carrying it, else opens its last page in its profile. A web chat stands on
   any browser tab of its profile; elsewhere the place-switch row names the
-  profile. A chat's first note names the profile and the site, never the
-  address or the page's text (D1742).
+  profile. A chat whose target is a site file in a profile folder is a web
+  chat even with no record of a tab (started from "New task here" on the
+  file, or the task form): its profile is the folder's, its site the file's,
+  its last page the file's. A web link pressed in the right panel's chat
+  opens in that chat's profile, elsewhere in the last used. Starting a chat
+  on a site (or its first real site after a blank start) and opening a chat
+  for its site put that site file in Recents (the site as title, the
+  profile as folder); a plain page visit never does. No label prints the
+  `.fusedsite` extension. A chat's first note names the profile and the
+  site, never the address or the page's text (D1742).
 - **BT-17 History per profile.** While profiles are live (BT-15) a
   profile's history is the pages its site files hold (BT-16) and its
   learned picks are `.fused/shortcuts.json` in its folder, with BT-14's rules

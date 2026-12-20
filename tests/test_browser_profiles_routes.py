@@ -189,7 +189,8 @@ def test_chat_attach_visit_and_record(client, tmp_path):
     assert r.json() == {"origin": {"path": str(folder / "google.com.fusedsite"), "provisional": True}}
     r = client.post("/api/browser/visit", headers=H, json={
         "profile": pid, "url": "https://fused.io/", "title": "Fused", "chat": "sess-1"})
-    assert r.json()["origin"] == {"path": str(folder / "fused.io.fusedsite"), "provisional": False}
+    assert r.json()["origin"] == {"path": str(folder / "fused.io.fusedsite"), "provisional": False,
+                                  "changed": True}
     rec = client.get("/api/browser/chat", params={"session": "sess-1"}).json()
     assert rec["profile"] == pid and rec["last_url"] == "https://fused.io/"
     assert rec["sites"] == ["google.com", "fused.io"]

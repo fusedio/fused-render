@@ -17,12 +17,15 @@ import {
   getCurrentApps,
   postBrowserShortcut,
   postBrowserVisit,
+  postProfileVisit,
+  type BrowserSiteRef,
   type BrowserHistory,
   type BrowserShortcut,
   type CurrentAppEntry,
 } from "@platform/lib/api";
 import { defaultProfileId, profilesOn } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { canvasRowHref } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
@@ -49,6 +52,8 @@ const CATALOG_FRESH_MS = 10_000;
 /** The server's caps, kept by the local copy too. */
 const VISITS_MAX = 2000;
 const SHORTCUTS_MAX = 500;
+/** The server's visit throttle (`browser_history.THROTTLE_S`). */
+const VISIT_COUNT_EVERY_S = 30 * 60;
 
 let history: BrowserHistory = { visits: [], shortcuts: [] };
 let historyAt = 0;
@@ -196,9 +201,9 @@ export function refreshOmniData(home: string | null, canvasesOn: boolean): void 
   }
 }
 
-/** The launcher's recents, as last read. */
-export function omniRecents(): OmniRow[] {
-  return recents;
+/** The launcher's recents, as last read (no canvas once Canvases is off). */
+export function omniRecents(canvasesOn: boolean): OmniRow[] {
+  return canvasesOn ? recents : recents.filter((r) => r.kind !== "canvas");
 }
 
 /** An app's or canvas's icon as the shell's rows draw it: an app's own
@@ -300,7 +305,17 @@ export function omniSources(home: string | null, canvasesOn: boolean): OmniSourc
 
 /** A web page finished loading in this tab (`bump: false`: its title came
  *  later, the visit is already counted). */
-export function recordVisit(v: { url: string; title: string; typed: boolean; bump?: boolean }): void {
+/** …IN A PROFILE (D1742, BT-16): with `via`, the visit goes to the profile's
+ *  domain file instead (`POST /api/browser/visit`, with the tab's attached
+ *  chat) — one route, the server's answer (the site and its file) handed to
+ *  `via.done`. Without it, today's shared history route. */
+export interface VisitRoute {
+  profile: string | null;
+  chat: string | null;
+  done?: (site: BrowserSiteRef | null) => void;
+}
+
+export function recordVisit(v: { url: string; title: string; typed: boolean; bump?: boolean }, via?: VisitRoute | null): void {
   const url = canonUrl(v.url);
   if (!url) return;
   const bump = v.bump !== false;
@@ -308,8 +323,10 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   const i = visits.findIndex((x) => x.url === url);
   if (i !== -1) {
     const was = visits[i];
+    // Counted as the server counts it: once per 30 minutes unless typed (D1740).
+    const count = was.count + (v.typed || nowSeconds() - was.last >= VISIT_COUNT_EVERY_S ? 1 : 0);
     const next = bump
-      ? { ...was, title: v.title || was.title, count: was.count + 1, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
+      ? { ...was, title: v.title || was.title, count, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
       : { ...was, title: v.title || was.title };
     visits.splice(i, 1);
     if (bump) visits.unshift(next);
@@ -320,6 +337,18 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   forgotten.delete(url);
   writes += 1;
   history = { ...history, visits: visits.slice(0, VISITS_MAX) };
+  if (via) {
+    void postProfileVisit({ profile: via.profile, url, title: v.title, typed: v.typed, bump, chat: via.chat })
+      .then((r) => {
+        // The chat's origin moved to this site just now (its first real site
+        // after a blank or search start): the chat was "started on" it, so
+        // the site enters Recents (default D8). A plain visit never does.
+        if (r?.origin?.changed && !r.origin.provisional) noteSiteOpened(r.origin.path);
+        via.done?.(r?.site ?? null);
+      })
+      .catch(() => undefined);
+    return;
+  }
   void postBrowserVisit({ url, title: v.title, typed: v.typed, bump }).catch(() => undefined);
 }
 
