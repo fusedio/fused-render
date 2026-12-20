@@ -23,7 +23,8 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { browserPageUrl, hostOf, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, hostOf, profileOf, sameBrowserPage, webUrlOf } from "./browser/browser-lib";
+import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -227,8 +228,11 @@ export function samePath(a: string, b: string): boolean {
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
   if (norm(pa.path) !== norm(pb.path)) return false;
-  // …and a browser tab's: its query names the web page it is on.
-  if (!isSpaUrl(a) || isLayoutSentinel(pa.path) || pa.path === BROWSER_URL) return pa.query === pb.query;
+  // …and a browser tab's: its web page AND its profile (D1741, BT-15; a tab
+  // naming none is the default's) — never the chat it is attached to, nor
+  // a view it adopted.
+  if (pa.path === BROWSER_URL) return sameBrowserPage(a, b, defaultProfileId());
+  if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
 }
 
@@ -1215,10 +1219,13 @@ export function annotatePageKey(url: string): string {
   // A browser tab is the web page it shows (D1708): one key per site page,
   // never the shell route all browser tabs share; the view id is not part of
   // it, nor the `#hash` (a single-page site rewrites it as it goes: its notes
-  // would move to "another page" mid-round).
+  // would move to "another page" mid-round). Its profile counts only when it
+  // is not the default one (D1741): notes made before profiles keep matching.
   if (path === BROWSER_URL) {
     const web = webUrlOf(url);
-    return web ? browserPageUrl(web.split("#", 1)[0]) : BROWSER_URL;
+    const own = profileOf(url);
+    const profile = own && own !== defaultProfileId() ? own : null;
+    return web ? browserPageUrl(web.split("#", 1)[0], { profile }) : BROWSER_URL;
   }
   const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
   if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");

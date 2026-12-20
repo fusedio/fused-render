@@ -100,6 +100,7 @@ import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { browserTabsActive } from "@platform/lib/browser-native";
+import { refreshProfiles } from "@platform/lib/browser-profiles";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
@@ -2398,6 +2399,9 @@ export default function WorkspaceHost({
         })
       : null;
     browserCtl.current = browser;
+    // The browser profiles (D1741), read once the tabs are on: the link
+    // rule opens a web page in the last-used one.
+    if (browser) void refreshProfiles();
     registerWorkspaceImpl({
       ...(browser ? { browser, browserEvent: (e) => browser.onNative(e) } : {}),
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),

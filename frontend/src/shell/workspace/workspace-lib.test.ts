@@ -84,6 +84,7 @@ import {
   releaseFrameSize,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
+import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 
 const FILE = "/explorer/view/Users/me/a.html";
 const FOLDER = "/explorer/view/Users/me/dir";
@@ -1700,6 +1701,26 @@ describe("browser tabs (SPEC §58)", () => {
     expect(samePage(A, A)).toBe(true);
     expect(samePath(A, A2)).toBe(false);
     expect(samePath(A, BROWSER_URL)).toBe(false);
+  });
+
+  test("profiles (D1741): one web page in two profiles is two pages; the chat and an adopted view never count", () => {
+    const P1 = "bp_000000000001";
+    const P2 = "bp_000000000002";
+    const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    try {
+      const inWork = browserPageUrl("https://a.com/x", { profile: P2 });
+      expect(samePath(A, inWork)).toBe(false);
+      expect(samePath(inWork, browserPageUrl("https://a.com/x", { profile: P2, chat: "s1", adopt: "p4" }))).toBe(true);
+      // No profile reads as the default one.
+      expect(samePath(A, browserPageUrl("https://a.com/x", { profile: P1 }))).toBe(true);
+      expect(samePath(BROWSER_URL, browserPageUrl(null, { profile: P1 }))).toBe(true);
+      expect(samePath(BROWSER_URL, browserPageUrl(null, { profile: P2 }))).toBe(false);
+      // A pinned browser tab still browses freely, in any profile.
+      expect(samePinnedPage(A, inWork)).toBe(true);
+    } finally {
+      setProfilesStateForTests({});
+    }
   });
 
   test("a web page always opens a new tab: never the tab on screen, never another browser tab", () => {

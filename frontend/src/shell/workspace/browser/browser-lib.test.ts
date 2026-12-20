@@ -4,6 +4,10 @@ import { describe, expect, test } from "bun:test";
 import {
   adoptIdOf,
   browserPageUrl,
+  chatOf,
+  keptOf,
+  profileOf,
+  sameBrowserPage,
   displayUrl,
   failReason,
   fieldAddress,
@@ -36,7 +40,7 @@ describe("the page's address", () => {
     const canon = "https://example.com/a%20b?x=1&y=2#frag";
     expect(webUrlOf(page)).toBe(canon);
     expect(webUrlOf("http://127.0.0.1:1777" + page)).toBe(canon);
-    const adopted = browserPageUrl(web, "p4");
+    const adopted = browserPageUrl(web, { adopt: "p4" });
     expect(adopted).toBe(page + "&_v=p4");
     expect(adoptIdOf(adopted)).toBe("p4");
     expect(webUrlOf(adopted)).toBe(canon);
@@ -52,8 +56,44 @@ describe("the page's address", () => {
   });
 
   test("a junk view id is never written nor read", () => {
-    expect(browserPageUrl("https://a.com/", "bad id")).toBe("/browser?url=" + encodeURIComponent("https://a.com/"));
+    expect(browserPageUrl("https://a.com/", { adopt: "bad id" })).toBe("/browser?url=" + encodeURIComponent("https://a.com/"));
     expect(adoptIdOf("/browser?_v=bad%20id")).toBeNull();
+  });
+});
+
+describe("the page's profile and chat (D1741, D1742)", () => {
+  const P = "bp_0123456789ab";
+  test("written in a fixed order, each only when well formed, and read back", () => {
+    const page = browserPageUrl("https://a.com/", { profile: P, chat: "sess-1", adopt: "p4" });
+    expect(page).toBe("/browser?url=" + encodeURIComponent("https://a.com/") + "&profile=" + P + "&chat=sess-1&_v=p4");
+    expect(profileOf(page)).toBe(P);
+    expect(chatOf(page)).toBe("sess-1");
+    expect(adoptIdOf(page)).toBe("p4");
+    expect(webUrlOf(page)).toBe("https://a.com/");
+    expect(keptOf(page)).toEqual({ profile: P, chat: "sess-1" });
+    expect(browserPageUrl(null, { profile: P })).toBe("/browser?profile=" + P);
+  });
+
+  test("a junk profile or chat is never written nor read (a profile id becomes a path)", () => {
+    expect(browserPageUrl(null, { profile: "../../etc", chat: "a b" })).toBe("/browser");
+    expect(profileOf("/browser?profile=bp_XYZ")).toBeNull();
+    expect(profileOf("/browser?profile=" + encodeURIComponent("bp_0123456789ab/..") )).toBeNull();
+    expect(chatOf("/browser?chat=a%20b")).toBeNull();
+    // Another page has neither.
+    expect(profileOf("/home?profile=" + P)).toBeNull();
+  });
+
+  test("the same page: the web page and the profile, a missing one the default's", () => {
+    const Q = "bp_ba9876543210";
+    const a = browserPageUrl("https://a.com/x", { profile: P });
+    expect(sameBrowserPage(a, browserPageUrl("https://a.com/x", { profile: P, chat: "s", adopt: "v1" }), P)).toBe(true);
+    expect(sameBrowserPage(a, browserPageUrl("https://a.com/x"), P)).toBe(true);
+    expect(sameBrowserPage(a, browserPageUrl("https://a.com/x"), Q)).toBe(false);
+    expect(sameBrowserPage(a, browserPageUrl("https://a.com/x", { profile: Q }), P)).toBe(false);
+    expect(sameBrowserPage(a, browserPageUrl("https://a.com/y", { profile: P }), P)).toBe(false);
+    // Profiles unknown (off): the web page alone, as before.
+    expect(sameBrowserPage(browserPageUrl("https://a.com/x"), browserPageUrl("https://a.com/x", { chat: "s" }), null)).toBe(true);
+    expect(sameBrowserPage("/home", "/home", null)).toBe(false);
   });
 });
 
