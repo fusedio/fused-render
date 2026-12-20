@@ -131,7 +131,7 @@ describe('Bots page', () => {
     await browser.route({ method: 'GET', url: /\/api\/bots\?cursors=/ }, async (route) => {
       const cursors = JSON.parse(new URL(route.request.url).searchParams.get('cursors') || '{}') as Record<string, number>;
       const upstream = await route.fetch();
-      const body = (await upstream.json()) as { bots: { id: string; seq: number; events: unknown[] }[] };
+      const body = (await upstream.json()) as { bots: { id: string; seq: number; events: Record<string, string | number>[] }[] };
       for (const b of body.bots) {
         if (b.id !== id) continue;
         b.events = (cursors[id] ?? 0) < reply.seq ? [...b.events, reply] : [];
