@@ -20,7 +20,7 @@
 # version window and the companion stays unbounded because the primary's own
 # wheels pin it.
 #
-# **The ceiling stays `<2` here while the two whisper runners are on 2.x.** Each
+# **The ceiling stays `<2` here while the two whisper runners are on 2.x (D1730).** Each
 # runner has its own venv, so the pins can differ. sherpa-onnx 2.0 removed
 # espeak-ng (k2-fsa/sherpa-onnx#4055): Kokoro's `data_dir` is accepted and
 # ignored, and a word missing from the lexicon is SKIPPED (measured on 2.0.4:
