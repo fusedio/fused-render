@@ -9,6 +9,7 @@
 // router or the stores (a bookmark's fs path, a canvas's environment label,
 // a row's href) and hands in plain values.
 
+import { isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
 import { tabCanvasName, tabKindOf, type TabKind } from "./workspace-lib";
 
 /** At most this many rows per section; the rest are behind its "See more"
@@ -215,8 +216,9 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
     });
   const recent: NewTabRow[] = input.recents.map((r) => ({
     key: "recent:" + r.fsPath,
-    name: r.title || lastSegment(r.fsPath),
-    location: parentLocation(r.fsPath, home),
+    name: r.title || siteLabel(lastSegment(r.fsPath)),
+    // A site file names its profile (its folder) as the place (D1742 D8).
+    location: isSiteName(r.fsPath) ? lastSegment(parentLocation(r.fsPath, home)) : parentLocation(r.fsPath, home),
     href: r.url,
     at: isoSeconds(r.openedAt),
     icon: { kind: tabKindOf(r.url, null), src: null },

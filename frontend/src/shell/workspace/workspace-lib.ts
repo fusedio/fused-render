@@ -11,6 +11,7 @@
 // byte-different from the one it was built from and the mirror's "only when
 // changed" guard would write on every sync.
 
+import { siteLabel } from "@apps/explorer/lib/browser-entries";
 import { rootedFsPath } from "@platform/lib/path-url";
 import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
@@ -1187,8 +1188,9 @@ export function tabLabel(
   }
   const last = path.split("/").filter((s) => s.length > 0).pop();
   if (!last) return brand;
+  // A site file's tab says its site key, no extension (D1742).
   try {
-    return decodeURIComponent(last);
+    return siteLabel(decodeURIComponent(last));
   } catch {
     return last;
   }
