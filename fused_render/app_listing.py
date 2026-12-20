@@ -317,6 +317,18 @@ def app_dict(path: str, name: str, tag: str, entry_html: str | None, *,
 # outright there.
 MAX_APP_DEPTH = 3
 
+# `<fused_dir>/browser/` holds the browser profiles (D1741): skipped by the walk.
+_BROWSER_DIR_NAME = "browser"
+
+
+def _is_workspace(root: str) -> bool:
+    from fused_render.shell.seed import fused_dir
+
+    try:
+        return os.path.normcase(os.path.abspath(root)) == os.path.normcase(fused_dir())
+    except (OSError, ValueError):
+        return False
+
 # Vendor/build directory names that are never an app and never walked into.
 # Taken from the index's shared floor (`index/ignore.SHARED_IGNORE_DIRS`, which
 # `server/walk.WALK_IGNORE_DIRS` and `junk_path` are also built from) rather than
@@ -494,6 +506,10 @@ def _walk_apps(dir_path: str, root: str, depth: int, apps: list[dict],
                 or lowered.endswith(OPAQUE_DIR_SUFFIXES)):
             continue
         path = os.path.join(dir_path, name)
+        # The browser profiles (`<fused_dir>/browser/`, D1741) are never apps
+        # and never walked: one folder per profile, one file per site.
+        if depth == 1 and lowered == _BROWSER_DIR_NAME and _is_workspace(root):
+            continue
         # BEFORE the first syscall on this path, deliberately: the guard answers
         # with pure string work.
         if guard.blocks(path):

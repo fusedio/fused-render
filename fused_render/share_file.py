@@ -288,6 +288,12 @@ def _resolve_path(path: str) -> tuple[str | None, str | None]:
         return None, "path must be an absolute file path"
     if not os.path.isfile(path):
         return None, f"no such file: {path}"
+    # Browser profiles (D1741 / D1742, scope J2): a domain file is a profile's
+    # browsing record, and nothing in a profile folder is shareable.
+    from fused_render.shell import browser_profiles, browser_sites
+
+    if path.lower().endswith(browser_sites.EXT) or browser_profiles.is_under_browser(path):
+        return None, "browser profile files cannot be shared"
     return path, None
 
 
