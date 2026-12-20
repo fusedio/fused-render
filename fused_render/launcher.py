@@ -599,7 +599,7 @@ def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> lis
     (routers/tasks.py `launcher_task_rows`): by title — a name that starts
     with it, a word that does, the text inside it; no letters-in-order match,
     which a long title answers for almost any query — or by number
-    (``TASK-012``). Open tasks before closed (archived) ones, then the better
+    (``TASK-012``), or a web chat by its profile or a site (`_web_score`). Open tasks before closed (archived) ones, then the better
     match, then the most recently active. Drafts are not tasks here. None for
     an empty query. Pure."""
     q = str(query or "").strip().lower()
@@ -618,6 +618,11 @@ def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> lis
         # so "t" or "task" alone would match them all.
         if tid and any(c.isdigit() for c in q) and q in tid.lower() and (score is None or score > 5):
             score = 5
+        # …or, for a chat started on a web tab, by its browser profile's name
+        # and the sites it went to (D1742, SPEC BT-16): after every title
+        # match of the same strength.
+        if score is None:
+            score = _web_score(q, r.get("web"))
         if score is None:
             continue
         closed = r.get("status") == "archived"
@@ -628,6 +633,24 @@ def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> lis
         scored.append((closed, score, -at, len(scored), r))
     scored.sort(key=lambda t: t[:4])
     return task_rows_for([t[4] for t in scored[:limit]])
+
+
+def _web_score(q: str, web) -> int | None:
+    """How well ``q`` names a web chat's profile or one of its sites (the
+    listing row's ``web``: ``profile_name``, ``site``, ``sites``) — `_score`
+    on each name, the best of them, ranked a step under a title match. None
+    for a row that is no web chat or that ``q`` does not name."""
+    if not isinstance(web, dict):
+        return None
+    names = [web.get("profile_name"), web.get("site"), *(web.get("sites") or [])]
+    best = None
+    for name in names:
+        if not isinstance(name, str) or not name:
+            continue
+        s = _score(q, {"name": name})
+        if s is not None and s < 30 and (best is None or s < best):
+            best = s
+    return None if best is None else min(best + 10, 29)
 
 
 def task_rows_for(rows: list[dict]) -> list[dict]:
