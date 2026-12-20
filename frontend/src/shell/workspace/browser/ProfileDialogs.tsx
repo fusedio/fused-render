@@ -253,7 +253,8 @@ export function DeleteProfileDialog({ profile, onClose }: { profile: BrowserProf
 
 function ProfileCard({ p, last, onEdit, onDelete }: { p: BrowserProfile; last: boolean; onEdit: () => void; onDelete: () => void }) {
   const sites = p.sites.slice(0, SITES_SHOWN);
-  const more = Math.max(0, (p.site_count || p.sites.length) - sites.length);
+  // `sites` = the signed-in labels; `site_count` = site files (another count).
+  const more = Math.max(0, p.sites.length - sites.length);
   const counts = [plural(p.site_count, "site"), ...(typeof p.chat_count === "number" ? [plural(p.chat_count, "chat")] : [])].join(" · ");
   return (
     <section className={CARD_CLASS} data-profile={p.id} aria-label={p.name}>

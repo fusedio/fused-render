@@ -12,6 +12,7 @@ import {
   createBrowserProfile,
   deleteBrowserProfile,
   getBrowserProfiles,
+  markBrowserProfileUsed,
   updateBrowserProfile,
   type BrowserProfile,
   type BrowserProfiles,
@@ -25,14 +26,11 @@ export interface ProfilesState {
    *  "off": this server has no profiles (or the first read failed). */
   status: "idle" | "loading" | "ready" | "off";
   data: BrowserProfiles | null;
-  /** The profile last opened from this document (before the server's own
-   *  `last_used` catches up). */
-  picked: string | null;
 }
 
 const CHANNEL = "fused:browser-profiles";
 
-let state: ProfilesState = { status: "idle", data: null, picked: null };
+let state: ProfilesState = { status: "idle", data: null };
 let inFlight: Promise<void> | null = null;
 let wired = false;
 let channel: BroadcastChannel | null = null;
@@ -122,20 +120,31 @@ export function whenProfilesKnown(timeoutMs = 3000): Promise<void> {
   });
 }
 
-/** Are profiles on here: the server lists them, its engine keeps them
- *  apart, and there is at least one? */
+/** The profiles whose folder is there (the server also lists the ones
+ *  gone from disk, kept a while for its own bookkeeping: never offered). */
+function liveRows(s: ProfilesState): BrowserProfile[] {
+  return (s.data?.profiles ?? []).filter((p) => !p.missing);
+}
+
+/** Are profiles on here: the server says they are live in this run, and
+ *  there is at least one? */
 export function profilesOn(s: ProfilesState = state): boolean {
-  return s.status === "ready" && !!s.data?.supported && s.data.profiles.length > 0;
+  return s.status === "ready" && !!s.data?.supported && liveRows(s).length > 0;
+}
+
+/** The switch is on but profiles wait for the app's next start. */
+export function profilesNeedRestart(s: ProfilesState = state): boolean {
+  return s.status === "ready" && !!s.data?.restart;
 }
 
 export function profileList(s: ProfilesState = state): BrowserProfile[] {
-  return profilesOn(s) ? (s.data?.profiles ?? []) : [];
+  return profilesOn(s) ? liveRows(s) : [];
 }
 
 /** The default profile (the first; "Personal"), or null. */
 export function defaultProfileId(s: ProfilesState = state): string | null {
   if (!profilesOn(s)) return null;
-  const list = s.data!.profiles;
+  const list = liveRows(s);
   const named = s.data!.default;
   return named && list.some((p) => p.id === named) ? named : (list[0]?.id ?? null);
 }
@@ -145,23 +154,37 @@ export function profileById(id: string | null | undefined, s: ProfilesState = st
   return profileList(s).find((p) => p.id === id) ?? null;
 }
 
-/** The profile a new browser tab opens in: the one last opened, else the
- *  server's last used, else the default. */
+/** The profile a new browser tab opens in: the server's last used (ONE
+ *  source of truth, `POST …/{id}/used`), else the default. */
 export function lastUsedProfileId(s: ProfilesState = state): string | null {
   if (!profilesOn(s)) return null;
-  for (const id of [s.picked, s.data!.last_used]) if (id && profileById(id, s)) return id;
-  return defaultProfileId(s);
+  const id = s.data!.last_used;
+  return id && profileById(id, s) ? id : defaultProfileId(s);
 }
 
-/** A tab was opened in `id` from this document: it is the last used. */
+/** A browser tab of `id` was opened or shown: the server records it as the
+ *  last used (this document at once; the others when it answered). */
 export function noteProfileUsed(id: string | null): void {
-  if (id && id !== state.picked) set({ picked: id });
+  if (!id || !profilesOn() || !profileById(id) || state.data?.last_used === id) return;
+  set({ data: { ...state.data!, last_used: id } });
+  void markBrowserProfileUsed(id).then(
+    () => {
+      try {
+        channel?.postMessage("changed");
+      } catch {
+        /* no channel: their focus reads it */
+      }
+    },
+    () => void refreshProfiles(),
+  );
 }
 
 /** A plain sentence from a failed call: the server's own, else a fallback. */
 export function profileErrorText(err: unknown, fallback: string): string {
   const e = err as HttpError | null;
   const body = e?.body as { error?: unknown; detail?: unknown } | null | undefined;
+  // The server answers `{"error": "<sentence>"}` (routers/browser_profiles).
+  if (body && typeof body.error === "string" && body.error) return body.error;
   if (body && typeof body.detail === "string" && body.detail) return body.detail;
   if (e && typeof e.status === "number" && e.message && !/^HTTP \d+$/.test(e.message)) return e.message;
   return fallback;
@@ -191,12 +214,11 @@ export async function editProfile(id: string, body: { name?: string; colour?: st
 
 export async function removeProfile(id: string): Promise<void> {
   await deleteBrowserProfile(id);
-  if (state.picked === id) set({ picked: null });
   await changed();
 }
 
 /** Test seam: the store as given (no read). */
 export function setProfilesStateForTests(next: Partial<ProfilesState>): void {
   inFlight = null;
-  state = { status: "idle", data: null, picked: null, ...next };
+  state = { status: "idle", data: null, ...next };
 }

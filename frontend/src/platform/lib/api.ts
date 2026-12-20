@@ -7800,8 +7800,10 @@ export interface BrowserProfile {
   letter: string;
   /** The profile's folder. */
   path: string;
-  /** Site labels it has files for (the site key, no extension). */
+  /** The sites its store is signed in to, as labels ("Google", "GitHub"):
+   *  the bots' cookie reader pointed at the profile's cookie jar. */
   sites: string[];
+  /** How many site files (`*.fusedsite`) its folder holds. */
   site_count: number;
   /** Its folder is gone (moved or deleted outside the app). */
   missing: boolean;
@@ -7810,8 +7812,12 @@ export interface BrowserProfile {
 }
 
 export interface BrowserProfiles {
-  /** False: this engine cannot keep profiles apart (tabs work as before). */
+  /** False: profiles are not live in this run (no engine that keeps them
+   *  apart, or the switch is off) — tabs work as before. */
   supported: boolean;
+  /** The switch was turned on after this run's engine started: profiles
+   *  wait for the next start (Settings says so). */
+  restart?: boolean;
   default: string | null;
   last_used: string | null;
   profiles: BrowserProfile[];
@@ -7829,6 +7835,14 @@ export function updateBrowserProfile(id: string, body: { name?: string; colour?:
   return mutateJson<BrowserProfile>("PATCH", "/api/browser/profiles/" + encodeURIComponent(id), body);
 }
 
-export function deleteBrowserProfile(id: string): Promise<{ ok: boolean }> {
-  return mutateJson<{ ok: boolean }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
+/** `store`: "removed" (the engine let go of it) or "pending" (removed at the
+ *  next start); `trashed_to`: where the folder went. */
+export function deleteBrowserProfile(id: string): Promise<{ deleted: string; store: "removed" | "pending"; trashed_to?: string }> {
+  return mutateJson<{ deleted: string; store: "removed" | "pending"; trashed_to?: string }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
+}
+
+/** A browser tab of `id` was opened or shown: the server's last used (the
+ *  one the + menu's Browser row opens). */
+export function markBrowserProfileUsed(id: string): Promise<{ last_used: string }> {
+  return postJson<{ last_used: string }>("/api/browser/profiles/" + encodeURIComponent(id) + "/used", {});
 }

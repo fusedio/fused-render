@@ -15225,10 +15225,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   carries `profile=<id>`; none or an unknown id is the default profile (the
   first one); a malformed id gets no view at all, never another store. A
   link or popup from a web page opens in that page's profile, and a site's
-  camera or microphone answer belongs to one profile. The bar shows the
+  camera or microphone answer belongs to one profile. The + menu's Browser
+  row opens the last used profile: the one whose tab was last opened or
+  shown (kept by the server). The bar shows the
   profile circle (its letter in its colour; no colour on the tab) with
   Chrome's add, rename and delete dialogs; the last profile cannot be
-  deleted. Nothing is made while the switch is off. The first time a profile
+  deleted. Nothing is made while the switch is off, and profiles are live
+  only in a run whose engine started with the switch on: turned on while
+  the app runs, tabs stay as before until the next start and Settings says
+  "Restart the app to use profiles." The first time a profile
   is needed `browser/` and "Personal" (blue, with an empty `google.com`
   file) are made, and before the engine next starts Personal's store gets a
   one-time copy of the app store's cookies. A deleted profile's folder goes

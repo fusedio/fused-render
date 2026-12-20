@@ -36,7 +36,7 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
 import { ArrowRight } from "lucide-react";
-import { profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { profilesNeedRestart, profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
@@ -269,6 +269,9 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
     <PrefToggleRow
       id="browser-tabs"
       checked={on}
+      // Turned on after this run's engine started: profiles wait for the
+      // next start (the one-time sign-in copy runs before the engine, D1741).
+      status={on && profilesNeedRestart(profiles) ? "Restart the app to use profiles." : undefined}
       controlLead={
         on &&
         profilesOn(profiles) && (

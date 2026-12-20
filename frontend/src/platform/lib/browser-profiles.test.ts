@@ -8,6 +8,7 @@ import {
   profileById,
   profileErrorText,
   profileList,
+  profilesNeedRestart,
   profilesOn,
   setProfilesStateForTests,
   type BrowserProfiles,
@@ -45,13 +46,28 @@ describe("browser profiles store", () => {
     expect(defaultProfileId()).toBe("bp_000000000001");
   });
 
-  test("the last used: picked here, else the server's, else the default — only a profile that exists", () => {
+  test("the last used: the server's (noted here at once), else the default — only a profile that exists", () => {
     setProfilesStateForTests({ status: "ready", data: data({ last_used: "bp_000000000002" }) });
     expect(lastUsedProfileId()).toBe("bp_000000000002");
     noteProfileUsed("bp_000000000001");
     expect(lastUsedProfileId()).toBe("bp_000000000001");
-    setProfilesStateForTests({ status: "ready", data: data({ last_used: "bp_00000000dead" }), picked: "bp_00000000beef" });
+    setProfilesStateForTests({ status: "ready", data: data({ last_used: "bp_00000000dead" }) });
     expect(lastUsedProfileId()).toBe("bp_000000000001");
+  });
+
+  test("a profile whose folder is gone is never offered", () => {
+    const gone = { ...row("bp_000000000003", "Old"), missing: true };
+    setProfilesStateForTests({ status: "ready", data: data({ profiles: [gone, ...data().profiles] }) });
+    expect(profileList().map((p) => p.name)).toEqual(["Personal", "Work"]);
+    expect(defaultProfileId()).toBe("bp_000000000001");
+    setProfilesStateForTests({ status: "ready", data: data({ default: null, profiles: [gone] }) });
+    expect(profilesOn()).toBe(false);
+  });
+
+  test("restart: the switch turned on mid-run", () => {
+    setProfilesStateForTests({ status: "ready", data: data({ supported: false, restart: true, profiles: [] }) });
+    expect(profilesOn()).toBe(false);
+    expect(profilesNeedRestart()).toBe(true);
   });
 
   test("an error reads as the server's own sentence, else the fallback", () => {

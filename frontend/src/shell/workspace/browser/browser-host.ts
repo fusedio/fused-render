@@ -552,6 +552,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       if (f.tab === active) {
         browserShown = true;
         this.scans.watch(frameDocOf(f.iframe));
+        // The browser tab on screen: its profile is the last used (D1741;
+        // a no-op while it already is).
+        if (at.profile) noteProfileUsed(at.profile);
       }
       const rect = f.tab === active && this.host.frameShown(f.iframe) && slot ? this.hostRect(f.iframe, slot) : null;
       if (rect) {
