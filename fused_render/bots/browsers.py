@@ -232,16 +232,7 @@ def signed_in_sites(jar: str) -> list[str]:
             rows = con.execute("select host_key, name from cookies").fetchall()
         finally:
             con.close()
-        have = {}
-        for host, name in rows:
-            h = (host or "").lstrip(".")
-            for dom, label in SITE_HOSTS:
-                if h == dom or h.endswith("." + dom):
-                    if name in SIGNED_IN.get(dom, ()):
-                        have[label] = True
-        out = [label for _, label in SITE_HOSTS if have.get(label)]
-        seen = set()
-        out = [x for x in out if not (x in seen or seen.add(x))]
+        out = labels_for(rows)
     except Exception:  # noqa: BLE001
         out = []
     finally:
@@ -252,6 +243,21 @@ def signed_in_sites(jar: str) -> list[str]:
                 pass
     _sites_cache[jar] = (mt, out)
     return out
+
+
+def labels_for(rows) -> list[str]:
+    """The SITE_HOSTS labels a set of (host, cookie name) pairs is signed in
+    to, in SITE_HOSTS order, each once. Also used on cookies read over
+    DevTools (shell/browser_signin_copy, D1744)."""
+    have = {}
+    for host, name in rows:
+        h = (host or "").lstrip(".")
+        for dom, label in SITE_HOSTS:
+            if (h == dom or h.endswith("." + dom)) and name in SIGNED_IN.get(dom, ()):
+                have[label] = True
+    out = [label for _, label in SITE_HOSTS if have.get(label)]
+    seen: set = set()
+    return [x for x in out if not (x in seen or seen.add(x))]
 
 
 def remove(bid: str) -> None:
