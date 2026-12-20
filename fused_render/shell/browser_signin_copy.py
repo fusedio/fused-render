@@ -291,6 +291,34 @@ def _chrome_is_google() -> bool:
     return sys.platform != "darwin" or "Google Chrome" in path
 
 
+TEMP_PREFIX = "fr-signins-"
+#: A temp copy older than this is a copy whose process died mid-way.
+TEMP_STALE_S = 600.0
+
+
+def sweep_stale_temp(now: float | None = None) -> int:
+    """Remove temp copies a killed process left behind (an encrypted jar,
+    but still the user's): `fr-signins-*` in the temp folder older than
+    TEMP_STALE_S. Returns how many went."""
+    root = tempfile.gettempdir()
+    now = time.time() if now is None else now
+    gone = 0
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    for n in names:
+        p = os.path.join(root, n)
+        try:
+            if n.startswith(TEMP_PREFIX) and os.path.isdir(p) and not os.path.islink(p) \
+                    and now - os.path.getmtime(p) > TEMP_STALE_S:
+                shutil.rmtree(p, ignore_errors=True)
+                gone += 1
+        except OSError:
+            continue
+    return gone
+
+
 def read_chrome(dir_name: str) -> list[dict]:
     """The cookies of the user's Chrome profile `dir_name`, read through a
     headless Chrome on a private temp copy of its cookie jar."""
@@ -304,7 +332,8 @@ def read_chrome(dir_name: str) -> list[dict]:
         raise Refused("That Chrome profile was not found.", 404)
     if not _chrome_is_google():
         raise Refused("Reading a Chrome profile needs Google Chrome installed.")
-    tmp = tempfile.mkdtemp(prefix="fr-signins-")
+    sweep_stale_temp()
+    tmp = tempfile.mkdtemp(prefix=TEMP_PREFIX)
     try:
         os.chmod(tmp, 0o700)
         if not temp_copy(src, root, os.path.join(tmp, "profile")):

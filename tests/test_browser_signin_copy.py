@@ -181,6 +181,20 @@ def test_read_chrome_removes_its_temp_folder_even_when_chrome_fails(tmp_path, mo
     assert e.value.status == 404
 
 
+def test_stale_temp_copies_are_swept(tmp_path, monkeypatch):
+    tmp = tmp_path / "t"
+    tmp.mkdir()
+    monkeypatch.setattr(bsc.tempfile, "tempdir", str(tmp))
+    old, fresh, other = tmp / "fr-signins-old", tmp / "fr-signins-new", tmp / "keep-me"
+    for d in (old, fresh, other):
+        d.mkdir()
+    os.utime(old, (NOW - 3600, NOW - 3600))
+    os.utime(fresh, (NOW - 10, NOW - 10))
+    os.utime(other, (NOW - 3600, NOW - 3600))
+    assert bsc.sweep_stale_temp(NOW) == 1
+    assert sorted(os.listdir(tmp)) == ["fr-signins-new", "keep-me"]
+
+
 # ---- sources ---------------------------------------------------------------------------
 
 
