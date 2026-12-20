@@ -6,8 +6,8 @@
 //               only dialog originally; its behaviour here is unchanged.)
 //   "restart" — the version installed on disk is newer than the running app.
 //               DELETED: the decision moment
-//               for a restart is now a status-bar notification
-//               (`platform/ui/UpdateNotifier.tsx`), not a blocking dialog.
+//               for a restart is now the left Updates chip
+//               (`shell/UpdatesDock.tsx`), not a blocking dialog.
 //               Everything that only the restart mode needed — the stage
 //               prop, the three-step strip, the "taking longer" clock, the
 //               live-region announcer — went with it. See git history on
