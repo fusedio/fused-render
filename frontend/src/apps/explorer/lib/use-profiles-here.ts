@@ -6,7 +6,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { knownProfiles, profilesOn, profilesState, subscribeProfiles, type BrowserProfile, type ProfilesState } from "@platform/lib/browser-profiles";
 import { browserTabsLive } from "@apps/explorer/lib/browser-rows";
 
-const IDLE: ProfilesState = { status: "idle", data: null, picked: null };
+const IDLE: ProfilesState = { status: "idle", data: null };
 const idle = () => IDLE;
 const none = () => () => {};
 
