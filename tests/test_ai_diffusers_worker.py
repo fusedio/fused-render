@@ -437,6 +437,85 @@ def _load_with_pipe(monkeypatch, base, pipe):
     return worker
 
 
+def test_a_16_channel_autoencoderkl_gets_no_preview_key(monkeypatch, base):
+    """`preview.PROJECTIONS["AutoencoderKL"]` is SD1.5's 4-channel fit, keyed by
+    the SHARED class name; Z-Image's 16-channel VAE (same class) must not be
+    drawn through it. A 4-channel one still is."""
+    def vae(channels):
+        cls = type("AutoencoderKL", (), {})
+        v = cls()
+        v.config = types.SimpleNamespace(latent_channels=channels)
+        return v
+
+    for channels, expected in ((16, None), (4, "AutoencoderKL")):
+        pipe = types.SimpleNamespace(to=lambda device: None, vae=vae(channels))
+        worker = _load_with_pipe(monkeypatch, base, pipe)
+        assert worker._loaded["vae"] == expected
+
+
+def test_a_modular_only_repo_loads_through_modular_pipeline_and_ticks_per_forward(
+        monkeypatch, base):
+    """FLUX 3 klein has no `model_index.json`: `load` goes through
+    `ModularPipeline`, pops the prompt upsampler, and the wrapper turns each
+    transformer forward into one `callback_on_step_end` tick."""
+    forward_hooks = []
+    transformer = types.SimpleNamespace(
+        register_forward_hook=lambda fn: (forward_hooks.append(fn)
+                                          or types.SimpleNamespace(
+                                              remove=lambda: forward_hooks.clear())))
+    seen = {}
+
+    class FakeModular:
+        components = {}
+        vae = types.SimpleNamespace(enable_tiling=lambda: None)
+
+        def __init__(self):
+            self.transformer = transformer
+
+        def load_components(self, dtype=None):
+            seen["dtype"] = dtype
+
+        def to(self, device):
+            seen["device"] = device
+
+        def __call__(self, **kw):
+            seen["call"] = kw
+            for _ in range(3):
+                forward_hooks[0](None, ())
+            return ["IMG"]
+
+    blocks = types.SimpleNamespace(
+        sub_blocks={"prompt_upsampler": 1, "denoise": 2},
+        init_pipeline=lambda model_id: FakeModular())
+    modular = types.SimpleNamespace(
+        from_pretrained=lambda model_id: types.SimpleNamespace(blocks=blocks))
+
+    torch = fake_torch()
+    torch.cuda = types.SimpleNamespace(is_available=lambda: False)
+    torch.backends = types.SimpleNamespace(mps=None)
+    torch.bfloat16 = "bfloat16"
+    diffusers = types.ModuleType("diffusers")
+    diffusers.ModularPipeline = modular
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "diffusers", diffusers)
+
+    worker = load_worker(monkeypatch, base)
+    worker.load("OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit", None)
+    assert "prompt_upsampler" not in blocks.sub_blocks
+    assert seen["dtype"] == "bfloat16"
+    assert worker._loaded["vae"] is None
+
+    ticks = []
+    out = worker._loaded["pipe"](
+        prompt="p", height=64, width=64, num_inference_steps=3,
+        generator=None, guidance_scale=4.0,
+        callback_on_step_end=lambda pipe, step, t, kw: ticks.append(step))
+    assert out.images == ["IMG"]
+    assert ticks == [0, 1, 2]
+    assert "guidance_scale" not in seen["call"]
+    assert forward_hooks == []  # the hook is removed after the call
+
+
 def test_load_enables_tiling_on_the_pipelines_vae_when_it_has_the_method(monkeypatch, base):
     """The whole point: a VAE that can tile gets asked to, at load time, so the
     no-op-below-threshold gate inside `_decode` is what protects small renders
