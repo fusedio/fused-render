@@ -87,9 +87,11 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
-import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
+import { MESSAGE_ANCHOR_PARAM, TASKS_SEARCH_SITE_EVENT, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
-import type { LimitRetryResult, Task, TaskMessage } from "@platform/lib/api";
+import type { LimitRetryResult, Task, TaskMessage, TaskWeb } from "@platform/lib/api";
+import { profileFace } from "@platform/lib/web-chat";
+import { ProfileDot } from "./claude-rail/PlaceTags";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
 import { BOARD_COLUMNS, BOARD_LANES, laneOf } from "./schedule-lib";
@@ -922,9 +924,14 @@ export function StatusIcon({
  * (`.tasks-row-file` in the row below). There it answers a question the row
  * otherwise cannot — is this task about the whole folder, or one document in it
  * — which is worth a mark, where "this folder chip contains a folder" was not. */
-export function IdentityChip({ name, title, onPick, active = false }: {
+export function IdentityChip({ name: folderName, title, onPick, active = false, web }: {
   name: string;
   title?: string;
+  /** A WEB CHAT'S PROFILE (`Task.web`, D1742, BT-16): the chip names the
+   *  profile, with its colour's dot — so a folder named "Work" and the
+   *  profile "Work" read apart. The press is the folder's as ever (the
+   *  profile IS its folder: the Project filter). */
+  web?: TaskWeb | null;
   /** Is the page filtered to this folder right now? Only meaningful with
    * `onPick` — it is the pressed state of a control, not a fact about a label.
    * It paints the chip as an ON pill and turns its press into "let it go". */
@@ -936,10 +943,17 @@ export function IdentityChip({ name, title, onPick, active = false }: {
    * board card and every other reader want. */
   onPick?: () => void;
 }) {
+  const face = web?.profile ? profileFace(null, web) : null;
+  const name = face?.name || folderName;
   if (!name) return null;
   // The search's marks (search-highlight): the folder name is what the reader
   // sees, so a match on it is marked here, in every view that seats the chip.
-  const body = <span className="schedule-tv-id-name"><Highlight text={name} /></span>;
+  const body = (
+    <>
+      {face ? <ProfileDot face={face} /> : null}
+      <span className="schedule-tv-id-name"><Highlight text={name} /></span>
+    </>
+  );
   if (!onPick) {
     return (
       <span className="schedule-tv-id" data-hint={title || name}>{body}</span>
@@ -997,6 +1011,30 @@ export function IdentityChip({ name, title, onPick, active = false }: {
         }}
       >
         {body}
+      </button>
+    </span>
+  );
+}
+
+/** A WEB CHAT'S SITE PILL (D1742, BT-16; scope I2): its origin site's key,
+ *  beside the profile's chip. Pressed, it puts that site into the page's
+ *  search (`TASKS_SEARCH_SITE_EVENT`) — no filter menu of its own. The
+ *  folder chip's own dress and shield. */
+export function SiteChip({ site }: { site: string | null | undefined }) {
+  if (!site) return null;
+  return (
+    <span className="schedule-tv-id-shield" data-hint="" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className="schedule-tv-id schedule-tv-id--tag"
+        data-hint={`Search ${site}`}
+        aria-label={`Search tasks for ${site}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          window.dispatchEvent(new CustomEvent(TASKS_SEARCH_SITE_EVENT, { detail: { site } }));
+        }}
+      >
+        <span className="schedule-tv-id-name"><Highlight text={site} /></span>
       </button>
     </span>
   );
@@ -4994,6 +5032,7 @@ function TaskNode({
     <IdentityChip
       name={basename(task.project)}
       title={tildePath(task.project, home)}
+      web={task.web}
       // A TAG, not a label (Akshil, 2026-08-23): pressing it narrows the
       // page to this folder, and pressing it again lets it go. Only on
       // the List — the Board card's foot keeps the plain chip, because a
@@ -5234,6 +5273,7 @@ function TaskNode({
             below). The a/b row puts the folder first: status, folder, id,
             title. */}
         {projectChip}
+        {showProject && task.web ? <SiteChip site={task.web.site} /> : null}
         {/* THE ID SLOT (a/b row): TASK-nnn at rest, the filing button under
             the pointer, in the same box (`.tasks-idslot`, tasks.css) — the mark
             slot's technique, one seat to the right. The button is out of flow
@@ -7680,7 +7720,7 @@ function TaskCard({
               <DraftChip draft={draft} onPick={onPickDraft} active={draftOn} />
             )}
             {showProject && (
-              <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />
+              <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} web={task.web} />
             )}
           </span>
         )}

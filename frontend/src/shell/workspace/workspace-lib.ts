@@ -24,7 +24,7 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { browserPageUrl, hostOf, profileOf, sameBrowserPage, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
@@ -520,7 +520,7 @@ export function showNavigates(at: string, url: string): boolean {
  * blank one each time.
  */
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
-  if (isBrowserUrl(url)) return { kind: "append" };
+  if (isBrowserUrl(url)) return planWebChatOpen(urls, url, active);
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
@@ -539,6 +539,24 @@ export function planOpen(urls: readonly string[], url: string, active = -1): Ope
     else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
   }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** A `/browser` open (D1741, D1742). One naming a CHAT (a web chat's door,
+ *  claude-rail `webChatHref`): the tab attached to that chat is shown; else
+ *  the active tab when it is a BLANK browser tab of the same profile, not
+ *  attached to any chat, is moved there; else a new tab. Never another tab
+ *  taken over. Any other `/browser` open: a new tab, as before. */
+function planWebChatOpen(urls: readonly string[], url: string, active: number): OpenPlan {
+  const chat = chatOf(url);
+  if (!chat) return { kind: "append" };
+  const hit = urls.findIndex((u) => isBrowserUrl(u) && chatOf(u) === chat);
+  if (hit !== -1) return { kind: "activate", index: hit, navigate: false };
+  const cur = active >= 0 && active < urls.length ? urls[active] : null;
+  const def = defaultProfileId();
+  if (cur && isBrowserUrl(cur) && webUrlOf(cur) === null && !chatOf(cur) && tabProfile(cur, def) === tabProfile(url, def)) {
+    return { kind: "activate", index: active, navigate: true };
+  }
+  return { kind: "append" };
 }
 
 /** An explorer view of an `.html` page with no query and no hash: a quick
@@ -1270,11 +1288,14 @@ export function annotatePlaceKey(key: string): string {
 export function annotatePageOf(
   url: string,
   label: string,
-  place: RailPlace | null,
+  placeIn: RailPlace | null,
   published: { path?: string | null; mode?: string | null } | null,
 ): AnnPage {
   // The place settles what the url can only guess (`data.v2` is a folder),
   // and a Git view is a page of its own (WS-25), with nothing to mark.
+  // A web tab's place is its profile folder (D1742): the page it shows is
+  // still the web page, never that folder.
+  const place = tabKind(url) === "web" ? null : placeIn;
   const tk = tabKindOf(url, place);
   const kind: AnnPage["kind"] =
     tk === "git"

@@ -167,7 +167,7 @@ import {
   type CardPeek,
 } from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
-import { taskChatDoor, taskHref } from "./tasks-lib";
+import { TASKS_SEARCH_SITE_EVENT, taskChatDoor, taskHref } from "./tasks-lib";
 import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
 import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
 import { navigateUrl } from "@platform/lib/router";
@@ -1551,6 +1551,17 @@ export default function Scheduled({
   // and this narrows what they left. ONE handler for the List and the Board,
   // exactly like `pickProject`, so the two views cannot drift.
   const pickDraft = () => setFilters((f) => ({ ...f, draft: !f.draft }));
+
+  // A web chat's site pill (D1742, BT-16; ScheduleTaskViews `SiteChip`):
+  // that site goes into the search box, everything else left as it is.
+  useEffect(() => {
+    const onSite = (e: Event) => {
+      const site = (e as CustomEvent<{ site?: unknown }>).detail?.site;
+      if (typeof site === "string" && site) setFilters((f) => ({ ...f, search: site }));
+    };
+    window.addEventListener(TASKS_SEARCH_SITE_EVENT, onSite);
+    return () => window.removeEventListener(TASKS_SEARCH_SITE_EVENT, onSite);
+  }, [setFilters]);
 
   const pickView = (v: TaskView) => {
     // Under a seed the pick is the seed's: shown, never saved.

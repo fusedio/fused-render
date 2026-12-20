@@ -10,6 +10,7 @@
 import { isOverlayOpen } from "@platform/lib/ui-overlay";
 import { WS_ROLE } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
+import type { WebTabStart } from "@platform/lib/web-chat";
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
 
 type Focus = () => boolean;
@@ -108,4 +109,9 @@ export interface NewTaskHere {
    *  file, the folder — or null on a page with no place of its own. */
   target: string | null;
   open: (carry?: string, landed?: () => void) => void;
+  /** THE ACTIVE TAB IS A WEB TAB (D1742, BT-16): its profile and site, read
+   *  at send time — a chat started there on its profile folder is a web chat
+   *  (the first message names the profile, the tab is attached). Null on any
+   *  other tab, or while profiles are off. */
+  webTab?: () => WebTabStart | null;
 }
