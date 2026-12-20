@@ -52,6 +52,7 @@ from fused_render.server.routers.apps import router as apps_router
 from fused_render.server.routers.app_api import router as app_api_router
 from fused_render.server.routers.background_apps import router as background_apps_router
 from fused_render.server.routers.browser_profiles import router as browser_profiles_router
+from fused_render.server.routers.browser_signins import router as browser_signins_router
 from fused_render.server.routers.claude_agent import router as claude_agent_router
 from fused_render.server.routers.claude_remote import router as claude_remote_router
 from fused_render.server.routers.claude_artifacts import router as claude_artifacts_router
@@ -1187,6 +1188,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # sites each one visited, and the chats started on a web tab. Writes are
     # X-Fused guarded and inert while the Browser tabs switch is off.
     app.include_router(browser_profiles_router)
+    # Copy sign-ins into a profile from Chrome or a bot browser (D1744).
+    app.include_router(browser_signins_router)
     # Uninstall (AF-15): off every list and, by the user's choice, off disk —
     # with or without the app's own `.fused/` data.
     app.include_router(app_uninstall_router)
