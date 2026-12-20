@@ -852,13 +852,21 @@ FILE_RESULTS = 6
 FILE_SEARCH_ROOT = "~"
 
 
+#: A browser profile's site file (D1742): its rows print the site key, never
+#: the extension.
+_SITE_EXT = ".fusedsite"
+
+
 def _file_row(path: str, is_dir: bool) -> dict:
     path = canonical_fs_path(os.path.abspath(path)).rstrip("/") or path
+    name = os.path.basename(path) or path
+    if not is_dir and name.lower().endswith(_SITE_EXT) and len(name) > len(_SITE_EXT):
+        name = name[:-len(_SITE_EXT)]
     return {
         "path": path,
         "url": view_url_path(path),
-        "name": os.path.basename(path) or path,
-        "title": os.path.basename(path) or path,
+        "name": name,
+        "title": name,
         "kind": "folder" if is_dir else "file",
         "pinned": False,
         "recent": False,

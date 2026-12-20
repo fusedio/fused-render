@@ -1152,3 +1152,15 @@ def test_address_view_empty_lists_recents_without_tasks(groups, monkeypatch):
     assert [r["name"] for r in body["apps"]] == ["cat-app", "cat-file", "cat-one", "cat-two"]
     assert set(body["recents"]) == {"canvases", "files", "apps", "tasks"}
     assert body["recents"]["tasks"] == []
+
+
+def test_a_site_file_row_prints_its_site_key(tmp_path):
+    """A browser profile's site file (D1742): ⌘K and the recents name it by
+    its site key, never `.fusedsite`; its path and url are the file's."""
+    site = tmp_path / "en.wikipedia.org.fusedsite"
+    site.write_text("{}")
+    row = launcher._file_row(str(site), False)  # noqa: SLF001
+    assert row["name"] == row["title"] == "en.wikipedia.org"
+    assert row["path"].endswith("en.wikipedia.org.fusedsite")
+    folder = launcher._file_row(str(tmp_path / "x.fusedsite"), True)  # noqa: SLF001
+    assert folder["name"] == "x.fusedsite"
