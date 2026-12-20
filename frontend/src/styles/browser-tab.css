@@ -296,7 +296,9 @@
   gap: 8px;
 }
 
-.browser-history .lv-list {
+/* Over `.lv-palette .lv-list`'s own scroll box (launcher-view.css loads
+   later): the page scrolls, so its end can ask for the next page. */
+.browser-history .lv-palette .lv-list {
   max-height: none;
   overflow: visible;
   padding: 0;
@@ -322,12 +324,20 @@
   width: 64px;
 }
 
-.browser-history-count,
+.browser-history-count {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
 .browser-history-more,
 .browser-history-notice {
   margin: 0 0 8px;
   font-size: 13px;
   color: var(--fg-muted);
+}
+
+.browser-history-note {
+  margin: 48px auto 0;
 }
 
 .browser-history-end {

@@ -61,12 +61,12 @@ export function ClearBrowsingDataDialog({ profile, onClose }: { profile: Browser
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent showCloseButton={false} className={cn(DIALOG_CLASS, POPOVER_SIZE)} aria-label="Clear browsing data">
+      <DialogContent showCloseButton={false} className={cn(DIALOG_CLASS, POPOVER_SIZE, "max-h-[90vh]")} aria-label="Clear browsing data">
         <DialogHeader className={HEADER_CLASS}>
           <DialogTitle>Clear browsing data</DialogTitle>
           <DialogDescription>Only in {profile.name}. Its folder and its chats stay.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-5 px-6 pb-5">
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-6 pb-5">
           <section className="flex flex-col gap-3" aria-labelledby={labelId}>
             <span id={labelId} className="text-sm font-medium text-foreground">
               Browsing history

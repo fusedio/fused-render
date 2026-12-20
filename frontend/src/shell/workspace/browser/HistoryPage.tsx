@@ -19,7 +19,6 @@ import { profileById, profilesOn, useBrowserProfiles } from "@platform/lib/brows
 import { isMod } from "@platform/lib/platform";
 import { Button } from "@platform/shadcn/ui/button";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@platform/shadcn/ui/empty";
 import { Input } from "@platform/shadcn/ui/input";
 import { ClearBrowsingDataDialog, type ClearOutcome } from "./ClearBrowsingDataDialog";
 import { appendPage, groupByDay, historyProfileOf, historyTitle, shownAddress, timeLabel } from "./history-lib";
@@ -59,14 +58,17 @@ function Frame({ note }: { note?: { title: string; text: string } }) {
       <div className="settings-header">
         <h1 className="settings-title m-0">History</h1>
       </div>
-      {note && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>{note.title}</EmptyTitle>
-            <EmptyDescription>{note.text}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
+      {note && <Note title={note.title} text={note.text} />}
+    </div>
+  );
+}
+
+/** The browser tab's own note (`.browser-note`, BrowserPage's states). */
+function Note({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="browser-note browser-history-note" role="status">
+      <div className="browser-note-title">{title}</div>
+      <div className="browser-note-line">{text}</div>
     </div>
   );
 }
@@ -240,12 +242,10 @@ function HistoryList({ profile }: { profile: NonNullable<ReturnType<typeof profi
             </p>
           )}
           {empty ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>{q ? "No pages match" : "No history yet"}</EmptyTitle>
-                <EmptyDescription>{q ? `Nothing in ${profile.name}'s history has “${q}” in its title or address.` : `Pages you open in ${profile.name} show here.`}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <Note
+              title={q ? "No pages match" : "No history yet"}
+              text={q ? `Nothing in ${profile.name}'s history has “${q}” in its title or address.` : `Pages you open in ${profile.name} show here.`}
+            />
           ) : (
             <ul className="lv-list" aria-label={`History of ${profile.name}`} aria-busy={list.loading}>
               {groups.map((g) => (
