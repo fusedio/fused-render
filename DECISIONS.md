@@ -6277,3 +6277,7 @@ Amends D1673, D1690.
 Amends D1593.
 - **Decision.** ⌘⇧T reopens the newest recently closed tab or window (the page's key listener and File → Reopen Closed Tab); Window → Tasks moves from ⌘⇧T to ⌥⇧T. The two keys swap; nothing else about either action changes.
 - **Why.** Owner, 2026-12-19: asked what Chrome uses, then "swap them". ⌘⇧T is the reopen key people already know from Chrome.
+
+## D1721: Self-update leaves the right status bar; the left Updates chip is its only surface (2026-12-20)
+- **Decision.** The app's own update no longer shows in Activity (`sys:update:*` job rows, terminal rows and popups are excluded like `sys:schedule:*`) nor in Notifications (`UpdateNotifier`, its "Download available" / "Restart ready" cards, deleted). `shell/UpdatesDock.tsx` (left chip) carries every state and action.
+- **Why.** Owner, 2026-12-20: remove all self-update items (available, download, restart to install) from the right side; the left chip already covers them.
