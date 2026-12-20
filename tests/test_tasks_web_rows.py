@@ -155,3 +155,36 @@ def test_a_profile_renamed_in_finder_keeps_its_chats(client, env, tmp_path, monk
     assert row["project"] == new
     assert row["target"] == os.path.join(new, "en.wikipedia.org.fusedsite")
     assert row["web"]["profile_name"] == "Home"
+
+
+def test_a_chat_on_a_site_file_without_a_web_record_is_a_web_chat(client, env, tmp_path):
+    """Started from "New task here" on a site file (or the task form): no
+    `web.json` record, its target the file — the row's `web` is derived
+    from the folder's profile and the file (D1742)."""
+    prefs.write_pref("browser_tabs_enabled", True)
+    profile = bp.ensure_default()
+    path = sites.ensure_file(profile["path"], "en.wikipedia.org")
+    data = sites.read_file(path)
+    data["last_url"] = "https://en.wikipedia.org/wiki/Dog"
+    sites.write_file(path, data)
+    state = json.dumps({"entry": path})
+    _transcript(env, "sess-f", profile["path"],
+                text=f"<live-app-state>Pane {state}</live-app-state>\nsummarize")
+    fresh = sites.ensure_file(profile["path"], "news.ycombinator.com")
+    _transcript(env, "sess-g", profile["path"],
+                text=f"<live-app-state>Pane {json.dumps({'entry': fresh})}</live-app-state>\nhi")
+    plain = tmp_path / "Fused" / "local" / "x.fusedsite"
+    plain.parent.mkdir(parents=True)
+    plain.write_text("{}")
+    _transcript(env, "sess-h", str(plain.parent),
+                text=f"<live-app-state>Pane {json.dumps({'entry': str(plain)})}</live-app-state>\nhi")
+    rows = _rows(client)
+    assert rows["sess-f"]["target"] == path
+    assert rows["sess-f"]["web"] == {"profile": profile["id"], "profile_name": "Personal",
+                                     "profile_colour": "blue", "site": "en.wikipedia.org",
+                                     "last_url": "https://en.wikipedia.org/wiki/Dog",
+                                     "sites": ["en.wikipedia.org"], "provisional": False}
+    # A file with no page yet opens the site's front page.
+    assert rows["sess-g"]["web"]["last_url"] == "https://news.ycombinator.com/"
+    # A .fusedsite outside a profile folder is a plain file.
+    assert rows["sess-h"]["web"] is None

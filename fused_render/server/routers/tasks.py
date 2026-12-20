@@ -4046,9 +4046,11 @@ def _web_of(task: dict) -> dict | None:
     profile_colour, site, last_url, sites, provisional}` plus the private
     `_target` `_place` takes off it, for a session `web.json` knows — None for
     every other row and while the Browser tabs switch is off."""
-    rec = browser_sites.web_record(task.get("session_id"))
-    if rec is None or not browser_profiles.enabled():
+    if not browser_profiles.enabled():
         return None
+    rec = browser_sites.web_record(task.get("session_id"))
+    if rec is None:
+        return _site_file_web(str(task.get("target") or ""))
     origin = str(rec.get("origin") or "")
     profile = browser_profiles.get(rec.get("profile"))
     folder = profile["path"] if profile else (os.path.dirname(origin) if origin else "")
@@ -4066,6 +4068,52 @@ def _web_of(task: dict) -> dict | None:
             "last_url": str(rec.get("last_url") or ""),
             "sites": [x for x in rec.get("sites") or [] if isinstance(x, str)],
             "provisional": bool(rec.get("provisional")),
+            "_target": target}
+
+
+_SITE_FRONT = re.compile(r"([a-z0-9.-]+?)(?:_(\d+))?")
+
+
+def _site_front_page(site: str) -> str:
+    """A site key's front page (the client's `siteOpenUrl`): `host_port` reads
+    http with the port; an IPv6 or hashed key names no host → ""."""
+    m = _SITE_FRONT.fullmatch(site or "")
+    if not m:
+        return ""
+    host, port = m.groups()
+    if "." not in host and host != "localhost":
+        return ""
+    return f"http://{host}:{port}/" if port else f"https://{host}/"
+
+
+def _site_file_web(target: str) -> dict | None:
+    """A chat with NO `web.json` record whose target is a site file in a
+    profile folder (started from the explorer's "New task here" on it, or
+    the task form) is a web chat all the same (D1742): its `web` derived —
+    the profile from the folder's marker, the site from the file (the `site`
+    inside is its identity), its last page from the file, else the site's
+    front page."""
+    if not target.lower().endswith(browser_sites.EXT) or not _fs("isfile", target):
+        return None
+    folder = os.path.dirname(os.path.abspath(target))
+    if os.path.dirname(folder) != os.path.abspath(browser_profiles.browser_dir()):
+        return None
+    marker = browser_profiles.read_marker(folder)
+    if marker is None:
+        return None
+    data = browser_sites.read_file(target)
+    site = str(data.get("site") or "") or browser_sites._stem(target)
+    last = str(data.get("last_url") or "")
+    if not re.match(r"^https?://", last, re.I):
+        last = _site_front_page(site)
+    profile = browser_profiles.get(marker["id"])
+    return {"profile": marker["id"],
+            "profile_name": profile["name"] if profile else os.path.basename(folder),
+            "profile_colour": profile["colour"] if profile else marker.get("colour"),
+            "site": site or None,
+            "last_url": last,
+            "sites": [site] if site else [],
+            "provisional": False,
             "_target": target}
 
 
