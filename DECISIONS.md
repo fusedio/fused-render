@@ -6289,6 +6289,7 @@ Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 
 - **Why.** Owner: the catalog caused random high CPU while it downloaded model lists, made first use slow, and indexed many models that have no loader, so its ranking was wrong; "we don't have bandwidth to maintain something this complex". The live path already existed as the fallback and ranks what the Hub returns for the query.
 
 ## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
+Amended by D1743.
 - **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files.
 - **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown.
 
@@ -6300,3 +6301,8 @@ Amends D1578.
 ## D1742: Each site is a file in its profile; a chat started on a web tab reopens where it left off (2026-12-21)
 - **Decision.** A profile folder holds one `<site>.fusedsite` file per site visited (the full host without `www.`), with its pages and the chats started on it. A chat started on a web tab works in the profile folder and points at its origin site file: the site the tab was on, or the first real site after a search page. It keeps the trail of pages its tab visits and its last page; opening the chat brings its tab back on that page. A web tab stands on its profile: a web chat stands on any tab of that profile, and anywhere else the place-switch row names the profile.
 - **Why.** Owner, 2026-12-20: each web domain is a file, and a chat on a web page remembers its pages and reopens on the last one. Labels say the profile name, never "Fused".
+
+## D1743: History and address suggestions are per profile, kept in its site files; each profile clears its own (2026-12-21)
+Amends D1740.
+- **Decision.** While profiles are live, a profile's history is the pages its site files already hold, and its learned picks are in `.fused/shortcuts.json` in its folder. A tab's suggestions and its "Switch to tab" rows come only from its own profile; apps, files and canvases stay shared. Each profile has a History page (⌘Y, or History in its menu) to search and delete pages, and Clear browsing data: history by time range, or sign-ins and site data all at once, which closes its tabs and empties its engine store. The old shared history moves into Personal once.
+- **Why.** Owner, 2026-12-20: profiles as in Chrome, each with its own history. The engine cannot clear cookies by date.
