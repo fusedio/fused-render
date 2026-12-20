@@ -185,7 +185,7 @@ export interface WorkspaceHostApi {
    *  does nothing then); false on Home alone, or with no host layout — ⌘W
    *  falls through to the window's own Close. */
   closeShownTab?(): boolean;
-  /** ⌥⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
+  /** ⌘⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
    *  a tab back into this window's strip, a window as a new window. True
    *  when the host took the press (false: no host layout is mounted). */
   reopenClosed?(): boolean;
@@ -511,15 +511,14 @@ export function installWorkspaceCloseTabKey(): void {
   );
 }
 
-/** IS THIS PRESS ⌥⇧T (SPEC §56 WS-61; owner, 2026-12-05: Option+Shift+T,
- *  not ⌘⇧T — that is Window → Tasks)? Read off the PHYSICAL key: on a Mac
- *  ⌥⇧T types "ˇ", so `key` cannot say. A typed character in a text field
- *  is no reason to let it through: the owner chose the key knowing it. */
+/** IS THIS PRESS ⌘⇧T (SPEC §56 WS-61; D1720: Chrome's key, owner
+ *  2026-12-19 — Window → Tasks moved to ⌥⇧T)? Read off the PHYSICAL key, as
+ *  ⌘T is, so a keyboard layout without T where QWERTY has it still reopens. */
 export function isReopenChord(e: { code: string; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
-  return e.code === "KeyT" && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+  return e.code === "KeyT" && e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey;
 }
 
-/** ⌥⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
+/** ⌘⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
  *  workspace — the host's chrome or any frame, each listening for itself, in
  *  capture, as ⌘W does. Taken (and so never typed, and never the native
  *  menu's too — a key the page took never reaches the app's menu) only when
@@ -529,7 +528,9 @@ export function installWorkspaceReopenKey(): void {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.isComposing || e.repeat || !isReopenChord(e)) return;
+      // A press another listener already took (the in-app search set to
+      // ⌘⇧T in Settings › Keyboard) is not also a reopen.
+      if (e.isComposing || e.repeat || e.defaultPrevented || !isReopenChord(e)) return;
       if (workspaceHost()?.reopenClosed?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();

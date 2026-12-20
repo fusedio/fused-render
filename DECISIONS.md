@@ -5779,9 +5779,10 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 - **Why.** Owner: "Click on top left project folder tag shouldn't close the click/hover preview we have on right rail."
 
 ## D1593: Tabs mode: session saved continuously, shared pins, draggable tabs, reopen closed (2026-12-05)
+Amended by D1720 (reopen is ⌘⇧T, Tasks ⌥⇧T).
 - **Relation.** Supersedes the one-shot quit-only `last-session-windows.json`, WS-53's per-window pins, and WS-52's "a document / deep-link launch leaves the session recorded".
 - **Decision.** The session is saved atomically on every host address change (debounced) and window close, never empty, and not consumed on read; with no window at quit the last closed window returns; a document/link launch restores the session and opens the link. A global recently-closed list (`~/.fused-render/recently-closed.json`) with ⌥⇧T and Reopen Closed Tab/Window. One shared `pinned_tabs` pref changed only by atomic ops, never by a window writing its copy. Tabs drag-reorder Chrome-style; Back/Forward never undo a drag. Two failed restores in a row skip the restore and park the windows on the recently-closed list.
-- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks. Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
+- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks (D1720 swapped them). Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
 
 ## D1595: A quick link to an app opens the app's entry page, and an app opened that way joins Recent (2026-12-06)
 - **Decision.** Every quick link to an app (rail Recent, + menu Apps, ⌘K, Dock rows, `shell_path_for`) opens its entry page `/explorer/view/<folder>/<entry>` (`appOpenUrl`), falling back to the app page with no entry, a missing folder, or a UNC path. Opening a rendered `.html` page by the open rules asks `POST /api/current-apps/open-entry`; the server adds/stamps the app on the desk only if the page is its folder's tagged entry. Explicit project-page links stay. Tabs on an entry page wear the app's name and icon until the page titles itself.
@@ -6272,6 +6273,15 @@ Amends D1673, D1690.
 - **Decision.** In the left bar's inbox a bot is listed only while it calls for the reader (running, waiting, in error or unread, the week's limit included), or while it is the bot a Bots tab shows, its card is open or its window is pinned. An open Bots tab no longer lists every bot (the dropped D1685), experts included, and no longer keeps the other read bots (D1673): they go once read. A pinned bot's foot seat is unchanged.
 - **Why.** Owner, 2026-12-19 (P0): "as soon as you click on one bot all the bots are showing up in the left side which clutter everything. it should only show the selected bot or the ones that have not been read". Bots are closer to projects than tasks and cannot be archived, so a tab's "all its tasks" rule filled the bar for good.
 
-## D1720: A wide table in a bot reply lifts into its own panel; GitHub refs link with the GitHub mark (2026-12-19)
+## D1720: Reopen closed tab or window is ⌘⇧T, as in Chrome; Window → Tasks is ⌥⇧T (2026-12-19)
+Amends D1593.
+- **Decision.** ⌘⇧T reopens the newest recently closed tab or window (the page's key listener and File → Reopen Closed Tab); Window → Tasks moves from ⌘⇧T to ⌥⇧T. The two keys swap; nothing else about either action changes.
+- **Why.** Owner, 2026-12-19: asked what Chrome uses, then "swap them". ⌘⇧T is the reopen key people already know from Chrome.
+
+## D1721: Self-update leaves the right status bar; the left Updates chip is its only surface (2026-12-20)
+- **Decision.** The app's own update no longer shows in Activity (`sys:update:*` job rows, terminal rows and popups are excluded like `sys:schedule:*`) nor in Notifications (`UpdateNotifier`, its "Download available" / "Restart ready" cards, deleted). `shell/UpdatesDock.tsx` (left chip) carries every state and action.
+- **Why.** Owner, 2026-12-20: remove all self-update items (available, download, restart to install) from the right side; the left chip already covers them.
+
+## D1722: A wide table in a bot reply lifts into its own panel; GitHub refs link with the GitHub mark (2026-12-19)
 - **Decision.** In `bots/lib/md.ts` a message with a 4+ column table is laid out as stacked blocks: each run of other tokens is a `.seg` (the bubble), each wide table a bordered `.tpanel` (class `wide` kept, so Thread.tsx's `closest(".wide")` handlers still serve data-tmore and data-tcsv) with a "N rows" title bar and Copy as CSV; "Show all N rows" sits in a `.tfoot` only past 12 rows. A message holding only a wide code fence keeps the old shape; a fence beside a wide table joins the neighbouring `.seg`. The message drops its own bubble (`:has(> .tpanel)`). github.com links and bare `owner/repo#N` (a marked inline extension, so code and link text are excluded) get the GitHub mark via link-icons.ts; other hosts render as before (no favicon img: the bots page has no favicon-error handler).
 - **Why.** The table sat inside a narrow bubble and looked unlike a Task chat table. Mockup V3 chosen by the owner.

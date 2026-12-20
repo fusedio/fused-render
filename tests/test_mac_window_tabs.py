@@ -315,7 +315,7 @@ def test_a_booting_window_counts_toward_the_session():
     assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/home?_tabs=%2Fhome,%2Fa"]
 
 
-def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):
+def test_file_menu_has_the_reopen_items_and_cmd_shift_t(monkeypatch):
     mw = _mw()
     monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
         setWindowsMenu_=lambda m: None, setHelpMenu_=lambda m: None))
@@ -326,13 +326,14 @@ def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):
     items = {i.title(): i for i in file_menu.itemArray() if not i.isSeparatorItem()}
     tab, win = items["Reopen Closed Tab"], items["Reopen Closed Window"]
     assert tab.action() == "reopenClosedTab:" and win.action() == "reopenClosedWindow:"
-    # ⌥⇧T, no ⌘ (⌘⇧T stays Window → Tasks).
+    # ⌘⇧T, Chrome's key; Window → Tasks moved to ⌥⇧T (D1720).
     assert tab.keyEquivalent() == "T"
-    assert tab.keyEquivalentModifierMask() == mw._ALT | mw._SHIFT
+    assert tab.keyEquivalentModifierMask() == (1 << 20) | mw._SHIFT  # NSEventModifierFlagCommand
     assert win.keyEquivalent() == ""
     tasks = next(i for w in main.itemArray() if w.submenu() for i in w.submenu().itemArray()
                  if i.title() == "Tasks")
     assert tasks.keyEquivalent() == "T"
+    assert tasks.keyEquivalentModifierMask() == mw._ALT | mw._SHIFT
 
 
 def test_view_menu_zooms_the_web_page_with_the_keyboard(monkeypatch):

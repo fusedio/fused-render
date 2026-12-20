@@ -476,6 +476,21 @@ test("a scheduled run's job is excluded from Activity in every state, not only w
   expect(jobRows(jobs)).toEqual([]);
 });
 
+// The app's own self-update lives only in the left Updates chip
+// (shell/UpdatesDock.tsx); its `sys:update:<version>` job never reaches
+// Activity, Notifications or a popup, in any state.
+test("a self-update job is excluded from Activity, Notifications and popups in every state", () => {
+  const jobs = [
+    job({ id: "sys:update:1.2.3", state: "running" }),
+    job({ id: "sys:update:1.2.4", state: "done", tier: "attention" }),
+    job({ id: "sys:update:1.2.5", state: "error", tier: "attention" }),
+  ];
+  expect(jobRows(jobs)).toEqual([]);
+  expect(terminalNotifications(jobs)).toEqual([]);
+  expect(popupJobs(jobs)).toEqual([]);
+  expect(jobRows([...jobs, job({ id: "other", state: "running" })]).map((j) => j.id)).toEqual(["other"]);
+});
+
 // A model load's own row (fused_render/ai/supervisor.py, "sys:ai-model:<repo>")
 // stays a live Activity row while it runs, but never becomes a stored
 // Notification once it succeeds — a live watcher (`_wait_ready`'s row-merge,
