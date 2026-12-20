@@ -4445,6 +4445,11 @@ export interface Task {
    *  branches, then its PRs' heads as far as the server has heard them
    *  (`routers/tasks._row_branches`). Absent from an older server. */
   branches?: string[];
+  /** A CHAT STARTED ON A WEB TAB (D1742, SPEC BT-16; routers/tasks `_web_of`):
+   *  its browser profile and its origin site, the last page its tab was on
+   *  and the sites it visited. Null / absent for every other task and while
+   *  the Browser tabs switch is off. */
+  web?: TaskWeb | null;
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4664,7 +4669,8 @@ export type TaskPulseTask = Pick<
   | "starred_at"
 > &
   // Optional: a pulse row from a server that predates it carries none.
-  Partial<Pick<Task, "title_source">>;
+  // `web` (D1742): a web chat's profile and site ride the pulse too.
+  Partial<Pick<Task, "title_source" | "web">>;
 
 /** The model / thinking a NEW task opens on: the global Claude preference
  *  (`~/.claude/settings.json` `model` / `effortLevel`, the pair the Claude
@@ -7831,4 +7837,61 @@ export function updateBrowserProfile(id: string, body: { name?: string; colour?:
 
 export function deleteBrowserProfile(id: string): Promise<{ ok: boolean }> {
   return mutateJson<{ ok: boolean }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
+}
+
+// -- Chats on web tabs, domain files (D1742, SPEC BT-16) ----------------------
+// Routes in fused_render/server/routers/browser_profiles.py. The page never
+// computes a site key: it sends the profile id and the web address, and the
+// server answers with the site and its file.
+
+/** A web chat's facts, as a task row carries them (`Task.web`). */
+export interface TaskWeb {
+  profile: string | null;
+  /** Null when the profile is gone. */
+  profile_name: string | null;
+  profile_colour: string | null;
+  /** The ORIGIN site's key (no extension), e.g. `en.wikipedia.org`. */
+  site: string | null;
+  /** The last page the chat's tab was on ("" before any). */
+  last_url: string;
+  /** Every site the chat's tab visited, oldest first. */
+  sites: string[];
+  /** Still on the search page it was started on (origin google.com). */
+  provisional: boolean;
+}
+
+/** A site and its domain file. */
+export interface BrowserSiteRef {
+  key: string;
+  path: string;
+}
+
+/** `POST /api/browser/visit`: a settled page of a browser tab in `profile`,
+ *  with its attached chat. Null `site`: a page with no site. */
+export function postProfileVisit(body: {
+  profile: string | null;
+  url: string;
+  title?: string;
+  typed?: boolean;
+  bump?: boolean;
+  chat?: string | null;
+}): Promise<{ site: BrowserSiteRef | null; origin?: { path: string; provisional: boolean } }> {
+  const { chat, profile, ...rest } = body;
+  return postJson("/api/browser/visit", { ...rest, ...(profile ? { profile } : {}), ...(chat ? { chat } : {}) });
+}
+
+/** `GET /api/browser/site`: the site a web address belongs to in `profile`. */
+export function getBrowserSite(profile: string | null, url: string): Promise<{ key: string | null; path: string | null; exists: boolean }> {
+  const q = new URLSearchParams({ url, ...(profile ? { profile } : {}) });
+  return getJson("/api/browser/site?" + q.toString());
+}
+
+/** `POST /api/browser/chat/attach`: the chat `session` was started on a tab
+ *  in `profile` on `url` (null: a blank tab). */
+export function attachBrowserChat(body: { session: string; profile: string | null; url: string | null }): Promise<{ origin: { path: string; provisional: boolean } }> {
+  return postJson("/api/browser/chat/attach", {
+    session: body.session,
+    ...(body.profile ? { profile: body.profile } : {}),
+    url: body.url ?? "",
+  });
 }
