@@ -1,0 +1,766 @@
+"""Browser profiles: Chrome-style "as whom" for browser tabs (D1741, SPEC BT-15).
+
+A profile is a REAL FOLDER, `<fused_dir>/browser/<Profile Name>/` — the folder
+name is the profile's name — carrying a marker, `.fused/profile.json`
+(`{"v": 1, "id": "bp_…", "colour": …, "created": …}`). A folder there without
+a readable marker stays a plain folder. Each web site the profile has loaded
+is a domain file in it (`browser_sites`, D1742 / BT-16).
+
+The profile's cookies and site data are NEVER in the workspace: they live in
+the engine's own store, `<base_home>/chromium/profile/tab-<id>/`, which the
+Chromium side opens per tab (`engine_store`). The id, not the name, is what a
+tab and a chat carry, so a rename keeps every tab and chat working.
+
+A private registry (`<base_home>/browser_profiles/registry.json`) remembers
+where each id was last seen. That is how a folder renamed or moved in Finder
+is FOUND AGAIN (its chats are carried along before the Tasks listing's
+missing-folder archiver can see them gone), how a Finder copy is told apart
+from its source (the copy gets a fresh id), and which engine stores may be
+deleted (only those of profiles deleted here — never one the registry does
+not list, which another workspace root may own).
+
+Everything is inert while the Browser tabs switch (`browser_tabs_enabled`) is
+off: no `browser/` folder is made and `engine_store` answers None (the global
+store, as before).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import secrets
+import shutil
+import threading
+import time
+
+from fused_render.shell import browser_sites, prefs, storage
+from fused_render.shell.seed import fused_dir
+
+logger = logging.getLogger(__name__)
+
+BROWSER_DIR_NAME = "browser"
+COLOURS = ("green", "blue", "orange", "purple", "red", "teal", "pink", "grey")
+DEFAULT_NAME = "Personal"
+DEFAULT_COLOUR = "blue"
+MAX_NAME = 40
+LAST_USED_PREF = "browser_last_profile"
+#: A profile folder gone from disk keeps its sign-ins this long (scope D10).
+GONE_KEEP_S = 30 * 24 * 3600
+RECONCILE_EVERY_S = 2.0
+STORE_PREFIX = "tab-"
+
+_ID_RE = re.compile(r"^bp_[0-9a-f]{12}$")
+
+GITIGNORE = "*\n"
+CLAUDE_MD = """# Browser profiles
+
+Each folder here is a browser profile kept by the Fused Render app (its name is
+the profile's name). The `*.fusedsite` files are the app's records of the web
+sites visited in that profile, and `.fused/profile.json` marks the folder as a
+profile.
+
+Do not edit, rename or delete these files or folders: the app manages them.
+"""
+
+_LOCK = threading.RLock()
+#: Bumped on every marker write here: the live list is memoised on it and on
+#: `browser/`'s own mtime (a rename, a new or removed folder).
+_GEN = 0
+_LIST_MEMO: dict = {"key": None, "rows": []}
+_RECONCILED: dict = {"at": None, "root": None}
+#: Set by the Chromium side (`set_store_release`): asked before a deleted
+#: profile's store is removed while the app runs.
+_STORE_RELEASE = None
+
+
+# ---- places ---------------------------------------------------------------------
+
+
+def enabled() -> bool:
+    return prefs.browser_tabs_enabled()
+
+
+def browser_dir() -> str:
+    return os.path.join(fused_dir(), BROWSER_DIR_NAME)
+
+
+def is_under_browser(path, resolve: bool = True) -> bool:
+    """Whether `path` is `<fused_dir>/browser` or anything in it — the
+    privacy guards' one question (LAN door, Share, app discovery, app git).
+    Compared case-folded, so `BROWSER/…` on a case-insensitive disk is caught
+    too, and with symlinks resolved unless `resolve` is off (a listing that
+    only needs the spelling, per row)."""
+    if not isinstance(path, str) or not path:
+        return False
+    try:
+        real = os.path.abspath(os.path.expanduser(path))
+        root = browser_dir()
+        if resolve:
+            real, root = os.path.realpath(real), os.path.realpath(root)
+    except (OSError, ValueError):
+        return False
+    p, r = real.casefold(), root.casefold().rstrip(os.sep)
+    return p == r or p.startswith(r + os.sep)
+
+
+def registry_path() -> str:
+    return os.path.join(storage.base_home_dir(), "browser_profiles", "registry.json")
+
+
+def valid_id(value) -> bool:
+    return isinstance(value, str) and bool(_ID_RE.match(value))
+
+
+def new_id() -> str:
+    return "bp_" + secrets.token_hex(6)
+
+
+def marker_path(folder: str) -> str:
+    return os.path.join(folder, ".fused", "profile.json")
+
+
+def read_marker(folder: str) -> dict | None:
+    """The folder's marker, or None when it has none we can read (a plain
+    folder). Never raises."""
+    data = storage.read_json(marker_path(folder))
+    if not isinstance(data, dict) or not valid_id(data.get("id")):
+        return None
+    colour = data.get("colour") if data.get("colour") in COLOURS else DEFAULT_COLOUR
+    created = data.get("created")
+    if not isinstance(created, (int, float)) or isinstance(created, bool):
+        created = 0
+    return {"v": 1, "id": data["id"], "colour": colour, "created": int(created)}
+
+
+def write_marker(folder: str, marker: dict) -> None:
+    global _GEN
+    storage.write_json(marker_path(folder), {
+        "v": 1, "id": marker["id"], "colour": marker["colour"],
+        "created": int(marker["created"])})
+    _GEN += 1
+
+
+def _read_registry() -> dict:
+    data = storage.read_json(registry_path())
+    data = data if isinstance(data, dict) else {}
+    profiles = data.get("profiles") if isinstance(data.get("profiles"), dict) else {}
+    data["profiles"] = {k: v for k, v in profiles.items()
+                        if valid_id(k) and isinstance(v, dict)}
+    return data
+
+
+def _write_registry(reg: dict) -> None:
+    storage.write_json(registry_path(), reg)
+
+
+def _store_root() -> str:
+    from fused_render import chromium
+
+    return chromium.profile_dir()
+
+
+def store_dir(profile_id: str, root_cache_path: str | None = None) -> str:
+    """`<root>/tab-<id>`: a direct child of the engine's root cache path.
+    Raises ValueError for anything that is not a profile id — the id becomes
+    a path part."""
+    if not valid_id(profile_id):
+        raise ValueError(f"not a profile id: {profile_id!r}")
+    return os.path.join(root_cache_path or _store_root(), STORE_PREFIX + profile_id)
+
+
+# ---- names ------------------------------------------------------------------
+
+
+def clean_name(raw, exclude_id: str | None = None) -> tuple[str | None, str | None]:
+    """`(name, None)` or `(None, plain sentence)`. Trimmed, inner spaces
+    collapsed, cut at 40 letters; `/`, `:` and a leading dot refused; unique
+    ignoring capitals among the profiles and every other entry in `browser/`."""
+    if not isinstance(raw, str):
+        return None, "Enter a name."
+    name = "".join(ch for ch in re.sub(r"\s+", " ", raw) if ch.isprintable())
+    name = re.sub(r" {2,}", " ", name).strip()
+    name = name[:MAX_NAME].strip()
+    if not name:
+        return None, "Enter a name."
+    if "/" in name or ":" in name or "\\" in name:
+        return None, "A name cannot contain / or :."
+    if name.startswith("."):
+        return None, "A name cannot start with a dot."
+    taken = set()
+    for row in list_profiles():
+        if row["id"] != exclude_id:
+            taken.add(row["name"].casefold())
+    own = get(exclude_id) if exclude_id else None
+    try:
+        for entry in os.listdir(browser_dir()):
+            if own is None or entry.casefold() != own["name"].casefold():
+                taken.add(entry.casefold())
+    except OSError:
+        pass
+    if name.casefold() in taken:
+        return None, "Name already used."
+    return name, None
+
+
+# ---- reading the disk -----------------------------------------------------------
+
+
+def _scan() -> dict[str, list[tuple[str, dict]]]:
+    """id -> [(folder, marker)] for every profile folder directly in
+    `browser/`."""
+    out: dict[str, list[tuple[str, dict]]] = {}
+    root = browser_dir()
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return out
+    for name in names:
+        if name.startswith("."):
+            continue
+        folder = os.path.join(root, name)
+        if os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        marker = read_marker(folder)
+        if marker is not None:
+            out.setdefault(marker["id"], []).append((folder, marker))
+    return out
+
+
+def _settle_move(old: str, new: str) -> None:
+    """A profile folder moved outside the app: the same chat relocation and
+    store rewrite `POST /api/fs/rename` runs after its own move."""
+    try:
+        from fused_render.server import fs_mutate
+
+        fs_mutate.settle_folder_move(old, new)
+    except Exception:  # noqa: BLE001 — a reconcile never fails a listing
+        logger.warning("browser: could not carry chats %s -> %s", old, new, exc_info=True)
+
+
+def reconcile(force: bool = False) -> None:
+    """Bring the registry in line with `browser/` on disk (throttled to once
+    per RECONCILE_EVERY_S unless `force`). Never raises.
+
+    * an id seen at a NEW path — renamed or moved in Finder: its chats and the
+      app's stores follow (`_settle_move`), before anything else can call the
+      old folder missing;
+    * the same id in two folders — a Finder copy: the newcomer gets a fresh
+      id (no sign-ins; its domain files stay);
+    * an id the registry marks deleted showing up again — restored from the
+      Trash after an app delete: it comes back under a fresh id, signed out,
+      and its chats with it;
+    * a folder gone — `gone_since`; back again — cleared; gone longer than
+      GONE_KEEP_S — marked deleted, so its store goes at the next start."""
+    root = fused_dir()
+    now = time.monotonic()
+    with _LOCK:
+        last = _RECONCILED["at"]
+        if (not force and last is not None and _RECONCILED["root"] == root
+                and now - last < RECONCILE_EVERY_S):
+            return
+        _RECONCILED.update(at=now, root=root)
+        _LIST_MEMO["key"] = None  # a hand edit to a marker shows within one pass
+        try:
+            _reconcile(root)
+        except Exception:  # noqa: BLE001
+            logger.warning("browser: profile reconcile failed", exc_info=True)
+
+
+def _reconcile(root: str) -> None:
+    ts = int(time.time())
+    reg = _read_registry()
+    entries = reg["profiles"]
+    changed = False
+    found = _scan()
+    # Copies first: one folder keeps the id, every other one is a new profile.
+    for pid, places in list(found.items()):
+        if len(places) < 2:
+            continue
+        entry = entries.get(pid) or {}
+        keeper = next((p for p in places if p[0] == entry.get("path")), places[0])
+        found[pid] = [keeper]
+        for folder, marker in places:
+            if folder == keeper[0]:
+                continue
+            fresh = {**marker, "id": new_id(), "created": ts}
+            try:
+                write_marker(folder, fresh)
+            except OSError:
+                continue
+            found[fresh["id"]] = [(folder, fresh)]
+    for pid, [(folder, marker)] in list(found.items()):
+        entry = entries.get(pid)
+        name = os.path.basename(folder)
+        if entry is not None and entry.get("deleted"):
+            fresh = {**marker, "id": new_id(), "created": marker["created"] or ts}
+            try:
+                write_marker(folder, fresh)
+            except OSError:
+                continue
+            try:
+                browser_sites.reassign_profile(pid, fresh["id"])
+            except OSError:
+                pass
+            pid, marker, entry = fresh["id"], fresh, None
+        if entry is not None and entry.get("root") not in (None, root):
+            other = entry.get("path")
+            if other and other != folder and (read_marker(other) or {}).get("id") == pid:
+                # The same id under another workspace root: a copy of it.
+                fresh = {**marker, "id": new_id(), "created": ts}
+                try:
+                    write_marker(folder, fresh)
+                except OSError:
+                    continue
+                pid, marker, entry = fresh["id"], fresh, None
+        if entry is None:
+            entries[pid] = {"root": root, "path": folder, "name": name,
+                            "colour": marker["colour"], "seen": ts,
+                            "gone_since": None, "deleted": None, "order": time.time_ns()}
+            changed = True
+            continue
+        old = entry.get("path")
+        if old and old != folder:
+            if changed:
+                _write_registry(reg)
+            changed = False
+            _settle_move(old, folder)
+            reg = _read_registry()
+            entries = reg["profiles"]
+            entry = entries.setdefault(pid, {})
+        update = {"root": root, "path": folder, "name": name, "colour": marker["colour"],
+                  "gone_since": None, "deleted": None}
+        if any(entry.get(k) != v for k, v in update.items()) or not entry.get("seen"):
+            entry.update(update)
+            entry["seen"] = ts
+            changed = True
+    for pid, entry in entries.items():
+        if pid in found or entry.get("deleted") or entry.get("root") != root:
+            continue
+        if not entry.get("gone_since"):
+            entry["gone_since"] = ts
+            changed = True
+        elif ts - int(entry["gone_since"]) > GONE_KEEP_S:
+            entry["deleted"] = ts
+            changed = True
+    if changed:
+        _write_registry(reg)
+
+
+def _row(pid: str, folder: str, colour: str, created: int = 0, missing: bool = False,
+         name: str | None = None) -> dict:
+    name = name if name is not None else os.path.basename(folder)
+    return {"id": pid, "name": name, "colour": colour,
+            "letter": (name[:1] or "?").upper(), "path": folder,
+            "created": created, "missing": missing}
+
+
+def list_profiles(include_missing: bool = False) -> list[dict]:
+    """The live profiles, oldest first (the first is the DEFAULT one); with
+    `include_missing`, then the ones whose folder is gone (kept 30 days)."""
+    reconcile()
+    root_dir = browser_dir()
+    try:
+        stamp = os.stat(root_dir).st_mtime_ns
+    except OSError:
+        stamp = None
+    key = (root_dir, stamp, _GEN)
+    if _LIST_MEMO["key"] != key or stamp is None:
+        live = []
+        order = {pid: e.get("order") or 0 for pid, e in _read_registry()["profiles"].items()}
+        for pid, places in _scan().items():
+            folder, marker = places[0]
+            live.append(_row(pid, folder, marker["colour"], marker["created"]))
+        # Oldest first; two made in the same second by the order they were made.
+        live.sort(key=lambda r: (r["created"], order.get(r["id"], 0), r["name"].casefold()))
+        _LIST_MEMO.update(key=key, rows=live)
+    rows = [dict(r) for r in _LIST_MEMO["rows"]]
+    if include_missing:
+        root = fused_dir()
+        live = {r["id"] for r in rows}
+        for pid, entry in sorted(_read_registry()["profiles"].items()):
+            if (pid in live or entry.get("deleted") or not entry.get("gone_since")
+                    or entry.get("root") != root):
+                continue
+            colour = entry.get("colour") if entry.get("colour") in COLOURS else DEFAULT_COLOUR
+            rows.append(_row(pid, str(entry.get("path") or ""), colour, missing=True,
+                             name=str(entry.get("name") or "")))
+    return rows
+
+
+def get(profile_id) -> dict | None:
+    """The live profile with this id, else None (bad ids included)."""
+    if not valid_id(profile_id):
+        return None
+    return next((r for r in list_profiles() if r["id"] == profile_id), None)
+
+
+def default_profile() -> dict | None:
+    rows = list_profiles()
+    return rows[0] if rows else None
+
+
+def resolve(profile_id) -> dict | None:
+    """The profile a tab URL means: this id when it is live, else the
+    default one (contract §2: a missing or unknown profile is the default)."""
+    return get(profile_id) or default_profile()
+
+
+# ---- making and changing --------------------------------------------------------
+
+
+def _ensure_browser_dir() -> str:
+    """`browser/`, made with its `.gitignore` and `CLAUDE.md` when the app
+    makes it. A `browser/` folder that is already there is used as it is."""
+    root = browser_dir()
+    if not os.path.isdir(root):
+        os.makedirs(root, exist_ok=True)
+        for name, text in ((".gitignore", GITIGNORE), ("CLAUDE.md", CLAUDE_MD)):
+            path = os.path.join(root, name)
+            if not os.path.exists(path):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+    return root
+
+
+def _make(name: str, colour: str) -> dict:
+    root = _ensure_browser_dir()
+    folder = os.path.join(root, name)
+    os.makedirs(folder)
+    marker = {"v": 1, "id": new_id(), "colour": colour, "created": int(time.time())}
+    write_marker(folder, marker)
+    reg = _read_registry()
+    reg["profiles"][marker["id"]] = {
+        "root": fused_dir(), "path": folder, "name": name, "colour": colour,
+        "seen": marker["created"], "gone_since": None, "deleted": None,
+        "order": time.time_ns()}
+    _write_registry(reg)
+    _RECONCILED["at"] = None
+    return _row(marker["id"], folder, colour, marker["created"])
+
+
+def ensure_default() -> dict | None:
+    """The default profile, making `browser/` and "Personal" (blue, with an
+    empty `google.com` file) the first time a profile is needed — only with
+    the Browser tabs switch on; None while it is off."""
+    if not enabled():
+        return None
+    with _LOCK:
+        reconcile(force=True)
+        row = default_profile()
+        if row is not None:
+            return row
+        name, n = DEFAULT_NAME, 1
+        while True:
+            taken = {e.casefold() for e in _listdir(browser_dir())}
+            if name.casefold() not in taken:
+                break
+            n += 1
+            name = f"{DEFAULT_NAME} {n}"
+        try:
+            row = _make(name, DEFAULT_COLOUR)
+        except OSError:
+            logger.warning("browser: could not make the first profile", exc_info=True)
+            return None
+        browser_sites.ensure_file(row["path"], browser_sites.SEARCH_SITE)
+        return row
+
+
+def _listdir(path: str) -> list[str]:
+    try:
+        return os.listdir(path)
+    except OSError:
+        return []
+
+
+def create(name, colour=None) -> tuple[dict | None, str | None]:
+    with _LOCK:
+        clean, error = clean_name(name)
+        if error:
+            return None, error
+        if colour is not None and colour not in COLOURS:
+            return None, "Pick one of the colours."
+        if colour is None:
+            used = {r["colour"] for r in list_profiles()}
+            colour = next((c for c in COLOURS if c not in used),
+                          COLOURS[len(used) % len(COLOURS)])
+        try:
+            row = _make(clean, colour)
+        except FileExistsError:
+            return None, "Name already used."
+        except OSError as e:
+            return None, f"Could not make the profile folder: {e.strerror or e}."
+        browser_sites.ensure_file(row["path"], browser_sites.SEARCH_SITE)
+        return row, None
+
+
+def _fs_rename(src: str, dst: str) -> str | None:
+    """Move through `POST /api/fs/rename`'s own code, so chats and the app's
+    stores follow exactly as they do for any folder renamed in the app."""
+    from fastapi.responses import JSONResponse
+
+    from fused_render.server import fs_mutate
+
+    result = fs_mutate.api_fs_rename(body={"src": src, "dst": dst}, x_fused="1")
+    if isinstance(result, JSONResponse):
+        try:
+            import json
+
+            detail = json.loads(result.body).get("error")
+        except (ValueError, AttributeError):
+            detail = None
+        if result.status_code == 409:
+            return "Name already used."
+        return f"Could not rename the profile folder ({detail or result.status_code})."
+    return None
+
+
+def rename(profile_id, name) -> tuple[dict | None, str | None]:
+    with _LOCK:
+        row = get(profile_id)
+        if row is None:
+            return None, None
+        clean, error = clean_name(name, exclude_id=row["id"])
+        if error:
+            return None, error
+        src = row["path"]
+        dst = os.path.join(browser_dir(), clean)
+        if src == dst:
+            return row, None
+        if os.path.exists(dst) and os.path.samefile(src, dst):
+            # Only the capitals change, on a disk that ignores them: through a
+            # hidden name, or the move would see its own target as taken.
+            step = os.path.join(browser_dir(), f".renaming-{row['id']}")
+            error = _fs_rename(src, step) or _fs_rename(step, dst)
+        else:
+            error = _fs_rename(src, dst)
+        if error:
+            return None, error
+        _record_path(row["id"], dst)
+        return get(row["id"]), None
+
+
+def _record_path(pid: str, folder: str) -> None:
+    reg = _read_registry()
+    entry = reg["profiles"].setdefault(pid, {"root": fused_dir(), "seen": int(time.time()),
+                                             "gone_since": None, "deleted": None})
+    entry.update(path=folder, name=os.path.basename(folder), gone_since=None)
+    _write_registry(reg)
+    _RECONCILED["at"] = None
+
+
+def set_colour(profile_id, colour) -> tuple[dict | None, str | None]:
+    with _LOCK:
+        row = get(profile_id)
+        if row is None:
+            return None, None
+        if colour not in COLOURS:
+            return None, "Pick one of the colours."
+        marker = read_marker(row["path"])
+        if marker is None:
+            return None, None
+        try:
+            write_marker(row["path"], {**marker, "colour": colour})
+        except OSError as e:
+            return None, f"Could not save the colour: {e.strerror or e}."
+        reg = _read_registry()
+        if row["id"] in reg["profiles"]:
+            reg["profiles"][row["id"]]["colour"] = colour
+            _write_registry(reg)
+        return get(row["id"]), None
+
+
+def delete(profile_id) -> tuple[dict | None, str | None, int]:
+    """Folder to the Trash, registry `deleted`, the store removed now when
+    the engine lets it go (`set_store_release`), else at the next start.
+    `(result, error, status)`; the last live profile is refused."""
+    from fastapi.responses import JSONResponse
+
+    from fused_render.server import fs_mutate
+
+    with _LOCK:
+        row = get(profile_id)
+        if row is None:
+            return None, "No such profile.", 404
+        if len(list_profiles()) <= 1:
+            return None, "The last profile cannot be deleted.", 400
+        result = fs_mutate.api_fs_delete(body={"path": row["path"], "trash": True},
+                                         x_fused="1")
+        if isinstance(result, JSONResponse):
+            if result.status_code == 501:
+                return None, "This computer has no Trash for that folder.", 501
+            return None, "Could not move the profile folder to the Trash.", result.status_code
+        reg = _read_registry()
+        entry = reg["profiles"].setdefault(row["id"], {"root": fused_dir(), "path": row["path"],
+                                                      "name": row["name"]})
+        entry.update(deleted=int(time.time()), gone_since=None)
+        _write_registry(reg)
+        _RECONCILED["at"] = None
+        store = purge_store(row["id"])
+        out = {"deleted": row["id"], "store": store}
+        if isinstance(result, dict) and result.get("trashed_to"):
+            out["trashed_to"] = result["trashed_to"]
+        return out, None, 200
+
+
+# ---- last used ------------------------------------------------------------------
+
+
+def last_used() -> str | None:
+    value = prefs.read_prefs().get(LAST_USED_PREF)
+    if valid_id(value) and get(value) is not None:
+        return value
+    row = default_profile()
+    return row["id"] if row else None
+
+
+def set_last_used(profile_id: str) -> None:
+    if valid_id(profile_id) and prefs.read_prefs().get(LAST_USED_PREF) != profile_id:
+        prefs.write_pref(LAST_USED_PREF, profile_id)
+
+
+# ---- moves done elsewhere -------------------------------------------------------
+
+
+def rewrite_paths(old_root: str, new_root: str) -> None:
+    """`app_state_move.rewrite_stores`' share: a folder moved in the app
+    (a profile renamed, or a folder holding `browser/`) — the registry's
+    paths follow. Idempotent."""
+    old = os.path.abspath(old_root).rstrip(os.sep)
+    new = os.path.abspath(new_root).rstrip(os.sep)
+    with _LOCK:
+        reg = _read_registry()
+        changed = False
+        for entry in reg["profiles"].values():
+            path = entry.get("path")
+            if not isinstance(path, str):
+                continue
+            if path == old or path.startswith(old + os.sep):
+                moved = new + path[len(old):]
+                entry["path"] = moved
+                if os.path.dirname(moved) == browser_dir():
+                    entry["name"] = os.path.basename(moved)
+                changed = True
+        if changed:
+            _write_registry(reg)
+
+
+# ---- the engine's stores ----------------------------------------------------------
+
+
+def engine_store(profile_id=None) -> str | None:
+    """The engine store folder a browser tab of `profile_id` uses: the
+    profile's own `tab-<id>` (None id, an unknown id = the default profile,
+    contract §2). None = the global store as before: the switch is off, or
+    there is no profile at all. Path only."""
+    if not enabled():
+        return None
+    if profile_id is not None and not valid_id(profile_id):
+        profile_id = None
+    row = resolve(profile_id)
+    if row is None:
+        return None
+    return store_dir(row["id"])
+
+
+def set_store_release(fn) -> None:
+    """The Chromium side registers `fn(store_path) -> bool`: close what holds
+    that store and answer True once the engine no longer uses it (or False
+    when that cannot be had now)."""
+    global _STORE_RELEASE
+    _STORE_RELEASE = fn
+
+
+def purge_store(profile_id: str, root_cache_path: str | None = None) -> str:
+    """Remove a DELETED profile's engine store: "removed", or "pending" when
+    the engine still holds it (then the next start removes it)."""
+    if not valid_id(profile_id):
+        return "pending"
+    entry = _read_registry()["profiles"].get(profile_id) or {}
+    if not entry.get("deleted"):
+        return "pending"
+    path = store_dir(profile_id, root_cache_path)
+    if root_cache_path is None:
+        release = _STORE_RELEASE
+        if release is None:
+            return "pending"
+        try:
+            if not release(path):
+                return "pending"
+        except Exception:  # noqa: BLE001
+            logger.warning("browser: store release failed for %s", profile_id, exc_info=True)
+            return "pending"
+    try:
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+    except OSError:
+        logger.warning("browser: could not remove the store %s", path, exc_info=True)
+        return "pending"
+    with _LOCK:
+        reg = _read_registry()
+        reg["profiles"].pop(profile_id, None)
+        _write_registry(reg)
+    return "removed"
+
+
+def _copy_cookie_jar(root_cache_path: str, store: str) -> None:
+    """The global store's cookie jar only (`Default/Network/Cookies*`, the
+    older `Default/Cookies*`) into the new store's matching place."""
+    copied = 0
+    for src_sub, dst_sub in ((("Default", "Network"), ("Network",)), (("Default",), ())):
+        src_dir = os.path.join(root_cache_path, *src_sub)
+        dst_dir = os.path.join(store, *dst_sub)
+        for name in _listdir(src_dir):
+            if not name.startswith("Cookies"):
+                continue
+            src = os.path.join(src_dir, name)
+            if not os.path.isfile(src):
+                continue
+            os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+            shutil.copy2(src, os.path.join(dst_dir, name))
+            copied += 1
+    logger.info("browser: copied %d cookie file(s) into %s", copied, store)
+
+
+def before_engine_start(root_cache_path: str) -> None:
+    """Called once before the engine starts. With the switch on: the first
+    profile exists, and — once ever — today's sign-ins (the cookie jar only)
+    are copied into it. Always: the stores of profiles deleted here are
+    removed. Never raises."""
+    try:
+        reconcile(force=True)
+        if enabled():
+            row = ensure_default()
+            reg = _read_registry()
+            if row is not None and not reg.get("cookies_copied"):
+                store = store_dir(row["id"], root_cache_path)
+                if not os.path.exists(store):
+                    try:
+                        os.makedirs(store, mode=0o700)
+                        _copy_cookie_jar(root_cache_path, store)
+                    except OSError:
+                        logger.warning("browser: could not copy sign-ins into %s; it "
+                                       "starts signed out", row["name"], exc_info=True)
+                reg = _read_registry()
+                reg["cookies_copied"] = row["id"]
+                _write_registry(reg)
+        for pid, entry in list(_read_registry()["profiles"].items()):
+            if entry.get("deleted"):
+                purge_store(pid, root_cache_path)
+    except Exception:  # noqa: BLE001
+        logger.warning("browser: profile setup before the engine failed", exc_info=True)
+
+
+# ---- signed-in sites ----------------------------------------------------------
+
+
+def signed_in(profile_id: str) -> list[str]:
+    """The site labels this profile's store is signed in to (the bots'
+    reader, pointed at the profile's cookie jar)."""
+    try:
+        from fused_render.bots import browsers as bot_browsers
+
+        store = store_dir(profile_id)
+        jar = bot_browsers.cookie_jar(store)
+        return bot_browsers.signed_in_sites(jar) if jar else []
+    except Exception:  # noqa: BLE001
+        return []
