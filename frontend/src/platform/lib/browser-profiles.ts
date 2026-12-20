@@ -1,0 +1,202 @@
+// BROWSER PROFILES, THE CLIENT STORE (D1741, SPEC BT-15): the profiles the
+// in-app browser tabs can be in, as `GET /api/browser/profiles` lists them.
+// One copy per document (each tab frame is its own realm): read on first use,
+// again after every change made here, when the window takes the focus, and
+// when another document of this origin says it changed one (a broadcast).
+//
+// IT DEGRADES QUIETLY: a server without the route (404), an engine that
+// cannot keep profiles apart (`supported: false`) or a failed read leaves
+// `profilesOn()` false — no circle, no menu rows, and tabs behave as before.
+import { useSyncExternalStore } from "react";
+import {
+  createBrowserProfile,
+  deleteBrowserProfile,
+  getBrowserProfiles,
+  updateBrowserProfile,
+  type BrowserProfile,
+  type BrowserProfiles,
+  type HttpError,
+} from "./api";
+
+export type { BrowserProfile, BrowserProfiles } from "./api";
+
+export interface ProfilesState {
+  /** "idle": never read · "loading": the first read is out · "ready": read ·
+   *  "off": this server has no profiles (or the first read failed). */
+  status: "idle" | "loading" | "ready" | "off";
+  data: BrowserProfiles | null;
+  /** The profile last opened from this document (before the server's own
+   *  `last_used` catches up). */
+  picked: string | null;
+}
+
+const CHANNEL = "fused:browser-profiles";
+
+let state: ProfilesState = { status: "idle", data: null, picked: null };
+let inFlight: Promise<void> | null = null;
+let wired = false;
+let channel: BroadcastChannel | null = null;
+const listeners = new Set<() => void>();
+const firstWaiters = new Set<() => void>();
+
+function set(next: Partial<ProfilesState>): void {
+  state = { ...state, ...next };
+  for (const l of Array.from(listeners)) l();
+  if (state.status === "ready" || state.status === "off") {
+    const waiting = Array.from(firstWaiters);
+    firstWaiters.clear();
+    for (const fn of waiting) fn();
+  }
+}
+
+/** Not this server's (no route, an old build): every later read is skipped. */
+function isMissingRoute(err: unknown): boolean {
+  const status = (err as HttpError | null)?.status;
+  return status === 404 || status === 405 || err instanceof SyntaxError;
+}
+
+function wire(): void {
+  if (wired || typeof window === "undefined") return;
+  wired = true;
+  window.addEventListener("focus", () => void refreshProfiles());
+  try {
+    channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(CHANNEL) : null;
+    if (channel) channel.onmessage = () => void refreshProfiles();
+  } catch {
+    channel = null;
+  }
+}
+
+/** Read the list (now, or join the read already out). */
+export function refreshProfiles(): Promise<void> {
+  wire();
+  if (inFlight) return inFlight;
+  if (state.status === "idle") set({ status: "loading" });
+  inFlight = getBrowserProfiles()
+    .then(
+      (data) => {
+        const ok = !!data && Array.isArray(data.profiles);
+        set({ status: ok ? "ready" : "off", data: ok ? data : null });
+      },
+      (err) => {
+        // A route that is not there stays "off"; a read that failed keeps
+        // what was known (the next focus asks again).
+        if (isMissingRoute(err) || !state.data) set({ status: "off", data: null });
+      },
+    )
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
+}
+
+/** The store as it is now (read first on the first call). */
+export function profilesState(): ProfilesState {
+  if (state.status === "idle") void refreshProfiles();
+  return state;
+}
+
+export function subscribeProfiles(fn: () => void): () => void {
+  listeners.add(fn);
+  if (state.status === "idle") void refreshProfiles();
+  return () => listeners.delete(fn);
+}
+
+/** React: the store, kept current. */
+export function useBrowserProfiles(): ProfilesState {
+  return useSyncExternalStore(subscribeProfiles, profilesState, profilesState);
+}
+
+/** Resolve once the first read has an answer (or after `timeoutMs`). */
+export function whenProfilesKnown(timeoutMs = 3000): Promise<void> {
+  if (state.status === "ready" || state.status === "off") return Promise.resolve();
+  void refreshProfiles();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      firstWaiters.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    firstWaiters.add(done);
+  });
+}
+
+/** Are profiles on here: the server lists them, its engine keeps them
+ *  apart, and there is at least one? */
+export function profilesOn(s: ProfilesState = state): boolean {
+  return s.status === "ready" && !!s.data?.supported && s.data.profiles.length > 0;
+}
+
+export function profileList(s: ProfilesState = state): BrowserProfile[] {
+  return profilesOn(s) ? (s.data?.profiles ?? []) : [];
+}
+
+/** The default profile (the first; "Personal"), or null. */
+export function defaultProfileId(s: ProfilesState = state): string | null {
+  if (!profilesOn(s)) return null;
+  const list = s.data!.profiles;
+  const named = s.data!.default;
+  return named && list.some((p) => p.id === named) ? named : (list[0]?.id ?? null);
+}
+
+export function profileById(id: string | null | undefined, s: ProfilesState = state): BrowserProfile | null {
+  if (!id) return null;
+  return profileList(s).find((p) => p.id === id) ?? null;
+}
+
+/** The profile a new browser tab opens in: the one last opened, else the
+ *  server's last used, else the default. */
+export function lastUsedProfileId(s: ProfilesState = state): string | null {
+  if (!profilesOn(s)) return null;
+  for (const id of [s.picked, s.data!.last_used]) if (id && profileById(id, s)) return id;
+  return defaultProfileId(s);
+}
+
+/** A tab was opened in `id` from this document: it is the last used. */
+export function noteProfileUsed(id: string | null): void {
+  if (id && id !== state.picked) set({ picked: id });
+}
+
+/** A plain sentence from a failed call: the server's own, else a fallback. */
+export function profileErrorText(err: unknown, fallback: string): string {
+  const e = err as HttpError | null;
+  const body = e?.body as { error?: unknown; detail?: unknown } | null | undefined;
+  if (body && typeof body.detail === "string" && body.detail) return body.detail;
+  if (e && typeof e.status === "number" && e.message && !/^HTTP \d+$/.test(e.message)) return e.message;
+  return fallback;
+}
+
+/** After a change: this document reads again, and every other is told. */
+async function changed(): Promise<void> {
+  await refreshProfiles();
+  try {
+    channel?.postMessage("changed");
+  } catch {
+    /* no channel: their focus reads it */
+  }
+}
+
+export async function addProfile(name: string, colour?: string): Promise<BrowserProfile> {
+  const row = await createBrowserProfile({ name, ...(colour ? { colour } : {}) });
+  await changed();
+  return row;
+}
+
+export async function editProfile(id: string, body: { name?: string; colour?: string }): Promise<BrowserProfile> {
+  const row = await updateBrowserProfile(id, body);
+  await changed();
+  return row;
+}
+
+export async function removeProfile(id: string): Promise<void> {
+  await deleteBrowserProfile(id);
+  if (state.picked === id) set({ picked: null });
+  await changed();
+}
+
+/** Test seam: the store as given (no read). */
+export function setProfilesStateForTests(next: Partial<ProfilesState>): void {
+  inFlight = null;
+  state = { status: "idle", data: null, picked: null, ...next };
+}

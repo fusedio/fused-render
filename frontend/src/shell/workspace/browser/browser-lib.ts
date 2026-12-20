@@ -6,16 +6,26 @@
 // A leaf: workspace-lib reads the web url of a tab from here, so nothing here
 // imports workspace-lib (its `BROWSER_URL` is this `BROWSER_PAGE`, a test
 // says so).
+import { isProfileId } from "@platform/lib/browser-native";
+
+export { isProfileId, PROFILE_ID_RE } from "@platform/lib/browser-native";
 
 /** The shell page a browser tab holds (workspace-lib `BROWSER_URL`). */
 export const BROWSER_PAGE = "/browser";
 /** The page's query param naming the web page. */
 export const WEB_URL_PARAM = "url";
+/** …the one naming the browser profile the tab belongs to (D1741, BT-15):
+ *  missing or unknown = the default profile. */
+export const PROFILE_PARAM = "profile";
+/** …the chat the tab is attached to (D1742, BT-16). */
+export const CHAT_PARAM = "chat";
 /** …and the one naming a view native already made for it (a popup with a
  *  live opener): the page adopts that id instead of making one. */
 export const ADOPT_PARAM = "_v";
 
 const VIEW_ID = /^[A-Za-z0-9_-]{1,40}$/;
+/** A chat's session id as a tab url carries it. */
+const CHAT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** Is `url` an http(s) address (the only kind a web view is ever given)? */
 export function isWebUrl(url: string | null | undefined): url is string {
@@ -28,12 +38,26 @@ export function isWebUrl(url: string | null | undefined): url is string {
   }
 }
 
-/** The `/browser` page on `webUrl` (null: a blank browser tab), adopting
- *  native's view `view` when given. */
-export function browserPageUrl(webUrl: string | null, view?: string | null): string {
+/** What a `/browser` tab url carries besides its web page. */
+export interface BrowserPageOpts {
+  /** The profile (D1741); dropped when not a profile id. */
+  profile?: string | null;
+  /** The attached chat (D1742). */
+  chat?: string | null;
+  /** A view native already made, for the page to adopt. */
+  adopt?: string | null;
+}
+
+/** The `/browser` page on `webUrl` (null: a blank browser tab), in `profile`,
+ *  attached to `chat`, adopting native's view `adopt` — each only when given
+ *  and well formed. */
+export function browserPageUrl(webUrl: string | null, opts?: BrowserPageOpts): string {
   const q: string[] = [];
   if (webUrl) q.push(WEB_URL_PARAM + "=" + encodeURIComponent(webUrl));
-  if (view && VIEW_ID.test(view)) q.push(ADOPT_PARAM + "=" + encodeURIComponent(view));
+  const profile = opts?.profile;
+  if (isProfileId(profile)) q.push(PROFILE_PARAM + "=" + profile);
+  if (opts?.chat && CHAT_ID.test(opts.chat)) q.push(CHAT_PARAM + "=" + encodeURIComponent(opts.chat));
+  if (opts?.adopt && VIEW_ID.test(opts.adopt)) q.push(ADOPT_PARAM + "=" + encodeURIComponent(opts.adopt));
   return BROWSER_PAGE + (q.length ? "?" + q.join("&") : "");
 }
 
@@ -84,16 +108,21 @@ export function webUrlOf(tabUrl: string): string | null {
   }
 }
 
-/** The view id a `/browser` tab url asks its page to adopt, or null. */
-export function adoptIdOf(tabUrl: string): string | null {
-  let query: string;
+/** The query of `tabUrl` when it is the `/browser` page (a full url or a
+ *  path+query), else null. */
+function browserQuery(tabUrl: string): string | null {
   try {
     const u = new URL(tabUrl, "http://x.invalid");
-    if (u.pathname !== BROWSER_PAGE) return null;
-    query = u.search.slice(1);
+    return u.pathname === BROWSER_PAGE ? u.search.slice(1) : null;
   } catch {
     return null;
   }
+}
+
+/** The view id a `/browser` tab url asks its page to adopt, or null. */
+export function adoptIdOf(tabUrl: string): string | null {
+  const query = browserQuery(tabUrl);
+  if (query === null) return null;
   const id = decoded(rawParam(query, ADOPT_PARAM));
   return id && VIEW_ID.test(id) ? id : null;
 }
@@ -101,6 +130,45 @@ export function adoptIdOf(tabUrl: string): string | null {
 /** What the field loads for text that is no address (the omnibox's search row
  *  too): the query follows, encoded. */
 export const WEB_SEARCH_PREFIX = "https://www.google.com/search?q=";
+
+/** The profile a `/browser` tab url names (D1741), or null: none, or not a
+ *  well-formed id (either reads as the default profile). */
+export function profileOf(tabUrl: string): string | null {
+  const query = browserQuery(tabUrl);
+  if (query === null) return null;
+  const id = decoded(rawParam(query, PROFILE_PARAM));
+  return isProfileId(id) ? id : null;
+}
+
+/** The chat a `/browser` tab url is attached to (D1742), or null. */
+export function chatOf(tabUrl: string): string | null {
+  const query = browserQuery(tabUrl);
+  if (query === null) return null;
+  const id = decoded(rawParam(query, CHAT_PARAM));
+  return id && CHAT_ID.test(id) ? id : null;
+}
+
+/** What a `/browser` tab url keeps when its page moves on (the page's own
+ *  `replaceState`, a reopen, a restore): its profile and its chat — never
+ *  the spent `_v`. */
+export function keptOf(tabUrl: string): BrowserPageOpts {
+  return { profile: profileOf(tabUrl), chat: chatOf(tabUrl) };
+}
+
+/** The profile a tab is IN: its own, else `defaultId` (the store's default
+ *  profile; null while unknown). */
+export function tabProfile(tabUrl: string, defaultId: string | null): string | null {
+  return profileOf(tabUrl) ?? defaultId;
+}
+
+/** ARE TWO BROWSER TAB URLS THE SAME PAGE (D1741)? The same web page (both
+ *  blank counts) in the same profile — a missing profile is `defaultId`'s.
+ *  The attached chat and an adopted view never count. */
+export function sameBrowserPage(a: string, b: string, defaultId: string | null): boolean {
+  if (browserQuery(a) === null || browserQuery(b) === null) return false;
+  return webUrlOf(a) === webUrlOf(b) && tabProfile(a, defaultId) === tabProfile(b, defaultId);
+}
+
 // A scheme the field must never hand a web view (anything but http/https).
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d{1,5})?([/?#].*)?$/;
@@ -356,6 +424,15 @@ export function zoomStepOf(e: {
   if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") return "zoom_in";
   if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") return "zoom_out";
   return null;
+}
+
+/** ⌘⇧M (Ctrl+Shift+M off a Mac, `mod` the platform's primary key held): the
+ *  browser tab's profile menu (D1741, as Chrome). By physical key too. */
+export function isProfileMenuKey(
+  e: { key: string; code: string; altKey: boolean; shiftKey: boolean; repeat?: boolean; isComposing?: boolean },
+  mod: boolean,
+): boolean {
+  return !e.isComposing && !e.repeat && e.shiftKey && !e.altKey && mod && (e.code === "KeyM" || e.key.toLowerCase() === "m");
 }
 
 // ---- the stand-in: Screenshot and Comment on a web page (D1708) --------------

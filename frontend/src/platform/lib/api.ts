@@ -278,7 +278,7 @@ export async function getJson<T>(
 // plumbing in its own function — `Content-Type` is only sent when there
 // actually is a JSON body.
 export async function mutateJson<T>(
-  method: "PUT" | "POST" | "DELETE",
+  method: "PUT" | "POST" | "PATCH" | "DELETE",
   url: string,
   body?: unknown,
   opts?: { signal?: AbortSignal; headers?: Record<string, string> },
@@ -7781,4 +7781,54 @@ export function postBrowserShortcut(entry: {
   path?: string;
 }): Promise<{ ok: boolean }> {
   return postJson<{ ok: boolean }>("/api/browser/history/shortcut", entry);
+}
+
+// -- Browser profiles (D1741, SPEC BT-15) --------------------------------------
+// Chrome-style profiles for the in-app browser tabs: each a folder under
+// `<fused_dir>/browser/`, with its own sign-ins. The store over these calls is
+// platform/lib/browser-profiles.ts.
+
+/** The fixed colours a profile can wear (the server checks the same list). */
+export const BROWSER_PROFILE_COLOURS = ["green", "blue", "orange", "purple", "red", "teal", "pink", "grey"] as const;
+export type BrowserProfileColour = (typeof BROWSER_PROFILE_COLOURS)[number];
+
+export interface BrowserProfile {
+  id: string;
+  name: string;
+  colour: BrowserProfileColour | string;
+  /** The avatar's letter (the name's first, upper case). */
+  letter: string;
+  /** The profile's folder. */
+  path: string;
+  /** Site labels it has files for (the site key, no extension). */
+  sites: string[];
+  site_count: number;
+  /** Its folder is gone (moved or deleted outside the app). */
+  missing: boolean;
+  /** Chats started in it, when the server counts them. */
+  chat_count?: number;
+}
+
+export interface BrowserProfiles {
+  /** False: this engine cannot keep profiles apart (tabs work as before). */
+  supported: boolean;
+  default: string | null;
+  last_used: string | null;
+  profiles: BrowserProfile[];
+}
+
+export function getBrowserProfiles(): Promise<BrowserProfiles> {
+  return getJson<BrowserProfiles>("/api/browser/profiles");
+}
+
+export function createBrowserProfile(body: { name: string; colour?: string }): Promise<BrowserProfile> {
+  return postJson<BrowserProfile>("/api/browser/profiles", body);
+}
+
+export function updateBrowserProfile(id: string, body: { name?: string; colour?: string }): Promise<BrowserProfile> {
+  return mutateJson<BrowserProfile>("PATCH", "/api/browser/profiles/" + encodeURIComponent(id), body);
+}
+
+export function deleteBrowserProfile(id: string): Promise<{ ok: boolean }> {
+  return mutateJson<{ ok: boolean }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
 }

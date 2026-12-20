@@ -16,6 +16,7 @@ import {
   type SeatNotes,
 } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
+import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 
 describe("annotatePageKey — which document the anchors belong to", () => {
   test("a browser tab is the web page it shows, never the shared /browser route (D1708)", () => {
@@ -24,8 +25,10 @@ describe("annotatePageKey — which document the anchors belong to", () => {
     expect(a).not.toBe(b);
     expect(a).toBe("/browser?url=" + encodeURIComponent("https://a.example/x?q=1&r=2"));
     // The adopted view's id is not the page.
-    expect(annotatePageKey(browserPageUrl("https://b.example/", "p12"))).toBe(b);
+    expect(annotatePageKey(browserPageUrl("https://b.example/", { adopt: "p12" }))).toBe(b);
     expect(annotatePageKey("/browser")).toBe("/browser");
+    // The attached chat is no part of it (D1742).
+    expect(annotatePageKey(browserPageUrl("https://b.example/", { chat: "s1" }))).toBe(b);
   });
 
   test("a browser tab's key drops the web page's #hash: a single-page site's route change is the same page", () => {
@@ -293,5 +296,23 @@ describe("seat notes — only the SHOWN chat's counts reach the tabs", () => {
     all = reportSeatNotes(all, "x", { "/a": 0 });
     expect(all).toEqual({});
     expect(reportSeatNotes(all, "x", {})).toBe(all);
+  });
+});
+
+describe("annotatePageKey — browser profiles (D1741)", () => {
+  const P1 = "bp_000000000001";
+  const P2 = "bp_000000000002";
+  test("the default profile adds nothing (old notes keep matching); another profile is its own page", () => {
+    const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    try {
+      const plain = annotatePageKey(browserPageUrl("https://a.example/x"));
+      expect(annotatePageKey(browserPageUrl("https://a.example/x", { profile: P1 }))).toBe(plain);
+      const work = annotatePageKey(browserPageUrl("https://a.example/x", { profile: P2 }));
+      expect(work).not.toBe(plain);
+      expect(work).toBe(browserPageUrl("https://a.example/x", { profile: P2 }));
+    } finally {
+      setProfilesStateForTests({});
+    }
   });
 });

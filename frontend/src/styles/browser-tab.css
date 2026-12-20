@@ -21,6 +21,9 @@
   margin-left: -6px;
 }
 
+/* The bar's LAST square (the profile circle while profiles are on, D1741;
+   else "Open in default browser") sits at the bar's own padding, as the nav
+   squares do on the left: `:last-of-type` follows whichever button is last. */
 #breadcrumb.browser-bar > .bar-ctl:last-of-type {
   margin-right: -6px;
 }
@@ -191,4 +194,85 @@
 
 .browser-note .btn {
   margin-top: 8px;
+}
+
+/* ---- Browser profiles (D1741, SPEC BT-15) ---------------------------------
+   The circle at the bar's right end (browser/ProfileButton.tsx), its menu, and
+   the profiles' dialogs (browser/ProfileDialogs.tsx, on the bots' dialog
+   shell). A profile's hue comes from the app's own palette (ProfileAvatar);
+   the letter is the tiles' ink (`--tile-fg`). */
+.browser-profile-avatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--profile-size, 20px);
+  height: var(--profile-size, 20px);
+  border-radius: 50%;
+  background: var(--profile-hue);
+  color: var(--tile-fg);
+  font-size: calc(var(--profile-size, 20px) * 0.5);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.browser-profile-row {
+  gap: 8px;
+}
+
+.browser-profile-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-profile-aside {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.browser-profile-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.browser-profile-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* The picked colour: a ring in the page's own ink, clear of the swatch. */
+.browser-profile-swatch[aria-checked="true"] {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--fg);
+}
+
+.browser-profile-swatch:focus-visible {
+  outline: 2px solid var(--fg-muted);
+  outline-offset: 4px;
+}
+
+.browser-profile-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-content: start;
+  gap: 12px;
+}
+
+.browser-profile-gone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }

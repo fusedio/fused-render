@@ -9,6 +9,7 @@ installDomShim();
 const { BrowserHostController, hostKeyboardFree, stepKeyReturn, typingIn, KEY_RETURN_FRAMES } = await import("./browser-host");
 const { BROWSER_NATIVE_HANDLER, resetBrowserTabsForTests, startBrowserTabs } = await import("@platform/lib/browser-native");
 const { browserPageUrl } = await import("./browser-lib");
+const { setProfilesStateForTests } = await import("@platform/lib/browser-profiles");
 type BrowserPort = import("@platform/lib/workspace-bridge").BrowserPort;
 type BrowserNativeEvent = import("@platform/lib/browser-native").BrowserNativeEvent;
 type BrowserSyncView = import("@platform/lib/browser-native").BrowserSyncView;
@@ -54,6 +55,80 @@ afterEach(() => {
   delete win.parent;
   delete win.webkit;
   resetBrowserTabsForTests();
+  setProfilesStateForTests({});
+});
+
+const P1 = "bp_000000000001";
+const P2 = "bp_000000000002";
+/** The store as a server with two profiles lists it (D1741). */
+function twoProfiles(lastUsed: string | null = null) {
+  const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/browser/" + name, sites: [], site_count: 0, missing: false });
+  setProfilesStateForTests({
+    status: "ready",
+    data: { supported: true, default: P1, last_used: lastUsed, profiles: [row(P1, "Personal"), row(P2, "Work")] },
+  });
+}
+
+describe("profiles (D1741)", () => {
+  test("a link opens in the last-used profile and reuses a tab only in that profile", () => {
+    twoProfiles(P2);
+    const { ctl, calls } = harness([
+      // The same page, in the default profile (named, and by omission).
+      { id: "t1", url: browserPageUrl("https://a.com/x", { profile: P1 }) },
+      { id: "t3", url: browserPageUrl("https://a.com/z") },
+      { id: "t2", url: browserPageUrl("https://a.com/y", { profile: P2, chat: "s1" }) },
+    ]);
+    ctl.open("https://a.com/x");
+    ctl.open("https://a.com/y");
+    ctl.open("https://a.com/x", { profile: P1 });
+    ctl.open("https://a.com/z", { profile: P1 });
+    expect(calls).toEqual(["append " + browserPageUrl("https://a.com/x", { profile: P2 }), "show t2", "show t1", "show t3"]);
+    ctl.dispose();
+  });
+
+  test("profiles off: tabs open and match exactly as before", () => {
+    const { ctl, calls } = harness([{ id: "t2", url: browserPageUrl("https://a.com/x") }]);
+    ctl.open("https://a.com/x");
+    ctl.open("https://a.com/y", { profile: "not-an-id" });
+    expect(calls).toEqual(["show t2", "append " + browserPageUrl("https://a.com/y")]);
+    ctl.dispose();
+  });
+
+  test("a web page's link and popup land in the opener's profile", () => {
+    twoProfiles();
+    const { ctl, calls, port, frameWin } = harness([]);
+    ctl.attach(frameWin, { ...port, profile: P2 });
+    ctl.onNative({ type: "open", url: "https://b.com/", view: null, from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://b.com/", view: "p7", from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://c.com/", view: null, from: null, profile: P1 });
+    expect(calls).toEqual([
+      "append " + browserPageUrl("https://b.com/", { profile: P2 }),
+      "append " + browserPageUrl("https://b.com/", { profile: P2, adopt: "p7" }),
+      "append " + browserPageUrl("https://c.com/", { profile: P1 }),
+    ]);
+    ctl.dispose();
+  });
+
+  test("a deleted profile's tabs close; a tab naming none is the default's", () => {
+    const { ctl, calls } = harness([
+      { id: "t1", url: browserPageUrl("https://a.com/", { profile: P2 }) },
+      { id: "t2", url: browserPageUrl("https://a.com/") },
+      { id: "t3", url: browserPageUrl(null, { profile: P1 }) },
+      { id: "t4", url: "/home" },
+    ]);
+    ctl.closeProfileTabs(P2, P1);
+    ctl.closeProfileTabs(P1, P1);
+    expect(calls).toEqual(["close t1", "close t2", "close t3"]);
+    ctl.dispose();
+  });
+
+  test("native's hello says whether it keeps profiles apart", () => {
+    const { ctl } = harness([]);
+    expect(ctl.profilesNative()).toBeNull();
+    ctl.onNative({ type: "hello", v: 1, profiles: true });
+    expect(ctl.profilesNative()).toBe(true);
+    ctl.dispose();
+  });
 });
 
 describe("opening a web page", () => {
@@ -78,10 +153,10 @@ describe("opening a web page", () => {
 
   test("a popup native made blank (no url yet) is still its own tab, adopting the view", () => {
     const { ctl, calls } = harness([]);
-    ctl.onNative({ type: "open", url: null, view: "p5", from: "w1" });
-    ctl.onNative({ type: "open", url: "about:blank", view: "p6", from: "w1" });
+    ctl.onNative({ type: "open", url: null, view: "p5", from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "about:blank", view: "p6", from: "w1", profile: null });
     // No view and no web url: nothing to open.
-    ctl.onNative({ type: "open", url: null, view: null, from: "w1" });
+    ctl.onNative({ type: "open", url: null, view: null, from: "w1", profile: null });
     expect(calls).toEqual(["append /browser?_v=p5", "append /browser?_v=p6"]);
     ctl.dispose();
   });
@@ -96,11 +171,11 @@ describe("opening a web page", () => {
 
   test("native's opens: a popup adopts its view, a web page's link is always new, the app's by the rule", () => {
     const { ctl, calls } = harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
-    ctl.onNative({ type: "open", url: "https://a.com/", view: "p4", from: "w1" });
-    ctl.onNative({ type: "open", url: "https://a.com/", view: null, from: "w1" });
-    ctl.onNative({ type: "open", url: "https://a.com/", view: null, from: null });
+    ctl.onNative({ type: "open", url: "https://a.com/", view: "p4", from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://a.com/", view: null, from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://a.com/", view: null, from: null, profile: null });
     expect(calls).toEqual([
-      "append " + browserPageUrl("https://a.com/", "p4"),
+      "append " + browserPageUrl("https://a.com/", { adopt: "p4" }),
       "append " + browserPageUrl("https://a.com/"),
       "show t2",
     ]);
@@ -223,7 +298,7 @@ describe("a popup that closes before its tab is ready", () => {
   test("its tab, still naming the view to adopt, is closed", () => {
     const { ctl, calls } = harness([
       { id: "t1", url: "/home" },
-      { id: "t5", url: browserPageUrl("https://accounts.example/", "p1") },
+      { id: "t5", url: browserPageUrl("https://accounts.example/", { adopt: "p1" }) },
     ]);
     ctl.onNative({ type: "close", id: "p1" });
     expect(calls).toEqual(["close t5"]);
@@ -249,11 +324,11 @@ describe("a popup that closes before its tab is ready", () => {
 describe("a web page's new-tab links", () => {
   test("at most one tab per view per frame", async () => {
     const { ctl, calls } = harness([]);
-    ctl.onNative({ type: "open", url: "https://a.com/1", view: null, from: "w1" });
-    ctl.onNative({ type: "open", url: "https://a.com/2", view: null, from: "w1" });
-    ctl.onNative({ type: "open", url: "https://a.com/3", view: null, from: "w2" });
+    ctl.onNative({ type: "open", url: "https://a.com/1", view: null, from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://a.com/2", view: null, from: "w1", profile: null });
+    ctl.onNative({ type: "open", url: "https://a.com/3", view: null, from: "w2", profile: null });
     await nextFrames();
-    ctl.onNative({ type: "open", url: "https://a.com/4", view: null, from: "w1" });
+    ctl.onNative({ type: "open", url: "https://a.com/4", view: null, from: "w1", profile: null });
     expect(calls).toEqual([
       "append " + browserPageUrl("https://a.com/1"),
       "append " + browserPageUrl("https://a.com/3"),
@@ -342,6 +417,17 @@ async function loopHarness(active: string) {
 }
 
 describe("the sync loop", () => {
+  test("a view names its profile (D1741); one without says nothing", async () => {
+    const h = await loopHarness("t2");
+    h.ctl.attach(h.a.w, { ...h.port("w1", () => null), profile: "bp_000000000002" });
+    h.ctl.attach(h.b.w, { ...h.port("w2", () => null), profile: "../x" });
+    await nextFrames();
+    const views = h.lastSync();
+    expect(views?.find((v) => v.id === "w1")?.profile).toBe("bp_000000000002");
+    expect(views?.find((v) => v.id === "w2")).not.toHaveProperty("profile");
+    h.done();
+  });
+
   test("the view on screen comes first, its slot cut to its frame", async () => {
     const h = await loopHarness("t2");
     h.ctl.attach(h.a.w, h.port("w1", () => ({ x: 0, y: 36, width: 800, height: 564 })));
