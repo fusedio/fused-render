@@ -84,6 +84,9 @@ def shell_explorer(path: str = "", shell_path: str = Depends(get_shell_path)):
 # A browser tab's page (frontend shell/workspace/browser, SPEC §58):
 # `?url=<web page>`. A reload of a host whose active tab is one is a GET here.
 @router.get("/browser")
+# A browser profile's History page (frontend shell/workspace/browser
+# HistoryPage, D1743 / SPEC BT-17): `?profile=<id>`. Reloads land here.
+@router.get("/browser-history")
 # Canvases (legacy-workbench local development): the listing page and the
 # per-canvas workspace (/canvases/<env>/<name>, served below).
 @router.get("/canvases")

@@ -21,11 +21,14 @@ import {
   type BrowserShortcut,
   type CurrentAppEntry,
 } from "@platform/lib/api";
+import { defaultProfileId, profilesOn } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { canvasRowHref } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
 import { tabCanvasName } from "../workspace-lib";
+import { tabProfile } from "./browser-lib";
+import { tabsOfProfile } from "./history-lib";
 import {
   canonUrl,
   destOf,
@@ -50,6 +53,8 @@ const SHORTCUTS_MAX = 500;
 let history: BrowserHistory = { visits: [], shortcuts: [] };
 let historyAt = 0;
 let historyLoading = false;
+// The profile the copy above is of (null: the shared history).
+let historyProfile: string | null = null;
 // Local writes so far: a read that began before one must not overwrite it.
 let writes = 0;
 // Pages forgotten in this document (canonical): a read already on its way
@@ -93,6 +98,15 @@ function nowSeconds(): number {
   return Date.now() / 1000;
 }
 
+/** THE PROFILE THIS TAB'S SUGGESTIONS COME FROM (D1743, SPEC BT-17): a
+ *  browser tab's page is one document per tab, its profile fixed in its
+ *  address — that profile's history and learned picks only, while profiles
+ *  are on; null (off) = the shared history, as before. */
+export function omniProfile(): string | null {
+  if (typeof location === "undefined" || !profilesOn()) return null;
+  return tabProfile(location.href, defaultProfileId());
+}
+
 /** The history as read, in the one form: canonical urls, forgotten pages
  *  out, the caps kept. */
 function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
@@ -120,14 +134,23 @@ function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
  *  within FRESH_MS. Called on every focus of the field. */
 export function refreshOmniData(home: string | null, canvasesOn: boolean): void {
   const now = Date.now();
+  const profile = omniProfile();
+  if (profile !== historyProfile) {
+    // Another profile's copy (profiles came on, or the list was read late):
+    // never ranked on in this one.
+    historyProfile = profile;
+    history = { visits: [], shortcuts: [] };
+    historyAt = 0;
+    forgotten.clear();
+  }
   if (!historyLoading && now - historyAt >= FRESH_MS) {
     historyLoading = true;
     const startedAt = writes;
-    getBrowserHistory()
+    getBrowserHistory({ profile })
       .then((h) => {
         // A local write landed meanwhile: this read may predate it. Kept as
         // it is; the next focus reads again.
-        if (writes !== startedAt) return;
+        if (writes !== startedAt || historyProfile !== profile) return;
         history = cleanHistory(h);
         historyAt = Date.now();
         changed();
@@ -255,7 +278,8 @@ function appPlaces(home: string | null, canvasesOn: boolean): OmniPlace[] {
 /** The window's other tabs, read fresh (they change while this one is up). */
 function openTabs(): OmniTab[] {
   try {
-    return workspaceHost()?.openTabs?.(window) ?? [];
+    // "Switch to tab": only the web tabs of this tab's own profile (D1743).
+    return tabsOfProfile(workspaceHost()?.openTabs?.(window) ?? [], omniProfile(), defaultProfileId());
   } catch {
     return [];
   }
@@ -309,7 +333,7 @@ export function forgetVisit(rawUrl: string): void {
     visits: history.visits.filter((v) => v.url !== url),
     shortcuts: history.shortcuts.filter((s) => s.href !== url),
   };
-  void forgetBrowserVisit(url).catch(() => undefined);
+  void forgetBrowserVisit(url, omniProfile()).catch(() => undefined);
 }
 
 /** The reader picked a row after typing `text`: the next time those letters
@@ -325,7 +349,8 @@ export function learnShortcut(s: { text: string; kind: ShortcutKind; href: strin
   shortcuts.unshift({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, n: (was?.n ?? 0) + 1, last: nowSeconds() });
   writes += 1;
   history = { ...history, shortcuts: shortcuts.slice(0, SHORTCUTS_MAX) };
-  void postBrowserShortcut({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path }).catch(() => undefined);
+  const profile = omniProfile();
+  void postBrowserShortcut({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, ...(profile ? { profile } : {}) }).catch(() => undefined);
 }
 
 // ---- the files: the ⌘K launcher's own answer ------------------------------------

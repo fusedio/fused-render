@@ -102,14 +102,14 @@ describe("combos", () => {
     expect(comboOfSearchSpec("k", true)).toBeNull();
   });
 
-  test("hello's keys: new tab, close tab, address, the profile menu, and the search's own", () => {
-    expect(helloKeys("cmd+k", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
-    expect(helloKeys("alt+shift+p", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "alt+shift+p"]);
+  test("hello's keys: new tab, close tab, address, the profile menu, History, and the search's own", () => {
+    expect(helloKeys("cmd+k", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
+    expect(helloKeys("alt+shift+p", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "alt+shift+p"]);
     // Unusable or unread: the default.
-    expect(helloKeys(null, true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
-    expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
+    expect(helloKeys(null, true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
+    expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
     // Never twice.
-    expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m"]);
+    expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"]);
   });
 });
 
@@ -198,6 +198,6 @@ describe("the boot decision", () => {
     await Promise.resolve();
     expect(browserHelloSent()).toBe(true);
     expect(ran).toBe(1);
-    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", expect.any(String)] }]);
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", expect.any(String)] }]);
   });
 });

@@ -32,6 +32,7 @@ function harness(tabs: { id: string; url: string }[]) {
     showTab: (id) => calls.push("show " + id),
     appendTab: (url) => calls.push("append " + url),
     closeTab: (id) => calls.push("close " + id),
+    openPage: (url) => calls.push("page " + url),
   });
   const events: BrowserNativeEvent[] = [];
   const port: BrowserPort = {
@@ -384,6 +385,7 @@ async function loopHarness(active: string) {
     showTab: () => {},
     appendTab: () => {},
     closeTab: () => {},
+    openPage: () => {},
   });
   const port = (id: string, rect: () => { x: number; y: number; width: number; height: number } | null): BrowserPort => ({
     id,

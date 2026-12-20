@@ -5,6 +5,7 @@ import { workspaceHost, type WorkspaceHostApi } from "@platform/lib/workspace-br
 import { noteProfileUsed } from "@platform/lib/browser-profiles";
 import { spaLinkProps } from "@platform/lib/router";
 import { BROWSER_PAGE, browserPageUrl, isWebUrl, keptOf, tabProfile, webUrlOf } from "./browser-lib";
+import { historyPageUrl } from "./history-lib";
 
 /** The window's host: this document's, a tab frame's parent's, or the top's
  *  (a modal frame such as Settings). Null outside a host. */
@@ -39,6 +40,11 @@ export function switchThisTab(profile: string): void {
   const href = location.href;
   history.replaceState(history.state, "", browserPageUrl(webUrlOf(href), { ...keptOf(href), profile }));
   location.reload();
+}
+
+/** A profile's History page (D1743): the tab already on it, else a new one. */
+export function openHistoryPage(profile: string): void {
+  profileHost()?.openPage(historyPageUrl(profile), { newTab: true });
 }
 
 /** A profile's folder in the explorer, as a new tab. */

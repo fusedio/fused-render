@@ -276,3 +276,60 @@
   justify-content: center;
   gap: 8px;
 }
+
+/* A browser profile's History page (D1743, SPEC BT-17): the settings pages'
+   header and search, Cmd+K's rows (`.lv-palette.lv-app-tokens`) for the
+   list. Only the layout the page needs; every colour is a shared token. */
+.browser-history .settings-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.browser-history-of {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+.browser-history-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.browser-history .lv-list {
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
+
+.browser-history-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.browser-history .lv-row {
+  cursor: pointer;
+}
+
+.browser-history .lv-row:hover,
+.browser-history .lv-row:focus-visible {
+  background: var(--lv-sel-bg);
+  outline: none;
+}
+
+.browser-history .browser-history-time {
+  width: 64px;
+}
+
+.browser-history-count,
+.browser-history-more,
+.browser-history-notice {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+.browser-history-end {
+  height: 1px;
+}

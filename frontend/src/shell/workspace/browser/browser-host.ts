@@ -28,6 +28,7 @@ import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
+import { historyPageUrl, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
 export interface BrowserHostAccess {
@@ -45,6 +46,9 @@ export interface BrowserHostAccess {
   appendTab(url: string): void;
   /** Close tab `id` by the host's own close path. */
   closeTab(id: string): void;
+  /** Open an app page as the host opens any (the tab already on it, else a
+   *  new one; one history step). */
+  openPage(url: string): void;
 }
 
 interface Attached {
@@ -189,6 +193,17 @@ export class BrowserHostController implements WorkspaceBrowserApi {
           this.drop(shown.port.id);
           return;
         }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      // ⌘Y: the shown browser tab's profile's History page (D1743), a tab of
+      // its own — the web view gives the keyboard back to the host for it.
+      if (isHistoryKey(e, isMod(e))) {
+        const shown = this.shownPort();
+        const profile = shown?.port.profile ?? null;
+        if (!shown || !isProfileId(profile)) return;
+        this.host.openPage(historyPageUrl(profile));
         e.preventDefault();
         e.stopPropagation();
         return;
