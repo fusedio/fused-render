@@ -327,8 +327,8 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "comfortable on 16GB.",
         },
         # Bonsai 2 27B (prism-ml). The family ships eight repos and most of them
-        # cannot run here: the Bonsai 2 PQ2_0 GGUF fails to load on 0.3.29's
-        # llama.cpp with "invalid ggml type 142" (see D1413 before re-testing;
+        # cannot run here: the Bonsai 2 PQ2_0 GGUF failed to load on 0.3.29's
+        # llama.cpp (not re-tried on 0.3.38) with "invalid ggml type 142" (see D1413 before re-testing;
         # the v1 GGUFs and PTQ1_0 were not tested), and the AWQ builds are
         # both AWQ and image-text-to-text. The MLX ones are what is
         # left, and only the 2-bit is listed — the 1-bit sibling is omitted
@@ -568,13 +568,16 @@ SUGGESTIONS: dict[str, list[dict]] = {
     # NAME it knows. That gap is exactly the trap the `mlx-text` list above
     # documents for `gemma4_unified`, so every entry ADDED here was loaded
     # through `llamacpp_text/.venv`'s own `llama_cpp.Llama` and asked for a
-    # token before it went in (2026-08-21, llama-cpp-python 0.3.29): LFM2.5
-    # 1.2B (`lfm2`), Qwen3.5 4B Q4_K_M (`qwen35`), Gemma 4 E4B (`gemma4`) and
-    # LFM2.5 8B-A1B (`lfm2moe`) each answered. The 27B row carries over from the previous shortlist
-    # UNCHANGED and was not re-loaded for this refresh — 13GB to re-verify a
-    # file that was already shipping. Redo the loads when the pin in
-    # `llamacpp_text/pyproject.toml` moves; an arch name in the table is a
-    # necessary condition, never a sufficient one.
+    # token before it went in. Re-done 2026-12-20 for the 0.3.38 pin (vendored
+    # llama.cpp f5e6915c, 2026-11-23), through `llama_text`'s own `load` and
+    # `generate`: LFM3 1.7B (`lfm3`), Qwen3.5 4B (`qwen35`), Gemma 4 E4B and
+    # 12B (`gemma4`), Qwen3.8 27B, Muse Glimmer 1.5 30B (`muse-glimmer`) and
+    # LFM2.5 24B-A2B (`lfm2moe`) each loaded and answered a chat turn. The two
+    # 17-19GB rows (Gemma 4 26B-A4B, Qwen3-Coder 30B-A3B) were NOT re-loaded
+    # for this refresh: 36GB of downloads to re-verify files whose archs
+    # (`gemma4`, `qwen3moe`) the loads above already cover. Redo the loads when
+    # the pin in `llamacpp_text/pyproject.toml` moves; an arch name in the
+    # table is a necessary condition, never a sufficient one.
     #
     # **Three publishers over five rows, and that is a REQUIREMENT of the list
     # rather than a coincidence of what was newest.** This list was five Qwen
@@ -586,11 +589,11 @@ SUGGESTIONS: dict[str, list[dict]] = {
     # Gemma beside Qwen, and this one could not. Now: Liquid, Qwen and Google.
     #
     # **Liquid appears twice, and the second one is not a duplicate.** The
-    # 1.2B at position 0 and the 8B-A1B below it are a dense model and a
+    # 1.7B at position 0 and the 24B-A2B below it are a dense model and a
     # mixture of experts — the same publisher, and nothing else in common that
     # matters to a picker. Where a repeated Qwen 4B at two quantizations gave
     # a reader one choice wearing two labels, these two answer different
-    # questions ("the smallest thing that works" and "8B answers at 1B
+    # questions ("the smallest thing that works" and "24B answers at 2B
     # speed"), which is the test a row has to pass to be here.
     #
     # **And that requirement is load-bearing precisely BECAUSE of D416.** Since
@@ -630,12 +633,17 @@ SUGGESTIONS: dict[str, list[dict]] = {
     # it is what a bare `fused.ai()` loads on a machine whose owner never
     # opened this page, and on the CPU wheel that is most non-Apple machines.
     # A 2.7GB download that answers at a few tokens a second is a worse first
-    # experience than a 0.7GB one that answers immediately, and LFM2.5 is not a
+    # experience than a 1.1GB one that answers immediately, and LFM3 is not a
     # small transformer — Liquid's hybrid short-convolution stack is built for
     # CPU decode, which is the case this engine actually defaults into. The
     # `mlx-text` list above leads with the SAME model for the same reason, so
     # the two platforms now start a no-model call on one model rather than on
     # two different compromises. Every OTHER row here obeys the rule.
+    #
+    # **Position 0 is a Liquid-licensed model.** LFM3 ships under Liquid's own
+    # licence (Hub tag "other"), not Apache-2.0 like every other row here. The
+    # row's note says so; this project has no revenue for a revenue-capped
+    # licence to bite on, but it is the thing to know before building on it.
     #
     # **One line each** and hardware-neutral, per `SUGGESTIONS`' own rules:
     # this list
@@ -650,19 +658,20 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # GPU to hide that behind. A row that is never the right pick fails
         # this file's own "every line is somebody's answer" test.
         {
-            "id": "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+            "id": "LFM3-1.7B-Q4_K_M.gguf",
             "useCases": ["writing"],
-            "params": "1.2B",
+            "params": "1.7B",
             "quantization": "GGUF Q4_K_M",
-            "label": "LFM2.5 1.2B Instruct (Q4_K_M)",
-            "nickname": "Liquid 2.5",
-            "size_gb": 0.7,
+            "label": "LFM3 1.7B (Q4_K_M)",
+            "nickname": "Liquid 3",
+            "size_gb": 1.1,
             "context": 32768,
-            "tool_family": "lfm",
+            "tool_family": "lfm3",
             "tools": True,
             "note": "The smallest here and the one a bare call loads — a "
                     "hybrid architecture built for CPU decode, so it answers "
-                    "immediately where a 4B thinks.",
+                    "immediately where a 4B thinks. Under Liquid's own LFM "
+                    "licence, not Apache-2.0.",
         },
         {
             "id": "Qwen3.5-4B-Q4_K_M.gguf",
@@ -694,6 +703,24 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "above handles badly — it answers above its size class "
                     "for the download.",
         },
+        # Gemma 4 12B (unsloth Q5_K_M, 8.41GB Hub size), Apache-2.0. **Load-gated
+        # 2026-12-20** on llama-cpp-python 0.3.38: `general.architecture` is
+        # `gemma4`, loads and answers a chat turn.
+        {
+            "id": "gemma-4-12b-it-Q5_K_M.gguf",
+            "useCases": ["writing", "reasoning"],
+            "params": "12B",
+            "quantization": "GGUF Q5_K_M",
+            "label": "Gemma 4 12B (Q5_K_M)",
+            "nickname": "Gemma 4",
+            "size_gb": 8.4,
+            "context": 32768,
+            "tool_family": "gemma",
+            "tools": True,
+            "note": "The step between the E4B and the big models: a dense 12B "
+                    "that fits a 16GB machine, from the same family as the "
+                    "E4B above.",
+        },
         {
             "id": "Qwen3.8-27B-UD-Q3_K_XL.gguf",
             # first tag picks the UI section: the recommended 4B leads
@@ -712,6 +739,35 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "Qwen3.5 4B above, and a laptop GPU to run it mostly "
                     "or entirely on the CPU rather than resident in VRAM.",
         },
+        # Muse Glimmer 1.5 30B (Meta), unsloth UD-Q3_K_XL, Apache-2.0, ungated.
+        # 14.12GB Hub size (single root-level file). `general.architecture` is
+        # `muse-glimmer`, which 0.3.38's vendored llama.cpp is the first
+        # llama-cpp-python to know. **Load-gated 2026-12-20** on 0.3.38: loads,
+        # answers a chat turn, and a `tools` request comes back as the
+        # `<atem:function_calls>` block `toolcalls`' `muse` family parses. Same
+        # wire format as the MLX row above: recipient-addressed messages split
+        # by `worker_base.ChannelSplitter`, which needs the special tokens left
+        # in the stream (`llama_text.generate` does that for a template ending
+        # `<|start|>assistant`), and thinking cannot be switched off, only
+        # lowered to `reasoning_effort=low`. Slow on a 32GB machine at this
+        # quantization (~6 tokens/s), since the whole file is resident.
+        {
+            "id": "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf",
+            "useCases": ["coding", "reasoning", "writing"],
+            "params": "30B",
+            "quantization": "GGUF UD-Q3_K_XL",
+            "label": "Muse Glimmer 1.5 30B (UD-Q3_K_XL)",
+            "nickname": "Muse Glimmer 1.5",
+            "size_gb": 14.1,
+            "context": 32768,
+            # Reasoning comes out of the same reply budget as the answer.
+            "max_output": 16384,
+            "tool_family": "muse",
+            "tools": True,
+            "note": "Meta's agent model: built for tool use and coding, and it "
+                    "always reasons before answering. Quantized hard to fit "
+                    "14GB, so it wants a 24GB machine and a patient user.",
+        },
         # The mixture-of-experts row. Only ~2B of the 24B is computed per
         # token, which makes it fast, but the WHOLE file is resident at load
         # regardless of active parameters — the 14.5GB is what a machine
@@ -724,14 +780,14 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # limit rather than an oversight: llama.cpp's `--n-cpu-moe` (keep the
         # expert tensors on the CPU, put attention on the GPU) is backed by
         # `llama_model_params.tensor_buft_overrides`, which llama-cpp-python
-        # 0.3.29 exposes in the ctypes struct and NOT as a `Llama.__init__`
-        # keyword — checked against the installed signature, which offers only
+        # 0.3.38 still exposes in the ctypes struct only ("NOTE: unused") and NOT
+        # as a `Llama.__init__` keyword — checked against the installed signature, which offers only
         # `n_gpu_layers`, `split_mode`, `main_gpu` and `tensor_split`. So on
         # the Vulkan build this row is offloaded by whole layers like any
         # dense model, leaving the trick unused. On the CPU build, which is
         # what most machines resolve to, there is nothing left on the table.
         #
-        # **Load-gated 2026-10-22** on the pinned llama-cpp-python 0.3.29:
+        # **Load-gated 2026-12-20** on the pinned llama-cpp-python 0.3.38:
         # `general.architecture` is `lfm2moe`, the file loads and answers a
         # chat turn. Replaces `LFM2.5-8B-A1B-Q4_K_M.gguf`. 14.53GB Hub size.
         {
@@ -753,6 +809,8 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # Gemma 4 26B-A4B (unsloth UD-Q4_K_M, 16.95GB Hub size), the GGUF twin
         # of the MLX row. **Load-gated 2026-10-22** on llama-cpp-python 0.3.29:
         # `general.architecture` is `gemma4`, loads and answers a chat turn.
+        # NOT re-loaded on 0.3.38 (17GB); the 12B row above exercises the same
+        # `gemma4` arch on it.
         {
             "id": "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
             "useCases": ["reasoning", "writing", "coding"],
@@ -771,7 +829,8 @@ SUGGESTIONS: dict[str, list[dict]] = {
         # Coding model (SPEC AI-28b) — the GGUF twin of the MLX row of the
         # same model. unsloth's Q4_K_M is 18.56GB (Hub tree listing,
         # 2026-10-04); `general.architecture` is `qwen3moe`. Last because the
-        # list is smallest-first. Not loaded in the build environment.
+        # list is smallest-first. Not loaded in the build environment, and not
+        # re-loaded for the 0.3.38 pin (18.6GB).
         {
             "id": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
             "useCases": ["coding"],
@@ -2059,6 +2118,7 @@ _AGENT_TRAITS_BY_PREFIX: tuple[tuple[str, tuple[int, str, bool]], ...] = (
     ("qwen", (AGENT_CONTEXT_TOKENS, "qwen", True)),
     ("qwq", (AGENT_CONTEXT_TOKENS, "qwen", True)),
     ("gemma-4", (AGENT_CONTEXT_TOKENS, "gemma", True)),
+    ("lfm3", (AGENT_CONTEXT_TOKENS, "lfm3", True)),
     ("lfm2.5", (AGENT_CONTEXT_TOKENS, "lfm", True)),
     ("lfm", (AGENT_CONTEXT_TOKENS, "lfm", True)),
     ("ternary-bonsai", (AGENT_CONTEXT_TOKENS, "hermes", True)),
