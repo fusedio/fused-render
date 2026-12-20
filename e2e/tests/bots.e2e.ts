@@ -118,4 +118,38 @@ describe('Bots page', () => {
     await expect(dialog.getByRole('button', 'Rename Alpha Scout')).toBeVisible();
     await expect(dialog.getByText('Used by: Alpha Scout')).toBeVisible();
   });
+
+  // The reply is not typed to a bot (a bot's task needs a real browser and the
+  // app's own `claude`): the status poll the chat reads its events from is
+  // shown one extra, fixed `done` event with a 4 column, 13 row table.
+  test('a wide table in a bot reply gets its own panel', async ({ app, browser, bots }) => {
+    const page = browser.frameLocator(BOTS_FRAME);
+    const id = await bots.create('Table Scout');
+    const rows = Array.from({ length: 13 }, (_, i) => `| Item ${i + 1} | ${i + 1} | ${(i + 1) * 10} | Region ${i + 1} |`);
+    const text = ['Here is the comparison:', '', '| Name | Rank | Score | Region |', '| --- | --- | --- | --- |', ...rows].join('\n');
+    const reply = { seq: 9000, ts: 1_700_000_000, role: 'done', text };
+    await browser.route({ method: 'GET', url: /\/api\/bots\?cursors=/ }, async (route) => {
+      const cursors = JSON.parse(new URL(route.request.url).searchParams.get('cursors') || '{}') as Record<string, number>;
+      const upstream = await route.fetch();
+      const body = (await upstream.json()) as { bots: { id: string; seq: number; events: unknown[] }[] };
+      for (const b of body.bots) {
+        if (b.id !== id) continue;
+        b.events = (cursors[id] ?? 0) < reply.seq ? [...b.events, reply] : [];
+        b.seq = Math.max(b.seq, reply.seq);
+      }
+      await route.fulfill({ json: body });
+    });
+    await app.open(`/bots/${id}`);
+    await browser.waitForURL(BOT_URL);
+
+    const panel = page.locator('.tpanel');
+    await expect(panel).toBeVisible();
+    await expect(page.locator('.tpanel .tcount')).toHaveText('13 rows');
+    await expect(page.getByRole('button', 'Copy as CSV')).toBeVisible();
+    await expect(page.locator('.tpanel.capped')).toBeVisible();
+    await page.getByText('Show all 13 rows').click();
+
+    await expect(page.locator('.tpanel.capped')).toHaveCount(0);
+    await expect(page.getByText('Item 13')).toBeVisible();
+  });
 });
