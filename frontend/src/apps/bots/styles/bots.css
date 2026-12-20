@@ -384,7 +384,7 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 /* The hover affordances assume a bubble narrower than the thread: on a full-width bubble the react/reply pair and the time move inside its top-right corner. */
 .bots-page .msg.md:has(> .wide) .acts { left: auto; right: 10px; top: 10px; transform: none; margin: 0; }
 .bots-page .msg.md:has(> .wide) .when { left: auto; right: 64px; top: 10px; transform: none; }
-/* A reply holding a wide table (md.ts wrapWide, D1720): the message drops its own bubble and stacks full-width blocks. Each run
+/* A reply holding a wide table (md.ts wrapWide, D1722): the message drops its own bubble and stacks full-width blocks. Each run
    of prose is a .seg that wears the bubble; the table is a bordered .tpanel with a title bar. The :has() chain outranks
    the .thought/.done/.question card backgrounds declared further down. */
 .bots-page .msg.md:has(> .tpanel), .bots-page .msg.thought.md:has(> .tpanel), .bots-page .msg.done.md:has(> .tpanel), .bots-page .msg.question.md:has(> .tpanel) {
@@ -397,7 +397,7 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 .bots-page .msg.md .tpanel .tcount { color: var(--text); font-weight: 600; flex: 1; }
 .bots-page .msg.md .tpanel .thead button { background: var(--raised); color: var(--text); border: 0; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; }
 .bots-page .msg.md .tpanel th, .bots-page .msg.md .tpanel td { padding: 7px 12px; border-bottom: 1px solid var(--line); }
-.bots-page .msg.md .tpanel th { font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; background: var(--card); position: sticky; top: 0; }
+.bots-page .msg.md .tpanel th { font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; background: var(--card); }
 .bots-page .msg.md .tpanel tr:last-child td { border-bottom: 0; }
 .bots-page .msg.md .tpanel tbody tr:hover td { background: var(--raised); }
 .bots-page .msg.md .tpanel .tablewrap { margin: 0; }
@@ -410,8 +410,8 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 .bots-page .msg.md .c-link-ico svg { width: 100%; height: 100%; display: block; }
 .bots-page .msg.md .c-link-brand { color: inherit; }
 /* A panel at the very top owns the corner the hover pair uses: step left of its Copy as CSV button. */
-.bots-page .msg.md:has(> .tpanel:first-child) .acts { right: 130px; }
-.bots-page .msg.md:has(> .tpanel:first-child) .when { right: 184px; }
+.bots-page .msg.md:has(> .when + .tpanel) .acts { right: 130px; }
+.bots-page .msg.md:has(> .when + .tpanel) .when { right: 184px; }
 .bots-page .msg.md th:first-child, .bots-page .msg.md td:first-child { padding-left: 0; }
 .bots-page .msg.md th:last-child, .bots-page .msg.md td:last-child { padding-right: 0; }
 .bots-page .msg.md .tpanel th:first-child, .bots-page .msg.md .tpanel td:first-child { padding-left: 12px; }

@@ -95,6 +95,11 @@ describe("md", () => {
       expect(html.indexOf('<div class="seg"><p>after</p>')).toBeGreaterThan(html.indexOf('<div class="wide tpanel"'));
       expect(html.endsWith("after</p>\n</div>")).toBe(true);
     });
+    test("blank lines before a wide table emit no empty .seg bubble", () => {
+      const html = parse("\n\n" + table(4, 2));
+      expect(html).not.toContain('class="seg"');
+      expect(html.startsWith('<div class="wide tpanel"')).toBe(true);
+    });
     test("a long code fence beside a wide table joins the surrounding .seg", () => {
       const html = parse(table(4, 2) + "\n\n```\n" + "x".repeat(100) + "\n```");
       expect(html).toContain('<div class="seg"><pre>');
