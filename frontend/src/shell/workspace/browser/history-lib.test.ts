@@ -12,6 +12,7 @@ import {
   historyProfileOf,
   historyTitle,
   isHistoryKey,
+  isSiteFileRow,
   shownAddress,
   sinceOf,
   tabsOfProfile,
@@ -125,5 +126,15 @@ describe("the list", () => {
     expect(shownAddress("https://github.com/")).toBe("github.com");
     expect(shownAddress("https://github.com/a/b?q=1")).toBe("github.com/a/b?q=1");
     expect(shownAddress("http://localhost:8080/")).toBe("localhost:8080");
+  });
+});
+
+describe("the address field never lists a site file", () => {
+  test("a .fusedsite file row is one; a folder of that name or another file is not", () => {
+    expect(isSiteFileRow({ kind: "file", path: "/w/browser/Personal/github.com.fusedsite" })).toBe(true);
+    expect(isSiteFileRow({ kind: "file", path: "/w/browser/Personal/GITHUB.COM.FUSEDSITE" })).toBe(true);
+    expect(isSiteFileRow({ kind: "folder", path: "/w/x.fusedsite" })).toBe(false);
+    expect(isSiteFileRow({ kind: "file", path: "/w/notes.md" })).toBe(false);
+    expect(isSiteFileRow({ kind: "app", path: null })).toBe(false);
   });
 });

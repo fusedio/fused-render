@@ -31,7 +31,7 @@ import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
 import { tabCanvasName } from "../workspace-lib";
 import { tabProfile } from "./browser-lib";
-import { tabsOfProfile } from "./history-lib";
+import { isSiteFileRow, tabsOfProfile } from "./history-lib";
 import {
   canonUrl,
   destOf,
@@ -392,7 +392,7 @@ const KEEP: ReadonlySet<string> = new Set(["app", "appfile", "file", "folder", "
  *  subtitle (`rowSubtitle`), the url it opens, its icon (`iconOf`). */
 function fromLauncher(r: LauncherRow, home: string | null, canvasesOn: boolean): OmniRow | null {
   const kind = r.kind;
-  if (!kind || !KEEP.has(kind) || !r.url || (kind === "canvas" && !canvasesOn)) return null;
+  if (!kind || !KEEP.has(kind) || !r.url || (kind === "canvas" && !canvasesOn) || isSiteFileRow(r)) return null;
   const k = kind as "app" | "appfile" | "file" | "folder" | "canvas";
   const name = r.title || r.name || r.path;
   return {
