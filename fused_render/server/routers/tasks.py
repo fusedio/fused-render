@@ -169,6 +169,7 @@ from fused_render.agent_backends import roots as agent_roots
 from fused_render.server.common import _error, _require_fused, ws_origin_ok
 from fused_render.server.routers import claude_sessions as sessions
 from fused_render.server.routers import schedule as schedule_api
+from fused_render.shell import browser_profiles, browser_sites
 from fused_render.shell import prefs as shell_prefs
 
 
@@ -4040,6 +4041,43 @@ def _task_entry_of(target: str) -> str:
     return entry
 
 
+def _web_of(task: dict) -> dict | None:
+    """The row's `web` field (contract §5, D1742): `{profile, profile_name,
+    profile_colour, site, last_url, sites, provisional}` plus the private
+    `_target` `_place` takes off it, for a session `web.json` knows — None for
+    every other row and while the Browser tabs switch is off."""
+    rec = browser_sites.web_record(task.get("session_id"))
+    if rec is None or not browser_profiles.enabled():
+        return None
+    origin = str(rec.get("origin") or "")
+    profile = browser_profiles.get(rec.get("profile"))
+    folder = profile["path"] if profile else (os.path.dirname(origin) if origin else "")
+    if origin and _fs("isfile", origin):
+        target = origin
+    else:
+        target = folder or task.get("target") or ""
+    site = os.path.basename(origin)
+    if site.endswith(browser_sites.EXT):
+        site = site[:-len(browser_sites.EXT)]
+    return {"profile": rec.get("profile"),
+            "profile_name": profile["name"] if profile else None,
+            "profile_colour": profile["colour"] if profile else None,
+            "site": site or None,
+            "last_url": str(rec.get("last_url") or ""),
+            "sites": [x for x in rec.get("sites") or [] if isinstance(x, str)],
+            "provisional": bool(rec.get("provisional")),
+            "_target": target}
+
+
+def _in_browser_profiles(task_or_row: dict) -> bool:
+    """A task whose folder is under `<fused_dir>/browser/` (a browser profile,
+    D1741) carries no repo, branch or PR tags: a repo above the workspace
+    would otherwise lend them to every web chat."""
+    return browser_profiles.is_under_browser(
+        str(task_or_row.get("project") or task_or_row.get("target") or ""),
+        resolve=False)
+
+
 def _place(task: dict) -> None:
     """Fill in a task's project, target and creation order.
 
@@ -4125,6 +4163,13 @@ def _place(task: dict) -> None:
             target = parent
     task["target"] = target or (
         pane if pane and _fs("isfile", pane) else task["project"])
+    # A CHAT STARTED ON A WEB TAB (D1742): its row names the profile and the
+    # site, and opens on its ORIGIN domain file — the profile folder when
+    # that file is gone.
+    web = _web_of(task)
+    task["web"] = web
+    if web is not None:
+        task["target"] = web.pop("_target")
     if first_ts is None and entries:
         first_ts = (tasks_store.epoch(entries[0].get("created"))
                     or _entry_at(entries[0]))
@@ -5066,7 +5111,9 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
                        else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
-    prs = _row_prs(task["session_id"], rec, settings, persist=not _adopted(task))
+    web_place = _in_browser_profiles(task)
+    prs = [] if web_place else _row_prs(task["session_id"], rec, settings,
+                                        persist=not _adopted(task))
     title, source = _title(task, rec, task["first_prompt"],
                            tasks_store.session_title(settings or {},
                                                      task["session_id"]))
@@ -5207,7 +5254,9 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # The branches this task's work sits on (`_row_branches`): what the
         # Detailed view's branch chip prints, here so the search can find a
         # task by it in every view.
-        "branches": _row_branches(rec, prs),
+        "branches": [] if web_place else _row_branches(rec, prs),
+        # The web chat's profile and site (`_web_of`, D1742), None otherwise.
+        "web": task.get("web"),
         # Deferred by §12 — Claude Code stores no summary, so filling this needs
         # an LLM call. Read from the entry so a store that grows the field later
         # starts working without a change here.
@@ -7087,6 +7136,11 @@ def _build_task_rows(only: frozenset | set | None = None) -> list[dict]:
 
 def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     t0 = time.monotonic()
+    # A browser profile folder renamed or moved in Finder is found again by
+    # its id and its chats carried along FIRST (D1741), before this build
+    # could call their folder missing and file them away. Throttled.
+    if browser_profiles.enabled():
+        browser_profiles.reconcile()
     triage = sessions._load_state("triage.json")
     read = tasks_store.read_state()
     now = time.time()
@@ -7340,7 +7394,8 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
                 auto_filed.add(row["key"])
         # `repo`: the PR view's "which repository" (and its link), read once
         # here rather than by every window.
-        row["repo"] = _repo_slug(row.get("project") or row.get("target"))
+        row["repo"] = ("" if _in_browser_profiles(row)
+                       else _repo_slug(row.get("project") or row.get("target")))
         row["row_hash"] = _row_hash(row)
     if auto_filed:
         tasks_watch.notify(auto_filed)
@@ -7879,6 +7934,9 @@ _PULSE_FIELDS = (
     # The rail's favourites (`_row`): the Claude rail paints its star list off
     # the pulse, so the two booleans ride it.
     "starred", "starred_open", "starred_at",
+    # A web chat's profile and site (`_web_of`, D1742): the rail and the
+    # Notifications rows name it and open its tab without a listing fetch.
+    "web",
 )
 
 

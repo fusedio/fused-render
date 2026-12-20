@@ -193,19 +193,32 @@ SIGNED_IN = {"google.com": ("SID", "SAPISID"), "linkedin.com": ("li_at",), "gith
              "reddit.com": ("reddit_session",), "youtube.com": ("SID", "SAPISID"), "tiktok.com": ("sessionid",),
              "notion.so": ("token_v2",), "slack.com": ("d",), "amazon.com": ("x-main", "sess-at-main"), "apple.com": ("myacinfo",),
              "microsoft.com": ("ESTSAUTH",), "live.com": ("ESTSAUTH",), "airbnb.com": ("_aat",), "booking.com": ("bkng",)}
-_sites_cache: dict = {}  # bid -> (jar mtime, [names])
+_sites_cache: dict = {}  # jar path -> (jar mtime, [names])
+
+
+def cookie_jar(profile_dir: str) -> str | None:
+    """The cookie jar of a Chromium profile folder (`<dir>/Network/Cookies`, or
+    the older `<dir>/Cookies`), None when it has none yet. Also used for the
+    browser tabs' own profile stores (shell/browser_profiles, D1741)."""
+    return next((p for p in (os.path.join(profile_dir, "Network", "Cookies"), os.path.join(profile_dir, "Cookies"))
+                 if os.path.isfile(p)), None)
 
 
 def sites(bid: str) -> list[str]:
-    base = os.path.join(browser_dir(bid), "profile", "Default")
-    jar = next((p for p in (os.path.join(base, "Network", "Cookies"), os.path.join(base, "Cookies")) if os.path.isfile(p)), None)
+    jar = cookie_jar(os.path.join(browser_dir(bid), "profile", "Default"))
     if jar is None:  # Chrome 115+ keeps the jar under Network/; older profiles (and imports from them) at Default/Cookies
         return []
+    return signed_in_sites(jar)
+
+
+def signed_in_sites(jar: str) -> list[str]:
+    """The SITE_HOSTS labels the cookie jar at `jar` is signed in to, cached on
+    the jar's mtime. Best effort: a missing or busy jar gives []."""
     try:
         mt = os.path.getmtime(jar)
     except OSError:
         return []
-    hit = _sites_cache.get(bid)
+    hit = _sites_cache.get(jar)
     if hit and hit[0] == mt:
         return hit[1]
     out: list[str] = []
@@ -237,7 +250,7 @@ def sites(bid: str) -> list[str]:
                 os.remove(tmp)
             except OSError:
                 pass
-    _sites_cache[bid] = (mt, out)
+    _sites_cache[jar] = (mt, out)
     return out
 
 
