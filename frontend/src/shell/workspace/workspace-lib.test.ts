@@ -48,6 +48,7 @@ import {
   placeOfUrl,
   openMovesTab,
   planOpen,
+  annotatePageOf,
   hopStaysInTab,
   sameUrl,
   reloadPendingArms,
@@ -1721,6 +1722,35 @@ describe("browser tabs (SPEC §58)", () => {
     } finally {
       setProfilesStateForTests({});
     }
+  });
+
+  test("a web chat's door (D1742): its attached tab, else the active blank tab of its profile, else a new tab", () => {
+    const P1 = "bp_000000000001";
+    const P2 = "bp_000000000002";
+    const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    try {
+      const door = browserPageUrl("https://b.com/last", { profile: P2, chat: "s1" });
+      const attached = browserPageUrl("https://c.com/moved", { profile: P2, chat: "s1" });
+      // The tab attached to the chat is shown, wherever it has moved since.
+      expect(planOpen(["/home", A, attached], door, 1)).toEqual({ kind: "activate", index: 2, navigate: false });
+      // An active blank tab of the same profile takes it; one of another
+      // profile, one on a page, or one attached to another chat does not.
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2 })], door, 1)).toEqual({ kind: "activate", index: 1, navigate: true });
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P1 })], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", A], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2, chat: "s9" })], door, 1)).toEqual({ kind: "append" });
+      // A blank tab that is not the active one is never taken over.
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2 })], door, 0)).toEqual({ kind: "append" });
+    } finally {
+      setProfilesStateForTests({});
+    }
+  });
+
+  test("a web tab's place (its profile folder, D1742) is never the page a note is made on", () => {
+    const page = annotatePageOf(A, "a.com", { kind: "folder", dir: "/ws/browser/Work", file: "/ws/browser/Work/a.com.fusedsite" }, null);
+    expect(page.path).toBeNull();
+    expect(page.kind).toBe("page");
   });
 
   test("a web page always opens a new tab: never the tab on screen, never another browser tab", () => {

@@ -1863,9 +1863,13 @@ export function taskHomeTarget(
   task: Pick<Task, "target" | "project"> & {
     session_id?: string;
     canvas?: Task["canvas"];
+    web?: Task["web"];
   },
 ): string {
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
+  // A WEB CHAT'S HOME IS ITS PROFILE (D1742, BT-16): the profile folder, not
+  // the domain file its row points at — a new chat there is a folder chat.
+  if (task.web?.profile && task.project) return strip(task.project);
   if (task.canvas && task.session_id && task.target) {
     const file = task.canvas.file;
     if (!file) return strip(taskChatTarget(task));
@@ -3815,13 +3819,19 @@ export function parsedSearch(search: string): SearchQuery {
  *   pr        each PR chip's `#n`
  *   session   the session id — never printed, matched only by a token that
  *             looks like a pasted uuid (8+ hex characters and dashes)
+ *   site      a web chat's origin site (its site pill; D1742, BT-16)
+ *   visited   every other site a web chat's tab went to (not printed)
  *
  * Not the status or lane words, the agent's name, PR repos, the full folder
  * path, the canvas or the model: nothing prints them on a row.
  */
+/** A web chat's site pill was pressed (D1742; ScheduleTaskViews `SiteChip`):
+ *  the Tasks page puts `detail.site` into its search box. */
+export const TASKS_SEARCH_SITE_EVENT = "fused:tasks-search-site";
+
 export type SearchField =
   | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
-  | "message" | "draft" | "branch" | "pr" | "session";
+  | "message" | "draft" | "branch" | "pr" | "session" | "site" | "visited";
 
 export interface FieldText {
   field: SearchField;
@@ -3855,6 +3865,8 @@ export function searchFields(task: Task): FieldText[] {
       ...(task.branches ?? []).map((b) => fieldText("branch", b)),
       ...prRefsOf(task).map((r) => fieldText("pr", `#${r.number}`)),
       fieldText("session", task.session_id),
+      fieldText("site", task.web?.site),
+      ...(task.web?.sites ?? []).filter((x) => x !== task.web?.site).map((x) => fieldText("visited", x)),
     ].filter((f): f is FieldText => f !== null);
     STATIC_FIELDS.set(task, fixed);
   }

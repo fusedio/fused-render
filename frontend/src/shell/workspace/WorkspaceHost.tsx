@@ -100,7 +100,12 @@ import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { browserTabsActive } from "@platform/lib/browser-native";
-import { refreshProfiles } from "@platform/lib/browser-profiles";
+import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@platform/lib/browser-profiles";
+import { siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
+import { attachBrowserChat } from "@platform/lib/api";
+import { browserPageUrl, chatOf, keptOf, profileOf, webUrlOf } from "./browser/browser-lib";
+import { webChatHref } from "@shell/claude-rail/claude-rail-lib";
+import { railOnLeft } from "@platform/lib/rail-side";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
@@ -151,6 +156,7 @@ import {
   adoptedRun,
   asRailPlace,
   placeOfUrl,
+  isBrowserUrl,
   parseRight,
   openMovesTab,
   planOpen,
@@ -1119,7 +1125,7 @@ export default function WorkspaceHost({
   };
 
   // The open rules (workspace-lib planOpen).
-  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall }) => {
+  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall; from?: Window }) => {
     // THE SIDEBAR'S ARM IS THIS OPEN'S OR NOBODY'S (WS-38, bookmarks
     // `takeArmedHandoff`): taken whatever this open turns out to be, so a
     // later open of the same address — the file tree, a search — follows no
@@ -1129,7 +1135,9 @@ export default function WorkspaceHost({
     if (!n) return;
     if (n.kind === "foreign") {
       // Browser tabs on (SPEC §58): a web page opens as a tab of this window.
-      if (browserCtl.current) browserCtl.current.open(n.href);
+      // …in the PROFILE of the web chat the right panel shows, when the link
+      // came from the panel (D1742; scope D3), else the last used.
+      if (browserCtl.current) browserCtl.current.open(n.href, { profile: opts?.from && opts.from !== window ? null : panelWebProfile() });
       else window.open(n.href, "_blank", "noopener");
       return;
     }
@@ -1721,6 +1729,57 @@ export default function WorkspaceHost({
     return file ? { kind: "chat", file, query: query || "session_id=" + encodeURIComponent(sid) } : null;
   };
 
+  // A WEB CHAT STARTED ON TAB `id` (D1742, BT-16): the server learns its
+  // origin (the address the tab was on when the message went) and the tab's
+  // address carries the chat from now on. A tab closed meanwhile is only told
+  // to the server.
+  const attachWebChat = (id: string, sid: string, profile: string | null, web: string | null) => {
+    void attachBrowserChat({ session: sid, profile, url: web }).catch(() => undefined);
+    const t = st.tabs.get(id);
+    if (!t) return;
+    const win = frames.get(id)?.contentWindow ?? null;
+    try {
+      const href = win ? win.location.href : t.url;
+      if (!isBrowserUrl(href) || chatOf(href) === sid) return;
+      const next = browserPageUrl(webUrlOf(href), { ...keptOf(href), chat: sid });
+      // The frame's own address (its replaceState reports to `readTab`), else
+      // the tab's, for a tab not loaded since a reload.
+      if (win) win.history.replaceState(win.history.state, "", next);
+      else {
+        t.url = next;
+        replaceMirror();
+      }
+    } catch {
+      /* frame mid-navigation: the server still knows */
+    }
+  };
+
+  // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
+  // null: no chat there, or one that is no web chat.
+  const panelWebProfile = (): string | null => {
+    const v = parseRight(st.right);
+    const sid = v?.kind === "chat" ? new URLSearchParams(v.query).get("session_id") : null;
+    if (!sid) return null;
+    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
+    return row?.web?.profile ?? null;
+  };
+
+  // A WEB CHAT OPENED BY ITS DOOR (D1742, BT-16; contract §5): the tab
+  // attached to it is shown, else one opens on its last page in its profile
+  // (workspace-lib `planWebChatOpen`). Not over the Tasks page beside a rail
+  // on the right (it stays put, as `showPlaceTab` keeps it), and not for a
+  // row the pulse does not know as a web chat.
+  const openWebChatTab = (view: RightView | null) => {
+    if (!view || view.kind !== "chat" || !browserCtl.current) return;
+    const sid = new URLSearchParams(view.query).get("session_id");
+    if (!sid) return;
+    const active = st.tabs.get(st.active)?.url ?? "";
+    if (isTasksUrl(active) && !railOnLeft()) return;
+    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
+    const href = row ? webChatHref(row) : null;
+    if (href) open(href, { newTab: true });
+  };
+
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
   // A hop the PANEL takes answers whether it went (`openRightView`: a chat
   // there may refuse the leave) — what a rail card's Open waits for before it
@@ -1758,6 +1817,8 @@ export default function WorkspaceHost({
       // address would read as following the bookmark (WS-38).
       if (place.side === "right") {
         takeArmedHandoff();
+        // A WEB CHAT'S DOOR (a Recent row, the search; D1742): its tab too.
+        openWebChatTab(place.view);
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
@@ -2255,6 +2316,8 @@ export default function WorkspaceHost({
   live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
+  // The active tab as a web tab, read at a panel chat's first send (D1742).
+  const webTabRef = useRef<() => WebTabStart | null>(() => null);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
@@ -2885,12 +2948,40 @@ export default function WorkspaceHost({
   const noPlaceRoot = placeRoot(NO_PLACE);
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
+  // THE ACTIVE TAB AS A WEB TAB (D1742, BT-16; contract §5), read when a
+  // panel chat's first message goes: its profile folder (the place its page
+  // published), the profile's name, the site its page is on — and the attach
+  // the start owes it: the server told, and the tab's address stamped with
+  // `chat=<session>` (the only tab state that is kept: reload, restore and
+  // reopen-closed-tab bring it back attached).
+  webTabRef.current = (): WebTabStart | null => {
+    const id = st.active;
+    const t = st.tabs.get(id);
+    if (!t || !browserCtl.current || !profilesOn()) return null;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href)) return null;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    if (!placeNow || placeNow.kind !== "folder") return null;
+    const profile = profileOf(href) ?? defaultProfileId();
+    const row = profileById(profile);
+    if (!row) return null;
+    const web = webUrlOf(href);
+    return {
+      folder: placeNow.dir,
+      profile,
+      name: row.name,
+      site: siteOfPath(placeNow.file ?? null),
+      attach: (sid) => attachWebChat(id, sid, profile, web),
+    };
+  };
   const newTaskHere = useMemo(
     (): NewTaskHere => ({
       word: newTaskWord,
       fallback: !railNewTask.target && newTaskWord !== null,
       target: railNewTask.target || null,
       open: (carry, landed) => openHomeRef.current(false, carry, landed),
+      webTab: () => webTabRef.current(),
     }),
     [newTaskWord, railNewTask.target],
   );
