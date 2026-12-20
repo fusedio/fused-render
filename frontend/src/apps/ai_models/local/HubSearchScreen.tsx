@@ -14,7 +14,7 @@
 // device-code flow. What is NOT ported is family grouping
 // (`hubFamilies.ts`) and the dense `<table>` (`HubResultsTable.tsx`) — the
 // brief for this screen is one row per hit, the mockup's own `hit()`.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClockIcon, DownloadIcon, HeartIcon } from "./HitStatIcons";
 import { SearchControls } from "./SearchControls";
 import { hubModelUrl } from "./hub";
@@ -37,10 +37,7 @@ import {
   hubWaitStageText,
   matchCell,
   matchRowTip,
-  nextPoolPhase,
-  pagesFetchedLabel,
   paramsLabel,
-  poolBuildBanner,
   popLabel,
   quantLabel,
   shouldSkipHubWait,
@@ -640,24 +637,6 @@ export function HubSearchScreen({
   const [sizes, setSizes] = useState<ReadonlyMap<string, number | null> | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const [openInfoId, setOpenInfoId] = useState<string | null>(null);
-  // SPEC item 2: while this capability's on-device pool is still building (or
-  // sitting out a 429 backoff), the server answers over the live Hub path and
-  // reports that in `poolState`/`poolPagesDone` so the pane can say so rather
-  // than silently look like the finished catalog.
-  const [poolState, setPoolState] = useState<HubSearchResult["poolState"]>(undefined);
-  const [poolPagesDone, setPoolPagesDone] = useState<number | null>(null);
-  // The first-run build card's own state machine (`nextPoolPhase`): a pane
-  // that opens already "ready" never enters "building", so it never sees the
-  // "done" success beat either — only a build that finishes WHILE the pane
-  // is open earns the celebration.
-  const [poolPhase, setPoolPhase] = useState<"hidden" | "building" | "done">("hidden");
-  // True for the ~250ms height/opacity collapse right before "done" clears
-  // to "hidden" — kept separate from `poolPhase` so `nextPoolPhase` stays a
-  // pure hidden/building/done machine with no timing baked into it.
-  const [poolCardCollapsing, setPoolCardCollapsing] = useState(false);
-  // Bumped to force a one-off refetch (see the poll effect below) without
-  // otherwise touching `settled`/`limit`/`authEpoch`.
-  const [pollEpoch, setPollEpoch] = useState(0);
   // Round 7: the "v2 staged status" wait block replacing the plain "Asking
   // {host}…" line — see `hub-wait-variants.html`'s own `v2` block. Only a
   // FIRST search (no rows on the pane yet) drives this; a re-search with
@@ -680,26 +659,6 @@ export function HubSearchScreen({
   // render reads it) sidesteps that with no extra effect dependency.
   const settledRef = useRef(settled);
   settledRef.current = settled;
-  // D1273: the last poolState this capability's Hub responses reported,
-  // remembered per-capability so a FIRST search (before any response of
-  // its own has landed) can still tell the honest "hub" stage copy from the
-  // dishonest one — a pool that was "ready" last time almost certainly
-  // still is, and the search this component is about to run will hit zero
-  // Hub requests. Wrapped in try/catch: private-browsing/storage-disabled
-  // must degrade to the safe default (assume not ready, keep the Hub
-  // copy), never throw.
-  // Re-derived whenever `capabilityKey` changes, not just on mount — this
-  // screen can stay mounted across a capability switch, and a `useState`
-  // initializer only runs once, which would leave the FIRST search for the
-  // new capability reading the OLD capability's remembered pool state.
-  const rememberedPoolReady = useMemo(() => {
-    try {
-      return window.localStorage.getItem(`hubPoolState:${capabilityKey}`) === "ready";
-    } catch {
-      return false;
-    }
-  }, [capabilityKey]);
-
   useEffect(() => {
     if (debounce.current) window.clearTimeout(debounce.current);
     debounce.current = window.setTimeout(() => {
@@ -726,10 +685,9 @@ export function HubSearchScreen({
   useEffect(() => {
     let alive = true;
     // Only a genuinely FIRST search (no rows on the pane at all yet) drives
-    // the staged wait block — a re-search (rows already present) or a
-    // poll-while-building refetch (`pollEpoch`, below) must not restart it,
-    // since `models` is already non-null in both those cases. Read once, at
-    // effect-start, before this run's fetch can change it.
+    // the staged wait block — a re-search (rows already present)
+    // must not restart it, since `models` is already non-null there.
+    // Read once, at effect-start, before this run's fetch can change it.
     const isFirstSearch = models === null;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -769,17 +727,6 @@ export function HubSearchScreen({
         setEndpoint(data.endpoint ?? null);
         setAuthenticated(!!data.authenticated);
         setFacets(data.facets ?? null);
-        setPoolState(data.poolState);
-        setPoolPagesDone(data.poolPagesDone ?? null);
-        // D1273: persist the freshest known state so the NEXT time this
-        // capability's search screen mounts, a first search can trust
-        // `rememberedPoolReady` instead of defaulting to the Hub copy.
-        try {
-          window.localStorage.setItem(`hubPoolState:${capabilityKey}`, data.poolState ?? "");
-        } catch {
-          // Storage disabled/unavailable — the honest copy just falls back
-          // to the Hub-request wording for this capability's next mount.
-        }
         if (isFirstSearch) {
           const elapsed = performance.now() - (requestStartRef.current ?? 0);
           // A response inside 400ms must never have flashed the block at
@@ -815,12 +762,8 @@ export function HubSearchScreen({
       alive = false;
       controller.abort();
     };
-    // `pollEpoch` is intentionally in the deps: it is bumped ONLY by the
-    // poll-while-building effect below (every 15s while `poolState ===
-    // "building"`, and once more on the transition out of it), so it never
-    // fires on its own outside that loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settled, limit, authEpoch, pollEpoch]);
+  }, [settled, limit, authEpoch]);
 
   // Plays the "size" -> "rank" -> "hidden" tail once the response has
   // arrived (each stage a fixed ~250ms beat, per the approved design) — the
@@ -855,43 +798,6 @@ export function HubSearchScreen({
     return () => window.clearInterval(id);
   }, [waitPhase]);
 
-  // SPEC item 2: re-poll while the pool is building so the banner's page
-  // count moves and the pane picks up the finished catalog the moment it is
-  // ready, without the reader doing anything. `blockedUntil` isn't part of
-  // the response today, so the copy for that state just says "shortly" via
-  // `poolBuildBanner`'s own fallback.
-  useEffect(() => {
-    if (poolState !== "building") return;
-    const id = window.setInterval(() => setPollEpoch((e) => e + 1), 15_000);
-    return () => window.clearInterval(id);
-  }, [poolState]);
-
-  // Drives the build card's phase off `poolState`. `nextPoolPhase` is pure —
-  // it decides WHETHER to move, this effect just applies it whenever
-  // `poolState` changes.
-  useEffect(() => {
-    setPoolPhase((phase) => nextPoolPhase(phase, poolState));
-  }, [poolState]);
-
-  // The success beat ("Catalog ready…") holds for ~2.5s, then the card
-  // collapses (height + opacity, `.pool-build-card-collapsing`) for ~250ms
-  // before finally unmounting. Only "done" schedules this — "building" and
-  // "hidden" have nothing to collapse.
-  useEffect(() => {
-    if (poolPhase !== "done") {
-      setPoolCardCollapsing(false);
-      return;
-    }
-    const holdId = window.setTimeout(() => setPoolCardCollapsing(true), 2_500);
-    return () => window.clearTimeout(holdId);
-  }, [poolPhase]);
-
-  useEffect(() => {
-    if (!poolCardCollapsing) return;
-    const id = window.setTimeout(() => setPoolPhase("hidden"), 250);
-    return () => window.clearTimeout(id);
-  }, [poolCardCollapsing]);
-
   useEffect(() => {
     if (!sortsOnPage(settled.sort) || !models || models.length === 0) {
       setSizes(null);
@@ -923,13 +829,7 @@ export function HubSearchScreen({
   }, [models, settled.sort]);
 
   const host = (endpoint || "https://huggingface.co").replace(/^https?:\/\//, "");
-  // D1273: `poolState` itself is only known once a response for THIS mount
-  // has landed — before that (including the very first search) fall back
-  // to the remembered state from a previous mount. "building"/"blocked"
-  // both correctly fall through to `false` here (the live-fallback path
-  // really does hit the Hub).
-  const poolReady = poolState === undefined ? rememberedPoolReady : poolState === "ready";
-  const waitText = waitPhase !== "hidden" ? hubWaitStageText(waitPhase, host, poolReady) : null;
+  const waitText = waitPhase !== "hidden" ? hubWaitStageText(waitPhase, host) : null;
   const shown =
     models && sortsOnPage(settled.sort) && sizes
       ? bySizeAscending(models, (m) => hubSizeBytes(m, sizes.get(m.id)))
@@ -1002,45 +902,6 @@ export function HubSearchScreen({
         </p>
       )}
       {error && <ErrorBanner fix={errorFix}>{error}</ErrorBanner>}
-      {!error && poolState === "blocked" && (
-        <p className="pool-build-banner pool-build-banner-blocked">
-          {poolBuildBanner(poolState, poolPagesDone, null, Date.now())}
-        </p>
-      )}
-      {!error && poolPhase === "building" && (
-        <div className="pool-build-card" role="status">
-          <div className="pool-build-head">
-            <span className="pool-build-title">Building this Mac&rsquo;s catalog of {meta.searchNoun}</span>
-          </div>
-          <p className="pool-build-sub">
-            Live Hub results are shown meanwhile — once the catalog is built, searches run on this Mac with no Hub
-            requests.
-          </p>
-          <div className="pool-build-progress">
-            <div className="pool-build-bar" aria-hidden="true">
-              <div className="pool-build-bar-sweep" />
-            </div>
-            <span className="pool-build-count" key={poolPagesDone ?? 0}>
-              {pagesFetchedLabel(poolPagesDone)}
-            </span>
-          </div>
-        </div>
-      )}
-      {!error && poolPhase === "done" && (
-        <div
-          className={
-            poolCardCollapsing ? "pool-build-card pool-build-card-done pool-build-card-collapsing" : "pool-build-card pool-build-card-done"
-          }
-          role="status"
-        >
-          <span className="pool-build-check" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15">
-              <path className="pool-build-check-path" d="M4 12.5 9.5 18 20 6" fill="none" strokeWidth="2.5" />
-            </svg>
-          </span>
-          <span className="pool-build-title">Catalog ready. Searches now run on this Mac.</span>
-        </div>
-      )}
       {/* Round 7: the approved "v2 staged status" wait block, replacing the
        *  plain "Asking {host}…" line — see `hub-wait-variants.html`'s own
        *  `v2` block for the exact markup/copy this mirrors. Only a first
@@ -1059,13 +920,13 @@ export function HubSearchScreen({
               <i className="hub-wait-sweep anim" />
             </div>
             <div className="hub-wait-steps">
-              <span className={waitPhase !== "hub" ? "done" : "now"}>{poolReady ? "Catalog" : "Hub"}</span>
+              <span className={waitPhase !== "hub" ? "done" : "now"}>Hub</span>
               <span className={waitPhase === "rank" ? "done" : waitPhase === "size" ? "now" : ""}>Size</span>
               <span className={waitPhase === "rank" ? "now" : ""}>Rank</span>
             </div>
             {slowSeconds != null && (
               <p className="hub-wait-slow">
-                {hubWaitSlowLabel(slowSeconds, poolReady)}{" "}
+                {hubWaitSlowLabel(slowSeconds)}{" "}
                 <a
                   href="#"
                   onClick={(e) => {

@@ -42,7 +42,6 @@ ALLOWED = {
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
     "platform/ui/ServerStatusBanner.tsx": "dev",
-    "platform/ui/UpdateNotifier.tsx": "tab",
     # ---- shell ------------------------------------------------------------
     "shell/CanvasFolder.tsx": "tab",               # last canvas view (Workbench or Listing) in this window
     "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
@@ -59,7 +58,6 @@ ALLOWED = {
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
     "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
     # ---- apps -------------------------------------------------------------
-    "apps/ai_models/local/HubSearchScreen.tsx": "cache",
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
     "platform/lib/canvas-open.ts": "cache",   # last fused whoami handle per env
