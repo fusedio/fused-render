@@ -21,13 +21,21 @@
 // web url), so the host's `_tabs` and a reload bring the tab back where it
 // was. The field follows it on ANY url (`fieldAddress`): it never names a
 // site the view has left.
+//
+// THE FIELD'S SUGGESTIONS (BT-14, D1710; Omnibox): while the field has the
+// keyboard, a list under the bar — history, open tabs, the desk, files — and
+// an inline fill. Enter acts on its selected row, row 1 by default. Only with
+// the host's browser api: without it the field is exactly as before. Each web
+// page that finishes loading here is recorded for it (`recordVisit`).
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from "lucide-react";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
+import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
+import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
   adoptIdOf,
   annLayerRootOf,
@@ -41,9 +49,13 @@ import {
   normalizeAddress,
   STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
+  WEB_SEARCH_PREFIX,
   webUrlOf,
   zoomStepOf,
 } from "./browser-lib";
+import { recordVisit } from "./omnibox-data";
+import type { OmniRow } from "./omnibox-lib";
+import { useOmnibox, type OmniPick } from "./Omnibox";
 
 type Status =
   | { kind: "ok" }
@@ -62,6 +74,8 @@ const PICTURE_HOLD_MS = 400;
  *  asks used up): the round goes on over a blank stand-in, so its bar and
  *  clicks are never under the view. */
 const SHOT_WAIT_MS = 1500;
+/** A load the field sent counts as typed only if it begins within this. */
+const TYPED_LOAD_MS = 30_000;
 
 /** The host's browser tabs, when this page is in a tab of a window that has
  *  them (read once: a window is a host, with the feature, for its life). */
@@ -82,8 +96,9 @@ function iconLink(): HTMLLinkElement | null {
   return document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
 }
 
-export default function BrowserPage() {
+export default function BrowserPage({ home = null }: { home?: string | null }) {
   const api = useMemo(browserApi, []);
+  const canvasesOn = useCanvasesFeature();
   // Fixed at mount: the view this page shows, and the url it is made on.
   const boot = useMemo(() => {
     const adopted = adoptIdOf(location.href);
@@ -111,6 +126,14 @@ export default function BrowserPage() {
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The web page last recorded as a visit (D1710); the load the field sent
+  // (`started` once native said it began), whose finish counts as typed; and
+  // the address whose load failed (never a visit).
+  const recorded = useRef<{ url: string; title: string } | null>(null);
+  const typedLoad = useRef<{ url: string; started: boolean; at: number } | null>(null);
+  const failedUrl = useRef<string | null>(null);
+  // The field's text at rest, for the page's own focus paths (made once).
+  const atRestRef = useRef("");
   // The web url the VIEW is on (or loading), as this page last heard or
   // asked: a location naming another one came from a Back / Forward here.
   const viewUrl = useRef<string | null>(boot.url);
@@ -164,6 +187,10 @@ export default function BrowserPage() {
     if (!input) return;
     input.focus();
     input.select();
+    // The focus event may come late or never (the window without the
+    // system's focus): the suggestions are told now. ⌘L while typing: the
+    // text selected, the list down; a blank tab's empty field: its list.
+    omni.wake(atRestRef.current);
   };
 
   // A web url the page itself sends the view to: the address follows at once,
@@ -196,12 +223,40 @@ export default function BrowserPage() {
         viewUrl.current = e.url;
         setUrl(e.url);
         if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url));
+        // A VISIT for the field's suggestions: once per page that finishes
+        // loading here — never one whose load failed — typed when it is the
+        // load the field sent (its address, or the first finish after that
+        // load began: a redirect); a title arriving later only names it.
+        // A sent load native never began is spent after a while.
+        if (typedLoad.current && Date.now() - typedLoad.current.at > TYPED_LOAD_MS) typedLoad.current = null;
+        const sent = typedLoad.current;
+        if (e.loading) {
+          if (failedUrl.current === e.url) failedUrl.current = null;
+          if (sent) sent.started = true;
+          return;
+        }
+        const typed = !!sent && (sent.started || sent.url === e.url);
+        // A finish from before the sent load began (the old page) keeps it.
+        if (sent && typed) typedLoad.current = null;
+        const was = recorded.current;
+        if (failedUrl.current === e.url) return;
+        // A typed load counts even onto the page already recorded (the
+        // server counts every typed visit; only untyped ones are throttled).
+        if (was?.url !== e.url || typed) {
+          recorded.current = { url: e.url, title: e.title };
+          recordVisit({ url: e.url, title: e.title, typed });
+        } else if (e.title && e.title !== was.title) {
+          was.title = e.title;
+          recordVisit({ url: e.url, title: e.title, typed: false, bump: false });
+        }
         return;
       }
       case "icon":
         if (isWebUrl(e.href)) setIcon({ href: e.href, host: hostOf(viewUrl.current) });
         return;
       case "fail":
+        failedUrl.current = e.url || viewUrl.current;
+        typedLoad.current = null;
         setLoading(false);
         setStatus({ kind: "fail", url: e.url || viewUrl.current || "", code: e.code, text: e.text });
         return;
@@ -327,6 +382,7 @@ export default function BrowserPage() {
       if (target === "field" && input) {
         input.focus();
         input.select();
+        omni.wake(atRestRef.current);
       } else if (target === "view") giveKeyboard();
     };
     const onFocusIn = (e: globalThis.FocusEvent) => {
@@ -554,8 +610,45 @@ export default function BrowserPage() {
   // the selection.
   const pressFocus = useRef(false);
   const atRest = fieldAddress(shownAddress, !!url);
+  atRestRef.current = atRest;
+
+  // A ROW PICKED in the suggestions. A web address loads here (⌘↩: a new
+  // browser tab); an open tab is shown; an app, canvas or file replaces a
+  // blank tab's page as the new tab's page does (NewTab `go`), else opens by
+  // the open rules — a new tab, or the tab already on it (D1585).
+  const pickRow = (row: OmniRow, how: OmniPick) => {
+    const input = inputRef.current;
+    const host = workspaceHost();
+    if (row.kind === "tab" && row.tabId) {
+      host?.switchToTab?.(window, row.tabId);
+      input?.blur();
+      return;
+    }
+    if (row.kind === "url" || row.kind === "go" || row.kind === "search") {
+      if (how.newTab && host) {
+        host.openPage(browserPageUrl(row.href), { newTab: true });
+        input?.blur();
+        return;
+      }
+      typedLoad.current = how.typed ? { url: row.href, started: false, at: Date.now() } : null;
+      load(row.href);
+      input?.blur();
+      send({ op: "focus" });
+      return;
+    }
+    // A blank tab BECOMES the page: a hop that asks to stay in its tab
+    // (router `stay`, the host's `takeHop` → `hopInTab`) — or, when another
+    // tab is already on it, that tab is shown (D1585) and this one stays.
+    if (how.newTab && host) host.openPage(row.href, { newTab: true });
+    else if (!url || !host) void navigateUrl(row.href, { stay: true });
+    else host.openPage(row.href);
+    input?.blur();
+  };
+  const omni = useOmnibox({ enabled: !!api, blank: !url, home, canvasesOn, inputRef, onPick: pickRow });
+
   const onFieldFocus = (e: FocusEvent<HTMLInputElement>) => {
-    setDraft(atRest);
+    if (api) omni.focus(atRest);
+    else setDraft(atRest);
     e.currentTarget.select();
   };
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -564,6 +657,9 @@ export default function BrowserPage() {
     if (e.nativeEvent.isComposing) return;
     // The reader is at the field: it no longer needs holding there.
     wantsField.current = false;
+    // The list's own keys first: Enter on its selected row, the arrows, Tab,
+    // the first Esc, Shift+Delete.
+    if (api && omni.key(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
       const next = normalizeAddress(e.currentTarget.value);
@@ -578,12 +674,16 @@ export default function BrowserPage() {
         e.currentTarget.blur();
         return;
       }
+      // The list down (an Esc took it away): the typed text, as before it.
+      typedLoad.current = next.startsWith(WEB_SEARCH_PREFIX) ? null : { url: next, started: false, at: Date.now() };
       load(next);
       e.currentTarget.blur();
       send({ op: "focus" });
     } else if (e.key === "Escape") {
       e.preventDefault();
       setDraft(null);
+      // The second Esc: the page's own address again.
+      if (api) omni.restore(atRest);
       if (shownRef.current) {
         e.currentTarget.blur();
         send({ op: "focus" });
@@ -658,8 +758,9 @@ export default function BrowserPage() {
           autoCapitalize="off"
           autoCorrect="off"
           autoComplete="off"
-          value={draft ?? atRest}
-          onChange={(e) => setDraft(e.currentTarget.value)}
+          {...omni.aria}
+          value={api ? (omni.editing ? omni.value : atRest) : (draft ?? atRest)}
+          onChange={(e) => (api ? omni.change(e) : setDraft(e.currentTarget.value))}
           onFocus={onFieldFocus}
           // A click that focuses the field keeps it all selected (the mouse-up
           // would otherwise drop a caret where it landed).
@@ -671,9 +772,10 @@ export default function BrowserPage() {
             pressFocus.current = false;
             e.preventDefault();
           }}
-          onBlur={() => setDraft(null)}
+          onBlur={() => (api ? omni.blur() : setDraft(null))}
           onKeyDown={onFieldKey}
         />
+        {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>

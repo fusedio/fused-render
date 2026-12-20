@@ -50,6 +50,54 @@
   border-color: var(--fg-muted);
 }
 
+/* THE FIELD'S SUGGESTIONS (Omnibox.tsx, BT-14): the + menu's surface
+   (.ws-newmenu: its fill, border, radius and shadow) set under the field,
+   holding Cmd+K's own rows — `.lv-palette` (launcher-view.css) on its own
+   colours (`.lv-app-tokens`, inapp-search.css). Fixed in the frame's <body>,
+   so the occlusion scan finds it as ONE painted box over the web view and
+   cuts it out; the rows paint nothing of their own but the keyboard's and the
+   pointer's, inside it. Shown at once, no motion: it follows every key. */
+.browser-omnibox {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* The type at a row's end goes first when the field is narrow. */
+  container-type: inline-size;
+}
+
+/* At most 8 rows, all shown: no scrolling list. */
+.browser-omnibox.lv-palette .lv-list {
+  max-height: none;
+  overflow: hidden;
+}
+
+/* The pointer's row: a fainter wash than the keyboard's (Cmd+K's `lv-sel`),
+   so Enter's row stays plain under a resting pointer. */
+.browser-omnibox.lv-palette .lv-row:not(.lv-sel):hover {
+  background: rgba(var(--tint), 0.04);
+}
+
+.browser-omnibox.lv-palette .lv-row {
+  cursor: pointer;
+}
+
+/* A tab's or a site's glyph in Cmd+K's icon box, in its glyphs' ink. */
+.browser-omnibox .lv-icon .lv-glyph .ws-tab-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@container (max-width: 320px) {
+  /* "Switch to tab" stays: it says what Enter does. */
+  .browser-omnibox.lv-palette .lv-meta:not([data-switch-tab]) {
+    display: none;
+  }
+}
+
 /* Loading: a thin sweep on the bar's bottom edge — over its border, never
    into the slot (a web view covers that). */
 .browser-progress {

@@ -1091,3 +1091,46 @@ def test_pages_type_lists_every_page_empty_and_ranks_when_typed(home, tmp_path):
     # Without view=palette the native page ignores the type: the default reply.
     plain = client.get("/api/launcher?type=page&q=preferences").json()
     assert "pages" not in plain
+
+
+def _no_slow_groups(monkeypatch):
+    """The address field (BT-14, D1710) must never reach buckets, tasks, bots or pages."""
+    from fused_render.server.routers import tasks as tasks_router
+
+    def boom(*a, **k):
+        raise AssertionError("searched a slow group")
+
+    for name in ("remote_results", "bot_results", "page_results", "task_results"):
+        monkeypatch.setattr(launcher, name, boom)
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+
+
+def test_address_view_typed_is_apps_and_files_mixed(groups, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    body = groups.get("/api/launcher?q=cat&view=address&type=task").json()  # type is ignored
+    assert set(body) == {"query", "apps", "files", "files_reason", "mixed"}
+    assert [r["kind"] for r in body["apps"]] == ["app", "appfile", "canvas", "new-canvas"]  # no home row
+    assert [r["kind"] for r in body["files"]] == ["file"]
+    assert {r["kind"] for r in body["mixed"]} <= {"app", "appfile", "canvas", "new-canvas", "file"}
+    assert "file" in {r["kind"] for r in body["mixed"]}
+
+
+def test_address_view_pasted_path_is_its_one_row(home, tmp_path, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    f = tmp_path / "pasted.txt"
+    f.write_text("x")
+    body = _client(tmp_path).get("/api/launcher", params={"q": str(f), "view": "address"}).json()
+    assert set(body) == {"query", "apps", "files", "files_reason", "mixed"}
+    assert [r["path"] for r in body["files"]] == [str(f)] and body["mixed"] == body["files"]
+    assert body["apps"] == []
+
+
+def test_address_view_empty_lists_recents_without_tasks(groups, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    body = groups.get("/api/launcher?view=address").json()
+    assert set(body) == {"query", "apps", "files", "recents"}
+    assert body["files"] == [] and body["query"] == ""
+    # Every app and canvas as Cmd+K names it (the registry), nothing else.
+    assert [r["name"] for r in body["apps"]] == ["cat-app", "cat-file", "cat-one", "cat-two"]
+    assert set(body["recents"]) == {"canvases", "files", "apps", "tasks"}
+    assert body["recents"]["tasks"] == []

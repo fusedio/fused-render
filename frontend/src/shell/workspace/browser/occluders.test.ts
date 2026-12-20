@@ -370,4 +370,32 @@ describe("scanOcclusion: one big root never hides the roots after it", () => {
     const big = el("DIV", [0, 0, 0, 0], {}, shapes("SPAN"));
     expect(scan(big, caption()).holes).toEqual([{ x: 55, y: 118, width: 737, height: 56, r: 8 }]);
   });
+
+  // The address field's suggestions (BT-14, D1710): portaled to the frame
+  // document's body, beside the root that holds the slot.
+  test("a painted list that is a child of the frame's body, over the slot, is one hole", () => {
+    const iframe = el("IFRAME", [50, 40, 1000, 750]);
+    const hostBody = el("BODY", [0, 0, 1100, 800], {}, [el("DIV", [0, 0, 1100, 800], { display: "contents" }, [iframe])]);
+    const slotEl: Fake & { ownerDocument?: unknown } = el("DIV", [0, 50, 1000, 700]);
+    const root = el("DIV", [0, 0, 1000, 750], {}, [slotEl]);
+    // The selected row paints too: inside the list, never a hole of its own.
+    const row = el("DIV", [204, 50, 592, 32], { backgroundColor: "rgba(255, 255, 255, 0.08)" });
+    const list = el("DIV", [200, 46, 600, 260], { position: "fixed", backgroundColor: "rgb(30, 31, 34)", borderTopLeftRadius: "8px" }, [row]);
+    slotEl.ownerDocument = {
+      body: el("BODY", [0, 0, 1000, 750], {}, [root, list]),
+      defaultView: { getComputedStyle: (e: Fake) => e.style },
+      elementFromPoint: () => slotEl,
+    };
+    const doc = { body: hostBody, defaultView: { getComputedStyle: (e: Fake) => e.style }, elementFromPoint: () => iframe, querySelectorAll: () => [] };
+    const out = scanOcclusion({
+      doc: doc as unknown as Document,
+      iframe: iframe as unknown as HTMLIFrameElement,
+      slot: SLOT,
+      frameOrigin: { x: 50, y: 40 },
+      slotEl: slotEl as unknown as Element,
+    });
+    // In host px: the frame's origin added; whole, its radius kept.
+    expect(out.holes).toEqual([{ x: 250, y: 86, width: 600, height: 260, r: 8 }]);
+    expect(out.block).toBe(false);
+  });
 });

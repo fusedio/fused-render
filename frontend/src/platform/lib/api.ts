@@ -7680,3 +7680,71 @@ export function terminalAvailable(
 ): boolean {
   return config?.terminal_available !== false;
 }
+
+// ---- Browser tab history (SPEC §58 BT-14; fused_render/shell/browser_history.py) ----
+//
+// The web pages browser tabs have shown and what the reader picked in the
+// address field for a typed text: what the field's suggestions rank on
+// (shell/workspace/browser/omnibox-data). Kept by the server, never in the
+// page's storage (D1386). Every write carries the X-Fused guard (postJson).
+
+/** A page a browser tab showed; `last` is unix seconds. */
+export interface BrowserVisit {
+  url: string;
+  title: string;
+  count: number;
+  /** How many of those visits the reader typed (or picked) in the field. */
+  typed: number;
+  last: number;
+}
+
+export type BrowserShortcutKind = "url" | "app" | "appfile" | "canvas" | "file" | "folder";
+
+/** A row picked after typing `text` (lower case); `path` "" for a web page. */
+export interface BrowserShortcut {
+  text: string;
+  kind: BrowserShortcutKind;
+  href: string;
+  name: string;
+  sub?: string;
+  path?: string;
+  n: number;
+  last: number;
+}
+
+export interface BrowserHistory {
+  visits: BrowserVisit[];
+  shortcuts: BrowserShortcut[];
+}
+
+/** Both lists, newest first (at most 2000 visits, 500 shortcuts). Never
+ *  from the HTTP cache: another tab's visit must show on the next read. */
+export async function getBrowserHistory(opts?: { signal?: AbortSignal }): Promise<BrowserHistory> {
+  const res = await fetch("/api/browser/history", { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
+  const data = await res.json();
+  if (!res.ok) throw httpError(data, res.status);
+  return data as BrowserHistory;
+}
+
+/** A page finished loading in a browser tab (`typed`: the reader sent it
+ *  from the field). `bump: false` only retitles a page already kept. */
+export function postBrowserVisit(visit: { url: string; title?: string; typed?: boolean; bump?: boolean }): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/visit", visit);
+}
+
+/** Forget a page, and every shortcut to it. */
+export function forgetBrowserVisit(url: string): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/forget", { url });
+}
+
+/** The reader picked a row after typing `text`. */
+export function postBrowserShortcut(entry: {
+  text: string;
+  kind: BrowserShortcutKind;
+  href: string;
+  name: string;
+  sub?: string;
+  path?: string;
+}): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/shortcut", entry);
+}

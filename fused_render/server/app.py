@@ -31,6 +31,7 @@ from fused_render import calls as shell_calls
 from fused_render import health
 from fused_render.canvases import router as canvases_router
 from fused_render.shell.bookmarks import router as bookmarks_router
+from fused_render.shell.browser_history import router as browser_history_router
 from fused_render.shell.home_layout import router as home_layout_router
 from fused_render.shell.notifications import router as notifications_router
 from fused_render.shell.prefs import router as prefs_router
@@ -1055,6 +1056,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     app.include_router(recents_router)
     # Recently closed tabs and windows (SPEC §56 WS-60).
     app.include_router(recently_closed_router)
+    # Browser tab history for the address field's suggestions (SPEC §58 BT-14, D1710).
+    app.include_router(browser_history_router)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.
     app.include_router(shell_calls.router)
