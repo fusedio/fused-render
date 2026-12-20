@@ -741,7 +741,7 @@ SUGGESTIONS: dict[str, list[dict]] = {
         },
         # Muse Glimmer 1.5 30B (Meta), unsloth UD-Q3_K_XL, Apache-2.0, ungated.
         # 14.12GB Hub size (single root-level file). `general.architecture` is
-        # `muse-glimmer`, which 0.3.38's vendored llama.cpp is the first
+        # (D1732) `muse-glimmer`, which 0.3.38's vendored llama.cpp is the first
         # llama-cpp-python to know. **Load-gated 2026-12-20** on 0.3.38: loads,
         # answers a chat turn, and a `tools` request comes back as the
         # `<atem:function_calls>` block `toolcalls`' `muse` family parses. Same

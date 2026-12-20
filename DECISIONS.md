@@ -1851,6 +1851,7 @@ Amends D146.
 - **Why.** Without "Other", users had to pick the nearest wrong answer and the model acted on a choice nobody made, the failure D146 prevents. Rejected: accepting any string (deletes the validator, loses authorship). The CLI downgrades answers missing from `options`. Answers are often sentences. Rejected: fitting the box into leftover room (on short windows there is none, giving nested scrollers).
 
 ## D411: `llamacpp-text` loads GGUF via `llama-cpp-python`, pinned by a wheel-integrity audit (2026-08-21)
+Amended by D1732.
 Amended by D412.
 Amended by D416.
 Amended by D418.
@@ -5015,6 +5016,7 @@ Reverts D1408 (the "not bundled, fetched on demand" half).
 - **Why.** A folder, not a flag, per D381: `uv sync` runs bare in the runner folder, so one environment is one manifest. No NVIDIA machine was available.
 
 ## D1413: llama-cpp-python stays at 0.3.29; Ternary-Bonsai-2-27B GGUF gets no row (2026-10-22)
+Amended by D1732.
 - **Decision.** No bump; both pins stay at 0.3.29 and the wheel sweep is recorded in the pyproject comments. No suggestion, recipe or mirror upload for Bonsai 2. A bump is allowed only where every shipped wheel passes `testzip()` (`scripts/llamacpp_wheel_sweep.py`).
 - **Why.** The macOS arm64 wheel is corrupt (upstream's published bytes) in every version 0.3.30-0.3.36 (0.3.31 has no CPU wheels), and macOS is a shipped tag; a Linux-only bump would split the pin. Bonsai 2's PQ2_0 uses PrismML's ggml type 142, unknown to 0.3.29.
 
@@ -6289,7 +6291,6 @@ Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 
 
 ## D1732: llama-cpp-python 0.3.38 for both llama.cpp runners; llamacpp-text list gets LFM3, Gemma 4 12B and Muse Glimmer 1.5 (2026-12-21)
 Amends D411, D1413.
-- **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29), vendoring llama.cpp f5e6915c. The `llamacpp-text` suggestions replace LFM2.5 1.2B with LFM3 1.7B at position 0 (LiquidAI's own licence, not Apache-2.0) and add Gemma 4 12B Q5_K_M and Muse Glimmer 1.5 30B UD-Q3_K_XL; `formats.GGUF_TEXT_ARCHITECTURES` gains `lfm3` and `muse-glimmer` only (the other ~60 new archs stay out). Inkling 2 Mini is not added. `llama_text` renders `{% generation %}` and `raise_exception`, streams special tokens for channel templates (Muse), maps `enable_thinking=False` to `reasoning_effort=low`; `toolcalls` gains an `lfm3` family (qwen3-coder style function XML); `ThinkSplitter` reads Gemma 4's `<|channel>thought` blocks.
-- **Audit.** `zipfile.testzip()` on 2026-12-20: 0.3.38 passes on macosx_11_0_arm64, manylinux x86_64/aarch64, musllinux x86_64/aarch64, linux_riscv64, win_amd64 (CPU index) and the Vulkan index's manylinux x86_64 and win_amd64, sha256 matching. Same tag set as 0.3.29 plus wasm32; no macOS x86_64 wheel, so `registry` needed no code change.
-- **Load-gated on 0.3.38** (macOS arm64, 32GB, through `llama_text.download/load/generate`): LFM3 1.7B, Qwen3.5 4B, Gemma 4 E4B, Gemma 4 12B, Qwen3.8 27B, LFM2.5 24B-A2B and Muse Glimmer 1.5 each answered a chat turn; Muse also returned a parsed-able `<atem:function_calls>` tool call and LFM3 a function-XML one. Gemma 4 26B-A4B and Qwen3-Coder 30B-A3B (17 and 18.6GB) were not re-loaded.
-- **Why.** Owner request for newer GGUFs; the pin had been held at 0.3.29 because every later release had a corrupt macOS wheel until 0.3.38. Muse runs at about 6 tokens/s at Q3 on 32GB, which the row's note states.
+- **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29). The suggestions put LFM3 1.7B at position 0 (replacing LFM2.5 1.2B) and add Gemma 4 12B and Muse Glimmer 1.5 30B; `GGUF_TEXT_ARCHITECTURES` gains only `lfm3` and `muse-glimmer`. `llama_text` renders `{% generation %}` blocks and streams channel special tokens.
+- **Audit.** `zipfile.testzip()` on 2026-12-20 passes every shipped tag for 0.3.38, sha256 matching; no macOS x86_64 wheel, so `registry` needed no change. Load-gated on macOS arm64: each added row answered a chat turn.
+- **Why.** 0.3.30-0.3.36 ship a corrupt macOS arm64 wheel (0.3.31 has no CPU release); 0.3.38 is the first valid bump. Muse runs about 6 tokens/s at Q3 on 32GB.
