@@ -278,7 +278,7 @@ function ProfileCard({ p, last, onEdit, onDelete }: { p: BrowserProfile; last: b
               {more > 0 && <span className="text-[13px] text-muted-foreground">+{more}</span>}
             </>
           ) : (
-            <span className="text-[13px] text-muted-foreground">No sites yet</span>
+            <span className="text-[13px] text-muted-foreground">Nowhere yet</span>
           )}
         </div>
       </div>

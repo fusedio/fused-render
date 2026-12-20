@@ -140,7 +140,7 @@ export function ProfileButton({
           Add profile
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {/* Per-profile history is a later stage (D1743): the row stands, off. */}
+        {/* Per-profile history is a later stage (not built yet): the row stands, off. */}
         <DropdownMenuItem disabled title="Coming with history">
           <History {...ICON} />
           History

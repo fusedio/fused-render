@@ -18,7 +18,7 @@ const row = (name: string, site_count = 0, chat_count?: number) => ({
 
 describe("nameProblem", () => {
   test("refuses empty, a path character, a leading dot, a name used in any case", () => {
-    expect(nameProblem("  ", [])).toBe("Type a name.");
+    expect(nameProblem("  ", [])).toBe("Enter a name.");
     expect(nameProblem("a/b", [])).not.toBeNull();
     expect(nameProblem("a:b", [])).not.toBeNull();
     expect(nameProblem(".hidden", [])).not.toBeNull();
