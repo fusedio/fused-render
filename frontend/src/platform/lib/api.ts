@@ -7832,3 +7832,42 @@ export function updateBrowserProfile(id: string, body: { name?: string; colour?:
 export function deleteBrowserProfile(id: string): Promise<{ ok: boolean }> {
   return mutateJson<{ ok: boolean }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
 }
+
+// -- Site files (D1742, SPEC BT-16) -------------------------------------------
+// `<profile>/<site key>.fusedsite`: one web site a profile has loaded. The
+// server cleans every string (they come from web pages): they are data here,
+// shown as text, never as markup.
+
+export interface BrowserSiteVisit {
+  url: string;
+  title: string;
+  count: number;
+  typed: number;
+  /** Unix seconds. */
+  last: number;
+}
+
+export interface BrowserSiteChat {
+  started: number;
+  origin_url: string;
+  last_url: string;
+  trail: { url: string; title: string; t: number }[];
+}
+
+export interface BrowserSiteFile {
+  v: number;
+  site: string;
+  title: string;
+  first: number;
+  last: number;
+  last_url: string;
+  visits: BrowserSiteVisit[];
+  chats: Record<string, BrowserSiteChat>;
+  /** The profile whose folder holds the file; null for a file elsewhere. */
+  profile: { id: string; name: string; colour: string } | null;
+}
+
+/** A site file, read and cleaned by the server (a broken one reads as empty). */
+export function getBrowserSiteFile(path: string): Promise<BrowserSiteFile> {
+  return getJson<BrowserSiteFile>("/api/browser/site-file?path=" + encodeURIComponent(path));
+}
