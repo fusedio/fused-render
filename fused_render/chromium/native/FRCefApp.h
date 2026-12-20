@@ -13,6 +13,8 @@
 #include "include/cef_app.h"
 #include "include/cef_browser_process_handler.h"
 #include "include/cef_render_process_handler.h"
+#include "include/cef_request_context.h"
+#include "include/cef_request_context_handler.h"
 #include "include/cef_v8.h"
 
 namespace fused {
@@ -33,6 +35,17 @@ extern const char kPointerLockMove[];
 // [innerWidth, innerHeight, devicePixelRatio]. The view waits for it during
 // a live resize (FRChromiumView.mm).
 extern const char kResizeAck[];
+
+// The automatic-downloads defaults every request context gets (see the
+// definition): the global one at start-up (OnContextInitialized), each
+// browser profile's when it is made (ProfileContextHandler). UI thread.
+void AllowAutomaticDownloads(CefRefPtr<CefRequestContext> context);
+
+// The handler a browser profile's request context is created with
+// (FRChromiumEngine acquireRequestContextForProfilePath:): it repeats the
+// global context's start-up settings once the new context is up
+// (D1741 / SPEC BT-15).
+CefRefPtr<CefRequestContextHandler> CreateProfileContextHandler();
 
 class FRCefApp : public CefApp,
                  public CefBrowserProcessHandler,

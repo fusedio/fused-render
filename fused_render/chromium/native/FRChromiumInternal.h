@@ -2,6 +2,7 @@
 #import "FRChromiumView.h"
 
 #include "include/cef_browser.h"
+#include "include/cef_request_context.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,10 +21,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// A browser CEF made its own window for (DevTools): closed at shutdown.
 - (void)trackAuxiliaryBrowser:(CefRefPtr<CefBrowser>)browser;
 - (void)forgetAuxiliaryBrowser:(CefRefPtr<CefBrowser>)browser;
+/// The request context of the browser profile whose store is `profilePath`
+/// (validProfilePath:), made on first use, with one more user counted;
+/// nullptr for an invalid path, after shutdown, or when CEF refuses it.
+/// Every acquire is matched by one release.
+- (CefRefPtr<CefRequestContext>)acquireRequestContextForProfilePath:(NSString *)profilePath;
+- (void)releaseRequestContextForProfilePath:(NSString *)profilePath;
 @end
 
 @interface FRChromiumView ()
 - (BOOL)hasBrowser;
+/// Let go of the profile's request context, once (its browser closed, the
+/// view went without one, or the engine is shutting down).
+- (void)releaseProfileContext;
 @end
 
 NS_ASSUME_NONNULL_END

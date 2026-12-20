@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 
 #include <atomic>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,12 @@ static BOOL FRPatchNSApplication(void) {
 
 // ---- the engine ------------------------------------------------------------------
 
+// One browser profile's request context and how many views hold it.
+struct FRProfileContext {
+  CefRefPtr<CefRequestContext> context;
+  int users = 0;
+};
+
 // Maximum delay between pump runs while work is pending (cefclient's value).
 static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
@@ -90,6 +97,10 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   NSString *_cefVersion;
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
+  NSString *_rootCachePath;  // root_cache_path, standardised
+  // Browser profiles: store folder -> its request context and how many
+  // views hold it (acquire/releaseRequestContextForProfilePath:).
+  std::map<std::string, FRProfileContext> _profiles;
   // Signalled (from any thread) whenever CEF asks for a pump run: what
   // pumpUntil:timeoutMilliseconds: sleeps on between runs.
   dispatch_semaphore_t _wake;
@@ -117,6 +128,71 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
 - (NSArray<NSString *> *)scriptMessageHandlerNames {
   return [_handlerNames copy];
+}
+
+- (NSString *)rootCachePath {
+  return _rootCachePath;
+}
+
+// ---- browser profiles: one request context per store folder ----
+//
+// D1741 / SPEC BT-15. A browser profile's cookies and site data live in a
+// CefRequestContext whose cache_path is a DIRECT child of root_cache_path
+// (CEF refuses a path outside it and would run the context in memory). Every
+// view of the profile — and every popup its pages open, which CEF puts in
+// the opener's context — shares it; the engine holds it while any such view
+// does and drops it when the last one lets go, after which Chromium closes
+// the store's files and the folder may be deleted. The app's own windows
+// stay on the global context (nullptr below). Browsers are never created
+// synchronously on a fresh context (CreateBrowserSync right after
+// CreateContext crashed the browser process in #3018's spike): the
+// asynchronous CreateBrowser waits for the context itself.
+
+- (nullable NSString *)validProfilePath:(nullable NSString *)path {
+  if (![path isKindOfClass:[NSString class]] || !path.length || !path.isAbsolutePath) return nil;
+  if (!_rootCachePath.length) return nil;
+  NSString *p = path.stringByStandardizingPath;
+  NSString *name = p.lastPathComponent;
+  if (!name.length || [name isEqualToString:@"/"] || [name hasPrefix:@"."]) return nil;
+  // The global context's own folder (Chromium's profile under the root).
+  if ([name caseInsensitiveCompare:@"Default"] == NSOrderedSame) return nil;
+  if (![p.stringByDeletingLastPathComponent isEqualToString:_rootCachePath]) return nil;
+  return p;
+}
+
+- (BOOL)isProfileInUse:(nullable NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return NO;
+  return _profiles.count(p.fileSystemRepresentation) > 0;
+}
+
+- (CefRefPtr<CefRequestContext>)acquireRequestContextForProfilePath:(NSString *)profilePath {
+  if (_shutDown) return nullptr;
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return nullptr;
+  std::string key = p.fileSystemRepresentation;
+  FRProfileContext &entry = _profiles[key];
+  if (!entry.context) {
+    CefRequestContextSettings settings;
+    CefString(&settings.cache_path) = key;
+    settings.persist_session_cookies = true;  // as the global context (start…)
+    entry.context = CefRequestContext::CreateContext(settings, fused::CreateProfileContextHandler());
+    if (!entry.context) {
+      _profiles.erase(key);
+      return nullptr;
+    }
+  }
+  entry.users++;
+  return entry.context;
+}
+
+- (void)releaseRequestContextForProfilePath:(NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return;
+  auto it = _profiles.find(p.fileSystemRepresentation);
+  if (it == _profiles.end()) return;
+  if (--it->second.users > 0) return;
+  _profiles.erase(it);  // this side's last reference; CEF frees the rest
 }
 
 + (nullable instancetype)startWithEngineDirectory:(NSString *)engineDir
@@ -156,6 +232,7 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   FRChromiumEngine *engine = [[FRChromiumEngine alloc] init];
   engine->_handlerNames = [handlerNames mutableCopy] ?: [NSMutableArray array];
   engine->_views = [NSHashTable weakObjectsHashTable];
+  engine->_rootCachePath = cachePath.stringByStandardizingPath;
   dispatch_semaphore_t wake = dispatch_semaphore_create(0);
   engine->_wake = wake;
   __weak FRChromiumEngine *weakEngine = engine;
@@ -376,6 +453,11 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   }
   _shutDown = YES;
   [self cancelTimer];
+  // Every request context goes before CefShutdown: the views' own
+  // references (a view that never loaded anything still holds one), then
+  // the engine's.
+  for (FRChromiumView *view in [_views allObjects]) [view releaseProfileContext];
+  _profiles.clear();
   CefShutdown();
   g_engine = nil;
 }

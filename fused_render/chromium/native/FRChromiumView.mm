@@ -248,6 +248,15 @@ class FRClient : public CefClient,
     if (![d respondsToSelector:@selector(chromiumView:createViewForPopupWithURL:)]) return true;
     FRChromiumView *popup = [d chromiumView:view_ createViewForPopupWithURL:FRURL(target_url)];
     if (!popup) return true;  // cancelled
+    // CEF puts a popup in its opener's request context, whatever view hosts
+    // it: a view made for another store would hold (and later let go of)
+    // the wrong profile. Never the case with browser_views, which makes a
+    // popup's view for its opener's profile (D1741 / SPEC BT-15).
+    NSString *mine = [view_ profilePath], *theirs = popup.profilePath;
+    if (!(mine == theirs || [mine isEqualToString:theirs])) {
+      [popup popupAborted];
+      return true;
+    }
     NSRect b = popup.bounds;
     windowInfo.SetAsChild((__bridge void *)popup,
                           CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
@@ -861,6 +870,10 @@ class FRClient : public CefClient,
   CefRefPtr<CefRegistration> _devToolsRegistration;
   int _devToolsNextId;
   NSMutableDictionary<NSNumber *, id> *_devToolsHandlers;
+  // Browser profile (initWithFrame:engine:profilePath:): its store, and its
+  // request context while this view holds it. nil / nullptr = global store.
+  NSString *_profilePath;
+  CefRefPtr<CefRequestContext> _requestContext;
 }
 
 @synthesize URL = _URL;
@@ -930,9 +943,39 @@ class FRClient : public CefClient,
   return self;
 }
 
+- (nullable instancetype)initWithFrame:(NSRect)frame
+                                engine:(FRChromiumEngine *)engine
+                           profilePath:(nullable NSString *)profilePath {
+  if (![profilePath isKindOfClass:[NSString class]] || !profilePath.length) {
+    return [self initWithFrame:frame engine:engine];
+  }
+  NSString *store = [engine validProfilePath:profilePath];
+  if (!store) return nil;
+  CefRefPtr<CefRequestContext> context = [engine acquireRequestContextForProfilePath:store];
+  if (!context) return nil;
+  if ((self = [self initWithFrame:frame engine:engine])) {
+    _profilePath = store;
+    _requestContext = context;
+  } else {
+    [engine releaseRequestContextForProfilePath:store];
+  }
+  return self;
+}
+
+- (nullable NSString *)profilePath {
+  return _profilePath;
+}
+
+- (void)releaseProfileContext {
+  if (!_requestContext) return;
+  _requestContext = nullptr;
+  [_engine releaseRequestContextForProfilePath:_profilePath];
+}
+
 - (void)dealloc {
   [self endPointerLock];
   [self failDevToolsCalls];
+  [self releaseProfileContext];
   if (_fullscreenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_fullscreenObserver];
   if (_occlusionObserver) [[NSNotificationCenter defaultCenter] removeObserver:_occlusionObserver];
   for (id o in _fullscreenTransitionObservers) [[NSNotificationCenter defaultCenter] removeObserver:o];
@@ -1030,14 +1073,24 @@ class FRClient : public CefClient,
 // ---- browser lifecycle ----
 
 - (void)createBrowserWithURL:(NSString *)url {
+  if (_profilePath && !_requestContext) {
+    // Its profile's context is gone (closed, or the engine shut down): a
+    // profile's view never falls back to the global store (nullptr below).
+    _creating = NO;
+    _closing = YES;
+    return;
+  }
   CefWindowInfo info;
   NSRect b = self.bounds;
   info.SetAsChild((__bridge void *)self, CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
   CefBrowserSettings settings;
   settings.background_color = [self backgroundCefColor];
   // Asynchronous: OnAfterCreated hands the browser back (browserCreated:).
+  // Never CreateBrowserSync: on a fresh request context it crashed the
+  // browser process (#3018's spike); this call waits for the context to
+  // initialise. nullptr = the global context (the app's own windows).
   CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
-                                FRClient::ExtraInfo(_engine), nullptr);
+                                FRClient::ExtraInfo(_engine), _requestContext);
 }
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser {
@@ -1065,6 +1118,9 @@ class FRClient : public CefClient,
   _browser = nullptr;
   _closing = YES;
   [self failDevToolsCalls];
+  // The browser no longer uses its profile: the last view to let go drops
+  // the request context, and Chromium closes the store's files.
+  [self releaseProfileContext];
   [_engine unregisterView:self];
 }
 
@@ -1075,6 +1131,7 @@ class FRClient : public CefClient,
 - (void)popupAborted {
   _creating = NO;
   _closing = YES;
+  [self releaseProfileContext];
   id<FRChromiumViewDelegate> d = self.delegate;
   if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
     [d chromiumViewDidRequestClose:self];
@@ -1453,7 +1510,13 @@ static BOOL FRResizeLog(void) {
 - (void)closeBrowser {
   if (_closing) return;
   if (!_browser) {
-    if (_creating) _closeWhenCreated = YES;  // honoured in browserCreated:
+    if (_creating) {
+      _closeWhenCreated = YES;  // honoured in browserCreated:
+    } else {
+      // Never had a browser: nothing will close, so the profile goes now
+      // (a later loadRequest: then fails rather than use the global store).
+      [self releaseProfileContext];
+    }
     return;
   }
   _closing = YES;

@@ -118,6 +118,19 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 + (nullable NSString *)lastError;
 @property(nonatomic, readonly) NSString *cefVersion;
 @property(nonatomic, readonly) NSUInteger browserCount;
+/// The `cachePath` the engine started with (standardised): every browser
+/// profile's store is a direct child of it.
+@property(nonatomic, readonly) NSString *rootCachePath;
+/// Browser profiles (D1741 / SPEC BT-15): each profile's cookies and site
+/// data live in a store folder of its own, a CefRequestContext the engine
+/// keeps while any view uses it. `path` standardised when it may be such a
+/// store — absolute, a DIRECT child of `rootCachePath`, not `Default` (the
+/// global context's own) and not dot-prefixed — else nil.
+- (nullable NSString *)validProfilePath:(nullable NSString *)path;
+/// YES while some view (or a browser of one still closing) holds the
+/// store's request context. Once NO (and a short grace for Chromium to close
+/// its files) the folder may be deleted.
+- (BOOL)isProfileInUse:(nullable NSString *)profilePath;
 /// Close every browser and shut CEF down. After this nothing works; call
 /// at quit only.
 - (void)shutdown;
@@ -127,6 +140,17 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// creates the browser). KVO-compliant `URL` and `title`.
 @interface FRChromiumView : NSView
 - (instancetype)initWithFrame:(NSRect)frame engine:(FRChromiumEngine *)engine;
+/// A view whose browser keeps its cookies and site data in the store at
+/// `profilePath` (`-[FRChromiumEngine validProfilePath:]`), shared with every
+/// other view of that store and with the popups its pages open. nil or ""
+/// = the global store, exactly `initWithFrame:engine:`. nil when the path is
+/// not a valid store or its request context cannot be made: a profile's
+/// view never falls back to the global store (D1741 / SPEC BT-15).
+- (nullable instancetype)initWithFrame:(NSRect)frame
+                                engine:(FRChromiumEngine *)engine
+                           profilePath:(nullable NSString *)profilePath;
+/// The store this view was made for; nil = the global store.
+@property(nonatomic, readonly, nullable) NSString *profilePath;
 @property(nonatomic, weak, nullable) id<FRChromiumViewDelegate> delegate;
 @property(nonatomic, readonly, nullable) NSURL *URL;
 @property(nonatomic, readonly, copy) NSString *title;
