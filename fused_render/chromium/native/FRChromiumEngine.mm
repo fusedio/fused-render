@@ -7,6 +7,9 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#include <limits.h>
+#include <stdlib.h>
+
 #include <atomic>
 #include <map>
 #include <string>
@@ -97,7 +100,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   NSString *_cefVersion;
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
-  NSString *_rootCachePath;  // root_cache_path, standardised
+  NSString *_rootCachePath;  // root_cache_path, exactly as CEF got it
+  NSString *_rootRealPath;   // the same, symlinks resolved (validProfilePath:)
   // Browser profiles: store folder -> its request context and how many
   // views hold it (acquire/releaseRequestContextForProfilePath:).
   std::map<std::string, FRProfileContext> _profiles;
@@ -148,16 +152,29 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 // CreateContext crashed the browser process in #3018's spike): the
 // asynchronous CreateBrowser waits for the context itself.
 
+/// `path` with every symlink resolved (realpath(3)); nil when it does not exist.
+static NSString *_Nullable FRRealPath(NSString *path) {
+  char buf[PATH_MAX];
+  if (!realpath(path.fileSystemRepresentation, buf)) return nil;
+  return [NSString stringWithUTF8String:buf];
+}
+
 - (nullable NSString *)validProfilePath:(nullable NSString *)path {
   if (![path isKindOfClass:[NSString class]] || !path.length || !path.isAbsolutePath) return nil;
-  if (!_rootCachePath.length) return nil;
+  if (!_rootRealPath.length) return nil;
   NSString *p = path.stringByStandardizingPath;
   NSString *name = p.lastPathComponent;
   if (!name.length || [name isEqualToString:@"/"] || [name hasPrefix:@"."]) return nil;
   // The global context's own folder (Chromium's profile under the root).
   if ([name caseInsensitiveCompare:@"Default"] == NSOrderedSame) return nil;
-  if (![p.stringByDeletingLastPathComponent isEqualToString:_rootCachePath]) return nil;
-  return p;
+  // Its parent must BE the root, however either is spelt (/tmp is
+  // /private/tmp; Foundation's standardising drops /private only from a
+  // path that exists, so the store, not made yet, and the root differ).
+  NSString *parent = FRRealPath(p.stringByDeletingLastPathComponent);
+  if (!parent || ![parent isEqualToString:_rootRealPath]) return nil;
+  // Spelt under the root exactly as CEF got it: CEF checks cache_path
+  // against root_cache_path by its spelling.
+  return [_rootCachePath stringByAppendingPathComponent:name];
 }
 
 - (BOOL)isProfileInUse:(nullable NSString *)profilePath {
@@ -232,7 +249,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   FRChromiumEngine *engine = [[FRChromiumEngine alloc] init];
   engine->_handlerNames = [handlerNames mutableCopy] ?: [NSMutableArray array];
   engine->_views = [NSHashTable weakObjectsHashTable];
-  engine->_rootCachePath = cachePath.stringByStandardizingPath;
+  engine->_rootCachePath = [cachePath copy];
+  engine->_rootRealPath = FRRealPath(cachePath) ?: cachePath.stringByStandardizingPath;
   dispatch_semaphore_t wake = dispatch_semaphore_create(0);
   engine->_wake = wake;
   __weak FRChromiumEngine *weakEngine = engine;

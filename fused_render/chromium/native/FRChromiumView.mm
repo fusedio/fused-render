@@ -304,7 +304,26 @@ class FRClient : public CefClient,
     // `window.close()`: the delegate closes OUR window the way ⌘W does,
     // whose NSWindowWillClose notification destroys the browser — so true
     // here, or CEF would close the window a second time.
-    if (closing_requested_) return false;
+    if (closing_requested_) {
+      FRChromiumView *view = view_;
+      if (view && !view.window) {
+        // A view in no window (a browser tab's, taken out of its window
+        // before it closes): the standard close would send performClose:
+        // to a window there is none of, and a windowed browser lives until
+        // its own NSView is torn down — so it would outlive the tab, and
+        // hold its profile's store (D1741). Tear that view down instead,
+        // the "view hierarchy tear-down" CEF documents, on the next turn
+        // (never inside this callback); OnBeforeClose follows.
+        // Weak: a block that runs after the engine shut down must not be
+        // what frees a CEF view.
+        __weak FRChromiumView *weakView = view;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [weakView tearDownBrowserView];
+        });
+        return true;
+      }
+      return false;
+    }
     id<FRChromiumViewDelegate> d = delegate();
     if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
       [d chromiumViewDidRequestClose:view_];
@@ -1122,6 +1141,14 @@ class FRClient : public CefClient,
   // the request context, and Chromium closes the store's files.
   [self releaseProfileContext];
   [_engine unregisterView:self];
+}
+
+- (void)tearDownBrowserView {
+  if (!_browser) return;
+  // CEF's own view, our only subview from it: removing it frees it, and
+  // its going destroys the browser (OnBeforeClose follows).
+  NSView *host = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
+  [host removeFromSuperview];
 }
 
 - (void)popupCreationStarted {

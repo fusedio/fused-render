@@ -118,14 +118,15 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 + (nullable NSString *)lastError;
 @property(nonatomic, readonly) NSString *cefVersion;
 @property(nonatomic, readonly) NSUInteger browserCount;
-/// The `cachePath` the engine started with (standardised): every browser
-/// profile's store is a direct child of it.
+/// The `cachePath` the engine started with: every browser profile's store
+/// is a direct child of it.
 @property(nonatomic, readonly) NSString *rootCachePath;
 /// Browser profiles (D1741 / SPEC BT-15): each profile's cookies and site
 /// data live in a store folder of its own, a CefRequestContext the engine
-/// keeps while any view uses it. `path` standardised when it may be such a
-/// store — absolute, a DIRECT child of `rootCachePath`, not `Default` (the
-/// global context's own) and not dot-prefixed — else nil.
+/// keeps while any view uses it. `path` spelt under `rootCachePath` when it
+/// may be such a store — absolute, a DIRECT child of the root (symlinks
+/// resolved), not `Default` (the global context's own) and not dot-prefixed
+/// — else nil.
 - (nullable NSString *)validProfilePath:(nullable NSString *)path;
 /// YES while some view (or a browser of one still closing) holds the
 /// store's request context. Once NO (and a short grace for Chromium to close

@@ -34,6 +34,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Let go of the profile's request context, once (its browser closed, the
 /// view went without one, or the engine is shutting down).
 - (void)releaseProfileContext;
+/// Tear down the browser's own NSView: how a closing browser of a view in
+/// no window is destroyed (DoClose queues it). Main thread, never inside a
+/// CEF callback.
+- (void)tearDownBrowserView;
 @end
 
 NS_ASSUME_NONNULL_END
