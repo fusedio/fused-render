@@ -374,65 +374,6 @@ export function verdictGlyph(verdict: AiFitVerdict["verdict"] | "unknown"): stri
 }
 
 // ---------------------------------------------------------------------------
-// SPEC docs/HUB_CATALOG_SPEC.md item 2 — the on-device catalog build banner.
-//
-// A capability pane's FIRST search always serves live Hub results while its
-// pool builds behind it (or sits out a 429 backoff) — this is the one-line,
-// non-modal text for that state, read from the search response's
-// `poolState`/`poolPagesDone`. `null` means "no banner" (poolState is
-// "ready" or "none" — the pane is either already on the fast catalog path or
-// has never tried to build one for this capability/no-capability search).
-
-/** Seconds until `until` (a `blockedUntil` epoch-seconds deadline) reads as
- *  a short clock time, or "a bit" if it has already passed / is absent —
- *  never a negative or nonsensical duration. */
-function untilLabel(blockedUntil: number | null | undefined, nowMs: number): string {
-  if (typeof blockedUntil !== "number") return "shortly";
-  const seconds = Math.round(blockedUntil - nowMs / 1000);
-  if (seconds <= 0) return "shortly";
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  return `${minutes}m`;
-}
-
-/** The banner text for the current `poolState`, or `null` for no banner.
- *  `nowMs`: caller-supplied `Date.now()` so this stays a pure function
- *  testable without faking the clock globally. */
-export function poolBuildBanner(
-  poolState: "ready" | "building" | "blocked" | "none" | undefined,
-  poolPagesDone: number | null | undefined,
-  blockedUntil: number | null | undefined,
-  nowMs: number,
-): string | null {
-  if (poolState === "building") {
-    const pages = typeof poolPagesDone === "number" ? poolPagesDone : 0;
-    return (
-      `Building the full catalog for this capability (${pages} page${pages === 1 ? "" : "s"} so far)… ` +
-      `showing live Hub results until it finishes.`
-    );
-  }
-  if (poolState === "blocked") {
-    const when = untilLabel(blockedUntil, nowMs);
-    return `Hub rate limit hit; the full catalog resumes after ${when}. Showing live results.`;
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------
-// The animated first-run build card (replaces the plain `poolBuildBanner`
-// text while `poolState === "building"`). Two small pure helpers live here so
-// the timing-free parts of the card stay testable; the actual hold-then-fade
-// on completion is a timer in the component and isn't covered here.
-
-/** The progress row's page count, or a "still connecting" placeholder before
- *  the first page has landed — `poolPagesDone` is 0/null/undefined on a pane
- *  that has only just started polling. */
-export function pagesFetchedLabel(poolPagesDone: number | null | undefined): string {
-  if (!poolPagesDone) return "connecting to the Hub…";
-  return `${poolPagesDone} page${poolPagesDone === 1 ? "" : "s"} fetched`;
-}
-
-// ---------------------------------------------------------------------------
 // Round 7 — the "v2 staged status" wait state, replacing the plain
 // "Asking {host}…" line a FIRST search (no rows on the pane yet) used to
 // show for the whole round trip. Approved from
@@ -447,7 +388,7 @@ export function pagesFetchedLabel(poolPagesDone: number | null | undefined): str
 // work by then — the server already ranked and sized every row before it
 // answered. What is pure and testable here is the per-stage copy and the
 // slow-line text; the phase clock itself is a component-owned timer chain
-// (mirroring `nextPoolPhase`'s own split above).
+// (the component, not this module, owns the clock).
 
 /** One of the three stages the wait block ever names — `"hub"` is the only
  *  one a pane can sit in for an unbounded time; `"size"`/`"rank"` are each a
@@ -467,27 +408,13 @@ export interface HubWaitFacts {
 const NO_HUB_WAIT_FACTS: HubWaitFacts = { ramGb: null, runnerCount: null };
 
 /** The stage line + sub-caption for one of the three wait stages — copy
- *  lifted verbatim from the approved mockup's own `stage()` text map.
- *
- *  `poolReady` is the honesty fix from the user's D1273 feedback: when the
- *  pool for this capability is (or was last seen) "ready", the search runs
- *  entirely against the local DuckDB pool — zero Hub requests — so the
- *  "hub" stage must not claim to be asking the Hub anything. Defaults to
- *  `false` (the pre-existing "Asking {host}" copy) so every other call site
- *  and the pre-existing tests keep behaving exactly as before. */
+ *  lifted verbatim from the approved mockup's own `stage()` text map. */
 export function hubWaitStageText(
   stage: HubWaitStage,
   host: string,
-  poolReady: boolean = false,
   facts: HubWaitFacts = NO_HUB_WAIT_FACTS,
 ): { line: string; sub: string } {
   if (stage === "hub") {
-    if (poolReady) {
-      return {
-        line: "Searching the local catalog",
-        sub: "every model on the Hub this Mac can run, already on disk",
-      };
-    }
     return { line: `Asking ${host}`, sub: "one request, then everything else runs here" };
   }
   if (stage === "size") {
@@ -504,14 +431,8 @@ export function hubWaitStageText(
 
 /** The amber "still waiting" line a pane shows once stage `"hub"` has held
  *  for 12s or more, with a live seconds counter — never claims progress
- *  that hasn't happened, only names how long the wait has been.
- *
- *  Same `poolReady` honesty fix as `hubWaitStageText`: a ready-pool search
- *  never talks to the Hub at all, so the slow line must not blame it —
- *  "ranking" is what could plausibly still be slow client-side. Defaults to
- *  `false` to keep the pre-existing copy/tests unchanged. */
-export function hubWaitSlowLabel(seconds: number, poolReady: boolean = false): string {
-  if (poolReady) return `Still ranking. ${seconds} s and counting.`;
+ *  that hasn't happened, only names how long the wait has been. */
+export function hubWaitSlowLabel(seconds: number): string {
   return `The Hub is slow right now. ${seconds} s and counting.`;
 }
 
@@ -522,24 +443,3 @@ export function hubWaitSlowLabel(seconds: number, poolReady: boolean = false): s
 export function shouldSkipHubWait(elapsedMs: number): boolean {
   return elapsedMs < 400;
 }
-
-/** The build card's own tiny state machine: `"hidden"` (nothing to show),
- *  `"building"` (shimmer + page count), `"done"` (the success beat that
- *  holds briefly before the caller collapses it back to `"hidden"`).
- *
- *  Deliberately ignorant of time — the 2.5s hold and the fade-out are a
- *  `setTimeout` in the component, which is the only part of this that
- *  can't be driven as a pure function. What IS pure, and what bit us before
- *  in earlier "banner" work, is the transition rule: `"done"` must only ever
- *  be reached by *leaving* `"building"`, never by a pane that opened on an
- *  already-`"ready"` pool — such a pane has nothing to celebrate. */
-export function nextPoolPhase(
-  phase: "hidden" | "building" | "done",
-  poolState: "ready" | "building" | "blocked" | "none" | undefined,
-): "hidden" | "building" | "done" {
-  if (poolState === "building") return "building";
-  if (phase === "done") return "done"; // the hold — the component's timer clears this
-  if (poolState === "ready") return phase === "building" ? "done" : "hidden";
-  return "hidden";
-}
-

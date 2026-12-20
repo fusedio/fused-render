@@ -840,14 +840,12 @@ def test_no_hub_refresh_hooks_at_boot_and_catalog_read_starts_them(tmp_path, mon
     app = create_app(start_dir=str(tmp_path))
     names = [f.__name__ for f in app.state.startup_handlers]
     assert "_startup_ai_hub_metadata_refresh" not in names
-    assert "_startup_ai_hub_catalog_refresh" not in names
-    meta, cat = [], []
+    meta = []
     monkeypatch.setattr(supervisor, "start_hub_metadata_refresh", lambda: meta.append(1))
-    monkeypatch.setattr(supervisor, "start_hub_catalog_refresh", lambda: cat.append(1))
     with TestClient(app) as client:
-        assert meta == [] and cat == []
+        assert meta == []
         assert client.get("/api/ai/catalog").status_code == 200
-        assert meta and cat
+        assert meta
 
 
 def _bots_home_fixture(tmp_path, monkeypatch):
