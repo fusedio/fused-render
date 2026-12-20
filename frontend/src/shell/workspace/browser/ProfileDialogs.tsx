@@ -1,6 +1,8 @@
 // THE BROWSER PROFILES' DIALOGS (D1741, SPEC BT-15): Add / Edit profile (name,
 // colour, a live letter avatar), Manage profiles (a card per profile, as the
-// bots' Browsers dialog draws one per browser) and the Delete confirm.
+// bots' Browsers dialog draws one per browser), the Delete confirm and Copy
+// sign-ins (D1744: a card's "Copy sign-ins from" row, the bots' own Row and
+// select, as their "Start from a Chrome profile").
 //
 // THE BOTS' SHELL: the same shadcn Dialog, the one dialog shell
 // (platform/ui/dialog-shell.ts, lifted from apps/bots), its card class and
@@ -12,13 +14,14 @@
 // in a browser tab's frame, a dialog is portaled onto that frame's <body>,
 // where the occlusion scan finds it: its scrim dims the web view and the
 // dialog is a hole (browser/occluders.ts).
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { FolderOpen, PencilIcon, Plus, Trash2 } from "lucide-react";
 import { cn } from "@platform/lib/utils";
-import { BROWSER_PROFILE_COLOURS } from "@platform/lib/api";
+import { BROWSER_PROFILE_COLOURS, getSigninSources } from "@platform/lib/api";
 import {
   addProfile,
+  copySignins,
   defaultProfileId,
   editProfile,
   profileById,
@@ -28,15 +31,18 @@ import {
   removeProfile,
   useBrowserProfiles,
   type BrowserProfile,
+  type SigninSource,
 } from "@platform/lib/browser-profiles";
 import { Badge } from "@platform/shadcn/ui/badge";
 import { Button } from "@platform/shadcn/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@platform/shadcn/ui/dialog";
 import { Input } from "@platform/shadcn/ui/input";
+import { NativeSelect, NativeSelectOption } from "@platform/shadcn/ui/native-select";
+import { Row, Rows } from "@apps/bots/dialogs/SettingsRow";
 import { CARD_CLASS, DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
 import { ProfileAvatar, profileHue } from "./ProfileAvatar";
 import { closeProfileTabs, openProfileFolder, profileTabCount } from "./profile-actions";
-import { deleteText, nameProblem, plural, PROFILE_NAME_MAX } from "./profile-lib";
+import { copiedText, copyConfirmText, deleteText, nameProblem, plural, PROFILE_NAME_MAX, withCopiedSites } from "./profile-lib";
 
 /** How many "Signed in to" badges a card shows before "+N". */
 const SITES_SHOWN = 6;
@@ -249,12 +255,94 @@ export function DeleteProfileDialog({ profile, onClose }: { profile: BrowserProf
   );
 }
 
+// ---- Copy sign-ins (D1744, SPEC BT-18) ------------------------------------------
+
+/** The confirm, which runs the copy itself (a headless Chrome starts and
+ *  stops: seconds), busy meanwhile, the server's sentence on a refusal. */
+function CopySigninsDialog({
+  profile,
+  source,
+  onClose,
+}: {
+  profile: BrowserProfile;
+  source: SigninSource;
+  onClose: (done?: { copied: number; sites: string[] }) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const cancelId = useId();
+
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onClose(await copySignins(profile.id, source));
+    } catch (err) {
+      setError(profileErrorText(err, "Couldn't copy the sign-ins."));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        role="alertdialog"
+        className={cn(DIALOG_CLASS, POPOVER_SIZE)}
+        initialFocus={() => document.getElementById(cancelId)}
+        aria-busy={busy || undefined}
+      >
+        <DialogHeader className={HEADER_CLASS}>
+          <DialogTitle>Copy sign-ins?</DialogTitle>
+          <DialogDescription className="text-foreground/90">{copyConfirmText(source.label, profile.name)}</DialogDescription>
+          {error && (
+            <p role="alert" className="m-0 pt-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+        </DialogHeader>
+        <DialogFooter className={FOOTER_CLASS}>
+          <Button id={cancelId} variant="outline" onClick={() => onClose()} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={() => void run()} disabled={busy}>
+            {busy ? "Copying…" : "Copy"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ---- Manage --------------------------------------------------------------------
 
-function ProfileCard({ p, last, onEdit, onDelete }: { p: BrowserProfile; last: boolean; onEdit: () => void; onDelete: () => void }) {
-  const sites = p.sites.slice(0, SITES_SHOWN);
+function ProfileCard({
+  p,
+  last,
+  sources,
+  copied,
+  onEdit,
+  onDelete,
+  onCopy,
+}: {
+  p: BrowserProfile;
+  last: boolean;
+  /** Where sign-ins can be copied from; null while they are read. */
+  sources: SigninSource[] | null;
+  /** The last copy into this profile, while the dialog is up. */
+  copied?: { copied: number; sites: string[] };
+  onEdit: () => void;
+  onDelete: () => void;
+  onCopy: (source: SigninSource) => void;
+}) {
+  // A copy's sites show at once: the server reads them off the store on
+  // disk, which the engine writes a little later.
+  const signedIn = withCopiedSites(p.sites, copied?.sites);
+  const sites = signedIn.slice(0, SITES_SHOWN);
   // `sites` = the signed-in labels; `site_count` = site files (another count).
-  const more = Math.max(0, p.sites.length - sites.length);
+  const more = Math.max(0, signedIn.length - sites.length);
+  const selectId = useId();
   const counts = [plural(p.site_count, "site"), ...(typeof p.chat_count === "number" ? [plural(p.chat_count, "chat")] : [])].join(" · ");
   return (
     <section className={CARD_CLASS} data-profile={p.id} aria-label={p.name}>
@@ -282,6 +370,37 @@ function ProfileCard({ p, last, onEdit, onDelete }: { p: BrowserProfile; last: b
           )}
         </div>
       </div>
+      <Rows>
+        <Row
+          stack
+          title="Copy sign-ins from"
+          text="Adds the sign-ins of one of your Chrome profiles or a bot's browser. Accounts tied to one device may sign out again later."
+          htmlFor={selectId}
+        >
+          <NativeSelect
+            className="w-full"
+            id={selectId}
+            value=""
+            disabled={p.missing || !sources?.length}
+            onChange={(e) => {
+              const src = sources?.find((s) => `${s.kind}:${s.id}` === e.target.value);
+              if (src) onCopy(src);
+            }}
+          >
+            <NativeSelectOption value="">{sources === null ? "Loading…" : sources.length ? "Pick where from…" : "No Chrome profiles or bot browsers found"}</NativeSelectOption>
+            {(sources ?? []).map((s) => (
+              <NativeSelectOption key={`${s.kind}:${s.id}`} value={`${s.kind}:${s.id}`}>
+                {s.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {copied && (
+            <p role="status" className="m-0 text-[13px] text-muted-foreground">
+              {copiedText(copied.copied, p.name)}
+            </p>
+          )}
+        </Row>
+      </Rows>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" onClick={onEdit} aria-label={`Edit ${p.name}`}>
           <PencilIcon aria-hidden="true" />
@@ -311,9 +430,23 @@ function ProfileCard({ p, last, onEdit, onDelete }: { p: BrowserProfile; last: b
 export function ManageProfilesDialog({ onClose }: { onClose: () => void }) {
   const store = useBrowserProfiles();
   const list = profileList(store);
-  // One dialog over this one at a time: Add, Edit or Delete.
-  const [over, setOver] = useState<{ kind: "add" } | { kind: "edit" | "delete"; id: string } | null>(null);
+  // One dialog over this one at a time: Add, Edit, Delete or Copy sign-ins.
+  const [over, setOver] = useState<
+    { kind: "add" } | { kind: "edit" | "delete"; id: string } | { kind: "copy"; id: string; source: SigninSource } | null
+  >(null);
   const target = over && over.kind !== "add" ? profileById(over.id, store) : null;
+  const [sources, setSources] = useState<SigninSource[] | null>(null);
+  const [copied, setCopied] = useState<Record<string, { copied: number; sites: string[] }>>({});
+  useEffect(() => {
+    let live = true;
+    getSigninSources().then(
+      (r) => live && setSources(Array.isArray(r?.sources) ? r.sources : []),
+      () => live && setSources([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   return (
     <Dialog open onOpenChange={(open) => !open && !over && onClose()}>
@@ -332,8 +465,11 @@ export function ManageProfilesDialog({ onClose }: { onClose: () => void }) {
                   key={p.id}
                   p={p}
                   last={list.length <= 1}
+                  sources={sources}
+                  copied={copied[p.id]}
                   onEdit={() => setOver({ kind: "edit", id: p.id })}
                   onDelete={() => setOver({ kind: "delete", id: p.id })}
+                  onCopy={(source) => setOver({ kind: "copy", id: p.id, source })}
                 />
               ))}
               <button
@@ -355,6 +491,16 @@ export function ManageProfilesDialog({ onClose }: { onClose: () => void }) {
         {over?.kind === "add" && <ProfileFormDialog onClose={() => setOver(null)} />}
         {over?.kind === "edit" && target && <ProfileFormDialog profile={target} onClose={() => setOver(null)} />}
         {over?.kind === "delete" && target && <DeleteProfileDialog profile={target} onClose={() => setOver(null)} />}
+        {over?.kind === "copy" && target && (
+          <CopySigninsDialog
+            profile={target}
+            source={over.source}
+            onClose={(done) => {
+              if (done) setCopied((c) => ({ ...c, [target.id]: done }));
+              setOver(null);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

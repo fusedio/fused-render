@@ -9,6 +9,7 @@
 // `profilesOn()` false — no circle, no menu rows, and tabs behave as before.
 import { useSyncExternalStore } from "react";
 import {
+  copyBrowserSignins,
   createBrowserProfile,
   deleteBrowserProfile,
   getBrowserProfiles,
@@ -17,9 +18,10 @@ import {
   type BrowserProfile,
   type BrowserProfiles,
   type HttpError,
+  type SigninSource,
 } from "./api";
 
-export type { BrowserProfile, BrowserProfiles } from "./api";
+export type { BrowserProfile, BrowserProfiles, SigninSource } from "./api";
 
 export interface ProfilesState {
   /** "idle": never read · "loading": the first read is out · "ready": read ·
@@ -215,6 +217,14 @@ export async function editProfile(id: string, body: { name?: string; colour?: st
 export async function removeProfile(id: string): Promise<void> {
   await deleteBrowserProfile(id);
   await changed();
+}
+
+/** Copy a Chrome profile's or a bot browser's sign-ins into profile `id`
+ *  (D1744): the count and the signed-in sites; every document reads again. */
+export async function copySignins(id: string, source: Pick<SigninSource, "kind" | "id">): Promise<{ copied: number; sites: string[] }> {
+  const res = await copyBrowserSignins(id, { kind: source.kind, id: source.id });
+  await changed();
+  return res;
 }
 
 /** Test seam: the store as given (no read). */

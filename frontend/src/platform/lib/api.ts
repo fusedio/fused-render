@@ -7846,3 +7846,26 @@ export function deleteBrowserProfile(id: string): Promise<{ deleted: string; sto
 export function markBrowserProfileUsed(id: string): Promise<{ last_used: string }> {
   return postJson<{ last_used: string }>("/api/browser/profiles/" + encodeURIComponent(id) + "/used", {});
 }
+
+/** Where sign-ins can be copied from into a profile (D1744, SPEC BT-18): one
+ *  of your Chrome profiles (`id` = its folder) or a bot's browser (`id` = its
+ *  browser id). `label` is the server's ("Chrome · Me · me@x.com",
+ *  "Bot browser · Scout"). */
+export interface SigninSource {
+  kind: "chrome" | "bot";
+  id: string;
+  name: string;
+  label: string;
+  email?: string;
+  sites?: string[];
+}
+
+export function getSigninSources(): Promise<{ sources: SigninSource[] }> {
+  return getJson<{ sources: SigninSource[] }>("/api/browser/signin-sources");
+}
+
+/** Copy a source's sign-ins into profile `id`: how many cookies landed and
+ *  the sites they sign in to. Never a cookie value. */
+export function copyBrowserSignins(id: string, body: { kind: SigninSource["kind"]; id: string }): Promise<{ copied: number; sites: string[] }> {
+  return postJson<{ copied: number; sites: string[] }>("/api/browser/profiles/" + encodeURIComponent(id) + "/copy-signins", body);
+}

@@ -27,3 +27,26 @@ export function deleteText(p: BrowserProfile, tabs: number): string {
   if (typeof p.chat_count === "number" && p.chat_count > 0) parts.push(`${plural(p.chat_count, "chat")} ${p.chat_count === 1 ? "is" : "are"} archived.`);
   return parts.join(" ");
 }
+
+// ---- Copy sign-ins (D1744, SPEC BT-18) ---------------------------------------
+
+/** The Copy sign-ins confirm's sentence. */
+export function copyConfirmText(sourceLabel: string, profileName: string): string {
+  return `Copies the sign-ins of ${sourceLabel} into ${profileName}. Some sites may still ask you to sign in again.`;
+}
+
+/** The card's line once a copy is done: how many cookies, and that open
+ *  tabs see them on their next load. */
+export function copiedText(copied: number, profileName: string): string {
+  if (copied <= 0) return "Nothing could be copied.";
+  return `Copied ${plural(copied, "cookie")}. Reload open ${profileName} tabs to use them.`;
+}
+
+/** The card's "Signed in to" labels: the server's (read off the store on
+ *  disk, which the engine writes a little later) plus a copy's own, once
+ *  each, the server's first. */
+export function withCopiedSites(sites: readonly string[], copied: readonly string[] | undefined): string[] {
+  const out = [...sites];
+  for (const s of copied ?? []) if (!out.includes(s)) out.push(s);
+  return out;
+}

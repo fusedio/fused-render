@@ -1,7 +1,7 @@
 // The browser profiles' UI, its pure half (D1741): a typed name's refusals and
 // the delete confirm's words.
 import { describe, expect, test } from "bun:test";
-import { deleteText, nameProblem } from "./profile-lib";
+import { copiedText, copyConfirmText, deleteText, nameProblem, withCopiedSites } from "./profile-lib";
 import { profileHue, profileLetter } from "./ProfileAvatar";
 
 const row = (name: string, site_count = 0, chat_count?: number) => ({
@@ -44,5 +44,22 @@ describe("the avatar", () => {
     expect(profileLetter("ñandu")).toBe("Ñ");
     expect(profileHue("teal")).toBe("var(--series-5)");
     expect(profileHue("nope")).toBe(profileHue("grey"));
+  });
+});
+
+describe("copy sign-ins words (D1744)", () => {
+  test("the confirm names the source and the profile and warns once", () => {
+    expect(copyConfirmText("Chrome · Me · me@x.com", "Work")).toBe(
+      "Copies the sign-ins of Chrome · Me · me@x.com into Work. Some sites may still ask you to sign in again.",
+    );
+  });
+  test("the done line counts cookies and asks for a reload", () => {
+    expect(copiedText(1, "Work")).toBe("Copied 1 cookie. Reload open Work tabs to use them.");
+    expect(copiedText(42, "Work")).toBe("Copied 42 cookies. Reload open Work tabs to use them.");
+    expect(copiedText(0, "Work")).toBe("Nothing could be copied.");
+  });
+  test("a copy's sites join the server's, once each, the server's first", () => {
+    expect(withCopiedSites(["Google"], ["GitHub", "Google"])).toEqual(["Google", "GitHub"]);
+    expect(withCopiedSites(["Google"], undefined)).toEqual(["Google"]);
   });
 });
