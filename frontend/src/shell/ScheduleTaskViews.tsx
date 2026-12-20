@@ -194,7 +194,7 @@ import {
   upcomingEditEntry,
   eraseBlocked,
   ERASE_BLOCKED_HINT,
-  opensCanvas,
+  pageDoorAria,
   pageDoorLabel,
   flattenGroupRefs,
   prKey,
@@ -5006,7 +5006,7 @@ function TaskNode({
     <a
       className="tasks-act tasks-act--page"
       href={to}
-      aria-label={`Open ${shortTaskId(task.task_id)} in ${opensCanvas(task) ? "Canvas" : "Explorer"}`}
+      aria-label={pageDoorAria(task)}
       data-hint={
         task.provisional || !when.title
           ? pageDoorLabel(task)
@@ -7871,7 +7871,7 @@ function TaskCard({
             <a
               className="tasks-act tasks-card-act tasks-act--page"
               href={page}
-              aria-label={`Open ${shortTaskId(task.task_id)} in ${opensCanvas(task) ? "Canvas" : "Explorer"}`}
+              aria-label={pageDoorAria(task)}
               data-hint={pageDoorLabel(task)}
               onClick={(e) => {
                 if (opensElsewhere(e)) return;
