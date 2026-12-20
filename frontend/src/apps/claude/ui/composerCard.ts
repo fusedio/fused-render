@@ -16,6 +16,10 @@
 //  - an APPROVAL (and a question this window cannot read): a send declines
 //    every approval on screen, then goes on as an ordinary message (T3's
 //    `declinePendingApprovals`, then the steer).
+//  - a SECRET card is never answered from the box: the box's placeholder points
+//    at the card, and a send drops the words (a notice, focus into the card's
+//    field) rather than declining the card or putting a password in the chat.
+//    The box's draft is not saved while the card is open (`holdDraft`).
 //  - a PLAN first in line is T3's approval that takes FEEDBACK
 //    (`supportsFeedback`): the line goes back as the plan's note ("Keep
 //    planning" with it) and is not sent on its own; with pictures or notes in
@@ -28,7 +32,7 @@
 // React-free: ClaudeChat reads the rows, asks these, and carries a route out
 // with `runComposerCardRoute`.
 import type { ChatController } from "../protocol/controller-api";
-import { ANSWERABLE_TOOL, PLAN_NOTE_LIMIT, PLAN_TOOL, questionModel } from "../protocol/summaries";
+import { ANSWERABLE_TOOL, PLAN_NOTE_LIMIT, PLAN_TOOL, SECRET_TOOL, questionModel } from "../protocol/summaries";
 import type { PermissionRow } from "../protocol/types";
 import type { QuestionDraft } from "./questionDrafts";
 import { openCardRows } from "./WaitingBar";
@@ -51,11 +55,23 @@ export function composerQuestion(rows: PermissionRow[], held?: ReadonlySet<strin
   return composerCards(rows, held).find(answerableQuestion) ?? null;
 }
 
-/** The approvals a send declines: every other open card, oldest first (an
- *  unreadable question is dismissed the same way). */
-export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
-  return composerCards(rows, held).filter((r) => !answerableQuestion(r));
+const isSecret = (r: PermissionRow) => r.tool === SECRET_TOOL;
+
+/** The open secret card, if any. The box is never where its value goes: a
+ *  line typed there would land in the chat. */
+export function composerSecret(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow | null {
+  return composerCards(rows, held).find(isSecret) ?? null;
 }
+
+/** The approvals a send declines: every other open card, oldest first (an
+ *  unreadable question is dismissed the same way). A secret card is not one: a
+ *  send neither answers nor declines it. */
+export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<string>): PermissionRow[] {
+  return composerCards(rows, held).filter((r) => !answerableQuestion(r) && !isSecret(r));
+}
+
+export const SECRET_PLACEHOLDER = "Enter the password in the card above — never here";
+export const SECRET_REFUSED = "Removed what you typed. Enter the password in the card above — never in the message box.";
 
 /**
  * The box's placeholder while a card is open, T3's own strings
@@ -69,6 +85,7 @@ export function composerApprovals(rows: PermissionRow[], held?: ReadonlySet<stri
  */
 export function composerCardPlaceholder(rows: PermissionRow[], held?: ReadonlySet<string>): string | null {
   if (composerQuestion(rows, held)) return "Type your own answer, or leave this blank to use the selected option";
+  if (composerSecret(rows, held)) return SECRET_PLACEHOLDER;
   const first = composerApprovals(rows, held)[0];
   if (!first) return null;
   return first.tool === PLAN_TOOL
@@ -120,6 +137,9 @@ export type ComposerCardRoute =
   | { kind: "feedback"; id: string; note: string }
   /** Feedback with pictures or notes staged: refused, the words kept. */
   | { kind: "refuse"; message: string }
+  /** A secret card is open: the line is dropped, not kept (it may be the
+   *  password), the notice shown and the card's field focused. */
+  | { kind: "secret"; id: string; message: string }
   /** Decline every card in `ids` (a plan: plain Keep planning), THEN send the
    *  line as usual (T3 `declinePendingApprovals`, then the steer). */
   | { kind: "decline"; ids: Array<{ id: string; card: "permission" | "plan" | "question" }> };
@@ -138,8 +158,13 @@ export function composerCardRoute(
   opts: { hasAttachments: boolean; isCommand: boolean; held?: ReadonlySet<string> },
 ): ComposerCardRoute | null {
   const line = text.trim();
-  if ((!line && !opts.hasAttachments) || opts.isCommand) return null;
-  if (composerQuestion(rows, opts.held)) return null;
+  if (!line && !opts.hasAttachments) return null;
+  const question = composerQuestion(rows, opts.held);
+  // The secret card is checked before the command exemption: a password that
+  // starts with a slash is still a password.
+  const secret = composerSecret(rows, opts.held);
+  if (secret && !question) return { kind: "secret", id: secret.id, message: SECRET_REFUSED };
+  if (opts.isCommand || question) return null;
   const shown = composerApprovals(rows, opts.held);
   const first = shown[0];
   if (!first) return null;
@@ -165,7 +190,9 @@ export function composerCardRoute(
 export interface ComposerCardDeps {
   controller: Pick<ChatController, "decidePlan" | "decidePermission" | "lastPostLanded" | "getState">;
   strand: (text: string) => void;
-  notice: (message: string) => void;
+  notice: (message: string, tone?: "info" | "error") => void;
+  /** Move focus into the open secret card's field. */
+  focusCard: (id: string) => void;
   /** `followUp`: the run looks live, so the line goes into it; false once the
    *  run is idle and the line starts a new turn. The status is read right after
    *  the decide and `decide` never moves it (only a poll does), so a deny that
@@ -189,8 +216,15 @@ export interface ComposerCardDeps {
 export async function runComposerCardRoute(
   route: ComposerCardRoute,
   text: string,
-  { controller, strand, notice, send }: ComposerCardDeps,
+  { controller, strand, notice, focusCard, send }: ComposerCardDeps,
 ): Promise<void> {
+  if (route.kind === "secret") {
+    // The words are not handed back: they may be the password, and the box's
+    // draft was spent by the send that brought them here.
+    notice(route.message, "info");
+    focusCard(route.id);
+    return;
+  }
   if (route.kind === "refuse") {
     strand(text);
     notice(route.message);

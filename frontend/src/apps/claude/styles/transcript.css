@@ -111,16 +111,6 @@
     animation: none;
   }
 }
-/* The Linux window host's GPU rendering (`data-gpu-rendering`) draws an
-   opacity fade inside the scrolling transcript wrong: a band of the log paints
-   black, its text dimmed, while a turn rises in. Turns, opened bodies and the
-   jump pill appear without fading there. `.is-anchored` keeps its halo. */
-:root[data-gpu-rendering] .chat-root .turn:not(.is-anchored),
-:root[data-gpu-rendering] .chat-root .toolchip.is-open > .chip-body,
-:root[data-gpu-rendering] .chat-root .thinking.is-open > .thinking-body,
-:root[data-gpu-rendering] .chat-root .chat-jump-btn {
-  animation: none;
-}
 /* Pause every running animation while the document is hidden (set from
    ClaudeChat's visibilitychange listener). */
 .chat-root[data-hidden] *,
@@ -332,6 +322,11 @@
 }
 .chat-root .turn.user .bubble .user-md p {
   margin: 6px 0;
+}
+/* The arguments after a slash-command chip: the wrapper must not open its own
+   block, or the first paragraph lands on the line below the chip. */
+.chat-root .turn.user .bubble .user-md-rest {
+  display: contents;
 }
 .chat-root .turn.user .bubble .user-md-rest > p:first-child {
   display: inline;
@@ -1902,7 +1897,7 @@
 .chat-root .row-meta,
 .chat-root .row-stamp {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1934,7 +1929,7 @@
 }
 .chat-root .row-fail {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
 }
 /* A RUNNING row: a slow light sweep across the words, no spinner. */
 .chat-root .toolrow.is-running .row-label,
@@ -2349,7 +2344,7 @@
 .chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(14px * var(--c-zoom, 1));
   font-variant-numeric: tabular-nums;
   color: var(--c-faint);
 }
@@ -2950,6 +2945,7 @@
   border-radius: 4px;
   background: var(--c-surface);
   color: var(--c-fg-strong);
+  margin-right: 0.35em;
 }
 
 /* ── heads-up note (side-check suggestion, drawn in the recap slot) ─────── */

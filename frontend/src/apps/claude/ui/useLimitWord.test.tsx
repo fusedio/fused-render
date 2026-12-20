@@ -77,6 +77,7 @@ interface Rig {
 async function mount(
   tasks: Array<Record<string, unknown>>,
   taskKey = KEY,
+  recheckMs?: number,
 ): Promise<Rig> {
   let served = tasks;
   let reads = 0;
@@ -91,6 +92,7 @@ async function mount(
     },
     now: () => clock,
     floorMs: 20,
+    ...(recheckMs ? { recheckMs } : {}),
   };
   function Probe() {
     out = useLimitWord(taskKey, deps);
@@ -179,4 +181,24 @@ test("a chat with no key at all reads nothing", async () => {
   const h = await mount([{ key: KEY, status: "blocked", blocked_reason: "usage_limit" }], "");
   expect(h.reads()).toBe(0);
   expect(h.word()).toBe("");
+});
+
+test("while the word is up it is read again, so a chat that resumed elsewhere stops saying paused (D1715)", async () => {
+  undo.push(liveWindowEvents());
+  const h = await mount(
+    [{ key: KEY, status: "blocked", blocked_reason: "usage_limit", resumes_at: AT_4AM }],
+    KEY,
+    10,
+  );
+  expect(h.word()).toBe("paused · resumes 4:00 AM");
+  // Answered in another window: nothing rang here.
+  h.serve([{ key: KEY, status: "done" }]);
+  h.advance(100);
+  await h.settle();
+  expect(h.word()).toBe("");
+  // …and with nothing to say, the recheck stops reading.
+  const reads = h.reads();
+  h.advance(100);
+  await h.settle();
+  expect(h.reads()).toBe(reads);
 });

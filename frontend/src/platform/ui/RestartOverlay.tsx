@@ -17,7 +17,7 @@
 // in `stuck`: Dismiss only, because pressing again would be dropped the same
 // way — the sentence tells the reader to quit and reopen the app themselves.
 //
-// Mounted once in the top document next to UpdateNotifier (App.tsx), behind
+// Mounted once in the top document in App.tsx, behind
 // the same !IS_EMBED guard: a pane drawing its own would stack a second scrim.
 import { useEffect, useState } from "react";
 

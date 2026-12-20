@@ -1,4 +1,4 @@
-"""Browser tab history (SPEC §58 BT-14, D1710): visits and address-field shortcuts,
+"""Browser tab history (SPEC §58 BT-14, D1740): visits and address-field shortcuts,
 http(s) only, never credentials, garbage-proof, capped, behind X-Fused."""
 import json
 import os

@@ -32,11 +32,11 @@
   --bubble-user: #1b1d21; --bubble-user-ink: #fcfcfc;
   --ok: #1f9d5a; --warn: #b7791a; --err: #d13b3b; --shadow: 0 12px 40px rgba(0,0,0,.18);
   --you: #c7791a; --you-soft: rgba(199,121,26,.12); }
-/* Omarchy preset: status and highlight colours come from the palette (--omarchy-*, lib/omarchyTheme.ts). */
-:root[data-theme-name="omarchy"][data-theme] .bots-page
+/* Palette presets (Omarchy, Nord, Gruvbox): status and highlight colours come from the palette (--palette-*, lib/omarchyTheme.ts). */
+:root[data-theme-palette][data-theme] .bots-page
             { --bubble-user: var(--bots-shell-selected); --bubble-user-ink: var(--bots-shell-fg);
   --ok: var(--success); --warn: var(--warning); --err: var(--error);
-  --you: var(--omarchy-orange); --you-soft: color-mix(in srgb, var(--omarchy-orange) 14%, transparent); }
+  --you: var(--palette-orange); --you-soft: color-mix(in srgb, var(--palette-orange) 14%, transparent); }
 .bots-page, .bots-page * { box-sizing: border-box; }
 div.bots-page { flex: 1 1 auto; min-width: 0; min-height: 0; position: relative; }
 div.bots-page { margin: 0; display: flex; flex-direction: column; font-family: var(--app-font, "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif);

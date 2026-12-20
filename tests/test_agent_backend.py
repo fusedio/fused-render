@@ -653,6 +653,63 @@ def test_a_fresh_claude_chat_still_mints_its_id(agent, target, tmp_path, monkeyp
         assert json.load(fh)["session_id"] == res["session_id"]
 
 
+def _opener_entry(agent, run_dir):
+    inbox = agent._inbox_dir(run_dir)
+    names = sorted(n for n in os.listdir(inbox) if n.endswith(".json"))
+    with open(os.path.join(inbox, names[0])) as fh:
+        return json.load(fh)
+
+
+@pytest.mark.parametrize("client_uuid", ["", "11111111-2222-4333-8444-555555555555"])
+def test_a_slash_opener_is_known_by_the_id_its_transcript_turn_carries(
+        agent, target, tmp_path, monkeypatch, client_uuid):
+    """The page re-attaching to a live run finds the opener already restored
+    from the transcript, where a slash command's words are rebuilt from the
+    CLI's record and no longer equal what was typed. The run names the
+    opener's inbox entry id (`message_uuid`), which the CLI keeps as the
+    transcript row's uuid, so the bubble is recognised by id."""
+    file, workdir = target
+    monkeypatch.setitem(agent._HOST_FILES, "claude", _stub_host(tmp_path))
+    typed = "/development:investigate \n\ncheck server logs"
+    res = agent._start(file, typed, "", "", "", "", has_pane=False,
+                       client_uuid=client_uuid)
+    _req, run_dir = _req_of(agent, res)
+    entry = _opener_entry(agent, run_dir)
+    with open(os.path.join(run_dir, "meta.json")) as fh:
+        meta = json.load(fh)
+    assert meta["message_uuid"] == entry["uuid"]
+    if client_uuid:
+        assert entry["uuid"] == client_uuid
+
+    poll = agent._poll(res["run_id"])
+    assert poll["message"] == typed
+    assert poll["message_uuid"] == entry["uuid"]
+
+    # The CLI's own record of that turn: the slash envelope, under the uuid
+    # the inbox entry carried.
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text(json.dumps({
+        "type": "user", "uuid": entry["uuid"], "cwd": workdir,
+        "isSidechain": False, "timestamp": "2026-12-17T15:40:07.315Z",
+        "message": {"role": "user", "content": (
+            "<command-message>development:investigate</command-message>\n"
+            "<command-name>/development:investigate</command-name>\n"
+            "<command-args>check server logs</command-args>")}}) + "\n")
+    turns = agent._history(file, res["session_id"], inbox=False,
+                           transcript=str(transcript))["turns"]
+    users = [t for t in turns if t["role"] == "user"]
+    assert [(t["text"], t["uuid"]) for t in users] == [
+        ("/development:investigate check server logs", poll["message_uuid"])]
+    assert users[0]["text"] != poll["message"]
+
+
+def test_a_poll_of_a_run_without_an_opener_id_names_none(agent, tmp_path):
+    run_dir = _live_run(agent, tmp_path)
+    with open(os.path.join(run_dir, "meta.json"), "w") as fh:
+        json.dump({"file": "/f", "message": "m", "resumed_from": ""}, fh)
+    assert agent._poll("run-1")["message_uuid"] == ""
+
+
 def test_start_leaves_launch_json_for_the_headsup_fork(agent, target, tmp_path,
                                                        monkeypatch):
     """The heads-up fork rebuilds the main session's argv from this file."""

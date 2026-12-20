@@ -905,9 +905,9 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
-  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1673): while one
-   *  is open the inbox's bots stay, as a tab's tasks do. The caller hands a
-   *  stable object while nothing changed. */
+  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): the
+   *  bot each one shows is listed in the inbox. The caller hands a stable
+   *  object while nothing changed. */
   botsTabs?: BotsTabs;
   /** THE LEFT BAR'S SEAT ("Tasks on the left"; platform/lib/rail-seat): given,
    *  the rail's column is drawn inside it — a portal, so every prop, store
@@ -1100,16 +1100,13 @@ export function ClaudeRail({
   // …AND ITS BOTS, among the tasks (owner, 2026-12-13: "same for bots …
   // tasks and bots together"). A bot pinned to the foot is listed here too
   // while it calls for the reader (D1673: "if it goes it doesn't show up on
-  // left side"); its foot seat stays where it is. And they stay as the
-  // tasks do (D1673; owner, 2026-12-14: "no difference between bots and
-  // tasks in left side"): a listed bot, read or not, while a Bots tab is
-  // open, and the bot a Bots tab shows (rail-inbox `inboxBotKeep`).
-  // A BOTS TAB OPEN LISTS EVERY BOT (D1685; owner, 2026-12-14: "when tab is
-  // open we show all tasks, so by that logic we should show all bots based
-  // on status and recency"): as an open tab lists all its tasks, whatever
-  // they say; `inboxItems` orders them by status, then recency. EXPERTS
-  // TOO (D1690; rail-inbox `inboxListBots`): the Bots page and the left +
-  // list them, so the bar reaches them as well.
+  // left side"); its foot seat stays where it is.
+  // A BOTS TAB ADDS ITS OWN BOT ALONE (D1719; owner, 2026-12-19: "it should
+  // only show the selected bot or the ones that have not been read"): the
+  // bot a Bots tab shows is listed whatever it says (rail-inbox
+  // `inboxBotKeep`); every other bot is listed only while it calls for the
+  // reader, Bots tab open or not. EXPERTS TOO (D1690; rail-inbox
+  // `inboxListBots`).
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
@@ -1117,10 +1114,10 @@ export function ClaudeRail({
         ? inboxKeep(
             inboxListBots(botRows),
             (b) => b.id,
-            (b) => botsTabs.open || inboxWantsBot(b),
+            inboxWantsBot,
             {
               was: inboxBotWas.current,
-              ...inboxBotKeep(inboxBotWas.current, botsTabs, botKey !== null && (botPinned || botHeld) ? botKey : null, botPinIds),
+              ...inboxBotKeep(botsTabs, botKey !== null && (botPinned || botHeld) ? botKey : null, botPinIds),
             },
           )
         : [],

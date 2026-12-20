@@ -22,7 +22,7 @@
 // was. The field follows it on ANY url (`fieldAddress`): it never names a
 // site the view has left.
 //
-// THE FIELD'S SUGGESTIONS (BT-14, D1710; Omnibox): while the field has the
+// THE FIELD'S SUGGESTIONS (BT-14, D1740; Omnibox): while the field has the
 // keyboard, a list under the bar — history, open tabs, the desk, files — and
 // an inline fill. Enter acts on its selected row, row 1 by default. Only with
 // the host's browser api: without it the field is exactly as before. Each web
@@ -126,7 +126,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  // The web page last recorded as a visit (D1710); the load the field sent
+  // The web page last recorded as a visit (D1740); the load the field sent
   // (`started` once native said it began), whose finish counts as typed; and
   // the address whose load failed (never a visit).
   const recorded = useRef<{ url: string; title: string } | null>(null);

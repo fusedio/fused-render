@@ -1,9 +1,9 @@
 // THE PANEL COMPOSER'S PLACE-SWITCH ROW, RENDERED (D1689, D1698): the right
 // panel's chat stays on its task while the tab on the left moves. Another
-// place → the warning (`tone-place`); the same place, another part of it (a
-// node, the whole canvas) → the quiet note (`tone-where`); the very thing the
-// tab would start a task on → no row. + New Task opens the tab's place with
-// the box's words. `switchToneOf` itself is covered in claude-rail-lib.test.ts.
+// place → the row (`tone-place`); the same place, another part of it (a
+// node, the whole canvas) → the same row (`tone-where`); the very thing the
+// tab would start a task on → no row. "New task in [place]" opens the tab's place
+// with the box's words; "Switch back" is the door to the chat's own place. `switchToneOf` itself is covered in claude-rail-lib.test.ts.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -54,7 +54,7 @@ const nodeChat = {
   status: "in_progress",
 } as unknown as Task;
 
-async function mountChat(pageRoot: string | null, target: string | null, opened: string[]) {
+async function mountChat(pageRoot: string | null, target: string | null, opened: string[], word: string | null = "Here", fallback = false) {
   seedSessionTask(nodeChat);
   const params = createMemoryParamsStore();
   let r!: ReturnType<typeof create>;
@@ -70,7 +70,7 @@ async function mountChat(pageRoot: string | null, target: string | null, opened:
         initialSessionId={SESSION}
         placeInHead
         pageRoot={pageRoot}
-        newTaskHere={{ word: "Here", target, open: (carry = "") => opened.push(`${target}|${carry}`) }}
+        newTaskHere={{ word, fallback, target, open: (carry = "") => opened.push(`${target}|${carry}`) }}
       />,
     );
   });
@@ -82,19 +82,52 @@ async function mountChat(pageRoot: string | null, target: string | null, opened:
 }
 const row = (r: ReturnType<typeof create>): ReactTestInstance[] =>
   r.root.findAll((n) => typeof n.type === "string" && n.props["data-testid"] === "place-switch-row", { deep: true });
+// All the string children under the row, joined: what the row reads as.
+const textOf = (n: ReactTestInstance): string =>
+  n.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const tone = (r: ReturnType<typeof create>) => String(row(r)[0]?.props.className ?? "").match(/tone-(\w+)/)?.[1] ?? null;
 
-test("another place than the tab's: the warning row, and + New Task opens the tab's place", async () => {
+test("another place than the tab's: the row, and New task opens the tab's place", async () => {
   const opened: string[] = [];
   const r = await mountChat("folder:/u/Fused/GOES", "/u/Fused/GOES", opened);
   expect(row(r)).toHaveLength(1);
   expect(tone(r)).toBe("place");
+  const text = textOf(row(r)[0]!);
+  expect(text).toContain("Chat in");
+  expect(text).toContain("udf_2 on c");
+  expect(text).toContain("· not the open tab");
+  expect(text).toContain("New task in Here");
+  expect(text).not.toContain("Switch back");
+  expect(text).not.toContain("This task is for");
+  expect(text).not.toContain("Create");
+  expect(String(row(r)[0]!.props["aria-label"])).toStartWith("This chat is in ");
+  const door = row(r)[0]!.findAll((n) => n.type === "a" && String(n.props.className).includes("is-door"))[0]!;
+  expect(String(door.props["aria-label"])).toStartWith("udf_2 on c");
+  expect(textOf(door)).toBe("udf_2 on c");
   const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
   act(() => btn.props.onClick());
   expect(opened).toEqual(["/u/Fused/GOES|"]);
 });
 
-test("the same canvas, another part of it: the quiet note", async () => {
+test("a tab with no place of its own: the button reads \"New task\"", async () => {
+  const r = await mountChat("folder:/u/Fused/GOES", "/u/Fused/GOES", [], null);
+  expect(row(r)).toHaveLength(1);
+  const text = textOf(row(r)[0]!);
+  expect(text).toContain("Chat in");
+  expect(text).toContain("· not the open tab");
+  const btn = row(r)[0]!.findAll((n) => n.type === "button" && String(n.props.className).includes("c-place-switch-new"))[0]!;
+  expect(textOf(btn)).toBe("New task");
+});
+
+test("a folder that is only the fallback: the button says where it lands", async () => {
+  const r = await mountChat("folder:/u/Fused/GOES", null, [], "Fused", true);
+  expect(row(r)).toHaveLength(1);
+  const text = textOf(row(r)[0]!);
+  expect(text).toContain("Chat in");
+  expect(text).toContain("New task in Fused");
+});
+
+test("the same canvas, another part of it: the same row", async () => {
   const opened: string[] = [];
   // the whole canvas
   const whole = await mountChat("canvas:unstable:c", CLONE, opened);
@@ -111,7 +144,7 @@ test("the very node the chat is on: no row, though the target spells it through 
 
 // A NEW CHAT (no task yet) THAT KEPT ITS DRAFT while the tab moved within its
 // place — an app's index.html home, the tab on its CLAUDE.md (Akshil,
-// 2026-12-15): the quiet note too, read off the home's own target (D1698).
+// 2026-12-15): the same row too, read off the home's own target (D1698).
 async function mountHome(file: string, pageRoot: string, target: string) {
   const params = createMemoryParamsStore();
   let r!: ReturnType<typeof create>;
@@ -137,7 +170,7 @@ async function mountHome(file: string, pageRoot: string, target: string) {
   return r;
 }
 
-test("a new chat's home on another file of the tab's folder: the quiet note; on the tab's own file, none", async () => {
+test("a new chat's home on another file of the tab's folder: the row; on the tab's own file, none", async () => {
   const app = "/u/Fused/app/say-hi";
   const other = await mountHome(`${app}/index.html`, `folder:${app}`, `${app}/CLAUDE.md`);
   expect(tone(other)).toBe("where");
@@ -145,7 +178,7 @@ test("a new chat's home on another file of the tab's folder: the quiet note; on 
   expect(row(same)).toHaveLength(0);
 });
 
-test("the quiet note's pill is a door to the chat's own folder, though it is the tab's place", async () => {
+test("the chat's name is a door to the chat's own folder, though it is the tab's place", async () => {
   const app = "/u/Fused/app/say-hi";
   const SID = "sess-folder-1";
   const folderChat = {

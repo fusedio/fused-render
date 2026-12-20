@@ -1,4 +1,4 @@
-// THE ADDRESS FIELD'S SUGGESTIONS, THE PURE HALF (SPEC §58 BT-14, D1710): what
+// THE ADDRESS FIELD'S SUGGESTIONS, THE PURE HALF (SPEC §58 BT-14, D1740): what
 // the browser tab's field lists under itself while the reader types, in what
 // order, what fills in after the caret, and what Enter does. No DOM and no
 // fetch (omnibox-data loads, Omnibox draws), so bun can test every rule.

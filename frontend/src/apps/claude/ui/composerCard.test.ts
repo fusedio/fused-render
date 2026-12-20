@@ -5,6 +5,7 @@ import type { ChatState } from "../protocol/controller-api";
 import type { PermissionRow } from "../protocol/types";
 import {
   FEEDBACK_REFUSED,
+  SECRET_REFUSED,
   answerTextOf,
   composerApprovals,
   composerCardPlaceholder,
@@ -158,6 +159,7 @@ describe("carrying a route out", () => {
         getState: () => ({ permissions: [], status }) as unknown as ChatState,
       },
       strand: (t: string) => strands.push(t),
+      focusCard: () => {},
       notice: (m: string) => notices.push(m),
       send: (followUp: boolean) => sends.push(followUp),
     };
@@ -272,5 +274,57 @@ describe("the typing guard (T3 composerTypingGuard)", () => {
       { type: "requests", requestIds: ["n"], now: 2001 },
     );
     expect(again.held.size).toBe(0);
+  });
+});
+
+describe("a secret card is never answered from the box", () => {
+  const secret = (id = "s1") => row({ id, tool: "request_secret", input: { label: "sudo password", reason: "r" } });
+  const plain = { hasAttachments: false, isCommand: false };
+
+  test("it is not an approval a send declines, and the placeholder points at the card", () => {
+    expect(composerApprovals([secret()])).toEqual([]);
+    expect(composerCardPlaceholder([secret()])).toBe("Enter the password in the card above — never here");
+  });
+
+  test("a send is its own route: it names the card and the notice, and nothing else", () => {
+    const route = composerCardRoute([secret("s9")], "hunter2", plain);
+    expect(route).toEqual({ kind: "secret", id: "s9", message: SECRET_REFUSED });
+    expect(SECRET_REFUSED).toBe(
+      "Removed what you typed. Enter the password in the card above — never in the message box.",
+    );
+    expect(composerCardRoute([secret()], "", plain)).toBeNull();
+    // A slash-led line is a line: it may be the password.
+    expect(composerCardRoute([secret("s9")], "/abc123", { ...plain, isCommand: true })).toEqual({
+      kind: "secret",
+      id: "s9",
+      message: SECRET_REFUSED,
+    });
+    expect(composerCardRoute([row()], "/compact", { ...plain, isCommand: true })).toBeNull();
+  });
+
+  test("the route drops the words: nothing handed back, a notice, focus on the card, no send", async () => {
+    const route = composerCardRoute([secret("s9")], "hunter2", plain)!;
+    const stranded: string[] = [];
+    const notices: string[] = [];
+    const tones: Array<string | undefined> = [];
+    const focused: string[] = [];
+    let sent = 0;
+    await runComposerCardRoute(route, "hunter2", {
+      controller: {} as never,
+      strand: (t) => stranded.push(t),
+      notice: (m, tone) => {
+        notices.push(m);
+        tones.push(tone);
+      },
+      focusCard: (id) => focused.push(id),
+      send: () => sent++,
+    });
+    expect(stranded).toEqual([]);
+    expect(notices).toEqual([SECRET_REFUSED]);
+    // Not a failure: an "error" notice is kept in Notifications and counted as
+    // needing the reader.
+    expect(tones).toEqual(["info"]);
+    expect(focused).toEqual(["s9"]);
+    expect(sent).toBe(0);
   });
 });

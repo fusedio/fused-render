@@ -2039,8 +2039,8 @@ def test_a_windowed_message_is_the_whole_task_message(client, tmp_path):
     assert item["task_key"] == "pending:e1"
     assert set(item["message"]) == {
         "message_id", "kind", "body", "at", "ran_at", "state", "turn_at",
-        "unread", "limited", "entry_id", "template_id", "turn", "anchor", "immediate",
-        "queue_at"}
+        "unread", "limited", "limit_resets_at", "entry_id", "template_id",
+        "turn", "anchor", "immediate", "queue_at"}
     assert item["message"]["kind"] == "scheduled"
     assert item["message"]["message_id"] == "MSG-001"
     assert item["message"]["entry_id"] == "e1"

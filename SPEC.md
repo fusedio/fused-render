@@ -14477,7 +14477,7 @@ off side.
   restore); ONE such death restores again next time (a force-quit or a kill
   in the first seconds is no crash loop), and only after TWO in a row does a
   launch skip the restore and open Home, its windows going on the recently
-  closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
+  closed list (WS-60) so Reopen Closed Window / ⌘⇧T bring them back — a
   skipped session is never lost (one the list could not take holds the
   file, unsaved over, until it can). Each window comes back at its size and
   place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
@@ -14551,16 +14551,16 @@ off side.
   it with its host path, its whole strip. The app closing its windows to
   quit, relaunch, switch engines or turn windows off adds nothing, nor does
   a tab the host closes on its own (a tab yielding to another on its page).
-- **WS-61 Reopen** (D1593). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
-  Tasks) reopens the newest entry, wherever the keyboard is in the window
-  (the host or any tab's frame, read by its physical key — it types "ˇ" on a
-  Mac — a text field's focus included, and taken so nothing is typed): a tab
+- **WS-61 Reopen** (D1593, D1720). ⌘⇧T (Command+Shift+T, Chrome's key;
+  Window → Tasks is ⌥⇧T) reopens the newest entry, wherever the keyboard is
+  in the window (the host or any tab's frame, read by its physical key, a
+  text field's focus included, and taken so nothing else acts on it): a tab
   goes back into THIS window's strip at its old index, clamped into its own
   group — a pin comes back a pin, among the shared pins of every window —
   and a page the strip already shows is shown instead of opened twice (the
   open rules; a closed pin found as a window's own tab is pinned again); a
   window opens a new window on its strip (in a browser, a new browser tab
-  on it). The desktop app's File menu has Reopen Closed Tab (⌥⇧T) and
+  on it). The desktop app's File menu has Reopen Closed Tab (⌘⇧T) and
   Reopen Closed Window (the newest window entry; tab entries stay), the
   Dock menu Reopen Closed Window, each greyed with nothing to reopen. A
   press a page took never reaches the menu, so one press reopens one thing;
@@ -14609,6 +14609,10 @@ off side.
   read — the count list's "Mark all as read", a bot opened on the Bots page
   — tells every other window at once, so their rings, list and count follow
   without waiting for their next pulse.
+  AS OF D1719, over the inbox above: an open Bots tab lists the one bot it
+  shows and no other. Every other bot, an expert included, is listed only
+  while it is running, waiting, in error or unread, Bots tab open or not; a
+  read one goes, bar the bot whose card is open or whose window is pinned.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
@@ -14698,13 +14702,14 @@ off side.
   (the Tasks page in a tab). Its Files list is headed by the user's
   directory ("~", the account's name, the folder's path; the explorer on it)
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
-  favourites under them. The tab bar ends in a box never narrower than 80px,
+  favourites under them. The tab bar ends in a box never narrower than 100px (D1710; 80px, D1624),
   so its + stops 80px from the panel's seam or the window's edge. The
   chevron (tab search) is not drawn while the tabs have room; once the bar
   has shrunk them to 120px each or less (D1680; at that box until then,
   D1626) it stands between the last tab and the +, and it stays while its
-  list is open. The box holds "Ask AI" under the default agent's mark
-  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  list is open. The box holds "New task", a hairline-outlined button at its far end
+  (D1710; it said "Ask AI" until then, D1625; not on the Tasks, Bots or Home page, D1711), its
+  icon alone while the chevron stands (D1680), panel open or
   closed (D1626), which opens the panel on the shown tab's new chat; it is
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
@@ -15208,4 +15213,4 @@ links go to the default browser (§12), and nothing of this section is drawn.
   losing the keyboard, the tab hidden, ⌘L with text in the field; it comes
   back only on a key or a focus. The history is the server's
   (`~/.fused-render/browser-history.json`): at most 2000 pages and 500 picks
-  (D1710).
+  (D1740).

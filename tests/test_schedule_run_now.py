@@ -202,6 +202,23 @@ def test_run_now_holds_off_a_conversation_that_is_mid_turn(target, spawned,
     assert "turn running right now" in result["reason"]
     assert spawned == []
     assert _entries()[entry["id"]]["state"] == schedule.PENDING
+    # Due in an hour, and (queue off) nothing stamps it into the line: not
+    # "held" — no promise that it goes when the turn ends (CodeRabbit #3062).
+    assert not result.get("held")
+
+
+def test_run_now_on_a_due_message_mid_turn_is_held_not_refused(
+        target, spawned, monkeypatch):
+    """Already due: the tick sends it once the turn ends, so the answer is
+    `held` — waiting, not a refusal (D1716)."""
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: session == "sess-live")
+    entry = schedule.create(str(target), "now please", _at(0),
+                            session_id="sess-live")
+    result = schedule.run_now(entry["id"])
+    assert result["ok"] is False and result.get("held") is True
+    assert "go on its own" in result["reason"]
+    assert spawned == []
 
 
 # ------------------------------------------------- recurring: one run, early
@@ -265,7 +282,16 @@ def test_the_route_answers_409_with_the_reason_for_a_non_pending_entry(
                     headers=WRITE)
     assert r.status_code == 409, r.text
     assert "cancelled" in r.json()["error"]
+    # The entry's state rides along: a Retry pressed again joins a `sending`
+    # one and makes a new message only for one that ended (CodeRabbit #3062).
+    assert r.json()["state"] == schedule.CANCELLED
     assert spawned == []
+
+    sending = schedule.create(str(target), "go", _at(0))
+    schedule._update(sending["id"], state=schedule.SENDING)
+    r = client.post("/api/schedule/run-now", json={"entry_id": sending["id"]},
+                    headers=WRITE)
+    assert r.status_code == 409 and r.json()["state"] == schedule.SENDING
 
 
 def test_the_route_answers_404_for_an_id_that_is_not_there(client, target):

@@ -8,7 +8,7 @@
 import type { Task, TaskHold } from "@platform/lib/api";
 import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
-import { BACKGROUND_LABEL, firstLine, isDraftTask, liveJobRow, usageLimitCaption } from "@shell/tasks-lib";
+import { BACKGROUND_LABEL, firstLine, isDraftTask, liveJobRow, usageLimitCaption, withAutoRetry } from "@shell/tasks-lib";
 
 /** What the rows' markers need beyond the task itself. */
 export interface WorkspaceFacts {
@@ -53,8 +53,8 @@ export function statusWord(task: Task): string {
     case "needs_attention":
       return "Needs attention";
     case "blocked":
-      if (task.blocked_reason === "usage_limit") return usageLimitCaption(task) || "Usage limit";
-      if (task.blocked_reason === "failed") return "Failed";
+      if (task.blocked_reason === "usage_limit") return withAutoRetry(usageLimitCaption(task) || "Usage limit", task);
+      if (task.blocked_reason === "failed") return withAutoRetry("Failed", task);
       return "Blocked";
     case "archived":
       return "Archived";
@@ -253,18 +253,6 @@ export function orderPrs<T extends PrRef>(
     .map((r, i) => ({ r, i, k: rank(r) }))
     .sort((a, b) => a.k - b.k || a.i - b.i)
     .map((x) => x.r);
-}
-
-/** The card's one background-job badge: "1 job" / "N jobs" (the running count,
- *  not the titles), and a tooltip naming every titled job, one per line. */
-export function bgJobBadge(task: Task): { label: string; title: string } | null {
-  const count = task.background_jobs?.count ?? 0;
-  if (count <= 0) return null;
-  const titles = (task.background_jobs?.jobs ?? []).map((j) => (j.title ?? "").trim()).filter(Boolean);
-  return {
-    label: `${count} ${count === 1 ? "job" : "jobs"}`,
-    title: titles.length > 0 ? titles.join("\n") : "Background jobs still running",
-  };
 }
 
 /** The card's context line: the newest message's first line, or "" when it

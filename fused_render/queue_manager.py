@@ -2446,8 +2446,9 @@ def get() -> QueueManager:
 
 
 def reset_for_tests(manager: QueueManager | None = None) -> None:
-    global _manager, _duties_waiter_thread, _duties_state
+    global _manager, _duties_waiter_thread, _duties_state, _duties_won
     _manager = manager
+    _duties_won = False
     # Forget any waiter thread a prior test started. `tasks_store`'s own
     # `reset_leases_for_tests()` fixture (conftest.py) releases the lease
     # handle itself; this just drops the stale `Thread` object and resets
@@ -2498,6 +2499,40 @@ _DUTIES_IDLE = "idle"
 _DUTIES_WAITING = "waiting"
 _DUTIES_DONE = "done"
 _duties_state = _DUTIES_IDLE
+
+# MORE MACHINE DUTIES, by name: loops that, like the scheduler, must run in
+# exactly one process — the background retry of blocked tasks (D1717) is one.
+# Registered by a layer above this one (a router), so this module never
+# imports it; each runs once, in the lease holder, after `schedule.start()`.
+_duty_hooks: dict[str, Callable[[], None]] = {}
+_duties_won = False
+
+
+def on_duties(name: str, start: Callable[[], None]) -> None:
+    """Run `start` in the process that holds the machine-duties lease, once it
+    holds it (at once if it already does). Idempotent per `name`. A raise is
+    logged and never reaches the waiter: one duty never sinks the scheduler."""
+    with _duties_waiter_lock:
+        _duty_hooks[name] = start
+        won = _duties_won
+    if won:
+        _run_duty(name, start)
+
+
+def _run_duty(name: str, start: Callable[[], None]) -> None:
+    try:
+        start()
+    except Exception:  # noqa: BLE001 — see `on_duties`
+        logger.exception("queue: could not start machine duty %s", name)
+
+
+def _start_duty_hooks() -> None:
+    global _duties_won
+    with _duties_waiter_lock:
+        _duties_won = True
+        hooks = list(_duty_hooks.items())
+    for name, start in hooks:
+        _run_duty(name, start)
 
 # Backoff for the waiter thread's own retry loop (finding 7): a raise from
 # `acquire_lease_blocking`/`schedule.start()` used to kill the thread
@@ -2580,6 +2615,7 @@ def ensure_duties_waiter() -> threading.Thread:
                     from fused_render import schedule
 
                     schedule.start()
+                    _start_duty_hooks()
                 except Exception:  # noqa: BLE001 — this thread is the only
                     # thing that will ever try to win the lease for this
                     # process; dying silently here means this process never

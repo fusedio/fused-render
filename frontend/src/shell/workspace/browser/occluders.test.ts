@@ -371,7 +371,7 @@ describe("scanOcclusion: one big root never hides the roots after it", () => {
     expect(scan(big, caption()).holes).toEqual([{ x: 55, y: 118, width: 737, height: 56, r: 8 }]);
   });
 
-  // The address field's suggestions (BT-14, D1710): portaled to the frame
+  // The address field's suggestions (BT-14, D1740): portaled to the frame
   // document's body, beside the root that holds the slot.
   test("a painted list that is a child of the frame's body, over the slot, is one hole", () => {
     const iframe = el("IFRAME", [50, 40, 1000, 750]);

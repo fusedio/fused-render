@@ -1,5 +1,5 @@
 """Browser tab history — the web pages a ``/browser`` tab has shown and the
-address-field picks the user made, for omnibox suggestions (SPEC §58 BT-14, D1710).
+address-field picks the user made, for omnibox suggestions (SPEC §58 BT-14, D1740).
 ``~/.fused-render/browser-history.json``. Durable facts live here, never in
 the page's storage (D1386).
 

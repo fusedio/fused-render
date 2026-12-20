@@ -1,4 +1,4 @@
-// THE ADDRESS FIELD'S SUGGESTIONS, THE REACT HALF (SPEC §58 BT-14, D1710):
+// THE ADDRESS FIELD'S SUGGESTIONS, THE REACT HALF (SPEC §58 BT-14, D1740):
 // `useOmnibox` runs the browser tab's address field while it has the keyboard
 // — what it shows (the reader's text, an inline fill selected after the caret,
 // a row's text while the arrows are on it), its keys, and the list under it.
@@ -37,7 +37,7 @@ import {
 } from "./omnibox-lib";
 import { forgetVisit, launcherRows, learnShortcut, omniRecents, omniSources, onOmniData, refreshOmniData } from "./omnibox-data";
 
-/** The files' wait after the last key (D1710): the instant rows are already
+/** The files' wait after the last key (D1740): the instant rows are already
  *  on screen, so the launcher is asked sooner than the search box's 200 ms
  *  (D705) — still not once per key. */
 const FILES_DEBOUNCE_MS = 80;

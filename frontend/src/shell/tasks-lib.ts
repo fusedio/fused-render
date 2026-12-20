@@ -77,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption, withAutoRetry } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -1849,6 +1849,36 @@ export function taskChatTarget(
   return task.entry || task.target || task.project;
 }
 
+/**
+ * THE CHAT'S OWN HOME — where the side panel's ← lands (D1718; Akshil, 2026-12-19:
+ * "back button goes to the home of the chat not the left tab"; "if it is on a
+ * file it opens on a file, if it is on a folder it opens on the folder"). The
+ * place its head's tag names (claude-rail-lib `ownPlace` + `railScope`): the
+ * file of a file chat, the folder of a folder chat — an app's FOLDER, not the
+ * entry page `taskChatTarget` runs it on — the node's file of a canvas node
+ * chat (the clone it runs on, plus `canvas.file`, the node the server
+ * resolved), the clone of a whole-canvas chat.
+ */
+export function taskHomeTarget(
+  task: Pick<Task, "target" | "project"> & {
+    session_id?: string;
+    canvas?: Task["canvas"];
+  },
+): string {
+  const strip = (p: string) => p.replace(/[/\\]+$/, "");
+  if (task.canvas && task.session_id && task.target) {
+    const file = task.canvas.file;
+    if (!file) return strip(taskChatTarget(task));
+    // The node's own file when the target names it; a target reached through
+    // another path (a link the server resolved to the node, CodeRabbit on
+    // #3073) is the node in the clone, the task's project.
+    const target = strip(task.target);
+    const base = target.slice(Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\")) + 1);
+    return base === file || !task.project ? target : strip(task.project) + "/" + file;
+  }
+  return strip(task.target || task.project || "");
+}
+
 export function taskHref(
   task: Pick<Task, "session_id" | "target" | "project"> & {
     key?: string;
@@ -2501,9 +2531,19 @@ export const STUCK_TASK_LINE = "This task stopped with an error.";
 /** The line for a task the plan's usage limit stopped: not an error. */
 export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
 
-/** Which of the two lines a blocked task's banner reads. */
-export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
-  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+/** What the banner adds when the server's job will retry the task (D1717). */
+export const STUCK_AUTO_RETRY = "Retries automatically.";
+export const STUCK_LIMIT_AUTO_RETRY = "Retries automatically when usage is back.";
+
+/** Which of the two lines a blocked task's banner reads — and, for a task the
+ *  background job will take (`auto_retry`), that it retries by itself. */
+export function stuckTaskLine(
+  task: Pick<Task, "status" | "kind" | "blocked_reason"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  const limited = isUsageLimited(task);
+  const line = limited ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+  if (!task.auto_retry) return line;
+  return `${line} ${limited ? STUCK_LIMIT_AUTO_RETRY : STUCK_AUTO_RETRY}`;
 }
 
 /** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
@@ -2577,8 +2617,10 @@ export function attentionCaption(
 
 /** "Run failed" for a task `isFailedTask` calls failed (the blocked lane, or a
  *  settled run flagged failed), else "". */
-export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): string {
-  return isFailedTask(task) ? "Run failed" : "";
+export function failedCaption(
+  task: Pick<Task, "status" | "kind" | "failed"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  return isFailedTask(task) ? withAutoRetry("Run failed", task) : "";
 }
 
 /**
@@ -2589,9 +2631,10 @@ export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): s
  * failed run by its ring and lane.
  */
 export function needsYouCaption(
-  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at">,
+  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at"> &
+    Partial<Pick<Task, "auto_retry">>,
 ): string {
-  return attentionCaption(task) || usageLimitCaption(task) || failedCaption(task);
+  return attentionCaption(task) || withAutoRetry(usageLimitCaption(task), task) || failedCaption(task);
 }
 
 // ---- the project queue -------------------------------------------------------
@@ -2661,6 +2704,7 @@ export type { QueueCaption, QueueFacts } from "@platform/lib/queue";
  * actually broke (platform/lib/usage-limit).
  */
 export {
+  withAutoRetry,
   isUsageLimited,
   resumesClock,
   usageLimitCaption,
@@ -2824,6 +2868,33 @@ export function taskRunIntent(task: Task): TaskRunIntent | null {
   };
 }
 
+/** A row's Run now / Re-run (`rowRunIntent`): `taskRunIntent`'s two calls, or
+ *  a TYPED message said again (`rerunAction`'s `resay`). */
+export type RowRunIntent =
+  | TaskRunIntent
+  | (Omit<TaskRunIntent, "kind"> & Extract<DropAction, { kind: "resay" }>);
+
+/**
+ * ONE RE-RUN FOR EVERY SURFACE (D1716): the List row's and the Board card's
+ * button re-run a failed task with the message the Board's Blocked → In
+ * Progress drop and the red chat's Retry pick (`rerunAction`, typed messages
+ * included); a waiting message still wins (`taskRunIntent`'s run-now).
+ * `taskRunIntent` stays the calendar's, whose chips are scheduled messages.
+ */
+export function rowRunIntent(task: Task): RowRunIntent | null {
+  const now = taskRunIntent(task);
+  if (now?.kind === "run-now" || !isFailedTask(task)) return now;
+  const a = rerunAction(task);
+  if (!a || (a.kind !== "resend" && a.kind !== "resay")) return now;
+  const face = {
+    messageId: a.messageId,
+    rerun: true,
+    label: "Re-run",
+    title: "Re-run — sends this message again, as a new one in the same thread",
+  };
+  return a.kind === "resend" ? { ...face, kind: "resend", entryId: a.entryId } : { ...face, ...a, entryId: "" };
+}
+
 /**
  * Which lanes this card may be dropped on. Empty ⇒ do not let it lift.
  *
@@ -2903,8 +2974,9 @@ export type DropAction =
   | { kind: "resend"; entryId: string; messageId: string }
   /** Say a TYPED message again: the schedule has no entry to copy, so the words
    *  travel — a new immediate message into the same session
-   *  (`api.scheduleMessage`). */
-  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string }
+   *  (`api.resayMessage`). `anchor` is the prompt's transcript uuid: the server
+   *  reads its full words there (D1717). */
+  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string; anchor?: string }
   /** Move this task's pending work to the head of its FOLDER's line
    *  (`api.skipQueue`). Carries the task key the endpoint takes — the task's,
    *  not the folder's: skipping is something one task does, and the server
@@ -3066,6 +3138,7 @@ export function rerunAction(task: Task): DropAction | null {
         sessionId: task.session_id,
         target: task.target || task.project,
         messageId: m.message_id,
+        ...(m.anchor ? { anchor: m.anchor } : {}),
       };
   }
   return null;

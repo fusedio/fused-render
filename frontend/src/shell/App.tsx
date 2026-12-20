@@ -68,7 +68,6 @@ import GlobalSidebar from "@shell/GlobalSidebar";
 import { appPathFromPath } from "@shell/current-apps-lib";
 import NotificationHost from "@platform/ui/NotificationHost";
 import RestartOverlay from "@platform/ui/RestartOverlay";
-import UpdateNotifier from "@platform/ui/UpdateNotifier";
 import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
@@ -1371,16 +1370,6 @@ export default function App({ config }: { config: Config }) {
       <div id="app">
         <OnboardingWizard key={epoch} config={config} />
         <NotificationHost />
-        {/* This whole branch already requires `!IS_EMBED` (the `if` above),
-            so this is never reachable under IS_EMBED today — but the guard
-            is spelled out explicitly anyway (finding #1, code review):
-            `UpdateNotifier`'s own header comment claims it runs "behind the
-            same !IS_EMBED guard as its siblings" everywhere it is mounted,
-            and leaving this instance implicit made that claim false at the
-            OTHER mount site below, which had no guard at all. Both sites now
-            say it the same way so the comment stays true regardless of how
-            this branch's own condition might change later. */}
-        {!NO_SHELL_CHROME && <UpdateNotifier />}
         {!NO_SHELL_CHROME && <RestartOverlay />}
         {/* The sheet's event is App-wide (the listener above runs here too),
             so the sheet must be renderable here — or the flag flips with
@@ -1479,26 +1468,9 @@ export default function App({ config }: { config: Config }) {
       {/* No status bar in an app's native window, so no RepoUpdatesDock: its
           repo's auto-sync failures (and pull popup) are drawn here instead. */}
       {IS_EMBED && IS_NATIVE_WINDOW && <NativeAppSyncNotices />}
-      {/* The two self-update notifications (Download available / Restart
-          ready), plus in-flight restart narration re-notifying the same card
-          — the consolidation of what used to be 5 separate surfaces
-          (UpdateBadge, UpdateProgressCard, the restart dialog, ActivityDock's
-          update row, RepoUpdatesDock) into "Activity = progress,
-          Notifications = decisions". Headless — mounted beside
-          `NotificationHost` (both draw through the same notify() store)
-          rather than inside it, so `NotificationHost` stays a pure renderer
-          of whatever's in the store. Behind `!IS_EMBED`, same as the sidebar
-          and `StatusBar` above (finding #1, code review): this mount had NO
-          guard at all before, so an app opened in an embedded pane raised
-          its OWN copy of both decision notifications AND (via `notify()`'s
-          pane->shell forwarding, `platform/lib/notifications.ts`) pushed a
-          SECOND copy into the top shell's own panel — the exact double-popup
-          this file's other `!IS_EMBED`-gated mounts already exist to avoid.
-          `UpdateNotifier` only needs to run once, in the top document; the
-          decision it raises already reaches every pane through the ordinary
-          notify() store, so a pane mounting its own instance can only
-          duplicate work, never add coverage. */}
-      {!NO_SHELL_CHROME && <UpdateNotifier />}
+      {/* The self-update lives only in the left Updates chip
+          (shell/UpdatesDock.tsx); the right side (Activity, Notifications)
+          carries none of it. */}
       {!NO_SHELL_CHROME && <RestartOverlay />}
       {/* The open favourite's chat card, beside whichever page's Claude rail
           is up (shell/claude-rail FavouritePeek): mounted once here so a hop

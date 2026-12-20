@@ -54,7 +54,7 @@ export type DecisionScope = "once" | "session" | "exact";
 export type RiskSeverity = "low" | "medium" | "high";
 export type RiskState = "" | "pending" | "ready" | "failed";
 /** What lands on disk for a permission row: "" = still open. */
-export type LandedDecision = "" | "allow" | "deny" | "expired";
+export type LandedDecision = "" | "allow" | "deny" | "expired" | "secret_save";
 
 // ---- requests --------------------------------------------------------------
 
@@ -675,6 +675,9 @@ export interface PollResponse {
   out_size?: number;
   /** The run's original first user message. */
   message: string;
+  /** That message's inbox entry id — the uuid its transcript turn carries.
+   *  Absent on an older agent.py. */
+  message_uuid?: string;
   permissions: PermissionRow[];
   /** [] once done. */
   app_state: AppStateRow[];
@@ -846,10 +849,12 @@ export type SetModeResponse = { ok: true; mode: PermissionMode } | { respawn: tr
 export type DecideResponse =
   | {
       decided: string;
-      decision: "allow" | "deny" | "expired";
+      decision: "allow" | "deny" | "expired" | "secret_save";
       scope: "" | DecisionScope;
       mode: "" | SwitchableMode;
       answers: Record<string, string>;
+      /** A secret card's latched deny reason (timeout, cancelled), when it has one. */
+      reason?: string;
       error?: undefined;
     }
   | ErrorOnly;

@@ -83,6 +83,15 @@ describe("statusWord", () => {
     expect(statusWord(task({ status: "blocked", blocked_reason: "usage_limit" }))).toContain("Usage limit");
     expect(statusWord(task({ status: "blocked" }))).toBe("Blocked");
   });
+  // D1717: one suffix for both blocked kinds, only when the job will retry.
+  test("a blocked task the job retries says so, failed and limited alike", () => {
+    const failed = { status: "blocked", blocked_reason: "failed" } as const;
+    const limited = { status: "blocked", blocked_reason: "usage_limit", resumes_at: 0 } as const;
+    expect(statusWord(task({ ...failed, auto_retry: true }))).toBe("Failed · retries automatically");
+    expect(statusWord(task({ ...limited, auto_retry: true }))).toBe("Usage limit · retries automatically");
+    expect(statusWord(task({ ...failed, auto_retry: false }))).toBe("Failed");
+    expect(statusWord(task({ ...limited, auto_retry: false }))).toBe("Usage limit");
+  });
 });
 
 describe("holdReasons / holdMarker", () => {
@@ -296,20 +305,11 @@ describe("visibleReasons", () => {
   });
 });
 
-import { bgJobBadge, capList, groupCollapsed, GROUP_CAP, messagePreview, visibleGroupTasks } from "./workspace-lib";
+import { capList, groupCollapsed, GROUP_CAP, messagePreview, visibleGroupTasks } from "./workspace-lib";
 
 test("capList keeps the first max and counts the rest", () => {
   expect(capList([1, 2, 3, 4], 3)).toEqual({ shown: [1, 2, 3], more: 1 });
   expect(capList([1], 3)).toEqual({ shown: [1], more: 0 });
-});
-
-test("bgJobBadge says the count and lists the titles in its tooltip", () => {
-  const t = (count: number, titles: string[]) =>
-    ({ background_jobs: { count, run_id: "r", jobs: titles.map((x) => ({ id: x, title: x })) } }) as never;
-  expect(bgJobBadge(t(4, ["a", "b", "c", "d"]))).toEqual({ label: "4 jobs", title: "a\nb\nc\nd" });
-  expect(bgJobBadge(t(1, ["a"]))?.label).toBe("1 job");
-  expect(bgJobBadge(t(2, []))?.label).toBe("2 jobs");
-  expect(bgJobBadge({} as never)).toBeNull();
 });
 
 test("messagePreview is empty when it equals the title", () => {

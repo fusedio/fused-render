@@ -180,7 +180,7 @@ const ENTRIES = [
     section: "Appearance",
     label: "Colour theme",
     description: "",
-    keywords: "theme palette contrast high-contrast midnight omarchy color accessibility",
+    keywords: "theme palette contrast high-contrast midnight nord gruvbox omarchy color accessibility",
   },
   {
     // D1683: on by default; the decorations show only Dec 1 – Jan 7.
@@ -328,6 +328,14 @@ const ENTRIES = [
     description: "A chat message, Run now or a scheduled message in a busy folder waits and starts as soon as the folder frees. Waiting tasks show as Queued on the Tasks page.",
     keywords: "project queue queued concurrency parallel serial",
     badge: "Beta",
+  },
+  {
+    id: "auto-retry",
+    group: "tasks",
+    section: "Running",
+    label: "Auto-retry blocked tasks",
+    description: "Retries blocked tasks when usage is back or you switch accounts.",
+    keywords: "retry blocked usage limit account seat switch automatic",
   },
   {
     id: "chat-recap",

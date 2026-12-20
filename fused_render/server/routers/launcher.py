@@ -229,7 +229,7 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
 
 def _address_reply(q: str) -> dict:
     """``view=address``: the browser tab's address field (SPEC §58 BT-14,
-    D1710), asked per keystroke, so only the cheap local searches run: apps
+    D1740), asked per keystroke, so only the cheap local searches run: apps
     and indexed files, ranked into ``mixed`` — no buckets, tasks, bots or
     pages. A pasted path is its one row; nothing typed lists the palette's
     recents without tasks, and ``apps``: EVERY app and canvas as Cmd+K names
@@ -268,7 +268,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows.
 
-    ``view=address`` (the browser tab's address field, BT-14, D1710; ``type``
+    ``view=address`` (the browser tab's address field, BT-14, D1740; ``type``
     ignored) is `_address_reply`: typed → ``{query, apps, files,
     files_reason, mixed}`` from apps and local files alone; a pasted path →
     the same keys with that one row; empty → ``{query, apps, files: [],

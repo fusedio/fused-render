@@ -150,9 +150,38 @@ def mlx_vlm_model_types() -> frozenset | None:
             elif os.path.isdir(full) and os.path.exists(os.path.join(full, "__init__.py")):
                 names.add(entry)
         if names:
+            names |= _mlx_vlm_aliases(os.path.dirname(matches[0]), names)
             result = frozenset(names)
     _MLX_VLM_TYPES_CACHE[venv_dir] = result
     return result
+
+
+def _mlx_vlm_aliases(package_dir: str, modules: set) -> set:
+    """The `model_type` strings mlx-vlm resolves to a module of a DIFFERENT
+    name — its `utils.MODEL_REMAPPING` table (`inkling2_loop` -> `inkling2`,
+    `muse_spark_open` -> `muse_spark`) — keeping only aliases whose target
+    module is installed. Read out of the source with `ast`, never imported,
+    for the reason the folder scan above is a scan: this runs in the server,
+    which has no mlx. A table that cannot be read adds nothing, which leaves
+    the old folder-name answer."""
+    import ast
+
+    try:
+        with open(os.path.join(package_dir, "utils.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+    except (OSError, SyntaxError, ValueError):
+        return set()
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+                and any(isinstance(t, ast.Name) and t.id == "MODEL_REMAPPING"
+                        for t in node.targets)):
+            try:
+                table = ast.literal_eval(node.value)
+            except ValueError:
+                return set()
+            return {k for k, v in table.items()
+                    if isinstance(k, str) and v in modules}
+    return set()
 
 
 def _find_mflux_registry(venv_dir: str) -> str | None:

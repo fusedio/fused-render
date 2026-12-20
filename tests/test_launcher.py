@@ -1094,7 +1094,7 @@ def test_pages_type_lists_every_page_empty_and_ranks_when_typed(home, tmp_path):
 
 
 def _no_slow_groups(monkeypatch):
-    """The address field (BT-14, D1710) must never reach buckets, tasks, bots or pages."""
+    """The address field (BT-14, D1740) must never reach buckets, tasks, bots or pages."""
     from fused_render.server.routers import tasks as tasks_router
 
     def boom(*a, **k):

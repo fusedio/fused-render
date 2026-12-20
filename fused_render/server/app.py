@@ -16,6 +16,7 @@ missing).
 """
 
 import asyncio
+import logging
 import inspect
 import json
 import os
@@ -826,6 +827,22 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         udf_store.start_pruner()
 
+    # Secret files a Claude run saved (`request_secret`) whose run is gone or
+    # whose time is up: swept now and every minute, so one never outlives its
+    # run waiting for a next save. A lean `open` server skips this hook; its
+    # first saved secret starts the same sweeper (`_save_secret`).
+    @on_startup
+    async def _startup_secret_sweeper():
+        from fused_render import claude_agent
+
+        def start():
+            try:
+                claude_agent.agent_module().start_secret_sweeper()
+            except Exception:  # noqa: BLE001 - housekeeping never blocks startup
+                logging.getLogger(__name__).exception("secret sweeper not started")
+
+        await asyncio.to_thread(start)
+
     # The idle-unload reaper (SPEC AI-13): unloads a resident local model once
     # nothing has used it for the configured window (default 5 min, 0 = off).
     # No startup hook for it — `supervisor._start_resident` calls
@@ -846,11 +863,10 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # too (where a startup hook would have been skipped) and never starts
     # it at all on a process that never touches an AI route.
 
-    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17)
-    # and the daily Hub-catalog delta refresh (docs/HUB_CATALOG_SPEC.md item 4):
-    # no startup hooks. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
+    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17):
+    # no startup hook. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
     # read on the AI catalog path) and `api_hub_search` call
-    # `supervisor.start_hub_metadata_refresh()` / `start_hub_catalog_refresh()`
+    # `supervisor.start_hub_refreshers()`
     # on first use — idempotent, started in `lean` mode too, never started on a
     # process that never opens an AI catalog page. Same shape as
     # `hw_detect.cached_hardware()` -> `start_hardware_refresh()` above. The
@@ -1056,7 +1072,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     app.include_router(recents_router)
     # Recently closed tabs and windows (SPEC §56 WS-60).
     app.include_router(recently_closed_router)
-    # Browser tab history for the address field's suggestions (SPEC §58 BT-14, D1710).
+    # Browser tab history for the address field's suggestions (SPEC §58 BT-14, D1740).
     app.include_router(browser_history_router)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.

@@ -35,12 +35,16 @@
 # at length: no lockfile is committed beside these manifests and `uv sync` runs
 # bare, so an unbounded line re-resolves from PyPI on every new venv key — which
 # is how an mlx minor bump once reached users' machines with no commit behind
-# it. `>=0.7.9,<0.8` because mlx-vlm is pre-1.0, where a minor is the breaking
-# one, and because it is the package that pins `mlx` for this runner. The floor
-# moved from 0.6.15 once every import `worker.py` makes was probed on 0.7.9
-# (`load`, `utils.get_model_and_args`/`load_config`, `stream_generate`,
-# `sample_utils.make_sampler`, `prompt_utils.apply_chat_template`,
-# `PromptCacheState`); `mlx_embed` carries the same floor.
+# it. `>=0.8.5,<0.9` because mlx-vlm is pre-1.0, where a minor is the breaking
+# one, and because it is the package that pins `mlx` for this runner (0.8.5
+# resolves mlx 0.33). The floor moved 0.6.15 -> 0.7.9 -> 0.8.5; each time every
+# import `worker.py` makes was probed (`load`, `utils.get_model_and_args`/
+# `load_config`, `stream_generate`, `sample_utils.make_sampler`,
+# `prompt_utils.apply_chat_template`, `PromptCacheState`,
+# `apc.media_safe_prefix_min`). 0.8.5 is the floor because 0.8.3 is the first
+# release that maps `inkling2_loop` (Inkling 2's model_type) and the `qwen4*`
+# families. It also swaps the Muse Glimmer 1.5 vision position grid, which
+# `worker.py::_row_major_vision_grid` undoes. `mlx_embed` carries the same floor.
 #
 # tqdm used to be here, for a `tqdm_class` shim that reported hf's progress bars
 # to the download manager. It is gone with the shim (AI-5b): that hook only
@@ -51,7 +55,7 @@ name = "fused-render-runner-mlx-text"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "mlx-vlm>=0.7.9,<0.8",
+    "mlx-vlm>=0.8.5,<0.9",
     # <13: Pillow 13.0.0 does not import on Python 3.12 (see mflux_image).
     "pillow>=12.3,<13",
     "jinja2",

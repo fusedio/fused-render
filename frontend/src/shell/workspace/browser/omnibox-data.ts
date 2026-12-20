@@ -1,4 +1,4 @@
-// THE ADDRESS FIELD'S SUGGESTIONS, WHAT THEY RANK ON (SPEC §58 BT-14, D1710):
+// THE ADDRESS FIELD'S SUGGESTIONS, WHAT THEY RANK ON (SPEC §58 BT-14, D1740):
 // the server's browser history and learned picks, the desk's apps and
 // canvases, the window's other tabs, and the ⌘K launcher's files. Everything
 // but the files is held here in memory, so the list is ranked on every key

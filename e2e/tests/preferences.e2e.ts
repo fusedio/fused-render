@@ -550,8 +550,8 @@ describe('Preferences', () => {
   });
 
   // The tab bar's end (D1624): the + keeps 80px clear of the bar's right
-  // edge, and "Ask AI" stands in that room while the panel is closed (D1625).
-  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in Ask AI', async ({ app, browser, prefs }) => {
+  // edge, and "New task" stands at that room's end (D1625, D1710).
+  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in New task', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     const box = async (sel: string) => (await browser.locator(sel).boundingBox())!;

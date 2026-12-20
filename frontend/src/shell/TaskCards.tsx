@@ -99,6 +99,7 @@ import {
   taskColumn,
   taskHref,
   usageLimitCaption,
+  withAutoRetry,
   attentionCaption,
   taskUnreadLabel,
   taskWhen,
@@ -597,7 +598,7 @@ function TaskCard({
   // RingSeat).
   /** "Usage limit · resumes 4:00 AM" on a session the plan's window stopped, ""
    *  on every other card. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** A live background job under this finished card (tasks-lib.jobBadge): the
    *  List row's badge words under the title, and a Stop among the doors (the
    *  Board's too; the List row has the badge only). */

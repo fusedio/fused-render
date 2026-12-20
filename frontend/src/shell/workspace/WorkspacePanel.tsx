@@ -106,6 +106,8 @@ export interface WorkspacePanelProps {
    *  `newTaskHere`). Stable while the name stands (the panel is memoed).
    *  Null on the Tasks page: its chats are no other place's (D1704). */
   newTaskHere: NewTaskHere | null;
+  /** The active tab is the Tasks page: a chat's head has no Back (D1711). */
+  noBack: boolean;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -389,6 +391,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 onPageNotes={p.onPageNotes}
                 pageRoot={p.pageRoot}
                 {...(p.newTaskHere ? { newTaskHere: p.newTaskHere } : {})}
+                noBack={p.noBack}
               />
             </Keep>
           );

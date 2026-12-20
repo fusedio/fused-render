@@ -219,7 +219,7 @@ export interface ChatMountProps {
   placeInHead?: boolean;
   /** ClaudeChat `newTaskHere` (the panel: the active tab's new task). */
   newTaskHere?: NewTaskHere;
-  /** ClaudeChat `noBack` (a pane with no ← in its head). */
+  /** ClaudeChat `noBack`. */
   noBack?: boolean;
   /** `session_id` on the frame URL (cards, peek). */
   sessionId?: string;

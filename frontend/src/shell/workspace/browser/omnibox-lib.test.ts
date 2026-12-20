@@ -1,4 +1,4 @@
-// The address field's suggestions, the pure half (SPEC §58 BT-14, D1710): what
+// The address field's suggestions, the pure half (SPEC §58 BT-14, D1740): what
 // fills in, what row 1 is (what Enter does), how rows rank and merge, and the
 // field's selection.
 import { describe, expect, test } from "bun:test";

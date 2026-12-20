@@ -233,8 +233,9 @@ def test_translation_of_roles_parts_and_tool_turns(client, fake):
         {"role": "system", "content": "be brief"},
         {"role": "user", "content": "ab"},
         {"role": "assistant", "content": "",
+         # decoded: templates need a mapping (Muse Glimmer refuses a string)
          "tool_calls": [{"id": "call_1", "type": "function",
-                         "function": {"name": "f", "arguments": "{}"}}]},
+                         "function": {"name": "f", "arguments": {}}}]},
         {"role": "tool", "content": "42", "tool_call_id": "call_1"},
     ]
     assert request["tools"] == body["tools"]

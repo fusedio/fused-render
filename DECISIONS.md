@@ -5779,9 +5779,10 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 - **Why.** Owner: "Click on top left project folder tag shouldn't close the click/hover preview we have on right rail."
 
 ## D1593: Tabs mode: session saved continuously, shared pins, draggable tabs, reopen closed (2026-12-05)
+Amended by D1720 (reopen is ⌘⇧T, Tasks ⌥⇧T).
 - **Relation.** Supersedes the one-shot quit-only `last-session-windows.json`, WS-53's per-window pins, and WS-52's "a document / deep-link launch leaves the session recorded".
 - **Decision.** The session is saved atomically on every host address change (debounced) and window close, never empty, and not consumed on read; with no window at quit the last closed window returns; a document/link launch restores the session and opens the link. A global recently-closed list (`~/.fused-render/recently-closed.json`) with ⌥⇧T and Reopen Closed Tab/Window. One shared `pinned_tabs` pref changed only by atomic ops, never by a window writing its copy. Tabs drag-reorder Chrome-style; Back/Forward never undo a drag. Two failed restores in a row skip the restore and park the windows on the recently-closed list.
-- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks. Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
+- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks (D1720 swapped them). Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
 
 ## D1595: A quick link to an app opens the app's entry page, and an app opened that way joins Recent (2026-12-06)
 - **Decision.** Every quick link to an app (rail Recent, + menu Apps, ⌘K, Dock rows, `shell_path_for`) opens its entry page `/explorer/view/<folder>/<entry>` (`appOpenUrl`), falling back to the app page with no entry, a missing folder, or a UNC path. Opening a rendered `.html` page by the open rules asks `POST /api/current-apps/open-entry`; the server adds/stamps the app on the desk only if the page is its folder's tagged entry. Explicit project-page links stay. Tabs on an entry page wear the app's name and icon until the page titles itself.
@@ -5912,19 +5913,19 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab), D1710 (the end box's floor is 100px).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
 ## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
 Amends D1586, D1624.
-Amended by D1626 (Ask AI stays).
+Amended by D1626 (Ask AI stays), D1710 (it says "New task", outlined).
 - **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
 - **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone), D1711 (not on the Tasks, Bots or Home page).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -6160,8 +6161,8 @@ Amends D1642.
 
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
-Amended by D1685.
 Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1719 (a Bots tab lists its own bot alone; read bots go).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
@@ -6170,12 +6171,6 @@ Amends D1617, D1661.
 Amended by D1692 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
-
-## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
-Amends D1673.
-Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
-- **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
-- **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
 ## D1686: "Tasks on the left" and "Inbox on the left bar" are always on; their switches are gone (2026-12-14)
 Amends D1614, D1632.
@@ -6202,7 +6197,8 @@ Amends D1661, D1684.
 - **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.
 
 ## D1690: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
-Amends D1640, D1673, D1685.
+Amends D1640, D1673.
+Amended by D1719 (an open Bots tab no longer lists every bot).
 - **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
 - **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"
 
@@ -6243,6 +6239,54 @@ Amends D1705.
 - **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
 - **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
-## D1710: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
+## D1715: Chat warnings live only at the tail: anything landing below removes them (2026-12-17)
+- **Decision.** A warning (red error row, trouble card, a note reporting a failure or the usage limit) shows only at the end of the transcript. When a user line or a reply lands below it by any road (send, follow-up, reply opening, re-attach, refresh, another window), every warning above goes, the card too; a send, an accepted Retry or an admitted queued line clears them at once (`dismissWarnings`). A refresh keeps the card only while nothing newer landed. A network-dropped poll re-attaches to the same run. `_history` keeps only trailing error rows and adds no crash line under rows newer than the dead run; `_poll` clears a failed result's `error` once a real reply follows. "Stopped.", tool error chips and "This task was deleted" are not warnings. Only a reply cancels the limit's comebacks.
+- **Why.** Akshil, 2026-12-17: "errors and warnings only show if they are at the end of the transcript … No error stays in the transcript." Red rows stayed above good answers on several roads.
+
+## D1716: One Retry: every Retry button runs the same function (2026-12-17)
+- **Decision.** Every Retry now (limit card, comeback banner, waiting row, Switch to <Model>, red-chat banner, Tasks List/Board/peek) runs `performLimitRetry`: a mounted chat's settled model/effort, else the row's; one press in flight per session (all its buttons say "Retrying…", a second press is swallowed); one wording. It sends while the transcript ends on the limit, past the reset too; "already retrying" only while something really runs. A non-limit re-ask keeps the original's model, effort, files and MCP posture; a run held behind a live turn is a note (200 `held`), and a second press joins the waiting re-ask. List and Board re-run what the drag does (`rowRunIntent`). An accepted retry, or a queued typed line, clears the chat's warnings. Breakouts offer no Retry now.
+- **Why.** Akshil, 2026-12-17: "let's have retry same fn do same thing"; "after every message or retry, remove the warnings". Two performers disagreed on model and busy state, and a held run read as failed, so a second press sent it twice.
+## D1709: The composer's place-switch row leads with the chat's place and has one button (2026-12-17)
+- **Decision.** The row above the box reads "Chat in [the chat's place ↗] · not the open tab", then one outlined button, "New task in [the tab's place]". The chat's name is the one bright thing on the row and is the door back; there is no separate "Switch back". The name is on every rung; short of room, "· not the open tab" goes first, then the button's "in [place]". No accent, no amber, no warning icon.
+- **Why.** The owner asked for a quieter row, reversing the 2026-12-15 "warning words" choice under D1689. A first cut said "Viewing [the tab's place]" with two accent verbs: teammates could not tell which project the chat was from, nor that it differed from the tab.
+
+## D1710: The tab bar's "Ask AI" is a "New task" button (2026-12-18)
+Amends D1625, D1624.
+- **Decision.** The button at the tab bar's far end says "New task", with a compose icon in a hairline outline and no fill; it fills only under the pointer. It does what Ask AI did (D1626, D1627, D1680 hold) and names no folder; its hint does. The end box's floor is 100px.
+- **Why.** User: "we just want a simple way for the user to create a new task for what they are seeing"; "more text is not helping us", project names look alike. Seat kept: "don't move the button". A hard outline "looks ugly"; a filled plate: "i don't like the dark shade". Not chosen: the path row (too busy), a floating pill, inside the tab.
+
+## D1711: No "New task" in the tab bar on the Tasks, Bots and Home pages, and no Back beside Tasks and Bots (2026-12-18)
+Amends D1626.
+- **Decision.** With the Tasks, Bots or Home page as the active tab, the tab bar draws no "New task" button. Beside the Tasks or Bots page, a chat in the panel has no Back in its head; the close (×) stays.
+- **Why.** User: "remove the back button when in tasks list page"; "also remove the new task button when in task list page"; "same with bots page"; "same with home page, remove the button there as well". The list Back goes to is the page itself, and these pages have their own way to start a task.
+
+## D1717: Blocked tasks retry themselves — a probe with backoff, the limit's reset, an account change (2026-12-18)
+- **Decision.** A server loop retries blocked tasks (streak at most seven days, by each task's own Retry road, in the chat's own permission mode; on unless switched off). Account/service failures (limit, login, no seat, overload, 429/5xx, network, read off the failed turn's own error row) have no cap; anything else gets one retry per streak. Per agent the OLDEST account task is probed alone: served releases the rest a few at a time; failed waits 2, 5, then 10 minutes per failure; the step resets when served, the probe task leaves, the account changes or a limit resets (those two probe at once). Limit tasks are probed on the same steps. Only the first automatic re-ask says the person's words; later ones say the resume prompt, folded into the question in history. A Cancel of a job's re-ask declines that streak. The usage API is display only.
+- **Why.** Akshil, 2026-12-18: "aggressive auto retry"; "let's retry almost everything once at least"; backoff "2 min, 5min, 10 min 10min". Each failed probe adds a prompt and an error to the resumed context. The usage API 429s for an hour after five reads.
+
+## D1718: The side panel's ← lands on the chat's own home: its folder, its file or its node (2026-12-19)
+- **Decision.** In the right panel, ← from a chat opens the new chat of the place its head's tag names (`taskHomeTarget`): an app's folder chat lands on the folder, not the entry page it runs on; a canvas node's chat on that node, not the whole canvas; a file chat on its file. The left tab never decides it. When that home is the file the chat runs on, ← works as before; otherwise it is a panel switch, so the chat stays kept behind it and browser Back returns to it.
+- **Why.** Akshil, 2026-12-19: "back button goes to the home of the chat not the left tab"; "if it is on a file it opens on a file, if it is on a folder it open on the folder". ← from an app folder's chat landed on `index.html`, a place neither the tab nor the chat named.
+
+## D1719: An open Bots tab lists its own bot alone; a read bot leaves the left bar (2026-12-19)
+Amends D1673, D1690.
+- **Decision.** In the left bar's inbox a bot is listed only while it calls for the reader (running, waiting, in error or unread, the week's limit included), or while it is the bot a Bots tab shows, its card is open or its window is pinned. An open Bots tab no longer lists every bot (the dropped D1685), experts included, and no longer keeps the other read bots (D1673): they go once read. A pinned bot's foot seat is unchanged.
+- **Why.** Owner, 2026-12-19 (P0): "as soon as you click on one bot all the bots are showing up in the left side which clutter everything. it should only show the selected bot or the ones that have not been read". Bots are closer to projects than tasks and cannot be archived, so a tab's "all its tasks" rule filled the bar for good.
+
+## D1720: Reopen closed tab or window is ⌘⇧T, as in Chrome; Window → Tasks is ⌥⇧T (2026-12-19)
+Amends D1593.
+- **Decision.** ⌘⇧T reopens the newest recently closed tab or window (the page's key listener and File → Reopen Closed Tab); Window → Tasks moves from ⌘⇧T to ⌥⇧T. The two keys swap; nothing else about either action changes.
+- **Why.** Owner, 2026-12-19: asked what Chrome uses, then "swap them". ⌘⇧T is the reopen key people already know from Chrome.
+
+## D1721: Self-update leaves the right status bar; the left Updates chip is its only surface (2026-12-20)
+- **Decision.** The app's own update no longer shows in Activity (`sys:update:*` job rows, terminal rows and popups are excluded like `sys:schedule:*`) nor in Notifications (`UpdateNotifier`, its "Download available" / "Restart ready" cards, deleted). `shell/UpdatesDock.tsx` (left chip) carries every state and action.
+- **Why.** Owner, 2026-12-20: remove all self-update items (available, download, restart to install) from the right side; the left chip already covers them.
+
+## D1722: AI model search goes back to live Hub queries; the on-device Hub catalog is removed (2026-12-20)
+Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 (pool half), D1257, D1258, D1266, D1273, D1276, D1279, D1281, D1284, D1286, D1304, and the undated "Hub catalog builds run in a child process and stream pages to parquet".
+- **Decision.** `api_hub_search` always takes the live per-search path (one overfetched Hub page, then the same drop rules, scoring and facets). The on-device Hub catalog is deleted: the pool builder, its child process, the manifest and parquet pools, the scored-pool cache, the daily delta-refresh thread, `hub_pool_tags`, the `poolState`/`poolPagesDone` response fields and the build card, banner and "local catalog" wait copy. The Hub `config.json` harvest stays, self-contained under the same `<home>/hub_catalog/metadata` directory; on first AI catalog read each process deletes every other entry in `<home>/hub_catalog` (about 230 MB on an existing install).
+- **Why.** Owner: the catalog caused random high CPU while it downloaded model lists, made first use slow, and indexed many models that have no loader, so its ranking was wrong; "we don't have bandwidth to maintain something this complex". The live path already existed as the fallback and ranks what the Hub returns for the query.
+
+## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
 - **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files.
 - **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown.

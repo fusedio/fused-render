@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ShellErrorBoundary } from "@platform/ui/ShellErrorBoundary";
 import { installShellErrorReporter, reportShellError } from "@platform/lib/shell-errors";
+import { applyPreset, loadThemePreset } from "@platform/lib/theme";
 import { IS_EMBED, IS_SNAPSHOT, NO_SHELL_CHROME, navigateUrl } from "@platform/lib/router";
 import {
   adoptWorkspaceArrival,
@@ -141,6 +142,10 @@ if (IS_EMBED) document.body.classList.add("embed");
 // drives is chrome, and chrome is what stylesheets already own.
 if (IS_SNAPSHOT) document.body.classList.add("snapshot");
 
+// A bundled palette preset (Nord, Gruvbox) paints its tokens before the first
+// render; index.html's bootstrap already stamped its attributes.
+applyPreset(loadThemePreset());
+
 const root = createRoot(document.getElementById("root")!);
 
 // THE PAGE INSIDE THE SETTINGS MODAL (D1582): its hops to another settings
@@ -238,7 +243,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     installWorkspaceCloseTabKey();
-    // ⌥⇧T: reopen the newest closed tab or window (§56 WS-61).
+    // ⌘⇧T: reopen the newest closed tab or window (§56 WS-61).
     installWorkspaceReopenKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.

@@ -1179,12 +1179,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(followTimeout()),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1206,12 +1205,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new Error("Failed to fetch")),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1230,12 +1228,11 @@ describe("follow-ups (T:16024, D687)", () => {
         live_host: () => ({ run_id: "" }),
         start: () => ({ run_id: "r1" }),
         send: () => Promise.reject(new AgentError({ type: "NotRun", message: "cancelled while queued" })),
+        // Sent once the reply's bubble is up: a bubble opening below the
+        // failure would take it down (D1715).
         poll: async (_f, n) => {
-          if (n === 0) {
-            await controller.sendFollowUp("and this");
-            return poll({ segments: [text("working")] });
-          }
-          return poll({ done: true, segments: [text("working")] });
+          if (n === 1) await controller.sendFollowUp("and this");
+          return poll({ done: n > 1, segments: [text("working")] });
         },
       },
       createMemoryParamsStore({ session_id: "s1" }),
@@ -1255,11 +1252,8 @@ describe("follow-ups (T:16024, D687)", () => {
       send: () => Promise.reject(followTimeout()),
       // No session id ever named, so there is nothing to probe about.
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("and this");
-          return poll({ session_id: "", segments: [text("working")] });
-        }
-        return poll({ session_id: "", done: true, segments: [text("working")] });
+        if (n === 1) await controller.sendFollowUp("and this");
+        return poll({ session_id: "", done: n > 1, segments: [text("working")] });
       },
     });
     controller = made.controller;
@@ -2218,9 +2212,13 @@ describe("follow-ups (T:16024, D687)", () => {
     // `send`, and polls. Anything that cancelled or restarted the run would
     // break Surya's mid-response drain — the CLI reads the queued message
     // inside the turn it is already running, which a respawn throws away.
+    // The one `history` after the turn is `learnTranscriptMark` (D1715): a
+    // chat born in this page asks once for its transcript path — a read, not
+    // a cancel or a restart.
     expect(made.agent.calls.filter((c) => c.action !== "poll").map((c) => c.action)).toEqual([
       "start",
       "send",
+      "history",
     ]);
     expect(made.agent.of("cancel")).toEqual([]);
     const sent = made.agent.of("send")[0]!.fields;
@@ -2243,12 +2241,11 @@ describe("follow-ups (T:16024, D687)", () => {
     const made = makeController({
       start: () => ({ run_id: "r1" }),
       send: () => ({ error: "no such run" }),
+      // Refused once the reply's bubble is up, so the failure is the tail:
+      // the rest of the reply streams into that bubble (D1715).
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("late");
-          return poll({ segments: [text("still going")] });
-        }
-        return poll({ done: true, segments: [text("still going")] });
+        if (n === 1) await controller.sendFollowUp("late");
+        return poll({ done: n > 1, segments: [text("still going")] });
       },
     });
     controller = made.controller;
@@ -2269,11 +2266,8 @@ describe("follow-ups (T:16024, D687)", () => {
       start: () => ({ run_id: "r1" }),
       send: () => ({ error: "stop in progress — try again in a moment" }),
       poll: async (_f, n) => {
-        if (n === 0) {
-          await controller.sendFollowUp("late");
-          return poll({ segments: [text("still going")] });
-        }
-        return poll({ done: true, segments: [text("still going")] });
+        if (n === 1) await controller.sendFollowUp("late");
+        return poll({ done: n > 1, segments: [text("still going")] });
       },
     });
     controller = made.controller;
@@ -2568,9 +2562,11 @@ describe("live-run adoption on openSession (T:17506)", () => {
     const seen: boolean[] = [];
     let controller!: ChatController;
     const made = makeController({
-      history: () => {
-        // The very first frame — before the transcript has even arrived.
-        seen.push(controller.getState().adopting);
+      history: (_f, n) => {
+        // The very first frame — before the transcript has even arrived. Only
+        // the restore's own call: the run's end asks `history` once more to
+        // learn the transcript path (D1715), long after the gate came down.
+        if (n === 0) seen.push(controller.getState().adopting);
         return { turns: [], transcript: null };
       },
       live_run: () => {
@@ -2883,14 +2879,15 @@ describe("stop (T:15901)", () => {
     const made = makeController({
       start: () => ({ run_id: "r1" }),
       cancel: () => Promise.reject(new Error("socket closed")),
+      // Pressed once the reply's bubble is up: the rest streams into it, so
+      // the failure stays the tail (D1715).
       poll: async (_f, n) => {
-        if (n === 0) {
+        if (n === 1) {
           await controller.stopRun();
           // The run is still going, so a SECOND press must be allowed through.
           await controller.stopRun();
-          return poll();
         }
-        return poll({ done: true, segments: [text("finished anyway")] });
+        return n < 2 ? poll({ segments: [text("working")] }) : poll({ done: true, segments: [text("finished anyway")] });
       },
     });
     controller = made.controller;
@@ -3849,13 +3846,51 @@ describe("poll refusals and throws", () => {
       poll: (_f, n) => (n === 0 ? poll({ segments: [text("half")] }) : Promise.reject(timeout())),
     });
     await controller.sendMessage("go");
-    // One good poll, the budget's worth of retries, and the one that gives up.
-    expect(agent.of("poll").length).toBe(1 + POLL_TIMEOUT_RETRIES + 1);
+    // One good poll, the budget's worth of retries, and the one that gives up —
+    // then the re-attach keeps asking for the run on its own backoff (D1715),
+    // and every one of those fails too.
+    expect(agent.of("poll").length).toBeGreaterThanOrEqual(1 + POLL_TIMEOUT_RETRIES + 1);
     expect(controller.getState().trouble?.message).toBe("poll timed out after 20s");
     expect(assistants(controller).length).toBe(0);
     // Same as any thrown poll: `?run=` stays so a reload re-attaches.
     expect(params.get("run")).toBe("r1");
     expect(controller.getState().status).toBe("idle");
+  });
+
+  test("a network blip past the budget re-attaches to the SAME run; its reply takes the card down (D1715)", async () => {
+    const burst = POLL_NETWORK_RETRIES;
+    const { controller, agent } = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: (_f, n) => {
+        if (n === 0) return poll({ segments: [text("half")], text: "half" });
+        if (n <= burst + 1) return Promise.reject(new Error("Failed to fetch"));
+        // The network is back: the re-attach's probe, then the run's own end.
+        if (n === burst + 2) return poll({ segments: [text("half and")], text: "half and" });
+        return poll({ done: true, segments: [text("half and whole")], text: "half and whole" });
+      },
+    });
+    await controller.sendMessage("go");
+    expect(controller.getState().trouble).toMatchObject({ kind: "network" });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(agent.of("poll").every((c) => c.fields.run_id === "r1")).toBe(true);
+    expect(controller.getState().trouble).toBeNull();
+    expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(assistants(controller).map((t) => t.text)).toEqual(["half and whole"]);
+  });
+
+  test("a run the server no longer knows after the blip keeps the card (D1715)", async () => {
+    const { controller } = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: (_f, n) => {
+        if (n === 0) return poll({ segments: [text("half")], text: "half" });
+        if (n <= POLL_NETWORK_RETRIES + 1) return Promise.reject(new Error("Failed to fetch"));
+        return unknownRunPoll();
+      },
+    });
+    await controller.sendMessage("go");
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(controller.getState().trouble).toMatchObject({ kind: "network" });
+    expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
   });
 
   test("a non-transient throw still draws the card on the first failure", async () => {
@@ -4556,18 +4591,16 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
   });
 
-  test("a SECOND failure stacks a row while the slot keeps only the newest", async () => {
+  test("a SECOND failure replaces the first: the send took the first down (D1715)", async () => {
     const { controller } = makeController({
       start: (_f, n) => (n === 0 ? { error: "first thing broke" } : { error: "then another" }),
       poll: () => poll({ done: true }),
     });
     await controller.sendMessage("one");
+    expect(errors(controller).map((t) => t.text)).toEqual(["first thing broke"]);
     await controller.sendMessage("two");
-    expect(errors(controller).map((t) => t.text)).toEqual(["first thing broke", "then another"]);
+    expect(errors(controller).map((t) => t.text)).toEqual(["then another"]);
     expect(controller.getState().trouble?.message).toBe("then another");
-    // Each row has its own key, so the transcript can render both.
-    const keys = errors(controller).map((t) => t.key);
-    expect(new Set(keys).size).toBe(2);
   });
 
   test("the next send clears the slot; its REPLY retires the row", async () => {
@@ -4589,14 +4622,14 @@ describe("addError: the slot AND the row (T:13698)", () => {
     expect(controller.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
   });
 
-  test("a send that fails again keeps the earlier row — nothing was resolved", async () => {
+  test("a send that fails again shows only the newest failure (D1715)", async () => {
     const { controller } = makeController({
       start: (_f, n) => ({ error: n === 0 ? "it broke" : "still broken" }),
       poll: () => poll({ done: true }),
     });
     await controller.sendMessage("one");
     await controller.sendMessage("two");
-    expect(errors(controller).map((t) => t.text)).toEqual(["it broke", "still broken"]);
+    expect(errors(controller).map((t) => t.text)).toEqual(["still broken"]);
   });
 
   test("a recognised failure keeps its kind, so the card copy still applies", async () => {
@@ -4744,6 +4777,78 @@ describe("a follow-up that fails after Back stays quiet (D3, QA PR #1061)", () =
     expect(controller.getState().trouble).toBeNull();
     expect(controller.getState().turns).toEqual([]);
     expect(made.returned.length).toBe(0);
+  });
+});
+
+// A RUN'S OPENING LINE IS ON SCREEN WHEN ITS ID IS. The transcript rewrites a
+// slash command from the CLI's `<command-name>`/`<command-args>` record, which
+// drops the whitespace the reader typed between the command and its words, so
+// `poll.message` (the words as typed) and the restored bubble differ as text
+// while naming the same inbox entry.
+describe("attaching to a live run whose opener is already restored", () => {
+  const OPENER = "11111111-2222-4333-8444-555555555555";
+  const typed = "/development:investigate \n\ncheck server logs\n\nWhat went wrong";
+  const restored = "/development:investigate check server logs\n\nWhat went wrong";
+  const reply = text("Checking the logs.");
+  const FILE = { path: "/p/s1.jsonl", mtime: 1, size: 1 };
+  const attach = (history: HistoryResponse, message: string, messageUuid?: string) =>
+    makeController({
+      history: () => history,
+      live_run: () => ({ run_id: "r9" }),
+      poll: (_f, n) =>
+        poll({
+          done: n > 0,
+          message,
+          ...(messageUuid ? { message_uuid: messageUuid } : {}),
+          segments: [reply],
+          text: reply.text,
+        }),
+    });
+  const users = (c: ChatController) =>
+    c.getState().turns.filter((t): t is UserTurn => t.role === "user").map((t) => t.text);
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  test("a slash-command opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: restored, uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      typed,
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([restored]);
+  });
+
+  test("an ordinary opener restored by the transcript is drawn once", async () => {
+    const { controller } = attach(
+      {
+        turns: [
+          { role: "user", text: "check server logs", uuid: OPENER },
+          { role: "assistant", text: reply.text, uuid: "a1" },
+        ],
+        transcript: FILE,
+        live_run: "r9",
+      },
+      "check server logs",
+      OPENER,
+    );
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual(["check server logs"]);
+  });
+
+  test("an opener the transcript does not hold yet is drawn from the run", async () => {
+    const { controller } = attach({ turns: [], transcript: FILE, live_run: "r9" }, typed, OPENER);
+    await controller.openSession("s1");
+    await settle();
+    expect(users(controller)).toEqual([typed]);
   });
 });
 
