@@ -99,6 +99,9 @@ const SAVE_ON_FLAG =
 import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { SiteCard } from "@apps/explorer/SiteCard";
+import { isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
 import { PromptDialog, ConfirmDialog, nameError } from "@apps/explorer/FsDialogs";
@@ -651,7 +654,7 @@ function usePreviewFileMenu(
     </>
   );
 
-  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry };
+  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry, doTrash };
 }
 
 // `_mode` (shell URL) selects among stat.templates by name (SPEC PT-9): absent
@@ -2170,7 +2173,54 @@ interface PreviewProps {
   remoteContent?: RemoteContent;
 }
 
-export default function Preview({
+// A SITE FILE (`<site>.fusedsite`, D1742, SPEC BT-16): the site card in
+// place of any template — never its JSON — under the site's own menu (bar-
+// menus "site": the kebab and the crumb bar's right-click alike). Its title
+// is the site key, so the tab, the crumb and Recents print no extension.
+function SitePreview({ fsPath, stat, actionsInTopbar, onRenderedTitle }: PreviewProps) {
+  const fileMenuRef = useRef<(() => MenuEntry[]) | null>(null);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, fileMenuRef);
+  const label = siteLabel(stat.name);
+  useEffect(() => {
+    onRenderedTitle?.(label);
+  }, [label, onRenderedTitle]);
+  const buildMenu = (): MenuEntry[] =>
+    entryMenu("site", {
+      ...siteMenuRows(fsPath),
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: fileOps.doTrash }],
+    });
+  fileMenuRef.current = buildMenu;
+  const ownsBar = !!actionsInTopbar;
+  const actions = <OverflowMenu items={buildMenu()} title="File actions" />;
+  return (
+    <>
+      <FileSearchField active={ownsBar} fsPath={fsPath} />
+      {ownsBar ? (
+        <TopbarActions>{actions}</TopbarActions>
+      ) : (
+        <Header fsPath={fsPath} stat={stat} onContextMenu={fileOps.onContextMenu}>
+          {actions}
+        </Header>
+      )}
+      <div className="preview-body">
+        <SiteCard
+          path={fsPath}
+          compact={IS_PREVIEW}
+          epoch={stat.mtime ?? 0}
+          onOpen={(url, data) => openSiteInTab(url, data.profile?.id ?? null)}
+        />
+      </div>
+      {fileOps.overlays}
+    </>
+  );
+}
+
+export default function Preview(props: PreviewProps) {
+  if (!props.remoteUrl && !props.stat.is_dir && isSiteName(props.fsPath)) return <SitePreview {...props} />;
+  return <FilePreview {...props} />;
+}
+
+function FilePreview({
   fsPath,
   stat,
   onRenderedTitle,

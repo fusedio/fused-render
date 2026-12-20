@@ -117,6 +117,10 @@ import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder
 import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
+import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
+import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
+import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
+import { browserPageUrl } from "@shell/workspace/browser/browser-lib";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -336,6 +340,14 @@ function LoadingScaffold({
     </>
   );
 }
+
+// The profile dialogs and the tab URL codec, for the explorer's profile
+// folders and site files (D1742): an app may not import them, so this
+// document's shell hands them over once.
+provideBrowserProfileUi({
+  dialog: (req) => openProfileDialog(req),
+  pageUrl: (web, profile) => browserPageUrl(web, profile ? { profile } : undefined),
+});
 
 // Suspense fallback for the lazy-loaded routes above. Brief on a local
 // server — most resolve within a frame or two — so this deliberately carries
@@ -1353,6 +1365,15 @@ export default function App({ config }: { config: Config }) {
         home={config.home}
       />
     );
+    // A site file where browser tabs are live opens as a browser tab in
+    // place (D1742); elsewhere its page shows the site card.
+    if (localFsPath && siteFileMayRedirect(localFsPath)) {
+      main = (
+        <SiteFileGate key={epoch + ":" + fsPath} fsPath={localFsPath}>
+          {main}
+        </SiteFileGate>
+      );
+    }
   }
 
   // ONE sidebar for every route (it replaced the per-context pair: the
