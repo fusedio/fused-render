@@ -592,6 +592,21 @@ def test_a_runner_naming_a_split_distribution_names_its_other_half(folder):
             f"{entry['companion']}.\n\n{entry['reason']}")
 
 
+def test_sherpa_onnx_pins_split_between_whisper_and_tts():
+    """The two whisper runners ride sherpa-onnx 2.x; the Kokoro runner stays on 1.x.
+
+    sherpa-onnx 2.0 removed espeak-ng (k2-fsa/sherpa-onnx#4055), so Kokoro
+    skips every word its lexicon lacks (measured on 2.0.4: a sentence of rare
+    names speaks only its dictionary words). Per-runner venvs make the split
+    possible; a tidy-up that "aligns" the pins would silently drop words from
+    speech, so the split is pinned here until a release restores the fallback.
+    """
+    spec = lambda name: _declared_specifier(os.path.join(RUNNERS_DIR, name), "sherpa-onnx")
+    assert spec("faster_whisper") == ">=2.0.4,<3"
+    assert spec("mlx_whisper") == ">=2.0.4,<3"
+    assert spec("sherpa_tts") == ">=1.13,<2"
+
+
 # -- the three diffusers_image* manifests' dependency parity -----------------
 #
 # Same shape as the onnx_embed three-way check below, for the same reason: these

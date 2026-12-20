@@ -20,6 +20,14 @@
 # version window and the companion stays unbounded because the primary's own
 # wheels pin it.
 #
+# **The ceiling stays `<2` here while the two whisper runners are on 2.x.** Each
+# runner has its own venv, so the pins can differ. sherpa-onnx 2.0 removed
+# espeak-ng (k2-fsa/sherpa-onnx#4055): Kokoro's `data_dir` is accepted and
+# ignored, and a word missing from the lexicon is SKIPPED (measured on 2.0.4:
+# "Zyrtec, Kubernetes and Ngozi met in Llanfair." speaks only "and met in",
+# 0.9s of audio instead of 3.0s on 1.13.8). Lift this when a release gives
+# Kokoro an out-of-vocabulary path again.
+#
 #   sherpa-onnx       the engine: `OfflineTts` with the Kokoro model config
 #   sherpa-onnx-core  its onnxruntime
 #   numpy             float samples -> 16-bit PCM, silence between paragraphs
