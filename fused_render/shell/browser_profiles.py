@@ -695,7 +695,14 @@ def set_store_release(fn) -> None:
 
 def purge_store(profile_id: str, root_cache_path: str | None = None) -> str:
     """Remove a DELETED profile's engine store: "removed", or "pending" when
-    the engine still holds it (then the next start removes it)."""
+    the engine still holds it (then the next start removes it).
+
+    Removed while the app runs, the registry entry stays (still `deleted`)
+    until the next start sweeps the folder once more: the engine keeps a
+    released store's Chromium profile alive until it quits and writes a few
+    files back into the folder (seen in the integrated proof, 2026-12-21:
+    README, DIPS, GCM Store — no cookies). Only the before-start sweep
+    (`root_cache_path` given) forgets the entry."""
     if not valid_id(profile_id):
         return "pending"
     entry = _read_registry()["profiles"].get(profile_id) or {}
@@ -718,10 +725,11 @@ def purge_store(profile_id: str, root_cache_path: str | None = None) -> str:
     except OSError:
         logger.warning("browser: could not remove the store %s", path, exc_info=True)
         return "pending"
-    with _LOCK:
-        reg = _read_registry()
-        reg["profiles"].pop(profile_id, None)
-        _write_registry(reg)
+    if root_cache_path is not None:
+        with _LOCK:
+            reg = _read_registry()
+            reg["profiles"].pop(profile_id, None)
+            _write_registry(reg)
     return "removed"
 
 

@@ -244,7 +244,12 @@ def test_delete_removes_the_store_when_the_engine_lets_it_go(tmp_path, monkeypat
     out, _err, _status = bp.delete(work["id"])
     assert out["store"] == "removed" and asked == [store]
     assert not os.path.exists(store)
-    assert work["id"] not in _registry()
+    # The engine may write a few files back before it quits: the entry stays
+    # `deleted` until the next start sweeps the folder once more.
+    assert _registry()[work["id"]]["deleted"]
+    os.makedirs(os.path.join(store, "GCM Store"))
+    bp.before_engine_start(os.path.dirname(store))
+    assert not os.path.exists(store) and work["id"] not in _registry()
 
 
 # ---- reconcile: changes made outside the app ------------------------------------
