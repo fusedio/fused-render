@@ -3144,7 +3144,7 @@ def start_hub_metadata_refresh() -> None:
 
 
 def _cleanup_legacy_hub_catalog() -> None:
-    """(D1721) Best-effort removal of the retired on-device Hub catalog's files
+    """(D1722) Best-effort removal of the retired on-device Hub catalog's files
     (pools, manifest, tmp/blocked state) under `<home>/hub_catalog`, keeping
     only `metadata/` (the config.json harvest, still live). Never raises."""
     try:
