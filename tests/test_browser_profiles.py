@@ -413,3 +413,62 @@ def test_last_used(tmp_path):
     assert bp.last_used() == work["id"]
     prefs.write_pref(bp.LAST_USED_PREF, "bp_000000000000")
     assert bp.last_used() == row["id"]
+
+
+# ---- the engine's lookup is cheap (D1741: AppKit's main thread) -------------------
+
+
+def test_engine_store_never_reconciles_or_moves_chats(tmp_path, monkeypatch):
+    """`engine_store` runs on the main thread as a view is made: no
+    reconcile, no chat relocation, no wait on `_LOCK` — and a profile renamed
+    in Finder (not reconciled yet) keeps its store, which goes by id."""
+    import threading
+
+    _on()
+    row = bp.ensure_default()
+    work, _ = bp.create("Work")
+
+    def slow(*_a, **_k):
+        raise AssertionError("slow work on the engine's lookup")
+
+    monkeypatch.setattr(bp, "reconcile", slow)
+    monkeypatch.setattr(bp, "_settle_move", slow)
+    monkeypatch.setattr(fs_mutate, "settle_folder_move", slow)
+    monkeypatch.setattr(claude_session_move, "relocate", slow)
+    os.rename(work["path"], str(_browser(tmp_path) / "Clients"))
+    held, out = threading.Event(), {}
+
+    def hold():
+        with bp._LOCK:
+            held.set()
+            done.wait(5)
+
+    done = threading.Event()
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        worker = threading.Thread(target=lambda: out.update(
+            work=bp.engine_store(work["id"]), unknown=bp.engine_store("bp_000000000000"),
+            bad=bp.engine_store("../x"), ready=bp.engine_ready()))
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), "engine_store waited on _LOCK"
+    finally:
+        done.set()
+        t.join(5)
+    root = os.path.join(str(tmp_path / "home"), "chromium", "profile")
+    assert out == {"work": os.path.join(root, "tab-" + work["id"]),
+                   "unknown": os.path.join(root, "tab-" + row["id"]),
+                   "bad": os.path.join(root, "tab-" + row["id"]),
+                   "ready": True}
+
+
+def test_engine_ready_needs_the_switch_and_a_profile(tmp_path):
+    assert bp.engine_ready() is False
+    _on()
+    assert bp.engine_ready() is False, "no profile yet"
+    bp.ensure_default()
+    assert bp.engine_ready() is True
+    prefs.write_pref("browser_tabs_enabled", False)
+    assert bp.engine_ready() is False

@@ -529,7 +529,7 @@ class BrowserViews:
             self.enabled = True
             self._keys = frozenset(msg["keys"])
             _install_key_monitor()
-            self._emit(bp.hello_event(self._profiles_on()))
+            self._emit(bp.hello_event(self._profiles_ready()))
             return
         if op == "bye":
             self.close_all()
@@ -604,6 +604,21 @@ class BrowserViews:
             return bool(chromium_mac.profiles_supported())
         except Exception:  # noqa: BLE001 — unknown means "no profiles"
             logger.debug("browser profiles probe failed", exc_info=True)
+            return False
+
+    @classmethod
+    def _profiles_ready(cls) -> bool:
+        """`hello.profiles` (D1741): the engine keeps profiles apart AND the
+        Browser tabs switch is on AND a default profile exists — a cheap
+        lookup (`browser_profiles.engine_ready`), never a reconcile here."""
+        if not cls._profiles_on():
+            return False
+        try:
+            from fused_render.shell import browser_profiles
+
+            return bool(browser_profiles.engine_ready())
+        except Exception:  # noqa: BLE001 — unknown means "no profiles"
+            logger.debug("browser profiles lookup failed", exc_info=True)
             return False
 
     def _create(self, vid: str, url: str | None, profile: str | None = None,

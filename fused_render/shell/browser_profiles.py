@@ -358,6 +358,26 @@ def list_profiles(include_missing: bool = False) -> list[dict]:
     """The live profiles, oldest first (the first is the DEFAULT one); with
     `include_missing`, then the ones whose folder is gone (kept 30 days)."""
     reconcile()
+    rows = _live_rows()
+    if include_missing:
+        root = fused_dir()
+        live = {r["id"] for r in rows}
+        for pid, entry in sorted(_read_registry()["profiles"].items()):
+            if (pid in live or entry.get("deleted") or not entry.get("gone_since")
+                    or entry.get("root") != root):
+                continue
+            colour = entry.get("colour") if entry.get("colour") in COLOURS else DEFAULT_COLOUR
+            rows.append(_row(pid, str(entry.get("path") or ""), colour, missing=True,
+                             name=str(entry.get("name") or "")))
+    return rows
+
+
+def _live_rows() -> list[dict]:
+    """The live profiles as the disk shows them now, WITHOUT a reconcile and
+    without `_LOCK`: the markers in `browser/`, memoised on its mtime. A
+    profile renamed in Finder is already found here under its id (the store
+    goes by id), so the engine's lookup (`engine_store`, AppKit's main
+    thread) never needs the registry brought up to date first (D1741)."""
     root_dir = browser_dir()
     try:
         stamp = os.stat(root_dir).st_mtime_ns
@@ -373,18 +393,7 @@ def list_profiles(include_missing: bool = False) -> list[dict]:
         # Oldest first; two made in the same second by the order they were made.
         live.sort(key=lambda r: (r["created"], order.get(r["id"], 0), r["name"].casefold()))
         _LIST_MEMO.update(key=key, rows=live)
-    rows = [dict(r) for r in _LIST_MEMO["rows"]]
-    if include_missing:
-        root = fused_dir()
-        live = {r["id"] for r in rows}
-        for pid, entry in sorted(_read_registry()["profiles"].items()):
-            if (pid in live or entry.get("deleted") or not entry.get("gone_since")
-                    or entry.get("root") != root):
-                continue
-            colour = entry.get("colour") if entry.get("colour") in COLOURS else DEFAULT_COLOUR
-            rows.append(_row(pid, str(entry.get("path") or ""), colour, missing=True,
-                             name=str(entry.get("name") or "")))
-    return rows
+    return [dict(r) for r in _LIST_MEMO["rows"]]
 
 
 def get(profile_id) -> dict | None:
@@ -651,15 +660,29 @@ def engine_store(profile_id=None) -> str | None:
     """The engine store folder a browser tab of `profile_id` uses: the
     profile's own `tab-<id>` (None id, an unknown id = the default profile,
     contract §2). None = the global store as before: the switch is off, or
-    there is no profile at all. Path only."""
+    there is no profile at all. Path only.
+
+    Called on AppKit's main thread as a view is made (`chromium.profile_store`
+    from `browser_views`): a cheap lookup only — no reconcile, no chat
+    relocation, no `_LOCK` (a reconcile on the server thread may hold it
+    while it carries chats). The server-side callers (the profiles routes,
+    the task listing) run the reconcile (D1741)."""
     if not enabled():
         return None
     if profile_id is not None and not valid_id(profile_id):
         profile_id = None
-    row = resolve(profile_id)
+    rows = _live_rows()
+    row = next((r for r in rows if r["id"] == profile_id), None) or (rows[0] if rows else None)
     if row is None:
         return None
     return store_dir(row["id"])
+
+
+def engine_ready() -> bool:
+    """The page may use profiles (`hello.profiles`, with the engine's own
+    support): the switch is on and a default profile exists. Main thread,
+    the same cheap lookup as `engine_store`."""
+    return enabled() and bool(_live_rows())
 
 
 def set_store_release(fn) -> None:

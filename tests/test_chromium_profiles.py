@@ -230,3 +230,95 @@ def test_the_profiles_start_up_chores_never_stop_the_engine(mac, monkeypatch):
     mac._before_engine_start("/root")                        # no hook: nothing
     _profiles_module(monkeypatch, None)
     mac._before_engine_start("/root")                        # no module: nothing
+
+
+# ---- the store release seam (one process: server thread -> main thread) -----------
+
+
+@pytest.fixture
+def main_thread(monkeypatch):
+    """Stub `Foundation.NSThread` / `PyObjCTools.AppHelper`: the caller is
+    not the main thread; `callAfter` runs its function on another thread,
+    as AppKit's run loop would."""
+    import threading
+
+    foundation = types.ModuleType("Foundation")
+    state = {"main": False, "calls": 0}
+    foundation.NSThread = types.SimpleNamespace(isMainThread=lambda: state["main"])
+    tools = types.ModuleType("PyObjCTools")
+    helper = types.ModuleType("PyObjCTools.AppHelper")
+
+    def call_after(fn):
+        state["calls"] += 1
+        threading.Thread(target=fn).start()
+
+    helper.callAfter = call_after
+    tools.AppHelper = helper
+    for name, mod in (("Foundation", foundation), ("PyObjCTools", tools),
+                      ("PyObjCTools.AppHelper", helper)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    return state
+
+
+def test_the_engine_registers_its_store_release_with_the_profiles_module(mac, monkeypatch):
+    seen = []
+    _profiles_module(monkeypatch, types.SimpleNamespace(set_store_release=seen.append))
+    mac._register_store_release()
+    assert seen == [mac.release_store]
+    mac.shutdown()
+    assert seen == [mac.release_store, None]
+
+
+def test_release_store_asks_the_engine_on_the_main_thread(mac, main_thread, monkeypatch, tmp_path):
+    monkeypatch.setattr(mac, "RELEASE_GRACE_S", 0.01)
+    monkeypatch.setattr(mac, "RELEASE_WAIT_S", 0.05)
+    eng = mac._loaded["engine"] = _Engine(str(tmp_path))
+    assert mac.release_store("/free") is True
+    assert main_thread["calls"] == 2                         # asked, then asked again after the grace
+    eng.in_use.add("/busy")
+    assert mac.release_store("/busy") is False               # still held: the next start removes it
+    main_thread["main"] = True
+    assert mac.release_store("/free") is False               # never waits on the main thread
+
+
+def test_a_deleted_profiles_store_goes_through_the_registered_release(
+        mac, main_thread, monkeypatch, tmp_path):
+    """The two halves together: `browser_profiles.delete` -> `purge_store`
+    -> the engine's `release_store` -> `isProfileInUse:`."""
+    from fused_render.shell import browser_profiles as bp
+    from fused_render.shell import prefs
+
+    _profiles_module(monkeypatch, bp)
+    monkeypatch.setenv("FUSED_RENDER_DIR", str(tmp_path / "Fused"))
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("FUSED_RENDER_BRANCH", raising=False)
+    (tmp_path / "Fused").mkdir()
+    monkeypatch.setattr(bp, "_STORE_RELEASE", None)
+    bp._RECONCILED.update(at=None, root=None)
+    bp._LIST_MEMO.update(key=None, rows=[])
+    monkeypatch.setattr(mac, "RELEASE_GRACE_S", 0.01)
+    monkeypatch.setattr(mac, "RELEASE_WAIT_S", 0.05)
+    from fused_render.server import fs_mutate
+
+    def trash(body, x_fused):
+        import shutil
+
+        shutil.rmtree(body["path"])
+        return {"ok": True}
+
+    monkeypatch.setattr(fs_mutate, "api_fs_delete", trash)
+    prefs.write_pref("browser_tabs_enabled", True)
+    bp.ensure_default()
+    busy, _ = bp.create("Busy")
+    free, _ = bp.create("Free")
+    eng = mac._loaded["engine"] = _Engine(chromium.profile_dir())
+    mac._register_store_release()
+    for row in (busy, free):
+        os.makedirs(bp.store_dir(row["id"]))
+    eng.in_use.add(bp.store_dir(busy["id"]))
+    assert bp.delete(free["id"])[0]["store"] == "removed"
+    assert not os.path.exists(bp.store_dir(free["id"]))
+    assert bp.delete(busy["id"])[0]["store"] == "pending"
+    assert os.path.isdir(bp.store_dir(busy["id"]))
+    bp.before_engine_start(chromium.profile_dir())           # the next start
+    assert not os.path.exists(bp.store_dir(busy["id"]))

@@ -1071,6 +1071,9 @@ def _stores(env, on=True):
         return f"/root/tab-{pid or 'default'}"
 
     env.monkeypatch.setattr(pkg, "profile_store", profile_store)
+    from fused_render.shell import browser_profiles
+
+    env.monkeypatch.setattr(browser_profiles, "engine_ready", lambda: True)
     return asked
 
 
@@ -1087,6 +1090,17 @@ def test_each_view_lives_in_its_profiles_store(env):
     env.sync({"id": "w1", "profile": B}, {"id": "w2", "profile": B}, {"id": "w3"})
     assert len(env.made) == 3 and env.views._views["w1"].profile == A
     assert asked == [A, B, None]
+
+
+def test_hello_says_profiles_only_with_the_switch_on_and_a_default_profile(env):
+    """`hello.profiles` = the engine keeps profiles apart AND the Browser
+    tabs switch is on AND a default profile exists (D1741)."""
+    from fused_render.shell import browser_profiles
+
+    _stores(env)
+    env.monkeypatch.setattr(browser_profiles, "engine_ready", lambda: False)
+    _hello(env)
+    assert env.events("hello")[0]["profiles"] is False
 
 
 def test_a_popup_and_a_tab_opened_from_a_page_stay_in_its_profile(env):
