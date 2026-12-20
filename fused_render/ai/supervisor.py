@@ -57,8 +57,7 @@ from dataclasses import dataclass, field
 from fused_render import _platform, _startonce, jobs
 from fused_render.crashlog import describe_exit, report_child_exit
 from fused_render._view_url_codec import canonical_fs_path
-from fused_render.ai import catalog, fit, footprints, hub_catalog, hub_metadata, hw_detect, registry
-from fused_render.ai import hub_catalog_builder
+from fused_render.ai import catalog, fit, footprints, hub_metadata, hw_detect, registry
 # Follow-up review finding 3: `job_marker`, NOT `worker_base` — this module's
 # only reason to touch `worker_base` was `JOB_ERROR_MARKER` (see
 # `_download_failure_text` below), and `worker_base` starts a permanent
@@ -69,6 +68,7 @@ from fused_render.ai import hub_catalog_builder
 # MEMORY.md). `job_marker` holds the one constant both sides need, with no
 # import-time side effects of its own.
 from fused_render.ai.runners import job_marker
+from fused_render.shell import storage
 
 logger = logging.getLogger(__name__)
 
@@ -3143,99 +3143,42 @@ def start_hub_metadata_refresh() -> None:
         lambda: threading.Thread(target=run, name="ai-hub-metadata-refresh", daemon=True))
 
 
-#: One delta per BUILT hub-catalog pool per day (SPEC docs/HUB_CATALOG_SPEC.md,
-#: "Affected Flows"). A day, not `_HUB_METADATA_REFRESH_INTERVAL_S`'s 20
-#: minutes: the spec's own measured fact is "24h delta = ~166 rows / 1
-#: request" for the biggest pool (MLX text-generation), so a tighter tick
-#: would cost real Hub requests for no benefit — nothing in a capability's
-#: pool needs to be fresher than a day for a search's ranking to be useful.
-#: Unbuilt pools are never touched by this thread at all (`_hub_catalog_
-#: refresh_tick`'s own per-capability check) — this only ever WIDENS a pool
-#: that already exists, never builds one from scratch (that is `api_hub_
-#: search`'s `ensure_build_started`, on a cache miss).
-_HUB_CATALOG_REFRESH_INTERVAL_S = 24 * 60 * 60  # 1 day
-
-_hub_catalog_refresh_thread: threading.Thread | None = None
-
-
-def _hub_catalog_refresh_tick() -> None:
-    """One sweep of every BUILT capability pool's manifest entry, refreshing
-    whichever ones are due — split out for the same testability reason
-    `_hardware_refresh_tick`/`_hub_metadata_refresh_tick` are (a test drives
-    this directly, without ever starting the thread).
-
-    "Due" is read off the pool's own manifest entry (`entry["updated"]`, the
-    timestamp `hub_catalog.write_pool` stamps on every write, including a
-    delta's own write) rather than a separate per-capability clock this
-    module would have to keep in sync — the manifest is already the single
-    source of truth for when a pool last changed, on disk, shared across
-    however many processes point at this home dir. A capability with no
-    `"updated"` entry (should not happen for a built pool, but the same
-    defensive read `pool_exists`/`is_blocked` already apply) is treated as
-    due immediately, same as a stale one.
-
-    A capability's own `refresh_capability_pool_delta` call already no-ops
-    for a missing pool or an active 429 backoff, so this sweep does not need
-    to duplicate either check — it only adds the THIRD gate, "not due yet",
-    on top."""
-    cfg = hub_catalog.load_config()
-    manifest = hub_catalog.read_manifest(cfg)
-    now = time.time()
-    for capability, entry in manifest.get("capabilities", {}).items():
-        if not isinstance(entry, dict) or not entry.get("file"):
-            continue  # never built — the daily thread never builds one
-        if hub_catalog.is_blocked(cfg, capability):
-            continue
-        updated = entry.get("updated")
-        if isinstance(updated, (int, float)) and now - updated < _HUB_CATALOG_REFRESH_INTERVAL_S:
-            continue
-        try:
-            hub_catalog_builder.refresh_capability_pool_delta(cfg, capability)
-        except Exception:  # noqa: BLE001 - one capability's failure must not stop the sweep
-            logger.exception("hub-catalog refresh failed for %s", capability)
-
-
-_hub_catalog_refresh_lock = threading.Lock()
-
-
-def start_hub_catalog_refresh() -> None:
-    """Start the daily hub-catalog delta-refresh thread, once per process —
-    modeled directly on `start_hardware_refresh`/`start_hub_metadata_refresh`
-    above (idempotent module-level handle, one sweep fires immediately so a
-    pool built in a previous run is not stuck a full day behind, then the
-    thread sleeps and re-sweeps forever). A failed sweep is logged and never
-    kills the loop, same as its two siblings."""
-    global _hub_catalog_refresh_thread
-    # Called on every AI catalog read (lazy start, no boot hook): the
-    # unlocked is_alive check is the cheap path; the lock makes two racing
-    # first calls start one thread.
-    if _hub_catalog_refresh_thread is not None and _hub_catalog_refresh_thread.is_alive():
-        return
-
-    def run() -> None:
-        while True:
-            try:
-                _hub_catalog_refresh_tick()
-            except Exception:  # noqa: BLE001 - a tick must never kill the loop
-                logger.exception("hub-catalog refresh tick failed")
-            time.sleep(_HUB_CATALOG_REFRESH_INTERVAL_S)
-
-    with _hub_catalog_refresh_lock:
-        if (_hub_catalog_refresh_thread is not None
-                and _hub_catalog_refresh_thread.is_alive()):
+def _cleanup_legacy_hub_catalog() -> None:
+    """Best-effort removal of the retired on-device Hub catalog's files
+    (pools, manifest, tmp/blocked state) under `<home>/hub_catalog`, keeping
+    only `metadata/` (the config.json harvest, still live). Never raises."""
+    try:
+        root = os.path.join(storage.home_dir(), "hub_catalog")
+        if not os.path.isdir(root):
             return
-        _hub_catalog_refresh_thread = threading.Thread(
-            target=run, name="ai-hub-catalog-refresh", daemon=True)
-        _hub_catalog_refresh_thread.start()
+        for name in os.listdir(root):
+            if name == "metadata":
+                continue
+            path = os.path.join(root, name)
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+    except Exception:  # noqa: BLE001 - cleanup is optional
+        logger.exception("legacy hub-catalog cleanup failed")
+
+
+_legacy_cleanup_done = False
 
 
 def start_hub_refreshers() -> None:
-    """Lazy start of the two Hub refresh threads (metadata sweep, daily catalog
-    delta). Neither runs at boot: the first AI catalog read starts them,
-    idempotently and cheaply on every later call. The one place both are
-    listed; add any further Hub refresher here."""
+    """Lazy start of the Hub metadata refresh thread, plus a one-time
+    (per process) cleanup of the retired Hub catalog's files. Does not run at
+    boot: the first AI catalog read starts it, idempotently and cheaply on
+    every later call. The one place Hub refreshers are listed."""
+    global _legacy_cleanup_done
     start_hub_metadata_refresh()
-    start_hub_catalog_refresh()
+    if not _legacy_cleanup_done:
+        _legacy_cleanup_done = True
+        _cleanup_legacy_hub_catalog()
 
 
 #: How long `unload_all` waits for an in-progress eviction's `_terminate` to
