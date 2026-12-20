@@ -93,9 +93,10 @@ def test_sync_normalizes_each_view():
     w1, w2, w3 = msg["views"]
     assert w1 == {"id": "w1", "url": "https://github.com/", "rect": (200, 36, 800, 600),
                   "holes": [(180, 120, 260, 180, 12), (0, 0, 10, 10, 0)],
-                  "block": True, "dim": (0, 0, 0, 0.5)}
+                  "block": True, "dim": (0, 0, 0, 0.5), "profile": None}
     # Not a web address: an empty view, never a `javascript:` load.
-    assert w2 == {"id": "w2", "url": None, "rect": None, "holes": [], "block": False, "dim": None}
+    assert w2 == {"id": "w2", "url": None, "rect": None, "holes": [], "block": False, "dim": None,
+                  "profile": None}
     # Thinner than a pixel is no rectangle; a colour with no alpha is no dim.
     assert w3["rect"] is None and w3["dim"] is None
 
@@ -149,10 +150,10 @@ def test_state_caps_what_a_page_can_send():
 
 def test_an_open_event_names_only_a_web_address():
     assert bp.open_event("https://example.com/", None, None) == {
-        "type": "open", "url": "https://example.com/", "view": None, "from": None}
+        "type": "open", "url": "https://example.com/", "view": None, "from": None, "profile": None}
     # A popup that starts blank: a view, no address yet.
     assert bp.open_event("about:blank", "p1", "w1") == {
-        "type": "open", "url": None, "view": "p1", "from": "w1"}
+        "type": "open", "url": None, "view": "p1", "from": "w1", "profile": None}
 
 
 # ---- what a web page may do -----------------------------------------------------
@@ -366,7 +367,8 @@ def test_numbers_and_keys_that_would_raise_are_just_refused():
     big = "9" * 400
     assert bp.parse_message('{"op":"sync","dpr":%s,"views":[{"id":"w1","rect":[0,0,%s,10]}]}' % (big, big)) == {
         "op": "sync", "dpr": None,
-        "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None}]}
+        "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None,
+                   "profile": None}]}
     assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
 
 
@@ -403,3 +405,29 @@ def test_shot_event_refuses_a_picture_too_big_to_carry(monkeypatch):
     monkeypatch.setattr(bp, "MAX_SHOT", 8)
     png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
     assert bp.shot_event("w1", 1, json.dumps({"data": png}), None)["data"] is None
+
+
+# ---- browser profiles (D1741 / SPEC BT-15) ------------------------------------------
+
+def test_a_view_names_its_profile_by_id_and_a_bad_one_drops_the_view():
+    msg = bp.parse_message(_msg(op="sync", views=[
+        {"id": "w1", "profile": "bp_0123456789ab"},
+        {"id": "w2", "profile": None},
+        {"id": "w3"},
+        {"id": "w4", "profile": "/Users/x/.cookies"},     # a path is never a profile
+        {"id": "w5", "profile": "bp_0123456789ab\n"},
+        {"id": "w6", "profile": 7},
+    ]))
+    assert [(v["id"], v["profile"]) for v in msg["views"]] == [
+        ("w1", "bp_0123456789ab"), ("w2", None), ("w3", None)]
+
+
+def test_hello_says_whether_the_engine_keeps_profiles_apart():
+    assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}
+    assert bp.hello_event(0)["profiles"] is False
+
+
+def test_an_open_event_carries_only_a_profile_id():
+    assert bp.open_event("https://a.example/", None, "w1", "bp_0123456789ab")["profile"] == \
+        "bp_0123456789ab"
+    assert bp.open_event("https://a.example/", None, "w1", "../x")["profile"] is None

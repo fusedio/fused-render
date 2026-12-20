@@ -63,6 +63,11 @@ _SIG_POLICY_RESPONSE = b"q@:@@ZZ@"
 # FRNavigationPolicy (FRChromiumView.h)
 POLICY_ALLOW, POLICY_CANCEL, POLICY_DOWNLOAD = 0, 1, 2
 
+#: The browser-profile initialiser (D1741 / SPEC BT-15): an engine whose
+#: view answers it keeps each profile's cookies in a store of its own; an
+#: older one has none, and every browser tab uses the global store.
+PROFILE_SEL = b"initWithFrame:engine:profilePath:"
+
 # Chromium's context-menu commands arrive under WebKit's identifiers (the
 # framework translates), so `window_policy.context_menu_item` applies as is.
 
@@ -120,6 +125,7 @@ def _load() -> None:
     # the file mode is what guards the profile (cookies, local storage).
     os.makedirs(cache, mode=0o700, exist_ok=True)
     os.chmod(cache, 0o700)
+    _before_engine_start(cache)
     from fused_render import browser_policy
     from fused_render.mac_window import THEME_HANDLER_NAME, USER_AGENT_MARKER
 
@@ -136,8 +142,49 @@ def _load() -> None:
     logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
 
 
+def _before_engine_start(cache: str) -> None:
+    """The browser profiles' chores that must run while no context holds
+    a store (the Personal cookie migration, deleting stores marked
+    deleted): `fused_render.shell.browser_profiles.before_engine_start`,
+    when that module is there. Nothing it does may stop the engine."""
+    try:
+        from fused_render.shell import browser_profiles
+    except ImportError:
+        return
+    hook = getattr(browser_profiles, "before_engine_start", None)
+    if hook is None:
+        return
+    try:
+        hook(cache)
+    except Exception:  # noqa: BLE001 — the engine starts regardless
+        logger.exception("browser profiles: start-up chores failed")
+
+
 def engine():
     return _loaded.get("engine")
+
+
+def profiles_supported() -> bool:
+    """Does this process's engine keep browser profiles apart? The engine is
+    up and its view answers `PROFILE_SEL` (the probe style of
+    `canvas_layout_shot_mac.DEVTOOLS_SEL`)."""
+    if engine() is None:
+        return False
+    try:
+        view_cls = objc.lookUpClass("FRChromiumView")
+    except objc.nosuchclass_error:
+        return False
+    return bool(view_cls.instancesRespondToSelector_(PROFILE_SEL))
+
+
+def profile_in_use(store: str) -> bool:
+    """Does a view (or a browser still closing) hold the store at
+    ``store``? Unknown (an old engine, no engine) counts as in use: a store
+    is only deleted on a certain NO."""
+    eng = engine()
+    if eng is None or not eng.respondsToSelector_(b"isProfileInUse:"):
+        return True
+    return bool(eng.isProfileInUse_(store))
 
 
 def shutdown() -> None:
@@ -151,11 +198,28 @@ def shutdown() -> None:
             logger.debug("chromium shutdown failed", exc_info=True)
 
 
-def make_view(frame) -> object:
+def make_view(frame, profile_path: str | None = None) -> object:
     """A fresh `FRChromiumView` for a window (no browser yet: `loadRequest:`
-    or a popup adoption creates it)."""
+    or a popup adoption creates it). ``profile_path``: the browser profile
+    store its cookies and site data live in (`chromium.profile_store`);
+    None = the global store. A store the engine cannot use is a
+    RuntimeError, never the global store instead (D1741 / SPEC BT-15)."""
     view_cls = objc.lookUpClass("FRChromiumView")
-    return view_cls.alloc().initWithFrame_engine_(frame, engine())
+    if not profile_path:
+        return view_cls.alloc().initWithFrame_engine_(frame, engine())
+    if not profiles_supported():
+        raise RuntimeError("this engine has no browser profiles")
+    store = engine().validProfilePath_(profile_path)
+    if store is None:
+        raise RuntimeError(f"not a profile store of this engine: {profile_path}")
+    profile_path = str(store)
+    # Owner-only, as the root (`_load`): the store holds a profile's logins.
+    os.makedirs(profile_path, mode=0o700, exist_ok=True)
+    os.chmod(profile_path, 0o700)
+    view = view_cls.alloc().initWithFrame_engine_profilePath_(frame, engine(), profile_path)
+    if view is None:
+        raise RuntimeError(f"the engine refused the profile store {profile_path}")
+    return view
 
 
 def make_delegate(manager, window):
