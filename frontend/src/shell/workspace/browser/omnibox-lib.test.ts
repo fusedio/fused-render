@@ -716,13 +716,33 @@ describe("the field's selection", () => {
     expect(omniReducer(typed, { type: "arrow", dir: -1, rows }).sel).toBe(2);
   });
 
-  test("Esc closes and restores what was typed; a second Esc is not the list's", () => {
+  test("Esc on an arrowed row: back to what was typed (and its fill), the list stays up on row 1", () => {
     const arrowed = omniReducer(typed, { type: "arrow", dir: 1, rows });
-    const esc = omniReducer(arrowed, { type: "escape" });
+    const back = omniReducer(arrowed, { type: "escape" });
+    expect(back).toMatchObject({ open: true, temp: null, sel: 0, selKey: null, fill: "github.com" });
+    expect(shownText(back)).toBe("github.com");
+    // The empty field's list: back to nothing selected.
+    const zero = omniReducer(OMNI_IDLE, { type: "type", text: "", fill: null, open: true, zero: true });
+    const zeroBack = omniReducer(omniReducer(zero, { type: "arrow", dir: 1, rows }), { type: "escape" });
+    expect(zeroBack).toMatchObject({ open: true, sel: -1, temp: null });
+    expect(shownText(zeroBack)).toBe("");
+  });
+
+  test("Esc with the list up and no row's text: it closes, the field is what was typed; the next Esc is not the list's", () => {
+    const arrowed = omniReducer(typed, { type: "arrow", dir: 1, rows });
+    const esc = omniReducer(omniReducer(arrowed, { type: "escape" }), { type: "escape" });
     expect(esc.open).toBe(false);
     expect(shownText(esc)).toBe("gi");
     expect(omniReducer(esc, { type: "escape" })).toBe(esc);
     expect(omniReducer(esc, { type: "arrow", dir: 1, rows })).toBe(esc);
+  });
+
+  test("blur: the list goes, the field keeps what was typed (no fill, no row's text)", () => {
+    const arrowed = omniReducer(typed, { type: "arrow", dir: 1, rows });
+    const out = omniReducer(arrowed, { type: "blur" });
+    expect(out).toMatchObject({ open: false, fill: null, temp: null, typed: "gi" });
+    expect(shownText(out)).toBe("gi");
+    expect(omniReducer(out, { type: "blur" })).toBe(out);
   });
 
   test("typing resets the selection to row 1", () => {

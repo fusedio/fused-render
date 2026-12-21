@@ -1383,7 +1383,7 @@ describe("web chats", () => {
     expect(webChatHref(t)).toBe(tab);
     expect(placeTabHref(t)).toBe(tab);
     // Blank last page: the tab opens blank, still attached.
-    expect(webChatHref({ ...t, web: { ...web, last_url: "" } })).toBe(browserTabHref(null, web.profile, "s-1"));
+    expect(webChatHref({ ...t, web: { ...web, last_url: "" } })).toBe(browserTabHref("https://www.google.com/", web.profile, "s-1") + "&start=1");
     // Not a web chat, or no session yet: no tab of its own.
     expect(webChatHref({ session_id: "s-1", web: null })).toBeNull();
     expect(webChatHref({ session_id: "", web })).toBeNull();

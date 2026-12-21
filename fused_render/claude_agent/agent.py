@@ -2914,6 +2914,23 @@ def _terminal_tools_supported() -> bool:
     return bool(_origin())
 
 
+def _browser_tools_supported() -> bool:
+    """Whether this run gets the browser tools (permission_server.BROWSER_*,
+    D1745): a server origin to call, the macOS desktop app (the only place a
+    browser tab exists) and the Browser tabs switch on (`browser_tabs_enabled`
+    stored True in `<home>/prefs.json`, read with the stdlib like
+    `_canvases_pref`). Never pre-allowed: each call asks on its card."""
+    if not _origin() or sys.platform != "darwin" \
+            or not os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
+        return False
+    try:
+        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
+            prefs = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return isinstance(prefs, dict) and prefs.get("browser_tabs_enabled") is True
+
+
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.
 S3_TOOLS = ("s3_search", "s3_read")
 # permission_server.ENVS_TOOL: the Fused environments list, offered and
@@ -3231,6 +3248,11 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         # must be in THIS dict to reach the server — and absent otherwise,
         # which is what keeps the tools out of the roster.
         server_env["FUSED_RENDER_TERMINAL_ORIGIN"] = _origin()
+    if approve and not handoff_dir and _browser_tools_supported():
+        # The switch for the browser tools (permission_server.BROWSER_*, D1745),
+        # same shape as the terminal one. Only where the approval card asks
+        # (they are never pre-allowed), and never in a read-only breakout.
+        server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
     if s3:
         # The switch for the S3 tools (permission_server.S3_*), same
         # shape as the terminal one, plus where this run's saved ranges go.

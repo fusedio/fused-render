@@ -56,6 +56,10 @@ const SHORTCUTS_MAX = 500;
 const VISIT_COUNT_EVERY_S = 30 * 60;
 
 let history: BrowserHistory = { visits: [], shortcuts: [] };
+// The sign-in hosts the server names (`browser_sites.SIGNIN_HOSTS`): their
+// pages are never offered (D1742), this document's fresh visits included.
+let signinHosts: ReadonlySet<string> = new Set();
+let signinKnown = false;
 let historyAt = 0;
 let historyLoading = false;
 // The profile the copy above is of (null: the shared history).
@@ -112,14 +116,24 @@ export function omniProfile(): string | null {
   return tabProfile(location.href, defaultProfileId());
 }
 
+/** Is `url` a page the suggestions may offer: not on a sign-in host? */
+function offered(url: string): boolean {
+  if (signinHosts.size === 0) return true;
+  try {
+    return !signinHosts.has(new URL(url).hostname.toLowerCase().replace(/\.$/, ""));
+  } catch {
+    return true;
+  }
+}
+
 /** The history as read, in the one form: canonical urls, forgotten pages
- *  out, the caps kept. */
+ *  and sign-in pages out, the caps kept. */
 function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
   const visits: BrowserHistory["visits"] = [];
   const seen = new Set<string>();
   for (const v of Array.isArray(h?.visits) ? h.visits : []) {
     const url = typeof v?.url === "string" ? canonUrl(v.url) : null;
-    if (!url || forgotten.has(url) || seen.has(url)) continue;
+    if (!url || forgotten.has(url) || seen.has(url) || !offered(url)) continue;
     seen.add(url);
     visits.push({ ...v, url });
     if (visits.length >= VISITS_MAX) break;
@@ -128,11 +142,45 @@ function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
   for (const s of Array.isArray(h?.shortcuts) ? h.shortcuts : []) {
     if (typeof s?.href !== "string" || typeof s?.text !== "string") continue;
     const href = s.kind === "url" ? canonUrl(s.href) : s.href;
-    if (!href || forgotten.has(href)) continue;
+    if (!href || forgotten.has(href) || (s.kind === "url" && !offered(href))) continue;
     shortcuts.push({ ...s, href });
     if (shortcuts.length >= SHORTCUTS_MAX) break;
   }
   return { visits, shortcuts };
+}
+
+/** The sign-in hosts a history read names: kept, and the local copy's rows
+ *  on them dropped at once. */
+function takeSigninHosts(h: BrowserHistory | null | undefined): void {
+  if (!Array.isArray(h?.signin_hosts)) return;
+  signinHosts = new Set(h.signin_hosts.filter((x): x is string => typeof x === "string"));
+  signinKnown = true;
+  history = {
+    visits: history.visits.filter((v) => offered(v.url)),
+    shortcuts: history.shortcuts.filter((s) => s.kind !== "url" || offered(s.href)),
+  };
+}
+
+/** Read `profile`'s history again (null: the shared one). */
+function refreshHistory(profile: string | null): void {
+  historyLoading = true;
+  const startedAt = writes;
+  getBrowserHistory({ profile })
+    .then((h) => {
+      takeSigninHosts(h);
+      // A local write landed meanwhile: this read may predate it. Kept as
+      // it is; the next focus reads again. Another profile's answer is never
+      // this copy.
+      if (writes === startedAt && historyProfile === profile) {
+        history = cleanHistory(h);
+        historyAt = Date.now();
+      }
+      changed();
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      historyLoading = false;
+    });
 }
 
 /** Read the history, the desk and the recents again, each unless it was read
@@ -148,23 +196,7 @@ export function refreshOmniData(home: string | null, canvasesOn: boolean): void 
     historyAt = 0;
     forgotten.clear();
   }
-  if (!historyLoading && now - historyAt >= FRESH_MS) {
-    historyLoading = true;
-    const startedAt = writes;
-    getBrowserHistory({ profile })
-      .then((h) => {
-        // A local write landed meanwhile: this read may predate it. Kept as
-        // it is; the next focus reads again.
-        if (writes !== startedAt || historyProfile !== profile) return;
-        history = cleanHistory(h);
-        historyAt = Date.now();
-        changed();
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        historyLoading = false;
-      });
-  }
+  if (!historyLoading && now - historyAt >= FRESH_MS) refreshHistory(profile);
   if (!deskLoading && now - deskAt >= CATALOG_FRESH_MS) {
     deskLoading = true;
     getCurrentApps()
@@ -319,24 +351,31 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   const url = canonUrl(v.url);
   if (!url) return;
   const bump = v.bump !== false;
-  const visits = [...history.visits];
-  const i = visits.findIndex((x) => x.url === url);
-  if (i !== -1) {
-    const was = visits[i];
-    // Counted as the server counts it: once per 30 minutes unless typed (D1740).
-    const count = was.count + (v.typed || nowSeconds() - was.last >= VISIT_COUNT_EVERY_S ? 1 : 0);
-    const next = bump
-      ? { ...was, title: v.title || was.title, count, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
-      : { ...was, title: v.title || was.title };
-    visits.splice(i, 1);
-    if (bump) visits.unshift(next);
-    else visits.splice(i, 0, next);
-  } else if (bump) {
-    visits.unshift({ url, title: v.title, count: 1, typed: v.typed ? 1 : 0, last: nowSeconds() });
+  // A visit before the sign-in hosts are known reads the history (and with
+  // it those hosts), not waiting for a focus of the field.
+  if (!signinKnown && !historyLoading) refreshHistory(omniProfile());
+  // A sign-in page is still sent (the server's record) but never kept here
+  // to be offered.
+  if (offered(url)) {
+    const visits = [...history.visits];
+    const i = visits.findIndex((x) => x.url === url);
+    if (i !== -1) {
+      const was = visits[i];
+      // Counted as the server counts it: once per 30 minutes unless typed (D1740).
+      const count = was.count + (v.typed || nowSeconds() - was.last >= VISIT_COUNT_EVERY_S ? 1 : 0);
+      const next = bump
+        ? { ...was, title: v.title || was.title, count, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
+        : { ...was, title: v.title || was.title };
+      visits.splice(i, 1);
+      if (bump) visits.unshift(next);
+      else visits.splice(i, 0, next);
+    } else if (bump) {
+      visits.unshift({ url, title: v.title, count: 1, typed: v.typed ? 1 : 0, last: nowSeconds() });
+    }
+    forgotten.delete(url);
+    writes += 1;
+    history = { ...history, visits: visits.slice(0, VISITS_MAX) };
   }
-  forgotten.delete(url);
-  writes += 1;
-  history = { ...history, visits: visits.slice(0, VISITS_MAX) };
   if (via) {
     void postProfileVisit({ profile: via.profile, url, title: v.title, typed: v.typed, bump, chat: via.chat })
       .then((r) => {
@@ -371,13 +410,16 @@ export function learnShortcut(s: { text: string; kind: ShortcutKind; href: strin
   const href = s.kind === "url" ? canonUrl(s.href) : s.href;
   if (!href) return;
   const text = s.text.trim().toLowerCase();
-  const shortcuts = [...history.shortcuts];
-  const i = shortcuts.findIndex((x) => x.text === text && x.href === href);
-  const was: BrowserShortcut | undefined = i === -1 ? undefined : shortcuts[i];
-  if (i !== -1) shortcuts.splice(i, 1);
-  shortcuts.unshift({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, n: (was?.n ?? 0) + 1, last: nowSeconds() });
-  writes += 1;
-  history = { ...history, shortcuts: shortcuts.slice(0, SHORTCUTS_MAX) };
+  // A pick of a sign-in page is still sent, never kept here to be offered.
+  if (s.kind !== "url" || offered(href)) {
+    const shortcuts = [...history.shortcuts];
+    const i = shortcuts.findIndex((x) => x.text === text && x.href === href);
+    const was: BrowserShortcut | undefined = i === -1 ? undefined : shortcuts[i];
+    if (i !== -1) shortcuts.splice(i, 1);
+    shortcuts.unshift({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, n: (was?.n ?? 0) + 1, last: nowSeconds() });
+    writes += 1;
+    history = { ...history, shortcuts: shortcuts.slice(0, SHORTCUTS_MAX) };
+  }
   const profile = omniProfile();
   void postBrowserShortcut({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, ...(profile ? { profile } : {}) }).catch(() => undefined);
 }

@@ -77,11 +77,14 @@ export interface OmniAria {
 }
 
 export interface Omnibox {
-  /** The field has the keyboard (its text is this hook's). */
+  /** The field's text is this hook's: it has the keyboard, or it lost it
+   *  holding text the reader typed and did not send (kept until Esc, the
+   *  tab navigating, or the reader clearing it — Chrome's rule, D1740). */
   editing: boolean;
   /** What the field shows while editing. */
   value: string;
-  /** The field took the keyboard showing `text` (all of it selected). */
+  /** The field took the keyboard showing `text` — or, holding unsent text
+   *  from before, that text (the list stays down until a key). */
   focus(text: string): void;
   /** The page put the keyboard in the field itself (mount, the tab shown
    *  again, ⌘L) — where the focus event may come late or never (a window
@@ -89,12 +92,21 @@ export interface Omnibox {
    *  edited; a blank tab's empty field lists its rows; else the list goes. */
   wake(text: string): void;
   change(e: ChangeEvent<HTMLInputElement>): void;
+  /** The field lost the keyboard: the list goes; text the reader typed and
+   *  did not send stays in the field, anything else goes back to the page. */
   blur(): void;
+  /** The tab navigated: unsent text the field kept while it had no keyboard
+   *  goes (the field shows the page again). A field being typed in keeps it. */
+  discard(): void;
+  /** The page sent the field's text (or loaded another page): it is spent,
+   *  so losing the keyboard next puts the page's address back. */
+  sent(): void;
   /** A key in the field: true when the list used it. */
   key(e: KeyboardEvent<HTMLInputElement>): boolean;
   /** The list goes, the text stays (a pick elsewhere). */
   close(): void;
-  /** The field shows `text` again, the list down (the second Esc). */
+  /** The field shows `text` again, the list down (the Esc after the list's
+   *  own), and it counts as not edited. */
   restore(text: string): void;
   /** The combobox's ARIA, for the input (none while off). */
   aria: OmniAria;
@@ -132,6 +144,11 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
   const held = useRef(false);
   // The pointer is over the list: rows landing then only append.
   const hovering = useRef(false);
+  // The text the field began with (the page's address): typed text that is
+  // still this is not the reader's own.
+  const began = useRef("");
+  // The field lost the keyboard holding the reader's unsent text (`blur`).
+  const kept = useRef(false);
   // Made with the handlers (below), once.
   const pickRef = useRef<(row: OmniRow, newTab: boolean) => void>(() => {});
   const dataArrived = useRef<() => void>(() => {});
@@ -227,16 +244,28 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
 
     const close = () => dispatch({ type: "close" });
 
+    function discard() {
+      if (!kept.current) return;
+      kept.current = false;
+      stopFiles();
+      setEditing(false);
+      editingRef.current = false;
+      close();
+    }
+
     const begin = (text: string) => {
       setEditing(true);
       editingRef.current = true;
       held.current = false;
+      began.current = text;
+      kept.current = false;
       const { home, canvasesOn, blank } = optsRef.current;
       refreshOmniData(home, canvasesOn);
+      // Now, not at the next render: a wake right after reads it.
+      typedRef.current = text;
       // A page's address on focus lists nothing until the reader edits it;
       // a blank tab's empty field lists its zero-text rows.
       if (!text && blank) return zeroList();
-      typedRef.current = text;
       rowsRef.current = [];
       setRows([]);
       dispatch({ type: "type", text, fill: null, open: false });
@@ -244,13 +273,24 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
 
     handlers.current = {
       focus: (text) => {
-        if (optsRef.current.enabled) begin(text);
+        if (!optsRef.current.enabled) return;
+        // Back to text it kept: that text, the list down until a key.
+        if (kept.current && editingRef.current) {
+          kept.current = false;
+          held.current = true;
+          refreshOmniData(optsRef.current.home, optsRef.current.canvasesOn);
+          return;
+        }
+        begin(text);
       },
       wake: (text) => {
         if (!optsRef.current.enabled) return;
         if (!editingRef.current) return begin(text);
+        kept.current = false;
         // ⌘L on a blank tab's empty field: its list; with text, the list goes.
-        if (!stRef.current.typed.trim() && optsRef.current.blank) {
+        // (The text as last set, not as last rendered: a focus just before
+        // may not have rendered yet.)
+        if (!typedRef.current.trim() && optsRef.current.blank) {
           held.current = false;
           refreshOmniData(optsRef.current.home, optsRef.current.canvasesOn);
           return zeroList();
@@ -266,9 +306,23 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
       },
       blur: () => {
         stopFiles();
+        const typed = stRef.current.typed;
+        // Typed and not sent: it stays, without its fill or a row's text.
+        if (editingRef.current && typed.trim() && typed !== began.current) {
+          kept.current = true;
+          held.current = true;
+          dispatch({ type: "blur" });
+          return;
+        }
+        kept.current = false;
         setEditing(false);
         editingRef.current = false;
         close();
+      },
+      discard,
+      sent: () => {
+        if (kept.current) return discard();
+        began.current = stRef.current.typed;
       },
       key: (e) => {
         if (!optsRef.current.enabled) return false;
@@ -302,9 +356,11 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
           if (row) pick(row, isMod(e));
           return true;
         }
-        if (e.key === "Escape" && s.open) {
+        // Esc: a row's text the arrows put in the field goes first (the
+        // list stays), then the list; the rest of the ladder is the page's.
+        if (e.key === "Escape" && (s.open || s.temp !== null)) {
           e.preventDefault();
-          held.current = true;
+          if (s.temp === null) held.current = true;
           dispatch({ type: "escape" });
           return true;
         }
@@ -332,6 +388,8 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
       restore: (text) => {
         stopFiles();
         typedRef.current = text;
+        began.current = text;
+        kept.current = false;
         held.current = true;
         rowsRef.current = [];
         setRows([]);
@@ -351,6 +409,8 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
       }
       stopFiles();
       close();
+      // Picked is sent: the field's text is spent.
+      began.current = s.typed;
       optsRef.current.onPick(row, { newTab, typed: row.kind === "go" || row.kind === "url" });
     }
     pickRef.current = pick;

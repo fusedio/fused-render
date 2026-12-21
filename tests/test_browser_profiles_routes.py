@@ -164,7 +164,10 @@ def test_visit_and_site_file(client, tmp_path):
     assert r.json() == {"site": {"key": "en.wikipedia.org", "path": path}}
     r = client.get("/api/browser/site-file", params={"path": path})
     body = r.json()
-    assert body["site"] == "en.wikipedia.org" and body["title"] == "Cat"
+    # The file's title names the site (a deep page never does); the page's
+    # own title is the visit's, cleaned.
+    assert body["site"] == "en.wikipedia.org" and body["title"] == "en.wikipedia.org"
+    assert body["visits"][0]["title"] == "Cat"
     assert body["profile"] == {"id": pid, "name": "Personal", "colour": "blue"}
     assert client.post("/api/browser/visit", headers=H,
                        json={"profile": pid, "url": "about:blank"}).json() == {"site": None}
