@@ -6311,8 +6311,8 @@ Amends D411, D1413.
 
 ## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
 Amended by D1743.
-- **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files.
-- **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown.
+- **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files. Every new tab opens Google marked `start=1`, field focused and selected; that load is no visit. The field clicks, Escapes and blurs as Chrome's omnibox (`omnibox_view_views.cc`).
+- **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown. Owner: "by default we should open in google.com", "check chrome we follow that behaviour".
 
 ## D1734: The left bar lists every task in progress, from anywhere (2026-12-21)
 Amends D1661.

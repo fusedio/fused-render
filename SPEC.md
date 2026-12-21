@@ -15042,7 +15042,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   `window.open` — where it used to leave for the default browser: the host's
   open rule, and under it the native window's own link policy, so a plain
   anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
-  (WS-44), under Files: a blank tab with the keyboard in its address field;
+  (WS-44), under Files: a new tab on the start page (BT-14) with the
+  keyboard in its address field;
   the left bar's copy of the menu (WS-62) has no such row. (c)
   A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
   middle click, the right-click menu's "Open Link in New Tab" — one per press
@@ -15055,13 +15056,13 @@ links go to the default browser (§12), and nothing of this section is drawn.
   field, "Open in default browser". The field shows where the page really is
   — a page moved to `about:blank` or a `blob:` address shows that, never the
   address it had before, and a `user:password@` part is left out; a press
-  selects it all. While it is edited its suggestions stand under it (BT-14)
+  from outside it selects it all (BT-14). While it is edited its suggestions stand under it (BT-14)
   and ↩ opens the selected row — row 1 unless the arrows moved — ⌘↩ (Ctrl+↩
   off a Mac) the same in a new tab. With the list down ↩ goes to the text (a
   dotted name gets `https://`; a loopback address, an IP or a bare host with a
   port `http://`; anything that is no address a web search) and gives the
-  keyboard to the page. Esc first closes the list and puts back what was
-  typed; the next Esc puts the address back. ⌘L puts the keyboard in it
+  keyboard to the page. Esc steps back as Chrome's (BT-14). ⌘L puts the
+  keyboard in it
   from anywhere in the tab, the web page included. A thin line under the bar
   runs while the page loads (still, under reduced motion).
 - **BT-4 The tab.** Its label is the page's title (the site's host before a
@@ -15208,13 +15209,36 @@ links go to the default browser (§12), and nothing of this section is drawn.
   tab's page in the same tab (or shows the tab already on it), and from a tab
   on a page opens by the open rules (a new tab, or the tab already on it). A
   blank tab's empty field lists the most used pages and the recent apps,
-  canvases and files, by itself, nothing selected; a tab on a page lists
-  nothing until its address is edited. Nothing typed goes to the search
+  canvases and files, by itself, nothing selected (an untouched start page
+  is a blank tab here, and for what replaces a blank tab); a tab on a page
+  lists nothing until its address is edited. Nothing typed goes to the search
   engine before ↩. The list goes on a pick, Esc, the field or the window
   losing the keyboard, the tab hidden, ⌘L with text in the field; it comes
   back only on a key or a focus. The history is the server's
   (`~/.fused-render/browser-history.json`; per profile while profiles are
-  live, BT-17): at most 2000 pages and 500 picks (D1740).
+  live, BT-17): at most 2000 pages and 500 picks.
+  THE START PAGE: every door that makes a new browser tab by hand (the +
+  menu's Browser and its profile rows, Add profile's new tab, the profile
+  circle's new tab, the explorer's "New browser tab") opens
+  `https://www.google.com/` marked `start=1`: the field focused, its whole
+  address selected, the list down until a key, the page loading under it
+  (the web view never takes the keyboard on that load). That first load,
+  redirects included, is no visit — nothing counted, no History row, no
+  suggestion, no chat origin moved — and neither is a reload or a restore of
+  a tab still marked. The mark goes at the reader's first navigation (the
+  field, a link, a search on the page); a later visit to Google counts. A
+  blank `/browser` (a popup, a sign-in window, an old tab) stays blank; a
+  link, a site file, a chat's door, a History row or a popup is never a
+  start page. THE FIELD'S CLICKS, AS CHROME'S: a click (or right-click)
+  while the field does not have the keyboard — the web view had it, or
+  anything else — selects it all on release, unless the press dragged a
+  selection; with the keyboard it is a plain text field (caret, double-click
+  a word, triple-click all); ⌘L always selects it all. Esc: a row's text the
+  arrows put in the field goes back to what was typed, the list staying;
+  then the list closes; then edited text goes back to the page's address,
+  all selected; then the keyboard goes to the page. Text typed and not sent
+  stays in the field when the reader clicks into the page (the list closes),
+  until Esc, the tab navigating or the reader clearing it (D1740).
 - **BT-15 Profiles.** Every browser tab belongs to a profile, as in Chrome.
   A profile is a folder directly in `<workspace>/browser/` holding a marker
   (`.fused/profile.json`: `bp_` + 12 hex id, colour); a plain folder there
