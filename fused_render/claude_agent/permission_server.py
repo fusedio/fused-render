@@ -1648,7 +1648,8 @@ def _handle_browser(name: str, args: dict) -> dict:
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
     if chat:
         body["chat"] = chat
-    for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label"):
+    for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
+                "accept"):
         if key in args:
             body[key] = args[key]
     try:
@@ -1709,11 +1710,15 @@ BROWSER_SCHEMAS = [
         "description": (
             "Click an element of the page (a link, a button, a box with a click "
             "handler such as a fare or a card) with a real mouse click at its "
-            "centre, wait for the page to settle, and read it again. Pass its ref, "
-            "or its visible text when no ref fits." + _BROWSER_COMMON),
+            "centre, wait for the page to settle (redirects included), and read it "
+            "again. Pass its ref, or its visible text when no ref fits. A new tab "
+            "it opens becomes this chat's tab (browser_back returns); a page "
+            "dialog it opens is answered (alerts OK, confirms cancelled unless "
+            "accept) and its text is in the answer." + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
             "ref": _ref_prop(),
-            "text": {"type": "string", "description": "The visible text to click, instead of a ref."}}},
+            "text": {"type": "string", "description": "The visible text to click, instead of a ref."},
+            "accept": {"type": "boolean", "description": "Answer OK to a confirm dialog this click opens."}}},
     },
     {
         "name": "browser_type",
@@ -1728,6 +1733,7 @@ BROWSER_SCHEMAS = [
                 "ref": _ref_prop("The field's ref from the last snapshot."),
                 "text": {"type": "string", "description": "The text to type."},
                 "submit": {"type": "boolean", "description": "Press Enter after typing."},
+                "accept": {"type": "boolean", "description": "Answer OK to a confirm dialog the submit opens."},
             },
             "required": ["ref", "text"],
         },
@@ -1746,7 +1752,8 @@ BROWSER_SCHEMAS = [
             "Press one key in the page, on the focused element: \"Enter\", "
             "\"Escape\", \"Tab\", \"ArrowDown\", \"Shift+Tab\"…" + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
-            "key": {"type": "string", "description": "The key, with modifiers joined by +."}},
+            "key": {"type": "string", "description": "The key, with modifiers joined by +."},
+            "accept": {"type": "boolean", "description": "Answer OK to a confirm dialog the key opens."}},
             "required": ["key"]},
     },
     {

@@ -15364,7 +15364,14 @@ links go to the default browser (§12), and nothing of this section is drawn.
   on a navigation or after 20 s. The chat is told to use the tools by
   default for anything live web content could answer or do, to do the
   steps itself, and to stop only at passwords, payment details and a final
-  irreversible submit, where it highlights and asks. "On screen" is the
+  irreversible submit, where it highlights and asks. A call waits for the
+  final page through server and client redirects. A click or key that
+  opens a new tab (`target=_blank`, `window.open`) counts as a press for
+  the tab gate, and the chat follows the new tab (`browser_back` returns
+  to the one it came from). A page dialog a call opens is answered, never
+  shown: alerts OK, confirms and prompts cancelled unless the call said
+  `accept`; its text is in the answer. A load that fails or lands blank is
+  said in the answer. "On screen" is the
   shown tab of the key window, else the main, else the frontmost, counted
   while its picture or the host's UI stands in for it. `browser_open` loads
   in that tab, a blank one included; with no browser tab on screen it shows
