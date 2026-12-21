@@ -22,6 +22,9 @@ OPS (stable names; the tool is `browser_<op>`; every op answers a snapshot):
   hover  {ref}             the pointer over that element
   back / forward           one step in its history, wait
   wait   {seconds | text}  up to 10 s, or until that text shows
+  highlight {ref | text, label?}  a numbered ring (and a short label) round
+                           that element for the person: what the chat
+                           points at but must not or cannot do itself
   `open` loads in the tab on screen, a blank one included; with no browser
   tab on screen it asks the window's host for one (the tab already on that
   address, else a new one) and the snapshot says `"tab": "new"`. The other
@@ -75,9 +78,11 @@ from urllib.parse import urlsplit
 from fused_render import browser_policy as bp
 
 OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
-       "back", "forward", "wait")
+       "back", "forward", "wait", "highlight")
 #: The ops that act on an element by its ref (refused after a touch).
-REF_OPS = ("click", "type", "select", "hover", "scroll")
+REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
+MARK_LINGER_MS = 20000
+MAX_LABEL = 40
 MAX_FOUND = 30
 MAX_WAIT_S = 10.0
 #: Extra elements a snapshot lists that only a pointer cursor marks as
@@ -392,6 +397,68 @@ _SENSITIVE_FN = r"""function() {
   if (/^cc-|\bcc-(number|csc|exp)/.test(ac) || /(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp)/.test(hint)) return 'card';
   return '';
 }"""
+
+#: HIGHLIGHT (D1745): a numbered ring round the element, with an optional
+#: short label, for the person. The cursor's rules (`_CURSOR_FN`): one host
+#: element, `MARKS_ID`, on the root, a closed shadow root, CSSOM and the Web
+#: Animations API only, `pointer-events: none`, `aria-hidden`, outside
+#: `<body>` so in neither the snapshot's text nor its elements. Each ring
+#: follows its element (scroll, resize) and goes when the person presses in
+#: it, MARK_LINGER_MS after it was drawn, or with the document on a
+#: navigation; several stand at once, numbered.
+MARKS_ID = "__fused_agent_marks"
+_HIGHLIGHT_FN = r"""function(label) {
+  const ID = '""" + MARKS_ID + r"""', LINGER = """ + str(MARK_LINGER_MS) + r""";
+  const el = this, doc = document;
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  let host = doc.getElementById(ID);
+  if (!host) {
+    host = doc.createElement('div');
+    host.id = ID;
+    host.setAttribute('aria-hidden', 'true');
+    for (const [k, v] of [['position', 'fixed'], ['left', '0'], ['top', '0'], ['width', '0'], ['height', '0'],
+                          ['pointer-events', 'none'], ['z-index', '2147483646'], ['display', 'block']])
+      host.style.setProperty(k, v, 'important');
+    host.__sh = host.attachShadow({mode: 'closed'});
+    host.__marks = [];
+    host.__n = 0;
+    const place = () => {
+      host.__marks = host.__marks.filter(m => {
+        if (!m.el.isConnected || Date.now() > m.until) { m.box.remove(); return false; }
+        const r = m.el.getBoundingClientRect(), bs = m.box.style;
+        bs.left = (r.left - 5) + 'px'; bs.top = (r.top - 5) + 'px';
+        bs.width = (r.width + 10) + 'px'; bs.height = (r.height + 10) + 'px';
+        return true;
+      });
+      if (host.__marks.length) host.__raf = requestAnimationFrame(place);
+      else { host.remove(); }
+    };
+    host.__place = place;
+    doc.addEventListener('pointerdown', ev => {
+      for (const m of host.__marks) if (m.el === ev.target || m.el.contains(ev.target)) m.until = 0;
+    }, true);
+    doc.documentElement.appendChild(host);
+  }
+  if (!host.isConnected) doc.documentElement.appendChild(host);
+  const n = ++host.__n;
+  const box = doc.createElement('div'), bs = box.style;
+  bs.position = 'fixed'; bs.boxSizing = 'border-box'; bs.borderRadius = '8px';
+  bs.border = '3px solid rgba(255, 140, 0, 0.95)';
+  bs.boxShadow = '0 0 0 4px rgba(255, 140, 0, 0.25), 0 2px 10px rgba(0, 0, 0, 0.25)';
+  const tag = doc.createElement('div'), ts = tag.style;
+  ts.position = 'absolute'; ts.left = '-3px'; ts.bottom = '100%'; ts.marginBottom = '4px';
+  ts.background = 'rgba(255, 140, 0, 0.97)'; ts.color = '#111'; ts.font = '600 12px/18px -apple-system, system-ui, sans-serif';
+  ts.padding = '0 7px'; ts.borderRadius = '9px'; ts.whiteSpace = 'nowrap';
+  tag.textContent = label ? n + '  ' + String(label).slice(0, """ + str(MAX_LABEL) + r""") : String(n);
+  box.appendChild(tag);
+  host.__sh.appendChild(box);
+  host.__marks.push({el, box, until: Date.now() + LINGER});
+  cancelAnimationFrame(host.__raf);
+  host.__place();
+  box.animate([{opacity: 0, transform: 'scale(1.15)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 220, easing: 'ease-out'});
+  return n;
+}"""
+
 
 _SET_VALUE_FN = r"""function(text) {
   const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
@@ -763,6 +830,15 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
         if not isinstance(text, str) or len(text) > MAX_TYPE:
             raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
         a["text"], a["submit"] = text, bool(body.get("submit"))
+    if op == "highlight":
+        if body.get("ref") is not None or not isinstance(body.get("text"), str):
+            a["ref"] = check_ref(body.get("ref"))
+        elif body["text"].strip():
+            a["text"] = body["text"].strip()[:200]
+        else:
+            raise Refused("browser_highlight needs a ref from the last snapshot, or the visible text to point at.")
+        label = body.get("label")
+        a["label"] = label.strip()[:MAX_LABEL] if isinstance(label, str) else ""
     if op == "select":
         opt = body.get("option")
         if not isinstance(opt, str) or not opt.strip():
@@ -921,6 +997,20 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
                      " return true; })()" % (dx, dy))
         time.sleep(0.3)
         return tab.snapshot()
+    if op == "highlight":
+        ref = a.get("ref")
+        if ref is None:
+            hits = tab.find(a["text"], 1)
+            if not hits:
+                raise Refused("Nothing visible on the page holds %r: call browser_find or "
+                              "browser_read." % a["text"], 404)
+            ref = hits[0]["ref"]
+        n = tab.on_ref(ref, _HIGHLIGHT_FN, (a["label"],))
+        time.sleep(0.3)
+        out = tab.snapshot()
+        out["highlighted"] = "Ring %s is round %s on the page for the person%s." % (
+            n, ref, (' with "%s"' % a["label"]) if a["label"] else "")
+        return out
     if op == "hover":
         _mouse(tab, tab.on_ref(a["ref"], bb._HOVER_FN), ("mouseMoved",))
         time.sleep(0.4)

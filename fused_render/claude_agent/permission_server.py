@@ -110,7 +110,7 @@ TERMINAL_TOOLS = (TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, TERMINAL_SEND_TOOL)
 # The browser tab on screen (fused_render/browser_drive.py, D1745): one tool
 # per drive op, `browser_<op>`.
 BROWSER_OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
-               "back", "forward", "wait")
+               "back", "forward", "wait", "highlight")
 BROWSER_TOOLS = tuple("browser_" + op for op in BROWSER_OPS)
 S3_SEARCH_TOOL = "s3_search"
 S3_READ_TOOL = "s3_read"
@@ -1621,9 +1621,12 @@ _BROWSER_TIMEOUT = 90.0
 #: `initialize` → `instructions`).
 BROWSER_INSTRUCTIONS = (
     "You can read and act in the person's browser tab in the Fused Render app "
-    "with the browser_* tools. Use them whenever the task is about the web "
-    "(find, look up, search, compare, check a site, fill something in) instead "
-    "of answering from memory or saying you cannot browse.")
+    "with the browser_* tools. Reach for them by default for anything live web "
+    "content could answer or do (look-ups, prices, availability, news, docs, "
+    "forms, comparisons) instead of answering from memory or saying you cannot "
+    "browse, and do the steps yourself rather than describing them. Stop only "
+    "at passwords, payment details and a final irreversible submit: there, "
+    "point at it with browser_highlight and ask.")
 
 _BROWSER_COMMON = (
     " Acts on this chat's browser tab in the Fused Render app (the tab it was "
@@ -1645,7 +1648,7 @@ def _handle_browser(name: str, args: dict) -> dict:
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
     if chat:
         body["chat"] = chat
-    for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds"):
+    for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label"):
         if key in args:
             body[key] = args[key]
     try:
@@ -1667,8 +1670,9 @@ BROWSER_SCHEMAS = [
         "name": "browser_read",
         "description": (
             "Read the page in the person's browser tab. You CAN browse the web: "
-            "use the browser_* tools whenever a task needs a web page (find, "
-            "look up, search, compare, check a site). The element list is capped; "
+            "use the browser_* tools by default for anything live web content "
+            "could answer or do (look-ups, prices, availability, news, docs, "
+            "forms, comparisons), and do the steps yourself. The element list is capped; "
             "pass offset for the next ones, or use browser_find." + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
             "offset": {"type": "integer", "description": "List the elements from this index on."}}},
@@ -1679,8 +1683,9 @@ BROWSER_SCHEMAS = [
             "Open a web address (http or https) in the person's browser tab, "
             "wait for it to load, and read it. This is how you browse the web: "
             "to search, open https://www.google.com/search?q=<URL-encoded query>; "
-            "use it rather than answering from memory when the task needs the "
-            "web." + _BROWSER_COMMON),
+            "reach for it by default rather than answering from memory, and do "
+            "the steps yourself; stop only at passwords, payment details and a "
+            "final irreversible submit (highlight and ask)." + _BROWSER_COMMON),
         "inputSchema": {
             "type": "object",
             "properties": {"url": {"type": "string",
@@ -1716,7 +1721,7 @@ BROWSER_SCHEMAS = [
             "Type text into a field of the page (it replaces what the field "
             "holds), press Enter when submit is true, and read the page again. "
             "Never a password or payment card field: the person types those "
-            "themselves." + _BROWSER_COMMON),
+            "themselves (point at it with browser_highlight)." + _BROWSER_COMMON),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1774,6 +1779,20 @@ BROWSER_SCHEMAS = [
         "inputSchema": {"type": "object", "properties": {
             "seconds": {"type": "number", "description": "How long to wait, at most 10."},
             "text": {"type": "string", "description": "Wait until this text shows (at most 10 s)."}}},
+    },
+    {
+        "name": "browser_highlight",
+        "description": (
+            "Point at an element for the person: draws a numbered ring round it "
+            "(with a short label such as \"Type your password here\" or \"Click "
+            "to pay\") and scrolls it into view; it stays until they press in it, "
+            "the page changes or 20 s pass; several can stand at once. Use it for "
+            "what you must not or cannot do yourself (passwords, payment card "
+            "details, a final Submit or Pay) and to show where to click." + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "ref": _ref_prop(),
+            "text": {"type": "string", "description": "The visible text to point at, instead of a ref."},
+            "label": {"type": "string", "description": "A short label shown on the ring (at most 40 characters)."}}},
     },
 ]
 
