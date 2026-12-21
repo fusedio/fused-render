@@ -104,8 +104,9 @@ export type BrowserNativeEvent =
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
   | { type: "key"; n: number; combo: string }
-  /** The chat's browser tools are driving this view (`on`), or let go (D1745). */
-  | { type: "drive"; id: string; on: boolean };
+  /** The chat's browser tools are driving this view (`on`), or let go;
+   *  `chat`: the session driving it (D1745). */
+  | { type: "drive"; id: string; on: boolean; chat: string | null };
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -115,6 +116,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const bool = (v: unknown): boolean => v === true;
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const idOrNull = (v: unknown): string | null => (isViewId(v) ? v : null);
+/** A chat's session id as native names it in a `drive` event. */
+const CHAT_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 /** A native event's `detail`, copied into plain data this realm owns — or
  *  null when it is not one this version knows (ignored, never thrown on). */
@@ -147,7 +150,9 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
     case "drive":
-      return isViewId(d.id) ? { type: "drive", id: d.id, on: bool(d.on) } : null;
+      return isViewId(d.id)
+        ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }
+        : null;
     default:
       return null;
   }

@@ -1425,10 +1425,10 @@ class BrowserViews:
         front = self._views.get(self._front) if self._front else None
         return front.id if front is not None and front.deadline is None else None
 
-    def tell_drive(self, vid: str, on: bool) -> None:
-        """Tell the host whether the chat drives view ``vid`` (D1745). Main thread."""
+    def tell_drive(self, vid: str, on: bool, chat: str | None = None) -> None:
+        """Tell the host whether chat ``chat`` drives view ``vid`` (D1745). Main thread."""
         if self.enabled and vid in self._views:
-            self._emit(bp.drive_event(vid, on))
+            self._emit(bp.drive_event(vid, on, chat))
 
     def open_shown(self, url: str) -> bool:
         """Ask the host to show ``url`` as a browser tab (the tab already on

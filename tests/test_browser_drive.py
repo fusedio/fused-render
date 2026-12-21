@@ -361,3 +361,11 @@ def test_the_tool_server_names_its_chat(tmp_path):
     finally:
         s.close()
         stub.close()
+
+
+def test_the_cursor_takes_no_input_and_needs_no_inline_style():
+    js = drive._CURSOR_FN
+    assert "'pointer-events', 'none', 'important'" in js and "aria-hidden" in js
+    assert "<style" not in js and "setAttribute('style'" not in js   # CSSOM only: a strict CSP allows it
+    assert "attachShadow({mode: 'closed'})" in js and "documentElement" in js
+    assert str(drive.CURSOR_LINGER_MS) in js

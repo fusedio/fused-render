@@ -83,7 +83,7 @@ import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
-import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
+import { readListing, readTasksRows, subscribeListing, useTasksPulseRows } from "@shell/tasksPulse";
 import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
 import { folderHref } from "@shell/schedule-lib";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
@@ -104,7 +104,7 @@ import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@pla
 import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
-import { browserPageUrl, chatOf, keptOf, profileOf, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, chatOf, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
@@ -466,6 +466,9 @@ export default function WorkspaceHost({
   onPagePath?: () => void;
 }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // The chats in their turn: a tab one of them drove keeps its dot till the
+  // turn ends (D1745). Read only while browser tabs are on.
+  const taskRows = useTasksPulseRows(browserTabsActive());
   // "Tasks on the left": the side the panel and the rail stand on (render, below).
   const tasksLeft = useTasksLeft();
   const railSeat = useRailSeat();
@@ -2656,7 +2659,7 @@ export default function WorkspaceHost({
     deskApps ??= currentApps(readDesk());
     return deskAppOfEntryUrl(t.url, deskApps);
   };
-  const drivenTabs = browserCtl.current?.drivenTabs();
+  const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);

@@ -194,6 +194,76 @@ _PASSWORD_FN = r"""function() {
   return this.tagName === 'INPUT' && (t === 'password' || ac.indexOf('password') >= 0);
 }"""
 
+#: THE AGENT'S CURSOR (D1745): before a click or a type on a tab the person
+#: can see, a small pointer glides to the element's centre and pulses. One
+#: element, `CURSOR_ID`, on the top document's root (never `<body>`): a closed
+#: shadow root, so page CSS cannot restyle it; styled through CSSOM and the Web
+#: Animations API only, which a page's CSP does not block (no <style>, no style
+#: attribute in markup); `pointer-events: none`, so it takes no input and is
+#: never what `elementFromPoint` finds; `aria-hidden` and no text, so it is in
+#: neither the snapshot's text nor its elements. It removes itself
+#: CURSOR_LINGER_MS after the last action, and goes with the document on a
+#: navigation. Any failure is no cursor, never a failed action.
+CURSOR_ID = "__fused_agent_cursor"
+CURSOR_LINGER_MS = 3000
+_CURSOR_FN = r"""function() {
+  const ID = '""" + CURSOR_ID + r"""', LINGER = """ + str(CURSOR_LINGER_MS) + r""";
+  this.scrollIntoView({block: 'center'});
+  const r = this.getBoundingClientRect();
+  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+  const doc = document, root = doc.documentElement;
+  let host = doc.getElementById(ID), fresh = false;
+  if (!host) {
+    fresh = true;
+    host = doc.createElement('div');
+    host.id = ID;
+    host.setAttribute('aria-hidden', 'true');
+    const hs = host.style;
+    hs.setProperty('position', 'fixed', 'important');
+    hs.setProperty('left', '0', 'important');
+    hs.setProperty('top', '0', 'important');
+    hs.setProperty('width', '0', 'important');
+    hs.setProperty('height', '0', 'important');
+    hs.setProperty('pointer-events', 'none', 'important');
+    hs.setProperty('z-index', '2147483647', 'important');
+    hs.setProperty('display', 'block', 'important');
+    const sh = host.attachShadow({mode: 'closed'});
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(NS, 'svg');
+    svg.setAttribute('width', '22'); svg.setAttribute('height', '22'); svg.setAttribute('viewBox', '0 0 22 22');
+    const path = doc.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M3 2 L3 18 L7.5 13.8 L10.6 20 L13.4 18.7 L10.4 12.6 L16.5 12.6 Z');
+    path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff');
+    path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+    const ring = doc.createElement('div');
+    const rs = ring.style;
+    rs.position = 'absolute'; rs.left = '-11px'; rs.top = '-11px'; rs.width = '22px'; rs.height = '22px';
+    rs.borderRadius = '50%'; rs.border = '2px solid rgba(64, 120, 255, 0.9)'; rs.boxSizing = 'border-box';
+    rs.opacity = '0';
+    const svs = svg.style;
+    svs.position = 'absolute'; svs.left = '-3px'; svs.top = '-2px';
+    svs.filter = 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))';
+    sh.appendChild(ring); sh.appendChild(svg);
+    host.__ring = ring;
+    root.appendChild(host);
+  }
+  const from = host.__at || {x: Math.round(innerWidth / 2), y: Math.round(innerHeight / 2)};
+  host.__at = {x, y};
+  const to = 'translate(' + x + 'px,' + y + 'px)';
+  if (host.__glide) host.__glide.cancel();
+  const glide = host.__glide = host.animate([{transform: 'translate(' + from.x + 'px,' + from.y + 'px)'}, {transform: to}],
+                             {duration: fresh ? 380 : 300, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards'});
+  clearTimeout(host.__gone);
+  host.__gone = setTimeout(() => host.remove(), LINGER);
+  return glide.finished.then(() => {
+    host.__ring.animate([{opacity: 0.9, transform: 'scale(0.5)'}, {opacity: 0, transform: 'scale(1.8)'}],
+                        {duration: 420, easing: 'ease-out'});
+    return new Promise((done) => setTimeout(() => done(true), 120));
+  });
+}"""
+
+
 _SET_VALUE_FN = r"""function(text) {
   const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
   if (d && d.set) d.set.call(this, text); else if (this.isContentEditable) this.textContent = text; else return false;
@@ -251,25 +321,28 @@ class _Tab:
         self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
         self.ops = _page_ops()
 
-    def mark(self):
-        """Put the mark on this tab for this call; call `unmark` after."""
+    def mark(self, chat: str = ""):
+        """Put the mark on this tab for this call (naming ``chat``, the session
+        driving it); call `unmark` after."""
         with _MARKS_LOCK:
             fresh = _MARKS.start(self.key)
+        self.chat = chat or None
         if fresh:
-            self._main(lambda: self.owner.tell_drive(self.vid, True))
+            self._main(lambda: self.owner.tell_drive(self.vid, True, self.chat))
             time.sleep(MARK_SETTLE_S)
 
     def unmark(self):
         with _MARKS_LOCK:
             gen = _MARKS.end(self.key)
         owner, vid, key, main = self.owner, self.vid, self.key, self._main
+        chat = getattr(self, "chat", None)
 
         def off():
             with _MARKS_LOCK:
                 due = _MARKS.expire(key, gen)
             if due:
                 try:
-                    main(lambda: owner.tell_drive(vid, False))
+                    main(lambda: owner.tell_drive(vid, False, chat))
                 except Exception:  # noqa: BLE001 — the window went away: no mark left either
                     pass
 
@@ -318,6 +391,18 @@ class _Tab:
         text = self.eval(_text_js()) or ""
         where = self.ops._where(self.ws) or {}
         return shape_snapshot(where, elements, text, loading)
+
+    def cursor(self, ref: str) -> None:
+        """The agent's cursor glides to ``ref`` and pulses (`_CURSOR_FN`), on a
+        tab the person can see; never on a background one (it is not
+        watched, and its timers are throttled). Never fails the action."""
+        try:
+            if self.state().get("shown"):
+                self.on_ref(ref, _CURSOR_FN)
+        except Refused:
+            raise
+        except Exception:  # noqa: BLE001 — a page that refuses it simply has none
+            pass
 
     def on_ref(self, ref: str, fn: str, args=()):
         backend = _BACKENDS.get(self.key, {}).get(ref)
@@ -455,7 +540,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             tab = _open_new(main, url)
         elif op != "open":
             _with_page(tab)
-        tab.mark()
+        tab.mark(chat)
         try:
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
@@ -491,6 +576,7 @@ def _run(op: str, tab: _Tab, url, ref, text, submit: bool) -> dict:
         from fused_render.bots.browser import _CLICK_FN
 
         before = tab.state()["url"]
+        tab.cursor(ref)
         box = tab.on_ref(ref, _CLICK_FN)
         if isinstance(box, dict) and not box.get("clicked") and "x" in box:
             # A hidden view (a tab in the background) acks no pointer move
@@ -505,6 +591,7 @@ def _run(op: str, tab: _Tab, url, ref, text, submit: bool) -> dict:
 
     if tab.on_ref(ref, _PASSWORD_FN):
         raise Refused("That is a password field: the person types passwords themselves.", 403)
+    tab.cursor(ref)
     tab.on_ref(ref, _TYPE_FN)
     tab.ws.call("Input.insertText", text=text)
     if text and text not in (tab.on_ref(ref, _READ_FN) or ""):

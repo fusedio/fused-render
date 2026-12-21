@@ -365,3 +365,18 @@
   border-radius: 50%;
   background: var(--accent);
 }
+.browser-drive-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* The bar's Stop: the shared secondary button, cut to the slim bar. */
+.browser-drive-bar .browser-drive-stop {
+  flex: 0 0 auto;
+  height: 20px;
+  min-height: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+}

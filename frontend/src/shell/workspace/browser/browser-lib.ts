@@ -536,3 +536,22 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
 /** What a tab the chat's browser tools drive says of it: its strip dot's
  *  caption and its page's bar (D1745). */
 export const DRIVEN_PHRASE = "Claude is using this tab";
+
+/** One view the chat's browser tools drove: a call is running (or its short
+ *  tail, `on`) and by which chat (D1745). */
+export interface DriveMark {
+  on: boolean;
+  chat: string | null;
+}
+
+/** Does a driven view wear the mark (strip dot, page bar)? While a call is on,
+ *  and after it for as long as the chat that drove it is still in its turn. */
+export function driveShown(mark: DriveMark | undefined, running: ReadonlySet<string>): boolean {
+  return !!mark && (mark.on || (mark.chat !== null && running.has(mark.chat)));
+}
+
+/** The chats in their turn now, from the tasks pulse rows (a chat's task key
+ *  is its session id). */
+export function runningChats(rows: readonly { key: string; status: string }[]): Set<string> {
+  return new Set(rows.filter((r) => r.status === "in_progress").map((r) => r.key));
+}
