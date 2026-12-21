@@ -40,7 +40,9 @@ import {
   IS_SNAPSHOT,
   embedUrlForFsPath,
   navigate,
+  navigateUrl,
   replaceSearch,
+  urlForFsPath,
 } from "@platform/lib/router";
 import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
@@ -93,7 +95,13 @@ import { gitRowClass } from "@apps/explorer/listing/git-mark";
 import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
+import { ProfileAvatar } from "@platform/ui/ProfileAvatar";
+import { SiteTile } from "@platform/ui/SiteTile";
+import { refreshProfiles } from "@platform/lib/browser-profiles";
+import { isBrowserDir, isSiteName, isUnderBrowserDir, profileOfFolder, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { addProfileInstead, profileMenuRows, siteMenuRows } from "@apps/explorer/lib/browser-rows";
+import { useProfilesHere } from "@apps/explorer/lib/use-profiles-here";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -494,6 +502,54 @@ export default function Listing({
   // (its `folderMenuRef` option) and built below once the pieces exist. A ref
   // because the composer reads useFileOps' own groups, which this call returns.
   const folderMenuRef = useRef<(() => MenuEntry[]) | null>(null);
+
+  // BROWSER PROFILES AND SITE FILES (D1742, SPEC BT-16; lib/browser-entries).
+  // The profiles are read only at or under `<fused_dir>/browser/`. Where they
+  // are live (the server has them on and this window has browser tabs), a
+  // profile's folder is a "profile" entry with its own menu and New Folder in
+  // the browser folder adds a profile; elsewhere a profile's folder is a
+  // plain folder that still wears its avatar. A site file is a "site" entry
+  // wherever it sits.
+  const browserFusedDir = useFusedDir();
+  const browserHere = !remote && isUnderBrowserDir(base, browserFusedDir);
+  const profilesHere = useProfilesHere(browserHere);
+  const inBrowserDir = browserHere && isBrowserDir(base, browserFusedDir);
+  const profileAt = (path: string) => (browserHere ? profileOfFolder(path, browserFusedDir, profilesHere.known) : null);
+  const liveProfileAt = (path: string) => (profilesHere.live ? profileAt(path) : null);
+  // A profile's folder wears its avatar (live or not); a site file its
+  // letter tile; anything else its file-type glyph.
+  const entryIcon = (name: string, isDir: boolean, path: string) => {
+    const p = isDir ? profileAt(path) : null;
+    if (p) return <ProfileAvatar name={p.name} colour={p.colour} size={16} />;
+    if (!isDir && isSiteName(name)) return <SiteTile site={siteLabel(name)} />;
+    return iconForEntry(name, isDir);
+  };
+  // A profile's folder renamed, moved or deleted here or in Finder: the
+  // browser folder's listing changed, so the profiles are read again.
+  useEffect(() => {
+    if (inBrowserDir && state.status === "ok") void refreshProfiles();
+  }, [inBrowserDir, state]);
+  // After Edit profile renamed the folder this view stands in, or Delete
+  // profile took it: follow it, or step out to the browser folder.
+  const profileRowOpts = (path: string) => ({
+    onSaved: (p: { path: string }) => {
+      if (normDir(path) === normDir(base) && p.path && normDir(p.path) !== normDir(path)) void navigateUrl(urlForFsPath(p.path), { isDir: true });
+    },
+    onDeleted: () => {
+      if (normDir(path) === normDir(base)) void navigateUrl(urlForFsPath(dirname(normDir(path))), { isDir: true });
+    },
+  });
+  // A profile's folder never goes to the Trash as a plain delete: a lone one
+  // opens Delete profile…; in a batch it is left out.
+  const trashFilter = (rows: RowCtx[]): RowCtx[] => {
+    const kept = rows.filter((r) => !(r.isDir && liveProfileAt(r.path)));
+    if (kept.length === 0 && rows.length === 1) {
+      const p = liveProfileAt(rows[0].path);
+      const del = p ? profileMenuRows(p, profileRowOpts(rows[0].path)).remove[0] : null;
+      if (del && del !== "separator") del.onClick?.();
+    }
+    return kept;
+  };
   const {
     menu,
     setMenu,
@@ -518,7 +574,12 @@ export default function Listing({
     ownsBar: ownsBarChrome,
     folderMenuRef,
     readOnly: remote,
+    trashFilter,
   });
+  // New Folder in the browser folder, where profiles are live: Add profile.
+  const newFolderHere = (dir: string) => {
+    if (!(isBrowserDir(dir, browserFusedDir) && profilesHere.live && addProfileInstead())) startNewFolder(dir);
+  };
 
   overlayOpenRef.current = menu !== null || dialog !== null;
   // Also publish this view's overlay state to the shared registry (lib/
@@ -798,6 +859,16 @@ export default function Listing({
     const own = folderGroups({ app: appRows.isEntry && !folderCanvas });
     // An S3 folder: the read-only rows alone — nothing local applies.
     if (remote) return entryMenu("plain", own);
+    // A profile's folder: the profile's menu, as its row shows (D1742).
+    const folderProfile = liveProfileAt(base);
+    if (folderProfile) return entryMenu("profile", { ...profileMenuRows(folderProfile, profileRowOpts(base)), reveal: own.reveal });
+    // The browser folder: New Folder… adds a profile (the Add profile dialog).
+    if (inBrowserDir && profilesHere.live) {
+      const create = own.create?.map((r) =>
+        r !== "separator" && r.label === "New Folder…" ? { ...r, onClick: () => newFolderHere(base) } : r,
+      );
+      return entryMenu("plain", { ...own, create });
+    }
     if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
     // An app or canvas: the kebab, the crumb bar and the background are one
     // list (owner, 2026-12-09), New Folder… · New File… · Paste included.
@@ -842,9 +913,14 @@ export default function Listing({
     listingGen.current++;
   }, [fsPath, state, fusedDir]);
   const needsEntry = (row: { path: string; isDir: boolean }) =>
-    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
+    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir) && !liveProfileAt(row.path);
   const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {
     if (remote || !appRowsEnabled) return undefined;
+    // A site file, wherever it sits; a profile's folder where profiles are
+    // live (D1742, lib/browser-rows).
+    if (!row.isDir && isSiteName(row.name)) return { kind: "site", ...siteMenuRows(row.path) };
+    const rowProfile = row.isDir ? liveProfileAt(row.path) : null;
+    if (rowProfile) return { kind: "profile", ...profileMenuRows(rowProfile, profileRowOpts(row.path)) };
     if (!row.isDir) {
       // A canvas clone's canvas.toml: the canvas's menu, acting on the folder
       // (as an app's index.html wears the app's).
@@ -952,10 +1028,14 @@ export default function Listing({
     doPaste,
     doUndo,
     doRedo,
-    doDuplicate,
+    // A site file is not renamed or duplicated in the app (D1742 default D9).
+    doDuplicate: (rows: RowCtx[]) => doDuplicate(rows.filter((r) => r.isDir || !isSiteName(r.name))),
     doTrash,
-    startRename,
-    startNewFolder,
+    startRename: (row: RowCtx) => {
+      if (!row.isDir && isSiteName(row.name)) return;
+      startRename(row);
+    },
+    startNewFolder: newFolderHere,
     // `globalKeys` defaults to true (useListingShortcuts.ts) for the same
     // reason as the selection hook's call above.
   });
@@ -1328,13 +1408,14 @@ export default function Listing({
                       (useMarquee's pressedRow, drag-drop's pressStartsDrag). */}
                   <span className="row-handle" data-fs-drag-handle="1">
                     <span className="icon">
-                      {iconForEntry(
+                      {entryIcon(
                         entry.rel.split("/").pop() ?? entry.rel,
                         entry.is_dir,
+                        childPath,
                       )}
                     </span>
                     <span className="search-path">
-                      {renderHighlightPath(entry.rel, positions)}
+                      {renderHighlightPath(entry.is_dir ? entry.rel : siteLabel(entry.rel), positions)}
                     </span>
                   </span>
                   {/* Guaranteed sweep-start strip — see explorer.css's
@@ -1529,12 +1610,12 @@ export default function Listing({
             {/* The item's drag source — see the search-hit row above. */}
             <span className="row-handle" data-fs-drag-handle="1">
               <span className="icon">
-                {iconForEntry(entry.name, entry.is_dir)}
+                {entryIcon(entry.name, entry.is_dir, childPath)}
               </span>
               {/* Its own span so a row hover can underline the name alone
                   (explorer.css, tr.row:hover .name-text) — the one thing in
                   an otherwise-plain row a hover singles out as "go here". */}
-              <span className="name-text">{entry.name}</span>
+              <span className="name-text">{entry.is_dir ? entry.name : siteLabel(entry.name)}</span>
             </span>
             <GitMark status={entry.git} />
             <GitAheadMark count={entry.git_ahead} status={entry.git} />

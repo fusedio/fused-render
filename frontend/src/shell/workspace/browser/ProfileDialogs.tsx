@@ -49,9 +49,9 @@ const SITES_SHOWN = 6;
 
 export type ProfileDialogReq =
   | { kind: "add"; onSaved?: (p: BrowserProfile) => void }
-  | { kind: "edit"; id: string }
+  | { kind: "edit"; id: string; onSaved?: (p: BrowserProfile) => void }
   | { kind: "manage" }
-  | { kind: "delete"; id: string };
+  | { kind: "delete"; id: string; onDeleted?: () => void };
 
 
 // ---- Add / Edit --------------------------------------------------------------
@@ -530,8 +530,25 @@ function DialogSlot({ req, onDone }: { req: ProfileDialogReq; onDone: () => void
     if (store.status === "ready" || store.status === "off") queueMicrotask(onDone);
     return null;
   }
-  if (req.kind === "edit") return <ProfileFormDialog profile={p} onClose={() => onDone()} />;
-  return <DeleteProfileDialog profile={p} onClose={() => onDone()} />;
+  if (req.kind === "edit")
+    return (
+      <ProfileFormDialog
+        profile={p}
+        onClose={(saved) => {
+          onDone();
+          if (saved) req.onSaved?.(saved);
+        }}
+      />
+    );
+  return (
+    <DeleteProfileDialog
+      profile={p}
+      onClose={(deleted) => {
+        onDone();
+        if (deleted) req.onDeleted?.();
+      }}
+    />
+  );
 }
 
 /** Open one of the profile dialogs in THIS document (a new request replaces

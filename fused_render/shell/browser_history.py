@@ -22,6 +22,11 @@ come back); the existence checks run on a bounded pool under one deadline,
 and a check that does not finish keeps its row (a dead network mount never
 stalls the list). Garbage on disk reads as empty, entry by entry. Every write is
 atomic (storage.write_json) and serialised by one lock.
+
+While browser profiles are live, a request that names a `profile` reads and
+writes THAT profile's history instead — its domain files and its own picks
+(`browser_profile_history`, D1743, SPEC BT-17); one that names none, or any
+request while profiles are off, is this file's, exactly as before.
 """
 from __future__ import annotations
 
@@ -314,9 +319,50 @@ def _saved(fn, *args) -> Any:
     return {"ok": True}
 
 
+def _profile_folder(value) -> tuple[str | None, JSONResponse | None]:
+    """A request's `profile` (D1743): its folder while browser profiles are
+    live — an unknown id is the default profile's (contract §2). None (and
+    no error) when the request names none or profiles are not live: the
+    global file, exactly as before. A value not shaped like an id is a 400.
+    The first per-profile request moves the old global file into the
+    default profile, once (`browser_profile_history.migrate_global`)."""
+    if value in (None, ""):
+        return None, None
+    from fused_render.shell import browser_profile_history as bph
+    from fused_render.shell import browser_profiles as bp
+
+    if not bp.valid_id(value):
+        return None, _bad("'profile' is not a profile id")
+    if not bp.enabled() or bp.waiting_for_restart():
+        return None, None
+    row = bp.resolve(value) or bp.ensure_default()
+    if row is None:
+        return None, None
+    if os.path.isfile(_path()):
+        default = bp.default_profile()
+        if default is not None:
+            bph.migrate_global(default["path"])
+    return row["path"], None
+
+
 @router.get("/api/browser/history")
-def get_history():
-    """Both lists, newest first; a shortcut whose path is gone is hidden."""
+def get_history(profile: str = "", q: str = "", before: float | None = None,
+                limit: int | None = None):
+    """Both lists, newest first; a shortcut whose path is gone is hidden.
+
+    With `profile` while profiles are live (D1743, SPEC BT-17): that
+    profile's own — from its domain files and its own picks. Asked with
+    `q`, `before` or `limit` it is the History page's read instead: one page
+    of `{visits, next}`, newest first, searched by url and title."""
+    folder, err = _profile_folder(profile)
+    if err is not None:
+        return err
+    if folder is not None:
+        from fused_render.shell import browser_profile_history as bph
+
+        if q or before is not None or limit is not None:
+            return bph.page(folder, q, before, limit)
+        return bph.omnibox(folder)
     data = history()
     paths = {s["path"] for s in data["shortcuts"] if s["path"]}
     gone = _gone(paths) if paths else set()
@@ -348,7 +394,43 @@ def post_forget(body: Any = Body(default=None), x_fused: str | None = Header(def
     url = clean_url(body.get("url")) if isinstance(body, dict) else None
     if url is None:
         return _bad("'url' must be an http(s) url with a host, at most 2048 characters")
+    folder, err = _profile_folder(body.get("profile"))
+    if err is not None:
+        return err
+    if folder is not None:
+        from fused_render.shell import browser_profile_history as bph
+
+        return _saved(bph.forget, folder, url)
     return _saved(forget, url)
+
+
+@router.post("/api/browser/history/clear")
+def post_clear(body: Any = Body(default=None), x_fused: str | None = Header(default=None)):
+    """Clear browsing data's history part for one profile (D1743): the
+    visits and picks since `since` (unix seconds; all when absent). Only
+    while profiles are live: 409 otherwise."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    if not isinstance(body, dict):
+        return _bad("body must be {profile, since?}")
+    since = body.get("since")
+    if since is not None and _time(since) is None:
+        return _bad("'since' must be a time in seconds")
+    if body.get("profile") in (None, ""):
+        return _bad("'profile' is required")
+    folder, err = _profile_folder(body.get("profile"))
+    if err is not None:
+        return err
+    if folder is None:
+        return JSONResponse({"error": "Browser profiles are off."}, status_code=409)
+    from fused_render.shell import browser_profile_history as bph
+
+    try:
+        removed = bph.clear(folder, _time(since) if since is not None else None)
+    except OSError as e:
+        return JSONResponse({"error": f"could not save: {e}"}, status_code=500)
+    return {"ok": True, "removed": removed}
 
 
 @router.post("/api/browser/history/shortcut")
@@ -375,4 +457,11 @@ def post_shortcut(body: Any = Body(default=None), x_fused: str | None = Header(d
     entry = {"text": text, "kind": kind, "href": href,
              "name": clean_text(body.get("name"), MAX_TITLE),
              "sub": clean_text(body.get("sub"), MAX_SUB), "path": path}
+    folder, err = _profile_folder(body.get("profile"))
+    if err is not None:
+        return err
+    if folder is not None:
+        from fused_render.shell import browser_profile_history as bph
+
+        return _saved(bph.learn, folder, entry)
     return _saved(shortcut, entry)

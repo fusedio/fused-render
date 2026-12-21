@@ -4,8 +4,8 @@
 //
 // Its menu (the circle, or ⌘⇧M — also while the web page has the keyboard:
 // native hands the key back and the host asks the shown page, browser-host):
-// this profile and Edit; the other profiles; Add profile; History (later);
-// Show profile folder; Manage profiles. Picking another profile: a BLANK tab
+// this profile and Edit; the other profiles; Add profile; History (⌘Y, the
+// profile's History page, D1743); Show profile folder; Manage profiles. Picking another profile: a BLANK tab
 // switches in place, a loaded one opens the same page in a new tab in that
 // profile (D1741 default D2, as Chrome).
 //
@@ -15,7 +15,7 @@
 // Also here: what a tab whose profile was deleted shows (`ProfileGone`).
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, History, Plus, Settings2 } from "lucide-react";
-import { isMod } from "@platform/lib/platform";
+import { isMac, isMod } from "@platform/lib/platform";
 import { defaultProfileId, profileById, profileList, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import {
@@ -30,7 +30,8 @@ import {
 import { isProfileMenuKey, isWebUrl } from "./browser-lib";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { openProfileDialog } from "./ProfileDialogs";
-import { openBlankIn, openPageIn, openProfileFolder, switchThisTab } from "./profile-actions";
+import { openBlankIn, openHistoryPage, openPageIn, openProfileFolder, switchThisTab } from "./profile-actions";
+import { isHistoryKey } from "./history-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 
@@ -73,10 +74,23 @@ export function ProfileButton({
     }
     setOpen(true);
   };
+  // ⌘Y in this page: the profile's History page (D1743, as Chrome).
+  const historyRef = useRef<() => boolean>(() => false);
+  historyRef.current = () => {
+    if (!shown || !current) return false;
+    openHistoryPage(current.id);
+    return true;
+  };
   useEffect(() => {
     const run = () => openRef.current();
     opener = run;
     const onKey = (e: KeyboardEvent) => {
+      if (isHistoryKey(e, isMod(e))) {
+        if (!historyRef.current()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!isProfileMenuKey(e, isMod(e))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -140,11 +154,10 @@ export function ProfileButton({
           Add profile
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {/* Per-profile history is a later stage (not built yet): the row stands, off. */}
-        <DropdownMenuItem disabled title="Coming with history">
+        <DropdownMenuItem onClick={() => openHistoryPage(current.id)}>
           <History {...ICON} />
           History
-          <span className="browser-profile-aside">Coming with history</span>
+          <span className="browser-profile-aside">{isMac ? "⌘Y" : "Ctrl+Y"}</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => openProfileFolder(current.path)} disabled={current.missing}>
           <FolderOpen {...ICON} />

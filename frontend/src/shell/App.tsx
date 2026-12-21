@@ -117,6 +117,10 @@ import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder
 import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
+import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
+import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
+import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
+import { browserPageUrl } from "@shell/workspace/browser/browser-lib";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -155,6 +159,7 @@ const ClaudeConfig = lazy(() => import("@shell/ClaudeConfig"));
 const SkillsPage = lazy(() => import("@shell/Skills"));
 const MonitorPage = lazy(() => import("@shell/monitor/MonitorPage"));
 const BrowserPage = lazy(() => import("@shell/workspace/browser/BrowserPage"));
+const BrowserHistoryPage = lazy(() => import("@shell/workspace/browser/HistoryPage"));
 const MarketplacePage = lazy(() =>
   import("@apps/marketplace").then((m) => ({ default: m.MarketplacePage })),
 );
@@ -336,6 +341,14 @@ function LoadingScaffold({
     </>
   );
 }
+
+// The profile dialogs and the tab URL codec, for the explorer's profile
+// folders and site files (D1742): an app may not import them, so this
+// document's shell hands them over once.
+provideBrowserProfileUi({
+  dialog: (req) => openProfileDialog(req),
+  pageUrl: (web, profile) => browserPageUrl(web, profile ? { profile } : undefined),
+});
 
 // Suspense fallback for the lazy-loaded routes above. Brief on a local
 // server — most resolve within a frame or two — so this deliberately carries
@@ -928,6 +941,8 @@ export default function App({ config }: { config: Config }) {
   // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
   // native view over its slot; outside a window that has them, a notice.
   const isBrowser = pathname === "/browser";
+  // A browser profile's History page (D1743, SPEC BT-17): names itself.
+  const isBrowserHistory = pathname === "/browser-history";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // Canvases: the listing plus the parameterized workspace route. The name is
@@ -976,6 +991,7 @@ export default function App({ config }: { config: Config }) {
     isExplorerHome ||
     isNewTab ||
     isBrowser ||
+    isBrowserHistory ||
     isHome ||
     isCanvases ||
     isBots ||
@@ -1039,7 +1055,7 @@ export default function App({ config }: { config: Config }) {
                           ? "File Explorer"
                           : isNewTab
                           ? "New tab"
-                          : isBrowser
+                          : isBrowser || isBrowserHistory
                           ? // The page names itself after the web page (else
                             // its site, else "Browser"): it follows the view.
                             undefined
@@ -1307,6 +1323,14 @@ export default function App({ config }: { config: Config }) {
         <BrowserPage home={config.home} />
       </Suspense>
     );
+  } else if (isBrowserHistory) {
+    main = (
+      <div id="content" key={epoch}>
+        <Suspense fallback={<RouteFallback />}>
+          <BrowserHistoryPage key={epoch} />
+        </Suspense>
+      </div>
+    );
   } else if (isInstallLink) {
     // A deep link's download page — keyed on epoch so a re-navigation with
     // another link is a fresh page (the link is read once on mount). Before
@@ -1353,6 +1377,15 @@ export default function App({ config }: { config: Config }) {
         home={config.home}
       />
     );
+    // A site file where browser tabs are live opens as a browser tab in
+    // place (D1742); elsewhere its page shows the site card.
+    if (localFsPath && siteFileMayRedirect(localFsPath)) {
+      main = (
+        <SiteFileGate key={epoch + ":" + fsPath} fsPath={localFsPath}>
+          {main}
+        </SiteFileGate>
+      );
+    }
   }
 
   // ONE sidebar for every route (it replaced the per-context pair: the

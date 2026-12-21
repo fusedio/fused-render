@@ -1658,6 +1658,19 @@ a.place-tag.is-door:hover {
 .mid-name-tail {
   flex: 0 0 auto;
 }
+/* A BROWSER PROFILE'S DOT (PlaceTags `ProfileDot`, D1742): a small disc in
+   the profile's colour before its name, so a profile and a plain folder of
+   the same name read apart. Its colour is the profile circle's own hue
+   (browser/ProfileAvatar `profileHue`). */
+.place-profile-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: 0;
+}
 
 /* The head's facts (RailPeek, owner 2026-10-30): the task number in the
    Tasks page's register, and WHERE the chat lives — "Canvas", or the node's

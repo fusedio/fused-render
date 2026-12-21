@@ -572,4 +572,17 @@ describe("fileOnlyBlock (a chat with no pane)", () => {
     expect(JSON.parse(b.slice(b.indexOf("{"), b.lastIndexOf("}") + 1))).toEqual({ entry: "/c/canvas/summarize.py" });
     expect(fileOnlyBlock("")).toBe("");
   });
+
+  test("on a web tab (D1742): one line naming the profile and the site only; the entry still parses", async () => {
+    const { fileOnlyBlock } = await import("./appState");
+    const b = fileOnlyBlock("/ws/browser/Work", { name: "Work", site: "en.wikipedia.org" });
+    expect(b).toContain('browser profile "Work", on the site en.wikipedia.org');
+    expect(b).toContain(".fusedsite");
+    expect(b).not.toContain("https://");
+    expect(JSON.parse(b.slice(b.indexOf("{"), b.lastIndexOf("}") + 1))).toEqual({ entry: "/ws/browser/Work" });
+    // A blank tab names no site; a name cannot smuggle a brace, a quote or a control character in.
+    const odd = fileOnlyBlock("/ws/browser/X", { name: 'W{o}"rk\u202e', site: null });
+    expect(odd).toContain('"Work", on a blank page');
+    expect(JSON.parse(odd.slice(odd.indexOf("{"), odd.lastIndexOf("}") + 1))).toEqual({ entry: "/ws/browser/X" });
+  });
 });

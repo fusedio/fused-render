@@ -226,6 +226,15 @@ describe("newTabSections", () => {
     ]);
   });
 
+  test("a recent site file prints its site key and its profile as the place (D1742)", () => {
+    const [, , rec] = newTabSections(
+      input({
+        recents: [{ url: "/explorer/view/Users/me/Fused/browser/Work/github.com.fusedsite", fsPath: HOME + "/Fused/browser/Work/github.com.fusedsite", openedAt: "x" }],
+      }),
+    );
+    expect(rec.rows.map((r) => [r.name, r.location])).toEqual([["github.com", "Work"]]);
+  });
+
   test("row keys are unique across sections", () => {
     const p = HOME + "/Fused/app/a";
     const s = newTabSections(

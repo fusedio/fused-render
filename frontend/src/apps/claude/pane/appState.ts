@@ -58,13 +58,31 @@ export const APP_STATE_TAG = "live-app-state";
  *  changes nothing: only a file is taken). Without it a file's task was
  *  recorded on its folder (a canvas node's chat became the canvas's). Says
  *  plainly that nothing of it is on screen. */
-export function fileOnlyBlock(path: string): string {
+/** …AND ON A WEB TAB (D1742, BT-16; scope D7): one more line, naming the
+ *  browser profile and the site key ONLY — never the address or the page's
+ *  text — and saying the folder's `.fusedsite` files are the app's records.
+ *  Names come from a folder and a host name: control characters, quotes,
+ *  backticks, braces and angle brackets are taken out so they cannot reshape
+ *  the note (the server cuts the entry's JSON from the first `{`). */
+export function webTabLine(web: { name: string; site: string | null }): string {
+  const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069"`{}<>]/g, "").trim();
+  const name = clean(web.name) || "a browser profile";
+  const site = web.site ? clean(web.site) : "";
+  const where = site ? `on the site ${site}` : "on a blank page";
+  return (
+    `The chat was started on a web tab in the browser profile "${name}", ${where}. ` +
+    "This folder is that profile: its `.fusedsite` files are the app's own records of the sites visited — do not edit them."
+  );
+}
+
+export function fileOnlyBlock(path: string, web?: { name: string; site: string | null } | null): string {
   if (!path) return "";
   return (
     "<" +
     APP_STATE_TAG +
     ">\n" +
     "The user opened this chat on `entry`. No preview of it is on screen.\n" +
+    (web ? webTabLine(web) + "\n" : "") +
     JSON.stringify({ entry: path }) +
     "\n</" +
     APP_STATE_TAG +

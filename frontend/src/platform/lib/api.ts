@@ -4445,6 +4445,11 @@ export interface Task {
    *  branches, then its PRs' heads as far as the server has heard them
    *  (`routers/tasks._row_branches`). Absent from an older server. */
   branches?: string[];
+  /** A CHAT STARTED ON A WEB TAB (D1742, SPEC BT-16; routers/tasks `_web_of`):
+   *  its browser profile and its origin site, the last page its tab was on
+   *  and the sites it visited. Null / absent for every other task and while
+   *  the Browser tabs switch is off. */
+  web?: TaskWeb | null;
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4664,7 +4669,8 @@ export type TaskPulseTask = Pick<
   | "starred_at"
 > &
   // Optional: a pulse row from a server that predates it carries none.
-  Partial<Pick<Task, "title_source">>;
+  // `web` (D1742): a web chat's profile and site ride the pulse too.
+  Partial<Pick<Task, "title_source" | "web">>;
 
 /** The model / thinking a NEW task opens on: the global Claude preference
  *  (`~/.claude/settings.json` `model` / `effortLevel`, the pair the Claude
@@ -7752,12 +7758,53 @@ export interface BrowserHistory {
 }
 
 /** Both lists, newest first (at most 2000 visits, 500 shortcuts). Never
- *  from the HTTP cache: another tab's visit must show on the next read. */
-export async function getBrowserHistory(opts?: { signal?: AbortSignal }): Promise<BrowserHistory> {
-  const res = await fetch("/api/browser/history", { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
+ *  from the HTTP cache: another tab's visit must show on the next read.
+ *  `profile` (D1743, BT-17): that browser profile's own, while profiles are
+ *  live; the server answers the shared list otherwise. */
+export async function getBrowserHistory(opts?: { signal?: AbortSignal; profile?: string | null }): Promise<BrowserHistory> {
+  const q = opts?.profile ? "?profile=" + encodeURIComponent(opts.profile) : "";
+  const res = await fetch("/api/browser/history" + q, { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
   const data = await res.json();
   if (!res.ok) throw httpError(data, res.status);
   return data as BrowserHistory;
+}
+
+/** A page a profile's History page lists: a visit and its site's key. */
+export interface BrowserHistoryRow extends BrowserVisit {
+  site: string;
+}
+
+export interface BrowserHistoryPage {
+  visits: BrowserHistoryRow[];
+  /** The `before` of the next page; null at the end. */
+  next: number | null;
+}
+
+/** One page of a profile's History page (D1743, BT-17), newest first:
+ *  `q` searches addresses and titles, `before` (unix seconds) pages. */
+export async function getBrowserHistoryPage(
+  profile: string,
+  opts: { q?: string; before?: number | null; limit?: number; signal?: AbortSignal } = {},
+): Promise<BrowserHistoryPage> {
+  const p = new URLSearchParams({ profile, limit: String(opts.limit ?? 100) });
+  if (opts.q) p.set("q", opts.q);
+  if (opts.before != null) p.set("before", String(opts.before));
+  const res = await fetch("/api/browser/history?" + p.toString(), { cache: "no-store", headers: ambientSourceHeaders(), signal: opts.signal });
+  const data = await res.json();
+  if (!res.ok) throw httpError(data, res.status);
+  return data as BrowserHistoryPage;
+}
+
+/** Clear a profile's browsing history since `since` (unix seconds; all
+ *  time when null): its visits and its learned picks. */
+export function clearBrowserHistory(profile: string, since: number | null): Promise<{ ok: boolean; removed: number }> {
+  return postJson<{ ok: boolean; removed: number }>("/api/browser/history/clear", since == null ? { profile } : { profile, since });
+}
+
+/** Sign a profile out everywhere: its engine store goes, the profile stays
+ *  (the page closed its tabs first). `store` "pending": the next start. */
+export function resetBrowserProfileStore(id: string): Promise<{ reset: string; store: "removed" | "pending" }> {
+  return postJson<{ reset: string; store: "removed" | "pending" }>("/api/browser/profiles/" + encodeURIComponent(id) + "/reset-store", {});
 }
 
 /** A page finished loading in a browser tab (`typed`: the reader sent it
@@ -7766,9 +7813,9 @@ export function postBrowserVisit(visit: { url: string; title?: string; typed?: b
   return postJson<{ ok: boolean }>("/api/browser/history/visit", visit);
 }
 
-/** Forget a page, and every shortcut to it. */
-export function forgetBrowserVisit(url: string): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/browser/history/forget", { url });
+/** Forget a page, and every shortcut to it (in `profile`, when given). */
+export function forgetBrowserVisit(url: string, profile?: string | null): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/forget", profile ? { url, profile } : { url });
 }
 
 /** The reader picked a row after typing `text`. */
@@ -7779,6 +7826,8 @@ export function postBrowserShortcut(entry: {
   name: string;
   sub?: string;
   path?: string;
+  /** The browser profile it is learned in (D1743); none: the shared list. */
+  profile?: string;
 }): Promise<{ ok: boolean }> {
   return postJson<{ ok: boolean }>("/api/browser/history/shortcut", entry);
 }
@@ -7868,4 +7917,100 @@ export function getSigninSources(): Promise<{ sources: SigninSource[] }> {
  *  the sites they sign in to. Never a cookie value. */
 export function copyBrowserSignins(id: string, body: { kind: SigninSource["kind"]; id: string }): Promise<{ copied: number; sites: string[] }> {
   return postJson<{ copied: number; sites: string[] }>("/api/browser/profiles/" + encodeURIComponent(id) + "/copy-signins", body);
+}
+
+// -- Site files (D1742, SPEC BT-16) -------------------------------------------
+// `<profile>/<site key>.fusedsite`: one web site a profile has loaded. The
+// server cleans every string (they come from web pages): they are data here,
+// shown as text, never as markup.
+
+export interface BrowserSiteVisit {
+  url: string;
+  title: string;
+  count: number;
+  typed: number;
+  /** Unix seconds. */
+  last: number;
+}
+
+export interface BrowserSiteChat {
+  started: number;
+  origin_url: string;
+  last_url: string;
+  trail: { url: string; title: string; t: number }[];
+}
+
+export interface BrowserSiteFile {
+  v: number;
+  site: string;
+  title: string;
+  first: number;
+  last: number;
+  last_url: string;
+  visits: BrowserSiteVisit[];
+  chats: Record<string, BrowserSiteChat>;
+  /** The profile whose folder holds the file; null for a file elsewhere. */
+  profile: { id: string; name: string; colour: string } | null;
+}
+
+/** A site file, read and cleaned by the server (a broken one reads as empty). */
+export function getBrowserSiteFile(path: string): Promise<BrowserSiteFile> {
+  return getJson<BrowserSiteFile>("/api/browser/site-file?path=" + encodeURIComponent(path));
+}
+
+// -- Chats on web tabs, domain files (D1742, SPEC BT-16) ----------------------
+// Routes in fused_render/server/routers/browser_profiles.py. The page never
+// computes a site key: it sends the profile id and the web address, and the
+// server answers with the site and its file.
+
+/** A web chat's facts, as a task row carries them (`Task.web`). */
+export interface TaskWeb {
+  profile: string | null;
+  /** Null when the profile is gone. */
+  profile_name: string | null;
+  profile_colour: string | null;
+  /** The ORIGIN site's key (no extension), e.g. `en.wikipedia.org`. */
+  site: string | null;
+  /** The last page the chat's tab was on ("" before any). */
+  last_url: string;
+  /** Every site the chat's tab visited, oldest first. */
+  sites: string[];
+  /** Still on the search page it was started on (origin google.com). */
+  provisional: boolean;
+}
+
+/** A site and its domain file. */
+export interface BrowserSiteRef {
+  key: string;
+  path: string;
+}
+
+/** `POST /api/browser/visit`: a settled page of a browser tab in `profile`,
+ *  with its attached chat. Null `site`: a page with no site. */
+export function postProfileVisit(body: {
+  profile: string | null;
+  url: string;
+  title?: string;
+  typed?: boolean;
+  bump?: boolean;
+  chat?: string | null;
+}): Promise<{ site: BrowserSiteRef | null; origin?: { path: string; provisional: boolean; changed?: boolean } }> {
+  const { chat, profile, ...rest } = body;
+  return postJson("/api/browser/visit", { ...rest, ...(profile ? { profile } : {}), ...(chat ? { chat } : {}) });
+}
+
+/** `GET /api/browser/site`: the site a web address belongs to in `profile`. */
+export function getBrowserSite(profile: string | null, url: string): Promise<{ key: string | null; path: string | null; exists: boolean }> {
+  const q = new URLSearchParams({ url, ...(profile ? { profile } : {}) });
+  return getJson("/api/browser/site?" + q.toString());
+}
+
+/** `POST /api/browser/chat/attach`: the chat `session` was started on a tab
+ *  in `profile` on `url` (null: a blank tab). */
+export function attachBrowserChat(body: { session: string; profile: string | null; url: string | null }): Promise<{ origin: { path: string; provisional: boolean } }> {
+  return postJson("/api/browser/chat/attach", {
+    session: body.session,
+    ...(body.profile ? { profile: body.profile } : {}),
+    url: body.url ?? "",
+  });
 }

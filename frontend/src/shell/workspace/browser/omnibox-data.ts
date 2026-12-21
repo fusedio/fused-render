@@ -17,15 +17,21 @@ import {
   getCurrentApps,
   postBrowserShortcut,
   postBrowserVisit,
+  postProfileVisit,
+  type BrowserSiteRef,
   type BrowserHistory,
   type BrowserShortcut,
   type CurrentAppEntry,
 } from "@platform/lib/api";
+import { defaultProfileId, profilesOn } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { canvasRowHref } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
 import { tabCanvasName } from "../workspace-lib";
+import { tabProfile } from "./browser-lib";
+import { isSiteFileRow, tabsOfProfile } from "./history-lib";
 import {
   canonUrl,
   destOf,
@@ -46,10 +52,14 @@ const CATALOG_FRESH_MS = 10_000;
 /** The server's caps, kept by the local copy too. */
 const VISITS_MAX = 2000;
 const SHORTCUTS_MAX = 500;
+/** The server's visit throttle (`browser_history.THROTTLE_S`). */
+const VISIT_COUNT_EVERY_S = 30 * 60;
 
 let history: BrowserHistory = { visits: [], shortcuts: [] };
 let historyAt = 0;
 let historyLoading = false;
+// The profile the copy above is of (null: the shared history).
+let historyProfile: string | null = null;
 // Local writes so far: a read that began before one must not overwrite it.
 let writes = 0;
 // Pages forgotten in this document (canonical): a read already on its way
@@ -93,6 +103,15 @@ function nowSeconds(): number {
   return Date.now() / 1000;
 }
 
+/** THE PROFILE THIS TAB'S SUGGESTIONS COME FROM (D1743, SPEC BT-17): a
+ *  browser tab's page is one document per tab, its profile fixed in its
+ *  address — that profile's history and learned picks only, while profiles
+ *  are on; null (off) = the shared history, as before. */
+export function omniProfile(): string | null {
+  if (typeof location === "undefined" || !profilesOn()) return null;
+  return tabProfile(location.href, defaultProfileId());
+}
+
 /** The history as read, in the one form: canonical urls, forgotten pages
  *  out, the caps kept. */
 function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
@@ -120,14 +139,23 @@ function cleanHistory(h: BrowserHistory | null | undefined): BrowserHistory {
  *  within FRESH_MS. Called on every focus of the field. */
 export function refreshOmniData(home: string | null, canvasesOn: boolean): void {
   const now = Date.now();
+  const profile = omniProfile();
+  if (profile !== historyProfile) {
+    // Another profile's copy (profiles came on, or the list was read late):
+    // never ranked on in this one.
+    historyProfile = profile;
+    history = { visits: [], shortcuts: [] };
+    historyAt = 0;
+    forgotten.clear();
+  }
   if (!historyLoading && now - historyAt >= FRESH_MS) {
     historyLoading = true;
     const startedAt = writes;
-    getBrowserHistory()
+    getBrowserHistory({ profile })
       .then((h) => {
         // A local write landed meanwhile: this read may predate it. Kept as
         // it is; the next focus reads again.
-        if (writes !== startedAt) return;
+        if (writes !== startedAt || historyProfile !== profile) return;
         history = cleanHistory(h);
         historyAt = Date.now();
         changed();
@@ -173,9 +201,9 @@ export function refreshOmniData(home: string | null, canvasesOn: boolean): void 
   }
 }
 
-/** The launcher's recents, as last read. */
-export function omniRecents(): OmniRow[] {
-  return recents;
+/** The launcher's recents, as last read (no canvas once Canvases is off). */
+export function omniRecents(canvasesOn: boolean): OmniRow[] {
+  return canvasesOn ? recents : recents.filter((r) => r.kind !== "canvas");
 }
 
 /** An app's or canvas's icon as the shell's rows draw it: an app's own
@@ -255,7 +283,8 @@ function appPlaces(home: string | null, canvasesOn: boolean): OmniPlace[] {
 /** The window's other tabs, read fresh (they change while this one is up). */
 function openTabs(): OmniTab[] {
   try {
-    return workspaceHost()?.openTabs?.(window) ?? [];
+    // "Switch to tab": only the web tabs of this tab's own profile (D1743).
+    return tabsOfProfile(workspaceHost()?.openTabs?.(window) ?? [], omniProfile(), defaultProfileId());
   } catch {
     return [];
   }
@@ -276,7 +305,17 @@ export function omniSources(home: string | null, canvasesOn: boolean): OmniSourc
 
 /** A web page finished loading in this tab (`bump: false`: its title came
  *  later, the visit is already counted). */
-export function recordVisit(v: { url: string; title: string; typed: boolean; bump?: boolean }): void {
+/** …IN A PROFILE (D1742, BT-16): with `via`, the visit goes to the profile's
+ *  domain file instead (`POST /api/browser/visit`, with the tab's attached
+ *  chat) — one route, the server's answer (the site and its file) handed to
+ *  `via.done`. Without it, today's shared history route. */
+export interface VisitRoute {
+  profile: string | null;
+  chat: string | null;
+  done?: (site: BrowserSiteRef | null) => void;
+}
+
+export function recordVisit(v: { url: string; title: string; typed: boolean; bump?: boolean }, via?: VisitRoute | null): void {
   const url = canonUrl(v.url);
   if (!url) return;
   const bump = v.bump !== false;
@@ -284,8 +323,10 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   const i = visits.findIndex((x) => x.url === url);
   if (i !== -1) {
     const was = visits[i];
+    // Counted as the server counts it: once per 30 minutes unless typed (D1740).
+    const count = was.count + (v.typed || nowSeconds() - was.last >= VISIT_COUNT_EVERY_S ? 1 : 0);
     const next = bump
-      ? { ...was, title: v.title || was.title, count: was.count + 1, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
+      ? { ...was, title: v.title || was.title, count, typed: was.typed + (v.typed ? 1 : 0), last: nowSeconds() }
       : { ...was, title: v.title || was.title };
     visits.splice(i, 1);
     if (bump) visits.unshift(next);
@@ -296,6 +337,18 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   forgotten.delete(url);
   writes += 1;
   history = { ...history, visits: visits.slice(0, VISITS_MAX) };
+  if (via) {
+    void postProfileVisit({ profile: via.profile, url, title: v.title, typed: v.typed, bump, chat: via.chat })
+      .then((r) => {
+        // The chat's origin moved to this site just now (its first real site
+        // after a blank or search start): the chat was "started on" it, so
+        // the site enters Recents (default D8). A plain visit never does.
+        if (r?.origin?.changed && !r.origin.provisional) noteSiteOpened(r.origin.path);
+        via.done?.(r?.site ?? null);
+      })
+      .catch(() => undefined);
+    return;
+  }
   void postBrowserVisit({ url, title: v.title, typed: v.typed, bump }).catch(() => undefined);
 }
 
@@ -309,7 +362,7 @@ export function forgetVisit(rawUrl: string): void {
     visits: history.visits.filter((v) => v.url !== url),
     shortcuts: history.shortcuts.filter((s) => s.href !== url),
   };
-  void forgetBrowserVisit(url).catch(() => undefined);
+  void forgetBrowserVisit(url, omniProfile()).catch(() => undefined);
 }
 
 /** The reader picked a row after typing `text`: the next time those letters
@@ -325,7 +378,8 @@ export function learnShortcut(s: { text: string; kind: ShortcutKind; href: strin
   shortcuts.unshift({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, n: (was?.n ?? 0) + 1, last: nowSeconds() });
   writes += 1;
   history = { ...history, shortcuts: shortcuts.slice(0, SHORTCUTS_MAX) };
-  void postBrowserShortcut({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path }).catch(() => undefined);
+  const profile = omniProfile();
+  void postBrowserShortcut({ text, kind: s.kind, href, name: s.name, sub: s.sub, path: s.path, ...(profile ? { profile } : {}) }).catch(() => undefined);
 }
 
 // ---- the files: the ⌘K launcher's own answer ------------------------------------
@@ -338,7 +392,7 @@ const KEEP: ReadonlySet<string> = new Set(["app", "appfile", "file", "folder", "
  *  subtitle (`rowSubtitle`), the url it opens, its icon (`iconOf`). */
 function fromLauncher(r: LauncherRow, home: string | null, canvasesOn: boolean): OmniRow | null {
   const kind = r.kind;
-  if (!kind || !KEEP.has(kind) || !r.url || (kind === "canvas" && !canvasesOn)) return null;
+  if (!kind || !KEEP.has(kind) || !r.url || (kind === "canvas" && !canvasesOn) || isSiteFileRow(r)) return null;
   const k = kind as "app" | "appfile" | "file" | "folder" | "canvas";
   const name = r.title || r.name || r.path;
   return {

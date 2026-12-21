@@ -15213,8 +15213,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   engine before ↩. The list goes on a pick, Esc, the field or the window
   losing the keyboard, the tab hidden, ⌘L with text in the field; it comes
   back only on a key or a focus. The history is the server's
-  (`~/.fused-render/browser-history.json`): at most 2000 pages and 500 picks
-  (D1740).
+  (`~/.fused-render/browser-history.json`; per profile while profiles are
+  live, BT-17): at most 2000 pages and 500 picks (D1740).
 - **BT-15 Profiles.** Every browser tab belongs to a profile, as in Chrome.
   A profile is a folder directly in `<workspace>/browser/` holding a marker
   (`.fused/profile.json`: `bp_` + 12 hex id, colour); a plain folder there
@@ -15253,8 +15253,37 @@ links go to the default browser (§12), and nothing of this section is drawn.
   page; the tab URL gains `chat=<session>`. Opening the chat shows the tab
   carrying it, else opens its last page in its profile. A web chat stands on
   any browser tab of its profile; elsewhere the place-switch row names the
-  profile. A chat's first note names the profile and the site, never the
-  address or the page's text (D1742).
+  profile. A chat whose target is a site file in a profile folder is a web
+  chat even with no record of a tab (started from "New task here" on the
+  file, or the task form): its profile is the folder's, its site the file's,
+  its last page the file's. A web link pressed in the right panel's chat
+  opens in that chat's profile, elsewhere in the last used. Starting a chat
+  on a site (or its first real site after a blank start) and opening a chat
+  for its site put that site file in Recents (the site as title, the
+  profile as folder); a plain page visit never does. No label prints the
+  `.fusedsite` extension. A chat's first note names the profile and the
+  site, never the address or the page's text (D1742).
+- **BT-17 History per profile.** While profiles are live (BT-15) a
+  profile's history is the pages its site files hold (BT-16) and its
+  learned picks are `.fused/shortcuts.json` in its folder, with BT-14's rules
+  and caps; the shared file of BT-14 is used only while profiles are off.
+  The server reads a profile's history through an in-memory index that
+  follows every write and the folder on disk: a site file deleted in Finder
+  leaves the suggestions. A tab's suggestions and its "Switch to tab" rows
+  come only from its own profile; apps, files and canvases are shared.
+  ⇧Delete forgets the page in its site file (and the file when nothing else
+  is in it). Each profile has a History page, `/browser-history?profile=<id>`
+  (an app page, never a web tab), opened by its menu's History row or ⌘Y on
+  its tab: pages grouped by day (time, title, address, site), newest first,
+  read 100 at a time, a search over titles and addresses, rows to select and
+  delete; a row opens in a tab of that profile. Its Clear browsing data
+  clears history for the last hour, 24 hours, 7 days, 4 weeks or all time (a
+  site file left with no pages and no chats goes; one with chats keeps
+  them), and separately signs the profile out everywhere: its tabs close,
+  then its engine store is removed through the delete's release path (else
+  at the next start); the folder, site files and chats stay. The first
+  per-profile read moves the old shared history into the default profile
+  once, renaming it `browser-history.json.migrated` (D1743).
 - **BT-18 Copy sign-ins.** Each card in Manage profiles has "Copy sign-ins
   from": one of the user's Chrome profiles ("Chrome · name · email") or a
   bot's browser ("Bot browser · name"). After a confirm it copies that

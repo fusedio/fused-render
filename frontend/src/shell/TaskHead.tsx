@@ -571,7 +571,7 @@ function TaskHeadBody({
   // WHERE IT LIVES: the host's own node, or the List row's folder chip — a
   // label here, not a filter (there is no list under a head to narrow).
   const placeNode: ReactNode =
-    place !== undefined ? place : who?.project ? <IdentityChip name={basename(who.project)} title={who.project} /> : null;
+    place !== undefined ? place : who?.project ? <IdentityChip name={basename(who.project)} title={who.project} web={who.web} /> : null;
   const placeEl = placeNode ? <span className="task-head-place">{placeNode}</span> : null;
   // THE GIT ICON'S SEAT (TaskGitMenu): the host's node, or the seat the
   // chat portals its menu into (`gitRef`). It draws nothing while neither

@@ -38,6 +38,7 @@ import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGu
 import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
+import { webStartFor, type WebTabStart } from "@platform/lib/web-chat";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
@@ -226,7 +227,7 @@ import {
 import { shortTaskId, taskHomeTarget } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -293,6 +294,7 @@ import {
   forceStart,
   getClaudeSessionLiveness,
   type Task,
+  type TaskWeb,
 } from "@platform/lib/api";
 import { hasAgentPeeks, openAgentPeek, publishPeekTurns, useAgentPeeks } from "./agent-peeks";
 import { GATE_FALLBACK_MS, useFallbackAfter } from "@platform/lib/clock";
@@ -561,6 +563,10 @@ const NO_FOREIGN: ForeignSeen = { page: null, marked: false, waitedOut: false };
  *  before it is called a view with nothing to mark (the explorer's own swap
  *  gives a frame 4 s to load). */
 const TOOLS_WAIT_MS = 4000;
+/** A web start's session must be named this soon after its first message
+ *  went (D1742): a session learned later is not that start's. */
+const WEB_ATTACH_WINDOW_MS = 120_000;
+
 /** What the head's disabled seats and the host's bar say on a page with
  *  nothing to mark (SPEC §56 WS-55). */
 const PAGE_CANT_MARK = "This page can't be commented on or captured";
@@ -1797,6 +1803,13 @@ function ChatBody(props: ChatBodyProps) {
   screenNoteRef.current = props.screenNote;
   const placeInHeadRef = useRef(!!props.placeInHead);
   placeInHeadRef.current = !!props.placeInHead;
+  // A CHAT STARTED ON A WEB TAB (D1742, BT-16): the active tab's profile and
+  // site, read when the first message goes (`startFileBlock`), and the attach
+  // that tab owes the session once the start names it (the effect below).
+  const newTaskHereRef = useRef(props.newTaskHere);
+  newTaskHereRef.current = props.newTaskHere;
+  const webStartRef = useRef<{ start: WebTabStart; at: number } | null>(null);
+  const sessionNowRef = useRef<string | null>(null);
   // ── ONE CONTROLLER PER SESSION, SHARED ACROSS MOUNTS (design.md) ─────────
   //
   // The rail popover, its kept seats, the canvas pane and the explorer panes
@@ -1853,7 +1866,15 @@ function ChatBody(props: ChatBodyProps) {
     // opened on — or the task is filed under that file's folder: a canvas
     // node's chat becomes the canvas's (Akshil, 2026-11-29). A folder's
     // marker changes nothing: the server takes only a FILE from it.
-    startFileBlock: () => (placeInHeadRef.current && file ? fileOnlyBlock(file) : ""),
+    // …AND ON A WEB TAB'S PROFILE FOLDER (D1742, BT-16): a brand-new chat
+    // there is a web chat — its note names the profile and the site, and the
+    // tab is attached to the session the start names.
+    startFileBlock: () => {
+      if (!placeInHeadRef.current || !file) return "";
+      const web = !sessionNowRef.current ? webStartFor(newTaskHereRef.current, file) : null;
+      webStartRef.current = web ? { start: web, at: Date.now() } : null;
+      return fileOnlyBlock(file, web);
+    },
     // Which status-bar terminal the user means: metadata only, "" when the
     // drawer holds no live terminal (platform/lib/terminalFocus.ts).
     // …and, for a chat floating over another page (`screenNote`), what that
@@ -2182,6 +2203,17 @@ function ChatBody(props: ChatBodyProps) {
     controller.getState,
     controller.getState,
   );
+  // THE WEB TAB'S ATTACH (D1742, BT-16): the session a web start named, given
+  // to the tab it was started on — once, and only for a start of a moment ago
+  // (a session this mount moves to some other way attaches nothing).
+  sessionNowRef.current = state.sessionId ?? null;
+  useEffect(() => {
+    const sid = state.sessionId;
+    const pending = webStartRef.current;
+    if (!sid || !pending) return;
+    webStartRef.current = null;
+    if (Date.now() - pending.at < WEB_ATTACH_WINDOW_MS) pending.start.attach(sid);
+  }, [state.sessionId]);
   // A PRIVATE CHAT LEARNED ITS SESSION (a new chat's first poll, a queued
   // chat's adoption) — or a fork moved this one to a new id: file it under
   // that id, so the next mount on the session joins this controller rather
@@ -7498,6 +7530,7 @@ function ChatBody(props: ChatBodyProps) {
         at={ownPlace(head.task)}
         pageRoot={props.pageRoot ?? null}
         sessionId={head.task.session_id ?? null}
+        web={head.task.web ?? null}
         // The merged head leaves the folder's own name off: a tag that goes
         // nowhere would put it back (reviewer).
         onlyDoor={!!props.mergedHead}
@@ -7516,6 +7549,7 @@ function ChatBody(props: ChatBodyProps) {
         at={ownPlace(head.task)}
         pageRoot={props.pageRoot ?? null}
         sessionId={head.task.session_id ?? null}
+        web={head.task.web ?? null}
         // No `onlyDoor` here: that rule keeps the folder's own name off the
         // merged head, and the where-tag never carries it — one with no door
         // is plain text, as on every other head (CodeRabbit on #2287).
@@ -7532,6 +7566,7 @@ function ChatBody(props: ChatBodyProps) {
         at={ownPlace(head.task)}
         pageRoot={props.pageRoot ?? null}
         sessionId={head.task.session_id ?? null}
+        web={head.task.web ?? null}
         part="place"
       />
     ) : undefined;
@@ -7550,18 +7585,26 @@ function ChatBody(props: ChatBodyProps) {
   // `standsOn`), so the row and the accent tag come and go together.
   // …and a new chat's home that kept its folder after the tab moved (a draft
   // in its box, D1663): its place is its target's (`homeOwn`, below).
-  const switchAt: { at: ReturnType<typeof ownPlace>; scope: ReturnType<typeof railScope>; sessionId: string | null } | null =
+  const switchAt: { at: ReturnType<typeof ownPlace>; scope: ReturnType<typeof railScope>; sessionId: string | null; web: TaskWeb | null } | null =
     inChat && head.task
-      ? { at: ownPlace(head.task), scope: railScope(head.task, ownPlace(head.task)), sessionId: head.task.session_id ?? null }
+      ? { at: ownPlace(head.task), scope: railScope(head.task, ownPlace(head.task)), sessionId: head.task.session_id ?? null, web: head.task.web ?? null }
       : !inChat && homeOwn && homeScope
-        ? { at: homeOwn, scope: homeScope, sessionId: null }
+        ? { at: homeOwn, scope: homeScope, sessionId: null, web: null }
         : null;
+  // A WEB CHAT IS NAMED BY ITS PROFILE on the row (D1742, BT-16): "Chat in
+  // Work", never its site file — the folder is the profile.
+  const switchWeb = !!switchAt?.web?.profile && switchAt.at.kind === "folder";
+  const switchPath = switchAt ? (switchWeb && switchAt.at.kind === "folder" ? switchAt.at.dir : chipPath(switchAt.scope, switchAt.at)) : "";
   // TWO TONES (D1698): another PLACE than the tab's is the warning; the same
   // place but another part of it (a node, a file, the whole) the quiet note.
+  // …AND IT STANDS ON ANY TAB OF ITS PROFILE (D1742, scope D6): another site
+  // of the same profile is no row at all, not the quiet note.
   const switchTone =
     !props.newTaskHere || !props.placeInHead || !switchAt
       ? null
-      : switchToneOf(
+      : switchWeb && standsOn(switchAt.at, props.pageRoot)
+        ? null
+        : switchToneOf(
           switchAt.at,
           props.pageRoot,
           // …and a new chat that kept its draft after the tab moved within
@@ -7587,12 +7630,13 @@ function ChatBody(props: ChatBodyProps) {
             // node/Canvas doors (D1698).
             pageRoot={switchTone === "where" && switchAt.at.kind !== "canvas" ? null : (props.pageRoot ?? null)}
             sessionId={switchAt.sessionId}
+            web={switchAt.web}
             part="joined"
-            doorFace={<SwitchBackFace name={placeName(chipPath(switchAt.scope, switchAt.at))} />}
-            doorFaceLabel={placeName(chipPath(switchAt.scope, switchAt.at))}
+            doorFace={<SwitchBackFace name={placeName(switchPath)} />}
+            doorFaceLabel={placeName(switchPath)}
           />
         }
-        placePath={chipPath(switchAt.scope, switchAt.at)}
+        placePath={switchPath}
         here={props.newTaskHere.word}
         hereIsFallback={props.newTaskHere.fallback}
         onNewTask={() => {

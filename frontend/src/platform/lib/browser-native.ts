@@ -284,9 +284,9 @@ export function comboOfSearchSpec(spec: string, mac: boolean = isMac): string | 
 
 /** The keys a web view hands back to the host while it has the keyboard:
  *  new tab, close tab, the address field, the profile menu (⌘⇧M, D1741),
- *  and the search's shortcut. */
+ *  the profile's History page (⌘Y, D1743), and the search's shortcut. */
 export function helloKeys(searchSpec: string | null | undefined, mac: boolean = isMac): string[] {
-  const keys = ["meta+t", "meta+w", "meta+l", "meta+shift+m"];
+  const keys = ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"];
   const search = comboOfSearchSpec(searchSpec || DEFAULT_SEARCH_HOTKEY, mac) ?? comboOfSearchSpec(DEFAULT_SEARCH_HOTKEY, mac);
   if (search && !keys.includes(search)) keys.push(search);
   return keys;

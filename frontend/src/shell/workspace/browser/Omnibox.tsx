@@ -168,7 +168,7 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
     // unless the reader put it away.
     const zeroList = () => {
       const { home, canvasesOn } = optsRef.current;
-      const zero = zeroRows(omniSources(home, canvasesOn), Date.now() / 1000, omniRecents());
+      const zero = zeroRows(omniSources(home, canvasesOn), Date.now() / 1000, omniRecents(canvasesOn));
       rowsRef.current = zero;
       setRows(zero);
       dispatch({ type: "type", text: "", fill: null, open: zero.length > 0 && !held.current, zero: true });
@@ -316,6 +316,12 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
           forgetVisit(gone.href);
           const next = list.filter((r) => r !== gone);
           rowsRef.current = next;
+          // Row 1 forgotten: row 1 is ranked again (what Enter does now), with
+          // no fill, as after a deletion — never the next row moved up (D1740).
+          if (s.sel === 0 && s.typed.trim()) {
+            rank(s.typed, false);
+            return true;
+          }
           setRows(next);
           dispatch({ type: "removed", rows: next });
           return true;
@@ -360,7 +366,7 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
       const now = Date.now() / 1000;
       if (!typedRef.current.trim()) {
         if (!blank) return;
-        const zero = zeroRows(src, now, omniRecents());
+        const zero = zeroRows(src, now, omniRecents(canvasesOn));
         const next = mergeAsync(s.open ? rowsRef.current : [], zero, { inlined: true });
         if (s.open) return merged(next);
         if (held.current || !next.length) return;

@@ -52,6 +52,7 @@ import {
   type SearchToken,
 } from "@platform/lib/search-query";
 import { shortTaskId as shortId } from "@platform/lib/task-id";
+import { siteLabel } from "@platform/lib/web-chat";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -153,7 +154,8 @@ export { shortTaskId } from "@platform/lib/task-id";
 
 export function basename(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
+  // A site file prints its key, never `.fusedsite` (D1742).
+  return siteLabel(parts[parts.length - 1] ?? path);
 }
 
 // ---- when a message happened -------------------------------------------------
@@ -1812,8 +1814,16 @@ export function opensCanvas(task: Pick<Task, "canvas" | "session_id">): boolean 
 /** What the door's words say it opens — the canvas page or the explorer. A
  *  door reading "Open in Explorer" that lands on the canvas page would read
  *  as a bug, so every site that prints the door's label asks here. */
-export function pageDoorLabel(task: Pick<Task, "canvas" | "session_id">): string {
-  return opensCanvas(task) ? "Open in Canvas" : "Open in Explorer";
+export function pageDoorLabel(task: Pick<Task, "canvas" | "session_id"> & { web?: Task["web"] }): string {
+  return opensCanvas(task) ? "Open in Canvas" : task.web?.profile ? "Open in its tab" : "Open in Explorer";
+}
+
+/** The door's accessible name with the task's number: "Open T001 in its tab"
+ *  for a chat on a web tab (D1742: its door opens that tab), else Canvas or
+ *  Explorer as `pageDoorLabel` says. */
+export function pageDoorAria(task: Pick<Task, "canvas" | "session_id" | "task_id"> & { web?: Task["web"] }): string {
+  const id = shortId(task.task_id);
+  return opensCanvas(task) ? `Open ${id} in Canvas` : task.web?.profile ? `Open ${id} in its tab` : `Open ${id} in Explorer`;
 }
 
 /**
@@ -1863,9 +1873,13 @@ export function taskHomeTarget(
   task: Pick<Task, "target" | "project"> & {
     session_id?: string;
     canvas?: Task["canvas"];
+    web?: Task["web"];
   },
 ): string {
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
+  // A WEB CHAT'S HOME IS ITS PROFILE (D1742, BT-16): the profile folder, not
+  // the domain file its row points at — a new chat there is a folder chat.
+  if (task.web?.profile && task.project) return strip(task.project);
   if (task.canvas && task.session_id && task.target) {
     const file = task.canvas.file;
     if (!file) return strip(taskChatTarget(task));
@@ -3815,13 +3829,19 @@ export function parsedSearch(search: string): SearchQuery {
  *   pr        each PR chip's `#n`
  *   session   the session id — never printed, matched only by a token that
  *             looks like a pasted uuid (8+ hex characters and dashes)
+ *   site      a web chat's origin site (its site pill; D1742, BT-16)
+ *   visited   every other site a web chat's tab went to (not printed)
  *
  * Not the status or lane words, the agent's name, PR repos, the full folder
  * path, the canvas or the model: nothing prints them on a row.
  */
+/** A web chat's site pill was pressed (D1742; ScheduleTaskViews `SiteChip`):
+ *  the Tasks page puts `detail.site` into its search box. */
+export const TASKS_SEARCH_SITE_EVENT = "fused:tasks-search-site";
+
 export type SearchField =
   | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
-  | "message" | "draft" | "branch" | "pr" | "session";
+  | "message" | "draft" | "branch" | "pr" | "session" | "site" | "visited";
 
 export interface FieldText {
   field: SearchField;
@@ -3855,6 +3875,8 @@ export function searchFields(task: Task): FieldText[] {
       ...(task.branches ?? []).map((b) => fieldText("branch", b)),
       ...prRefsOf(task).map((r) => fieldText("pr", `#${r.number}`)),
       fieldText("session", task.session_id),
+      fieldText("site", task.web?.site),
+      ...(task.web?.sites ?? []).filter((x) => x !== task.web?.site).map((x) => fieldText("visited", x)),
     ].filter((f): f is FieldText => f !== null);
     STATIC_FIELDS.set(task, fixed);
   }

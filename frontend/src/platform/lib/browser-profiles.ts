@@ -143,6 +143,13 @@ export function profileList(s: ProfilesState = state): BrowserProfile[] {
   return profilesOn(s) ? liveRows(s) : [];
 }
 
+/** Every profile the server lists, whether or not tabs can use them here
+ *  (the explorer draws a profile folder's avatar with browser tabs off too,
+ *  D1742). Missing folders included; the caller filters. */
+export function knownProfiles(s: ProfilesState = state): BrowserProfile[] {
+  return s.status === "ready" ? (s.data?.profiles ?? []) : [];
+}
+
 /** The default profile (the first; "Personal"), or null. */
 export function defaultProfileId(s: ProfilesState = state): string | null {
   if (!profilesOn(s)) return null;
@@ -192,6 +199,12 @@ export function profileErrorText(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/** After a change: this document reads again, and every other is told
+ *  (also after a profile folder was renamed or removed from the explorer). */
+export async function profilesChanged(): Promise<void> {
+  return changed();
+}
+
 /** After a change: this document reads again, and every other is told. */
 async function changed(): Promise<void> {
   await refreshProfiles();
@@ -225,6 +238,33 @@ export async function copySignins(id: string, source: Pick<SigninSource, "kind" 
   const res = await copyBrowserSignins(id, { kind: source.kind, id: source.id });
   await changed();
   return res;
+}
+
+// THE PROFILE UI AN APP CAN ASK FOR (D1742): the explorer offers Add / Edit /
+// Delete profile and "New browser tab" on profile folders, but the dialogs and
+// the tab URL codec are the shell's (an app may not import shell). The shell
+// hands them over here once per document (App.tsx); before that, or in a
+// document without the shell, nothing is offered.
+export type ProfileUiDialog =
+  | { kind: "add" }
+  | { kind: "edit"; id: string; onSaved?: (p: BrowserProfile) => void }
+  | { kind: "delete"; id: string; onDeleted?: () => void };
+
+export interface BrowserProfileUi {
+  /** Open one of the profile dialogs over this document. */
+  dialog(req: ProfileUiDialog): void;
+  /** A `/browser` tab URL on `web` (null: blank) in `profile`. */
+  pageUrl(web: string | null, profile: string | null): string;
+}
+
+let ui: BrowserProfileUi | null = null;
+
+export function provideBrowserProfileUi(next: BrowserProfileUi): void {
+  ui = next;
+}
+
+export function browserProfileUi(): BrowserProfileUi | null {
+  return ui;
 }
 
 /** Test seam: the store as given (no read). */

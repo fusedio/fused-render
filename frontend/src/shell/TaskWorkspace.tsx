@@ -396,7 +396,7 @@ function WorkspaceCard({
         <div className="ws-card-line2">
       {hasContext && (
         <div className="ws-card-ctx">
-          {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
+          {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} web={task.web} />}
           {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>

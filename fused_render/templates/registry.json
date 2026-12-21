@@ -699,5 +699,8 @@
   ".fusedexpert": [
     "fusedexpert",
     "claude"
+  ],
+  ".fusedsite": [
+    "fusedsite"
   ]
 }

@@ -11,6 +11,7 @@
 // byte-different from the one it was built from and the mirror's "only when
 // changed" guard would write on every sync.
 
+import { siteLabel } from "@apps/explorer/lib/browser-entries";
 import { rootedFsPath } from "@platform/lib/path-url";
 import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
@@ -23,7 +24,8 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { browserPageUrl, hostOf, profileOf, sameBrowserPage, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
+import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
@@ -125,6 +127,7 @@ const SHELL_ROUTES = new Set([
   "/install",
   "/new-tab",
   "/browser",
+  "/browser-history",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -232,6 +235,8 @@ export function samePath(a: string, b: string): boolean {
   // naming none is the default's) — never the chat it is attached to, nor
   // a view it adopted.
   if (pa.path === BROWSER_URL) return sameBrowserPage(a, b, defaultProfileId());
+  // …and a profile's History page: one tab per profile (D1743).
+  if (pa.path === HISTORY_PAGE) return historyProfileOf(a) === historyProfileOf(b);
   if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
 }
@@ -387,6 +392,30 @@ export function newTabClickUrl(c: NewTabClick, base: string, here: string): stri
   return url;
 }
 
+/**
+ * A WEB LINK PRESSED IN THE RIGHT PANEL'S CHAT (D1742): the web address it
+ * opens as a browser tab by the host's open rule — in the PROFILE of the web
+ * chat the panel shows (`webLinkProfile`) — else null (left alone). The chat's
+ * links are plain `target=_blank` anchors that would otherwise leave through
+ * the native window's link policy, which knows no profile. A plain click or a
+ * new-tab gesture (⌘/Ctrl, the middle button); never one a component took,
+ * Alt, a `download`, or anything but http(s).
+ */
+export function panelWebLinkUrl(c: Omit<NewTabClick, "target" | "isMac" | "shiftKey">): string | null {
+  if (c.defaultPrevented || c.download || c.altKey || c.href === null) return null;
+  const gesture = c.type === "auxclick" ? c.button === 1 : c.type === "click" && c.button === 0;
+  if (!gesture || !/^https?:\/\//i.test(c.resolved)) return null;
+  return c.resolved;
+}
+
+/** WHICH PROFILE A WEB LINK OPENS IN (D1742): a link from the host's own
+ *  document (the right panel) takes the profile of the web chat the panel
+ *  shows; from a tab's page, or with no web chat there, none — the browser
+ *  host then takes the last used. */
+export function webLinkProfile(fromOwnDocument: boolean, panelChatProfile: string | null): string | null {
+  return fromOwnDocument ? panelChatProfile : null;
+}
+
 /** A url's `_mode`, "" when it names none. */
 function modeOf(url: string): string {
   return new URLSearchParams(splitUrl(url).query).get("_mode") ?? "";
@@ -519,7 +548,7 @@ export function showNavigates(at: string, url: string): boolean {
  * blank one each time.
  */
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
-  if (isBrowserUrl(url)) return { kind: "append" };
+  if (isBrowserUrl(url)) return planWebChatOpen(urls, url, active);
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
@@ -538,6 +567,24 @@ export function planOpen(urls: readonly string[], url: string, active = -1): Ope
     else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
   }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** A `/browser` open (D1741, D1742). One naming a CHAT (a web chat's door,
+ *  claude-rail `webChatHref`): the tab attached to that chat is shown; else
+ *  the active tab when it is a BLANK browser tab of the same profile, not
+ *  attached to any chat, is moved there; else a new tab. Never another tab
+ *  taken over. Any other `/browser` open: a new tab, as before. */
+function planWebChatOpen(urls: readonly string[], url: string, active: number): OpenPlan {
+  const chat = chatOf(url);
+  if (!chat) return { kind: "append" };
+  const hit = urls.findIndex((u) => isBrowserUrl(u) && chatOf(u) === chat);
+  if (hit !== -1) return { kind: "activate", index: hit, navigate: false };
+  const cur = active >= 0 && active < urls.length ? urls[active] : null;
+  const def = defaultProfileId();
+  if (cur && isBrowserUrl(cur) && webUrlOf(cur) === null && !chatOf(cur) && tabProfile(cur, def) === tabProfile(url, def)) {
+    return { kind: "activate", index: active, navigate: true };
+  }
+  return { kind: "append" };
 }
 
 /** An explorer view of an `.html` page with no query and no hash: a quick
@@ -1076,6 +1123,9 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/bots/", "Bots", "bots"],
   [NEW_TAB_URL, "New tab", "newtab"],
   [BROWSER_URL, "Browser", "web"],
+  // A browser profile's History page (D1743): the app's own page, never a
+  // web tab (`isBrowserUrl`); it titles itself "History · <profile>".
+  [HISTORY_PAGE, "History", "page"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -1187,8 +1237,9 @@ export function tabLabel(
   }
   const last = path.split("/").filter((s) => s.length > 0).pop();
   if (!last) return brand;
+  // A site file's tab says its site key, no extension (D1742).
   try {
-    return decodeURIComponent(last);
+    return siteLabel(decodeURIComponent(last));
   } catch {
     return last;
   }
@@ -1268,11 +1319,14 @@ export function annotatePlaceKey(key: string): string {
 export function annotatePageOf(
   url: string,
   label: string,
-  place: RailPlace | null,
+  placeIn: RailPlace | null,
   published: { path?: string | null; mode?: string | null } | null,
 ): AnnPage {
   // The place settles what the url can only guess (`data.v2` is a folder),
   // and a Git view is a page of its own (WS-25), with nothing to mark.
+  // A web tab's place is its profile folder (D1742): the page it shows is
+  // still the web page, never that folder.
+  const place = tabKind(url) === "web" ? null : placeIn;
   const tk = tabKindOf(url, place);
   const kind: AnnPage["kind"] =
     tk === "git"

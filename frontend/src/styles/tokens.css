@@ -450,6 +450,10 @@
      canvas page's dark ground in BOTH themes, so the light palette repeats
      it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
   --canvas-sketch-bg: #141414;
+  /* The shadcn dialog shell's surface (dialogs.css .bots-dialog: the bots'
+     dialogs and the browser profiles', D1741): near-black, not --popover. */
+  --dialog-shell-bg: #0a0a0a;
+  --dialog-shell-fg: #fafafa;
 }
 
 :root[data-theme="light"] {
@@ -689,6 +693,9 @@
      canvas page's dark ground in BOTH themes, so the light palette repeats
      it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
   --canvas-sketch-bg: #141414;
+  /* The shadcn dialog shell's surface (dialogs.css .bots-dialog): white. */
+  --dialog-shell-bg: #ffffff;
+  --dialog-shell-fg: #1b1d21;
 }
 
 /* -- PRESET PALETTES (D1335) ---------------------------------------------------
