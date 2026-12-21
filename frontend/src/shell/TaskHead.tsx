@@ -106,7 +106,7 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, MessageSquare, X } fro
 import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
 import { TaskStar } from "@platform/ui/TaskStar";
-import { IdentityChip } from "./ScheduleTaskViews";
+import { IdentityChip, SiteChip } from "./ScheduleTaskViews";
 import { SearchQueryContext } from "./search-highlight";
 import { EMPTY_QUERY } from "@platform/lib/search-query";
 import { QueuedCaption, TaskPeekWho } from "./TaskPeekWho";
@@ -571,7 +571,15 @@ function TaskHeadBody({
   // WHERE IT LIVES: the host's own node, or the List row's folder chip — a
   // label here, not a filter (there is no list under a head to narrow).
   const placeNode: ReactNode =
-    place !== undefined ? place : who?.project ? <IdentityChip name={basename(who.project)} title={who.project} web={who.web} /> : null;
+    place !== undefined ? (
+      place
+    ) : who?.project ? (
+      <>
+        <IdentityChip name={basename(who.project)} title={who.project} web={who.web} />
+        {/* A web chat's site pill (D1742): the List row's, after the chip. */}
+        {who.web ? <SiteChip site={who.web.site} /> : null}
+      </>
+    ) : null;
   const placeEl = placeNode ? <span className="task-head-place">{placeNode}</span> : null;
   // THE GIT ICON'S SEAT (TaskGitMenu): the host's node, or the seat the
   // chat portals its menu into (`gitRef`). It draws nothing while neither
