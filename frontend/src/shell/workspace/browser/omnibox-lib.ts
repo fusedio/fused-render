@@ -430,6 +430,8 @@ function tabWebUrl(t: OmniTab): string | null {
   try {
     const u = new URL(t.url, "http://x.invalid");
     if (u.pathname !== "/browser") return null;
+    // An untouched start page is a new tab, not a page to switch to.
+    if (u.searchParams.get("start")) return null;
     const web = u.searchParams.get("url");
     return isWebUrl(web) ? canonWeb(web) : null;
   } catch {
