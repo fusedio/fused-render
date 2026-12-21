@@ -62,7 +62,8 @@ import ast
 import json
 import re
 
-FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm", "muse", "inkling")
+FAMILIES = ("qwen", "hermes", "llama3", "gemma", "lfm", "lfm3", "muse",
+            "inkling")
 
 _PREFIXES = (
     ("qwen", "qwen"),
@@ -73,6 +74,7 @@ _PREFIXES = (
     ("llama", "llama3"),
     ("meta-llama", "llama3"),
     ("gemma", "gemma"),
+    ("lfm3", "lfm3"),
     ("lfm", "lfm"),
     ("muse-", "muse"),
     ("inkling", "inkling"),
@@ -217,6 +219,26 @@ def _decode_lfm(text: str) -> list[dict] | None:
     return _decode_json_text(text) or _calls_from_python(text)
 
 
+_FUNCTION_XML_RE = re.compile(
+    r"<function=([^>\s]+)\s*>(.*?)</function>", re.S)
+_FUNCTION_PARAM_RE = re.compile(
+    r"<parameter=([^>\s]+)\s*>\n?(.*?)\n?</parameter>", re.S)
+
+
+def _decode_function_xml(text: str) -> list[dict] | None:
+    """The body of LFM3's `<tool_call>`: one or more
+    `<function=NAME>` blocks of `<parameter=KEY>` values (the qwen3-coder
+    shape). A value is JSON where it parses (numbers, booleans, lists),
+    else the string as written; JSON bodies fall through to the JSON
+    decoder, which is what LFM3 also accepts."""
+    calls = []
+    for fn in _FUNCTION_XML_RE.finditer(text):
+        args = {name: _atem_value(value)
+                for name, value in _FUNCTION_PARAM_RE.findall(fn.group(2))}
+        calls.append({"name": fn.group(1), "arguments": args})
+    return calls or _decode_json_text(text)
+
+
 _ATEM_INVOKE_RE = re.compile(
     r'<atem:invoke\b[^>]*?\bname="([^"]+)"[^>]*>(.*?)</atem:invoke>', re.S)
 _ATEM_PARAM_RE = re.compile(
@@ -276,6 +298,7 @@ _SHAPES: dict[str, list[tuple[str, tuple[str, ...] | None, object]]] = {
         ("<start_function_call>", ("<end_function_call>",), _decode_gemma),
     ],
     "lfm": [("<|tool_call_start|>", ("<|tool_call_end|>",), _decode_lfm)],
+    "lfm3": [("<tool_call>", ("</tool_call>",), _decode_function_xml)],
     "muse": [("<atem:function_calls>", ("</atem:function_calls>",), _decode_atem)],
     "inkling": [("<|content_invoke_tool_json|>", ("<|end_message|>",), _decode_json_text)],
 }

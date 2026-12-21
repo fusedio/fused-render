@@ -559,7 +559,7 @@ def _llamacpp_platform() -> Availability:
 
     The maintainer's CPU wheel index (`llamacpp_text/pyproject.toml`, D411)
     publishes `py3-none` wheels for a specific, checked tag set — re-verified
-    directly against the index listing for the pinned `0.3.29` rather than
+    directly against the index listing for the pinned `0.3.38` (same tag set as 0.3.29; 0.3.38 only adds a wasm32 build this app never ships to) rather than
     trusted from an earlier pass: `macosx_11_0_arm64`,
     `manylinux2014_{x86_64,aarch64}.manylinux_2_17_*`,
     `musllinux_1_2_{x86_64,aarch64}`, and `linux_riscv64`. **There is no macOS
@@ -1036,7 +1036,7 @@ def _vulkan() -> Availability:
 
     **The published wheel exists on exactly one platform this app ships to.**
     The vulkan index (`llamacpp_text_vulkan/pyproject.toml`) publishes
-    `manylinux2014_x86_64` for `0.3.29` — no macOS build at all (Apple Silicon
+    `manylinux2014_x86_64` for `0.3.38` (plus `win_amd64`, which this gate does not offer) — no macOS build at all (Apple Silicon
     already gets GPU acceleration through the CPU index's Metal-linked wheel,
     which is the whole reason this variant exists only for NVIDIA/AMD), no
     Linux aarch64. Checked by architecture exactly as `_llamacpp_platform` now
@@ -1047,13 +1047,13 @@ def _vulkan() -> Availability:
     **A wheel existing is not the same question as it being USABLE, and this
     gate answers both because a Vulkan wheel supplies neither the loader nor
     the driver ICD — those come from the GPU driver, not from `pip`.** Two
-    facts, established directly against the downloaded `0.3.29` wheels rather
+    facts, established directly against the downloaded `0.3.38` wheels (they held for 0.3.29 too) rather
     than assumed, decide how strict each half of the check must be:
 
     1. **The loader is a HARD link dependency, not a `dlopen`.** The wheel's
        own `libggml-vulkan.so` declares `DT_NEEDED libvulkan.so.1` (read
        straight out of its ELF `.dynamic` section), and `libggml.so` and
-       `libllama.so` both declare `DT_NEEDED libggml-vulkan.so.0` in turn — so
+       `libllama.so` both declare `DT_NEEDED libggml-vulkan.so.1` in turn — so
        the whole chain fails to load, and `import llama_cpp` raises, the
        moment the loader is missing, regardless of whether a GPU is even
        asked about. This is why a MISSING LOADER is refused here rather
@@ -1065,19 +1065,19 @@ def _vulkan() -> Availability:
        reason string that names the actual cause.
     2. **A missing ICD (no GPU driver registered) is NOT a load failure —
        ggml's backend loader falls back to ITS OWN bundled CPU backend**
-       (`libggml-cpu.so`, present in the wheel alongside the 74MB Vulkan
+       (`libggml-cpu.so`, present in the wheel alongside the 45MB Vulkan
        one) when Vulkan enumerates zero devices, so `import
        llama_cpp` succeeds and inference still runs, just on the CPU. That
        is not a reason to pass the gate anyway: a machine in that state gets
-       every byte of an 8x larger download (182MB vs. the CPU index's
-       22.5MB Linux wheel) for the SAME CPU-only outcome the smaller
+       every byte of a 4x larger download (132MB vs. the CPU index's
+       33MB Linux wheel) for the SAME CPU-only outcome the smaller
        `llamacpp-text` row already offers, which is exactly the "advertising
        a claim that buys nothing" case `_cuda`/`_rocm`'s device checks
        already exist to refuse.
 
-    Both facts were established by parsing the actual `0.3.29` wheels
+    Both facts were established by parsing the actual `0.3.38` wheels
     (`zipfile` for the contents, a small ELF parser for the dependency
-    tables) on 2026-08-21 — not by reading ggml's source or assuming dynamic
+    tables) on 2026-12-20 (first on 0.3.29, 2026-08-21) — not by reading ggml's source or assuming dynamic
     backend loading behaves like a plugin system, which it does NOT here: the
     Vulkan backend is linked in, not `dlopen`ed at runtime.
 
@@ -1090,8 +1090,8 @@ def _vulkan() -> Availability:
     `_RUNNERS`: Mesa's lavapipe registers `lvp_icd.<arch>.json` under
     `mesa-vulkan-drivers`, which stock Ubuntu/Debian desktops ship alongside
     every hardware ICD, so a machine with **no GPU at all** still has a
-    `*.json` here — and `auto` would hand it the 182MB Vulkan wheel for
-    inference on llvmpipe, materially SLOWER than the 22.5MB CPU wheel behind
+    `*.json` here — and `auto` would hand it the 132MB Vulkan wheel for
+    inference on llvmpipe, materially SLOWER than the 33MB CPU wheel behind
     it. So this gate now REFUSES when every ICD manifest
     found is a known software rasterizer (`SOFTWARE_VULKAN_ICD_MARKERS`,
     matched against the manifest FILENAME the same way the loader's own
@@ -1295,7 +1295,7 @@ _RUNNERS: tuple[Runner, ...] = (
     # is that the failure is LOUD and at install time: `uv sync`
     # reports a corrupt wheel verbatim through `envinstall` (PY-18), which is a
     # first-run error with a message, not a wrong answer later. The pinned
-    # `0.3.29` Linux wheels were verified intact; macOS arm64 keeps
+    # `0.3.38` Linux wheels were verified intact; macOS arm64 keeps
     # `mlx-text` ahead of this row anyway, which is where the audit's failures
     # were concentrated.
     #
