@@ -26,7 +26,7 @@ import {
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
@@ -179,8 +179,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
 
-  /** Views the chat's browser tools drive now (native's `drive`, D1745). */
-  private readonly driven = new Set<string>();
+  /** Views the chat's browser tools drove, and by which chat (native's
+   *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
+  private readonly driven = new Map<string, DriveMark>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -279,23 +280,31 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     const profile = isProfileId(port.profile) ? port.profile : null;
     this.ports.set(port.id, { port, win, doc: docOf(win), url, profile });
     // A page that comes while its view is driven wears the mark at once.
-    if (this.driven.has(port.id)) this.deliver(port.id, { type: "drive", id: port.id, on: true });
+    const mark = this.driven.get(port.id);
+    if (mark) this.deliver(port.id, { type: "drive", id: port.id, ...mark });
     this.schedule();
   }
 
-  /** The tabs whose views the chat's browser tools drive now (D1745). */
-  drivenTabs(): Set<string> {
+  /** The tabs that wear the drive mark (D1745), given the chats in their
+   *  turn now: a mark that is off and whose chat is no longer running goes. */
+  drivenTabs(running: ReadonlySet<string> = new Set()): Set<string> {
     const out = new Set<string>();
-    for (const id of this.driven) {
+    for (const [id, mark] of Array.from(this.driven)) {
+      if (!driveShown(mark, running)) {
+        this.driven.delete(id);
+        continue;
+      }
       const tab = this.tabOf(id);
       if (tab) out.add(tab);
     }
     return out;
   }
 
-  private setDriven(id: string, on: boolean): void {
-    if (on === this.driven.has(id)) return;
-    if (on) this.driven.add(id);
+  private setDriven(id: string, mark: DriveMark | null): void {
+    const was = this.driven.get(id);
+    if (!mark && !was) return;
+    if (mark && was && was.on === mark.on && was.chat === mark.chat) return;
+    if (mark) this.driven.set(id, { on: mark.on, chat: mark.chat ?? was?.chat ?? null });
     else this.driven.delete(id);
     this.host.driveChanged?.();
   }
@@ -434,11 +443,11 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.onKey(e.n, e.combo);
         return;
       case "drive":
-        this.setDriven(e.id, e.on);
+        this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
       case "close": {
-        this.setDriven(e.id, false);
+        this.setDriven(e.id, null);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.
@@ -531,7 +540,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   private drop(id: string): void {
     if (!this.ports.delete(id)) return;
-    this.setDriven(id, false);
+    this.setDriven(id, null);
     // The next frame tells native the view is gone.
     this.schedule();
   }

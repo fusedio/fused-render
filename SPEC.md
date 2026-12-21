@@ -15361,7 +15361,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   chat's first note still names only the profile and site (BT-16). While
   a call runs, and for 4 s after the last one, the driven tab wears a dot on
   its icon's lower corner in the strip (shown or not) and its page a line
-  under the bar, "Claude is using this tab". A chat is bound to the tab
+  under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
+  it ends the chat's turn); after the last call both stay while that
+  chat's turn runs and go when it ends or Stop is pressed. A chat is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so

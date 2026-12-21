@@ -48,7 +48,8 @@ import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
 import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
-import { getBrowserSite } from "@platform/lib/api";
+import { getBrowserSite, stopTaskTurn } from "@platform/lib/api";
+import { useTasksPulseRows } from "@shell/tasksPulse";
 import { profileById, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
@@ -59,6 +60,9 @@ import {
   browserPageUrl,
   chatOf,
   DRIVEN_PHRASE,
+  driveShown,
+  runningChats,
+  type DriveMark,
   failReason,
   fieldAddress,
   frameFocusTarget,
@@ -149,8 +153,21 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(false);
-  // The chat's browser tools are driving this tab (D1745): the bar says so.
-  const [driven, setDriven] = useState(false);
+  // The chat's browser tools drove this tab (D1745): a call on, and the chat
+  // that drove it. The bar shows while a call is on or that chat's turn runs.
+  const [drive, setDrive] = useState<DriveMark | null>(null);
+  const driveRows = useTasksPulseRows(!!drive?.chat);
+  const driveRunning = useMemo(() => runningChats(driveRows), [driveRows]);
+  const driveOn = driveShown(drive ?? undefined, driveRunning);
+  useEffect(() => {
+    // The call is over and the chat's turn has ended: the bar goes for good.
+    if (drive && !driveOn) setDrive(null);
+  }, [drive, driveOn]);
+  const stopDrive = () => {
+    const chat = drive?.chat;
+    setDrive(null);
+    if (chat) void stopTaskTurn(chat).catch(() => {});
+  };
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [status, setStatus] = useState<Status>(OK);
@@ -379,7 +396,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         onShot.current(e);
         return;
       case "drive":
-        setDriven(e.on);
+        setDrive((was) => ({ on: e.on, chat: e.chat ?? was?.chat ?? null }));
         return;
       default:
         // `close`: the host closes this tab.
@@ -1026,9 +1043,14 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
-      {driven && (
+      {driveOn && (
         <div className="browser-drive-bar" role="status">
-          {DRIVEN_PHRASE}
+          <span className="browser-drive-bar-text">{DRIVEN_PHRASE}</span>
+          {drive?.chat && (
+            <button type="button" className="btn btn-secondary browser-drive-stop" onClick={stopDrive}>
+              Stop
+            </button>
+          )}
         </div>
       )}
       <div id="content" className="browser-content">

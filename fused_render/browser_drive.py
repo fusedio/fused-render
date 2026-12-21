@@ -251,25 +251,28 @@ class _Tab:
         self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
         self.ops = _page_ops()
 
-    def mark(self):
-        """Put the mark on this tab for this call; call `unmark` after."""
+    def mark(self, chat: str = ""):
+        """Put the mark on this tab for this call (naming ``chat``, the session
+        driving it); call `unmark` after."""
         with _MARKS_LOCK:
             fresh = _MARKS.start(self.key)
+        self.chat = chat or None
         if fresh:
-            self._main(lambda: self.owner.tell_drive(self.vid, True))
+            self._main(lambda: self.owner.tell_drive(self.vid, True, self.chat))
             time.sleep(MARK_SETTLE_S)
 
     def unmark(self):
         with _MARKS_LOCK:
             gen = _MARKS.end(self.key)
         owner, vid, key, main = self.owner, self.vid, self.key, self._main
+        chat = getattr(self, "chat", None)
 
         def off():
             with _MARKS_LOCK:
                 due = _MARKS.expire(key, gen)
             if due:
                 try:
-                    main(lambda: owner.tell_drive(vid, False))
+                    main(lambda: owner.tell_drive(vid, False, chat))
                 except Exception:  # noqa: BLE001 — the window went away: no mark left either
                     pass
 
@@ -455,7 +458,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             tab = _open_new(main, url)
         elif op != "open":
             _with_page(tab)
-        tab.mark()
+        tab.mark(chat)
         try:
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))

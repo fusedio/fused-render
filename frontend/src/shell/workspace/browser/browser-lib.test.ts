@@ -6,8 +6,10 @@ import {
   blankLike,
   browserPageUrl,
   chatOf,
+  driveShown,
   isStartPage,
   keptOf,
+  runningChats,
   START_PAGE_URL,
   startPageUrl,
   profileOf,
@@ -362,5 +364,20 @@ describe("⌘⇧M, the profile menu (D1741)", () => {
     expect(isProfileMenuKey(k("m", "KeyM", { shiftKey: false }), true)).toBe(false);
     expect(isProfileMenuKey(k("M", "KeyM", { altKey: true }), true)).toBe(false);
     expect(isProfileMenuKey(k("M", "KeyM", { repeat: true }), true)).toBe(false);
+  });
+});
+
+describe("the drive mark (D1745)", () => {
+  test("shown while a call is on, or while the chat that drove it runs", () => {
+    const running = runningChats([
+      { key: "s1", status: "in_progress" },
+      { key: "s2", status: "done" },
+    ]);
+    expect([...running]).toEqual(["s1"]);
+    expect(driveShown(undefined, running)).toBe(false);
+    expect(driveShown({ on: true, chat: null }, running)).toBe(true);
+    expect(driveShown({ on: false, chat: "s1" }, running)).toBe(true);
+    expect(driveShown({ on: false, chat: "s2" }, running)).toBe(false);
+    expect(driveShown({ on: false, chat: null }, running)).toBe(false);
   });
 });
