@@ -52,6 +52,7 @@ import time
 from fused_render import current_apps, tasks_store, tasks_watch
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.index.ignore import MountGuard
+from fused_render.characters import paths as ch_paths
 from fused_render.experts import paths as sp_paths
 
 logger = logging.getLogger(__name__)
@@ -198,6 +199,9 @@ def queue_key(project: str) -> str:
         return ""
     # An expert's home has no queue: its main chat and breakouts run side by side (docs/experts.md).
     if sp_paths.inside_a_home(project):
+        return ""
+    # Nor has a character's: a resident's chat and its learning runs live under one root (docs/characters.md).
+    if ch_paths.is_inside_root(project):
         return ""
     cached = _KEY_CACHE.get(project)
     if cached is not None:

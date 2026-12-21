@@ -87,10 +87,10 @@ export function folderCovered(folders: string[] | undefined, path: string): bool
   return (folders ?? []).some((f) => p === strip(f) || p.startsWith(strip(f) + "/"));
 }
 
-/** The bots a file can go to, in the Bots list's order: no hidden bot, and no expert (a task session, not a bot of
- *  the bots backend — it has no FILES folder). */
+/** The bots a file can go to, in the Bots list's order: no hidden bot, and no expert or character (task sessions,
+ *  not bots of the bots backend — they have no FILES folder). */
 export function shareBotTargets(bots: Bot[]): Bot[] {
-  return homeBots(bots.filter((b) => b.kind !== "expert"));
+  return homeBots(bots.filter((b) => b.kind !== "expert" && b.kind !== "character"));
 }
 
 export default function ShareBotModal({ file, onClose }: { file: BotShareFile; onClose: () => void }) {

@@ -363,9 +363,16 @@ def _expert_main_resume(params: dict) -> None:
     if kind != "main" or not spec_id:
         return
     try:
-        from fused_render.experts import chat, paths
+        if spec_id.startswith("res-"):
+            # A character's resident (docs/characters.md): ONE chat per canvas, mounted in the Bots page and in
+            # the canvas's New task panel.
+            from fused_render.characters import routes as ch_routes
 
-        main = chat.load(paths.home(spec_id)).get("main")
+            main = ch_routes.main_session(str(params.get("expert")))
+        else:
+            from fused_render.experts import chat, paths
+
+            main = chat.load(paths.home(spec_id)).get("main")
     except Exception:  # noqa: BLE001 - no record to continue: the start goes as sent
         return
     if main:
@@ -379,6 +386,11 @@ def _expert_after(params: dict, envelope: dict) -> None:
     res = envelope.get("result")
     if params.get("action") == "start" and params.get("expert") \
             and isinstance(res, dict) and res.get("session_id"):
+        if str(params["expert"]).startswith(("res-", "char-")):
+            from fused_render.characters import routes as ch_routes
+
+            ch_routes.record_start(str(params["expert"]), str(res["session_id"]))
+            return
         from fused_render.experts import chat
 
         spec_id, _, kind = str(params["expert"]).partition(":")

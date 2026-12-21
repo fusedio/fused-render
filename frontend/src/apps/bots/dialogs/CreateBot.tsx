@@ -34,7 +34,7 @@ export interface CreateBotProps {
 export function CreateBot({ pick, onClose, onBack }: CreateBotProps) {
   const isSuper = pick.kind === "super";
   const [fresh] = useState(() => newBotInit(pick));
-  const [name, setName] = useState(fresh.name || `Bot ${getState().bots.length + 1}`);
+  const [name, setName] = useState(fresh.name || `Bot ${getState().bots.filter((b) => !b.character).length + 1}`);
   const [model, setModel] = useState(fresh.model || "sonnet");
   const [effort, setEffort] = useState("low");
   const [instructions, setInstructions] = useState(fresh.instructions || "");

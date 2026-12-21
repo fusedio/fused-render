@@ -12,6 +12,7 @@ import { mirrorThumb, openFull } from "../lib/cdp";
 import { fmtAgo, fmtBytes, fmtIn, fmtWhen, fmtWhenShort } from "../lib/format";
 import { closePreview } from "../lib/layout";
 import { noBrowser } from "../lib/derive";
+import { CharacterPane } from "./CharacterPane";
 import { ExpertPane } from "./ExpertPane";
 import { LiveView } from "./LiveView";
 import { act, closeMenu, eventsOf, getState, openDialog, openMenu, useBotsSelector } from "../state/store";
@@ -240,17 +241,19 @@ export function PreviewPane() {
   return (
     <section className="preview">
       <header>
-        <button id="pclose" className="ptog" title={b?.expert ? "Hide the expert's memory and skills" : "Hide the browser preview"} onClick={closePreview}>
+        <button id="pclose" className="ptog" title={b?.expert ? "Hide the expert's memory and skills" : b?.character ? `Hide what ${b.name} knows` : "Hide the browser preview"} onClick={closePreview}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
         </button>
         <span style={{ flex: 1 }} />
-        <button id="pmore" className="ptog" title={b?.expert ? "Settings, delete" : "Open live view, settings, routines, skills, clone, delete"} disabled={!b} onClick={onMore}>
+        {/* A character has no menu: its settings are its pane's Overview. */}
+        {b?.character ? null : <button id="pmore" className="ptog" title={b?.expert ? "Settings, delete" : "Open live view, settings, routines, skills, clone, delete"} disabled={!b} onClick={onMore}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-        </button>
+        </button>}
       </header>
       {/* Side app: a built app running in this column instead of the browser view. The strip switches between the two; × unloads the app. */}
       <SideApp />
       {b?.expert ? <ExpertPane key={b.id} s={b.expert} /> : null}
+      {b?.character ? <CharacterPane key={b.id} c={b.character} /> : null}
       {bare ? null : <>
       {termId ? (
         <div className="viewsw" id="viewsw" role="tablist" aria-label="Preview" onKeyDown={(e) => {
