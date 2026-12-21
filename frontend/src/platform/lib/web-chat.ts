@@ -25,15 +25,24 @@ function lastSegment(p: string): string {
   return t.slice(t.lastIndexOf("/") + 1);
 }
 
+/** A site file's name: something (not a folder break) before the extension. */
+const SITE_RE = /[^/]\.fusedsite$/i;
+
+/** Is `name` (or a path) a domain file's — something before `.fusedsite`,
+ *  any capitals? The ONE test (the explorer's `browser-entries` re-exports it). */
+export function isSiteName(name: string): boolean {
+  return SITE_RE.test(name);
+}
+
 /** Is `path` a domain file (by its extension)? */
 export function isSiteFile(path: string | null | undefined): boolean {
-  return !!path && path.toLowerCase().endsWith(SITE_EXT);
+  return !!path && isSiteName(path);
 }
 
 /** A name as labels show it: a domain file's without its extension
  *  (`en.wikipedia.org.fusedsite` → `en.wikipedia.org`); anything else as is. */
 export function siteLabel(name: string): string {
-  return isSiteFile(name) ? name.slice(0, -SITE_EXT.length) : name;
+  return isSiteName(name) ? name.slice(0, -SITE_EXT.length) : name;
 }
 
 /** The site key a domain file's path names (its label), else null. */
