@@ -49,7 +49,7 @@ import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
 import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
-import { answerBrowserDrive, getBrowserSite, stopTaskTurn } from "@platform/lib/api";
+import { getBrowserSite, stopTaskTurn } from "@platform/lib/api";
 import { useTasksPulseRows } from "@shell/tasksPulse";
 import { profileById, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
@@ -61,7 +61,6 @@ import {
   blankStartUrl,
   browserPageUrl,
   chatOf,
-  DRIVE_ASK_PHRASE,
   DRIVEN_PHRASE,
   driveShown,
   runningChats,
@@ -171,8 +170,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // The chat's browser tools drove this tab (D1745): a call on, and the chat
   // that drove it. The bar shows while a call is on or that chat's turn runs.
   const [drive, setDrive] = useState<DriveMark | null>(null);
-  // The chat's call waits: the person touched the page (D1745).
-  const [driveAsk, setDriveAsk] = useState(false);
   const driveRows = useTasksPulseRows(!!drive?.chat);
   const driveRunning = useMemo(() => runningChats(driveRows), [driveRows]);
   const driveOn = driveShown(drive ?? undefined, driveRunning);
@@ -180,12 +177,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     // The call is over and the chat's turn has ended: the bar goes for good.
     if (drive && !driveOn) setDrive(null);
   }, [drive, driveOn]);
-  const answerDrive = (said: "continue" | "takeover") => {
-    const chat = drive?.chat;
-    setDriveAsk(false);
-    if (said === "takeover") setDrive(null);
-    if (chat) void answerBrowserDrive(chat, said).catch(() => {});
-  };
   const stopDrive = () => {
     const chat = drive?.chat;
     setDrive(null);
@@ -420,7 +411,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "drive":
         setDrive((was) => ({ on: e.on, chat: e.chat ?? was?.chat ?? null }));
-        setDriveAsk(!!e.ask);
         return;
       default:
         // `close`: the host closes this tab.
@@ -1069,25 +1059,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       </div>
       {driveOn && (
         <div className="browser-drive-bar" role="status">
-          {driveAsk && drive?.chat ? (
-            <>
-              <span className="browser-drive-bar-text">{DRIVE_ASK_PHRASE}</span>
-              <button type="button" className="btn btn-secondary browser-drive-stop" onClick={() => answerDrive("continue")}>
-                Continue
-              </button>
-              <button type="button" className="btn btn-secondary browser-drive-stop" onClick={() => answerDrive("takeover")}>
-                Take over
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="browser-drive-bar-text">{DRIVEN_PHRASE}</span>
-              {drive?.chat && (
-                <button type="button" className="btn btn-secondary browser-drive-stop" onClick={stopDrive}>
-                  Stop
-                </button>
-              )}
-            </>
+          <span className="browser-drive-bar-text">{DRIVEN_PHRASE}</span>
+          {drive?.chat && (
+            <button type="button" className="btn btn-secondary browser-drive-stop" onClick={stopDrive}>
+              Stop
+            </button>
           )}
         </div>
       )}

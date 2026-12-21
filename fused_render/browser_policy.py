@@ -355,14 +355,12 @@ def open_event(url, view: str | None, source: str | None, profile: str | None = 
 _CHAT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
-def drive_event(vid: str, on: bool, chat: str | None = None, ask: bool = False) -> dict:
+def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
     """The chat's browser tools are driving view ``vid`` (``on``), or have let
     go; ``chat``: the session driving it, whose Stop the tab's bar offers and
-    whose turn keeps the mark on; ``ask``: its call waits for the person, who
-    touched the page (D1745)."""
+    whose turn keeps the mark on (D1745)."""
     return {"type": "drive", "id": vid, "on": bool(on),
-            "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None,
-            "ask": bool(ask)}
+            "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
 
 
 def fail_event(vid: str, url, code, text) -> dict:

@@ -15372,10 +15372,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   element and pulses; it takes no input, is in neither the snapshot's text
   nor its elements, and goes 3 s after the last action. A real click or
   key press of the person's in the chat's tab since its last call (not the
-  tools' own input, not switching tabs) makes the next call wait while the
-  bar asks "You touched the page. Let Claude continue, or take over?":
-  Continue goes on; Take over (or no answer in 2 minutes) refuses that
-  chat's calls until the person sends it a new message. The panel's home
+  tools' own input, not switching tabs) never stops it: the next answer
+  starts with a line saying so over a fresh snapshot, and an op by ref is
+  refused with "call browser_read" instead of acting on refs read before
+  the touch. The panel's home
   over a web tab with a page lists Quick actions under the composer
   ("Summarise this page", "What can I do on this page?", "List the main
   links"): one tap starts a Claude chat on the tab with that prompt. A chat
