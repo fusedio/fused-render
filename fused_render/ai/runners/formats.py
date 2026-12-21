@@ -607,6 +607,12 @@ DIFFUSERS_INDEX = "model_index.json"
 #: docstring for the MiniMax H3 repo this constant was added for).
 DIFFUSERS_MODULAR_INDEX = "modular_model_index.json"
 
+#: The modular-only repos `torch_image._load_modular` has been render-gated on.
+#: An ALLOW-list by repo id, not "any modular index": the same layout is
+#: MiniMax H3's, whose blocks nothing here can drive, and a block graph's
+#: inputs are per-pipeline, so each repo is admitted by a real render (D1731).
+MODULAR_LOADABLE = frozenset({"OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit"})
+
 #: The `model_type`s of the DUAL ENCODERS the embedding runners read — one
 #: checkpoint holding a text tower and a vision tower that project into one
 #: space, which is what `get_text_features` / `get_image_features` are.
@@ -2568,7 +2574,8 @@ def loaders(*, repo_id: str, names, dirnames, config: dict, torch_weights: bool,
     # the two must not disagree about which repos are mflux's.
     if mflux_native_mode(repo_id) and has_mflux_components(dirnames):
         found.append("mflux-image")
-    if is_diffusers_snapshot(names):
+    if is_diffusers_snapshot(names) or (
+            DIFFUSERS_MODULAR_INDEX in names and repo_id in MODULAR_LOADABLE):
         found.extend(DIFFUSERS_RUNNERS)
     if is_parakeet_checkpoint(config) and PARAKEET_WEIGHTS in names:
         # D406 withdrew the `parakeet-mlx` runner (maintenance cost not

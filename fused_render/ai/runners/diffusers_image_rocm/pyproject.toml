@@ -66,11 +66,13 @@
 [project]
 name = "fused-render-runner-diffusers-image-rocm"
 version = "0.1.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "torch>=2.13,<3",
+    "torch>=2.13,<2.16",
+    # Qwen3-VL processor (FLUX 3 klein text encoder) needs it to import; torch ceiling pairs it.
+    "torchvision>=0.28,<0.31",
     "triton-rocm; sys_platform == 'linux'",
-    "diffusers>=0.41,<0.42",
+    "diffusers>=0.43,<0.44",
     "transformers<6",
     "accelerate>=1.14,<2",
     "sentencepiece",
@@ -78,7 +80,7 @@ dependencies = [
     "gguf",
     "torchao>=0.15,<0.18",
     "bitsandbytes>=0.46.1,<1",
-    "sdnq>=0.2.6,<0.3",
+    "sdnq>=0.2.8,<0.4",
     # <13: Pillow 13.0.0 does not import on Python 3.12 (see mflux_image).
     "pillow>=12.3,<13",
     "huggingface_hub",
@@ -98,4 +100,5 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-rocm" }
+torchvision = { index = "pytorch-rocm" }
 triton-rocm = { index = "pytorch-rocm" }
