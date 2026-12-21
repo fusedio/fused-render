@@ -574,7 +574,12 @@ def test_a_cancel_tells_the_tasks_page_the_turn_is_over_now(client, stub, monkey
     r = _post(client, {"action": "cancel", "run_id": "20261012-124914-6e5152"})
     assert r.status_code == 200
     assert marked == [("sess-1", "20261012-124914-6e5152")]
-    assert woken == [{"sess-1"}]
+    # Count only this cancel's pulses: the spy is module-wide, so it also hears
+    # threads an earlier test on this worker left running (a scheduler turn
+    # watch rings `{pending:<entry>, <session>}` up to a 2 s tick after its
+    # test ends).
+    ours = [keys for keys in woken if keys & {"sess-1", "20261012-124914-6e5152"}]
+    assert ours == [{"sess-1"}]
 
 
 def test_a_cancel_with_no_session_marks_nothing(client, stub, monkeypatch):
