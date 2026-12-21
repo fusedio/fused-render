@@ -67,3 +67,65 @@ def test_app_git_and_discovery_skip_browser(tmp_path):
     paths = [a["path"] for a in app_listing.workspace_apps(str(tmp_path / "Fused"))]
     assert str(app) in paths
     assert not any("browser" in p for p in paths)
+
+
+# ---- the switch off: inert (a `browser/` folder of the user's own is theirs) ----
+
+
+def _own_browser_app(tmp_path):
+    """A `browser/` folder the user made themselves, before or without
+    profiles: an app in it and a note."""
+    app = _browser(tmp_path) / "demo"
+    app.mkdir(parents=True)
+    (app / "index.html").write_text(
+        '<html><head><meta name="fused-app" /></head><body>hi</body></html>')
+    (app / "notes.md").write_text("x")
+    return app
+
+
+def test_switch_off_leaves_a_users_own_browser_folder_alone(tmp_path):
+    prefs.write_pref("browser_tabs_enabled", False)
+    app = _own_browser_app(tmp_path)
+    roots = [str(tmp_path / "Fused")]
+    assert lan._inside_root(str(app / "notes.md"), roots)
+    assert lan._inside_root(str(_browser(tmp_path)), roots)
+    note = str(app / "notes.md")
+    assert share_file._resolve_path(note) == (note, None)
+    assert app_git.app_dir_for(str(app / "index.html")) == str(app)
+    paths = [a["path"] for a in app_listing.workspace_apps(str(tmp_path / "Fused"))]
+    assert str(app) in paths
+    # …and the same folder is the profiles' once the switch is on.
+    prefs.write_pref("browser_tabs_enabled", True)
+    assert not lan._inside_root(note, roots)
+    assert share_file._resolve_path(note)[0] is None
+    assert app_git.app_dir_for(str(app / "index.html")) is None
+    paths = [a["path"] for a in app_listing.workspace_apps(str(tmp_path / "Fused"))]
+    assert str(app) not in paths
+
+
+def test_switch_off_still_keeps_a_left_profile_folder_private(tmp_path):
+    """A profile made while the switch was on keeps its browsing records off
+    the LAN door and out of Share after the switch goes off; a plain folder
+    beside it is the user's."""
+    row = bp.ensure_default()
+    note = os.path.join(row["path"], "notes.md")
+    open(note, "w").write("x")
+    prefs.write_pref("browser_tabs_enabled", False)
+    roots = [str(tmp_path / "Fused")]
+    assert not lan._inside_root(note, roots)
+    assert not lan._inside_root(row["path"], roots)
+    assert share_file._resolve_path(note)[0] is None
+    plain = _own_browser_app(tmp_path) / "notes.md"
+    assert lan._inside_root(str(plain), roots)
+    assert share_file._resolve_path(str(plain)) == (str(plain), None)
+
+
+def test_task_tags_drop_only_while_the_switch_is_on(tmp_path):
+    from fused_render.server.routers import tasks as tasks_router
+
+    row = {"project": str(_browser(tmp_path) / "demo"), "target": ""}
+    prefs.write_pref("browser_tabs_enabled", False)
+    assert tasks_router._in_browser_profiles(row) is False
+    prefs.write_pref("browser_tabs_enabled", True)
+    assert tasks_router._in_browser_profiles(row) is True
+    assert tasks_router._in_browser_profiles({"project": str(tmp_path / "Fused" / "local")}) is False
