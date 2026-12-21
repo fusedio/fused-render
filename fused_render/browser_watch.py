@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from urllib.parse import parse_qsl, urlsplit
 
@@ -64,22 +63,64 @@ def scrub_url(url) -> str:
     return site + (parts.path or "/") + query
 
 
+#: How much of a title and how many parameter values `page_title` looks at.
+_TITLE_SCAN = 2000
+_VALUES_MAX = 50
+
+
+def _folded(text: str) -> tuple[str, list]:
+    """``text`` lower-cased with each run of spaces and "+" as one space, and
+    for each of its characters the index it came from. Pure."""
+    out, where, gap = [], [], False
+    for i, ch in enumerate(text):
+        if ch.isspace() or ch == "+":
+            if not gap and out:
+                out.append(" ")
+                where.append(i)
+            gap = True
+            continue
+        gap = False
+        out.append(ch.lower())
+        where.append(i)
+    return "".join(out), where
+
+
 def page_title(url, title) -> str:
     """``title`` as a step may keep it (at most TITLE_MAX characters): every
     value of the address's query or fragment parameters it repeats (a search
-    results title names what was searched for) is cut out as "…". Pure."""
-    text = str(title or "")
+    results title names what was searched for) is cut out as "…", ignoring
+    case and spacing. Every match is found in the original title first and
+    overlapping ones are merged; a value of one or two characters counts only
+    as a whole word. Plain substring search: no pattern built from the page.
+    Pure."""
+    text = str(title or "")[:_TITLE_SCAN]
     try:
         parts = urlsplit(str(url or ""))
         values = parse_qsl(parts.query) + parse_qsl(parts.fragment)
     except ValueError:
         values = []
-    for _name, value in values:
-        words = value.split()
-        if len("".join(words)) < 2:
+    folded, where = _folded(text)
+    spans = []
+    for _name, value in values[:_VALUES_MAX]:
+        needle = _folded(value[:_TITLE_SCAN])[0].strip()
+        if not needle:
             continue
-        text = re.sub(r"[\s+]+".join(re.escape(w) for w in words), "…", text, flags=re.I)
-    return text[:TITLE_MAX]
+        short = len(needle) <= 2
+        at = folded.find(needle)
+        while at >= 0:
+            end = at + len(needle)
+            if not short or ((at == 0 or not folded[at - 1].isalnum())
+                             and (end == len(folded) or not folded[end].isalnum())):
+                spans.append((where[at], where[end - 1] + 1))
+            at = folded.find(needle, at + 1)
+    out, pos = [], 0
+    for a, b in sorted(spans):
+        if out and a <= pos:
+            pos = max(pos, b)  # overlaps the span before: one cut
+            continue
+        out.append(text[pos:a] + "…")
+        pos = b
+    return ("".join(out) + text[pos:])[:TITLE_MAX]
 
 
 def is_signin(url) -> bool:
@@ -162,12 +203,17 @@ def admit(waiting: list, site: str, today: str, filed_today: int = 0) -> tuple[b
     today (`filed_today`, counted whether or not they still wait): no more
     than PER_SITE_DAY for one site in one day; at most MAX_WAITING waiting,
     the oldest going to make room. Pure."""
-    prefix = "%s %s — " % (WATCHED, site)
-    same_day = sum(1 for name, title in waiting if name.startswith(today) and title.startswith(prefix))
-    if max(same_day, filed_today) >= PER_SITE_DAY:
+    if max(waiting_today(waiting, site, today), filed_today) >= PER_SITE_DAY:
         return False, []
     over = len(waiting) + 1 - MAX_WAITING
     return True, [name for name, _ in waiting[:max(0, over)]]
+
+
+def waiting_today(waiting: list, site: str, today: str) -> int:
+    """How many of the "Watched:" notes waiting were filed for ``site``
+    today. Pure."""
+    prefix = "%s %s — " % (WATCHED, site)
+    return sum(1 for name, title in waiting if name.startswith(today) and title.startswith(prefix))
 
 
 def filed_count(ledger, site: str, today: str) -> int:
@@ -216,10 +262,21 @@ def save_visit(site: str, steps: list, first_title: str = "") -> dict:
     today = time.strftime("%Y%m%d")
     ledger_path = _ledger_path(spec)
     ledger = _read_ledger(ledger_path)
+    waiting = _watched_notes(inbox)
     filed = filed_count(ledger, site, today)
-    ok, drop = admit(_watched_notes(inbox), site, today, filed)
+    ok, drop = admit(waiting, site, today, filed)
     if not ok:
         return {"skipped": "enough from this site today"}
+    # The day's count is written BEFORE the note (from the larger of the
+    # ledger and the notes still waiting): a note the ledger does not count
+    # is never filed.
+    same_day = isinstance(ledger, dict) and ledger.get("day") == today and isinstance(ledger.get("sites"), dict)
+    sites = dict(ledger["sites"]) if same_day else {}
+    sites[site] = max(filed, waiting_today(waiting, site, today)) + 1
+    try:
+        _write_ledger(ledger_path, {"day": today, "sites": sites})
+    except OSError:
+        return {"skipped": "the day's count could not be written"}
     title, body = format_note(site, steps, first_title)
     notes.add(spec, "watch", title, body)
     # The oldest waiting notes go only once the new one is written.
@@ -228,11 +285,4 @@ def save_visit(site: str, steps: list, first_title: str = "") -> dict:
             os.remove(os.path.join(inbox, name))
         except OSError:
             pass
-    same_day = isinstance(ledger, dict) and ledger.get("day") == today and isinstance(ledger.get("sites"), dict)
-    sites = dict(ledger["sites"]) if same_day else {}
-    sites[site] = filed + 1
-    try:
-        _write_ledger(ledger_path, {"day": today, "sites": sites})
-    except OSError:
-        pass  # the waiting notes still bound the day
     return {"saved": len(steps)}

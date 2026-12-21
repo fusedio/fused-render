@@ -573,7 +573,7 @@ def test_masks_cover_private_fields_and_never_style_the_page():
     # The same field rules as a click, into shadow roots and frames, and a
     # box counts only when it is on top and outside the top layer.
     assert drive._SENSITIVE_FN in js and "data-testid" in js
-    assert "el.shadowRoot" in js and "contentDocument" in js and "stripe" in js
+    assert "el.shadowRoot" in js and "contentDocument" in js
     assert "elementsFromPoint(cx, cy)" in js and "':modal'" in js and "':popover-open'" in js
     hl = drive._HIGHLIGHT_FN
     assert "iterations: Infinity" in hl and "this.style" not in hl and "el.style" not in hl
@@ -623,3 +623,36 @@ def test_the_settle_round_trip_is_throttled_like_the_pages_own_timers():
     assert "setTimeout(() => r(true), 50)" in drive._TIMERS_RAN_JS
     assert drive._THROTTLED_S > 0.05 and drive._NAV_SHOW_S > 0
     assert "this.click()" in drive._DOM_CLICK_FN
+
+
+def test_a_closed_shadow_roots_private_inputs_are_found():
+    pw = {"nodeName": "INPUT", "backendNodeId": 7, "attributes": ["type", "password"]}
+    otp = {"nodeName": "INPUT", "backendNodeId": 8, "attributes": ["autocomplete", "one-time-code"]}
+    plain = {"nodeName": "INPUT", "backendNodeId": 9, "attributes": ["name", "q"]}
+    tree = {"nodeName": "#document", "children": [
+        {"nodeName": "HTML", "children": [
+            {"nodeName": "INPUT", "backendNodeId": 1, "attributes": ["type", "password"]},   # light DOM: the masks see it
+            {"nodeName": "X-LOGIN", "shadowRoots": [{"shadowRootType": "closed", "children": [pw, plain]}]},
+            {"nodeName": "X-OPEN", "shadowRoots": [{"shadowRootType": "open", "children": [
+                {"nodeName": "INPUT", "backendNodeId": 2, "attributes": ["type", "password"]}]}]},
+            {"nodeName": "IFRAME", "contentDocument": {"nodeName": "#document", "children": [
+                {"nodeName": "X-CODE", "shadowRoots": [{"shadowRootType": "closed", "children": [
+                    {"nodeName": "DIV", "children": [otp]}]}]}]}},
+        ]}]}
+    assert sorted(drive.closed_private_fields(tree)) == [7, 8]
+    assert drive.private_attrs(["data-testid", "card-number"]) and drive.private_attrs(["autocomplete", "cc-exp"])
+    assert not drive.private_attrs(["type", "search", "name", "q"])
+
+
+def test_only_keys_that_type_are_checked_against_the_focused_field():
+    assert drive.press_types(drive.key_strokes("7")) and drive.press_types(("insert", "12"))
+    for key in ("Enter", "Tab", "Escape", "ArrowDown", "Backspace"):
+        assert not drive.press_types(drive.key_strokes(key)), key
+    js = drive._FOCUS_KIND_JS
+    assert drive._SENSITIVE_FN in js and "shadowRoot.activeElement" in js and "return 'frame'" in js
+
+
+def test_a_point_click_asks_devtools_what_is_there():
+    assert "{frame: true}" in drive._POINT_KIND_FN and drive._SENSITIVE_FN in drive._POINT_KIND_FN
+    js = drive._MASK_JS
+    assert "warped(el)" in js and "covered whole" in js and "PAY" not in js

@@ -1215,3 +1215,33 @@ def test_a_visit_keeps_no_searched_words_in_its_titles(env):
     env.views._end_visit(entry)
     (_site, steps, first), = filed
     assert first == "… - A" and {s["page"]["title"] for s in steps} == {"… - A"}
+
+
+def test_the_actions_route_offers_a_chip_from_the_persons_last_click(env):
+    import fused_render
+    from fused_render import browser_drive as drive
+    from fused_render.server.routers import browser_drive as route
+
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://shop.test/cart"})
+    env.views._views["w1"].recent.append({"how": "click", "role": "button", "text": "Add to cart"})
+
+    class _FakeTab:
+        def __init__(self, owner, vid, main):
+            pass
+
+        def state(self):
+            return {"url": "https://shop.test/cart"}
+
+        def eval(self, _js):
+            return {}  # the page probe: no kind of its own
+
+    mp = env.monkeypatch
+    mp.setattr(fused_render, "browser_views", env.bv, raising=False)
+    mp.setattr(env.bv, "on_screen_tab", lambda: (env.views, "w1"))
+    mp.setattr(drive, "available", lambda: "")
+    mp.setattr(drive, "_engine_main", lambda: (lambda fn: fn()))
+    mp.setattr(drive, "_Tab", _FakeTab)
+    mp.setattr(drive, "_expert_notes", lambda site: "")
+    out = route.api_browser_actions()
+    assert [a["label"] for a in out["actions"]] == ["Check total and delivery"]

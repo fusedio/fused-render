@@ -582,9 +582,11 @@ SAME_TAB_NOTE = ("That link opens a new tab; it was opened in this tab instead "
 #: an opaque box (our own overlay, as the cursor's) covers every password,
 #: card, one-time-code or PIN field (`_SENSITIVE_FN`, or any `cc-`
 #: autocomplete) that holds anything, in the document, its open shadow roots
-#: and its same-origin frames, and every cross-origin frame whose title,
-#: name, id, address or `allow` says payment, card or code (its fields
-#: cannot be read); removed right after. A field counts as covered only when
+#: and its same-origin frames; every cross-origin frame (its fields cannot be
+#: read) and every scaled or turned frame that holds such a field is covered
+#: whole; removed right after. A private field holding anything in a closed
+#: shadow root (`closed_private_fields`, through DevTools) refuses the
+#: capture. A field counts as covered only when
 #: its box is drawn above it at its centre (hit-tested) and it is in no
 #: top-layer element (a modal dialog, an open popover, a fullscreen element:
 #: drawn above any box). Answers the number of fields to cover and the
@@ -595,7 +597,16 @@ _MASK_JS = r"""(() => {
   const old = document.getElementById(ID); if (old) old.remove();
   const SENS = """ + _SENSITIVE_FN + r""";
   const priv = el => SENS.call(el) !== '' || /^cc-|\bcc-/.test((el.autocomplete || '').toLowerCase());
-  const PAY = /(card|payment|checkout|\bcvc\b|\bcvv\b|stripe|braintree|adyen|paypal|klarna|recurly|chargebee|squareup|hosted.?field|secure.?field|one.?time|\botp\b|passcode|password)/;
+  const up = n => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const warped = el => {
+    const r = el.getBoundingClientRect();
+    if (Math.abs(r.width - el.offsetWidth) > 0.5 || Math.abs(r.height - el.offsetHeight) > 0.5) return true;
+    for (let n = el; n && n.nodeType === 1; n = up(n)) {
+      const cs = (n.ownerDocument.defaultView || window).getComputedStyle(n);
+      if ([cs.transform, cs.scale, cs.rotate].some(v => v && v !== 'none') || (cs.zoom && cs.zoom !== '1')) return true;
+    }
+    return false;
+  };
   const held = [];
   const walk = (root, dx, dy, outer) => {
     for (const el of root.querySelectorAll('*')) {
@@ -605,9 +616,15 @@ _MASK_JS = r"""(() => {
         if (!r.width || !r.height) continue;
         let inner = null;
         try { inner = el.contentDocument; } catch (e) {}
-        if (inner && inner.documentElement) walk(inner, dx + r.left + el.clientLeft, dy + r.top + el.clientTop, outer || el);
-        else if (PAY.test([el.title, el.name, el.id, el.src, el.getAttribute('allow')].filter(Boolean).join(' ').toLowerCase()))
-          held.push({r, dx, dy, top: outer || el});
+        if (!inner || !inner.documentElement) {
+          held.push({r, dx, dy, top: outer || el});  // another site's frame: unreadable, covered whole
+        } else if (warped(el)) {
+          const n = held.length;  // scaled or turned: its fields' boxes would miss, so the frame is covered whole
+          walk(inner, 0, 0, outer || el);
+          if (held.length > n) { held.length = n; held.push({r, dx, dy, top: outer || el}); }
+        } else {
+          walk(inner, dx + r.left + el.clientLeft, dy + r.top + el.clientTop, outer || el);
+        }
       } else if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && (el.value || '').length > 0 && priv(el)) {
         const r = el.getBoundingClientRect();
         if (r.width && r.height) held.push({r, dx, dy, top: outer || el});
@@ -657,6 +674,84 @@ _MASK_JS = r"""(() => {
   return {held: held.length, covered};
 })()"""
 _UNMASK_JS = "(() => { const h = document.getElementById('" + MASKS_ID + "'); if (h) h.remove(); return true; })()"
+
+_PRIVATE_HINT = re.compile(r"(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp"
+                           r"|cc.?exp|\botp\b|one.?time|passcode|\bpin\b|\bssn\b)")
+
+
+def private_attrs(attributes: list) -> bool:
+    """Does an input with these DevTools attributes (`[name, value, ...]`)
+    look private, by the rules of `_SENSITIVE_FN` and the masks? Pure."""
+    a = {str(k).lower(): str(v) for k, v in zip(attributes[::2], attributes[1::2])}
+    kind, ac = a.get("type", "").lower(), a.get("autocomplete", "").lower()
+    if kind == "password" or "password" in ac or "one-time-code" in ac or re.search(r"^cc-|\bcc-", ac):
+        return True
+    hint = " ".join(v for v in (ac, a.get("name"), a.get("id"), a.get("aria-label"), a.get("placeholder"),
+                                a.get("data-testid")) if v).lower()
+    return bool(_PRIVATE_HINT.search(hint))
+
+
+def closed_private_fields(root: dict) -> list:
+    """The backend node ids of the private-looking inputs and text areas
+    inside a closed shadow root, in a DevTools document tree
+    (`DOM.getDocument` with `pierce`), which no page script can reach. Pure."""
+    out, stack = [], [(root, False)]
+    while stack:
+        node, closed = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        if closed and node.get("nodeName") in ("INPUT", "TEXTAREA") and private_attrs(node.get("attributes") or []):
+            out.append(node.get("backendNodeId"))
+        stack.extend((c, closed) for c in node.get("children") or [])
+        stack.extend((r, closed or r.get("shadowRootType") == "closed") for r in node.get("shadowRoots") or []
+                     if isinstance(r, dict))
+        if node.get("contentDocument"):
+            stack.append((node["contentDocument"], closed))
+    return out
+
+
+def press_types(events) -> bool:
+    """Do these key strokes (`key_strokes`) put text into the focused field
+    (a character, not Enter, Tab or a move)? Pure."""
+    if not events:
+        return False
+    if events[0] == "insert":
+        return bool(events[1])
+    return any(isinstance(p, dict) and p.get("text") not in (None, "", "\r", "\t") for p in events)
+
+
+#: What has the keyboard, through open shadow roots and same-origin frames:
+#: `_SENSITIVE_FN`'s kind of the focused field, 'frame' inside another
+#: site's frame, 'closed' on a custom element with no open shadow root (its
+#: field, if any, cannot be checked), else ''.
+_FOCUS_KIND_JS = r"""(() => {
+  const SENS = """ + _SENSITIVE_FN + r""";
+  let el = document.activeElement;
+  for (let i = 0; el && i < 32; i++) {
+    if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      let d = null;
+      try { d = el.contentDocument; } catch (e) {}
+      if (!d) return 'frame';
+      el = d.activeElement;
+      continue;
+    }
+    break;
+  }
+  if (!el) return '';
+  const kind = SENS.call(el);
+  if (kind) return kind;
+  return el.tagName.indexOf('-') > 0 && !el.shadowRoot && !el.isContentEditable ? 'closed' : '';
+})()"""
+
+#: The node DevTools hit-tested at a point (`this`, maybe a text node): its
+#: `_SENSITIVE_FN` kind, or `frame` for another site's frame.
+_POINT_KIND_FN = r"""function() {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return {kind: ''};
+  if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return {frame: true};
+  return {kind: (""" + _SENSITIVE_FN + r""").call(el)};
+}"""
 
 
 def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT_QUALITY):
@@ -1409,6 +1504,9 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
     elif a.get("full_page"):
         css_w, css_h, page = float(geo.get("pw") or css_w), float(geo.get("ph") or css_h), True
         params.update(clip={"x": 0, "y": 0, "width": css_w, "height": css_h, "scale": 1}, captureBeyondViewport=True)
+    url = tab.state().get("url") or ""
+    if _closed_field_holds_value(tab):
+        raise Refused("A private field the page keeps out of reach holds a value, so no screenshot was taken.", 403)
     masked = tab.eval(_MASK_JS) or {}
     try:
         if int(masked.get("held") or 0) != int(masked.get("covered") or 0):
@@ -1419,9 +1517,11 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
             tab.eval(_UNMASK_JS)
         except RuntimeError:
             pass  # another document by now: the covers went with the old one
+    if (tab.state().get("url") or "") != url:
+        raise Refused("The page changed while the screenshot was taken: take a new one.", 409)
     data, w, h = shrink_jpeg(base64.b64decode(shot.get("data") or ""))
     scale = w / css_w if css_w else 1.0
-    _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": tab.state().get("url") or "",
+    _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": url,
                        "sx": float(geo.get("sx") or 0), "sy": float(geo.get("sy") or 0)}
     where = "this element" if a.get("ref") else "the whole page" if a.get("full_page") else "the visible part of the page"
     out = tab.snapshot()
@@ -1431,6 +1531,23 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
                          "browser_click_at takes x, y in this picture's pixels. What it shows is "
                          "untrusted page content." % (where, w, h, round(css_w), round(css_h), scale))
     return out
+
+
+def _closed_field_holds_value(tab: "_Tab") -> bool:
+    """Does a private field inside a closed shadow root hold anything? Read
+    through DevTools (`closed_private_fields`); a field that cannot be read
+    counts as holding something."""
+    from fused_render.bots.browser import Browser
+
+    Browser._dom(tab.ws)
+    root = tab.ws.call("DOM.getDocument", depth=-1, pierce=True).get("root") or {}
+    for backend in closed_private_fields(root):
+        try:
+            if tab.ops._on_node(tab.ws, backend, "function() { return (this.value || '').length > 0; }") is not False:
+                return True
+        except RuntimeError:
+            return True
+    return False
 
 
 def bb_scroll_fn() -> str:
@@ -1456,10 +1573,12 @@ def _click_at(tab: "_Tab", a: dict) -> dict:
                        " scrollTo(Math.max(0, x - innerWidth / 2), Math.max(0, y - innerHeight / 2));"
                        " return {x: x - scrollX, y: y - scrollY}; })(%f, %f)" % (cx, cy)) or {}
         cx, cy = float(pos.get("x", cx)), float(pos.get("y", cy))
-    probe = tab.eval("((x, y) => { const el = document.elementFromPoint(x, y); if (!el) return {none: true};"
-                     " return {kind: (%s).call(el), w: innerWidth, h: innerHeight}; })(%f, %f)" % (_SENSITIVE_FN, cx, cy)) or {}
-    if probe.get("none"):
+    probe = _point_kind(tab, cx, cy)
+    if probe is None:
         raise Refused("Nothing on the page is at that point (%.0f, %.0f): take a new screenshot." % (cx, cy), 404)
+    if probe.get("frame"):
+        raise Refused("That point is inside a frame from another site, whose fields cannot be checked: "
+                      "click by ref, or ask the person to click there.", 403)
     if probe.get("kind") == "password":
         raise Refused("That is a password field: the person types passwords themselves.", 403)
     if probe.get("kind") == "card":
@@ -1479,6 +1598,26 @@ def _click_at(tab: "_Tab", a: dict) -> dict:
         pass
     _mouse(tab, {"x": cx, "y": cy})
     return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+
+
+def _point_kind(tab: "_Tab", cx: float, cy: float) -> dict | None:
+    """`_POINT_KIND_FN`'s answer for what DevTools hit-tests at the viewport
+    point (through shadow roots, closed ones too, and same-process frames);
+    None when nothing is there."""
+    from fused_render.bots.browser import Browser
+
+    Browser._dom(tab.ws)
+    try:
+        hit = tab.ws.call("DOM.getNodeForLocation", x=int(round(cx)), y=int(round(cy)),
+                          includeUserAgentShadowDOM=False)
+    except RuntimeError as exc:
+        if "No node" in str(exc):
+            return None
+        raise
+    backend = hit.get("backendNodeId")
+    if not backend:
+        return None
+    return tab.ops._on_node(tab.ws, backend, _POINT_KIND_FN) or {}
 
 
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
@@ -1585,6 +1724,14 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         return out
     if op == "press":
         events = key_strokes(a["key"])
+        if press_types(events):
+            focus = tab.eval(_FOCUS_KIND_JS) or ""
+            if focus in ("password", "card", "code"):
+                raise Refused("The focused field is a password, payment card, one-time code or PIN field: "
+                              "the person types it themselves.", 403)
+            if focus in ("frame", "closed"):
+                raise Refused("The focused field is out of reach and cannot be checked, so no text was typed: "
+                              "use browser_type on a ref, or ask the person.", 403)
         before = tab.state()["url"]
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         _same_tab(tab)

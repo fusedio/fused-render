@@ -44,16 +44,16 @@ export function webActionsOf(data: unknown): WebAction[] {
 
 /** The chips for the browser tab on screen while `on`; [] otherwise. The
  *  list only changes when its contents do, so a poll never re-renders the
- *  composer under the person's caret. */
-export function useWebActions(on: boolean): WebAction[] {
+ *  composer under the person's caret. A new `page` (the tab's site) drops
+ *  the old chips at once, and so does a poll that fails: a chip is never
+ *  one of another page's. */
+export function useWebActions(on: boolean, page = ""): WebAction[] {
   const [actions, setActions] = useState<WebAction[]>([]);
   const last = useRef("[]");
   useEffect(() => {
-    if (!on) {
-      last.current = "[]";
-      setActions([]);
-      return;
-    }
+    last.current = "[]";
+    setActions([]);
+    if (!on) return;
     let live = true;
     let timer = 0;
     const tick = async () => {
@@ -66,7 +66,10 @@ export function useWebActions(on: boolean): WebAction[] {
             setActions(next);
           }
         } catch {
-          /* none this round */
+          if (live && last.current !== "[]") {
+            last.current = "[]";
+            setActions([]);
+          }
         }
       }
       if (live) timer = window.setTimeout(tick, POLL_MS);
@@ -76,7 +79,7 @@ export function useWebActions(on: boolean): WebAction[] {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [on]);
+  }, [on, page]);
   return actions;
 }
 

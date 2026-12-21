@@ -15424,12 +15424,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
   one-time-code or PIN field that holds anything (in shadow roots and
-  same-origin frames too; a cross-origin payment frame whole) covered by an
-  opaque box first (refused when one cannot be covered, as inside a modal
-  dialog), and says how its pixels map to the page; `browser_click_at`
-  clicks at a point of it (never on such a field; refused once the tab is
-  on another address, or a picture of the visible part has been scrolled
-  away from). A click, type or point that fails or is refused ends with a line
+  same-origin frames too; every cross-origin frame, and a scaled frame
+  holding one, whole) covered by an opaque box first (refused when one
+  cannot be covered, as inside a modal dialog or a closed shadow root, or
+  when the page changes during the capture), and says how its pixels map
+  to the page; `browser_click_at` clicks at a point of it (never on such a
+  field nor inside another site's frame; refused once the tab is on another
+  address, or a picture of the visible part has been scrolled away from).
+  `browser_press` types no character into such a field, nor into a focused
+  field it cannot check. A click, type or point that fails or is refused ends with a line
   pointing the model at `browser_highlight`, which can pulse (D1745).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
