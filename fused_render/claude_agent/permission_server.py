@@ -1687,6 +1687,10 @@ def _handle_browser(name: str, args: dict) -> dict:
     chat = _browser_chat()
     if chat:
         body["chat"] = chat
+    elif NO_APPROVE:
+        # Without its name the call would act on whatever tab is on screen,
+        # maybe another chat's, and in Auto no card shows it.
+        return _error_result("This chat could not be matched to its browser tab, so nothing was done.")
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
                 "accept", "pulse", "full_page", "x", "y"):
         if key in args:

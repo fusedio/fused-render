@@ -693,6 +693,19 @@ def test_under_no_approve_a_call_runs_and_names_the_minted_chat(tmp_path):
         stub.close()
 
 
+@pytest.mark.parametrize("rows", [None, "", '{"type": "system", "subtype": "init"}\nnot json\n'])
+def test_under_no_approve_a_call_with_no_known_chat_is_refused(tmp_path, rows):
+    if rows is not None:
+        (tmp_path / "out.jsonl").write_text(rows)
+    stub = _Stub()
+    try:
+        res = _no_approve_call(tmp_path, stub)
+        assert res["isError"] and "could not be matched" in res["content"][0]["text"]
+        assert stub.requests == []
+    finally:
+        stub.close()
+
+
 def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path):
     stub = _Stub()
     try:
