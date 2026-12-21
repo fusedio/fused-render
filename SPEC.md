@@ -15250,8 +15250,13 @@ links go to the default browser (§12), and nothing of this section is drawn.
   folder and points at its origin site file: the tab's site, or, from a
   blank tab or a search page, `google.com` until the first real site, once.
   The tab's later pages join the chat's trail (at most 100) and its last
-  page; the tab URL gains `chat=<session>`. Opening the chat shows the tab
-  carrying it, else opens its last page in its profile. A web chat stands on
+  page; the tab URL gains `chat=<session>`. A web chat opens as every chat
+  does: one click on its row (Tasks, Recents, a search pick, a
+  notification, a site card's chat) shows it in the right panel only and
+  leaves the tabs as they are; a Tasks row's double-click or Open, and its
+  ring on the left rail, also show its tab: the tab carrying it, else a new
+  tab on its last page in its profile, never another tab taken over. A web
+  chat stands on
   any browser tab of its profile; elsewhere the place-switch row names the
   profile. A chat whose target is a site file in a profile folder is a web
   chat even with no record of a tab (started from "New task here" on the
