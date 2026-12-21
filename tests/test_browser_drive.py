@@ -774,6 +774,7 @@ def test_show_asks_the_host_for_the_chats_tab_and_tabs_list_it(monkeypatch):
     _owner, rows = drive._list_tabs(_main, "me")
     assert [r.get("this_chat") for r in rows] == [True, None]
     drive._BOUND.clear()
+    monkeypatch.setattr(drive, "_chat_tab", lambda main, chat: None)   # no native views off macOS
     with pytest.raises(drive.Refused) as exc:
         drive._show(_main, "nobody")
     assert exc.value.status == 409 or str(exc.value) == drive.NO_WINDOW

@@ -1400,13 +1400,11 @@ def _profile_names() -> tuple[dict, str]:
 
 def _tab_window(main, chat: str):
     """The window whose tabs a tab op means: this chat's tab's, else the front one."""
-    from fused_render import browser_views
-
     held = _BOUND.get(chat) if chat else None
     owner = held[0]() if held else None
     if owner is None:
         found = _chat_tab(main, chat)
-        owner = found.owner if found is not None else main(browser_views.front_window)
+        owner = found.owner if found is not None else main(_front_window)
     if owner is None:
         raise Refused(NO_WINDOW, 409)
     return owner
