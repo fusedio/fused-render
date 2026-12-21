@@ -145,3 +145,63 @@ def test_import_autofill_skips_blank(tmp_path):
     store = tmp_path / "store"
     _webdata_db(str(store / "Web Data"), autofill=[])
     assert sd.import_autofill(str(store), [{"name": "", "value": "x"}, {"name": "a", "value": ""}]) == 0
+
+
+# ---- the whole copy --------------------------------------------------------------
+
+
+@pytest.fixture()
+def ready(tmp_path, monkeypatch):
+    """A chrome source, a target store, the engine happy, the store releasable."""
+    from fused_render.bots import bot
+    from fused_render.shell import browser_profiles as bp
+    from fused_render.shell import browser_signin_copy as signin
+
+    chrome = tmp_path / "Chrome"
+    (chrome / "Profile 1").mkdir(parents=True, exist_ok=True)
+    (chrome / "Profile 1" / "Preferences").write_text("{}")
+    _history_db(str(chrome / "Profile 1" / "History"),
+                urls=[{"id": 1, "url": "https://a.com/", "lvt": 10}], visits=[{"url": 1, "vt": 10}])
+    _webdata_db(str(chrome / "Profile 1" / "Web Data"), autofill=[{"name": "email", "value": "me@x.com"}])
+    store = tmp_path / "store"
+    _history_db(str(store / "History"), urls=[], visits=[])
+    _webdata_db(str(store / "Web Data"), autofill=[])
+    monkeypatch.setattr(sd.sys, "platform", "darwin")
+    monkeypatch.setattr(bot, "chrome_dir", lambda: str(chrome))
+    monkeypatch.setattr(signin, "engine_problem", lambda: None)
+    monkeypatch.setattr(signin, "profiles_problem", lambda: None)
+    monkeypatch.setattr(bp, "get", lambda pid: {"id": "p1"} if pid == "p1" else None)
+    monkeypatch.setattr(bp, "store_dir", lambda pid, *a: str(store))
+    monkeypatch.setattr(bp, "_STORE_RELEASE", lambda path: True, raising=False)
+    return store
+
+
+def test_copy_imports_requested_items(ready):
+    out = sd.copy("p1", "chrome", "Profile 1", ["history", "autofill"])
+    assert out == {"history": 1, "autofill": 1}
+    con = sqlite3.connect(str(ready / "History"))
+    assert con.execute("SELECT COUNT(*) FROM visits").fetchone()[0] == 1
+    con.close()
+
+
+def test_copy_rejects_empty_or_bad_items(ready):
+    with pytest.raises(sd.Refused):
+        sd.copy("p1", "chrome", "Profile 1", [])
+    with pytest.raises(sd.Refused):
+        sd.copy("p1", "chrome", "Profile 1", ["passwords"])  # not in ITEMS
+
+
+def test_copy_refuses_when_store_not_released(ready, monkeypatch):
+    from fused_render.shell import browser_profiles as bp
+    monkeypatch.setattr(bp, "_STORE_RELEASE", lambda path: False, raising=False)
+    with pytest.raises(sd.Refused, match="tabs"):
+        sd.copy("p1", "chrome", "Profile 1", ["history"])
+
+
+def test_copy_unknown_profile_and_source(ready):
+    with pytest.raises(sd.Refused) as e:
+        sd.copy("nope", "chrome", "Profile 1", ["history"])
+    assert e.value.status == 404
+    with pytest.raises(sd.Refused) as e2:
+        sd.copy("p1", "chrome", "../etc", ["history"])
+    assert e2.value.status == 404

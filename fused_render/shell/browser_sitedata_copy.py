@@ -26,11 +26,19 @@ import logging
 import os
 import shutil
 import sqlite3
+import sys
 import tempfile
+import threading
+
+from fused_render.shell import browser_profiles as profiles
 
 logger = logging.getLogger(__name__)
 
 TEMP_PREFIX = "fr-sitedata-"
+#: What `copy` can bring across (cookies have their own route: live engine).
+ITEMS = ("history", "autofill")
+#: One site-data copy at a time in this process.
+_RUN = threading.Lock()
 
 
 class Refused(Exception):
@@ -198,3 +206,74 @@ def import_autofill(store_dir: str, rows: list[dict]) -> int:
         return written
     finally:
         con.close()
+
+
+# ---- the whole copy -------------------------------------------------------------
+
+
+def _chrome_profile_path(source_id: str) -> str:
+    """The folder of the user's Chrome profile `source_id`, validated."""
+    from fused_render.bots import bot
+
+    root = bot.chrome_dir()
+    name = os.path.basename(source_id or "")
+    src = os.path.join(root, name)
+    if not name or name in (".", "..") or not os.path.isfile(os.path.join(src, "Preferences")):
+        raise Refused("That Chrome profile was not found.", 404)
+    return src
+
+
+_READERS = {"history": read_history, "autofill": read_autofill}
+_IMPORTERS = {"history": import_history, "autofill": import_autofill}
+
+
+def copy(profile_id: str, kind: str, source_id: str, items) -> dict:
+    """Copy the chosen site data (`items` ⊆ ITEMS) of Chrome profile
+    `source_id` into browser profile `profile_id`. The engine must let go of
+    the target store first, so the page closes the profile's tabs before this.
+    Returns a count per item; raises Refused."""
+    want = [i for i in (items or []) if i in ITEMS]
+    if kind != "chrome" or not isinstance(source_id, str) or not source_id:
+        raise Refused("Pick a Chrome profile to copy from.", 400)
+    if not want:
+        raise Refused("Pick what to copy: history or autofill.", 400)
+    from fused_render.shell import browser_signin_copy as signin
+
+    if sys.platform != "darwin":
+        raise Refused("Copying site data works only in the desktop app on a Mac.")
+    problem = signin.engine_problem() or signin.profiles_problem()
+    if problem:
+        raise Refused(problem)
+    target = profiles.get(profile_id)
+    if target is None:
+        raise Refused("No such profile.", 404)
+    src = _chrome_profile_path(source_id)
+    if not _RUN.acquire(blocking=False):
+        raise Refused("Another copy is running. Try again when it is done.")
+    try:
+        data = {}
+        for item in want:
+            try:
+                data[item] = _READERS[item](src)
+            except Refused:
+                raise
+            except Exception as exc:  # noqa: BLE001 — never name a row
+                logger.warning("sitedata copy: reading %s failed: %s", item, exc)
+                raise Refused("That site data could not be read from Chrome.") from None
+        store = profiles.store_dir(target["id"])
+        release = getattr(profiles, "_STORE_RELEASE", None)
+        freed = False
+        if release is not None:
+            try:
+                freed = bool(release(store))
+            except Exception:  # noqa: BLE001
+                logger.warning("sitedata copy: store release failed for %s", target["id"], exc_info=True)
+        if not freed:
+            raise Refused("Close this profile's open tabs, then import again.")
+        out = {}
+        for item in want:
+            out[item] = _IMPORTERS[item](store, data[item])
+        logger.info("sitedata copy: %s into profile %s", ", ".join(f"{k}={v}" for k, v in out.items()), target["id"])
+        return out
+    finally:
+        _RUN.release()

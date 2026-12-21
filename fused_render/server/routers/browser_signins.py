@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Header
 
 from fused_render.server.common import _error, _require_fused
 from fused_render.shell import browser_signin_copy as signins
+from fused_render.shell import browser_sitedata_copy as sitedata
 
 router = APIRouter()
 
@@ -31,4 +32,19 @@ def api_copy_signins(profile_id: str, body: dict = Body(default={}), x_fused: st
     try:
         return signins.copy(profile_id, body.get("kind") or "", body.get("id") or "")
     except signins.Refused as exc:
+        return _error(str(exc), exc.status)
+
+
+@router.post("/api/browser/profiles/{profile_id}/copy-sitedata")
+def api_copy_sitedata(profile_id: str, body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{kind: "chrome", id, items: ["history", "autofill"]}` → a count per
+    item. Writes the engine store directly, so the page must close this
+    profile's tabs first (the store is released before the write)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = body if isinstance(body, dict) else {}
+    try:
+        return sitedata.copy(profile_id, body.get("kind") or "", body.get("id") or "", body.get("items") or [])
+    except sitedata.Refused as exc:
         return _error(str(exc), exc.status)
