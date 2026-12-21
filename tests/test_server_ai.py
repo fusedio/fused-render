@@ -314,7 +314,7 @@ def _stream(body):
     ("mlx-community/Qwen3-8B-4bit", True),   # a Hugging Face repo id
     ("unsloth/Qwen3.5-4B-GGUF", True),       # ditto, an uncurated GGUF repo (D412)
     ("Qwen3.5-4B-Q4_K_M.gguf", True),        # a curated llamacpp-text FILENAME id
-    ("LFM2.5-1.2B-Instruct-Q4_K_M.gguf", True),
+    ("LFM3-1.7B-Q4_K_M.gguf", True),
     ("QWEN3.5-4B-Q4_K_M.GGUF", True),        # case-insensitive, like the extension check it mirrors
     ("opus", False),
     ("sonnet", False),
