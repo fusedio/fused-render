@@ -1,0 +1,66 @@
+// Site files (`<site>.fusedsite`, browser profiles): in a plain browser there
+// are no in-app browser tabs, so the explorer lists a site file by its site
+// name (no extension) and opens it as a site card, never as raw JSON.
+//
+// Plain locator calls only: no model, nothing to record. Each test seeds its
+// own `project` folder (the seedFolder fixture in explorer-helpers.ts).
+import { join } from 'node:path';
+import { describe, expect } from 'e2e';
+import { PROJECT, explorerPath, tabFrame, test } from './explorer-helpers.ts';
+
+const WIKI = JSON.stringify({
+  v: 1,
+  site: 'en.wikipedia.org',
+  title: 'Cat - Wikipedia',
+  first: 1766200000,
+  last: 1766230000,
+  last_url: 'https://en.wikipedia.org/wiki/Cat',
+  visits: [
+    { url: 'https://en.wikipedia.org/wiki/Cat', title: 'Cat - Wikipedia', count: 3, typed: 1, last: 1766230000 },
+  ],
+  chats: {},
+});
+
+const files = {
+  'en.wikipedia.org.fusedsite': WIKI,
+  'broken.example.fusedsite': 'not json',
+};
+
+describe('Site files', () => {
+  test('the listing shows site names without the extension', async ({ app, browser, seedFolder }) => {
+    const root = seedFolder(files);
+    const page = browser.frameLocator(tabFrame(PROJECT));
+
+    await app.open(explorerPath(root));
+    await page.getByRole('cell', 'en.wikipedia.org').waitFor();
+
+    await expect(page.getByRole('cell', 'en.wikipedia.org')).toBeVisible();
+    await expect(page.getByRole('cell', 'broken.example')).toBeVisible();
+    await expect(page.getByText('.fusedsite')).toBeHidden();
+  });
+
+  test('a site file opens as a site card, not raw JSON', async ({ app, browser, seedFolder }) => {
+    const root = seedFolder(files);
+    const card = browser.frameLocator(tabFrame('en.wikipedia.org'));
+
+    await app.open(explorerPath(join(root, 'en.wikipedia.org.fusedsite')));
+    await card.getByRole('button', 'Open in default browser').waitFor();
+
+    await expect(card.getByText('en.wikipedia.org').first()).toBeVisible();
+    await expect(card.getByText('Cat - Wikipedia').first()).toBeVisible();
+    await expect(card.getByRole('button', 'Open in default browser')).toBeVisible();
+    await expect(card.getByText('"visits"')).toBeHidden();
+  });
+
+  test('a broken site file still shows an empty card, not an error page', async ({ app, browser, seedFolder }) => {
+    const root = seedFolder(files);
+    const card = browser.frameLocator(tabFrame('broken.example'));
+
+    await app.open(explorerPath(join(root, 'broken.example.fusedsite')));
+    await card.getByText('broken.example').first().waitFor();
+
+    await expect(card.getByText('broken.example').first()).toBeVisible();
+    await expect(card.getByText('not json')).toBeHidden();
+    await expect(card.getByText('Traceback')).toBeHidden();
+  });
+});
