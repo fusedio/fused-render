@@ -1994,6 +1994,25 @@ SUGGESTIONS: dict[str, list[dict]] = {
     # downloaded and so has no snapshot to read traits from.
     "sherpa-tts": [
         {
+            # The int8 re-export of the row below: the same 103 voices and the
+            # same engine path (`formats.KOKORO_WEIGHTS`), a little over half the
+            # download (0.22GB vs 0.39GB). Measured on 1.13.8 through the real worker (Apple
+            # Silicon, 4 threads): the words come back through Parakeet as
+            # with fp32, and decode is ~2x slower on the CPU (5s of speech in
+            # ~3.4s vs ~1.7s), which is still faster than real time.
+            "id": "csukuangfj/kokoro-int8-multi-lang-v1_1",
+            "params": "82M",
+            "quantization": "ONNX int8",
+            "label": "Kokoro-82M v1.1 int8 (sherpa-onnx)",
+            "nickname": "Kokoro int8",
+            "size_gb": 0.22,
+            "voiceMode": "preset",
+            "instructable": False,
+            "note": "The same 103 preset English and Chinese voices in a download "
+                    "about half the size; decodes slower than fp32 on a CPU but "
+                    "still faster than real time. Apache-2.0.",
+        },
+        {
             "id": "csukuangfj/kokoro-multi-lang-v1_1",
             "recommended": True,
             "params": "82M",

@@ -139,7 +139,7 @@ def test_every_registered_runner_appears_in_loaders():
         config={"model_type": formats.QWEN3_TTS_MODEL_TYPE}, torch_weights=True))
     # Kokoro on sherpa-onnx: three root files plus the espeak-ng data folder.
     seen |= set(formats.loaders(
-        repo_id="x/y", names=set(formats.KOKORO_FILES) | {"lexicon-us-en.txt"},
+        repo_id="x/y", names=set(formats.KOKORO_FILES) | {formats.KOKORO_WEIGHTS[0], "lexicon-us-en.txt"},
         dirnames={formats.KOKORO_DATA_DIR, formats.KOKORO_DICT_DIR}, config={},
         torch_weights=False, onnx_weights=True))
     missing = _codes() - seen
@@ -1659,6 +1659,23 @@ def test_a_kokoro_snapshot_needs_its_three_files_and_espeak_data():
         KOKORO_NAMES - {"lexicon-us-en.txt"}, {"espeak-ng-data", "dict"})
     assert formats.is_kokoro_snapshot(
         (KOKORO_NAMES - {"lexicon-us-en.txt"}) | {"lexicon-zh.txt"}, {"espeak-ng-data", "dict"})
+
+
+def test_the_int8_kokoro_export_is_a_kokoro_snapshot_too():
+    """`csukuangfj/kokoro-int8-multi-lang-v1_1` ships `model.int8.onnx` where the
+    fp32 repo ships `model.onnx`; everything else in the tree is the same."""
+    int8 = (KOKORO_NAMES - {"model.onnx"}) | {"model.int8.onnx"}
+    assert formats.is_kokoro_snapshot(int8, {"espeak-ng-data", "dict"})
+    assert formats.kokoro_weights(int8) == "model.int8.onnx"
+    assert formats.kokoro_weights(KOKORO_NAMES) == "model.onnx"
+    assert formats.kokoro_weights({"voices.bin"}) is None
+    # Neither weights file: not Kokoro's, whatever else is there.
+    assert not formats.is_kokoro_snapshot(
+        KOKORO_NAMES - {"model.onnx"}, {"espeak-ng-data", "dict"})
+    kwargs = dict(repo_id="csukuangfj/kokoro-int8-multi-lang-v1_1", names=int8,
+                  dirnames={"espeak-ng-data", "dict"}, config={}, torch_weights=False,
+                  onnx_weights=True)
+    assert formats.loaders(**kwargs) == ("sherpa-tts",)
 
 
 def test_kokoro_claims_only_the_sherpa_tts_runner():

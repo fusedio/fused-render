@@ -2264,12 +2264,15 @@ def speech_traits(config: dict) -> dict | None:
     }
 
 
-#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`).
-#: A snapshot is this when the three engine files are at the root and the
+#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`,
+#: and the int8 re-export `csukuangfj/kokoro-int8-multi-lang-v1_1`, whose only
+#: difference is `model.int8.onnx` in place of `model.onnx`).
+#: A snapshot is this when the engine files are at the root and the
 #: espeak-ng phonemizer data sits beside them; `loaders()` hands it to
 #: `sherpa-tts` and to nothing else, because a `model.onnx` at the root is
 #: otherwise an `onnx-embed` graph question and this one is not an embedder.
-KOKORO_FILES = ("model.onnx", "voices.bin", "tokens.txt")
+KOKORO_WEIGHTS = ("model.onnx", "model.int8.onnx")
+KOKORO_FILES = ("voices.bin", "tokens.txt")
 KOKORO_DATA_DIR = "espeak-ng-data"
 #: The Chinese front end's folder; `sherpa_tts.worker.load` always passes it, so
 #: the claim requires it too rather than letting sherpa-onnx's constructor fail.
@@ -2304,8 +2307,15 @@ def kokoro_lexicons(names) -> list[str]:
                   if name.startswith("lexicon-") and name.endswith(".txt"))
 
 
+def kokoro_weights(names) -> str | None:
+    """The graph a Kokoro snapshot carries (`model.onnx` or `model.int8.onnx`),
+    or None when it has neither."""
+    return next((name for name in KOKORO_WEIGHTS if name in names), None)
+
+
 def is_kokoro_snapshot(names, dirnames) -> bool:
-    return (all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
+    return (kokoro_weights(names) is not None
+            and all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
             and KOKORO_DATA_DIR in dirnames and KOKORO_DICT_DIR in dirnames)
 
 
