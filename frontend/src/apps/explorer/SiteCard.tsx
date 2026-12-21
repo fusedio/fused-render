@@ -71,7 +71,7 @@ export function SiteCard({
           <SiteTile site={site} size={32} />
           <div className="min-w-0">
             <div className={"text-base font-semibold " + ITEM_CLASS}>{site}</div>
-            {data?.title && <div className={"text-[13px] text-muted-foreground " + ITEM_CLASS}>{data.title}</div>}
+            {data?.title && data.title !== site && <div className={"text-[13px] text-muted-foreground " + ITEM_CLASS}>{data.title}</div>}
           </div>
         </div>
         {load.status === "loading" ? (

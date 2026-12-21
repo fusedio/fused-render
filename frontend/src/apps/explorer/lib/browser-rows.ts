@@ -125,12 +125,13 @@ export interface ProfileRowsOpts {
   onDeleted?: () => void;
 }
 
-/** A blank browser tab in `profileId`, at the end of the strip. */
+/** A new browser tab in `profileId` on the start page (D1740), at the end
+ *  of the strip. */
 export function newBrowserTabIn(profileId: string): void {
   const ui = browserProfileUi();
   if (!ui) return;
   noteProfileUsed(profileId);
-  host()?.openPage(ui.pageUrl(null, profileId), { newTab: true });
+  host()?.openPage(ui.startUrl(profileId), { newTab: true });
 }
 
 /** A profile folder's own rows: Open · New browser tab · Edit profile, and

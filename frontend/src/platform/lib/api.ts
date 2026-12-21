@@ -7755,6 +7755,9 @@ export interface BrowserShortcut {
 export interface BrowserHistory {
   visits: BrowserVisit[];
   shortcuts: BrowserShortcut[];
+  /** The hosts that exist only to sign in: GET leaves their pages out, and
+   *  the page leaves its own fresh visits to them out too (D1742). */
+  signin_hosts?: string[];
 }
 
 /** Both lists, newest first (at most 2000 visits, 500 shortcuts). Never
@@ -7943,7 +7946,10 @@ export interface BrowserSiteChat {
 export interface BrowserSiteFile {
   v: number;
   site: string;
+  /** The site's name: its front page's title, else the site key. */
   title: string;
+  /** True when `title` came from the front page; false: it is the site key. */
+  title_root?: boolean;
   first: number;
   last: number;
   last_url: string;

@@ -207,17 +207,19 @@ def _drop_shortcuts(folder: str, keep) -> int:
 
 
 def _settle(data: dict) -> None:
-    """A domain file's summary after visits went: its last page and title
-    are the newest left (none left: empty)."""
+    """A domain file's summary after visits went: its last page is the
+    newest left, its title the site's name from what is left
+    (`browser_sites.front_title`, D1742); none left: empty, titled with the
+    site key."""
     visits = data["visits"]
+    data["title"], data["title_root"] = sites.front_title(data)
     if not visits:
-        data.update(first=0, last=0, last_url="", title="")
+        data.update(first=0, last=0, last_url="")
         return
     newest = max(visits, key=lambda v: v["last"])
     oldest = min(v["last"] for v in visits)
     data["last"] = newest["last"]
     data["last_url"] = newest["url"]
-    data["title"] = newest["title"] or data["title"]
     if not data["first"] or data["first"] > oldest:
         data["first"] = oldest
 

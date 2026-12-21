@@ -4,7 +4,7 @@
 import { workspaceHost, type WorkspaceHostApi } from "@platform/lib/workspace-bridge";
 import { noteProfileUsed } from "@platform/lib/browser-profiles";
 import { spaLinkProps } from "@platform/lib/router";
-import { BROWSER_PAGE, browserPageUrl, isWebUrl, keptOf, tabProfile, webUrlOf } from "./browser-lib";
+import { BROWSER_PAGE, browserPageUrl, isWebUrl, keptOf, startPageUrl, tabProfile, webUrlOf } from "./browser-lib";
 import { historyPageUrl } from "./history-lib";
 
 /** The window's host: this document's, a tab frame's parent's, or the top's
@@ -19,15 +19,16 @@ export function profileHost(): WorkspaceHostApi | null {
   }
 }
 
-/** A blank browser tab in `profile`, at the end of the strip. */
-export function openBlankIn(profile: string): void {
+/** A new browser tab in `profile` on the start page (D1740), at the end of
+ *  the strip. */
+export function openNewTabIn(profile: string): void {
   noteProfileUsed(profile);
-  profileHost()?.openPage(browserPageUrl(null, { profile }), { newTab: true });
+  profileHost()?.openPage(startPageUrl(profile), { newTab: true });
 }
 
 /** `url` in `profile`: the tab already on it there, else a new one. */
 export function openPageIn(url: string, profile: string): void {
-  if (!isWebUrl(url)) return openBlankIn(profile);
+  if (!isWebUrl(url)) return openNewTabIn(profile);
   noteProfileUsed(profile);
   profileHost()?.browser?.open(url, { profile });
 }
