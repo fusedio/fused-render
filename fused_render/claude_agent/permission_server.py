@@ -1613,7 +1613,9 @@ _TERMINAL_HANDLERS = {
 # follows ONE signal: `FUSED_RENDER_BROWSER_ORIGIN`, which agent.py stamps only
 # when the Browser tabs switch is on in the macOS desktop app.
 
-_BROWSER_TIMEOUT = 60.0
+# Above the drive's own longest wait: a load (20 s) after the person's answer
+# to "you touched the page" (browser_drive.ASK_TIMEOUT_S, 120 s).
+_BROWSER_TIMEOUT = 180.0
 
 _BROWSER_COMMON = (
     " Acts on the browser tab on screen in the Fused Render app, which the "

@@ -15366,7 +15366,12 @@ links go to the default browser (§12), and nothing of this section is drawn.
   chat's turn runs and go when it ends or Stop is pressed. Before a click
   or a type on a tab the person can see, a small pointer glides to the
   element and pulses; it takes no input, is in neither the snapshot's text
-  nor its elements, and goes 3 s after the last action. A chat is bound to the tab
+  nor its elements, and goes 3 s after the last action. A real click or
+  key press of the person's in the chat's tab since its last call (not the
+  tools' own input, not switching tabs) makes the next call wait while the
+  bar asks "You touched the page. Let Claude continue, or take over?":
+  Continue goes on; Take over (or no answer in 2 minutes) refuses that
+  chat's calls until the person sends it a new message. A chat is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so

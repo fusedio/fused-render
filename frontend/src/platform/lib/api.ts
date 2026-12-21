@@ -4795,6 +4795,12 @@ export function getTaskChanges(
  *  predates it. */
 export type TasksSeenMap = Record<string, number>;
 
+/** The person's answer in a browser tab's bar after touching a page the chat
+ *  drives: let it go on, or take the tab over (D1745). */
+export function answerBrowserDrive(chat: string, answer: "continue" | "takeover"): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/drive/answer", { chat, answer });
+}
+
 /** Stop the turn running in task `key` (a chat's session id): the server's
  *  Stop (`agent._cancel`, interrupt first), as the Tasks page's. */
 export function stopTaskTurn(key: string): Promise<{ cancelled: boolean }> {

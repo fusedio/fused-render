@@ -369,3 +369,51 @@ def test_the_cursor_takes_no_input_and_needs_no_inline_style():
     assert "<style" not in js and "setAttribute('style'" not in js   # CSSOM only: a strict CSP allows it
     assert "attachShadow({mode: 'closed'})" in js and "documentElement" in js
     assert str(drive.CURSOR_LINGER_MS) in js
+
+
+# ---- touching the page pauses the chat -------------------------------------------------------
+
+
+def test_touch_verdict():
+    last = {"key": "k", "touched": 5.0, "at": 100.0}
+    assert drive.touch_verdict(last, "k", 9.0, False) == "ask"
+    assert drive.touch_verdict(last, "k", 5.0, False) == "go"        # no press since the last call
+    assert drive.touch_verdict(last, "k", 9.0, True) == "go"         # the person wrote to the chat since
+    assert drive.touch_verdict(last, "other", 9.0, False) == "go"    # another tab
+    assert drive.touch_verdict(None, "k", 9.0, False) == "go"        # the chat's first call
+
+
+def test_a_taken_tab_is_refused_until_a_new_prompt(monkeypatch, tmp_path):
+    import datetime
+
+    drive._TAKEN.clear()
+    path = tmp_path / "sess-1.jsonl"
+    path.write_text("")
+    from fused_render import session_liveness as sl
+
+    monkeypatch.setattr(sl, "transcript_path", lambda sid, projects_dir=None: str(path))
+    assert drive.answer({"chat": "sess-1", "answer": "takeover"}) == {"ok": True}
+    with pytest.raises(drive.Refused) as exc:
+        drive._check_taken("sess-1")
+    assert exc.value.status == 423 and str(exc.value) == drive.TAKEN
+    later = datetime.datetime.fromtimestamp(drive._TAKEN["sess-1"] + 5, tz=datetime.timezone.utc)
+    row = {"type": "user", "timestamp": later.isoformat().replace("+00:00", "Z"),
+           "message": {"role": "user", "content": "ok go on"}}
+    path.write_text(json.dumps(row) + "\n")
+    drive._check_taken("sess-1")
+    assert "sess-1" not in drive._TAKEN
+
+
+def test_answer_needs_a_known_answer_and_a_waiting_call():
+    with pytest.raises(drive.Refused):
+        drive.answer({"chat": "s1", "answer": "maybe"})
+    with pytest.raises(drive.Refused) as exc:
+        drive.answer({"chat": "s1", "answer": "continue"})
+    assert exc.value.status == 404
+    waiting = {"event": threading.Event(), "answer": None}
+    drive._ASKING["s1"] = waiting
+    try:
+        assert drive.answer({"chat": "s1", "answer": "continue"}) == {"ok": True}
+        assert waiting["event"].is_set() and waiting["answer"] == "continue"
+    finally:
+        drive._ASKING.clear()
