@@ -101,7 +101,7 @@
 // same for `chips`, `seats`, `tools` and `git`.
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
@@ -337,6 +337,49 @@ const DROPS_NO_STACK: readonly string[] = TASK_HEAD_DROPS.slice(0, TASK_HEAD_DRO
 /** A two-line panel's own order: the tools' words first, then the tags. */
 const DROPS_PANEL: readonly string[] = TASK_HEAD_PANEL_DROPS;
 
+/** THE JOINED PILL'S SECOND HALF GOES FIRST (D1742; task-head.css
+ *  `.task-head-crumb.is-joined`): when the place and the site cannot both
+ *  stand even cut, the site wraps out of the one-line pill; it is then
+ *  dropped with its slash (`data-cut`), so the pill is the place alone and
+ *  no wider than its words. Asked again on every render (the words) and as
+ *  the row or the crumb resizes. */
+export function cutCrumb(crumb: HTMLElement): void {
+  crumb.removeAttribute("data-cut");
+  const place = crumb.querySelector<HTMLElement>(":scope > .task-head-place");
+  const where = crumb.querySelector<HTMLElement>(":scope > .task-head-where");
+  if (!place || !where) return;
+  const p = place.getBoundingClientRect();
+  const w = where.getBoundingClientRect();
+  if (w.height > 0 && w.top >= p.top + p.height / 2) crumb.setAttribute("data-cut", "");
+}
+
+function useCrumbCut(): (el: HTMLSpanElement | null) => void {
+  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    if (el) cutCrumb(el);
+  });
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // The row's width: at once, before the paint. The crumb's own size (a
+    // seat beside it came or went): on the next frame, so a cut that
+    // resizes the crumb is not asked about inside its own notice.
+    let frame = 0;
+    const row = new ResizeObserver(() => cutCrumb(el));
+    const own = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => cutCrumb(el));
+    });
+    if (el.parentElement) row.observe(el.parentElement);
+    own.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      row.disconnect();
+      own.disconnect();
+    };
+  }, [el]);
+  return setEl;
+}
+
 /**
  * A TASK'S HEAD NEVER WEARS THE TASKS SEARCH'S MARKS. It is drawn inside the
  * Tasks page in places (the Cards wall's popup), where the page's
@@ -438,6 +481,7 @@ function TaskHeadBody({
   // it fades, and dropping to rung 0 there brought the branch tag back into a
   // row with no room for it. A head that was never measured stays at 0.
   const lastLevel = useRef(0);
+  const crumbRef = useCrumbCut();
   if (fitEnabled) lastLevel.current = measured;
   const level = fitEnabled ? measured : lastLevel.current;
   // The one-row rung whose folds the stylesheet draws (`data-fit`).
@@ -948,7 +992,7 @@ function TaskHeadBody({
               // ONE PILL, `folder/file` (D1689; Akshil, 2026-12-15: "instead of
               // Fused > index.html, we make it one single Fused/index.html"):
               // each half keeps its own door inside it.
-              <span className={"task-head-crumb" + (placeEl && where ? " is-joined" : "")}>
+              <span ref={crumbRef} className={"task-head-crumb" + (placeEl && where ? " is-joined" : "")}>
                 {placeEl}
                 {placeEl && where ? (
                   <span className="task-head-crumb-slash" aria-hidden="true" data-fit-skip="">

@@ -994,6 +994,11 @@ export function sectionProjects(places: readonly RailPlace[], seats: readonly Ra
   return out;
 }
 
+/** A web chat's profile name (D1742): its row's, else its folder's. */
+export function webPlaceName(t: Pick<TaskPulseTask, "project"> & WebDoorFacts): string {
+  return t.web?.profile_name || (trimSlash(t.project || "").split("/").pop() ?? "");
+}
+
 /** THE NAME BEFORE A RING'S TITLE in its hover row (owner, 2026-11-30:
  *  "let's show foldername/canvasname title, msg count and time"): the row's
  *  own canvas, else its project folder's name, else — a row with no
@@ -1004,10 +1009,7 @@ export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project
   if (t.canvas?.name) return t.canvas.name;
   // A web chat (D1742, BT-16): its profile and its site, the joined crumb's
   // words ("Work / en.wikipedia.org").
-  if (t.web?.profile) {
-    const profile = t.web.profile_name || (trimSlash(t.project || "").split("/").pop() ?? "");
-    return [profile, t.web.site].filter(Boolean).join(" / ");
-  }
+  if (t.web?.profile) return [webPlaceName(t), t.web.site].filter(Boolean).join(" / ");
   const last = (path: string) => path.slice(path.lastIndexOf("/") + 1);
   const project = trimSlash(t.project || "");
   if (project) return last(project) || project;

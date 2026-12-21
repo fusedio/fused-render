@@ -35,7 +35,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@platform/shadcn/ui/input";
 import { CARD_CLASS, DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
 import { ProfileAvatar, profileHue } from "./ProfileAvatar";
-import { closeProfileTabs, openProfileFolder, profileTabCount } from "./profile-actions";
+import { closeProfileTabs, openProfileFolder, profileHost, profileTabCount } from "./profile-actions";
 import { deleteText, nameProblem, plural, PROFILE_NAME_MAX } from "./profile-lib";
 
 /** How many "Signed in to" badges a card shows before "+N". */
@@ -165,11 +165,10 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               </span>
               <ColourSwatches value={colour} onChange={setColour} labelId={colourId} />
             </div>
-            {error && (
-              <p id={errorId} role="alert" className="m-0 text-[13px] text-destructive">
-                {error}
-              </p>
-            )}
+            {/* The line keeps its space: an error showing moves nothing. */}
+            <p id={errorId} role="alert" className="m-0 -mt-2 min-h-[18px] text-[13px] leading-[18px] text-destructive">
+              {error}
+            </p>
           </div>
           <DialogFooter className={FOOTER_CLASS}>
             <Button type="button" variant="outline" onClick={() => onClose()} disabled={busy}>
@@ -204,17 +203,24 @@ export function DeleteProfileDialog({ profile, onClose }: { profile: BrowserProf
     const def = defaultProfileId();
     setBusy(true);
     setError(null);
+    // ITS TABS CLOSE FIRST (as the sign-out's do): the engine lets go of the
+    // store only once no view of the profile is left. The window's host
+    // closes them and then deletes, so a request from this document — which
+    // may be one of those tabs — is not lost with it.
+    const host = profileHost()?.browser;
     try {
-      await removeProfile(profile.id);
+      if (host?.deleteProfile) {
+        await host.deleteProfile(profile.id, def);
+      } else {
+        closeProfileTabs(profile.id, def);
+        await removeProfile(profile.id);
+      }
     } catch (err) {
       setError(profileErrorText(err, "Couldn't delete the profile."));
       setBusy(false);
       return;
     }
-    // Its tabs here close only once the server said yes. This document may
-    // be one of them: everything it had to do is done.
     onClose(true);
-    closeProfileTabs(profile.id, def);
   };
 
   return (

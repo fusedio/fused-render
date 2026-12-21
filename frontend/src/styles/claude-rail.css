@@ -1592,6 +1592,16 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
   color: var(--fg-muted);
   text-decoration: none;
 }
+/* A TAG OF THE PLACE TAGS IS A BOX OF ITS OWN CHILDREN (the dot, the name):
+   a name cut in its middle (`.mid-name`) is a flex item that gives width,
+   never one atomic run the tag's own ellipsis would swap for a bare "…"
+   (D1742). (A plain-text pill — the hover row's folder — keeps its
+   ellipsis.) */
+.place-tags .place-tag,
+.place-tag.hint-row-place.is-web {
+  display: inline-flex;
+  align-items: center;
+}
 .place-tag.is-file,
 .place-tag.is-node {
   font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
@@ -1642,21 +1652,32 @@ a.place-tag.is-door:hover {
 }
 /* A NAME CUT IN ITS MIDDLE (PlaceTags `MidName`): the start ellipsises, the
    end — what tells two names apart — stays whole. Everywhere a place tag is
-   drawn (heads, rail cards, this row). */
+   drawn (heads, rail cards, this row). Never cut to a bare "…": the start
+   keeps a few letters, and the name's least width (`min-content`) is those
+   letters and the end, so a box that asks for it (the joined crumb,
+   task-head.css) knows when the name no longer fits whole-or-cut. */
 .mid-name {
   display: inline-flex;
-  min-width: 0;
+  min-width: min-content;
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
 }
+/* One line, cut with an ellipsis; breakable anywhere, so its least width is
+   its `min-width` and not the whole start (a `nowrap` run's would be). */
 .mid-name-head {
-  min-width: 1ch;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  min-width: 4ch;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-all;
 }
 .mid-name-tail {
   flex: 0 0 auto;
+  /* Its first letter may be the space the name was cut at: kept. */
+  white-space: pre;
 }
 /* A BROWSER PROFILE'S DOT (PlaceTags `ProfileDot`, D1742): a small disc in
    the profile's colour before its name, so a profile and a plain folder of
