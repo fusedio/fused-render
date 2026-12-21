@@ -41,16 +41,20 @@
 # platform tag this runner actually ships (macOS arm64 and both manylinux_2_17
 # tags) was downloaded from the exact GitHub release asset this
 # index redirects to and round-tripped through `zipfile.ZipFile(...).testzip()`
-# on 2026-08-21, for `llama-cpp-python==0.3.29`:
+# on 2026-12-20, for `llama-cpp-python==0.3.38` (the pin was 0.3.29 from
+# 2026-08-21 until then; the same audit was run for it on that date):
 #
 #     macosx_11_0_arm64                              PASS
 #     manylinux2014_x86_64.manylinux_2_17_x86_64     PASS
 #     manylinux2014_aarch64.manylinux_2_17_aarch64   PASS
+#     musllinux_1_2_x86_64                           PASS
+#     musllinux_1_2_aarch64                          PASS
+#     linux_riscv64                                  PASS
 #
-# The other three tags `registry._llamacpp_platform` admits (musllinux_1_2_x86_64,
-# musllinux_1_2_aarch64, linux_riscv64) were swept on 2026-10-22 and ALL PASS
-# for 0.3.29 (and for every version 0.3.30-0.3.36 that published them; 0.3.31
-# published none): the pin is intact on all six CPU tags. See D1413.
+# (`scripts/llamacpp_wheel_sweep.py 38 38`, plus win_amd64 checked by hand:
+# PASS.) The pin is intact on all six CPU tags `registry._llamacpp_platform`
+# admits. See D1413 for the 0.3.30-0.3.36 sweep and the 2026-12-20 entry for
+# 0.3.38.
 #
 # **ANY version bump of this pin MUST repeat that audit before landing** — this
 # is not a rule a resolver can enforce, `test_ai_runner_deps.py` can only check
@@ -74,11 +78,13 @@
 # should ever reach for, however good the wheels themselves are once verified.
 #
 # `llama-cpp-python` is MIT and needs no license acceptance; its vendored
-# llama.cpp at 0.3.29 is commit `f05cf467` (2026-06-13), new enough to compile
-# `qwen35`/`qwen35moe` — confirmed both in `src/llama-arch.cpp` at that commit
-# and by `strings` on the installed `libllama.dylib`, which is what lets this
-# engine serve the current Qwen3.5 GGUF family at all (SPEC AI-11, the
-# `GGUF_RECIPES` table in `runners/formats.py`, aliased by `runners/llama_text.py`).
+# llama.cpp at 0.3.38 is commit `f5e6915c` (2026-11-23), new enough to compile
+# `qwen35`/`qwen35moe` (0.3.29's `f05cf467`, 2026-06-13, already was) plus
+# `gemma4`, `lfm2`, `lfm3` and `muse-glimmer` — which is what lets this engine
+# serve the current Qwen3.5 / Gemma 4 / LFM3 / Muse Glimmer GGUF families at
+# all (SPEC AI-11, the `GGUF_RECIPES` table in `runners/formats.py`, aliased by
+# `runners/llama_text.py`). `inkling2` is in that commit too, but its later
+# llama.cpp fixes are not, so no Inkling 2 row is curated.
 #
 # CPU only, deliberately — no CUDA/ROCm/Metal variant of this runner in this
 # change. `jinja2` renders the chat template the GGUF carries in its own
@@ -94,7 +100,8 @@
 # root — the vocabulary and the chat template are inside the one `.gguf`
 # already fetched, which is the whole point of the format being single-file.
 #
-# **SWEEP OF 0.3.30-0.3.36 (2026-10-22): NO BUMP.** This extends the 2026-08-21
+# **SWEEP OF 0.3.30-0.3.36 (2026-10-22): NO BUMP** (superseded: 0.3.38 passes
+# every tag, see the audit above, so the pin moved 2026-12-20). This extends the 2026-08-21
 # sweep above. Every `macosx_11_0_arm64` wheel that exists for 0.3.30 through
 # 0.3.36 fails `testzip()` (the manylinux CPU wheels and the vulkan wheel all
 # pass), so the newest version intact on every shipped tag is still 0.3.29.
@@ -113,7 +120,7 @@ name = "fused-render-runner-llamacpp-text"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "llama-cpp-python==0.3.29",
+    "llama-cpp-python==0.3.38",
     # `<4` — this runner renders the GGUF's own chat template through it, so a
     # major bump changing Jinja's rendering semantics is exactly the "lands on
     # users with no commit behind it" risk the ceiling rule exists for.

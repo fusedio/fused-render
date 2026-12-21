@@ -22,8 +22,9 @@
 # this backend has for either vendor.
 #
 # **The index publishes exactly one platform tag this app ships to for
-# `0.3.29`, checked directly against the listing rather than assumed:**
-# `manylinux2014_x86_64.manylinux_2_17_x86_64`. **No macOS
+# `0.3.38`, checked directly against the listing rather than assumed:**
+# `manylinux2014_x86_64.manylinux_2_17_x86_64` (it also lists `win_amd64`,
+# which `registry._vulkan` does not offer — unchanged from 0.3.29). **No macOS
 # build at all** (expected — Metal is already covered by the CPU index's own
 # wheel) **and no Linux aarch64**, unlike the CPU index which ships both. The
 # registry's `_vulkan` gate (`registry.py`) enforces exactly this tag set, not
@@ -33,26 +34,29 @@
 # method, independently re-run for this index's own wheel.** The platform
 # tag this runner ships was downloaded from the exact GitHub
 # release asset this index redirects to
-# (`releases/download/v0.3.29-vulkan/...`) and round-tripped through
-# `zipfile.ZipFile(...).testzip()` on 2026-08-21, for
-# `llama-cpp-python==0.3.29`:
+# (`releases/download/v0.3.38-vulkan/...`) and round-tripped through
+# `zipfile.ZipFile(...).testzip()` on 2026-12-20, for
+# `llama-cpp-python==0.3.38` (and on 2026-08-21 for 0.3.29):
 #
-#     manylinux2014_x86_64.manylinux_2_17_x86_64     PASS  (181.77 MB)
+#     manylinux2014_x86_64.manylinux_2_17_x86_64     PASS  (132.05 MB)
+#     win_amd64                                      PASS  (45.23 MB)
+#
+# Both matched their published sha256 digests.
 #
 # **ANY version bump of this pin MUST repeat that audit, exactly as the CPU
 # index's own header states** — this index is a separate publish of the same
 # upstream release job, and nothing about the CPU index's audit says anything
-# about this one's bytes. `0.3.29` is also the CPU index's own audited pin, so
+# about this one's bytes. `0.3.38` is also the CPU index's own audited pin, so
 # both runners stay on one `llama-cpp-python` version rather than drifting
 # apart the day either index's audit moves independently.
 #
 # **The size difference is the whole reason this is a SECOND folder and not a
-# flag on the first one.** The vulkan Linux wheel is 181.77MB against the CPU
-# index's 22.5MB Linux wheel — roughly 8x, almost entirely the ~74.5MB Vulkan
+# flag on the first one.** The vulkan Linux wheel is 132MB against the CPU
+# index's 33MB Linux wheel — roughly 4x, almost entirely the ~45.5MB Vulkan
 # backend library (`libggml-vulkan.so`/`ggml-vulkan.dll`) linked into a wheel
 # that ALSO still carries the ordinary CPU backend
 # (`libggml-cpu.so`/`ggml-cpu.dll`) beside it. A user on a machine with no
-# usable Vulkan device gets nothing this variant offers for eight times the
+# usable Vulkan device gets nothing this variant offers for four times the
 # download — which is exactly the case `registry._vulkan`'s device gate exists
 # to refuse, the identical argument `_cuda`/`_rocm` already make for the
 # torch rows.
@@ -60,8 +64,9 @@
 # **A missing loader is a HARD import failure here, which is worth stating in
 # the manifest and not only in the registry gate that checks for it.**
 # `libggml-vulkan.so` declares `DT_NEEDED libvulkan.so.1` and
-# `libggml.so`/`libllama.so` both declare `DT_NEEDED libggml-vulkan.so.0` in
-# turn (read directly off the downloaded wheel's ELF `.dynamic` sections). So `import llama_cpp` fails outright — not a degraded
+# `libggml.so`/`libllama.so` both declare `DT_NEEDED libggml-vulkan.so.1` in
+# turn (read directly off the downloaded 0.3.38 wheel's ELF `.dynamic`
+# sections; the SONAME was `.so.0` in 0.3.29). So `import llama_cpp` fails outright — not a degraded
 # CPU fallback — on a machine with this wheel installed but no Vulkan loader
 # on the library search path, regardless of whether a GPU is even present.
 # `registry._vulkan` refuses that machine a Load button before `uv sync` ever
@@ -71,10 +76,11 @@
 # being broken — see `registry._vulkan`'s docstring for the full reasoning
 # and the evidence each half rests on.
 #
-# **SWEEP OF 0.3.30-0.3.36 (2026-10-22): the vulkan wheel is intact, and the pin
-# still stays at 0.3.29.** This runner ships one tag (manylinux x86_64 vulkan),
+# **SWEEP OF 0.3.30-0.3.36 (2026-10-22): the vulkan wheel is intact; the pin
+# stayed at 0.3.29 then, and moved to 0.3.38 on 2026-12-20 together with the CPU
+# runner once 0.3.38 passed every tag.** This runner ships one tag (manylinux x86_64 vulkan),
 # and that wheel passes `testzip()` in every release from 0.3.30 through 0.3.36.
-# It is held at 0.3.29 only because the CPU pin is: the one-version coupling
+# It was held at 0.3.29 only because the CPU pin was: the one-version coupling
 # rule above keeps both runners on one `llama-cpp-python`, and the CPU index's
 # `macosx_11_0_arm64` wheel is corrupt in every 0.3.30-0.3.36 release that
 # publishes one (see the CPU header, `llamacpp_text/pyproject.toml`). Full table
@@ -86,7 +92,7 @@ name = "fused-render-runner-llamacpp-text-vulkan"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "llama-cpp-python==0.3.29",
+    "llama-cpp-python==0.3.38",
     # `<4` — this runner renders the GGUF's own chat template through it, so a
     # major bump changing Jinja's rendering semantics is exactly the "lands on
     # users with no commit behind it" risk the ceiling rule exists for.
