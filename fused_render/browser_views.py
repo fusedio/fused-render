@@ -246,7 +246,7 @@ class _Entry:
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
-                 "profile", "store", "chat")
+                 "profile", "store", "chat", "tool_press", "drive_dialogs", "failed")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -295,6 +295,13 @@ class _Entry:
         # The chat the tab carries (`chat=`, the host's sync): its browser
         # tools act on this view (D1745).
         self.chat: str | None = None
+        # The chat's browser tools (D1745): when one of their clicks or keys
+        # last pressed in this page (a press for the page's new tab, as the
+        # reader's is), the page dialogs they answer meanwhile, and the last
+        # load that failed.
+        self.tool_press = 0.0
+        self.drive_dialogs: dict | None = None
+        self.failed: dict | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -453,7 +460,15 @@ class _BrowserDelegate(NSObject):
         "Don't let this page show more dialogs": a page looping `alert()`
         would otherwise hold every window of the app."""
         owner = self._owner
-        if owner is None or not owner.dialog_allowed(self._id):
+        if owner is None:
+            return None
+        # A dialog the chat's browser tools opened (D1745): answered for them,
+        # never shown: an alert is OK, a confirm / prompt as the call asked
+        # (cancel unless it said accept); its text goes back in the answer.
+        caught = owner.dialog_caught(self._id, "prompt" if field is not None else "confirm" if cancel else "alert", text)
+        if caught is not None:
+            return NSAlertFirstButtonReturn if caught else NSAlertFirstButtonReturn + 1
+        if not owner.dialog_allowed(self._id):
             return None
         host = bp.host_of(_url_string(view.URL()))
         alert = NSAlert.alloc().init()
@@ -1120,6 +1135,7 @@ class BrowserViews:
         if entry is None or code == bp.ERR_ABORTED:
             return
         logger.info("browser view %s: load failed (%s %s)", vid, code, text)
+        entry.failed = {"code": int(code) if isinstance(code, int) else 0, "text": str(text or "")[:200]}
         self._tell(entry, bp.fail_event(vid, url, code, text))
 
     def view_crashed(self, vid: str) -> None:
@@ -1254,7 +1270,14 @@ class BrowserViews:
         """May web view ``vid`` open a tab now? Yes once per press of the
         reader's in it: the press is spent."""
         entry = self._views.get(vid)
-        if entry is None or not bp.activated(time.monotonic(), entry.touched, entry.menu_until):
+        if entry is None:
+            return False
+        now = time.monotonic()
+        if bp.activated(now, entry.tool_press, 0.0):
+            # The chat's own click (D1745): its press is spent, the reader's kept.
+            entry.tool_press = 0.0
+            return True
+        if not bp.activated(now, entry.touched, entry.menu_until):
             return False
         entry.touched = 0.0
         entry.menu_until = 0.0
@@ -1282,6 +1305,46 @@ class BrowserViews:
         return False
 
     # ---- dialogs ------------------------------------------------------------------------
+
+    def dialog_caught(self, vid: str, kind: str, text) -> bool | None:
+        """A page dialog of ``vid`` while the chat's browser tools hold it
+        (`catch_dialogs`): recorded and answered — True OK, False cancel;
+        None when they do not hold it (the reader's dialog). Main thread."""
+        entry = self._views.get(vid)
+        held = entry.drive_dialogs if entry is not None else None
+        if held is None:
+            return None
+        ok = kind == "alert" or bool(held["accept"])
+        held["seen"].append({"kind": kind, "text": str(text)[:300], "answer": "ok" if ok else "cancel"})
+        return ok
+
+    def catch_dialogs(self, vid: str, accept: bool) -> None:
+        """The chat's browser tools hold ``vid``'s page dialogs until
+        `release_dialogs`; a tool click or key counts as a press in it (the
+        page may open the tab it asks for). Main thread."""
+        entry = self._views.get(vid)
+        if entry is not None:
+            entry.drive_dialogs = {"accept": bool(accept), "seen": []}
+            entry.failed = None
+
+    def tool_pressed(self, vid: str) -> None:
+        """A tool click or key is about to press in ``vid``. Main thread."""
+        entry = self._views.get(vid)
+        if entry is not None:
+            entry.tool_press = time.monotonic()
+
+    def release_dialogs(self, vid: str) -> dict:
+        """``{dialogs, failed}`` since `catch_dialogs`; the page's dialogs are
+        the reader's again. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return {"dialogs": [], "failed": None}
+        held, entry.drive_dialogs = entry.drive_dialogs, None
+        return {"dialogs": (held or {}).get("seen", []), "failed": entry.failed}
+
+    def view_ids(self) -> list:
+        """This window's views, oldest first. Main thread."""
+        return [vid for vid, e in self._views.items() if e.deadline is None]
 
     def dialog_allowed(self, vid: str) -> bool:
         entry = self._views.get(vid)

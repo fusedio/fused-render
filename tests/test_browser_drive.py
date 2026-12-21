@@ -421,10 +421,10 @@ def test_check_args_per_op():
     assert drive.check_args("read", {"offset": 80}) == {"offset": 80}
     assert drive.check_args("read", {"offset": -3}) == {"offset": 0}
     assert drive.check_args("find", {"text": " $353 "}) == {"text": "$353"}
-    assert drive.check_args("click", {"text": "Frontier $353"}) == {"text": "Frontier $353"}
-    assert drive.check_args("click", {"ref": "sb4"}) == {"ref": "sb4"}
+    assert drive.check_args("click", {"text": "Frontier $353"}) == {"text": "Frontier $353", "accept": False}
+    assert drive.check_args("click", {"ref": "sb4", "accept": True}) == {"ref": "sb4", "accept": True}
     assert drive.check_args("select", {"ref": "sb2", "option": "Economy"}) == {"ref": "sb2", "option": "Economy"}
-    assert drive.check_args("press", {"key": "Shift+Tab"}) == {"key": "Shift+Tab"}
+    assert drive.check_args("press", {"key": "Shift+Tab"}) == {"key": "Shift+Tab", "accept": False}
     assert drive.check_args("scroll", {}) == {"direction": "down"}
     assert drive.check_args("scroll", {"ref": "sb9"}) == {"ref": "sb9"}
     assert drive.check_args("wait", {"seconds": 99}) == {"seconds": drive.MAX_WAIT_S}
@@ -464,3 +464,28 @@ def test_highlight_args_and_overlay_rules():
     js = drive._HIGHLIGHT_FN
     assert "'pointer-events', 'none'" in js and "aria-hidden" in js and "attachShadow({mode: 'closed'})" in js
     assert "<style" not in js and str(drive.MARK_LINGER_MS) in js and "pointerdown" in js
+
+
+class _Releaser:
+    def __init__(self, got):
+        self.got = got
+
+    def release_dialogs(self, vid):
+        return self.got
+
+
+def test_report_tells_dialogs_failures_and_blank_pages():
+    tab = drive._Tab(_Releaser({"dialogs": [{"kind": "alert", "text": "Saved", "answer": "ok"},
+                                            {"kind": "confirm", "text": "Delete?", "answer": "cancel"}],
+                                "failed": None}), "w1", _main)
+    out = {"url": "https://x.test/"}
+    drive._report(tab, out)
+    assert out["dialogs"] == ["alert: Saved", "confirm (cancelled): Delete?"] and "blank" not in out
+    tab = drive._Tab(_Releaser({"dialogs": [], "failed": {"code": -105, "text": "net::ERR_NAME_NOT_RESOLVED"}}), "w1", _main)
+    out = {"url": "https://nope.invalid/"}
+    drive._report(tab, out)
+    assert out["error"].startswith("The page could not be loaded: net::ERR_NAME_NOT_RESOLVED")
+    tab = drive._Tab(_Releaser({"dialogs": [], "failed": None}), "w1", _main)
+    out = {"url": "about:blank"}
+    drive._report(tab, out)
+    assert "blank page" in out["blank"]

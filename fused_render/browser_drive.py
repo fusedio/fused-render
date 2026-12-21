@@ -119,6 +119,11 @@ TOUCHED_REFS = ("The person clicked or typed in the page since your last action,
 #: Chats remembered with their tab, newest last.
 MAX_BOUND = 64
 _CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+#: How long a loaded page must stay put to count as loaded (a client
+#: redirect moves it on within this).
+_QUIET_S = 0.35
+#: After a click or a key, how long a new tab it opened may take to appear.
+NEW_TAB_GRACE_S = 0.6
 #: How long `open` waits for the tab the host makes to come up.
 NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
@@ -574,7 +579,13 @@ class _Tab:
             if started and not st["loading"]:
                 try:
                     if self.eval("document.readyState") == "complete":
-                        return True
+                        # A client redirect (a script's location change, a
+                        # meta refresh) comes just after the load: loaded
+                        # means still there a moment later.
+                        time.sleep(_QUIET_S)
+                        again = self.state()
+                        if not again["loading"] and again["url"] == st["url"]:
+                            return True
                 except (RuntimeError, TimeoutError):
                     pass  # a context torn down by the navigation: ask again
             time.sleep(0.2)
@@ -712,6 +723,48 @@ def _note_call(tab: "_Tab", chat: str) -> None:
             _LAST.pop(next(iter(_LAST)))
 
 
+#: chat -> (its window's `BrowserViews`, view id) of the tab it was on before
+#: a click opened a new one (`browser_back` returns there).
+_PREV: dict = {}
+
+
+def _prev_tab(main, chat: str) -> "_Tab | None":
+    held = _PREV.get(chat) if chat else None
+    if not held:
+        return None
+    owner, vid = held
+    return _Tab(owner, vid, main) if main(lambda: owner.has_view(vid)) else None
+
+
+def _new_tab(main, tab: "_Tab", before_ids) -> "_Tab | None":
+    """The tab a click or key of ``tab`` opened (`target=_blank`,
+    `window.open`): a view of its window that was not there before."""
+    deadline = time.monotonic() + NEW_TAB_GRACE_S
+    while True:
+        now_ids = main(tab.owner.view_ids)
+        fresh = [v for v in now_ids if v not in before_ids]
+        if fresh:
+            return _Tab(tab.owner, fresh[-1], main)
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.15)
+
+
+def _report(tab: "_Tab", out: dict) -> None:
+    """Page dialogs the call answered, a failed load and a blank page, into
+    the answer ``out``."""
+    got = tab._main(lambda: tab.owner.release_dialogs(tab.vid)) or {}
+    lines = ["%s%s: %s" % (d["kind"], "" if d["kind"] == "alert" else " (%s)" % ("OK" if d["answer"] == "ok" else "cancelled"),
+                            d["text"]) for d in got.get("dialogs") or []]
+    if lines:
+        out["dialogs"] = lines
+    failed = got.get("failed")
+    if failed:
+        out["error"] = "The page could not be loaded: %s." % (failed.get("text") or "load failed")
+    elif not bp.is_web_url(out.get("url") or ""):
+        out["blank"] = "The tab is on a blank page (%s)." % (out.get("url") or "about:blank")
+
+
 def _with_page(tab: "_Tab | None") -> "_Tab":
     """``tab`` when it shows a web page; Refused(NO_PAGE) on a blank tab or none."""
     if tab is None or not bp.is_web_url(tab.state()["url"]):
@@ -780,6 +833,11 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         elif op != "open":
             _with_page(tab)
         tab.mark(chat)
+        tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
+        before_ids = tab._main(tab.owner.view_ids) if op in ("click", "press", "type") else None
+        if op == "back":
+            a["_prev"] = _prev_tab(main, chat)
+        acted = tab
         try:
             touched = _touched(tab, chat)
             if touched and ref is not None and op in REF_OPS:
@@ -790,11 +848,27 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 out["tab"] = "new"
             else:
                 out = _run(op, tab, a)
+            tab = a.get("_tab") or tab
+            fresh = _new_tab(main, acted, before_ids) if before_ids is not None else None
+            if fresh is not None:
+                fresh.settle(LOAD_TIMEOUT_S, wait_web=True)
+                out = fresh.snapshot()
+                out["tab"] = "new"
+                out["note_tab"] = ("This opened a new tab; now on %s. browser_back returns to the tab "
+                                   "you came from." % (out.get("title") or out.get("url")))
+                if chat:
+                    _PREV[chat] = (acted.owner, acted.vid)
+                tab = fresh
+            _report(acted, out)
             _bind(chat, tab)
             _note_call(tab, chat)
             return {"note": TOUCHED, **out} if touched else out
         finally:
-            tab.unmark()
+            try:
+                acted._main(lambda: acted.owner.release_dialogs(acted.vid))
+            except Exception:  # noqa: BLE001 — the window went away: nothing is held
+                pass
+            acted.unmark()
     except TimeoutError as exc:
         raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
     except RuntimeError as exc:
@@ -825,6 +899,9 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
             raise Refused("browser_click needs a ref from the last snapshot, or the visible text to click.")
     if op in ("type", "select", "hover"):
         a["ref"] = check_ref(body.get("ref"))
+    if op in ("click", "press", "type"):
+        # A confirm / prompt the action opens: OK when true, else cancel.
+        a["accept"] = body.get("accept") is True
     if op == "type":
         text = body.get("text")
         if not isinstance(text, str) or len(text) > MAX_TYPE:
@@ -919,6 +996,12 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
             ok = tab._main(lambda: tab.owner.go_back(tab.vid))
         else:
             ok = tab._main(lambda: tab.owner.go_forward(tab.vid))
+        if not ok and op == "back" and a.get("_prev") is not None:
+            prev = a["_prev"]
+            out = prev.snapshot()
+            a["_tab"] = prev
+            out["note_tab"] = "Back on the tab you came from: %s." % (out.get("title") or out.get("url"))
+            return out
         if not ok:
             raise Refused("The browser tab closed." if op == "open" else
                           "This tab has no %s page to go to." % ("earlier" if op == "back" else "later"), 409)
@@ -942,6 +1025,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
             ref = hits[0]["ref"]
         before = tab.state()["url"]
         tab.cursor(ref)
+        tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         box = tab.on_ref(ref, bb._CLICK_FN)
         if isinstance(box, dict) and not box.get("clicked"):
             _mouse(tab, box)
@@ -960,6 +1044,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
             tab.on_ref(ref, _SET_VALUE_FN, (text,))
         before = tab.state()["url"]
         if a["submit"]:
+            tab._main(lambda: tab.owner.tool_pressed(tab.vid))
             for kind in ("keyDown", "keyUp"):
                 tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
                             windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
@@ -976,6 +1061,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
     if op == "press":
         events = key_strokes(a["key"])
         before = tab.state()["url"]
+        tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         if events[0] == "insert":
             tab.ws.call("Input.insertText", text=events[1])
         else:
