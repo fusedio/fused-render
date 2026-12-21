@@ -13,12 +13,15 @@ run looks for repeated patterns across them.
 
 Never recorded: what is typed (a field by its label only; a password, card
 or one-time-code field only as "a private field"), page text, query values
-(parameter names are kept), cookies, the chat's tools' own actions. A page
+(parameter names are kept; a page title that repeats one has it cut out),
+cookies, the chat's tools' own actions. A page
 on a sign-in host is one step, "signed in on <host>".
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import time
 from urllib.parse import parse_qsl, urlsplit
 
@@ -61,6 +64,24 @@ def scrub_url(url) -> str:
     return site + (parts.path or "/") + query
 
 
+def page_title(url, title) -> str:
+    """``title`` as a step may keep it (at most TITLE_MAX characters): every
+    value of the address's query or fragment parameters it repeats (a search
+    results title names what was searched for) is cut out as "…". Pure."""
+    text = str(title or "")
+    try:
+        parts = urlsplit(str(url or ""))
+        values = parse_qsl(parts.query) + parse_qsl(parts.fragment)
+    except ValueError:
+        values = []
+    for _name, value in values:
+        words = value.split()
+        if len("".join(words)) < 2:
+            continue
+        text = re.sub(r"[\s+]+".join(re.escape(w) for w in words), "…", text, flags=re.I)
+    return text[:TITLE_MAX]
+
+
 def is_signin(url) -> bool:
     from fused_render.shell import browser_sites
 
@@ -68,10 +89,10 @@ def is_signin(url) -> bool:
 
 
 def meaningful(steps: list) -> int:
-    """How many of the person's own clicks and field entries the visit holds
-    (page opens and sign-ins are not counted). Pure."""
-    return sum(1 for s in steps
-               if s.get("how") in ("click", "type") or str(s.get("how") or "").startswith("key:"))
+    """How many of the person's own clicks and field entries (typing in a
+    field, an Enter that submits it) the visit holds; page opens, sign-ins
+    and keys that only move or dismiss (Tab, Escape) are not counted. Pure."""
+    return sum(1 for s in steps if s.get("how") in ("click", "type", "key:Enter"))
 
 
 def step_line(step: dict) -> str:
@@ -134,17 +155,50 @@ def _watched_notes(inbox: str) -> list:
     return out
 
 
-def admit(waiting: list, site: str, today: str) -> tuple[bool, list]:
-    """``(file it?, names to drop first)`` for a new note on ``site``, given
+def admit(waiting: list, site: str, today: str, filed_today: int = 0) -> tuple[bool, list]:
+    """``(file it?, names to drop after)`` for a new note on ``site``, given
     the "Watched:" notes waiting (`[(name, title)]`, oldest first; a name
-    starts with its YYYYMMDD): no more than PER_SITE_DAY for one site in one
-    day; at most MAX_WAITING waiting, the oldest going to make room. Pure."""
+    starts with its YYYYMMDD) and how many notes were filed for ``site``
+    today (`filed_today`, counted whether or not they still wait): no more
+    than PER_SITE_DAY for one site in one day; at most MAX_WAITING waiting,
+    the oldest going to make room. Pure."""
     prefix = "%s %s — " % (WATCHED, site)
     same_day = sum(1 for name, title in waiting if name.startswith(today) and title.startswith(prefix))
-    if same_day >= PER_SITE_DAY:
+    if max(same_day, filed_today) >= PER_SITE_DAY:
         return False, []
     over = len(waiting) + 1 - MAX_WAITING
     return True, [name for name, _ in waiting[:max(0, over)]]
+
+
+def filed_count(ledger, site: str, today: str) -> int:
+    """How many notes the day's ledger (`{"day", "sites": {site: n}}`) says
+    were filed for ``site`` today; 0 for another day or no ledger. Pure."""
+    if not isinstance(ledger, dict) or ledger.get("day") != today or not isinstance(ledger.get("sites"), dict):
+        return 0
+    n = ledger["sites"].get(site)
+    return n if isinstance(n, int) and n > 0 else 0
+
+
+def _ledger_path(spec) -> str:
+    from fused_render.experts import paths
+
+    return os.path.join(spec.home, paths.APP_DIR, "watched-today.json")
+
+
+def _read_ledger(path: str):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def _write_ledger(path: str, ledger: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(ledger, fh)
+    os.replace(tmp, path)
 
 
 def save_visit(site: str, steps: list, first_title: str = "") -> dict:
@@ -159,14 +213,26 @@ def save_visit(site: str, steps: list, first_title: str = "") -> dict:
     if spec is None:
         return {"skipped": "no Browser expert"}
     inbox = os.path.join(spec.home, "inbox")
-    ok, drop = admit(_watched_notes(inbox), site, time.strftime("%Y%m%d"))
+    today = time.strftime("%Y%m%d")
+    ledger_path = _ledger_path(spec)
+    ledger = _read_ledger(ledger_path)
+    filed = filed_count(ledger, site, today)
+    ok, drop = admit(_watched_notes(inbox), site, today, filed)
     if not ok:
         return {"skipped": "enough from this site today"}
+    title, body = format_note(site, steps, first_title)
+    notes.add(spec, "watch", title, body)
+    # The oldest waiting notes go only once the new one is written.
     for name in drop:
         try:
             os.remove(os.path.join(inbox, name))
         except OSError:
             pass
-    title, body = format_note(site, steps, first_title)
-    notes.add(spec, "watch", title, body)
+    same_day = isinstance(ledger, dict) and ledger.get("day") == today and isinstance(ledger.get("sites"), dict)
+    sites = dict(ledger["sites"]) if same_day else {}
+    sites[site] = filed + 1
+    try:
+        _write_ledger(ledger_path, {"day": today, "sites": sites})
+    except OSError:
+        pass  # the waiting notes still bound the day
     return {"saved": len(steps)}

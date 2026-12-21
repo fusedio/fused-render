@@ -467,9 +467,10 @@ def test_snapshot_pages_its_elements():
     assert rest["elements"][0].startswith("sb%d " % (drive.MAX_ELEMENTS + 1))
 
 
-def test_sensitive_fields_cover_passwords_and_cards():
+def test_sensitive_fields_cover_passwords_cards_and_codes():
     js = drive._SENSITIVE_FN
-    for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code"):
+    for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code", "data-testid",
+                 "one-time-code", "\\botp\\b", "\\bpin\\b", "return 'code'"):
         assert hint in js
 
 
@@ -554,11 +555,26 @@ def test_points_map_from_the_last_screenshot():
     assert drive.point_on_page({"scale": 2.0, "x0": 10, "y0": 300, "page": True}, 40, 20) == (30.0, 310.0, True)
 
 
+def test_points_of_a_stale_screenshot_are_refused():
+    view = {"scale": 1.0, "x0": 0, "y0": 0, "page": False, "url": "https://a.test/", "sx": 0, "sy": 600}
+    assert drive.shot_stale(None, "https://a.test/", 0, 0) == ""
+    assert drive.shot_stale(view, "https://a.test/", 0, 600.4) == ""
+    assert "scrolled" in drive.shot_stale(view, "https://a.test/", 0, 0)
+    assert "changed" in drive.shot_stale(view, "https://a.test/next", 0, 600)
+    page = dict(view, page=True)
+    assert drive.shot_stale(page, "https://a.test/", 0, 0) == ""  # page coordinates: a scroll is fine
+
+
 def test_masks_cover_private_fields_and_never_style_the_page():
     js = drive._MASK_JS
     assert "attachShadow({mode: 'closed'})" in js and "'pointer-events', 'none'" in js
     assert "password" in js and "cc-" in js and "one-time-code" in js
     assert "held" in js and "covered" in js
+    # The same field rules as a click, into shadow roots and frames, and a
+    # box counts only when it is on top and outside the top layer.
+    assert drive._SENSITIVE_FN in js and "data-testid" in js
+    assert "el.shadowRoot" in js and "contentDocument" in js and "stripe" in js
+    assert "elementsFromPoint(cx, cy)" in js and "':modal'" in js and "':popover-open'" in js
     hl = drive._HIGHLIGHT_FN
     assert "iterations: Infinity" in hl and "this.style" not in hl and "el.style" not in hl
 
@@ -566,6 +582,8 @@ def test_masks_cover_private_fields_and_never_style_the_page():
 def test_stuck_line_points_at_highlight():
     assert "browser_highlight" in drive.STUCK
     assert set(drive.ACT_OPS) >= {"click", "type", "click_at"}
+    # A point click may open a tab (followed) and drops the one-tab flag after.
+    assert "click_at" in drive.PRESS_OPS and set(drive.PRESS_OPS) <= set(drive.ACT_OPS)
 
 
 def _argv_prompt(monkeypatch, tmp_path, offered):

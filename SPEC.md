@@ -15423,10 +15423,13 @@ links go to the default browser (§12), and nothing of this section is drawn.
   and `browser_open` binds a new one. `browser_screenshot` answers the tab
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
-  one-time-code or PIN field that holds anything covered by an opaque box
-  first (refused when one cannot be covered), and says how its pixels map
-  to the page; `browser_click_at` clicks at a point of it (never on such a
-  field). A click, type or point that fails or is refused ends with a line
+  one-time-code or PIN field that holds anything (in shadow roots and
+  same-origin frames too; a cross-origin payment frame whole) covered by an
+  opaque box first (refused when one cannot be covered, as inside a modal
+  dialog), and says how its pixels map to the page; `browser_click_at`
+  clicks at a point of it (never on such a field; refused once the tab is
+  on another address, or a picture of the visible part has been scrolled
+  away from). A click, type or point that fails or is refused ends with a line
   pointing the model at `browser_highlight`, which can pulse (D1745).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
@@ -15437,14 +15440,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   visit, in the app's memory only: what they clicked (its role and text),
   which field they typed in (its label, never the text; a password, card
   or one-time-code field as "a private field") and the pages they went to
-  (site, title, path; a query keeps its parameter names, never their
-  values); a page on a sign-in host is one step, "signed in on <host>".
+  (site, title less any query value it repeats, path; a query keeps its
+  parameter names, never their values); a page on a sign-in host is one step, "signed in on <host>".
   Never page text, cookies or the chat's tools' own actions. A visit ends
   when the tab leaves the site, closes (the app quitting included), has
   been idle 5 minutes or reached 60 steps; it then becomes one note
   "Watched: <site> — <first page title>" with its steps numbered and grouped
   by page in the Browser expert's inbox, unless it holds fewer than 3 of the
-  person's clicks or field entries. At most 6 such notes per site a day;
+  person's clicks or field entries (Tab and Escape are neither). At most 6
+  such notes filed per site a day (those already learned from count);
   at most 40 waiting, the oldest dropped first. Turning it off drops what
   was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,

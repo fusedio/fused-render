@@ -555,9 +555,13 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
+    // Its parent's own row is drawn only while the engine is on and ready.
     parent: {
       id: "browser-tabs",
-      on: (prefs) => prefs.browser_tabs?.enabled === true,
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
     },
   },
   {

@@ -175,11 +175,13 @@ def run_on_main(fn, timeout: float = 5.0):
 _LEARN = [0.0, False]
 
 
-def learning_on() -> bool:
+def learning_on(fresh: bool = False) -> bool:
     """Is "Learn from my browsing" in force (D1747): Browser tabs on and its
-    switch on (default on). Read at most every few seconds. Main thread."""
+    switch on (default on). Read at most every few seconds; ``fresh`` reads
+    the preference now (filing a visit asks so: a switch turned off a moment
+    ago files nothing). Main thread."""
     now = time.monotonic()
-    if now - _LEARN[0] > 3.0:
+    if fresh or now - _LEARN[0] > 3.0:
         try:
             from fused_render.shell import prefs
 
@@ -1481,6 +1483,7 @@ class BrowserViews:
 
         if not url or entry.drive_dialogs is not None:
             return  # no page yet, or the chat's tools moving it: not the person's
+        title = bw.page_title(url, title)
         if bw.is_signin(url):
             held = entry.visit
             host = bp.host_of(url) or "a sign-in page"
@@ -1501,12 +1504,12 @@ class BrowserViews:
             self._arm_sweep()
         if title and not held["first_title"]:
             held["first_title"] = title
-        page = {"url": bw.scrub_url(url), "title": title[:bw.TITLE_MAX]}
+        page = {"url": bw.scrub_url(url), "title": title}
         steps = held["steps"]
         last = steps[-1] if steps else None
         if last is not None and last.get("how") == "nav" and last.get("raw") == url:
             if title:
-                last["page"]["title"] = title[:bw.TITLE_MAX]
+                last["page"]["title"] = title
             return
         now = time.monotonic()
         if (last is not None and last.get("how") == "nav" and not held["acted"]
@@ -1517,19 +1520,23 @@ class BrowserViews:
         self._visit_add(entry, {"how": "nav", "raw": url, "page": page, "at": now})
 
     def _visit_step(self, entry: _Entry, item: dict) -> None:
-        """One of the person's own actions, with the page it happened on."""
+        """One of the person's own actions, with the page it happened on: a
+        step of the visit to that page's site (one held for another site,
+        the tab having moved while the chat's tools held it, ends first)."""
         from fused_render import browser_watch as bw
 
         url = self._url_of(entry.view) or ""
         if not url or bw.is_signin(url):
             return  # a sign-in page is one step, made when the tab got there
-        if entry.visit is None:
-            self._visit_page(entry, url, str(entry.view.title() or ""))
+        site = bw.site_of(url)
+        title = str(entry.view.title() or "")
+        if entry.visit is None or entry.visit["site"] != site:
+            self._visit_page(entry, url, title)
         held = entry.visit
-        if held is None:
+        if held is None or held["site"] != site:
             return
         step = dict(item)
-        step["page"] = {"url": bw.scrub_url(url), "title": str(entry.view.title() or "")[:bw.TITLE_MAX]}
+        step["page"] = {"url": bw.scrub_url(url), "title": bw.page_title(url, title)}
         held["acted"] = True
         self._visit_add(entry, step)
 
@@ -1552,12 +1559,13 @@ class BrowserViews:
             self._end_visit(entry)
 
     def _end_visit(self, entry: _Entry) -> None:
-        """The visit is over: filed for the Browser expert when it holds enough
-        of the person's own steps (`browser_watch.save_visit`), else dropped."""
+        """The visit is over: filed for the Browser expert when learning is
+        still on (read now) and it holds enough of the person's own steps
+        (`browser_watch.save_visit`), else dropped."""
         from fused_render import browser_watch as bw
 
         held, entry.visit = entry.visit, None
-        if held is None:
+        if held is None or not learning_on(fresh=True):
             return
         try:
             bw.save_visit(held["site"], held["steps"], held["first_title"])
@@ -1591,6 +1599,12 @@ class BrowserViews:
                 live = True
         if live:
             self._arm_sweep()
+
+    def recent_actions(self, vid: str) -> list:
+        """The person's last clicks and Enters on ``vid`` (`recent`, for the
+        quick actions), oldest first; none for a closed tab. Main thread."""
+        entry = self._views.get(vid)
+        return list(entry.recent) if entry is not None else []
 
     def take_person_log(self, vid: str) -> list:
         """The reader's actions in ``vid`` since the last call, oldest first,
@@ -1915,10 +1929,7 @@ class BrowserViews:
     def _close(self, vid: str) -> None:
         entry = self._views.get(vid)
         if entry is not None and entry.visit is not None:
-            # Closed mid-visit (a tab, the window, the app quitting): filed now.
-            if learning_on():
-                self._end_visit(entry)
-            entry.visit = None
+            self._end_visit(entry)  # closed mid-visit (a tab, the window, the app quitting)
         entry = self._views.pop(vid, None)
         if entry is None:
             return

@@ -90,6 +90,9 @@ REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
 #: The ops that act on the page for the chat: when one fails or is refused,
 #: the answer points the model at browser_highlight (STUCK).
 ACT_OPS = ("click", "type", "select", "hover", "click_at", "press")
+#: The ops that press in the page: the page may open a tab (followed), and
+#: the one-tab flag (`_SAME_TAB_FN`) is dropped after each.
+PRESS_OPS = ("click", "press", "type", "click_at")
 STUCK = ("If you cannot do this yourself, call browser_highlight on the element with a "
          "short label and ask the person to do it.")
 #: A screenshot's longest side, in image pixels, and its JPEG quality.
@@ -445,8 +448,10 @@ _FIND_FN = r"""function(q, limit) {
   return out;
 }"""
 
-#: A field the person fills in themselves: a password or a payment card's
-#: number, code or expiry (by its autocomplete, name, id or label hints).
+#: A field the person fills in themselves (by its type, autocomplete, name,
+#: id, label, placeholder or test-id hints): 'password'; 'card' (a payment
+#: card's number, code or expiry); 'code' (a one-time code, passcode, PIN or
+#: SSN); '' for any other.
 _SENSITIVE_FN = r"""function() {
   if (!/^(INPUT|TEXTAREA)$/.test(this.tagName) && !this.isContentEditable) return '';
   const t = (this.type || '').toLowerCase(), ac = (this.autocomplete || '').toLowerCase();
@@ -454,6 +459,7 @@ _SENSITIVE_FN = r"""function() {
   const hint = [ac, this.name, this.id, this.getAttribute('aria-label'), this.placeholder,
                 this.getAttribute('data-testid')].filter(Boolean).join(' ').toLowerCase();
   if (/^cc-|\bcc-(number|csc|exp)/.test(ac) || /(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp)/.test(hint)) return 'card';
+  if (ac.indexOf('one-time-code') >= 0 || /(\botp\b|one.?time|passcode|\bpin\b|\bssn\b)/.test(hint)) return 'code';
   return '';
 }"""
 
@@ -565,35 +571,80 @@ SAME_TAB_NOTE = ("That link opens a new tab; it was opened in this tab instead "
 
 #: SCREENSHOTS NEVER SHOW A PRIVATE FIELD'S VALUE (D1745): before a capture,
 #: an opaque box (our own overlay, as the cursor's) covers every password,
-#: card, one-time-code or PIN field that holds anything; removed right after.
-#: Answers the number of fields that hold a value and the number covered: a
-#: capture is refused when they differ.
+#: card, one-time-code or PIN field (`_SENSITIVE_FN`, or any `cc-`
+#: autocomplete) that holds anything, in the document, its open shadow roots
+#: and its same-origin frames, and every cross-origin frame whose title,
+#: name, id, address or `allow` says payment, card or code (its fields
+#: cannot be read); removed right after. A field counts as covered only when
+#: its box is drawn above it at its centre (hit-tested) and it is in no
+#: top-layer element (a modal dialog, an open popover, a fullscreen element:
+#: drawn above any box). Answers the number of fields to cover and the
+#: number covered: a capture is refused when they differ.
 MASKS_ID = "__fused_agent_masks"
 _MASK_JS = r"""(() => {
   const ID = '""" + MASKS_ID + r"""';
   const old = document.getElementById(ID); if (old) old.remove();
-  const priv = el => { const t = (el.type || '').toLowerCase(), ac = (el.autocomplete || '').toLowerCase();
-    const hint = [ac, el.name, el.id, el.getAttribute('aria-label'), el.placeholder].filter(Boolean).join(' ').toLowerCase();
-    return t === 'password' || /password|one-time-code|^cc-|\bcc-/.test(ac) ||
-      /(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp|\botp\b|one.?time|passcode|\bpin\b|\bssn\b)/.test(hint); };
-  const held = Array.from(document.querySelectorAll('input, textarea')).filter(el => priv(el) && (el.value || '').length > 0);
+  const SENS = """ + _SENSITIVE_FN + r""";
+  const priv = el => SENS.call(el) !== '' || /^cc-|\bcc-/.test((el.autocomplete || '').toLowerCase());
+  const PAY = /(card|payment|checkout|\bcvc\b|\bcvv\b|stripe|braintree|adyen|paypal|klarna|recurly|chargebee|squareup|hosted.?field|secure.?field|one.?time|\botp\b|passcode|password)/;
+  const held = [];
+  const walk = (root, dx, dy, outer) => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) walk(el.shadowRoot, dx, dy, outer);
+      if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        let inner = null;
+        try { inner = el.contentDocument; } catch (e) {}
+        if (inner && inner.documentElement) walk(inner, dx + r.left + el.clientLeft, dy + r.top + el.clientTop, outer || el);
+        else if (PAY.test([el.title, el.name, el.id, el.src, el.getAttribute('allow')].filter(Boolean).join(' ').toLowerCase()))
+          held.push({r, dx, dy, top: outer || el});
+      } else if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && (el.value || '').length > 0 && priv(el)) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height) held.push({r, dx, dy, top: outer || el});
+      }
+    }
+  };
+  walk(document, 0, 0, null);
   if (!held.length) return {held: 0, covered: 0};
+  const TOP = [':modal', ':popover-open', ':fullscreen'];
+  const inTopLayer = el => {
+    for (let n = el; n && n.nodeType === 1;
+         n = n.parentElement || (n.parentNode && n.parentNode.host) || null)
+      if (TOP.some(s => { try { return n.matches(s); } catch (e) { return false; } })) return true;
+    return false;
+  };
   const host = document.createElement('div');
   host.id = ID; host.setAttribute('aria-hidden', 'true');
   for (const [k, v] of [['position', 'absolute'], ['left', '0'], ['top', '0'], ['width', '0'], ['height', '0'],
                         ['pointer-events', 'none'], ['z-index', '2147483647'], ['display', 'block']])
     host.style.setProperty(k, v, 'important');
   const sh = host.attachShadow({mode: 'closed'});
-  let covered = 0;
-  for (const el of held) {
-    const r = el.getBoundingClientRect();
+  for (const h of held) {
     const b = document.createElement('div'), s = b.style;
     s.position = 'absolute'; s.background = '#000'; s.borderRadius = '3px';
-    s.left = (r.left + scrollX - 2) + 'px'; s.top = (r.top + scrollY - 2) + 'px';
-    s.width = (r.width + 4) + 'px'; s.height = (r.height + 4) + 'px';
-    sh.appendChild(b); covered++;
+    s.left = (h.r.left + h.dx + scrollX - 2) + 'px'; s.top = (h.r.top + h.dy + scrollY - 2) + 'px';
+    s.width = (h.r.width + 4) + 'px'; s.height = (h.r.height + 4) + 'px';
+    sh.appendChild(b);
   }
   document.documentElement.appendChild(host);
+  host.style.setProperty('pointer-events', 'auto', 'important');
+  // An open modal dialog makes the rest of the page inert to hit tests: there
+  // the box, last on the root at the top z-index, is above any field outside
+  // the top layer.
+  const modal = (() => { try { return !!document.querySelector(':modal'); } catch (e) { return false; } })();
+  let covered = 0;
+  for (const h of held) {
+    const cx = h.r.left + h.dx + h.r.width / 2, cy = h.r.top + h.dy + h.r.height / 2;
+    const offscreen = cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight;
+    let above = offscreen;
+    if (!above) {
+      const at = document.elementsFromPoint(cx, cy), mine = at.indexOf(host), theirs = at.indexOf(h.top);
+      above = mine >= 0 ? theirs < 0 || mine < theirs : modal;
+    }
+    if (above && !inTopLayer(h.top)) covered++;
+  }
+  host.style.setProperty('pointer-events', 'none', 'important');
   return {held: held.length, covered};
 })()"""
 _UNMASK_JS = "(() => { const h = document.getElementById('" + MASKS_ID + "'); if (h) h.remove(); return true; })()"
@@ -634,7 +685,21 @@ def point_on_page(shot: dict | None, x: float, y: float) -> tuple[float, float, 
     return x / scale + float(shot.get("x0") or 0), y / scale + float(shot.get("y0") or 0), bool(shot.get("page"))
 
 
-#: Per tab, how its last screenshot maps to the page (`point_on_page`).
+def shot_stale(shot: dict | None, url: str, sx: float, sy: float) -> str:
+    """Why a point of the last screenshot no longer means what it showed: the
+    tab is on another address, or (a picture of the visible part) the page
+    has scrolled since; "" when it still holds or there is none. Pure."""
+    if not shot:
+        return ""
+    if (shot.get("url") or "") != (url or ""):
+        return "The page changed since the last screenshot: take a new one."
+    if not shot.get("page") and (abs(float(shot.get("sx") or 0) - sx) > 1 or abs(float(shot.get("sy") or 0) - sy) > 1):
+        return "The page scrolled since the last screenshot: take a new one."
+    return ""
+
+
+#: Per tab, how its last screenshot maps to the page (`point_on_page`), and
+#: the address and scroll it was taken at (`shot_stale`).
 _SHOTS: dict = {}
 
 
@@ -1114,7 +1179,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         moved = any(i.get("how") == "nav" for i in person if isinstance(i, dict))
         tab.mark(chat)
         tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
-        before_ids = tab._main(tab.owner.view_ids) if op in ("click", "press", "type") else None
+        before_ids = tab._main(tab.owner.view_ids) if op in PRESS_OPS else None
         if op == "back":
             a["_prev"] = _prev_tab(main, chat)
         acted = tab
@@ -1156,7 +1221,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 head["site_notes"] = notes
             return {**head, **out} if head else out
         finally:
-            if op in ("click", "press", "type"):
+            if op in PRESS_OPS:
                 _same_tab_off(acted)  # the person's own opens are theirs again
             try:
                 acted._main(lambda: acted.owner.release_dialogs(acted.vid))
@@ -1300,6 +1365,8 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
     cannot all be); the answer says how its pixels map to the page."""
     import base64
 
+    from fused_render.bots.browser import _FRAME_OFF_JS
+
     geo = tab.eval("({w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY,"
                    " pw: document.documentElement.scrollWidth, ph: document.documentElement.scrollHeight})") or {}
     params: dict = {"format": "png"}
@@ -1308,8 +1375,11 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
     css_w, css_h = float(geo.get("w") or 1), float(geo.get("h") or 1)
     if a.get("ref"):
         tab.on_ref(a["ref"], bb_scroll_fn())
-        r = tab.on_ref(a["ref"], "function() { const r = this.getBoundingClientRect();"
-                       " return {x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height}; }") or {}
+        # An element in a same-process frame: its frame's offset and the top
+        # page's scroll make its rectangle top-page coordinates.
+        r = tab.on_ref(a["ref"], "function() { " + _FRAME_OFF_JS + " const r = this.getBoundingClientRect();"
+                       " let sx = scrollX, sy = scrollY; try { sx = window.top.scrollX; sy = window.top.scrollY; } catch (e) {}"
+                       " return {x: r.left + ox + sx, y: r.top + oy + sy, w: r.width, h: r.height}; }") or {}
         if not r.get("w") or not r.get("h"):
             raise Refused("That element has no size on the page to picture.", 400)
         x0, y0, css_w, css_h, page = float(r["x"]), float(r["y"]), float(r["w"]), float(r["h"]), True
@@ -1329,7 +1399,8 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
             pass  # another document by now: the covers went with the old one
     data, w, h = shrink_jpeg(base64.b64decode(shot.get("data") or ""))
     scale = w / css_w if css_w else 1.0
-    _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page}
+    _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": tab.state().get("url") or "",
+                       "sx": float(geo.get("sx") or 0), "sy": float(geo.get("sy") or 0)}
     where = "this element" if a.get("ref") else "the whole page" if a.get("full_page") else "the visible part of the page"
     out = tab.snapshot()
     out["image"] = base64.b64encode(data).decode("ascii")
@@ -1348,8 +1419,15 @@ def bb_scroll_fn() -> str:
 
 def _click_at(tab: "_Tab", a: dict) -> dict:
     """A real click at a point of the last screenshot (refused on a private
-    field), with the agent's cursor there."""
-    cx, cy, on_page = point_on_page(_SHOTS.get(tab.key), a["x"], a["y"])
+    field, and when the page moved on since that screenshot), with the
+    agent's cursor there."""
+    shot = _SHOTS.get(tab.key)
+    if shot:
+        at = tab.eval("({sx: scrollX, sy: scrollY})") or {}
+        why = shot_stale(shot, tab.state().get("url") or "", float(at.get("sx") or 0), float(at.get("sy") or 0))
+        if why:
+            raise Refused(why, 409)
+    cx, cy, on_page = point_on_page(shot, a["x"], a["y"])
     if on_page:
         # Page coordinates: bring the point into the viewport, then to viewport ones.
         pos = tab.eval("((x, y) => { if (y < scrollY || y > scrollY + innerHeight || x < scrollX || x > scrollX + innerWidth)"
@@ -1364,6 +1442,8 @@ def _click_at(tab: "_Tab", a: dict) -> dict:
         raise Refused("That is a password field: the person types passwords themselves.", 403)
     if probe.get("kind") == "card":
         raise Refused("That is a payment card field: the person types card details themselves.", 403)
+    if probe.get("kind") == "code":
+        raise Refused("That is a one-time code or PIN field: the person types it themselves.", 403)
     before = tab.state()["url"]
     try:
         if tab.state().get("shown"):

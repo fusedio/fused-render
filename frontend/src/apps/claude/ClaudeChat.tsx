@@ -5883,9 +5883,10 @@ function ChatBody(props: ChatBodyProps) {
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
   // THE WEB TAB'S QUICK ACTIONS (D1748): on the home and in a chat whose
   // folder is the web tab's profile, in a Claude chat (the one with the
-  // browser tools), while that tab shows a page.
+  // browser tools), while that tab shows a page; asked only while this chat
+  // is on screen with a composer (not a hidden seat, not a compact tile).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
-  const webActions = useWebActions(chatBackend === "claude" && !!chatWeb?.site);
+  const webActions = useWebActions(!props.seatHidden && !compact && chatBackend === "claude" && !!chatWeb?.site);
   const pickWebAction = (a: WebAction) =>
     card.onSend(a.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
   const running =
@@ -8498,8 +8499,8 @@ function ChatBody(props: ChatBodyProps) {
               />
             ) : null}
             {!compact && chatBackend === "claude" && chatWeb?.site ? (
-              // A running turn holds the chips: they send a new message.
-              <WebActionChips actions={webActions} disabled={running} onPick={pickWebAction} />
+              // A running turn or a blocked composer holds the chips: they send a new message.
+              <WebActionChips actions={webActions} disabled={running || !!card.blocked} onPick={pickWebAction} />
             ) : null}
             {!compact ? (
               <Composer
@@ -8554,7 +8555,7 @@ function ChatBody(props: ChatBodyProps) {
             heldKey={held?.key ?? null}
             // On a web tab with a page: one-tap prompts that drive it (D1745).
             {...(chatBackend === "claude" && homeWeb?.site
-              ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked} onPick={pickWebAction} /> }
+              ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked || !!card.blocked} onPick={pickWebAction} /> }
               : {})}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
