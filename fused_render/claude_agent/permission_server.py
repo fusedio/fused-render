@@ -1631,6 +1631,9 @@ def _browser_origin() -> str:
 
 def _handle_browser(name: str, args: dict) -> dict:
     body = {"op": name[len("browser_"):]}
+    chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
+    if chat:
+        body["chat"] = chat
     for key in ("url", "ref", "text", "submit"):
         if key in args:
             body[key] = args[key]

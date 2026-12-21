@@ -1436,14 +1436,21 @@ class BrowserViews:
         return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None))
 
 
+    def has_view(self, vid: str) -> bool:
+        """Is view ``vid`` still one of this window's? Main thread."""
+        entry = self._views.get(vid)
+        return entry is not None and entry.deadline is None
+
     def view_state(self, vid: str) -> dict | None:
-        """``{url, loading, back}`` of view ``vid``, None when it is gone. Main thread."""
+        """``{url, loading, back, shown}`` of view ``vid`` (``shown``: its box is
+        on screen), None when it is gone. Main thread."""
         entry = self._views.get(vid)
         if entry is None:
             return None
         view = entry.view
         return {"url": self._url_of(view) or entry.asked,
-                "loading": bool(view.isLoading()), "back": bool(view.canGoBack())}
+                "loading": bool(view.isLoading()), "back": bool(view.canGoBack()),
+                "shown": not entry.clip.isHidden()}
 
     def load(self, vid: str, url: str) -> bool:
         """Load ``url`` (already checked by the caller) in view ``vid``; False

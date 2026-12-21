@@ -17,6 +17,12 @@ OPS (stable names; the tool is `browser_<op>`):
   address, else a new one) and the snapshot says `"tab": "new"`. The other
   ops need a page: on a blank tab or none they answer NO_PAGE.
 
+A CHAT IS BOUND TO ITS TAB. A request may name its `chat` (the session the
+tool server runs for). That chat's first successful call binds it to the tab
+it acted on; its later calls go to that tab even when the person has
+switched to another tab or the view is hidden. When that tab is closed, the
+next call says so (GONE) and `open` binds a new one.
+
 THE SNAPSHOT (every op answers one):
   {url, title,
    text,                   the page's visible text, at most MAX_TEXT chars
@@ -70,6 +76,11 @@ MARK_TAIL_S = 4.0
 #: page's bar comes in and the view settles at its new size before any
 #: element is measured.
 MARK_SETTLE_S = 0.3
+GONE = ("The browser tab this chat was using was closed. Call browser_open to "
+        "open a page in a new one.")
+#: Chats remembered with their tab, newest last.
+MAX_BOUND = 64
+_CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 #: How long `open` waits for the tab the host makes to come up.
 NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
@@ -341,6 +352,36 @@ def _find_tab(main) -> "_Tab | None":
     return _Tab(found[0], found[1], main) if found is not None else None
 
 
+#: chat -> (weakref to its window's `BrowserViews`, view id), newest last.
+_BOUND: dict = {}
+
+
+def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
+    """The tab ``chat`` is bound to, or None (not bound). Its tab closed:
+    the binding goes, and anything but `open` is refused with GONE."""
+    held = _BOUND.get(chat) if chat else None
+    if held is None:
+        return None
+    owner = held[0]()
+    if owner is not None and main(lambda: owner.has_view(held[1])):
+        return _Tab(owner, held[1], main)
+    _BOUND.pop(chat, None)
+    if op != "open":
+        raise Refused(GONE, 409)
+    return None
+
+
+def _bind(chat: str, tab: "_Tab") -> None:
+    if not chat:
+        return
+    import weakref
+
+    _BOUND.pop(chat, None)
+    _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
+    while len(_BOUND) > MAX_BOUND:
+        _BOUND.pop(next(iter(_BOUND)))
+
+
 def _with_page(tab: "_Tab | None") -> "_Tab":
     """``tab`` when it shows a web page; Refused(NO_PAGE) on a blank tab or none."""
     if tab is None or not bp.is_web_url(tab.state()["url"]):
@@ -406,7 +447,9 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + 10):
         raise Refused("Another browser action is still running; try again.", 409)
     try:
-        tab = _find_tab(main)
+        chat = body.get("chat")
+        chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
+        tab = _bound_tab(main, chat, op) or _find_tab(main)
         new = op == "open" and tab is None
         if new:
             tab = _open_new(main, url)
@@ -417,8 +460,10 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
-                return out
-            return _run(op, tab, url, ref, text, bool(body.get("submit")))
+            else:
+                out = _run(op, tab, url, ref, text, bool(body.get("submit")))
+            _bind(chat, tab)
+            return out
         finally:
             tab.unmark()
     except TimeoutError as exc:
@@ -448,7 +493,10 @@ def _run(op: str, tab: _Tab, url, ref, text, submit: bool) -> dict:
         before = tab.state()["url"]
         box = tab.on_ref(ref, _CLICK_FN)
         if isinstance(box, dict) and not box.get("clicked") and "x" in box:
-            for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            # A hidden view (a tab in the background) acks no pointer move
+            # until the engine's input timeout (5 s): press and release only.
+            kinds = ("mouseMoved",) if tab.state().get("shown", True) else ()
+            for kind in kinds + ("mousePressed", "mouseReleased"):
                 tab.ws.call("Input.dispatchMouseEvent", type=kind, x=box["x"], y=box["y"],
                             button="left", clickCount=1)
         return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))

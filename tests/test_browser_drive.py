@@ -274,9 +274,10 @@ def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
     run_dir.mkdir()
     for kw, offered in [({}, expected), ({"handoff_dir": str(tmp_path / "h")}, False),
                         ({"approve": False}, False)]:
-        path = agent._write_mcp_config(str(run_dir), pane=False, **kw)
+        path = agent._write_mcp_config(str(run_dir), pane=False, chat_id="sess-1", **kw)
         env = json.load(open(path))["mcpServers"][agent.PERMISSION_SERVER]["env"]
         assert ("FUSED_RENDER_BROWSER_ORIGIN" in env) is offered, kw
+        assert env.get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if offered else None), kw
 
 
 def test_browser_tools_are_never_pre_allowed():
@@ -308,3 +309,55 @@ def test_marks_are_per_tab():
     assert m.expire("a", ga) is True
     gb = m.end("b")
     assert m.expire("b", gb) is True
+
+
+# ---- a chat is bound to its tab ------------------------------------------------------------
+
+
+class _Owner:
+    def __init__(self, views):
+        self.views = set(views)
+
+    def has_view(self, vid):
+        return vid in self.views
+
+
+def _main(fn):
+    return fn()
+
+
+def test_a_bound_chat_goes_to_its_tab_until_it_closes():
+    drive._BOUND.clear()
+    owner = _Owner({"w1"})
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    tab = drive._bound_tab(_main, "s1", "read")
+    assert tab is not None and tab.vid == "w1" and tab.owner is owner
+    assert drive._bound_tab(_main, "s2", "read") is None       # another chat: not bound
+    owner.views.clear()                                          # the tab closed
+    with pytest.raises(drive.Refused) as exc:
+        drive._bound_tab(_main, "s1", "click")
+    assert exc.value.status == 409 and str(exc.value) == drive.GONE
+    assert "s1" not in drive._BOUND                              # the next open binds anew
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    owner.views.clear()
+    assert drive._bound_tab(_main, "s1", "open") is None
+
+
+def test_bindings_are_capped_oldest_first():
+    drive._BOUND.clear()
+    owner = _Owner(set())
+    for i in range(drive.MAX_BOUND + 3):
+        drive._bind("s%d" % i, drive._Tab(owner, "w%d" % i, _main))
+    assert len(drive._BOUND) == drive.MAX_BOUND and "s0" not in drive._BOUND
+    drive._BOUND.clear()
+
+
+def test_the_tool_server_names_its_chat(tmp_path):
+    stub = _Stub()
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_BROWSER_CHAT": "sess-1"})
+    try:
+        _call(s, "browser_read")
+        assert stub.requests[-1][2] == {"op": "read", "chat": "sess-1"}
+    finally:
+        s.close()
+        stub.close()
