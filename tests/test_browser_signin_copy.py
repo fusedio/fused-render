@@ -6,7 +6,6 @@ no engine run here: the native path is proven by the signin-qa harness."""
 import json
 import logging
 import os
-import stat
 
 import pytest
 from fastapi.testclient import TestClient
@@ -119,7 +118,7 @@ def test_key_of_and_site_labels():
                             {"domain": "www.linkedin.com", "name": "li_at"}]) == ["LinkedIn", "GitHub"]
 
 
-# ---- the temp copy --------------------------------------------------------------------
+# ---- reading a Chrome jar in process ---------------------------------------------------
 
 
 def _touch(path, data=b"x"):
@@ -128,70 +127,137 @@ def _touch(path, data=b"x"):
         f.write(data)
 
 
-def test_temp_copy_takes_only_the_jar_preferences_and_os_crypt(tmp_path):
+#: A fixed 16-byte key standing in for the one PBKDF2 derives from the Keychain.
+FAKE_KEY = bytes(range(16))
+
+
+def _v10(value: str, host: str, key: bytes = FAKE_KEY, *, with_host_hash: bool = True) -> bytes:
+    """A `v10` cookie blob exactly as Chrome writes one on macOS, for the tests
+    (the real reader only decrypts; nothing in the app encrypts like this)."""
+    import hashlib
+
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    plain = value.encode("utf-8")
+    if with_host_hash:
+        plain = hashlib.sha256(host.encode("utf-8")).digest() + plain
+    pad = 16 - (len(plain) % 16)
+    plain += bytes([pad]) * pad
+    enc = Cipher(algorithms.AES(key), modes.CBC(b" " * 16)).encryptor()
+    return b"v10" + enc.update(plain) + enc.finalize()
+
+
+def _jar(path: str, rows: list[dict]) -> None:
+    """A minimal Chrome `Cookies` SQLite jar with the columns the reader reads."""
+    import sqlite3
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("""CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,
+        path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER,
+        is_persistent INTEGER, priority INTEGER, source_scheme INTEGER, source_port INTEGER,
+        top_frame_site_key TEXT)""")
+    for r in rows:
+        con.execute("INSERT INTO cookies (host_key,name,value,encrypted_value,path,expires_utc,is_secure,"
+                    "is_httponly,samesite,is_persistent,priority,source_scheme,source_port,top_frame_site_key) "
+                    "VALUES (:host_key,:name,:value,:encrypted_value,:path,:expires_utc,:is_secure,:is_httponly,"
+                    ":samesite,:is_persistent,:priority,:source_scheme,:source_port,:top_frame_site_key)",
+                    {"host_key": "", "name": "", "value": "", "encrypted_value": None, "path": "/",
+                     "expires_utc": 0, "is_secure": 0, "is_httponly": 0, "samesite": -1, "is_persistent": 1,
+                     "priority": 1, "source_scheme": 2, "source_port": 443, "top_frame_site_key": "", **r})
+    con.commit()
+    con.close()
+
+
+def test_decrypt_v10_round_trips_and_strips_the_host_hash():
+    assert bsc._decrypt_v10(_v10("hello", ".x.com"), FAKE_KEY, ".x.com") == "hello"
+    # A value without the Chrome-127 host-hash prefix still reads.
+    assert bsc._decrypt_v10(_v10("plain", ".x.com", with_host_hash=False), FAKE_KEY, ".x.com") == "plain"
+
+
+def test_decrypt_v10_refuses_app_bound_and_non_utf8():
+    assert bsc._decrypt_v10(b"v20\x00\x01\x02", FAKE_KEY, ".x.com") is None
+    assert bsc._decrypt_v10(b"", FAKE_KEY, ".x.com") is None
+    # Bytes that decrypt but are not UTF-8 are dropped, never returned mangled.
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    plain = b"\xff\xfe\xfd\xfc" + bytes([12]) * 12
+    enc = Cipher(algorithms.AES(FAKE_KEY), modes.CBC(b" " * 16)).encryptor()
+    assert bsc._decrypt_v10(b"v10" + enc.update(plain) + enc.finalize(), FAKE_KEY, "") is None
+
+
+def test_row_to_devtools_maps_every_column():
+    row = {"host_key": ".x.com", "name": "sid", "encrypted_value": _v10("abc", ".x.com"), "path": "/app",
+           "expires_utc": (NOW + bsc._CHROME_EPOCH) * 1_000_000, "is_secure": 1, "is_httponly": 1,
+           "samesite": 2, "is_persistent": 1, "priority": 2, "source_scheme": 2, "source_port": 443,
+           "top_frame_site_key": "https://t.com"}
+    out = bsc._row_to_devtools(row, FAKE_KEY)
+    assert out == {"name": "sid", "value": "abc", "domain": ".x.com", "path": "/app", "secure": True,
+                   "httpOnly": True, "sameSite": "Strict", "expires": NOW, "priority": "High",
+                   "sourceScheme": "Secure", "sourcePort": 443, "partitionKey": "https://t.com"}
+    # A session cookie (not persistent) carries no expiry.
+    s = bsc._row_to_devtools({"host_key": ".x.com", "name": "s", "value": "1", "is_persistent": 0}, FAKE_KEY)
+    assert s["session"] is True and "expires" not in s
+    # An undecryptable value yields no cookie at all.
+    assert bsc._row_to_devtools({"host_key": ".x.com", "name": "s", "encrypted_value": b"v20\x00"}, FAKE_KEY) is None
+
+
+def _chrome_profile(root, name, rows):
+    _touch(str(root / name / "Preferences"), b"{}")
+    _jar(str(root / name / "Network" / "Cookies"), rows)
+
+
+def test_read_chrome_decrypts_a_jar_and_leaves_no_plaintext(tmp_path, monkeypatch):
     root = tmp_path / "Chrome"
-    prof = root / "Profile 1"
-    for rel in ("Network/Cookies", "Network/Cookies-journal", "Cookies", "Preferences", "History", "Login Data",
-                "Extension Cookies", "Cache/data_0", "Local Storage/leveldb/000003.log", "Network/TransportSecurity",
-                "Bookmarks", "Web Data"):
-        _touch(str(prof / rel))
-    (prof / "Network" / "Cookies-dir").mkdir()
-    (root / "Local State").write_text(json.dumps({
-        "os_crypt": {"audit_enabled": True}, "profile": {"last_used": "Profile 1", "info_cache": {"Profile 1": {}}},
-        "user_experience_metrics": {"client_id": "abc"}}))
-    dst = tmp_path / "tmp" / "profile"
-    written = bsc.temp_copy(str(prof), str(root), str(dst))
-    assert sorted(written) == sorted(["Default/Network/Cookies", "Default/Network/Cookies-journal", "Default/Cookies",
-                                      "Default/Preferences", "Local State"])
-    on_disk = sorted(os.path.relpath(os.path.join(d, f), dst) for d, _, fs in os.walk(dst) for f in fs)
-    assert on_disk == sorted(written)
-    assert json.loads((dst / "Local State").read_text()) == {"os_crypt": {"audit_enabled": True},
-                                                            "profile": {"last_used": "Default"}}
-    assert stat.S_IMODE(os.stat(dst).st_mode) == 0o700
-
-
-def test_temp_copy_without_a_jar_copies_nothing(tmp_path):
-    prof = tmp_path / "Chrome" / "Default"
-    _touch(str(prof / "Preferences"))
-    _touch(str(prof / "History"))
-    dst = tmp_path / "out"
-    assert bsc.temp_copy(str(prof), str(tmp_path / "Chrome"), str(dst)) == []
-    assert not any(files for _, _, files in os.walk(dst))
-
-
-def test_read_chrome_removes_its_temp_folder_even_when_chrome_fails(tmp_path, monkeypatch):
-    root = tmp_path / "Chrome"
-    _touch(str(root / "Default" / "Preferences"), b"{}")
-    _touch(str(root / "Default" / "Network" / "Cookies"))
+    _chrome_profile(root, "Default", [
+        {"host_key": ".x.com", "name": "sid", "encrypted_value": _v10("secret-val", ".x.com")},
+        {"host_key": ".y.com", "name": "tok", "encrypted_value": _v10("another", ".y.com"), "is_persistent": 0}])
     tmpdir = tmp_path / "t"
     tmpdir.mkdir()
+    monkeypatch.setattr(bsc.sys, "platform", "darwin")
     monkeypatch.setattr(bsc.tempfile, "tempdir", str(tmpdir))
     monkeypatch.setattr(bsc._botmod(), "chrome_dir", lambda: str(root))
-    monkeypatch.setattr(bsc, "_chrome_is_google", lambda: True)
-    from fused_render.bots import browser
+    monkeypatch.setattr(bsc, "_chrome_key", lambda: FAKE_KEY)
+    out = bsc.read_chrome("Default")
+    assert {c["name"]: c["value"] for c in out} == {"sid": "secret-val", "tok": "another"}
+    assert os.listdir(tmpdir) == []  # the temp jar copy is gone
+    # No decrypted value was written anywhere under the temp dir.
+    assert not list(tmpdir.rglob("*"))
 
-    def boom(self, view=None):
-        raise RuntimeError("Chrome exited at launch (code 1)")
-    monkeypatch.setattr(browser.BrowserProcess, "start", boom)
-    with pytest.raises(RuntimeError):
-        bsc.read_chrome("Default")
-    assert os.listdir(tmpdir) == []
+
+def test_read_chrome_rejects_a_bad_name_and_a_jarless_profile(tmp_path, monkeypatch):
+    root = tmp_path / "Chrome"
+    _touch(str(root / "Default" / "Preferences"), b"{}")  # no jar
+    monkeypatch.setattr(bsc.sys, "platform", "darwin")
+    monkeypatch.setattr(bsc._botmod(), "chrome_dir", lambda: str(root))
+    monkeypatch.setattr(bsc, "_chrome_key", lambda: FAKE_KEY)
+    assert bsc.read_chrome("Default") == []
     with pytest.raises(bsc.Refused) as e:
         bsc.read_chrome("../etc")
     assert e.value.status == 404
+
+
+def test_read_chrome_is_honest_about_app_bound_cookies(tmp_path, monkeypatch):
+    root = tmp_path / "Chrome"
+    _chrome_profile(root, "Default", [{"host_key": ".x.com", "name": "sid", "encrypted_value": b"v20\x00\x01\x02\x03"}])
+    monkeypatch.setattr(bsc.sys, "platform", "darwin")
+    monkeypatch.setattr(bsc._botmod(), "chrome_dir", lambda: str(root))
+    monkeypatch.setattr(bsc, "_chrome_key", lambda: FAKE_KEY)
+    with pytest.raises(bsc.Refused, match="app-bound"):
+        bsc.read_chrome("Default")
 
 
 def test_stale_temp_copies_are_swept(tmp_path, monkeypatch):
     tmp = tmp_path / "t"
     tmp.mkdir()
     monkeypatch.setattr(bsc.tempfile, "tempdir", str(tmp))
-    old, fresh, other = tmp / "fr-signins-old", tmp / "fr-signins-new", tmp / "keep-me"
-    for d in (old, fresh, other):
+    old_dir, fresh, other = tmp / "fr-signins-old", tmp / "fr-signins-new", tmp / "keep-me"
+    for d in (old_dir, fresh, other):
         d.mkdir()
-    os.utime(old, (NOW - 3600, NOW - 3600))
+    old_file = tmp / "fr-signins-dead.db"  # a killed read's leftover jar copy
+    old_file.write_bytes(b"x")
+    os.utime(old_dir, (NOW - 3600, NOW - 3600))
+    os.utime(old_file, (NOW - 3600, NOW - 3600))
     os.utime(fresh, (NOW - 10, NOW - 10))
     os.utime(other, (NOW - 3600, NOW - 3600))
-    assert bsc.sweep_stale_temp(NOW) == 1
+    assert bsc.sweep_stale_temp(NOW) == 2
     assert sorted(os.listdir(tmp)) == ["fr-signins-new", "keep-me"]
 
 
