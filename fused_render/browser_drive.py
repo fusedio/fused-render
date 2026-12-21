@@ -5,13 +5,23 @@ One module for every page tool the chat has on a browser tab: the server's
 (claude_agent/permission_server.py) call that route. New page tools go here
 as new ops, beside these.
 
-OPS (stable names; the tool is `browser_<op>`):
-  read                     the snapshot of the tab on screen
-  open   {url}             load an http(s) address in it, wait, snapshot
-  click  {ref}             click that element, wait, snapshot
+OPS (stable names; the tool is `browser_<op>`; every op answers a snapshot):
+  read   {offset?}         the snapshot (`offset`: the elements from there on)
+  open   {url}             load an http(s) address in it, wait
+  find   {text}            the elements whose text, label or value holds it,
+                           beyond the snapshot's cap (`found`), with refs
+  click  {ref | text}      click that element (by `text`: the first `find`
+                           hit), real mouse at its centre, wait
   type   {ref, text, submit?}  focus that field, insert the text, Enter when
-                           `submit`, wait, snapshot (never a password field)
-  back                     one step back in its history, wait, snapshot
+                           `submit`, wait (never a password or card field)
+  select {ref, option}     choose an option of a native <select>
+  press  {key}             one key ("Enter", "Escape", "Tab", "ArrowDown",
+                           "Shift+Tab"…) to the focused element
+  scroll {direction | ref} the page up / down / left / right, or that
+                           element into view
+  hover  {ref}             the pointer over that element
+  back / forward           one step in its history, wait
+  wait   {seconds | text}  up to 10 s, or until that text shows
   `open` loads in the tab on screen, a blank one included; with no browser
   tab on screen it asks the window's host for one (the tab already on that
   address, else a new one) and the snapshot says `"tab": "new"`. The other
@@ -64,7 +74,15 @@ from urllib.parse import urlsplit
 
 from fused_render import browser_policy as bp
 
-OPS = ("read", "open", "click", "type", "back")
+OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
+       "back", "forward", "wait")
+#: The ops that act on an element by its ref (refused after a touch).
+REF_OPS = ("click", "type", "select", "hover", "scroll")
+MAX_FOUND = 30
+MAX_WAIT_S = 10.0
+#: Extra elements a snapshot lists that only a pointer cursor marks as
+#: clickable (boxes with click handlers, not buttons).
+MAX_POINTER_ELEMENTS = 60
 MAX_TEXT = 12000
 MAX_ELEMENTS = 80
 MAX_TYPE = 2000
@@ -148,16 +166,24 @@ def check_ref(ref) -> str:
     return ref.strip()
 
 
-def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False) -> dict:
+def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False,
+                   offset: int = 0) -> dict:
     """The snapshot (module docstring) from the page's url/title, the merged
-    element records and its visible text."""
+    element records and its visible text; `offset`: the elements from there."""
     from fused_render.bots.tools import element_lines
 
     text = text if isinstance(text, str) else ""
     els = [e for e in (elements or []) if isinstance(e, dict) and e.get("ref")]
+    offset = max(0, int(offset or 0))
+    shown = els[offset:offset + MAX_ELEMENTS]
     out = {"url": (where or {}).get("url") or "", "title": (where or {}).get("title") or "",
-           "text": text[:MAX_TEXT], "elements": element_lines(els[:MAX_ELEMENTS]),
+           "text": text[:MAX_TEXT], "elements": element_lines(shown),
            "elements_total": len(els)}
+    if offset:
+        out["elements_offset"] = offset
+    if offset + len(shown) < len(els):
+        out["elements_more"] = ("browser_read with offset=%d lists the next ones; browser_find "
+                                "finds any element by its text" % (offset + len(shown)))
     if len(text) > MAX_TEXT:
         out["text_truncated"] = True
     if loading:
@@ -203,11 +229,6 @@ def _page_ops():
 
     return _PageOps()
 
-
-_PASSWORD_FN = r"""function() {
-  const t = (this.type || '').toLowerCase(), ac = (this.autocomplete || '').toLowerCase();
-  return this.tagName === 'INPUT' && (t === 'password' || ac.indexOf('password') >= 0);
-}"""
 
 #: THE AGENT'S CURSOR (D1745): before a click or a type on a tab the person
 #: can see, a small pointer glides to the element's centre and pulses. One
@@ -278,6 +299,99 @@ _CURSOR_FN = r"""function() {
   });
 }"""
 
+
+#: The page's highest stamped ref number (the bots' `sb<n>` stamps), so new
+#: stamps never reuse one the snapshot handed out.
+_MAX_REF_JS = r"""(() => { let n = 0; document.querySelectorAll('[data-sb-ref]').forEach(e => {
+  const m = /^sb(\d+)$/.exec(e.getAttribute('data-sb-ref') || ''); if (m) n = Math.max(n, +m[1]); }); return n; })"""
+
+#: Boxes only a pointer cursor marks as clickable (a div with a click
+#: handler: a fare, a card, a calendar day), near the viewport, that hold no
+#: stamped element and sit in none: stamped and listed as `role=clickable`.
+_POINTER_JS = r"""(() => {
+  let n = (""" + _MAX_REF_JS + r""")();
+  const out = [], cap = """ + str(MAX_POINTER_ELEMENTS) + r""";
+  const all = document.body ? document.body.getElementsByTagName('*') : [];
+  for (let i = 0; i < all.length && i < 6000 && out.length < cap; i++) {
+    const el = all[i];
+    if (el.hasAttribute('data-sb-ref') || el.closest('[data-sb-ref]') || el.querySelector('[data-sb-ref]')) continue;
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|PATH|HTML|BODY)$/i.test(el.tagName)) continue;
+    const st = getComputedStyle(el);
+    if (st.cursor !== 'pointer' || st.visibility === 'hidden' || st.display === 'none') continue;
+    const p = el.parentElement;
+    if (p && getComputedStyle(p).cursor === 'pointer') continue;  // its outermost pointer box only
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0) || r.bottom < -200 || r.top > innerHeight + 600) continue;
+    const text = (el.innerText || el.getAttribute('aria-label') || el.title || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (!text) continue;
+    const ref = 'sb' + (++n);
+    el.setAttribute('data-sb-ref', ref);
+    out.push({ref, tag: el.tagName.toLowerCase(), role: 'clickable', text,
+              x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+              offscreen: r.bottom < 0 || r.top > innerHeight});
+  }
+  return out;
+})()"""
+
+#: `browser_find`: every visible element whose own text (or, for a small
+#: element, its whole text), label, title, placeholder or value holds the
+#: query, case-insensitive, the deepest such element only; each stamped
+#: (its clickable ancestor when it sits in one, so the ref clicks it).
+_FIND_FN = r"""function(q, limit) {
+  q = String(q).toLowerCase().trim();
+  let n = (""" + _MAX_REF_JS + r""")();
+  const vis = e => { const r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return false;
+    const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+  const ACT = 'a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=option],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[onclick]';
+  const clickable = e => { for (let a = e, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) {
+    if (a.matches(ACT) || getComputedStyle(a).cursor === 'pointer') return a; } return null; };
+  const holds = e => {
+    const bits = [e.getAttribute('aria-label'), e.getAttribute('title'), e.placeholder,
+                  (typeof e.value === 'string') ? e.value : null];
+    let own = ''; for (const c of e.childNodes) if (c.nodeType === 3) own += c.nodeValue;
+    bits.push(own);
+    const it = e.innerText || '';
+    if (it.length < 300) bits.push(it);
+    return bits.filter(Boolean).join(' ').toLowerCase().includes(q);
+  };
+  const out = [], seen = new Set();
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
+  let el, scanned = 0;
+  while ((el = walker.nextNode()) && out.length < limit && scanned < 30000) {
+    scanned++;
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+    if (!holds(el)) continue;
+    if ([...el.children].some(c => holds(c) && vis(c))) continue;  // a child holds it: the deepest only
+    if (!vis(el)) continue;
+    let target = clickable(el) || el;
+    if (target.tagName === 'LABEL' && target.control) target = target.control;  // a field's label: the field
+    if (seen.has(target)) continue;
+    seen.add(target);
+    let ref = target.getAttribute('data-sb-ref');
+    if (!ref) { ref = 'sb' + (++n); target.setAttribute('data-sb-ref', ref); }
+    const r = target.getBoundingClientRect();
+    const tag = target.tagName.toLowerCase();
+    const o = {ref, tag, text: (target.innerText || target.value || target.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80)};
+    if (target.type && typeof target.type === 'string' && tag !== 'a' && tag !== 'button') o.type = target.type;
+    if (target.name && typeof target.name === 'string') o.name = target.name;
+    if (target !== el || target.matches(ACT) || getComputedStyle(target).cursor === 'pointer') o.role = 'clickable';
+    if (r.bottom < 0 || r.top > innerHeight) o.offscreen = true;
+    out.push(o);
+  }
+  return out;
+}"""
+
+#: A field the person fills in themselves: a password or a payment card's
+#: number, code or expiry (by its autocomplete, name, id or label hints).
+_SENSITIVE_FN = r"""function() {
+  if (!/^(INPUT|TEXTAREA)$/.test(this.tagName) && !this.isContentEditable) return '';
+  const t = (this.type || '').toLowerCase(), ac = (this.autocomplete || '').toLowerCase();
+  if (t === 'password' || ac.indexOf('password') >= 0) return 'password';
+  const hint = [ac, this.name, this.id, this.getAttribute('aria-label'), this.placeholder,
+                this.getAttribute('data-testid')].filter(Boolean).join(' ').toLowerCase();
+  if (/^cc-|\bcc-(number|csc|exp)/.test(ac) || /(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp)/.test(hint)) return 'card';
+  return '';
+}"""
 
 _SET_VALUE_FN = r"""function(text) {
   const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
@@ -399,13 +513,23 @@ class _Tab:
             time.sleep(0.2)
         return False
 
-    def snapshot(self, loading: bool = False) -> dict:
+    def snapshot(self, loading: bool = False, offset: int = 0) -> dict:
         elements = self.ops._snapshot(self.ws)
         _BACKENDS[self.key] = {e["ref"]: e["backend"] for e in elements
                                if e.get("ref") and e.get("backend") is not None}
+        try:
+            elements = elements + list(self.eval(_POINTER_JS) or [])
+        except RuntimeError:
+            pass  # a page that refuses it lists its buttons and links alone
         text = self.eval(_text_js()) or ""
         where = self.ops._where(self.ws) or {}
-        return shape_snapshot(where, elements, text, loading)
+        return shape_snapshot(where, elements, text, loading, offset)
+
+    def find(self, query: str, limit: int = MAX_FOUND) -> list:
+        """`_FIND_FN` on the page: the elements holding ``query``, stamped."""
+        import json
+
+        return list(self.eval("(%s)(%s, %d)" % (_FIND_FN, json.dumps(query), limit)) or [])
 
     def cursor(self, ref: str) -> None:
         """The agent's cursor glides to ``ref`` and pulses (`_CURSOR_FN`), on a
@@ -569,15 +693,9 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     op = body.get("op")
     if op not in OPS:
         raise Refused("op must be one of: %s" % ", ".join(OPS))
-    url = ref = None
-    if op == "open":
-        url = check_open_url(body.get("url"), os.environ.get("FUSED_RENDER_ORIGIN", "")
-                             if own_origin is None else own_origin)
-    if op in ("click", "type"):
-        ref = check_ref(body.get("ref"))
-    text = body.get("text")
-    if op == "type" and (not isinstance(text, str) or len(text) > MAX_TYPE):
-        raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
+    a = check_args(op, body, os.environ.get("FUSED_RENDER_ORIGIN", "")
+                   if own_origin is None else own_origin)
+    url, ref = a.get("url"), a.get("ref")
     if main is None:
         why = available()
         if why:
@@ -597,14 +715,14 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         tab.mark(chat)
         try:
             touched = _touched(tab, chat)
-            if touched and ref is not None:
+            if touched and ref is not None and op in REF_OPS:
                 _note_call(tab, chat)
                 raise Refused(TOUCHED_REFS, 409)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
             else:
-                out = _run(op, tab, url, ref, text, bool(body.get("submit")))
+                out = _run(op, tab, a)
             _bind(chat, tab)
             _note_call(tab, chat)
             return {"note": TOUCHED, **out} if touched else out
@@ -618,47 +736,213 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         _LOCK.release()
 
 
-def _run(op: str, tab: _Tab, url, ref, text, submit: bool) -> dict:
-    if op == "read":
-        return tab.snapshot()
+def check_args(op: str, body: dict, own_origin: str = "") -> dict:
+    """The op's arguments, checked (Refused when they cannot be used). Pure."""
+    a: dict = {}
     if op == "open":
-        before = tab.state()["url"]
-        if not tab._main(lambda: tab.owner.load(tab.vid, url)):
-            raise Refused("The browser tab closed.", 409)
-        return tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, before))
-    if op == "back":
-        before = tab.state()["url"]
-        if not tab._main(lambda: tab.owner.go_back(tab.vid)):
-            raise Refused("This tab has no earlier page to go back to.", 409)
-        return tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, before))
+        a["url"] = check_open_url(body.get("url"), own_origin)
+    if op == "read":
+        off = body.get("offset")
+        a["offset"] = off if isinstance(off, int) and not isinstance(off, bool) and off > 0 else 0
+    if op == "find":
+        q = body.get("text")
+        if not isinstance(q, str) or not q.strip() or len(q) > 200:
+            raise Refused("browser_find needs the text to look for (at most 200 characters).")
+        a["text"] = q.strip()
     if op == "click":
-        from fused_render.bots.browser import _CLICK_FN
+        if body.get("ref") is not None or not isinstance(body.get("text"), str):
+            a["ref"] = check_ref(body.get("ref"))
+        elif body["text"].strip():
+            a["text"] = body["text"].strip()[:200]
+        else:
+            raise Refused("browser_click needs a ref from the last snapshot, or the visible text to click.")
+    if op in ("type", "select", "hover"):
+        a["ref"] = check_ref(body.get("ref"))
+    if op == "type":
+        text = body.get("text")
+        if not isinstance(text, str) or len(text) > MAX_TYPE:
+            raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
+        a["text"], a["submit"] = text, bool(body.get("submit"))
+    if op == "select":
+        opt = body.get("option")
+        if not isinstance(opt, str) or not opt.strip():
+            raise Refused("browser_select needs the option to choose (its label or value).")
+        a["option"] = opt.strip()
+    if op == "press":
+        key = body.get("key")
+        if not isinstance(key, str) or not key.strip() or len(key) > 40:
+            raise Refused("browser_press needs a key, like \"Enter\", \"Escape\", \"Tab\" or \"ArrowDown\".")
+        a["key"] = key.strip()
+    if op == "scroll":
+        if body.get("ref") is not None:
+            a["ref"] = check_ref(body.get("ref"))
+        else:
+            d = body.get("direction") or "down"
+            if d not in ("up", "down", "left", "right"):
+                raise Refused("browser_scroll needs a direction (up, down, left, right) or a ref.")
+            a["direction"] = d
+    if op == "wait":
+        secs, text = body.get("seconds"), body.get("text")
+        if isinstance(text, str) and text.strip():
+            a["text"] = text.strip()[:200]
+        a["seconds"] = min(MAX_WAIT_S, float(secs)) if isinstance(secs, (int, float)) and not isinstance(secs, bool) and secs > 0 \
+            else (MAX_WAIT_S if "text" in a else 2.0)
+    return a
 
+
+#: Key names a model may say, as the page's DevTools spells them (the bots' own).
+_KEY_ALIASES = {"esc": "Escape", "return": "Enter", "space": " ", "spacebar": " ", "del": "Delete",
+                "up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
+                "pageup": "PageUp", "pagedown": "PageDown", "backspace": "Backspace", "tab": "Tab",
+                "enter": "Enter", "escape": "Escape", "home": "Home", "end": "End", "delete": "Delete"}
+_KEY_MODS = {"control": 2, "ctrl": 2, "alt": 1, "option": 1, "meta": 4, "cmd": 4, "command": 4, "shift": 8}
+
+
+def key_strokes(key: str):
+    """``key`` ("Enter", "Shift+Tab", "a") as the bots' `key_events` answer:
+    `(down, up)` dispatchKeyEvent params, or `("insert", text)`."""
+    from fused_render.bots.browser import _CHAR_CODE, _KEYS, key_events
+
+    parts = [p for p in re.split(r"[+\-](?=.)", key.strip()) if p] or [key]
+    mods = 0
+    for p in parts[:-1]:
+        mods |= _KEY_MODS.get(p.lower(), 0)
+    k = parts[-1]
+    k = _KEY_ALIASES.get(k.lower(), k) if len(k) > 1 else k
+    code = k if len(k) > 1 else _CHAR_CODE.get(k, "")
+    if len(k) == 1 and mods & 8 and code in _KEYS:
+        k = _KEYS[code][2]
+    return key_events(k, code, mods)
+
+
+def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
+    """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
+    background) acks no pointer move until the engine's input timeout (5 s),
+    so it gets no move."""
+    if not (isinstance(box, dict) and "x" in box):
+        return
+    if not tab.state().get("shown", True):
+        kinds = tuple(k for k in kinds if k != "mouseMoved")
+    for kind in kinds:
+        params = {"type": kind, "x": box["x"], "y": box["y"]}
+        if kind != "mouseMoved":
+            params.update(button="left", clickCount=1)
+        tab.ws.call("Input.dispatchMouseEvent", **params)
+
+
+def _run(op: str, tab: _Tab, a: dict) -> dict:
+    from fused_render.bots import browser as bb
+
+    if op == "read":
+        return tab.snapshot(offset=a.get("offset", 0))
+    if op in ("open", "back", "forward"):
+        before = tab.state()["url"]
+        if op == "open":
+            ok = tab._main(lambda: tab.owner.load(tab.vid, a["url"]))
+        elif op == "back":
+            ok = tab._main(lambda: tab.owner.go_back(tab.vid))
+        else:
+            ok = tab._main(lambda: tab.owner.go_forward(tab.vid))
+        if not ok:
+            raise Refused("The browser tab closed." if op == "open" else
+                          "This tab has no %s page to go to." % ("earlier" if op == "back" else "later"), 409)
+        return tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, before))
+    if op == "find":
+        out = tab.snapshot()
+        from fused_render.bots.tools import element_lines
+
+        hits = tab.find(a["text"])
+        out["found"] = element_lines(hits) or []
+        if not hits:
+            out["found_none"] = "Nothing visible on the page holds %r." % a["text"]
+        return out
+    if op == "click":
+        ref = a.get("ref")
+        if ref is None:
+            hits = tab.find(a["text"], 1)
+            if not hits:
+                raise Refused("Nothing visible on the page holds %r: call browser_find or "
+                              "browser_read." % a["text"], 404)
+            ref = hits[0]["ref"]
         before = tab.state()["url"]
         tab.cursor(ref)
-        box = tab.on_ref(ref, _CLICK_FN)
-        if isinstance(box, dict) and not box.get("clicked") and "x" in box:
-            # A hidden view (a tab in the background) acks no pointer move
-            # until the engine's input timeout (5 s): press and release only.
-            kinds = ("mouseMoved",) if tab.state().get("shown", True) else ()
-            for kind in kinds + ("mousePressed", "mouseReleased"):
-                tab.ws.call("Input.dispatchMouseEvent", type=kind, x=box["x"], y=box["y"],
-                            button="left", clickCount=1)
+        box = tab.on_ref(ref, bb._CLICK_FN)
+        if isinstance(box, dict) and not box.get("clicked"):
+            _mouse(tab, box)
         return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
-    # type
-    from fused_render.bots.browser import _READ_FN, _TYPE_FN
+    if op == "type":
+        ref, text = a["ref"], a["text"]
+        kind = tab.on_ref(ref, _SENSITIVE_FN)
+        if kind == "password":
+            raise Refused("That is a password field: the person types passwords themselves.", 403)
+        if kind == "card":
+            raise Refused("That is a payment card field: the person types card details themselves.", 403)
+        tab.cursor(ref)
+        tab.on_ref(ref, bb._TYPE_FN)
+        tab.ws.call("Input.insertText", text=text)
+        if text and text not in (tab.on_ref(ref, bb._READ_FN) or ""):
+            tab.on_ref(ref, _SET_VALUE_FN, (text,))
+        before = tab.state()["url"]
+        if a["submit"]:
+            for kind in ("keyDown", "keyUp"):
+                tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
+                            windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
+        settled = tab.settle(ACTION_SETTLE_S, before) if a["submit"] else tab.settle(1.0)
+        return tab.snapshot(loading=not settled)
+    if op == "select":
+        tab.cursor(a["ref"])
+        res = tab.on_ref(a["ref"], bb._SELECT_FN, (a["option"],)) or {}
+        if res.get("error"):
+            raise Refused(res["error"], 400)
+        out = tab.snapshot(loading=not tab.settle(1.0))
+        out["chosen"] = res.get("chosen")
+        return out
+    if op == "press":
+        events = key_strokes(a["key"])
+        before = tab.state()["url"]
+        if events[0] == "insert":
+            tab.ws.call("Input.insertText", text=events[1])
+        else:
+            for params in events:
+                tab.ws.call("Input.dispatchKeyEvent", **params)
+        return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S if "Enter" in a["key"] else 1.0, before))
+    if op == "scroll":
+        if a.get("ref"):
+            tab.on_ref(a["ref"], bb._SCROLL_FN)
+        else:
+            dx, dy = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}[a["direction"]]
+            tab.eval("(() => { const h = Math.round(innerHeight * 0.8), w = Math.round(innerWidth * 0.8);"
+                     " const by = [%d * w, %d * h];"
+                     " const cands = [...document.querySelectorAll('*')].filter(e => { const s = getComputedStyle(e);"
+                     "   return /(auto|scroll)/.test(s.overflowY + s.overflowX) && (e.scrollHeight > e.clientHeight + 50 || e.scrollWidth > e.clientWidth + 50) && e.clientHeight > 200; });"
+                     " const y0 = scrollY, x0 = scrollX; window.scrollBy(by[0], by[1]);"
+                     " if (scrollY === y0 && scrollX === x0 && cands.length) {"
+                     "   cands.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth); cands[0].scrollBy(by[0], by[1]); }"
+                     " return true; })()" % (dx, dy))
+        time.sleep(0.3)
+        return tab.snapshot()
+    if op == "hover":
+        _mouse(tab, tab.on_ref(a["ref"], bb._HOVER_FN), ("mouseMoved",))
+        time.sleep(0.4)
+        return tab.snapshot()
+    # wait
+    if a.get("text"):
+        import json
 
-    if tab.on_ref(ref, _PASSWORD_FN):
-        raise Refused("That is a password field: the person types passwords themselves.", 403)
-    tab.cursor(ref)
-    tab.on_ref(ref, _TYPE_FN)
-    tab.ws.call("Input.insertText", text=text)
-    if text and text not in (tab.on_ref(ref, _READ_FN) or ""):
-        tab.on_ref(ref, _SET_VALUE_FN, (text,))
-    before = tab.state()["url"]
-    if submit:
-        for kind in ("keyDown", "keyUp"):
-            tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
-                        windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
-    settled = tab.settle(ACTION_SETTLE_S, before) if submit else tab.settle(1.0)
-    return tab.snapshot(loading=not settled)
+        probe = "(document.body ? document.body.innerText : '').toLowerCase().includes(%s)" % json.dumps(a["text"].lower())
+        end = time.monotonic() + a["seconds"]
+        seen = False
+        while time.monotonic() < end:
+            try:
+                if tab.eval(probe):
+                    seen = True
+                    break
+            except RuntimeError:
+                pass  # mid-navigation: ask again
+            time.sleep(0.4)
+        out = tab.snapshot()
+        if not seen:
+            out["waited"] = "%r did not show within %.0f s." % (a["text"], a["seconds"])
+        return out
+    time.sleep(a["seconds"])
+    return tab.snapshot(loading=not tab.settle(1.0))

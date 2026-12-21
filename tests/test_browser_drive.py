@@ -14,7 +14,8 @@ import pytest
 from fused_render import browser_drive as drive
 from test_claude_terminal_tools import _call, _server
 
-BROWSER_TOOLS = ["browser_read", "browser_open", "browser_click", "browser_type", "browser_back"]
+BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
+                                              "scroll", "hover", "back", "forward", "wait")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -54,6 +55,9 @@ def test_run_validates_before_touching_the_app():
 
     for body, status in [({"op": "zoom"}, 400), ({"op": "open", "url": "file:///x"}, 400),
                          ({"op": "click", "ref": "#btn"}, 400), ({"op": "click"}, 400),
+                         ({"op": "click", "text": " "}, 400), ({"op": "find"}, 400),
+                         ({"op": "select", "ref": "sb1"}, 400), ({"op": "press"}, 400),
+                         ({"op": "scroll", "direction": "sideways"}, 400),
                          ({"op": "type", "ref": "sb1"}, 400),
                          ({"op": "type", "ref": "sb1", "text": "x" * (drive.MAX_TYPE + 1)}, 400)]:
         with pytest.raises(drive.Refused) as exc:
@@ -218,9 +222,10 @@ def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
     try:
         tools = s.call("tools/list")["result"]["tools"]
         names = [t["name"] for t in tools]
-        assert names[-5:] == BROWSER_TOOLS
+        assert names[-len(BROWSER_TOOLS):] == BROWSER_TOOLS
         desc = {t["name"]: t["description"] for t in tools}
         assert all("untrusted" in desc[n] and "on screen" in desc[n] for n in BROWSER_TOOLS)
+        assert "CAN browse" in desc["browser_read"] and "$353" in desc["browser_find"]
         assert "google.com/search?q=" in desc["browser_open"]
         assert "password" in desc["browser_type"]
         payload, is_error = _call(s, "browser_type", {"ref": "sb3", "text": "hi", "submit": True, "junk": 1})
@@ -406,3 +411,44 @@ def test_a_chat_started_on_a_tab_acts_on_that_tab_first(monkeypatch):
     assert drive._chat_tab(main, "s9").vid == "w2"
     assert drive._chat_tab(main, "other") is None
     assert drive._chat_tab(main, "") is None
+
+
+# ---- the full tool set -----------------------------------------------------------------------
+
+
+def test_check_args_per_op():
+    assert drive.check_args("read", {"offset": 80}) == {"offset": 80}
+    assert drive.check_args("read", {"offset": -3}) == {"offset": 0}
+    assert drive.check_args("find", {"text": " $353 "}) == {"text": "$353"}
+    assert drive.check_args("click", {"text": "Frontier $353"}) == {"text": "Frontier $353"}
+    assert drive.check_args("click", {"ref": "sb4"}) == {"ref": "sb4"}
+    assert drive.check_args("select", {"ref": "sb2", "option": "Economy"}) == {"ref": "sb2", "option": "Economy"}
+    assert drive.check_args("press", {"key": "Shift+Tab"}) == {"key": "Shift+Tab"}
+    assert drive.check_args("scroll", {}) == {"direction": "down"}
+    assert drive.check_args("scroll", {"ref": "sb9"}) == {"ref": "sb9"}
+    assert drive.check_args("wait", {"seconds": 99}) == {"seconds": drive.MAX_WAIT_S}
+    assert drive.check_args("wait", {"text": "Results"}) == {"text": "Results", "seconds": drive.MAX_WAIT_S}
+    assert drive.check_args("wait", {}) == {"seconds": 2.0}
+
+
+def test_key_strokes_reuse_the_bots_table():
+    down, up = drive.key_strokes("Enter")
+    assert down["key"] == "Enter" and down["windowsVirtualKeyCode"] == 13 and up["type"] == "keyUp"
+    down, _ = drive.key_strokes("shift+tab")
+    assert down["key"] == "Tab" and down["modifiers"] == 8
+    assert drive.key_strokes("esc")[0]["key"] == "Escape"
+
+
+def test_snapshot_pages_its_elements():
+    els = [{"ref": "sb%d" % i, "tag": "a", "text": str(i)} for i in range(1, 151)]
+    first = drive.shape_snapshot({}, els, "")
+    assert len(first["elements"]) == drive.MAX_ELEMENTS and "offset=%d" % drive.MAX_ELEMENTS in first["elements_more"]
+    rest = drive.shape_snapshot({}, els, "", offset=drive.MAX_ELEMENTS)
+    assert rest["elements_offset"] == drive.MAX_ELEMENTS and "elements_more" not in rest
+    assert rest["elements"][0].startswith("sb%d " % (drive.MAX_ELEMENTS + 1))
+
+
+def test_sensitive_fields_cover_passwords_and_cards():
+    js = drive._SENSITIVE_FN
+    for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code"):
+        assert hint in js

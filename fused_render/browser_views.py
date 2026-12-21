@@ -1493,6 +1493,14 @@ class BrowserViews:
         entry.view.goBack()
         return True
 
+    def go_forward(self, vid: str) -> bool:
+        """One step forward in view ``vid``; False when it has none. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None or not entry.view.canGoForward():
+            return False
+        entry.view.goForward()
+        return True
+
     def devtools_batch(self, vid: str, calls: list, timeout: float = 10.0) -> list:
         """Send every ``(method, params)`` of ``calls`` to view ``vid``'s
         DevTools in one main-thread turn; one item per call, the result dict

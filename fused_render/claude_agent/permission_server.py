@@ -109,7 +109,8 @@ TERMINAL_SEND_TOOL = "terminal_send"
 TERMINAL_TOOLS = (TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, TERMINAL_SEND_TOOL)
 # The browser tab on screen (fused_render/browser_drive.py, D1745): one tool
 # per drive op, `browser_<op>`.
-BROWSER_OPS = ("read", "open", "click", "type", "back")
+BROWSER_OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
+               "back", "forward", "wait")
 BROWSER_TOOLS = tuple("browser_" + op for op in BROWSER_OPS)
 S3_SEARCH_TOOL = "s3_search"
 S3_READ_TOOL = "s3_read"
@@ -1644,7 +1645,7 @@ def _handle_browser(name: str, args: dict) -> dict:
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
     if chat:
         body["chat"] = chat
-    for key in ("url", "ref", "text", "submit"):
+    for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds"):
         if key in args:
             body[key] = args[key]
     try:
@@ -1657,14 +1658,20 @@ def _handle_browser(name: str, args: dict) -> dict:
     return _text(payload)
 
 
+def _ref_prop(what="The element's ref from the last snapshot (or browser_find)."):
+    return {"type": "string", "description": what}
+
+
 BROWSER_SCHEMAS = [
     {
         "name": "browser_read",
         "description": (
             "Read the page in the person's browser tab. You CAN browse the web: "
             "use the browser_* tools whenever a task needs a web page (find, "
-            "look up, search, compare, check a site)." + _BROWSER_COMMON),
-        "inputSchema": {"type": "object", "properties": {}},
+            "look up, search, compare, check a site). The element list is capped; "
+            "pass offset for the next ones, or use browser_find." + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "offset": {"type": "integer", "description": "List the elements from this index on."}}},
     },
     {
         "name": "browser_open",
@@ -1682,28 +1689,38 @@ BROWSER_SCHEMAS = [
         },
     },
     {
+        "name": "browser_find",
+        "description": (
+            "Find the elements on the page whose text, label or value contains "
+            "the given text (a price like \"$353\", a name, a button label), "
+            "even beyond the snapshot's element cap; answers them under `found` "
+            "with refs you can click." + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "text": {"type": "string", "description": "The text to look for (case-insensitive)."}},
+            "required": ["text"]},
+    },
+    {
         "name": "browser_click",
         "description": (
-            "Click an element of the page in the browser tab on screen (a link, "
-            "a button), wait for the page to settle, and read it again." + _BROWSER_COMMON),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"ref": {"type": "string",
-                                   "description": "The element's ref from the last snapshot."}},
-            "required": ["ref"],
-        },
+            "Click an element of the page (a link, a button, a box with a click "
+            "handler such as a fare or a card) with a real mouse click at its "
+            "centre, wait for the page to settle, and read it again. Pass its ref, "
+            "or its visible text when no ref fits." + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "ref": _ref_prop(),
+            "text": {"type": "string", "description": "The visible text to click, instead of a ref."}}},
     },
     {
         "name": "browser_type",
         "description": (
-            "Type text into a field of the page in the browser tab on screen "
-            "(it replaces what the field holds), press Enter when submit is "
-            "true, and read the page again. Never a password field: the person "
-            "types passwords themselves." + _BROWSER_COMMON),
+            "Type text into a field of the page (it replaces what the field "
+            "holds), press Enter when submit is true, and read the page again. "
+            "Never a password or payment card field: the person types those "
+            "themselves." + _BROWSER_COMMON),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "ref": {"type": "string", "description": "The field's ref from the last snapshot."},
+                "ref": _ref_prop("The field's ref from the last snapshot."),
                 "text": {"type": "string", "description": "The text to type."},
                 "submit": {"type": "boolean", "description": "Press Enter after typing."},
             },
@@ -1711,9 +1728,52 @@ BROWSER_SCHEMAS = [
         },
     },
     {
+        "name": "browser_select",
+        "description": "Choose an option of a dropdown (a native <select>) by its label or value." + _BROWSER_COMMON,
+        "inputSchema": {"type": "object", "properties": {
+            "ref": _ref_prop("The <select>'s ref."),
+            "option": {"type": "string", "description": "The option's label or value."}},
+            "required": ["ref", "option"]},
+    },
+    {
+        "name": "browser_press",
+        "description": (
+            "Press one key in the page, on the focused element: \"Enter\", "
+            "\"Escape\", \"Tab\", \"ArrowDown\", \"Shift+Tab\"…" + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "key": {"type": "string", "description": "The key, with modifiers joined by +."}},
+            "required": ["key"]},
+    },
+    {
+        "name": "browser_scroll",
+        "description": "Scroll the page up, down, left or right, or bring an element into view by its ref." + _BROWSER_COMMON,
+        "inputSchema": {"type": "object", "properties": {
+            "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+            "ref": _ref_prop("An element to bring into view, instead of a direction.")}},
+    },
+    {
+        "name": "browser_hover",
+        "description": "Move the pointer over an element (to open a hover menu or a tooltip)." + _BROWSER_COMMON,
+        "inputSchema": {"type": "object", "properties": {"ref": _ref_prop()}, "required": ["ref"]},
+    },
+    {
         "name": "browser_back",
-        "description": "Go back one page in the browser tab on screen, and read it." + _BROWSER_COMMON,
+        "description": "Go back one page in the tab's history, and read it." + _BROWSER_COMMON,
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "browser_forward",
+        "description": "Go forward one page in the tab's history, and read it." + _BROWSER_COMMON,
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "browser_wait",
+        "description": (
+            "Wait for a page that loads its results late: up to the given seconds "
+            "(at most 10), or until the given text shows; then read it." + _BROWSER_COMMON),
+        "inputSchema": {"type": "object", "properties": {
+            "seconds": {"type": "number", "description": "How long to wait, at most 10."},
+            "text": {"type": "string", "description": "Wait until this text shows (at most 10 s)."}}},
     },
 ]
 
