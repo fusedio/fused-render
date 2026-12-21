@@ -117,6 +117,11 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 + (nullable instancetype)shared;
 + (nullable NSString *)lastError;
 @property(nonatomic, readonly) NSString *cefVersion;
+/// Whether the helpers run in Chromium's macOS sandbox, and why not when
+/// they do not (FR_NO_SANDBOX=1, or the engine sits outside the host's
+/// .app: a dev checkout). D1760.
+@property(nonatomic, readonly) BOOL sandboxed;
+@property(nonatomic, readonly, nullable) NSString *sandboxNote;
 @property(nonatomic, readonly) NSUInteger browserCount;
 /// The `cachePath` the engine started with: every browser profile's store
 /// is a direct child of it.

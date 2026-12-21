@@ -367,6 +367,34 @@ def test_loading_the_framework_does_not_scan_every_class(mac, monkeypatch, tmp_p
     assert looked_up == ["FRChromiumEngine"]
 
 
+def test_the_start_log_says_whether_the_helpers_are_sandboxed(mac):
+    """D1760: one line at engine start: on, OFF with the engine's reason, or
+    unknown for an engine that predates the report."""
+    def eng(sandboxed, note=None):
+        return types.SimpleNamespace(respondsToSelector_=lambda sel: sel == mac.SANDBOX_SEL,
+                                     sandboxed=lambda: sandboxed, sandboxNote=lambda: note)
+
+    assert mac.sandbox_line(eng(True)) == "sandbox on"
+    assert mac.sandbox_line(eng(False, "the engine /x is not inside the main bundle /y")) == \
+        "sandbox OFF (the engine /x is not inside the main bundle /y)"
+    assert mac.sandbox_line(types.SimpleNamespace(respondsToSelector_=lambda sel: False)).startswith("sandbox unknown")
+    assert mac.sandbox_line(types.SimpleNamespace()).startswith("sandbox unknown")
+
+
+def test_an_older_mac_never_loads_the_framework(mac, monkeypatch):
+    """D1760: below the engine's macOS the framework is not even dlopen'd;
+    windows stay WebKit and the reason is kept."""
+    from fused_render import chromium
+
+    loads = []
+    monkeypatch.setattr(chromium, "macos_supported", lambda *a, **k: False)
+    monkeypatch.setattr(chromium, "min_macos", lambda: "13.0")
+    monkeypatch.setattr(mac.objc, "loadBundle", lambda *a, **k: loads.append(a))
+    assert mac.available() is False
+    assert mac.load_error() == "engine needs macOS 13.0"
+    assert loads == []
+
+
 # ---- browser tabs (SPEC §58) ------------------------------------------------------
 
 def test_an_external_link_is_a_browser_tab_while_the_window_has_them(mac):

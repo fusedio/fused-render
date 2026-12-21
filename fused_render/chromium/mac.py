@@ -111,6 +111,8 @@ def load_error() -> str | None:
 
 
 def _load() -> None:
+    if not chromium.macos_supported():
+        raise RuntimeError(f"engine needs macOS {chromium.min_macos()}")
     if not chromium.is_ready():
         raise RuntimeError("engine not on disk")
     engine_dir = chromium.engine_dir()
@@ -140,8 +142,26 @@ def _load() -> None:
         raise RuntimeError(engine_cls.lastError() or "CEF failed to start")
     with _lock:
         _loaded["engine"] = engine
-    logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
+    logger.info("chromium engine started: CEF %s from %s; %s", engine.cefVersion(), engine_dir,
+                sandbox_line(engine))
     _register_store_release()
+
+
+#: The engine's sandbox report (D1760): an engine that answers it says
+#: whether its helpers run in Chromium's macOS sandbox and, when not, why.
+SANDBOX_SEL = b"sandboxed"
+
+
+def sandbox_line(engine) -> str:
+    """One line for the start log: "sandbox on", or "sandbox OFF (<why>)"
+    (the engine sits outside the host's .app — a dev checkout — or
+    FR_NO_SANDBOX=1), or "sandbox unknown" for an engine too old to say."""
+    responds = getattr(engine, "respondsToSelector_", None)
+    if responds is None or not responds(SANDBOX_SEL):
+        return "sandbox unknown (engine predates the report)"
+    if engine.sandboxed():
+        return "sandbox on"
+    return f"sandbox OFF ({engine.sandboxNote() or 'no reason given'})"
 
 
 def _register_store_release() -> None:

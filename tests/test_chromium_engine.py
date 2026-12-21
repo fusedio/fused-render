@@ -55,6 +55,36 @@ def test_status_unsupported_off_macos(manifest):
     assert eng.status("arm64", system="linux")["state"] == eng.UNSUPPORTED
 
 
+def test_a_mac_older_than_the_engine_is_unsupported_not_the_app(manifest, tmp_path, monkeypatch):
+    # D1760: CEF 158 loads on macOS 13+; an older Mac gets WebKit windows
+    # (no browser tabs), the app itself keeps its own floor.
+    monkeypatch.setattr(eng, "_read_manifest", lambda: {
+        "cef_version": CEF, "cef_sha1": {"arm64": "abc"}, "min_macos": "13.0"})
+    monkeypatch.setenv("FUSED_RENDER_CHROMIUM_ENGINE_DIR", str(_engine(tmp_path)))
+    old = eng.status("arm64", system="darwin", mac_version="12.7.6")
+    assert old["state"] == eng.UNSUPPORTED and old["reason"] == "needs macOS 13.0"
+    assert eng.status("arm64", system="darwin", mac_version="13.0")["state"] == eng.READY
+    assert eng.status("arm64", system="darwin", mac_version="26.3")["state"] == eng.READY
+
+
+def test_macos_supported_compares_versions_as_numbers(manifest, monkeypatch):
+    monkeypatch.setattr(eng, "_read_manifest", lambda: {"cef_version": CEF, "min_macos": "13.0"})
+    assert not eng.macos_supported("12.7")
+    assert not eng.macos_supported("11.0")
+    assert eng.macos_supported("13.0")
+    assert eng.macos_supported("13.0.1")
+    assert eng.macos_supported("14")
+    assert eng.macos_supported("")  # unknown: dlopen still decides
+
+
+def test_the_engine_plists_carry_the_manifests_min_macos():
+    native = os.path.join(os.path.dirname(eng.MANIFEST_PATH), "native")
+    want = f"<key>LSMinimumSystemVersion</key>\n  <string>{eng.min_macos()}</string>"
+    for name in ("Framework-Info.plist.in", "Helper-Info.plist.in"):
+        with open(os.path.join(native, name), encoding="utf-8") as f:
+            assert want in f.read(), name
+
+
 def test_no_engine_dir_outside_a_bundle_is_missing(manifest, monkeypatch):
     monkeypatch.setattr(eng.sys, "frozen", None, raising=False)
     assert eng.engine_dir() is None

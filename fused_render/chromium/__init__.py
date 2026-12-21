@@ -57,7 +57,7 @@ BUNDLED_SUBDIR = os.path.join("Contents", "Frameworks", "FusedChromium")
 BUNDLED_INFO = os.path.join("Contents", "Resources", "chromium-engine.json")
 
 # `status()["state"]` is one of these.
-UNSUPPORTED = "unsupported"    # not macOS
+UNSUPPORTED = "unsupported"    # not macOS, or a macOS older than `min_macos()`
 MISSING = "missing"            # macOS, but this host carries no engine
 READY = "ready"                # on disk and describes this arch + CEF
 
@@ -85,6 +85,29 @@ def platform_supported(system: str | None = None) -> bool:
     """Only macOS hosts the engine: Linux windows are WebKitGTK from the
     distro (D1314), iOS allows WebKit alone, Windows has no native windows."""
     return (system or sys.platform) == "darwin"
+
+
+def min_macos() -> str:
+    """The oldest macOS the engine loads on: the manifest's ``min_macos``,
+    CEF's own deployment target (13.0 since CEF 158). The app's floor is its
+    own and lower (Info.plist 11.0, D1325): below this the engine is
+    `UNSUPPORTED` and every window is WebKit, so only the Chromium windows
+    and the browser tabs they carry need it (D1760)."""
+    return str(_read_manifest().get("min_macos") or "0")
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in re.findall(r"\d+", v)[:3]) or (0,)
+
+
+def macos_supported(version: str | None = None) -> bool:
+    """Whether this Mac (``version``, else `platform.mac_ver()`) is at least
+    `min_macos()`. Unknown (empty) counts as supported: dlopen still has
+    the last word (`mac.available`)."""
+    v = platform.mac_ver()[0] if version is None else version
+    if not v:
+        return True
+    return _version_tuple(v) >= _version_tuple(min_macos())
 
 
 def engine_dir() -> str | None:
@@ -195,11 +218,16 @@ def is_ready(arch: str | None = None) -> bool:
     return True
 
 
-def status(arch: str | None = None, system: str | None = None) -> dict:
+def status(arch: str | None = None, system: str | None = None,
+           mac_version: str | None = None) -> dict:
     """What the Preferences row shows and what `mac_window` consults. Pure
-    reads."""
+    reads. A Mac older than `min_macos()` is `UNSUPPORTED` with a
+    ``reason``: the framework would not load there (D1760)."""
     if not platform_supported(system):
         return {"state": UNSUPPORTED, "cef_version": None, "path": None}
+    if not macos_supported(mac_version):
+        return {"state": UNSUPPORTED, "cef_version": None, "path": None,
+                "reason": f"needs macOS {min_macos()}"}
     d = engine_dir()
     ready = is_ready(arch)
     return {"state": READY if ready else MISSING,

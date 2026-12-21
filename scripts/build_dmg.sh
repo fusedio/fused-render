@@ -1144,8 +1144,16 @@ fi
 #     the apple-helper rule (4e). cmake is what a dev Mac may lack.
 #
 #     Must run BEFORE 4f / 4f-bis (its Mach-Os are checked like everything
-#     else: CEF 139 carries minos 12.0) and before signing (step 5), which
-#     signs the engine as bundles, inside out, with the helper entitlements.
+#     else: CEF 158 carries minos 13.0, the manifest's `min_macos`; below it
+#     the app runs with WebKit windows, D1760) and before signing (step 5),
+#     which signs the engine as bundles, inside out, with the helper
+#     entitlements.
+#
+#     The engine must sit INSIDE the app bundle (it does, here): the helpers
+#     run in Chromium's macOS sandbox, whose policy lets them read the main
+#     bundle and little else; an engine outside it runs them unsandboxed
+#     (FRChromiumEngine.mm, D1760). The sandbox needs no entitlement: it is
+#     seatbelt, not the App Sandbox.
 # ---------------------------------------------------------------------------
 echo "==> building the Chromium engine"
 CHROMIUM_DEST="$APP_DIR/Contents/Frameworks/FusedChromium"
@@ -1179,6 +1187,13 @@ else
     if [[ -n "$STRAY" ]]; then
       echo "FATAL: non-bundle entries in $CHROMIUM_DEST (strict sealing refuses them):" >&2
       echo "$STRAY" >&2
+      exit 1
+    fi
+    # The helpers enter Chromium's macOS sandbox before anything else
+    # (D1760, FRHelperMain.mm): a helper that cannot load this dylib exits
+    # at once, and a GPU helper that cannot start takes the whole app down.
+    if [[ ! -f "$CHROMIUM_DEST/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib" ]]; then
+      echo "FATAL: the engine has no Libraries/libcef_sandbox.dylib (its helpers would not start)" >&2
       exit 1
     fi
     "$BUILD_VENV/bin/python" - "$APP_DIR/Contents/Resources/chromium-engine.json" "$ARCH" "$CHROMIUM_DEST" <<'PYEOF'

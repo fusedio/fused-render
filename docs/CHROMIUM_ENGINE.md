@@ -86,8 +86,30 @@ Rules the window layer follows:
 * `window.webkit.messageHandlers.<name>.postMessage` exists in Chromium
   windows too: the renderer installs the shim (`FRCefApp::OnContextCreated`),
   so `theme.ts` needs no change.
-* No macOS app sandbox for the renderer in v1 (`no_sandbox`): the sandbox
-  needs `cef_sandbox.a` linked into the main executable, which is Python.
+* The helpers run in Chromium's macOS sandbox (seatbelt). Each helper enters
+  it itself before loading the framework (`FRHelperMain.mm`,
+  `CefScopedSandboxContext` → the framework's `Libraries/libcef_sandbox.dylib`,
+  CEF's own recipe in `include/wrapper/cef_library_loader.h`); nothing is
+  linked into the main process. A sandboxed helper may read only the main
+  bundle, so the engine must sit inside it: the shipped app's does
+  (`Contents/Frameworks/FusedChromium`). A host whose main bundle does not
+  contain the engine (a dev checkout's python) runs the helpers unsandboxed;
+  `FR_NO_SANDBOX=1` forces that. The engine reports the outcome
+  (`sandboxed`, `sandboxNote`) and `chromium.mac` logs it once at start:
+  `chromium engine started: CEF … ; sandbox on` or `sandbox OFF (<why>)`
+  (D1760). To run a dev engine sandboxed, put it inside an `.app` the host
+  python belongs to (`<X>.app/Contents/MacOS/python` with the engine at
+  `<X>.app/Contents/Frameworks/FusedChromium`).
+  Keep a dev engine (unsandboxed) out of `~/Desktop`, `~/Documents` and
+  `~/Downloads`: with CEF 158 an engine there made macOS ask for Desktop
+  folder access as its helpers started (a system dialog; the page never
+  loaded while it waited). CEF 139 did not ask; the same engine under
+  `/private/tmp` ran clean (2026-12-22).
+* The engine needs macOS 13 (CEF 158's deployment target, the manifest's
+  `min_macos`). The app's own floor stays lower (Info.plist 11.0, D1325):
+  on an older Mac `chromium.status()` is `unsupported` ("needs macOS 13.0"),
+  the framework is never loaded, every window is WebKit and so there are no
+  browser tabs (D1760).
 * A second app process on the same profile (a relaunch successor racing its
   predecessor) cannot start CEF; it logs the reason and uses WebKit for its
   lifetime.
@@ -141,6 +163,13 @@ the global store; a second view and a popup of A see them; they survive
 closing every A view; once A's last view closed nothing under its store is
 open and the folder deletes cleanly, a new A starting signed out.
 
+Re-checked on CEF 158 (2026-12-22, off-screen harness, helpers sandboxed):
+the browser-tab scenario sets (chat drive, bind, tools, highlight, one tab,
+person, redirect, see, chips) pass as on 139; so do cookies per profile,
+downloads, popups, page dialogs, the DevTools calls the chat's tools batch
+(`DOM.getDocument` pierce, `DOM.getNodeForLocation`, `DOM.resolveNode`),
+VP9/Opus WebM and a `getUserMedia` request reaching the permission handler.
+
 ## Building the engine
 
 Needs macOS, Xcode command line tools, cmake ≥ 3.21 (`brew install cmake`).
@@ -167,10 +196,12 @@ and ad-hoc signs it (enough to run from a checkout; the release signature is
 `build_dmg.sh`'s). `build_dmg.sh` runs exactly this, so a DMG build on a Mac
 without cmake ships no engine (a warning) and a release build without one
 fails. The artifact must stay at minos ≤ 13.0 — `build_dmg.sh` step 4f refuses
-the bundle otherwise (CEF 139 is 12.0).
+the bundle otherwise (CEF 158 is 13.0; its headers need C++20).
 
 **Bumping CEF**: set `cef_version` and the CDN's sha1 for arm64 in
-`manifest.json`, build once locally to see it compile, release the app. CEF
+`manifest.json` (and `min_macos` plus both plists' LSMinimumSystemVersion if
+CEF's deployment target moved: a test keeps them equal), build once locally
+to see it compile, run the off-screen native harness, release the app. CEF
 tracks Chromium's four-week cycle; security patches are ours to roll.
 
 ## Status of this implementation
@@ -183,7 +214,8 @@ windows. Three things the first run fixed, all in `FRChromiumEngine.mm`:
 * `main_bundle_path` is what every helper gets as `--main-bundle-path`;
   Chromium's `AmIBundled()` and the base bundle ID (the Mach rendezvous port
   every child looks up at start) both derive from it. A non-`.app` host
-  (`python -m fused_render.app`) borrows the helper app as that bundle;
+  (`python -m fused_render.app`) borrows the nearest `.app` the engine sits
+  in, else the helper app, as that bundle;
 * the external message pump re-arms a timer at the maximum delay after every
   run (cefclient's fallback): CEF does not ask for a run for every task that
   becomes ready, and without it a navigation stalled after `OnBeforeBrowse`;

@@ -98,6 +98,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   BOOL _shutDown;
   NSMutableArray<NSString *> *_handlerNames;
   NSString *_cefVersion;
+  BOOL _sandboxed;           // helpers run in Chromium's macOS sandbox (D1760)
+  NSString *_sandboxNote;    // why not, when not
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
   NSString *_rootCachePath;  // root_cache_path, exactly as CEF got it
@@ -120,6 +122,14 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
 - (NSString *)cefVersion {
   return _cefVersion;
+}
+
+- (BOOL)sandboxed {
+  return _sandboxed;
+}
+
+- (nullable NSString *)sandboxNote {
+  return _sandboxNote;
 }
 
 - (NSUInteger)browserCount {
@@ -265,7 +275,16 @@ static NSString *_Nullable FRRealPath(NSString *path) {
   });
 
   CefSettings settings;
-  settings.no_sandbox = true;  // the macOS sandbox needs cef_sandbox.a linked in; v1 runs without
+  // D1760. The macOS sandbox is applied by each helper itself
+  // (FRHelperMain.mm, CefScopedSandboxContext → the framework's
+  // libcef_sandbox.dylib); the browser process (this one, Python) links
+  // nothing for it. On unless FR_NO_SANDBOX=1 (a debugging run) or the main
+  // bundle does not contain the engine (below); `sandboxed` / `sandboxNote`
+  // report the outcome, which mac.py logs once at start.
+  const char *noSandbox = getenv("FR_NO_SANDBOX");
+  NSString *sandboxNote = nil;
+  if (noSandbox && noSandbox[0] == '1') sandboxNote = @"FR_NO_SANDBOX=1";
+  settings.no_sandbox = sandboxNote ? 1 : 0;
   settings.external_message_pump = true;
   settings.multi_threaded_message_loop = false;
   // This process is Python with its own argv (`-m fused_render.app`, say):
@@ -283,11 +302,42 @@ static NSString *_Nullable FRRealPath(NSString *path) {
   // own .app's ID, the browser Chromium's default, and every child died
   // with "Unknown service name"). A real .app host is that bundle; any
   // other host borrows the helper's.
+  //
+  // The sandbox adds a third: every helper's seatbelt policy lets it read
+  // the main bundle (Chromium's kParamBundlePath) and little else, and a
+  // helper loads the CEF framework only AFTER it has entered the sandbox
+  // (FRHelperMain.mm). So the main bundle must CONTAIN the engine dir: the
+  // shipped app does (Contents/Frameworks/FusedChromium); a non-.app host
+  // uses the nearest .app the engine dir sits in, and only failing that
+  // the helper's (whose policy then blocks the framework: sandboxed
+  // helpers die with "file system sandbox blocked open()").
   NSString *mainBundle = [[NSBundle mainBundle] bundlePath];
   if (![mainBundle hasSuffix:@".app"]) {
-    mainBundle = [engineDir stringByAppendingPathComponent:@"Fused Render Helper.app"];
+    NSString *enclosing = nil;
+    for (NSString *p = engineDir.stringByStandardizingPath; p.length > 1;
+         p = p.stringByDeletingLastPathComponent) {
+      if ([p.pathExtension isEqualToString:@"app"]) {
+        enclosing = p;
+        break;
+      }
+    }
+    mainBundle = enclosing ?: [engineDir stringByAppendingPathComponent:@"Fused Render Helper.app"];
   }
   CefString(&settings.main_bundle_path) = mainBundle.fileSystemRepresentation;
+  // A sandboxed helper whose main bundle does not contain the engine cannot
+  // load the framework, and a GPU process that cannot start is FATAL for
+  // the whole (Python) process. Such a host (a dev checkout's python) runs
+  // unsandboxed rather than not at all.
+  if (!settings.no_sandbox) {
+    NSString *bundleReal = FRRealPath(mainBundle);
+    NSString *engineReal = FRRealPath(engineDir);
+    if (!bundleReal || !engineReal ||
+        ![engineReal hasPrefix:[bundleReal stringByAppendingString:@"/"]]) {
+      sandboxNote = [NSString stringWithFormat:@"the engine %@ is not inside the main bundle %@",
+                                               engineDir, mainBundle];
+      settings.no_sandbox = 1;
+    }
+  }
   CefString(&settings.browser_subprocess_path) = helper.fileSystemRepresentation;
   CefString(&settings.root_cache_path) = cachePath.fileSystemRepresentation;
   CefString(&settings.cache_path) = cachePath.fileSystemRepresentation;
@@ -317,6 +367,8 @@ static NSString *_Nullable FRRealPath(NSString *path) {
                          CEF_VERSION_MAJOR, CEF_VERSION_MINOR, CEF_VERSION_PATCH,
                          CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD,
                          CHROME_VERSION_PATCH];
+  engine->_sandboxed = settings.no_sandbox ? NO : YES;
+  engine->_sandboxNote = sandboxNote;
   g_engine = engine;
   g_lastError = nil;
   return engine;
