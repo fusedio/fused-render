@@ -1425,11 +1425,10 @@ class BrowserViews:
         front = self._views.get(self._front) if self._front else None
         return front.id if front is not None and front.deadline is None else None
 
-    def tell_drive(self, vid: str, on: bool, chat: str | None = None, ask: bool = False) -> None:
-        """Tell the host whether chat ``chat`` drives view ``vid``, and whether
-        its call waits for the person (``ask``, D1745). Main thread."""
+    def tell_drive(self, vid: str, on: bool, chat: str | None = None) -> None:
+        """Tell the host whether chat ``chat`` drives view ``vid`` (D1745). Main thread."""
         if self.enabled and vid in self._views:
-            self._emit(bp.drive_event(vid, on, chat, ask))
+            self._emit(bp.drive_event(vid, on, chat))
 
     def touched_at(self, vid: str) -> float:
         """When the person last pressed a key or a button in view ``vid``

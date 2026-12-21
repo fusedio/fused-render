@@ -23,17 +23,17 @@ it acted on; its later calls go to that tab even when the person has
 switched to another tab or the view is hidden. When that tab is closed, the
 next call says so (GONE) and `open` binds a new one.
 
-TOUCHING THE PAGE PAUSES THE CHAT. A real click or key press of the
-person's in the chat's tab since its last call (the app sees real input
-only; the tools' own DevTools input never counts), with no new prompt of
-the person's in between, makes the next call wait while the tab's bar asks
-"You touched the page. Let Claude continue, or take over?" (`answer`).
-Continue: the call goes on. Take over, or no answer in ASK_TIMEOUT_S: the
-call and every later one of that chat are refused (TAKEN) until the person
-sends the chat a new message. Switching tabs is not a touch.
+THE PERSON MAY TOUCH THE PAGE AT ANY TIME. A real click or key press of
+the person's in the chat's tab since its last call (the app sees real input
+only; the tools' own DevTools input never counts; switching tabs is no
+touch) is told to the model: the next answer starts with TOUCHED (`note`)
+over a fresh snapshot, and a ref-based op (click, type, …) is refused with
+TOUCHED_REFS instead of acting on refs read before the touch. Nothing
+waits and nothing is refused for good: the chat adapts.
 
 THE SNAPSHOT (every op answers one):
-  {url, title,
+  {note?,                  TOUCHED, first, when the person touched the page
+   url, title,
    text,                   the page's visible text, at most MAX_TEXT chars
    text_truncated?,        true when it was cut
    elements: [str],        one line per interactive element, on-screen first:
@@ -87,10 +87,10 @@ MARK_TAIL_S = 4.0
 MARK_SETTLE_S = 0.3
 GONE = ("The browser tab this chat was using was closed. Call browser_open to "
         "open a page in a new one.")
-TAKEN = ("The person took over the browser tab. Do not act in it again until "
-         "you have asked them in the chat and they have answered.")
-#: How long a call waits for the person's answer after they touched the page.
-ASK_TIMEOUT_S = 120.0
+TOUCHED = ("The person clicked or typed in the page since your last action; "
+           "the snapshot below is the page as it is now.")
+TOUCHED_REFS = ("The person clicked or typed in the page since your last action, so "
+                "your refs may be stale. Call browser_read for the page as it is now.")
 #: Chats remembered with their tab, newest last.
 MAX_BOUND = 64
 _CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -480,100 +480,32 @@ def _bind(chat: str, tab: "_Tab") -> None:
         _BOUND.pop(next(iter(_BOUND)))
 
 
-# ---- touching the page pauses the chat ----------------------------------------------------
+# ---- the person touched the page --------------------------------------------------------
 
-#: chat -> {"key": its tab, "touched": the tab's last real input then, "at": wall time}
+#: chat -> {"key": its tab, "touched": the tab's last real input then}
 _LAST: dict = {}
-#: chat -> wall time the person took over its tab.
-_TAKEN: dict = {}
-#: chat -> {"event", "answer"} while a call waits for the person.
-_ASKING: dict = {}
 
 
-def touch_verdict(last: dict | None, key, touched: float, new_prompt: bool) -> str:
-    """"ask" when the person touched the chat's tab since its last call and
-    has not written to the chat since; else "go". Pure."""
-    if not last or last.get("key") != key or new_prompt:
-        return "go"
-    return "ask" if touched > float(last.get("touched") or 0.0) else "go"
+def touch_verdict(last: dict | None, key, touched: float) -> bool:
+    """Did the person touch the chat's tab since its last call? Pure."""
+    return bool(last) and last.get("key") == key and touched > float(last.get("touched") or 0.0)
 
 
-def _new_prompt_since(chat: str, since: float) -> bool:
-    """Has the person sent ``chat`` a message since ``since`` (wall time)? Read
-    off its transcript; unknown is no."""
-    try:
-        from fused_render import session_liveness as sl
-
-        path = sl.transcript_path(chat)
-        rows = sl._rows_since(path, since) if path else None
-        for row in rows or []:
-            ts = sl.parse_ts(row.get("timestamp"))
-            if ts is not None and ts.timestamp() > since and sl._opens_a_turn(row):
-                return True
-    except Exception:  # noqa: BLE001 — an unreadable transcript says nothing
-        return False
-    return False
-
-
-def _check_taken(chat: str) -> None:
-    at = _TAKEN.get(chat) if chat else None
-    if at is None:
-        return
-    if _new_prompt_since(chat, at):
-        _TAKEN.pop(chat, None)
-        return
-    raise Refused(TAKEN, 423)
-
-
-def _ask_if_touched(tab: "_Tab", chat: str) -> None:
+def _touched(tab: "_Tab", chat: str) -> bool:
     if not chat:
-        return
+        return False
     last = _LAST.get(chat)
     if not last or last.get("key") != tab.key:
-        return
-    touched = tab._main(lambda: tab.owner.touched_at(tab.vid))
-    if touch_verdict(last, tab.key, touched, _new_prompt_since(chat, last["at"])) == "go":
-        return
-    waiting = {"event": threading.Event(), "answer": None}
-    _ASKING[chat] = waiting
-    tab._main(lambda: tab.owner.tell_drive(tab.vid, True, chat, ask=True))
-    try:
-        waiting["event"].wait(ASK_TIMEOUT_S)
-    finally:
-        _ASKING.pop(chat, None)
-        try:
-            tab._main(lambda: tab.owner.tell_drive(tab.vid, True, chat, ask=False))
-        except Exception:  # noqa: BLE001 — the window went away
-            pass
-    if waiting["answer"] != "continue":
-        _TAKEN[chat] = time.time()
-        raise Refused(TAKEN, 423)
+        return False
+    return touch_verdict(last, tab.key, tab._main(lambda: tab.owner.touched_at(tab.vid)))
 
 
 def _note_call(tab: "_Tab", chat: str) -> None:
     if chat:
         touched = tab._main(lambda: tab.owner.touched_at(tab.vid))
-        _LAST[chat] = {"key": tab.key, "touched": touched, "at": time.time()}
+        _LAST[chat] = {"key": tab.key, "touched": touched}
         while len(_LAST) > MAX_BOUND:
             _LAST.pop(next(iter(_LAST)))
-
-
-def answer(body: dict) -> dict:
-    """The person's answer in the tab's bar: `{chat, answer: "continue" |
-    "takeover"}` → `{ok: true}`. Refused when no call of that chat waits."""
-    body = body if isinstance(body, dict) else {}
-    chat, said = body.get("chat"), body.get("answer")
-    waiting = _ASKING.get(chat) if isinstance(chat, str) else None
-    if said not in ("continue", "takeover"):
-        raise Refused("answer must be continue or takeover")
-    if waiting is None:
-        if said == "takeover" and isinstance(chat, str) and _CHAT_RE.match(chat):
-            _TAKEN[chat] = time.time()
-            return {"ok": True}
-        raise Refused("Nothing is waiting for an answer.", 404)
-    waiting["answer"] = said
-    waiting["event"].set()
-    return {"ok": True}
 
 
 def _with_page(tab: "_Tab | None") -> "_Tab":
@@ -638,12 +570,11 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         if why:
             raise Refused(why, 503)
         main = _engine_main()
-    if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + ASK_TIMEOUT_S + 10):
+    if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + 10):
         raise Refused("Another browser action is still running; try again.", 409)
     try:
         chat = body.get("chat")
         chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
-        _check_taken(chat)
         tab = _bound_tab(main, chat, op) or _find_tab(main)
         new = op == "open" and tab is None
         if new:
@@ -652,7 +583,10 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             _with_page(tab)
         tab.mark(chat)
         try:
-            _ask_if_touched(tab, chat)
+            touched = _touched(tab, chat)
+            if touched and ref is not None:
+                _note_call(tab, chat)
+                raise Refused(TOUCHED_REFS, 409)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
@@ -660,7 +594,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 out = _run(op, tab, url, ref, text, bool(body.get("submit")))
             _bind(chat, tab)
             _note_call(tab, chat)
-            return out
+            return {"note": TOUCHED, **out} if touched else out
         finally:
             tab.unmark()
     except TimeoutError as exc:

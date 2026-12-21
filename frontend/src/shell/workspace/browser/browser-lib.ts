@@ -537,10 +537,6 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
  *  caption and its page's bar (D1745). */
 export const DRIVEN_PHRASE = "Claude is using this tab";
 
-/** The bar's question when the person touched a page the chat drives: the
- *  chat's next call waits for the answer (D1745). */
-export const DRIVE_ASK_PHRASE = "You touched the page. Let Claude continue, or take over?";
-
 /** One view the chat's browser tools drove: a call is running (or its short
  *  tail, `on`) and by which chat (D1745). */
 export interface DriveMark {

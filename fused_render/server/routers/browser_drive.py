@@ -27,15 +27,3 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
     except drive.Refused as exc:
         return _error(str(exc), exc.status)
 
-
-@router.post("/api/browser/drive/answer")
-def api_browser_drive_answer(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
-    """The tab bar's answer after the person touched the page: `{chat,
-    answer: "continue" | "takeover"}` → `{ok: true}` (`browser_drive.answer`)."""
-    guard = _require_fused(x_fused)
-    if guard is not None:
-        return guard
-    try:
-        return drive.answer(body)
-    except drive.Refused as exc:
-        return _error(str(exc), exc.status)

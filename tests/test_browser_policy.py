@@ -442,8 +442,6 @@ def test_an_open_event_carries_only_a_profile_id():
 
 
 def test_drive_event_names_a_chat_only_when_it_is_an_id():
-    assert bp.drive_event("w1", True, "sess-1") == {"type": "drive", "id": "w1", "on": True, "chat": "sess-1",
-                                                    "ask": False}
-    assert bp.drive_event("w1", True, "sess-1", ask=True)["ask"] is True
+    assert bp.drive_event("w1", True, "sess-1") == {"type": "drive", "id": "w1", "on": True, "chat": "sess-1"}
     assert bp.drive_event("w1", False, "a b")["chat"] is None
     assert bp.drive_event("w1", False)["chat"] is None
