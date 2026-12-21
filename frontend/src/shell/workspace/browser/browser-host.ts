@@ -28,7 +28,7 @@ import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
-import { historyPageUrl, isHistoryKey } from "./history-lib";
+import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
 export interface BrowserHostAccess {
@@ -349,6 +349,15 @@ export class BrowserHostController implements WorkspaceBrowserApi {
    *  one of those tabs, and its request would close with it. */
   deleteProfile(profile: string, defaultId: string | null): Promise<void> {
     this.closeProfileTabs(profile, defaultId);
+    // …and its History tab (`/browser-history?profile=<id>`, D1743), which
+    // would only say the profile was deleted.
+    if (!this.disposed && isProfileId(profile)) {
+      const ids = this.host
+        .tabs()
+        .filter((t) => historyProfileOf(t.url) === profile)
+        .map((t) => t.id);
+      for (const id of ids) this.host.closeTab(id);
+    }
     return removeProfile(profile);
   }
 
