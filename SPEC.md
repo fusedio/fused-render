@@ -15422,3 +15422,21 @@ links go to the default browser (§12), and nothing of this section is drawn.
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
   and `browser_open` binds a new one (D1745).
+- **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
+  profile circle (tooltip "Watch me: learn how I use this site"), off by
+  default, per tab, never on by itself and off after the tab closes or the
+  app restarts; only the person can switch it on. While on, the toggle is
+  lit and the strip outlines the tab ("Watching how you use this site"),
+  and the person's own actions on that tab are recorded in the app's memory
+  as steps with their time from the start and their page (site, title,
+  path; a query keeps its parameter names, never their values): what they
+  clicked, which field they typed in (its label, never the text; a password,
+  card or one-time-code field as "a private field") and where they went; a
+  page on a sign-in host is one step, "signed in on <host>". Never page
+  text, cookies or another tab. Pressing the toggle again asks "What were
+  you doing?" (Save, Skip); then, or at 300 steps, 30 minutes or the tab
+  closing, one note "Watched: <sites> — <their line or "no description">"
+  with the steps numbered and grouped by page goes into the Browser expert's
+  inbox, the recording is dropped, and the bar says "Saved N steps for the
+  Browser expert. It learns from them at its next update." with "Open
+  Browser expert" for a few seconds (D1747).

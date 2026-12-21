@@ -277,7 +277,7 @@ class _Entry:
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
                  "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
-                 "watched", "person_log", "logged_url")
+                 "watched", "person_log", "logged_url", "watch")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -338,6 +338,9 @@ class _Entry:
         self.watched = False
         self.person_log: list = []
         self.logged_url: str | None = None
+        # "Watch me" (D1747): the person's recording of this tab while their
+        # toggle is on — `{start, steps, signed}` — else None.
+        self.watch: dict | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -700,6 +703,8 @@ class BrowserViews:
             from fused_render.mac_window import _open_external
 
             _open_external(msg["url"])
+        elif op == "watch":
+            self._watch(msg["id"], msg["on"], msg.get("note") or "")
         elif op == "devtools":
             entry = self._views.get(msg["id"])
             if entry is not None:
@@ -1110,6 +1115,8 @@ class BrowserViews:
             entry.last_state = state
             self._emit(state)
         url_now = state["url"]
+        if entry.watch is not None:
+            self._watch_page(entry, url_now, state.get("title") or "")
         if (entry.watched and entry.drive_dialogs is None and url_now and url_now != entry.logged_url
                 and entry.person_log):
             # A move the reader caused (their press or key came first; a page's
@@ -1303,7 +1310,7 @@ class BrowserViews:
         entry.touched = now
         if kind == _RIGHT_DOWN:
             entry.menu_until = now + bp.MENU_ACTIVATION_S
-        if entry.watched:
+        if entry.watched or entry.watch is not None:
             self._log_person(entry, event, kind)
 
     def _log_person(self, entry: _Entry, event, kind: int) -> None:
@@ -1334,7 +1341,10 @@ class BrowserViews:
                 if error is None:
                     val = (json.loads(result_json or "{}").get("result") or {}).get("value")
                     if isinstance(val, dict):
-                        self._append_person(entry, val)
+                        if entry.watched:
+                            self._append_person(entry, val)
+                        if entry.watch is not None:
+                            self._watch_step(entry, val)
             except Exception:  # noqa: BLE001
                 logger.debug("browser view %s: person's action not described", entry.id, exc_info=True)
 
@@ -1415,6 +1425,115 @@ class BrowserViews:
         ok = kind == "alert" or bool(held["accept"])
         held["seen"].append({"kind": kind, "text": str(text)[:300], "answer": "ok" if ok else "cancel"})
         return ok
+
+    # ---- "Watch me" (D1747) --------------------------------------------------------------
+
+    def _watch(self, vid: str, on: bool, note: str = "", reason: str = "") -> None:
+        """The person's toggle: start recording ``vid``'s steps, or stop and
+        file them for the Browser expert (`browser_watch.save`). Main thread."""
+        from fused_render import browser_watch as bw
+
+        entry = self._views.get(vid)
+        if entry is None:
+            return
+        if on:
+            if entry.watch is None:
+                entry.watch = {"start": time.monotonic(), "steps": [], "signed": set()}
+                self._watch_page(entry, self._url_of(entry.view) or "", str(entry.view.title() or ""))
+                from PyObjCTools import AppHelper
+
+                AppHelper.callLater(bw.MAX_SECONDS + 1, self._watch_timeout, vid, entry.watch)
+            self._emit({"type": "watch", "id": vid, "on": True})
+            return
+        held, entry.watch = entry.watch, None
+        self._emit({"type": "watch", "id": vid, "on": False})
+        if held is not None:
+            self._file_watch(vid, held["steps"], note, reason)
+
+    def _watch_timeout(self, vid: str, held: dict) -> None:
+        entry = self._views.get(vid)
+        if entry is not None and entry.watch is held:
+            self._watch(vid, False, "", "time")
+
+    def _file_watch(self, vid: str, steps: list, note: str, reason: str) -> None:
+        """Write the note off the main thread; the page hears how it went."""
+        import threading as _threading
+
+        from fused_render import browser_watch as bw
+
+        def work():
+            res = bw.save(steps, note)
+            res.update({"type": "watched", "id": vid, "reason": reason})
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self._emit, res)
+
+        _threading.Thread(target=work, name="watch-note", daemon=True).start()
+
+    def _watch_elapsed(self, entry: _Entry) -> int:
+        return int(time.monotonic() - entry.watch["start"]) if entry.watch else 0
+
+    def _watch_add(self, entry: _Entry, step: dict) -> None:
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None:
+            return
+        last = held["steps"][-1] if held["steps"] else None
+        same = ("how", "role", "text", "private")
+        if (last is not None and step.get("how") == "type"
+                and all(last.get(k) == step.get(k) for k in same)
+                and (last.get("page") or {}).get("url") == (step.get("page") or {}).get("url")):
+            return  # one "typed in" per run of keys in one field
+        step["t"] = self._watch_elapsed(entry)
+        held["steps"].append(step)
+        if len(held["steps"]) >= bw.MAX_STEPS:
+            self._watch(entry.id, False, "", "steps")
+
+    def _watch_page(self, entry: _Entry, url: str, title: str) -> None:
+        """The watched tab is on ``url``: a step when it moved there (a sign-in
+        host once, as such); the title fills in as it arrives."""
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None or not url:
+            return
+        if bw.is_signin(url):
+            host = (bp.host_of(url) or "a sign-in page")
+            if host not in held["signed"]:
+                held["signed"].add(host)
+                self._watch_add(entry, {"how": "signin", "host": host,
+                                        "page": {"url": bw.scrub_url(url), "title": ""}})
+            return
+        page = {"url": bw.scrub_url(url), "title": title[:bw.TITLE_MAX]}
+        steps = held["steps"]
+        last = steps[-1] if steps else None
+        if last is not None and last.get("how") == "nav" and last.get("raw") == url:
+            if title:
+                last["page"]["title"] = title[:bw.TITLE_MAX]
+            return
+        now = time.monotonic()
+        if (last is not None and last.get("how") == "nav" and not held.get("acted")
+                and now - last.get("at", 0.0) < 2.0):
+            last.update({"raw": url, "page": page, "at": now})  # a redirect right after the move
+            return
+        held["acted"] = False
+        self._watch_add(entry, {"how": "nav", "raw": url, "page": page, "at": now})
+
+    def _watch_step(self, entry: _Entry, item: dict) -> None:
+        """One of the person's actions on the watched tab, with its page."""
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None:
+            return
+        url = self._url_of(entry.view) or ""
+        if bw.is_signin(url):
+            return  # a sign-in page is one step, made when the tab got there
+        step = dict(item)
+        step["page"] = {"url": bw.scrub_url(url), "title": str(entry.view.title() or "")[:bw.TITLE_MAX]}
+        held["acted"] = True
+        self._watch_add(entry, step)
 
     def take_person_log(self, vid: str) -> list:
         """The reader's actions in ``vid`` since the last call, oldest first,
@@ -1737,6 +1856,11 @@ class BrowserViews:
     # ---- closing ------------------------------------------------------------------------
 
     def _close(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is not None and entry.watch is not None:
+            # Closed while watching: the note is still written from what was recorded.
+            held, entry.watch = entry.watch, None
+            self._file_watch(vid, held["steps"], "", "closed")
         entry = self._views.pop(vid, None)
         if entry is None:
             return

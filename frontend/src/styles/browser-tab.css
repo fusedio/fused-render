@@ -343,3 +343,45 @@
 .browser-history-end {
   height: 1px;
 }
+
+/* "Watch me" (D1747): the toggle's on state in the accent, and the stop line
+   ("What were you doing?") and the confirmation, inline in the bar. */
+#breadcrumb.browser-bar > .bar-ctl.is-on {
+  color: var(--accent);
+}
+.browser-watch-ask,
+.browser-watch-saved {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.browser-watch-input {
+  width: 220px;
+  min-width: 80px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.browser-watch-saved-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.browser-watch-btn {
+  flex: 0 0 auto;
+  height: 24px;
+  min-height: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
+}
