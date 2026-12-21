@@ -1897,7 +1897,7 @@
 .chat-root .row-meta,
 .chat-root .row-stamp {
   flex: none;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(12px * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3493,8 +3493,9 @@
   gap: 2px;
 }
 .chat-root .agent-card-title {
-  font-size: calc(13px * var(--c-zoom, 1));
-  font-weight: 500;
+  font-size: calc(14px * var(--c-zoom, 1));
+  font-weight: 400;
+  color: var(--c-dim);
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3579,12 +3580,9 @@
 }
 
 /* THE LIVE BLOCK (a running card and the working line under it) reads as one
-   object: the card's title drops to regular weight (the working verb is the one
-   500-weight line), and the two sit 2px apart (only while BOTH
+   object: the card's title is always regular weight (the working verb is the
+   one 500-weight line), and the two sit 2px apart (only while BOTH
    exist). No connecting rail: it was dropped on review. */
-.chat-root .agent-card.is-running .agent-card-title {
-  font-weight: 400;
-}
 .chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) {
   margin-bottom: 0;
 }
