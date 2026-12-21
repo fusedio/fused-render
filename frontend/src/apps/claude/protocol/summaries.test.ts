@@ -235,6 +235,13 @@ describe("permChoices", () => {
     expect(permChoices({ tool: "WebFetch" }, "plan").map((c) => c.text)).toEqual(["Approve", "Deny"]);
   });
 
+  test("a browser card outside Claude asks in every mode, so it offers no escalation (D1750)", () => {
+    const row = { tool: "mcp__fused_render__browser_click" };
+    expect(permChoices(row, "prompt", "Copilot").map((c) => c.text)).toEqual(["Approve", "Deny"]);
+    expect(permChoices(row, "prompt", "Claude").map((c) => c.text)).toHaveLength(3);
+    expect(permChoices({ tool: "Bash" }, "prompt", "Copilot").map((c) => c.text)).toHaveLength(4);
+  });
+
   test("exactly one primary, and it is Approve/once", () => {
     const choices = permChoices({ tool: "Read" });
     expect(choices.filter((c) => c.primary)).toHaveLength(1);

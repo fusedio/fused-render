@@ -159,6 +159,10 @@ _MCP_SERVER = "fused_render"
 #: app's own expert.
 _EXPERT_CARDED = tuple("mcp__fused_render__expert_" + t for t in (
     "breakout", "create", "edit", "skill_save", "skill_delete"))
+#: permission_server.BROWSER_OPS (a test pins the two equal).
+_BROWSER_OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll",
+                "hover", "back", "forward", "wait", "highlight", "screenshot",
+                "click_at")
 #: How Cursor titles an MCP call's permission card: `<server>: <tool>`.
 _MCP_TITLE = re.compile(r"^(?P<server>[A-Za-z0-9_.-]+): (?P<tool>[A-Za-z0-9_.-]+)$")
 #: fused's own pane-server tools (permission_server.py).
@@ -832,6 +836,18 @@ def _allow_key(call: dict) -> str:
     return kind + "\0" + title
 
 
+
+def _browser_asks(run_dir: str) -> list:
+    """The browser tools' names when this run was offered them (its mcp.json
+    carries the switch agent.py stamps): the permission server raises their
+    card itself in every mode (`_browser_refusal`, D1750), so the agent's own
+    request for one is answered allow here. By full name, server included:
+    another server's `browser_click` (Playwright's, say) still asks."""
+    servers = (_read_json(os.path.join(run_dir, "mcp.json")) or {}).get("mcpServers") or {}
+    env = (servers.get("fused_render") or {}).get("env") or {}
+    return ["mcp__fused_render__browser_" + op for op in _BROWSER_OPS] \
+        if env.get("FUSED_RENDER_BROWSER_ORIGIN") else []
+
 # ------------------------------------------------------------------- the host
 
 class _Host:
@@ -892,7 +908,8 @@ class _Host:
         self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
         self.server_asks = frozenset(
             [str(t) for t in (spec.get("ask") or []) if isinstance(t, str)]
-            + (list(_EXPERT_CARDED) if os.path.exists(os.path.join(self.run_dir, "experts.on")) else []))
+            + (list(_EXPERT_CARDED) if os.path.exists(os.path.join(self.run_dir, "experts.on")) else [])
+            + _browser_asks(self.run_dir))
         self.mcp_servers = tuple(sorted(
             (_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {},
             key=len, reverse=True))
@@ -1639,7 +1656,7 @@ class _Host:
         (answered `skip`, D12), a call the session already allowed
         (`session_allows`, D4), one the mode allows by itself (D5: `auto`
         every card, `acceptEdits` an edit or delete), and an expert's gated
-        call, whose card the server raises (`server_asks`). A card an
+        call or a browser tool, whose card the server raises (`server_asks`). A card an
         unattended learning run would park is denied instead."""
         options = params.get("options")
         entry = {"perm_id": "", "done": threading.Event(), "options": options}

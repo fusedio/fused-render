@@ -14,6 +14,15 @@ export interface WebAction {
   prompt: string;
 }
 
+/** The agents whose chats get the browser tools (agent.py: Claude's own
+ *  roster, and `_write_mcp_config(browser=)` for the others, D1750). A chip
+ *  asks for work in the tab, so an agent without them draws none. */
+const BROWSER_TOOL_AGENTS: ReadonlySet<string> = new Set(["claude", "copilot", "cursor"]);
+
+export function hasBrowserTools(backend: string): boolean {
+  return BROWSER_TOOL_AGENTS.has(backend);
+}
+
 /** How often the row asks again while it is shown (the page or the
  *  person's last action may have changed). */
 const POLL_MS = 2500;

@@ -523,6 +523,28 @@ def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start)
     assert _card(s4)["tool"] == "Bash"
 
 
+@pytest.mark.parametrize("cli_mode", [None, "auto"])
+def test_a_browser_call_gets_no_card_from_the_host_the_server_asks(start, cli_mode):
+    """D1750: the permission server raises the browser tools' card itself in every mode. Another server's
+    `browser_click`, or a run not offered the tools, still asks here."""
+    offered = {"mcpServers": {"fused_render": {"command": "py", "args": [], "env": {
+        "FUSED_RENDER_BROWSER_ORIGIN": "http://127.0.0.1:1"}}}}
+    kw = {"cli_mode": cli_mode} if cli_mode else {}
+    s = start(fake_args=["--perm-mcp", "fused_render:browser_click"], run_files={"mcp.json": offered}, **kw)
+    s.say("click")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "allow-once"}]
+    if cli_mode:
+        return
+    s2 = start(fake_args=["--perm-mcp", "playwright:browser_click"], run_files={"mcp.json": offered})
+    s2.say("click")
+    assert _card(s2)["tool"] == "playwright-browser_click"
+    s3 = start(fake_args=["--perm-mcp", "fused_render:browser_click"])
+    s3.say("click")
+    assert _card(s3)["tool"] == "mcp__fused_render__browser_click"
+
+
 def test_an_unattended_learning_run_denies_a_card_it_would_park(start):
     """An expert's learning run (`policy_env` FUSED_EXPERT_UNATTENDED): nobody is there, so a card the mode would
     park is a deny at once; what the mode allows by itself (Auto: everything) is still allowed."""

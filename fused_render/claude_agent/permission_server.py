@@ -1610,7 +1610,8 @@ _TERMINAL_HANDLERS = {
 # Tools over fused-render's `POST /api/browser/drive` (fused_render/
 # browser_drive.py, which documents the ops and the snapshot): the chat reads
 # and drives the browser tab on screen in the app, with the person watching.
-# None is pre-allowed: each goes through the approval card (D1745). The roster
+# None is pre-allowed: each goes through the approval card (D1745), which under
+# `--no-approve` this server raises itself (`_browser_refusal`, D1750). The roster
 # follows ONE signal: `FUSED_RENDER_BROWSER_ORIGIN`, which agent.py stamps only
 # when the Browser tabs switch is on in the macOS desktop app.
 
@@ -1654,9 +1655,57 @@ def _browser_origin() -> str:
     return (os.environ.get("FUSED_RENDER_BROWSER_ORIGIN") or "").rstrip("/")
 
 
-def _handle_browser(name: str, args: dict) -> dict:
-    body = {"op": name[len("browser_"):]}
+def _browser_chat() -> str:
+    """The chat these calls belong to: named by agent.py at the spawn or, for a
+    fresh chat of an agent that mints its own session id (Copilot, Cursor),
+    read off the head of the run's out.jsonl, where the host announces it
+    before the first prompt goes. "" when neither says."""
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
+    if chat or not PERM_DIR:
+        return chat
+    try:
+        with open(os.path.join(os.path.dirname(PERM_DIR), "out.jsonl"),
+                  encoding="utf-8", errors="replace") as fh:
+            for _ in range(5):
+                try:
+                    row = json.loads(fh.readline() or "null")
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and row.get("session_id"):
+                    return str(row["session_id"])
+    except OSError:
+        pass
+    return ""
+
+
+def _browser_refusal(name: str, args: dict) -> str:
+    """Under `--no-approve`, ask the person about this browser call on the
+    chat's approval card and wait: "" when they allowed it, else what to tell
+    the model. The card is THIS server's in every mode (D1750): the host
+    answers its agent's own request for the call itself (`server_asks`), and
+    in Auto the agent asks nothing at all. On Claude the approve tool has
+    already asked, so "" at once."""
+    if not NO_APPROVE:
+        return ""
+    if os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        return EXPERT_UNATTENDED
+    tool = "mcp__%s__%s" % (SERVER_NAME, name)
+    req_id = _request_id()
+    _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
+        "id": req_id, "tool": tool, "input": dict(args),
+        "tool_use_id": "", "created_at": time.time()})
+    key = _register_inflight(req_id)
+    _post_card_raised(req_id)
+    result = _permission_result(tool, args, _await_approval(req_id, key))
+    return "" if result.get("behavior") == "allow" else str(result.get("message") or "Denied.")
+
+
+def _handle_browser(name: str, args: dict) -> dict:
+    refused = _browser_refusal(name, args)
+    if refused:
+        return _error_result(refused)
+    body = {"op": name[len("browser_"):]}
+    chat = _browser_chat()
     if chat:
         body["chat"] = chat
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",

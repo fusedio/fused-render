@@ -6338,7 +6338,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748.
+Amended by D1748, D1750.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read, open, find, click, type, select, press, scroll, hover, go back and forward, wait, and highlight an element for the person. They act on the browser tab on screen (the key window's, else the frontmost), which the person watches; none is pre-allowed, so each asks on the approval card. Each answers a snapshot: address, title, visible text and elements with refs. Only http(s) addresses open, never the app's own; password and payment card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may click and type in the tab at any time: nothing waits; the chat's next answer lists what they clicked, which field they typed in (never the text) and where it took them. The chat's first note still names only the profile and the site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search for something and it figures it out in the browser. Reuses the bots' page snapshot; more page tools join the same module later.
 
@@ -6358,3 +6358,8 @@ Amends D1745.
 ## D1749: Turning Browser tabs on mid-run asks to restart for profiles (2026-12-21)
 - **Decision.** Switching Browser tabs on while this run's engine started without profiles asks at once: "Restart to finish turning on Browser tabs?", Restart now / Later. Restart now is the existing same-version relaunch (`relaunch?reason=browser`, ignored by a process with profiles live): windows come back from the snapshot, running chats continue in their hosts. Later keeps today's state; the settings row and every browser tab's bar then carry the line and a Restart now. Never without the click; turning it off asks nothing.
 - **Why.** Owner, 2026-12-21, after a teammate opened a tab with no profile circle: "when we turn the flag on i think we should restart it as well".
+
+## D1750: Copilot and Cursor chats drive the browser tab too, on the tool server's own card (2026-12-21)
+Amends D1745.
+- **Decision.** A Copilot or Cursor chat is offered the `browser_*` tools under the same switch as Claude, told of them in its instructions, and draws the web tab's quick-action chips. The approval card for each call is raised by our tool server, in every mode: the host answers its agent's own request for the call allow-once, matched by our server's name and only in a run offered the tools, and Auto still asks. That card offers no "decide from here" and moves no mode. An unattended expert run is refused. A driven tab's caption is "A chat is using this tab". Codex, Gemini and OpenCode are not offered the tools until their hosts pass those requests through.
+- **Why.** Owner, 2026-12-21: browser control for other agents, starting with the shared card, Copilot and Cursor. In Auto neither agent asks for anything, so only the server's own card can hold every call.

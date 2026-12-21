@@ -2937,7 +2937,12 @@ BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_c
                       "browser_type", "browser_screenshot", "browser_highlight")
 
 
-def _browser_note() -> str:
+#: The browser tools as a card names them. Outside Claude their card is always
+#: the permission server's (`_browser_refusal`, D1750).
+_BROWSER_CARD_PREFIX = "mcp__%s__browser_" % PERMISSION_SERVER
+
+
+def _browser_note(backend: str = "") -> str:
     """The appended prompt's browser paragraph (D1745): the chat drives a real
     browser tab for anything on the web, and does the steps itself. Only for a
     run offered the browser tools (`_browser_tools_supported`)."""
@@ -2949,10 +2954,11 @@ def _browser_note() -> str:
             "THE BROWSER and do the steps yourself: do not answer from memory, do not just "
             "describe the steps, and never say you cannot browse. Start with browser_open "
             "(to search: https://www.google.com/search?q=<query>) or browser_read for the "
-            "tab the person is on. WebSearch and WebFetch are for a quick fact only. Stop "
+            "tab the person is on. %s for a quick fact only. Stop "
             "at passwords, payment details and a final irreversible submit: point at them "
             "with browser_highlight and ask. If these tools are not loaded yet, load them "
-            "first." % names)
+            "first." % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
+                        else "WebSearch and WebFetch are"))
 
 
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.
@@ -3173,7 +3179,8 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
                       handoff_dir: str = "", s3: bool = False,
                       always_load: str = "",
                       extra_servers: "dict | None" = None,
-                      extra_env: "dict | None" = None) -> str:
+                      extra_env: "dict | None" = None,
+                      browser: bool = False) -> str:
     """The one-server MCP config that makes the chat window the permission
     prompt AND — when the target has a left pane — the app's own eyes
     (`app_state`), written into the run dir. Returns its path (for --mcp-config).
@@ -3199,6 +3206,12 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
     has no `__file__` at all, so reaching for it directly is a NameError for
     anyone with the `fused` extra installed. HERE is resolved once at import,
     behind the shim at the top of this file that covers both engines.
+
+    `browser` offers the browser tools to an `approve=False` run (Copilot,
+    Cursor: the caller's `_browser_tools_supported`): the server then raises
+    their card itself, and the host must pass the agent's own request for them
+    through (`server_asks`, D1750). An agent whose host does not is not
+    offered them.
 
     `strict` (a lean session, `--strict-mcp-config`) also writes the enabled
     plugins' MCP servers (`_plugin_mcp_servers`) next to ours, since strict mode
@@ -3272,9 +3285,9 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         # must be in THIS dict to reach the server — and absent otherwise,
         # which is what keeps the tools out of the roster.
         server_env["FUSED_RENDER_TERMINAL_ORIGIN"] = _origin()
-    if approve and not handoff_dir and _browser_tools_supported():
+    if not handoff_dir and (_browser_tools_supported() if approve else browser):
         # The switch for the browser tools (permission_server.BROWSER_*, D1745),
-        # same shape as the terminal one. Only where the approval card asks
+        # same shape as the terminal one. Only where an approval card asks
         # (they are never pre-allowed), and never in a read-only breakout.
         server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
         # Which chat calls: its calls stay on the tab it drives (D1745).
@@ -4317,6 +4330,11 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     # fail closed, never grant.
     verdict = "allow" if decision == "allow" else "deny"
     tool, asked = _request_asks(req_path)
+    if tool.startswith(_BROWSER_CARD_PREFIX) and _non_claude(_run_backend(run_dir)):
+        # The permission server's own card (D1750): it asks in every mode and
+        # no host reads this answer, so it can move no mode either. Recording
+        # one would leave host.json naming a mode the session is not in.
+        mode = ""
     if tool == SECRET_TOOL:
         return _decide_secret(run_dir, perm_dir, request_id, decision, secret)
     if _alive(run_dir):
@@ -6491,7 +6509,8 @@ def _copilot_tool_names(text: str) -> str:
     return _MCP_TOOL_RE.sub(lambda m: m.group(1) + "-", text)
 
 
-def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False) -> str:
+def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False,
+                        browser: bool = False) -> str:
     """Write `<run_dir>/plugin` and return it.
 
     * `plugin.json` — the manifest, by the name `--agent fused:fused` resolves.
@@ -6525,7 +6544,8 @@ def _copilot_plugin_dir(run_dir: str, file: str, pane: bool, s3: bool = False) -
     task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
     body = _copilot_tool_names(_appended_prompt(file, pane, "copilot", s3=s3)
                                + (" " + spec["append"] if spec and spec.get("append") else "")
-                               + (_experts_note(task) if task else ""))
+                               + (_experts_note(task) if task else "")
+                               + (_browser_note("copilot") if browser else ""))
     with _private_open(os.path.join(agents, "fused.agent.md")) as fh:
         fh.write("---\nname: fused\ndescription: fused-render chat context "
                  "for this target\n---\n\n" + body + "\n")
@@ -6613,7 +6633,9 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         if takes_effort:
             cmd += ["--reasoning-effort", effort]
     s3 = _s3_tools_supported()
-    cmd += ["--plugin-dir", _copilot_plugin_dir(run_dir, file, pane, s3),
+    # Once per spawn, so the prompt and the server's roster agree (D1750).
+    browser = _browser_tools_supported()
+    cmd += ["--plugin-dir", _copilot_plugin_dir(run_dir, file, pane, s3, browser),
             "--agent", "fused:fused"]
     # An expert's own chat: its launch spec's servers (the services, the
     # canvas and task tools) beside ours, each told which run it serves
@@ -6637,10 +6659,11 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # server's own under `--no-approve` (permission_server
         # `_handle_expert`), since Copilot has no ask rule.
         sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin()}}
-    if pane or _terminal_tools_supported() or _canvas_of(file) or sp_mcp:
+    if pane or _terminal_tools_supported() or _canvas_of(file) or sp_mcp or browser:
         cmd += ["--additional-mcp-config",
                 "@" + _write_mcp_config(run_dir, pane, approve=False,
                                         canvas=_canvas_of(file), s3=s3,
+                                        chat_id=session_id, browser=browser,
                                         # Never behind Copilot's tool search.
                                         always_load="copilot", **sp_mcp)]
     # SHOTS is made HERE, not left to the first screenshot: `--add-dir` is the
@@ -7073,12 +7096,15 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
     os.makedirs(ctx, exist_ok=True)
     spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
     task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
+    # Once per spawn, so the prompt and the server's roster agree (D1750).
+    browser = _browser_tools_supported()
     # Cursor names an MCP tool to the model by its bare name, under the
     # server it came from: `mcp__fused_render__app_state` → `app_state`,
     # an expert server's `mcp__expert_canvas__show` → `show`.
     body = _MCP_TOOL_RE.sub("", _appended_prompt(file, pane, "cursor", s3=s3)
                             + (" " + spec["append"] if spec and spec.get("append") else "")
-                            + (_experts_note(task) if task else ""))
+                            + (_experts_note(task) if task else "")
+                            + (_browser_note("cursor") if browser else ""))
     body += _skills_note(file, workbench=bool(spec and spec.get("workbench_skills")))
     dirs = []
     try:
@@ -7124,8 +7150,9 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
         sp_mcp = {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin(),
                                 _EXPERT_CARD_ENV: "server"}}
     canvas = _canvas_of(file)
-    if pane or _terminal_tools_supported() or canvas or sp_mcp:
-        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3, **sp_mcp)
+    if pane or _terminal_tools_supported() or canvas or sp_mcp or browser:
+        _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3,
+                          chat_id=session_id, browser=browser, **sp_mcp)
     return cmd
 
 

@@ -656,3 +656,113 @@ def test_a_point_click_asks_devtools_what_is_there():
     assert "{frame: true}" in drive._POINT_KIND_FN and drive._SENSITIVE_FN in drive._POINT_KIND_FN
     js = drive._MASK_JS
     assert "warped(el)" in js and "covered whole" in js and "PAY" not in js
+
+
+# ---- under --no-approve the server raises the card itself (Copilot, Cursor: D1750) ----------
+
+
+def _asked(tmp_path, stub, decision, env=None, during=None):
+    """One browser_click through a real `--no-approve` server, its card answered with ``decision``:
+    (the card, the tool result). ``during`` runs while the card is still up."""
+    import sys
+    import time
+
+    from test_claude_terminal_tools import SERVER, MCPServer
+
+    perm = tmp_path / "perm"
+    perm.mkdir(exist_ok=True)
+    s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
+                  env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
+                       "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
+    out = []
+    try:
+        s.initialize()
+        t = threading.Thread(target=lambda: out.append(s.call(
+            "tools/call", {"name": "browser_click", "arguments": {"ref": "sb1"}})["result"]), daemon=True)
+        t.start()
+        deadline = time.monotonic() + 30
+        reqs = []
+        while decision and not reqs and time.monotonic() < deadline:
+            reqs = [p for p in perm.iterdir() if p.name.endswith(".req.json")]
+            time.sleep(0.02)
+        card = json.loads(reqs[0].read_text()) if reqs else None
+        if during:
+            during()
+        if card:
+            tmp = tmp_path / "answer.tmp"
+            tmp.write_text(json.dumps(decision))
+            os.replace(tmp, perm / (card["id"] + ".res.json"))
+        t.join(30)
+        assert out, "the call never answered"
+        return card, out[0]
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("allow_all", [False, True])
+def test_under_no_approve_a_browser_call_waits_for_the_servers_card(tmp_path, allow_all):
+    """Every mode, Copilot's allow-everything switch included: nothing reaches the tab before the click."""
+    (tmp_path / "allow_all.json").write_text(json.dumps({"on": allow_all}))
+    # A fresh chat: its session id is the agent's own, announced on the host's init row.
+    (tmp_path / "out.jsonl").write_text(json.dumps(
+        {"type": "system", "subtype": "init", "session_id": "minted-1"}) + "\n")
+    stub = _Stub()
+    try:
+        card, res = _asked(tmp_path, stub, {"decision": "allow", "scope": "once"},
+                           during=lambda: stub.requests and pytest.fail("ran before the answer"))
+        assert card["tool"] == "mcp__fused_render__browser_click" and card["input"] == {"ref": "sb1"}
+        assert not res.get("isError")
+        assert [r[2] for r in stub.requests] == [{"op": "click", "ref": "sb1", "chat": "minted-1"}]
+    finally:
+        stub.close()
+
+
+def test_under_no_approve_a_denied_or_unattended_browser_call_never_runs(tmp_path):
+    stub = _Stub()
+    try:
+        _, res = _asked(tmp_path, stub, {"decision": "deny"})
+        assert res["isError"] and "denied" in res["content"][0]["text"]
+        card, res = _asked(tmp_path, stub, None, env={"FUSED_EXPERT_UNATTENDED": "1"})
+        assert card is None and res["isError"] and "Nobody" in res["content"][0]["text"]
+        assert stub.requests == []
+    finally:
+        stub.close()
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("backend", ["copilot", "cursor"])
+def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, monkeypatch, backend, on):
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: on)
+    monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
+    monkeypatch.setattr(agent, "_%s_bin" % backend, lambda: "/bin/" + backend)
+    target = tmp_path / "notes"
+    target.mkdir()
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    getattr(agent, "_%s_argv" % backend)(str(run_dir), False, None, "sess-1", "", "", [], str(target))
+    server = json.load(open(run_dir / "mcp.json"))["mcpServers"][agent.PERMISSION_SERVER]
+    assert "--no-approve" in server["args"]
+    assert server["env"].get("FUSED_RENDER_BROWSER_ORIGIN") == ("http://127.0.0.1:1777" if on else None)
+    assert server["env"].get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if on else None)
+    prompt, name = {
+        "copilot": (run_dir / "plugin" / "agents" / "fused.agent.md", "fused_render-browser_open"),
+        "cursor": (run_dir / agent._CURSOR_INSTRUCTIONS, "(browser_open,"),
+    }[backend]
+    text = prompt.read_text()
+    assert (name in text) is on and "mcp__fused_render__browser" not in text
+
+
+@pytest.mark.parametrize("backend,mode", [("copilot", ""), ("cursor", ""), ("claude", "auto")])
+def test_a_browser_card_moves_no_mode_outside_claude(tmp_path, monkeypatch, backend, mode):
+    """The server's card asks in every mode and no host reads its answer: a mode on it would only be recorded."""
+    agent = _agent()
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path))
+    monkeypatch.setattr(agent, "_alive", lambda run_dir: True)
+    monkeypatch.setattr(agent, "_run_backend", lambda run_dir: backend)
+    perm = tmp_path / "run-1" / "perm"
+    perm.mkdir(parents=True)
+    (perm / "100000-001-abcdef.req.json").write_text(json.dumps(
+        {"id": "100000-001-abcdef", "tool": "mcp__fused_render__browser_click", "input": {"ref": "sb1"}}))
+    out = agent._decide("run-1", "100000-001-abcdef", "allow", "once", mode="auto")
+    assert out["decision"] == "allow" and out["mode"] == mode
