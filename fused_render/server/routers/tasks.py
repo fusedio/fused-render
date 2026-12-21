@@ -4197,7 +4197,12 @@ def _place(task: dict) -> None:
             cwd = sessions._decode_project_dir(
                 os.path.basename(os.path.dirname(task["path"])))
             task["project_guessed"] = bool(cwd)
-    task["project"] = tasks_store.project_of(cwd or "")
+    # A PROFILE RENAMED WHILE THIS CHAT RAN (D1741): its transcript still
+    # names the old folder until the reconcile carries it; the chat is the
+    # profile's all the same — its current folder, never "missing".
+    task["project"] = browser_profiles.current_path(tasks_store.project_of(cwd or ""))
+    target = browser_profiles.current_path(target)
+    pane = browser_profiles.current_path(pane or "")
     # AN ENTRY'S TARGET THAT IS GONE falls back to its folder too (Akshil,
     # 2026-11-08), the rule the pane file below already follows: a scheduled or
     # page-made task whose file a turn renamed or split still opens — and

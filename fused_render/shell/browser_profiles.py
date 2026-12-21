@@ -379,6 +379,7 @@ def _reconcile(root: str) -> None:
             changed = True
     if changed:
         _write_registry(reg)
+    _retry_moves({pid: places[0][0] for pid, places in found.items()})
 
 
 def _row(pid: str, folder: str, colour: str, created: int = 0, missing: bool = False,
@@ -695,6 +696,116 @@ def rewrite_paths(old_root: str, new_root: str) -> None:
                 changed = True
         if changed:
             _write_registry(reg)
+
+
+# ---- chats a rename could not carry yet -----------------------------------------
+#
+# A profile renamed (in the app or in Finder) carries its chats along
+# (`fs_mutate.settle_folder_move`), but a chat still RUNNING keeps its
+# transcript at the old path (`claude_session_move.relocate` leaves it
+# pending). The registry remembers such a move — `moves`: old path -> profile
+# id — and every reconcile tries it again until it is done. Meanwhile a chat
+# whose folder is that old path is the profile's chat (`current_path`): its
+# current folder, so it is never "Folder missing" and never filed away.
+
+_MOVES_MEMO: dict = {"key": None, "moves": {}}
+
+
+def _moves(reg: dict) -> dict:
+    raw = reg.get("moves")
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items()
+            if isinstance(k, str) and os.path.isabs(k) and valid_id(v)}
+
+
+def note_unfinished_move(old: str, new: str) -> None:
+    """`old` moved to `new` but some of its chats stayed behind (running).
+    Remembered only when `new` is a profile folder (its marker names the
+    id); any other folder is left as before. Never raises."""
+    try:
+        new = os.path.abspath(new)
+        if os.path.dirname(new) != os.path.abspath(browser_dir()):
+            return
+        marker = read_marker(new)
+        if marker is None:
+            return
+        old = os.path.abspath(old).rstrip(os.sep)
+        with _LOCK:
+            reg = _read_registry()
+            moves = _moves(reg)
+            moves[old] = marker["id"]
+            reg["moves"] = moves
+            _write_registry(reg)
+    except Exception:  # noqa: BLE001 — the rename itself is done
+        logger.warning("browser: could not note the move %s -> %s", old, new, exc_info=True)
+
+
+def _retry_moves(live: dict[str, str]) -> None:
+    """Try every unfinished move again (`live`: id -> folder now). Done ones,
+    ones whose profile is deleted, and ones whose old path is in use again
+    are dropped."""
+    reg = _read_registry()
+    moves = _moves(reg)
+    if not moves:
+        return
+    from fused_render import claude_session_move
+
+    keep: dict[str, str] = {}
+    carried = False
+    for old, pid in moves.items():
+        folder = live.get(pid)
+        if folder is None:
+            entry = reg["profiles"].get(pid) or {}
+            if not entry.get("deleted"):
+                keep[old] = pid  # gone for now (moved again in Finder): wait
+            continue
+        if os.path.lexists(old):
+            continue
+        try:
+            result = claude_session_move.relocate(old, folder)
+        except Exception:  # noqa: BLE001
+            logger.warning("browser: retrying the move %s -> %s failed", old, folder,
+                           exc_info=True)
+            keep[old] = pid
+            continue
+        carried = carried or bool(result.get("moved"))
+        if not result.get("complete", True):
+            keep[old] = pid
+    if keep != moves:
+        reg["moves"] = keep
+        _write_registry(reg)
+    if carried:
+        try:
+            from fused_render import tasks_watch
+
+            tasks_watch.notify_all()
+        except Exception:  # noqa: BLE001
+            logger.debug("browser: tasks notify failed", exc_info=True)
+
+
+def current_path(path: str) -> str:
+    """`path` as it reads now: under the old path of a profile whose rename
+    has not carried every chat yet, the profile's current folder (the rest
+    of the path kept); anything else as it is. Cheap: no reconcile, the
+    registry read once per change."""
+    if not isinstance(path, str) or not path:
+        return path
+    try:
+        key = os.stat(registry_path()).st_mtime_ns
+    except OSError:
+        return path
+    if _MOVES_MEMO["key"] != key:
+        _MOVES_MEMO.update(key=key, moves=_moves(_read_registry()))
+    moves = _MOVES_MEMO["moves"]
+    if not moves:
+        return path
+    for old, pid in moves.items():
+        if path == old or path.startswith(old + os.sep):
+            folder = next((r["path"] for r in _live_rows() if r["id"] == pid), None)
+            if folder and folder != old:
+                return folder + path[len(old):]
+    return path
 
 
 # ---- the engine's stores ----------------------------------------------------------
