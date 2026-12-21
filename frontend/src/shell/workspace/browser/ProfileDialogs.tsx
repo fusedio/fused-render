@@ -165,11 +165,10 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               </span>
               <ColourSwatches value={colour} onChange={setColour} labelId={colourId} />
             </div>
-            {error && (
-              <p id={errorId} role="alert" className="m-0 text-[13px] text-destructive">
-                {error}
-              </p>
-            )}
+            {/* The line keeps its space: an error showing moves nothing. */}
+            <p id={errorId} role="alert" className="m-0 -mt-2 min-h-[18px] text-[13px] leading-[18px] text-destructive">
+              {error}
+            </p>
           </div>
           <DialogFooter className={FOOTER_CLASS}>
             <Button type="button" variant="outline" onClick={() => onClose()} disabled={busy}>

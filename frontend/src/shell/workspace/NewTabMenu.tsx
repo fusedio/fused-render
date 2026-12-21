@@ -1305,7 +1305,7 @@ export default function NewTabMenu({
               (webProfiles.length >= 2 ? (
                 // BROWSER PROFILES (D1741, BT-15): with two or more, Browser is a
                 // list — its head the last-used profile's new tab, then each
-                // profile, then Add profile….
+                // profile, then Add profile.
                 <NestMenu
                   bound={bound}
                   label="Browser"
@@ -1346,7 +1346,7 @@ export default function NewTabMenu({
                     <span className="ws-newtab-ico" aria-hidden="true">
                       <Plus {...LUCIDE} />
                     </span>
-                    <span className="ws-newmenu-name">Add profile…</span>
+                    <span className="ws-newmenu-name">Add profile</span>
                   </DropdownMenuItem>
                 </NestMenu>
               ) : (
