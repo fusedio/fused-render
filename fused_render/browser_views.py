@@ -140,6 +140,22 @@ def run_on_main(fn, timeout: float = 5.0):
     return box.get("value")
 
 
+def front_window():
+    """The `BrowserViews` of the window a new browser tab goes to: the key
+    host window, else the main, else the frontmost visible one; None with no
+    window that has browser tabs. Main thread."""
+    shown = [o for o in list(_owners)
+             if o.enabled and o.window is not None and o.window.ns is not None
+             and o.window.ns.isVisible() and not o.window.ns.isMiniaturized()]
+    if not shown:
+        return None
+    for test in (lambda ns: ns.isKeyWindow(), lambda ns: ns.isMainWindow()):
+        hit = next((o for o in shown if test(o.window.ns)), None)
+        if hit is not None:
+            return hit
+    return min(shown, key=lambda o: o.window.ns.orderedIndex())
+
+
 def on_screen_tab():
     """``(owner, view id)`` of the browser tab on screen, or None. With
     several windows showing one: the key window's, else the main window's,
@@ -570,6 +586,10 @@ class BrowserViews:
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
         self._focus_pending: str | None = None
+        # The view of the browser tab the window shows, as the host's last
+        # `sync` said: on screen even while its picture or the host's UI
+        # stands in for it (its box is hidden then). None: no browser tab.
+        self._front: str | None = None
         _owners.add(self)
 
     # ---- the host document's messages ----------------------------------------------
@@ -651,6 +671,7 @@ class BrowserViews:
             self._place(entry, spec, factor, bounds.size.width, bounds.size.height)
             if adopted:
                 self._retell(entry)
+        self._front = msg.get("front")
         now = time.monotonic()
         for vid in [v for v in self._views if v not in wanted]:
             deadline = self._views[vid].deadline
@@ -1395,11 +1416,20 @@ class BrowserViews:
     # ---- for the chat's browser tools (`browser_drive`, D1745) ---------------------------
 
     def shown_id(self) -> str | None:
-        """The id of the view on screen (the shown tab's), or None. Main thread."""
+        """The id of the view of the browser tab on screen, or None: the one
+        whose box shows, else the shown tab's while something stands in for
+        it (a comment round's picture, the address field's list). Main thread."""
         for entry in self._views.values():
             if entry.deadline is None and not entry.clip.isHidden():
                 return entry.id
-        return None
+        front = self._views.get(self._front) if self._front else None
+        return front.id if front is not None and front.deadline is None else None
+
+    def open_shown(self, url: str) -> bool:
+        """Ask the host to show ``url`` as a browser tab (the tab already on
+        it, else a new one), as a link from the app itself does. Main thread."""
+        return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None))
+
 
     def view_state(self, vid: str) -> dict | None:
         """``{url, loading, back}`` of view ``vid``, None when it is gone. Main thread."""

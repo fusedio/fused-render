@@ -61,11 +61,38 @@ def test_run_validates_before_touching_the_app():
         assert exc.value.status == status, body
 
 
-def test_run_without_a_tab_on_screen_says_to_open_one():
+@pytest.mark.parametrize("body", [{"op": "read"}, {"op": "back"}, {"op": "click", "ref": "sb1"},
+                                  {"op": "type", "ref": "sb1", "text": "x"}])
+def test_without_a_page_the_model_is_told_to_open_one(body):
     with pytest.raises(drive.Refused) as exc:
-        drive.run({"op": "read"}, main=lambda fn: None, own_origin=OWN)
-    assert exc.value.status == 409
-    assert "open a browser tab" in str(exc.value)
+        drive.run(body, main=lambda fn: None, own_origin=OWN)
+    assert exc.value.status == 409 and str(exc.value) == drive.NO_PAGE
+
+
+class _FakeOwner:
+    def __init__(self, url):
+        self.url = url
+
+    def view_state(self, vid):
+        return {"url": self.url, "loading": False, "back": False}
+
+
+@pytest.mark.parametrize("url", [None, "about:blank"])
+def test_a_blank_tab_is_no_page_for_read(url):
+    owner = _FakeOwner(url)
+
+    def main(fn):
+        return (owner, "w1") if fn is drive._on_screen else fn()
+
+    with pytest.raises(drive.Refused) as exc:
+        drive.run({"op": "read"}, main=main, own_origin=OWN)
+    assert str(exc.value) == drive.NO_PAGE
+
+
+def test_open_with_no_window_says_so():
+    with pytest.raises(drive.Refused) as exc:
+        drive.run({"op": "open", "url": "https://example.com/"}, main=lambda fn: None, own_origin=OWN)
+    assert exc.value.status == 409 and str(exc.value) == drive.NO_WINDOW
 
 
 # ---- the snapshot ---------------------------------------------------------------------
@@ -209,11 +236,11 @@ def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
 
 
 def test_browser_tool_refusal_is_a_tool_error(tmp_path):
-    stub = _Stub(409, {"error": drive.NO_TAB})
+    stub = _Stub(409, {"error": drive.NO_PAGE})
     s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin})
     try:
         payload, is_error = _call(s, "browser_read")
-        assert is_error and "open a browser tab" in payload["error"]
+        assert is_error and "browser_open" in payload["error"]
     finally:
         s.close()
         stub.close()

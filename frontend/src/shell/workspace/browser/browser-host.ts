@@ -566,6 +566,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // which can come after this frame — the loop must not stop meanwhile.
     // A page showing an error (no rect) counts: its rect comes back.
     let browserShown = false;
+    // The shown browser tab's view, covered or not (the chat's browser
+    // tools act on it, D1745).
+    let front: string | null = null;
     for (const [id, at] of Array.from(this.ports)) {
       const f = this.frameOf(at);
       if (!f) {
@@ -584,6 +587,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       if (at.profile) view.profile = at.profile;
       if (f.tab === active) {
         browserShown = true;
+        front = id;
         this.scans.watch(frameDocOf(f.iframe));
         // The browser tab on screen: its profile is the last used (D1741;
         // a no-op while it already is).
@@ -618,7 +622,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // The view on screen first: native makes views in this order, and caps
     // how many it keeps.
     const views = onScreen ? [onScreen, ...others] : others;
-    const msg = { op: "sync" as const, dpr: window.devicePixelRatio || 1, views };
+    const msg = { op: "sync" as const, dpr: window.devicePixelRatio || 1, views, front };
     const json = JSON.stringify(msg);
     if (json !== this.last && postBrowserNative(msg)) this.last = json;
     // After the sync, so native knows the page is uncovered before it is

@@ -244,7 +244,12 @@ def parse_message(body) -> dict | None:
             seen.add(view["id"])
             out.append(view)
         dpr = _num(msg.get("dpr"))
-        return {"op": "sync", "dpr": dpr if dpr and dpr > 0 else None, "views": out}
+        # The shown browser tab's view, even while something stands in for
+        # it (D1745): one of `views`, else None.
+        front = msg.get("front")
+        front = front if isinstance(front, str) and front in seen else None
+        return {"op": "sync", "dpr": dpr if dpr and dpr > 0 else None, "views": out,
+                "front": front}
     if op == "nav":
         vid, do = msg.get("id"), msg.get("do")
         if not isinstance(vid, str) or not _ID.match(vid) or do not in _NAV:

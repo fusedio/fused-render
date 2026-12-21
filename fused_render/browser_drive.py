@@ -12,6 +12,10 @@ OPS (stable names; the tool is `browser_<op>`):
   type   {ref, text, submit?}  focus that field, insert the text, Enter when
                            `submit`, wait, snapshot (never a password field)
   back                     one step back in its history, wait, snapshot
+  `open` loads in the tab on screen, a blank one included; with no browser
+  tab on screen it asks the window's host for one (the tab already on that
+  address, else a new one) and the snapshot says `"tab": "new"`. The other
+  ops need a page: on a blank tab or none they answer NO_PAGE.
 
 THE SNAPSHOT (every op answers one):
   {url, title,
@@ -56,8 +60,11 @@ _START_GRACE_S = 1.5
 _REF_RE = re.compile(r"^sb\d{1,6}$")
 _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
-NO_TAB = ("No browser tab is on screen in Fused Render. Ask the person to open a "
-          "browser tab (or switch to one) and try again.")
+NO_PAGE = "No page is open in the browser tab. Call browser_open with an address first."
+NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person to open "
+             "the app's window and try again.")
+#: How long `open` waits for the tab the host makes to come up.
+NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
 
 
@@ -204,10 +211,12 @@ class _Tab:
     def eval(self, expr):
         return self.ops._eval(self.ws, expr)
 
-    def settle(self, timeout: float, before_url: str | None = None) -> bool:
+    def settle(self, timeout: float, before_url: str | None = None,
+               wait_web: bool = False) -> bool:
         """Wait until the page has loaded: the view is not loading and the
         document is `complete` (and, after a new request, it has started or
-        the grace is over). False at the timeout."""
+        the grace is over; ``wait_web``: a new view is on a web address).
+        False at the timeout."""
         start = time.monotonic()
         seen_loading = False
         time.sleep(0.2)
@@ -216,6 +225,8 @@ class _Tab:
             seen_loading = seen_loading or st["loading"]
             started = (before_url is None or seen_loading or st["url"] != before_url
                        or time.monotonic() - start > _START_GRACE_S)
+            if wait_web and not bp.is_web_url(st["url"]):
+                started = False
             if started and not st["loading"]:
                 try:
                     if self.eval("document.readyState") == "complete":
@@ -255,11 +266,37 @@ def _on_screen():
     return browser_views.on_screen_tab()
 
 
-def _find_tab(main):
+def _front_window():
+    from fused_render import browser_views
+
+    return browser_views.front_window()
+
+
+def _find_tab(main) -> "_Tab | None":
     found = main(_on_screen)
-    if found is None:
-        raise Refused(NO_TAB, 409)
-    return _Tab(found[0], found[1], main)
+    return _Tab(found[0], found[1], main) if found is not None else None
+
+
+def _with_page(tab: "_Tab | None") -> "_Tab":
+    """``tab`` when it shows a web page; Refused(NO_PAGE) on a blank tab or none."""
+    if tab is None or not bp.is_web_url(tab.state()["url"]):
+        raise Refused(NO_PAGE, 409)
+    return tab
+
+
+def _open_new(main, url: str) -> "_Tab":
+    """No browser tab on screen: the window's host shows ``url`` as a tab
+    (as a link from the app does), and the view it makes is the tab."""
+    owner = main(_front_window)
+    if owner is None or not main(lambda: owner.open_shown(url)):
+        raise Refused(NO_WINDOW, 409)
+    deadline = time.monotonic() + NEW_TAB_TIMEOUT_S
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        tab = _find_tab(main)
+        if tab is not None:
+            return tab
+    raise Refused("The browser tab did not open in time; try again.", 504)
 
 
 def _engine_main():
@@ -305,7 +342,14 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + 10):
         raise Refused("Another browser action is still running; try again.", 409)
     try:
-        return _run(op, _find_tab(main), url, ref, text, bool(body.get("submit")))
+        tab = _find_tab(main)
+        if op == "open" and tab is None:
+            tab = _open_new(main, url)
+            out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
+            out["tab"] = "new"
+            return out
+        return _run(op, tab if op == "open" else _with_page(tab), url, ref, text,
+                    bool(body.get("submit")))
     except TimeoutError as exc:
         raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
     except RuntimeError as exc:

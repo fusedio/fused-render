@@ -64,7 +64,9 @@ export type BrowserNavStep = "back" | "forward" | "reload" | "stop" | "zoom_in" 
 export type BrowserNativeMessage =
   | { op: "hello"; v: number; keys: string[] }
   | { op: "bye" }
-  | { op: "sync"; dpr: number; views: BrowserSyncView[] }
+  /** `front`: the view of the browser tab the window shows, even while a
+   *  picture or the host's UI stands in for it (D1745); null when none. */
+  | { op: "sync"; dpr: number; views: BrowserSyncView[]; front?: string | null }
   | { op: "nav"; id: string; do: "load"; url: string }
   | { op: "nav"; id: string; do: BrowserNavStep }
   | { op: "focus"; id: string | null }

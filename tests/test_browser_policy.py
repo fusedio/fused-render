@@ -368,8 +368,16 @@ def test_numbers_and_keys_that_would_raise_are_just_refused():
     assert bp.parse_message('{"op":"sync","dpr":%s,"views":[{"id":"w1","rect":[0,0,%s,10]}]}' % (big, big)) == {
         "op": "sync", "dpr": None,
         "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None,
-                   "profile": None}]}
+                   "profile": None}], "front": None}
     assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
+
+
+def test_sync_front_names_one_of_its_views_or_none():
+    msg = '{"op":"sync","dpr":2,"views":[{"id":"w1","rect":null}],"front":%s}'
+    assert bp.parse_message(msg % '"w1"')["front"] == "w1"
+    assert bp.parse_message(msg % '"w9"')["front"] is None
+    assert bp.parse_message(msg % "null")["front"] is None
+    assert bp.parse_message(msg % "7")["front"] is None
 
 
 def test_nav_takes_the_zoom_steps():
