@@ -794,7 +794,7 @@ def test_a_background_tab_that_does_not_answer_fails_fast():
     drive._ping(drive._Tab(owner, "w1", _main))          # a shown tab is not pinged
 
 
-# ---- one-time code / PIN fields: highlight, type only on the person's word (D1750) ----------
+# ---- one-time code / PIN fields: highlight, type only on the person's word (D1752) ----------
 
 
 class _FieldTab:

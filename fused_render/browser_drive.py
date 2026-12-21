@@ -127,7 +127,7 @@ ACT_OPS = ("click", "type", "select", "hover", "click_at", "press")
 PRESS_OPS = ("click", "press", "type", "click_at")
 STUCK = ("If you cannot do this yourself, call browser_highlight on the element with a "
          "short label and ask the person to do it.")
-#: A one-time code or PIN field (D1750): the person types it, the chat points
+#: A one-time code or PIN field (D1752): the person types it, the chat points
 #: at it; it types there only when the person asked it to type that code.
 CODE_FIELD = ("That is a one-time code or PIN field: call browser_highlight on it with a short "
               "label (like \"Type the code here\") and ask the person to type it themselves. "
@@ -137,7 +137,7 @@ CODE_FOCUSED = ("The focused field is a one-time code or PIN field: call browser
                 "with a short label and ask the person to type it themselves. Only when the person "
                 "explicitly asked you to type that code, use browser_type on its ref with "
                 "user_asked: true.")
-#: What stands in a type answer for the code the chat typed (D1750).
+#: What stands in a type answer for the code the chat typed (D1752).
 CODE_HIDDEN = "[code hidden]"
 #: A screenshot's longest side, in image pixels, and its JPEG quality.
 SHOT_MAX_SIDE = 1400
@@ -285,7 +285,7 @@ def redact(elements: list, private_refs=()) -> list:
 
 def scrub(obj, secret: str):
     """``obj`` (a type answer) with every copy of ``secret`` (the code the chat
-    just typed on the person's word, D1750) replaced by CODE_HIDDEN, however
+    just typed on the person's word, D1752) replaced by CODE_HIDDEN, however
     the page echoes it. Pure."""
     if not secret:
         return obj
@@ -489,7 +489,7 @@ _FIND_FN = r"""function(q, limit) {
   const ACT = 'a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=option],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[onclick]';
   const clickable = e => { for (let a = e, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) {
     if (a.matches(ACT) || getComputedStyle(a).cursor === 'pointer') return a; } return null; };
-  // A private field's value is never matched nor answered (D1750).
+  // A private field's value is never matched nor answered (D1752).
   const SENS = __SENSITIVE_FN__;
   const val = e => (typeof e.value === 'string' && !SENS.call(e)) ? e.value : null;
   const holds = e => {
@@ -546,7 +546,7 @@ _FIND_FN = _FIND_FN.replace("__SENSITIVE_FN__", _SENSITIVE_FN)
 
 #: The refs of the stamped fields `_SENSITIVE_FN` calls private (the top
 #: document and its open shadow roots), so a snapshot never shows what such a
-#: field holds, whatever its hints the element record kept (D1750).
+#: field holds, whatever its hints the element record kept (D1752).
 _PRIVATE_REFS_JS = r"""(() => {
   const S = """ + _SENSITIVE_FN + r""", out = [];
   const walk = root => root.querySelectorAll('input[data-sb-ref], textarea[data-sb-ref], [contenteditable][data-sb-ref], [role=textbox][data-sb-ref]')
@@ -1672,7 +1672,7 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
         if not isinstance(text, str) or len(text) > MAX_TYPE:
             raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
         a["text"], a["submit"] = text, bool(body.get("submit"))
-        # Only the person's own request opens a one-time code / PIN field (D1750).
+        # Only the person's own request opens a one-time code / PIN field (D1752).
         a["user_asked"] = body.get("user_asked") is True
     if op == "highlight":
         if body.get("ref") is not None or not isinstance(body.get("text"), str):

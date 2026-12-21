@@ -15467,7 +15467,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   typed code is never logged or kept; that answer shows "[code hidden]" in its
   place, no snapshot or `browser_find` shows such a field's value (the page's
   own field rules decide, as for the masks), and screenshots cover it. The
-  tools' descriptions and the appended system prompt say the same (D1750).
+  tools' descriptions and the appended system prompt say the same (D1752).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
   how you use sites from what you click and where you go in browser tabs.
