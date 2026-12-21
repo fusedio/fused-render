@@ -215,10 +215,14 @@ describe('Terminal drawer', () => {
 describe('New task for this tab', () => {
   // The tab bar's New task is the panel's new chat on the shown tab's folder
   // (D1624, D1626); the task rail on the left has no New task button of its own.
+  // Shown on the workspace folder's own page: Home, Tasks and Bots draw no
+  // "New task" (D1711).
   test('New task opens the side panel composer on the workspace folder', async ({ app, screen }) => {
     const panel = screen.getByRole('complementary', 'Side panel');
     const newTask = screen.getByRole('button', 'New task for this tab');
-    await app.open('/home');
+    const config = await fetch(new URL('/api/config', app.baseUrl));
+    const { fused_dir: workspace } = (await config.json()) as { fused_dir: string };
+    await app.open(`/explorer/view${workspace}`);
     await newTask.waitFor();
 
     // A plain click, not agent.act: it puts the folder in the URL
