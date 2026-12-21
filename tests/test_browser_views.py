@@ -649,18 +649,19 @@ def test_state_is_sent_once_per_turn_and_only_when_it_changes(env):
                                     "title": "Example", "loading": True, "back": False, "forward": False}]
     # The page is asked for its icon as soon as the view is on its address,
     # not when its last image has arrived.
-    assert web.scripts == [bp.FAVICON_SCRIPT]
+    # …and for a video it cannot play (the media probe).
+    assert web.scripts == [bp.FAVICON_SCRIPT, bp.MEDIA_SCRIPT]
     env.views.view_changed("w1")
     env.flush()
-    assert len(env.events("state")) == 1 and len(web.scripts) == 1    # nothing changed
+    assert len(env.events("state")) == 1 and len(web.scripts) == 2    # nothing changed
     web.loading = False
     env.views.view_changed("w1")
     env.flush()
-    assert len(env.events("state")) == 2 and len(web.scripts) == 2    # …and once more, loaded
+    assert len(env.events("state")) == 2 and len(web.scripts) == 4    # …and once more, loaded
     web.url, web.loading = "https://example.com/next", True
     env.views.view_changed("w1")
     env.flush()
-    assert len(web.scripts) == 3
+    assert len(web.scripts) == 6
 
 
 def test_a_web_page_can_only_report_its_icon(env):
@@ -677,6 +678,23 @@ def test_a_web_page_can_only_report_its_icon(env):
                        (bp.HANDLER_NAME, {"favicon": "https://example.com/i.png"})):
         d.chromiumView_didReceiveScriptMessage_body_(web, name, body)
     assert len(env.host.scripts) == before and env.views.enabled and env.mw.opened_external == []
+
+
+def test_a_video_that_cannot_play_is_told_once_per_address(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    web.url = "https://example.com/watch"
+    env.views.view_changed("w1")
+    env.flush()
+    for _ in range(3):
+        d.chromiumView_didReceiveScriptMessage_body_(web, bp.HANDLER_NAME, json.dumps({"media": "unsupported"}))
+    assert env.events("media") == [{"type": "media", "id": "w1"}]
+    web.url = "https://example.com/next"                    # another address: told afresh
+    env.views.view_changed("w1")
+    env.flush()
+    d.chromiumView_didReceiveScriptMessage_body_(web, bp.HANDLER_NAME, json.dumps({"media": "unsupported"}))
+    assert len(env.events("media")) == 2
 
 
 def test_failures_crashes_and_closes_reach_the_host(env):

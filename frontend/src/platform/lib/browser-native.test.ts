@@ -138,6 +138,7 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "close", id: "w3" })).toEqual({ type: "close", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "show", id: "w3" })).toEqual({ type: "show", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "show", id: "../x" })).toBeNull();
+    expect(parseBrowserNativeEvent({ type: "media", id: "w3", extra: "x" })).toEqual({ type: "media", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "key", n: 12, combo: "meta+t" })).toEqual({ type: "key", n: 12, combo: "meta+t" });
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: "data:image/png;base64,iVBORw0KGgo=" })).toEqual({
       type: "shot",

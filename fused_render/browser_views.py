@@ -309,7 +309,7 @@ class _Entry:
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
                  "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
                  "watched", "person_log", "logged_url", "visit", "recent", "recent_url",
-                 "awake", "backstage", "last_frame")
+                 "awake", "backstage", "last_frame", "media_told")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -388,6 +388,8 @@ class _Entry:
         self.backstage = False
         # The frame it was last placed at (`frame` is None while off screen).
         self.last_frame = None
+        # The host was told this address has a video it cannot play.
+        self.media_told = False
 
     def on_screen(self) -> bool:
         """Is this view's box shown to the reader (not hidden, not backstage)?"""
@@ -628,7 +630,7 @@ class _BrowserDelegate(NSObject):
             logger.exception("browser context menu curation failed; keeping %s", identifier)
             return title
 
-    # ---- the web page's own message: its icon, nothing else ----------------------------
+    # ---- the web page's own message: its icon or a video it cannot play, nothing else --
 
     @_sig(b"v@:@@@")
     @_guarded(None)
@@ -636,9 +638,12 @@ class _BrowserDelegate(NSObject):
         owner = self._owner
         if owner is None or str(name) != bp.HANDLER_NAME:
             return
-        href = bp.web_page_message(str(body) if isinstance(body, str) else None)
+        text = str(body) if isinstance(body, str) else None
+        href = bp.web_page_message(text)
         if href is not None:
             owner.view_icon(self._id, href)
+        elif bp.web_media_message(text):
+            owner.view_media(self._id)
 
     # ---- KVO: url, title, history and loading follow the page ---------------------------
 
@@ -1250,9 +1255,13 @@ class BrowserViews:
                 entry.free_download = True
                 entry.dialogs = 0
                 entry.muted = False
+                entry.media_told = False
             entry.probed = url
             try:
                 view.evaluateJavaScript_completionHandler_(bp.FAVICON_SCRIPT, None)
+                # …and the media probe: the bar's line for a video the engine
+                # cannot play (the probe runs once per document).
+                view.evaluateJavaScript_completionHandler_(bp.MEDIA_SCRIPT, None)
             except Exception:  # noqa: BLE001
                 logger.debug("icon probe failed", exc_info=True)
         entry.was_loading = loading
@@ -1272,6 +1281,16 @@ class BrowserViews:
         held, entry.held = entry.held, None
         if held:
             self._emit(held)
+
+    def view_media(self, vid: str) -> None:
+        """A page's word that a video of its cannot play here (`MEDIA_SCRIPT`):
+        told to the host once per address, for the bar's line."""
+        entry = self._views.get(vid)
+        if (entry is None or entry.media_told or entry.deadline is not None
+                or not bp.is_web_url(self._url_of(entry.view))):
+            return
+        entry.media_told = True
+        self._emit({"type": "media", "id": vid})
 
     def view_icon(self, vid: str, href: str) -> None:
         """A page's word on where its icon is — a few per address (a page

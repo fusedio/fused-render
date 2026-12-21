@@ -15065,7 +15065,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   keyboard to the page. Esc steps back as Chrome's (BT-14). ⌘L puts the
   keyboard in it
   from anywhere in the tab, the web page included. A thin line under the bar
-  runs while the page loads (still, under reduced motion).
+  runs while the page loads (still, under reduced motion). When a video or audio
+  element of the page fails on a format the engine cannot play (it has no
+  H.264 or AAC: an MP4 does not play, WebM does), the bar shows one quiet
+  line, "This video uses a format the built-in browser can't play yet.",
+  with "Open in default browser"; it never covers or resizes the page, and
+  goes when the tab moves to another address. A missing file is not such a
+  failure. The page's probe reads no page text and keeps nothing; a player
+  that only tries the format through Media Source and never hands it to an
+  element is not caught.
 - **BT-4 The tab.** Its label is the page's title (the site's host before a
   title arrives), its icon the site's own (a globe until it arrives, asked of
   the page as soon as its head is read). Its address in the host URL follows

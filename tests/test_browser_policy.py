@@ -283,6 +283,23 @@ def test_a_web_page_can_only_say_where_its_icon_is():
         assert bp.web_page_message(body) is None
 
 
+def test_a_web_page_can_only_say_a_video_cannot_play():
+    assert bp.web_media_message(_msg(media="unsupported")) is True
+    for body in (_msg(media="unsupported", extra=1), _msg(media="other"), _msg(favicon="https://a.b/i.png"),
+                 '"media"', "x" * 100, None, 3):
+        assert bp.web_media_message(body) is False
+
+
+def test_the_media_probe_counts_format_failures_only_and_reads_no_text():
+    js = bp.MEDIA_SCRIPT
+    assert "messageHandlers.%s.postMessage" % bp.HANDLER_NAME in js and js.count("postMessage") == 1
+    assert "'error'" in js and ",true)" in js                       # capture phase: error does not bubble
+    assert "NO_SUPPORTED_STREAMS" in js and "Format error" not in js  # a missing file is not a format
+    assert "__fusedMediaWatch" in js                                  # once per document
+    for reads in ("innerText", "textContent", "localStorage", "cookie", "fetch(", "XMLHttpRequest"):
+        assert reads not in js
+
+
 def test_the_icon_probe_posts_on_the_browser_channel_only():
     assert "messageHandlers.%s.postMessage" % bp.HANDLER_NAME in bp.FAVICON_SCRIPT
     assert bp.FAVICON_SCRIPT.count("messageHandlers") == 1

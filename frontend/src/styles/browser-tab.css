@@ -344,9 +344,10 @@
   height: 1px;
 }
 
-/* Browser tabs on, profiles waiting for a restart (D1749): one quiet line in
-   the bar with its action, where the profile circle would be. */
-.browser-restart-line {
+/* Browser tabs on, profiles waiting for a restart (D1749), a video the engine
+   cannot play: one quiet line in the bar with its action. */
+.browser-restart-line,
+.browser-bar-line {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
@@ -355,12 +356,17 @@
   font-size: 12px;
   color: var(--fg-muted);
 }
-.browser-restart-text {
+.browser-restart-text,
+.browser-bar-line-text {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
 }
-.browser-restart-btn {
+.browser-bar-line-text {
+  text-overflow: ellipsis;
+}
+.browser-restart-btn,
+.browser-bar-line-btn {
   flex: 0 0 auto;
   height: 24px;
   min-height: 0;
