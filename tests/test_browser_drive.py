@@ -286,9 +286,16 @@ def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
         assert env.get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if offered else None), kw
 
 
-def test_browser_tools_are_never_pre_allowed():
-    src = open(os.path.join(os.path.dirname(drive.__file__), "claude_agent", "agent.py")).read()
-    assert "browser_read" not in src and "browser_open" not in src
+def test_browser_tools_are_never_pre_allowed(monkeypatch, tmp_path):
+    from test_claude_app_state import _spawn
+
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: True)
+    target = tmp_path / "notes"
+    target.mkdir()
+    argv, _ = _spawn(agent, monkeypatch, target)
+    allowed = argv[argv.index("--allowed-tools") + 1] if "--allowed-tools" in argv else ""
+    assert "browser_" not in allowed
 
 
 # ---- the "being driven" mark ---------------------------------------------------------------
@@ -559,3 +566,34 @@ def test_masks_cover_private_fields_and_never_style_the_page():
 def test_stuck_line_points_at_highlight():
     assert "browser_highlight" in drive.STUCK
     assert set(drive.ACT_OPS) >= {"click", "type", "click_at"}
+
+
+def _argv_prompt(monkeypatch, tmp_path, offered):
+    from test_claude_app_state import _spawn
+
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: offered)
+    target = tmp_path / "notes"
+    target.mkdir(exist_ok=True)
+    argv, _run_dir = _spawn(agent, monkeypatch, target)
+    return agent, argv[argv.index("--append-system-prompt") + 1]
+
+
+def test_the_system_prompt_says_to_use_the_browser_exactly_when_offered(monkeypatch, tmp_path):
+    agent, prompt = _argv_prompt(monkeypatch, tmp_path, True)
+    assert "BROWSER:" in prompt and "USE THE BROWSER" in prompt
+    for name in agent.BROWSER_TOOL_NAMES:
+        assert "mcp__fused_render__" + name in prompt
+    _agent2, prompt = _argv_prompt(monkeypatch, tmp_path, False)
+    assert "BROWSER:" not in prompt and "browser_open" not in prompt
+
+
+def test_every_browser_tool_says_whose_tab_in_its_first_sentence(tmp_path):
+    stub = _Stub()
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin})
+    try:
+        tools = [t for t in s.call("tools/list")["result"]["tools"] if t["name"].startswith("browser_")]
+        assert tools and all("real browser tab in this app" in t["description"].split(". ")[0] for t in tools)
+    finally:
+        s.close()
+        stub.close()
