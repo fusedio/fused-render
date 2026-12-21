@@ -4120,10 +4120,12 @@ def _site_file_web(target: str) -> dict | None:
 def _in_browser_profiles(task_or_row: dict) -> bool:
     """A task whose folder is under `<fused_dir>/browser/` (a browser profile,
     D1741) carries no repo, branch or PR tags: a repo above the workspace
-    would otherwise lend them to every web chat."""
+    would otherwise lend them to every web chat. Only while the Browser tabs
+    switch is on: with it off a `browser/` folder of the user's own keeps its
+    tags (the spelling first, so the switch is read only for those rows)."""
     return browser_profiles.is_under_browser(
         str(task_or_row.get("project") or task_or_row.get("target") or ""),
-        resolve=False)
+        resolve=False) and browser_profiles.enabled()
 
 
 def _place(task: dict) -> None:

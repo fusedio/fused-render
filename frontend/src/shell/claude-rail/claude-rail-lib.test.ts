@@ -1422,4 +1422,25 @@ describe("web chats", () => {
     expect(cut.ours).toEqual([t]);
     expect(cut.rest).toEqual([other, folderChat]);
   });
+
+  it("a site file arriving as the place itself (at.file) never prints .fusedsite", () => {
+    const at = { kind: "file" as const, file: origin, dir: work };
+    const whole = railScope(t, at);
+    expect(whole).toEqual({ kind: "whole", word: "File" });
+    const tags = placeTags(whole, at, { pageRoot: null, here: false, sessionId: "s-1" });
+    expect(tags.map((x) => x.label)).toEqual(["en.wikipedia.org"]);
+    expect(tags[0]!.door?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    expect(chipLabel(whole, at)).toBe("en.wikipedia.org");
+    expect(chipPath(whole, at)).toBe(`${work}/en.wikipedia.org`);
+    expect(chipDoor(whole, at, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    // A site file under a folder place: the where tag, its caption and door.
+    const folder = { kind: "folder" as const, dir: work, word: "Folder" };
+    const under = railScope(t, folder);
+    expect(chipLabel(under, folder)).toBe("en.wikipedia.org");
+    expect(chipPath(under, folder)).toBe(`${work}/en.wikipedia.org`);
+    expect(chipDoor(under, folder, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    const plain = placeTags(under, folder, { pageRoot: null, here: false, sessionId: "s-1" });
+    expect(plain.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
+    expect(JSON.stringify(plain.map((x) => [x.label, x.door?.title]))).not.toContain(".fusedsite");
+  });
 });

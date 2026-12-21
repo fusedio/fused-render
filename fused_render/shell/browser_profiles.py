@@ -55,9 +55,11 @@ GITIGNORE = "*\n"
 CLAUDE_MD = """# Browser profiles
 
 Each folder here is a browser profile kept by the Fused Render app (its name is
-the profile's name). The `*.fusedsite` files are the app's records of the web
-sites visited in that profile, and `.fused/profile.json` marks the folder as a
-profile.
+the profile's name), and `.fused/profile.json` marks the folder as a profile.
+
+The `*.fusedsite` files are the app's browsing records: the web sites visited
+in that profile and the pages last open there. Do not edit them, and do not
+read them unless the user asks you to.
 
 Do not edit, rename or delete these files or folders: the app manages them.
 """
@@ -108,6 +110,32 @@ def is_under_browser(path, resolve: bool = True) -> bool:
         return False
     p, r = real.casefold(), root.casefold().rstrip(os.sep)
     return p == r or p.startswith(r + os.sep)
+
+
+def is_private(path, resolve: bool = True) -> bool:
+    """The privacy guards' question (the LAN door, Share): is `path` browsing
+    data the app keeps? With the Browser tabs switch on: anything under
+    `<fused_dir>/browser/`. With it off: only what lies inside a real profile
+    folder there (one holding its `.fused/profile.json` marker, left from a
+    time the switch was on) — a `browser/` folder of the user's own is theirs,
+    as before profiles existed. Never raises."""
+    if not is_under_browser(path, resolve=resolve):
+        return False
+    if enabled():
+        return True
+    try:
+        real = os.path.abspath(os.path.expanduser(path))
+        root = browser_dir()
+        if resolve:
+            real, root = os.path.realpath(real), os.path.realpath(root)
+    except (OSError, ValueError):
+        return True
+    root = root.rstrip(os.sep)
+    # `is_under_browser` matched case-folded: cut the root off by length.
+    first = real[len(root) + 1:].split(os.sep)[0]
+    if not first:
+        return False
+    return read_marker(os.path.join(root, first)) is not None
 
 
 def registry_path() -> str:
@@ -425,16 +453,21 @@ def resolve(profile_id) -> dict | None:
 
 
 def _ensure_browser_dir() -> str:
-    """`browser/`, made with its `.gitignore` and `CLAUDE.md` when the app
-    makes it. A `browser/` folder that is already there is used as it is."""
+    """`browser/` with its `.gitignore` (`*`: the browsing records never reach
+    a repo above the workspace) and `CLAUDE.md` — each written whenever it is
+    missing, also in a `browser/` folder that was there before profiles. Only
+    called while profiles are live (the switch on). A file already there is
+    left as it is."""
     root = browser_dir()
-    if not os.path.isdir(root):
-        os.makedirs(root, exist_ok=True)
-        for name, text in ((".gitignore", GITIGNORE), ("CLAUDE.md", CLAUDE_MD)):
-            path = os.path.join(root, name)
-            if not os.path.exists(path):
-                with open(path, "w", encoding="utf-8") as fh:
+    os.makedirs(root, exist_ok=True)
+    for name, text in ((".gitignore", GITIGNORE), ("CLAUDE.md", CLAUDE_MD)):
+        path = os.path.join(root, name)
+        if not os.path.lexists(path):
+            try:
+                with open(path, "x", encoding="utf-8") as fh:
                     fh.write(text)
+            except OSError:
+                logger.warning("browser: could not write %s", path, exc_info=True)
     return root
 
 
@@ -464,6 +497,10 @@ def ensure_default() -> dict | None:
         reconcile(force=True)
         row = default_profile()
         if row is not None:
+            try:
+                _ensure_browser_dir()
+            except OSError:
+                logger.warning("browser: could not settle %s", browser_dir(), exc_info=True)
             return row
         name, n = DEFAULT_NAME, 1
         while True:
@@ -832,28 +869,30 @@ def _copy_cookie_jar(root_cache_path: str, store: str) -> None:
 def before_engine_start(root_cache_path: str) -> None:
     """Called once before the engine starts. With the switch on: the first
     profile exists, and — once ever — today's sign-ins (the cookie jar only)
-    are copied into it. Always: the stores of profiles deleted here are
-    removed. Never raises. Records whether profiles are live in this run
-    (`_ENGINE`)."""
+    are copied into it, and the stores of profiles deleted here are removed.
+    With the switch off it does nothing at all (no scan, no registry write,
+    no chat moved): the feature is inert. Never raises. Records whether
+    profiles are live in this run (`_ENGINE`)."""
     live = False
     try:
+        if not enabled():
+            return
         reconcile(force=True)
-        if enabled():
-            row = ensure_default()
+        row = ensure_default()
+        reg = _read_registry()
+        if row is not None and not reg.get("cookies_copied"):
+            store = store_dir(row["id"], root_cache_path)
+            if not os.path.exists(store):
+                try:
+                    os.makedirs(store, mode=0o700)
+                    _copy_cookie_jar(root_cache_path, store)
+                except OSError:
+                    logger.warning("browser: could not copy sign-ins into %s; it "
+                                   "starts signed out", row["name"], exc_info=True)
             reg = _read_registry()
-            if row is not None and not reg.get("cookies_copied"):
-                store = store_dir(row["id"], root_cache_path)
-                if not os.path.exists(store):
-                    try:
-                        os.makedirs(store, mode=0o700)
-                        _copy_cookie_jar(root_cache_path, store)
-                    except OSError:
-                        logger.warning("browser: could not copy sign-ins into %s; it "
-                                       "starts signed out", row["name"], exc_info=True)
-                reg = _read_registry()
-                reg["cookies_copied"] = row["id"]
-                _write_registry(reg)
-            live = row is not None
+            reg["cookies_copied"] = row["id"]
+            _write_registry(reg)
+        live = row is not None
         for pid, entry in list(_read_registry()["profiles"].items()):
             if entry.get("deleted"):
                 purge_store(pid, root_cache_path)

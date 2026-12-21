@@ -8,20 +8,10 @@
 // `browser/` opens in the default profile). Its label everywhere is the site
 // key: the name without the extension (the frontend never computes a key).
 import type { BrowserProfile, BrowserSiteFile, BrowserSiteVisit } from "@platform/lib/api";
+import { isSiteName } from "@platform/lib/web-chat";
 
-export const SITE_EXT = ".fusedsite";
-
-const SITE_RE = /.\.fusedsite$/i;
-
-/** A site file's name (or path): something before `.fusedsite`. */
-export function isSiteName(name: string): boolean {
-  return SITE_RE.test(name);
-}
-
-/** What a name shows: a site file's without its extension, any other as is. */
-export function siteLabel(name: string): string {
-  return isSiteName(name) ? name.slice(0, -SITE_EXT.length) : name;
-}
+// What a site file's name is and shows: ONE copy, in web-chat.
+export { isSiteName, SITE_EXT, siteLabel } from "@platform/lib/web-chat";
 
 function trim(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, "") : p;

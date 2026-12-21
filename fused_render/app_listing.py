@@ -321,6 +321,12 @@ MAX_APP_DEPTH = 3
 _BROWSER_DIR_NAME = "browser"
 
 
+def _profiles_on() -> bool:
+    from fused_render.shell import browser_profiles
+
+    return browser_profiles.enabled()
+
+
 def _is_workspace(root: str) -> bool:
     from fused_render.shell.seed import fused_dir
 
@@ -507,8 +513,11 @@ def _walk_apps(dir_path: str, root: str, depth: int, apps: list[dict],
             continue
         path = os.path.join(dir_path, name)
         # The browser profiles (`<fused_dir>/browser/`, D1741) are never apps
-        # and never walked: one folder per profile, one file per site.
-        if depth == 1 and lowered == _BROWSER_DIR_NAME and _is_workspace(root):
+        # and never walked: one folder per profile, one file per site. Only
+        # while the Browser tabs switch is on — with it off a `browser/`
+        # folder of the user's own is walked like any other.
+        if (depth == 1 and lowered == _BROWSER_DIR_NAME and _is_workspace(root)
+                and _profiles_on()):
             continue
         # BEFORE the first syscall on this path, deliberately: the guard answers
         # with pure string work.

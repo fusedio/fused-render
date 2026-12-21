@@ -107,6 +107,20 @@ export function useBrowserProfiles(): ProfilesState {
   return useSyncExternalStore(subscribeProfiles, profilesState, profilesState);
 }
 
+const OFF_SUBSCRIBE = () => () => {};
+const OFF_SNAPSHOT = (): ProfilesState | null => null;
+
+/** React: the store while `on` (the Browser tabs switch), else null — and
+ *  then nothing is read, so a surface that is there with the switch off
+ *  (Settings, the + menu) never asks the server about profiles. */
+export function useBrowserProfilesWhile(on: boolean): ProfilesState | null {
+  return useSyncExternalStore<ProfilesState | null>(
+    on ? subscribeProfiles : OFF_SUBSCRIBE,
+    on ? profilesState : OFF_SNAPSHOT,
+    on ? profilesState : OFF_SNAPSHOT,
+  );
+}
+
 /** Resolve once the first read has an answer (or after `timeoutMs`). */
 export function whenProfilesKnown(timeoutMs = 3000): Promise<void> {
   if (state.status === "ready" || state.status === "off") return Promise.resolve();
