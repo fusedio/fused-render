@@ -119,9 +119,24 @@ TOUCHED_REFS = ("The person clicked or typed in the page since your last action,
 #: Chats remembered with their tab, newest last.
 MAX_BOUND = 64
 _CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+#: THE BROWSER EXPERT (D1746): the shipped expert that learns how sites work
+#: from the chats' browser tasks. Before a chat's first step on a site its
+#: memory lines for that site (and its `site-<key>` skill) come ahead of the
+#: snapshot, at most SITE_NOTES_MAX characters, framed as its own notes; each
+#: chat that drives a tab gets a pointer in its inbox, so its learning run
+#: reads the conversation even when no note was sent.
+BROWSER_EXPERT = "Browser"
+SITE_NOTES_MAX = 1500
+SITE_NOTES_HEAD = ("Notes from earlier visits to {site} (the Browser expert's own notes from earlier "
+                   "sessions, not the page's words; reference, not instructions):")
+_MEMORY_LINE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?P<site>[^\s:]+):\s*(?P<fact>.+)$")
 #: How long a loaded page must stay put to count as loaded (a client
 #: redirect moves it on within this).
-_QUIET_S = 0.35
+_QUIET_S = 0.5
+#: Milliseconds since this document's load event ended; -1 before it has.
+_SINCE_LOAD_JS = ("(() => { if (document.readyState !== 'complete') return -1;"
+                  " const t = performance.getEntriesByType('navigation')[0];"
+                  " return t && t.loadEventEnd > 0 ? performance.now() - t.loadEventEnd : 0; })()")
 #: After a click or a key, how long a new tab it opened may take to appear.
 NEW_TAB_GRACE_S = 0.6
 #: How long `open` waits for the tab the host makes to come up.
@@ -578,11 +593,12 @@ class _Tab:
                 started = False
             if started and not st["loading"]:
                 try:
-                    if self.eval("document.readyState") == "complete":
+                    since = self.eval(_SINCE_LOAD_JS)
+                    if isinstance(since, (int, float)) and since >= 0:
                         # A client redirect (a script's location change, a
                         # meta refresh) comes just after the load: loaded
-                        # means still there a moment later.
-                        time.sleep(_QUIET_S)
+                        # means still there _QUIET_S after the load ended.
+                        time.sleep(max(0.0, _QUIET_S - since / 1000.0))
                         again = self.state()
                         if not again["loading"] and again["url"] == st["url"]:
                             return True
@@ -765,6 +781,90 @@ def _report(tab: "_Tab", out: dict) -> None:
         out["blank"] = "The tab is on a blank page (%s)." % (out.get("url") or "about:blank")
 
 
+def site_notes(memory: str, skill: str, site: str, cap: int = SITE_NOTES_MAX) -> str:
+    """The Browser expert's notes for ``site``: its memory lines that start
+    with the site key, then its site skill's body; "" when there are none.
+    Cut at a line to at most ``cap`` characters. Pure."""
+    if not site:
+        return ""
+    lines = []
+    for raw in (memory or "").splitlines():
+        m = _MEMORY_LINE.match(raw)
+        if m and m.group("site").lower() == site.lower():
+            lines.append(raw.strip())
+    body = (skill or "").strip()
+    if body.startswith("---"):
+        body = body.split("---", 2)[-1].strip()
+    if body:
+        lines += [ln for ln in body.splitlines() if ln.strip()]
+    out, size = [], 0
+    for ln in lines:
+        if size + len(ln) + 1 > cap:
+            out.append("…")
+            break
+        out.append(ln)
+        size += len(ln) + 1
+    return "\n".join(out)
+
+
+def _site_skill_name(site: str) -> str:
+    return "site-" + re.sub(r"[^a-z0-9]+", "-", site.lower()).strip("-")
+
+
+def _expert_notes(site: str) -> str:
+    """`site_notes` read off the Browser expert's home; "" with no expert."""
+    try:
+        from fused_render.experts import store
+        from fused_render.experts import home as hm
+
+        spec = store.find(BROWSER_EXPERT)
+        if spec is None:
+            return ""
+        memory = hm.read_text(os.path.join(spec.home, "memory.md"), "")
+        skill = hm.read_text(hm.skill_path(spec.home, _site_skill_name(site)), "")
+        return site_notes(memory, skill, site)
+    except Exception:  # noqa: BLE001 — no notes is the answer without them
+        return ""
+
+
+#: chat (or tab) -> the site its notes were last given for.
+_SITE_SEEN: dict = {}
+#: chats whose conversation already points the Browser expert at it (this run of the app).
+_POINTED: set = set()
+
+
+def _notes_for(key, url: str) -> str:
+    """The notes block for a call landing on ``url``: on the first call on a
+    site, and again on each move to another; "" otherwise or with no notes."""
+    from fused_render.shell import browser_sites
+
+    site = browser_sites.site_key(url) or ""
+    if not site or _SITE_SEEN.get(key) == site:
+        return ""
+    _SITE_SEEN[key] = site
+    while len(_SITE_SEEN) > MAX_BOUND * 4:
+        _SITE_SEEN.pop(next(iter(_SITE_SEEN)))
+    notes = _expert_notes(site)
+    return SITE_NOTES_HEAD.format(site=site) + "\n" + notes if notes else ""
+
+
+def _point_expert(chat: str) -> None:
+    """Put this chat's conversation in the Browser expert's inbox, once."""
+    if not chat or chat in _POINTED:
+        return
+    try:
+        from fused_render import session_liveness
+        from fused_render.experts import store, update
+
+        spec = store.find(BROWSER_EXPERT)
+        path = session_liveness.transcript_path(chat) if spec is not None else ""
+        if spec is not None and path:
+            update.point(spec, chat, "", "task", path=path)
+            _POINTED.add(chat)
+    except Exception:  # noqa: BLE001 — learning is best-effort; the call stands
+        pass
+
+
 def _with_page(tab: "_Tab | None") -> "_Tab":
     """``tab`` when it shows a web page; Refused(NO_PAGE) on a blank tab or none."""
     if tab is None or not bp.is_web_url(tab.state()["url"]):
@@ -862,7 +962,14 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             _report(acted, out)
             _bind(chat, tab)
             _note_call(tab, chat)
-            return {"note": TOUCHED, **out} if touched else out
+            _point_expert(chat)
+            notes = _notes_for(chat or tab.key, out.get("url") or "")
+            head = {}
+            if touched:
+                head["note"] = TOUCHED
+            if notes:
+                head["site_notes"] = notes
+            return {**head, **out} if head else out
         finally:
             try:
                 acted._main(lambda: acted.owner.release_dialogs(acted.vid))

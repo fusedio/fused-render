@@ -1,7 +1,8 @@
 """The shipped experts (`shipped/<key>/`: `expert.json`, `subject.md` and `skills/*.md`).
 
-Each is installed once, while Canvases is on: their subjects are canvases and the bucket the S3 tools read,
-which the Canvases switch gates. `<root>/.state/seeded.json` lists the keys installed, so one the
+Each is installed once, while its switch is on: Canvases for most (their subjects are canvases and the bucket
+the S3 tools read, which the Canvases switch gates), Browser tabs for one whose manifest says `"gate":
+"browser_tabs"` (the Browser expert, D1746, whose subject is the browser tools). `<root>/.state/seeded.json` lists the keys installed, so one the
 user deletes stays deleted and one shipped later is still installed; one whose name the user already gave an
 expert of their own is marked done and not installed. Its skills are the files in `skills/` (`# Title`, then a
 `trigger:` line) turned into Claude Code skills whose description is the title and the trigger words. `"folder":
@@ -180,7 +181,13 @@ def _seed() -> None:
     from fused_render import canvases
     from fused_render.shell import prefs
 
-    if not prefs.canvases_enabled():
+    gates = {"canvases": prefs.canvases_enabled(), "browser_tabs": prefs.browser_tabs_enabled()}
+
+    def gate_on(key: str) -> bool:
+        man = hm.read_json(os.path.join(SHIPPED, key, "expert.json"), {})
+        return bool(gates.get(str(man.get("gate") or "canvases")))
+
+    if not any(gates.values()):
         return
     marker = os.path.join(paths.state_root(), "seeded.json")
     ledger = os.path.join(paths.state_root(), "shipped.json")
@@ -188,6 +195,8 @@ def _seed() -> None:
     records = hm.read_json(ledger, {})
     records = records if isinstance(records, dict) else {}
     for key in sorted(set(os.listdir(SHIPPED)) - set(done)):
+        if not gate_on(key):
+            continue  # its switch is off: installed the first pass it is on
         man, subject, skills = _shipped(key)
         done.append(key)
         if store.find(man["name"]):  # the user has one by that name: theirs stands
@@ -202,6 +211,8 @@ def _seed() -> None:
                                                _pieces(man["about"], subject, skills).items()}}
         hm.write_json(ledger, records)
     for key in sorted(set(done) & set(os.listdir(SHIPPED))):
+        if not gate_on(key):
+            continue
         try:
             rec = _refresh(key, records.get(key))
         except Exception:  # noqa: BLE001 - an update is best-effort; the expert as installed still works

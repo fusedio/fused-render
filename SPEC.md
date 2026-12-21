@@ -15371,7 +15371,12 @@ links go to the default browser (§12), and nothing of this section is drawn.
   to the one it came from). A page dialog a call opens is answered, never
   shown: alerts OK, confirms and prompts cancelled unless the call said
   `accept`; its text is in the answer. A load that fails or lands blank is
-  said in the answer. "On screen" is the
+  said in the answer. A shipped Browser expert (seeded only with browser
+  tabs on) learns how sites work: before a chat's first step on a site, and
+  on each move to another, the answer starts with its notes for that site
+  (`site_notes`, its own words from earlier sessions, at most 1,500
+  characters); each chat that drives a tab points its inbox at the
+  conversation, and the chat is asked for a short `expert_note` (D1746). "On screen" is the
   shown tab of the key window, else the main, else the frontmost, counted
   while its picture or the host's UI stands in for it. `browser_open` loads
   in that tab, a blank one included; with no browser tab on screen it shows

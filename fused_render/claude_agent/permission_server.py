@@ -1626,7 +1626,12 @@ BROWSER_INSTRUCTIONS = (
     "forms, comparisons) instead of answering from memory or saying you cannot "
     "browse, and do the steps yourself rather than describing them. Stop only "
     "at passwords, payment details and a final irreversible submit: there, "
-    "point at it with browser_highlight and ask.")
+    "point at it with browser_highlight and ask. A tool answer may start with "
+    "site_notes: the Browser expert's notes from earlier visits to that site; "
+    "use them. When a browser task ends, or you had to work around something, "
+    "send the Browser expert one short expert_note: the site, what you were "
+    "doing, what worked, what failed and the way round, what you handed to the "
+    "person; never personal data.")
 
 _BROWSER_COMMON = (
     " Acts on this chat's browser tab in the Fused Render app (the tab it was "
@@ -1673,7 +1678,9 @@ BROWSER_SCHEMAS = [
             "Read the page in the person's browser tab. You CAN browse the web: "
             "use the browser_* tools by default for anything live web content "
             "could answer or do (look-ups, prices, availability, news, docs, "
-            "forms, comparisons), and do the steps yourself. The element list is capped; "
+            "forms, comparisons), and do the steps yourself. After a browser task, "
+            "send the Browser expert a short expert_note on how the site worked. "
+            "The element list is capped; "
             "pass offset for the next ones, or use browser_find." + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
             "offset": {"type": "integer", "description": "List the elements from this index on."}}},
