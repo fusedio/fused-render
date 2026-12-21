@@ -33,7 +33,8 @@
 // selected, the list down and the page loading underneath; that automatic
 // first load (redirects included) is no visit. The mark goes at the first
 // navigation the reader makes; a reload or a restore still carrying it is a
-// start page again.
+// start page again. A tab that mounts BLANK (no `url`) becomes one too — but
+// an adopted popup, which opened blank to set its own location, stays blank.
 //
 // THE FIELD'S CLICKS, AS CHROME'S (D1740; omnibox_view_views.cc): a click
 // while the field does not have the keyboard selects it all on release (a
@@ -56,6 +57,7 @@ import {
   adoptIdOf,
   annLayerRootOf,
   annRoundOn,
+  blankStartUrl,
   browserPageUrl,
   chatOf,
   DRIVEN_PHRASE,
@@ -133,11 +135,23 @@ function iconLink(): HTMLLinkElement | null {
 export default function BrowserPage({ home = null }: { home?: string | null }) {
   const api = useMemo(browserApi, []);
   const canvasesOn = useCanvasesFeature();
-  // Fixed at mount: the view this page shows, and the url it is made on.
+  // Fixed at mount: the view this page shows, and the url it is made on. A
+  // BLANK TAB THE READER LANDS ON (BT-2, D1740: one saved before the start
+  // page and restored, reopened, switched to another profile, from a door
+  // that still builds a blank address) is the start page, as a new tab is —
+  // never an adopted popup, which opened blank and sets its own location
+  // (`blankStartUrl`). Only with the host's browser api (the flag on).
   const boot = useMemo(() => {
     const adopted = adoptIdOf(location.href);
-    const url = webUrlOf(location.href);
-    return { id: adopted ?? newViewId(), adopt: adopted !== null, url, start: !!url && adopted === null && isStartPage(location.href) };
+    const becomes = api ? blankStartUrl(location.href) : null;
+    const at = becomes ?? location.href;
+    const url = webUrlOf(at);
+    return { id: adopted ?? newViewId(), adopt: adopted !== null, url, start: !!url && adopted === null && isStartPage(at), becomes };
+  }, []);
+  // …its address says so before anything reads it (the profile's write-in,
+  // the attach, the host's `_tabs`): written before the passive effects.
+  useLayoutEffect(() => {
+    if (boot.becomes) history.replaceState(history.state, "", boot.becomes);
   }, []);
 
   // `url` is the page's own address (what reload and "Open in default

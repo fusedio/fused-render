@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import {
   adoptIdOf,
   blankLike,
+  blankStartUrl,
   browserPageUrl,
   chatOf,
   isStartPage,
@@ -130,6 +131,23 @@ describe("the start page (D1740)", () => {
     expect(isStartPage(attached)).toBe(true);
     expect(chatOf(attached)).toBe("s1");
     expect(isStartPage(browserPageUrl("https://a.com/", { ...keptOf(page), start: false }))).toBe(false);
+  });
+
+  test("a blank tab becomes it, profile and chat kept; a web page, an adopted popup or another page never", () => {
+    expect(blankStartUrl("/browser")).toBe(startPageUrl(null));
+    expect(blankStartUrl(browserPageUrl(null, { profile: P }))).toBe(startPageUrl(P));
+    expect(blankStartUrl("http://127.0.0.1:1/browser?profile=" + P + "#x")).toBe(startPageUrl(P));
+    const chat = blankStartUrl(browserPageUrl(null, { profile: P, chat: "s1" }));
+    expect(chat).toBe(browserPageUrl(START_PAGE_URL, { profile: P, chat: "s1", start: true }));
+    expect(isStartPage(chat!)).toBe(true);
+    // Not a web page: blank too.
+    expect(blankStartUrl("/browser?url=" + encodeURIComponent("javascript:alert(1)"))).toBe(startPageUrl(null));
+    // A popup native made, waiting for its own location: stays blank.
+    expect(blankStartUrl(browserPageUrl(null, { profile: P, adopt: "p4" }))).toBeNull();
+    expect(blankStartUrl(browserPageUrl("https://a.com/", { profile: P }))).toBeNull();
+    expect(blankStartUrl(startPageUrl(P))).toBeNull();
+    expect(blankStartUrl("/home")).toBeNull();
+    expect(blankStartUrl("/browser-history?profile=" + P)).toBeNull();
   });
 
   test("never part of which page a tab is on", () => {
