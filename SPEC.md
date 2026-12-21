@@ -15362,7 +15362,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
   a real click at the element's centre, so boxes with click handlers work),
-  `browser_type` (never a password or payment card field), `browser_select`,
+  `browser_type` (never a password or payment card field; a one-time code
+  or PIN field only with `user_asked: true`, see below), `browser_select`,
   `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
   `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
   The snapshot also lists boxes a pointer cursor marks as clickable.
@@ -15457,7 +15458,16 @@ links go to the default browser (§12), and nothing of this section is drawn.
   address, or a picture of the visible part has been scrolled away from).
   `browser_press` types no character into such a field, nor into a focused
   field it cannot check. A click, type or point that fails or is refused ends with a line
-  pointing the model at `browser_highlight`, which can pulse (D1745).
+  pointing the model at `browser_highlight`, which can pulse (D1745). A one-time
+  code or PIN field is the person's to fill: `browser_type` there is refused
+  with "call browser_highlight on it with a short label and ask the person to
+  type it; type there only when the person explicitly asked you to type that
+  code", and `browser_type` with `user_asked: true` (the person's explicit
+  request only) types it. A password or card field stays refused with it. The
+  typed code is never logged or kept; that answer shows "[code hidden]" in its
+  place, no snapshot or `browser_find` shows such a field's value (the page's
+  own field rules decide, as for the masks), and screenshots cover it. The
+  tools' descriptions and the appended system prompt say the same (D1750).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
   how you use sites from what you click and where you go in browser tabs.

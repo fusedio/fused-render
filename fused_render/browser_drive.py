@@ -12,8 +12,10 @@ OPS (stable names; the tool is `browser_<op>`; every op answers a snapshot):
                            beyond the snapshot's cap (`found`), with refs
   click  {ref | text}      click that element (by `text`: the first `find`
                            hit), real mouse at its centre, wait
-  type   {ref, text, submit?}  focus that field, insert the text, Enter when
-                           `submit`, wait (never a password or card field)
+  type   {ref, text, submit?, user_asked?}  focus that field, insert the
+                           text, Enter when `submit`, wait (never a password
+                           or card field; a one-time code or PIN field only
+                           with `user_asked`, else CODE_FIELD)
   select {ref, option}     choose an option of a native <select>
   press  {key}             one key ("Enter", "Escape", "Tab", "ArrowDown",
                            "Shift+Tab"…) to the focused element
@@ -125,6 +127,18 @@ ACT_OPS = ("click", "type", "select", "hover", "click_at", "press")
 PRESS_OPS = ("click", "press", "type", "click_at")
 STUCK = ("If you cannot do this yourself, call browser_highlight on the element with a "
          "short label and ask the person to do it.")
+#: A one-time code or PIN field (D1750): the person types it, the chat points
+#: at it; it types there only when the person asked it to type that code.
+CODE_FIELD = ("That is a one-time code or PIN field: call browser_highlight on it with a short "
+              "label (like \"Type the code here\") and ask the person to type it themselves. "
+              "Type there only when the person explicitly asked you to type that code: then call "
+              "browser_type again with user_asked: true.")
+CODE_FOCUSED = ("The focused field is a one-time code or PIN field: call browser_highlight on it "
+                "with a short label and ask the person to type it themselves. Only when the person "
+                "explicitly asked you to type that code, use browser_type on its ref with "
+                "user_asked: true.")
+#: What stands in a type answer for the code the chat typed (D1750).
+CODE_HIDDEN = "[code hidden]"
 #: A screenshot's longest side, in image pixels, and its JPEG quality.
 SHOT_MAX_SIDE = 1400
 SHOT_QUALITY = 0.7
@@ -249,28 +263,49 @@ _PRIVATE_FIELD = re.compile(r"password|passcode|one.?time|\botp\b|card.?num|card
                             r"\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp|\bpin\b|\bssn\b", re.I)
 
 
-def redact(elements: list) -> list:
+def redact(elements: list, private_refs=()) -> list:
     """The snapshot's elements with what a private field holds taken out:
     a password, card or one-time-code field says only whether it is empty
-    (the bots' snapshot reports a field's value). Pure."""
+    (the bots' snapshot reports a field's value, and an unlabelled field's
+    text is its value). ``private_refs``: the refs the page itself calls
+    private (`_PRIVATE_REFS_JS`, `_SENSITIVE_FN`'s rules). Pure."""
     out = []
     for e in elements or []:
         if isinstance(e, dict) and "value" in e and (
-                (e.get("type") or "").lower() == "password"
+                e.get("ref") in private_refs
+                or (e.get("type") or "").lower() == "password"
                 or _PRIVATE_FIELD.search(" ".join(str(e.get(k) or "") for k in ("name", "text", "autocomplete")))):
+            value = str(e.get("value") or "")
             e = {k: v for k, v in e.items() if k != "value"}
+            if value and value in str(e.get("text") or ""):
+                e.pop("text", None)
         out.append(e)
     return out
 
 
+def scrub(obj, secret: str):
+    """``obj`` (a type answer) with every copy of ``secret`` (the code the chat
+    just typed on the person's word, D1750) replaced by CODE_HIDDEN, however
+    the page echoes it. Pure."""
+    if not secret:
+        return obj
+    if isinstance(obj, str):
+        return obj.replace(secret, CODE_HIDDEN)
+    if isinstance(obj, list):
+        return [scrub(v, secret) for v in obj]
+    if isinstance(obj, dict):
+        return {k: scrub(v, secret) for k, v in obj.items()}
+    return obj
+
+
 def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False,
-                   offset: int = 0) -> dict:
+                   offset: int = 0, private_refs=()) -> dict:
     """The snapshot (module docstring) from the page's url/title, the merged
     element records and its visible text; `offset`: the elements from there."""
     from fused_render.bots.tools import element_lines
 
     text = text if isinstance(text, str) else ""
-    els = [e for e in redact(elements) if isinstance(e, dict) and e.get("ref")]
+    els = [e for e in redact(elements, private_refs) if isinstance(e, dict) and e.get("ref")]
     offset = max(0, int(offset or 0))
     shown = els[offset:offset + MAX_ELEMENTS]
     out = {"url": (where or {}).get("url") or "", "title": (where or {}).get("title") or "",
@@ -454,9 +489,11 @@ _FIND_FN = r"""function(q, limit) {
   const ACT = 'a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=option],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[onclick]';
   const clickable = e => { for (let a = e, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) {
     if (a.matches(ACT) || getComputedStyle(a).cursor === 'pointer') return a; } return null; };
+  // A private field's value is never matched nor answered (D1750).
+  const SENS = __SENSITIVE_FN__;
+  const val = e => (typeof e.value === 'string' && !SENS.call(e)) ? e.value : null;
   const holds = e => {
-    const bits = [e.getAttribute('aria-label'), e.getAttribute('title'), e.placeholder,
-                  (typeof e.value === 'string') ? e.value : null];
+    const bits = [e.getAttribute('aria-label'), e.getAttribute('title'), e.placeholder, val(e)];
     let own = ''; for (const c of e.childNodes) if (c.nodeType === 3) own += c.nodeValue;
     bits.push(own);
     const it = e.innerText || '';
@@ -480,7 +517,7 @@ _FIND_FN = r"""function(q, limit) {
     if (!ref) { ref = 'sb' + (++n); target.setAttribute('data-sb-ref', ref); }
     const r = target.getBoundingClientRect();
     const tag = target.tagName.toLowerCase();
-    const o = {ref, tag, text: (target.innerText || target.value || target.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80)};
+    const o = {ref, tag, text: (target.innerText || val(target) || target.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80)};
     if (target.type && typeof target.type === 'string' && tag !== 'a' && tag !== 'button') o.type = target.type;
     if (target.name && typeof target.name === 'string') o.name = target.name;
     if (target !== el || target.matches(ACT) || getComputedStyle(target).cursor === 'pointer') o.role = 'clickable';
@@ -504,6 +541,20 @@ _SENSITIVE_FN = r"""function() {
   if (ac.indexOf('one-time-code') >= 0 || /(\botp\b|one.?time|passcode|\bpin\b|\bssn\b)/.test(hint)) return 'code';
   return '';
 }"""
+
+_FIND_FN = _FIND_FN.replace("__SENSITIVE_FN__", _SENSITIVE_FN)
+
+#: The refs of the stamped fields `_SENSITIVE_FN` calls private (the top
+#: document and its open shadow roots), so a snapshot never shows what such a
+#: field holds, whatever its hints the element record kept (D1750).
+_PRIVATE_REFS_JS = r"""(() => {
+  const S = """ + _SENSITIVE_FN + r""", out = [];
+  const walk = root => root.querySelectorAll('input[data-sb-ref], textarea[data-sb-ref], [contenteditable][data-sb-ref], [role=textbox][data-sb-ref]')
+    .forEach(el => { if (S.call(el)) out.push(el.getAttribute('data-sb-ref')); });
+  walk(document);
+  document.querySelectorAll('*').forEach(e => { if (e.shadowRoot) walk(e.shadowRoot); });
+  return out;
+})()"""
 
 #: HIGHLIGHT (D1745): a numbered ring round the element, with an optional
 #: short label, for the person. The cursor's rules (`_CURSOR_FN`): one host
@@ -995,8 +1046,14 @@ class _Tab:
         except RuntimeError:
             pass  # a page that refuses it lists its buttons and links alone
         text = self.eval(_text_js()) or ""
+        private: list = []
+        if any(isinstance(e, dict) and e.get("value") for e in elements):
+            try:
+                private = list(self.eval(_PRIVATE_REFS_JS) or [])
+            except RuntimeError:
+                private = []
         where = self.ops._where(self.ws) or {}
-        return shape_snapshot(where, elements, text, loading, offset)
+        return shape_snapshot(where, elements, text, loading, offset, set(private))
 
     def find(self, query: str, limit: int = MAX_FOUND) -> list:
         """`_FIND_FN` on the page: the elements holding ``query``, stamped."""
@@ -1572,7 +1629,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             if chat:
                 _LAST_CALL[chat] = time.monotonic()
     except Refused as exc:
-        if op in ACT_OPS and exc.status in (403, 404) and STUCK not in str(exc):
+        if op in ACT_OPS and exc.status in (403, 404) and "browser_highlight" not in str(exc):
             raise Refused("%s %s" % (exc, STUCK), exc.status) from None
         raise
     except TimeoutError as exc:
@@ -1615,6 +1672,8 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
         if not isinstance(text, str) or len(text) > MAX_TYPE:
             raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
         a["text"], a["submit"] = text, bool(body.get("submit"))
+        # Only the person's own request opens a one-time code / PIN field (D1750).
+        a["user_asked"] = body.get("user_asked") is True
     if op == "highlight":
         if body.get("ref") is not None or not isinstance(body.get("text"), str):
             a["ref"] = check_ref(body.get("ref"))
@@ -1937,6 +1996,8 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
             raise Refused("That is a password field: the person types passwords themselves.", 403)
         if kind == "card":
             raise Refused("That is a payment card field: the person types card details themselves.", 403)
+        if kind == "code" and not a.get("user_asked"):
+            raise Refused(CODE_FIELD, 403)
         tab.cursor(ref)
         tab.on_ref(ref, bb._TYPE_FN)
         tab.ws.call("Input.insertText", text=text)
@@ -1950,7 +2011,8 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
                 tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
                             windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
         settled = tab.settle(ACTION_SETTLE_S, before) if a["submit"] else tab.settle(1.0)
-        return tab.snapshot(loading=not settled)
+        out = tab.snapshot(loading=not settled)
+        return scrub(out, text) if kind == "code" else out
     if op == "select":
         tab.cursor(a["ref"])
         res = tab.on_ref(a["ref"], bb._SELECT_FN, (a["option"],)) or {}
@@ -1963,8 +2025,10 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         events = key_strokes(a["key"])
         if press_types(events):
             focus = tab.eval(_FOCUS_KIND_JS) or ""
-            if focus in ("password", "card", "code"):
-                raise Refused("The focused field is a password, payment card, one-time code or PIN field: "
+            if focus == "code":
+                raise Refused(CODE_FOCUSED, 403)
+            if focus in ("password", "card"):
+                raise Refused("The focused field is a password or payment card field: "
                               "the person types it themselves.", 403)
             if focus in ("frame", "closed"):
                 raise Refused("The focused field is out of reach and cannot be checked, so no text was typed: "

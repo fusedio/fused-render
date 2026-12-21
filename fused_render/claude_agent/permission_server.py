@@ -1666,7 +1666,7 @@ def _handle_browser(name: str, args: dict) -> dict:
     if chat:
         body["chat"] = chat
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
-                "accept", "pulse", "full_page", "x", "y", "which"):
+                "accept", "pulse", "full_page", "x", "y", "which", "user_asked"):
         if key in args:
             body[key] = args[key]
     try:
@@ -1754,7 +1754,10 @@ BROWSER_SCHEMAS = [
             "Type text into a field of the page in the person's real browser tab in this app (it replaces what the field "
             "holds), press Enter when submit is true, and read the page again. "
             "Never a password or payment card field: the person types those "
-            "themselves (point at it with browser_highlight)." + _BROWSER_COMMON),
+            "themselves (point at it with browser_highlight). A one-time code or PIN "
+            "field: highlight it with browser_highlight and a short label so the person "
+            "types it, and type there only when the person explicitly asked you to type "
+            "that code (then pass user_asked: true)." + _BROWSER_COMMON),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1762,6 +1765,9 @@ BROWSER_SCHEMAS = [
                 "text": {"type": "string", "description": "The text to type."},
                 "submit": {"type": "boolean", "description": "Press Enter after typing."},
                 "accept": {"type": "boolean", "description": "Answer OK to a confirm dialog the submit opens."},
+                "user_asked": {"type": "boolean", "description": (
+                    "True only when the person explicitly asked you to type this one-time code or "
+                    "PIN; opens a one-time code / PIN field, never a password or card field.")},
             },
             "required": ["ref", "text"],
         },
@@ -1778,7 +1784,10 @@ BROWSER_SCHEMAS = [
         "name": "browser_press",
         "description": (
             "Press one key in the person's real browser tab in this app, on the focused element: \"Enter\", "
-            "\"Escape\", \"Tab\", \"ArrowDown\", \"Shift+Tab\"…" + _BROWSER_COMMON),
+            "\"Escape\", \"Tab\", \"ArrowDown\", \"Shift+Tab\"… It never types into a password, card, "
+            "one-time code or PIN field; for a code or PIN, highlight the field with "
+            "browser_highlight and a short label so the person types it (browser_type with "
+            "user_asked: true only when they explicitly asked you to type it)." + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
             "key": {"type": "string", "description": "The key, with modifiers joined by +."},
             "accept": {"type": "boolean", "description": "Answer OK to a confirm dialog the key opens."}},

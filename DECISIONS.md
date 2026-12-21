@@ -6338,7 +6338,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748.
+Amended by D1748, D1750.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6358,3 +6358,8 @@ Amends D1745.
 ## D1749: Turning Browser tabs on mid-run asks to restart for profiles (2026-12-21)
 - **Decision.** Switching Browser tabs on while this run's engine started without profiles asks at once: "Restart to finish turning on Browser tabs?", Restart now / Later. Restart now is the existing same-version relaunch (`relaunch?reason=browser`, ignored by a process with profiles live): windows come back from the snapshot, running chats continue in their hosts. Later keeps today's state; the settings row and every browser tab's bar then carry the line and a Restart now. Never without the click; turning it off asks nothing.
 - **Why.** Owner, 2026-12-21, after a teammate opened a tab with no profile circle: "when we turn the flag on i think we should restart it as well".
+
+## D1750: One-time code and PIN fields: the chat highlights them; it types a code only when the person asks (2026-12-22)
+Amends D1745.
+- **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
+- **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.

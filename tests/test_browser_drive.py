@@ -235,6 +235,8 @@ def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
         path, headers, body = stub.requests[-1]
         assert path == "/api/browser/drive" and headers.get("X-Fused") == "1"
         assert body == {"op": "type", "ref": "sb3", "text": "hi", "submit": True}
+        _call(s, "browser_type", {"ref": "sb3", "text": "4829", "user_asked": True})
+        assert stub.requests[-1][2] == {"op": "type", "ref": "sb3", "text": "4829", "user_asked": True}
         _call(s, "browser_back")
         assert stub.requests[-1][2] == {"op": "back"}
     finally:
@@ -790,3 +792,114 @@ def test_a_background_tab_that_does_not_answer_fails_fast():
     assert "browser_show" in drive.BACKGROUND_STUCK
     owner.raw[0]["shown"] = True
     drive._ping(drive._Tab(owner, "w1", _main))          # a shown tab is not pinged
+
+
+# ---- one-time code / PIN fields: highlight, type only on the person's word (D1750) ----------
+
+
+class _FieldTab:
+    """A tab whose field ``kind`` (`_SENSITIVE_FN`'s answer) takes typed text,
+    and whose page echoes it everywhere a page could."""
+
+    def __init__(self, kind, focus=""):
+        self.kind, self.focus, self.typed = kind, focus, []
+        tab = self
+
+        class _Ws:
+            def call(self, method, **params):
+                if method == "Input.insertText":
+                    tab.typed.append(params["text"])
+                return {}
+
+        self.ws = _Ws()
+
+    def on_ref(self, ref, fn, args=()):
+        if fn == drive._SENSITIVE_FN:
+            return self.kind
+        return "".join(self.typed)  # the field reads back what was typed
+
+    def cursor(self, ref):
+        pass
+
+    def state(self):
+        return {"url": "https://bank.example/verify", "shown": True}
+
+    def settle(self, *a, **k):
+        return True
+
+    def eval(self, js):
+        return self.focus
+
+    def snapshot(self, loading=False):
+        code = "".join(self.typed)
+        return {"url": "https://bank.example/verify?c=" + code, "title": "Verify " + code,
+                "text": "You entered " + code, "elements": ["sb1 input name=code \"%s\"" % code]}
+
+
+def test_a_code_field_is_refused_with_the_highlight_rule_unless_the_person_asked():
+    a = drive.check_args("type", {"ref": "sb1", "text": "482913"})
+    assert a["user_asked"] is False
+    tab = _FieldTab("code")
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("type", tab, a)
+    msg = str(exc.value)
+    assert exc.value.status == 403 and msg == drive.CODE_FIELD and not tab.typed
+    assert "browser_highlight" in msg and "user_asked: true" in msg and "explicitly asked" in msg
+    # Only a literal true opens it.
+    assert drive.check_args("type", {"ref": "sb1", "text": "1", "user_asked": "yes"})["user_asked"] is False
+
+
+def test_on_the_persons_word_the_code_is_typed_and_never_echoed():
+    a = drive.check_args("type", {"ref": "sb1", "text": "482913", "user_asked": True})
+    tab = _FieldTab("code")
+    out = drive._run("type", tab, a)
+    assert tab.typed == ["482913"]
+    assert "482913" not in json.dumps(out) and drive.CODE_HIDDEN in out["text"]
+
+
+@pytest.mark.parametrize("kind", ["password", "card"])
+def test_user_asked_never_opens_a_password_or_card_field(kind):
+    a = drive.check_args("type", {"ref": "sb1", "text": "hunter2", "user_asked": True})
+    tab = _FieldTab(kind)
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("type", tab, a)
+    assert exc.value.status == 403 and not tab.typed and "user_asked" not in str(exc.value)
+
+
+def test_press_into_a_focused_code_field_points_at_highlight_and_type():
+    tab = _FieldTab("", focus="code")
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("press", tab, drive.check_args("press", {"key": "7"}))
+    assert str(exc.value) == drive.CODE_FOCUSED and "browser_highlight" in drive.CODE_FOCUSED
+    tab.focus = "password"
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("press", tab, drive.check_args("press", {"key": "7"}))
+    assert "user_asked" not in str(exc.value)
+
+
+def test_page_called_private_fields_and_unlabelled_values_stay_out_of_the_snapshot():
+    els = [{"ref": "sb1", "tag": "input", "type": "text", "name": "f1", "text": "482913", "empty": False,
+            "value": "482913"},
+           {"ref": "sb2", "tag": "input", "type": "text", "name": "otp", "text": "Code", "empty": False,
+            "value": "1234"},
+           {"ref": "sb3", "tag": "input", "type": "text", "name": "note", "text": "hello", "empty": False,
+            "value": "hello"}]
+    blob = " ".join(drive.shape_snapshot({}, els, "", private_refs={"sb1"})["elements"])
+    assert "482913" not in blob and "1234" not in blob and "Code" in blob and "hello" in blob
+    assert drive.scrub({"a": ["x 99 y", {"b": "99"}], "n": 3}, "99") == {
+        "a": ["x %s y" % drive.CODE_HIDDEN, {"b": drive.CODE_HIDDEN}], "n": 3}
+    # browser_find neither matches nor answers a private field's value.
+    assert "__SENSITIVE_FN__" not in drive._FIND_FN and "!SENS.call(e)" in drive._FIND_FN
+    assert drive._SENSITIVE_FN in drive._PRIVATE_REFS_JS and "shadowRoot" in drive._PRIVATE_REFS_JS
+
+
+def test_the_code_rule_is_in_the_tools_and_the_system_prompt(monkeypatch, tmp_path):
+    from fused_render.claude_agent import permission_server as ps
+
+    schemas = {t["name"]: t for t in ps.BROWSER_SCHEMAS}
+    for name in ("browser_type", "browser_press"):
+        d = schemas[name]["description"]
+        assert "one-time code or PIN" in d and "browser_highlight" in d and "user_asked" in d
+    assert schemas["browser_type"]["inputSchema"]["properties"]["user_asked"]["type"] == "boolean"
+    _agent2, prompt = _argv_prompt(monkeypatch, tmp_path, True)
+    assert "one-time code or PIN field" in prompt and "user_asked: true" in prompt
