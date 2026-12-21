@@ -234,6 +234,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // A press on the field under way, and whether its release selects it all.
   const fieldPress = useRef(false);
   const selectOnRelease = useRef(false);
+  // Where the press that may select all landed: a release far from it was a drag.
+  const pressAt = useRef<{ x: number; y: number } | null>(null);
   // The field is selected whole after the next render (Esc's revert).
   const selectAllNext = useRef(false);
   // A pointer press under way in this page, and the page focusing its own
@@ -779,13 +781,17 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         refocus.current = false;
       }, 0);
     };
-    const onRelease = () => {
+    const onRelease = (e: MouseEvent) => {
       fieldPress.current = false;
       const input = inputRef.current;
+      const at = pressAt.current;
+      pressAt.current = null;
       if (!selectOnRelease.current || !input) return;
       selectOnRelease.current = false;
-      // A drag that selected something keeps it.
-      if (document.activeElement === input && input.selectionStart === input.selectionEnd) input.select();
+      // A drag keeps what it selected; a plain click selects all — whatever
+      // selection the field still held from before it lost the keyboard.
+      const dragged = !!at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4;
+      if (document.activeElement === input && !dragged) input.select();
     };
     window.addEventListener("blur", onWinBlur);
     window.addEventListener("focus", onWinFocus);
@@ -862,6 +868,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     const had = fieldFocus.current && document.activeElement === input && document.hasFocus();
     fieldPress.current = true;
     selectOnRelease.current = (e.button === 0 || e.button === 2) && !had;
+    pressAt.current = { x: e.clientX, y: e.clientY };
     fieldFocus.current = true;
   };
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {
