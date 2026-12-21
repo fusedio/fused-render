@@ -345,7 +345,7 @@
 }
 
 /* The chat's browser tools are driving this tab (D1745): a slim line under
-   the bar, gone when they let go. Its dot is the strip's `.ws-tab-drive`. */
+   the bar, gone when they let go; the strip outlines the tab (`.is-driven`). */
 .browser-drive-bar {
   flex: 0 0 auto;
   display: flex;
@@ -379,4 +379,11 @@
   padding: 0 8px;
   font-size: 12px;
   line-height: 18px;
+}
+
+/* …and a full border round the page area: drawn in the content's own padding,
+   so the slot (and the web view over it) sits inside it, never under it. */
+.browser-content.is-driven {
+  padding: 2px;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }

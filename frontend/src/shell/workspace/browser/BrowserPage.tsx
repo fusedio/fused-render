@@ -1067,7 +1067,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           )}
         </div>
       )}
-      <div id="content" className="browser-content">
+      <div id="content" className={"browser-content" + (driveOn ? " is-driven" : "")}>
         <div
           ref={slotRef}
           className="browser-slot"

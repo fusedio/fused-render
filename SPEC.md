@@ -15350,9 +15350,28 @@ links go to the default browser (§12), and nothing of this section is drawn.
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
   desktop app, the Claude chat may read the browser tab on screen and act in
   it through tools the person approves on the card (none is pre-allowed):
-  `browser_read`, `browser_open` (http(s) only, never the app's own address),
-  `browser_click` and `browser_type` (by an element ref from the last
-  snapshot; never a password field) and `browser_back`. "On screen" is the
+  `browser_read` (with an offset for more elements), `browser_open` (http(s)
+  only, never the app's own address), `browser_find` (elements holding a
+  text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
+  a real click at the element's centre, so boxes with click handlers work),
+  `browser_type` (never a password or payment card field), `browser_select`,
+  `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
+  `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
+  The snapshot also lists boxes a pointer cursor marks as clickable.
+  `browser_highlight` draws a numbered ring (and a short label) round an
+  element for the person, under the cursor's rules (no input, in neither
+  the snapshot's text nor its elements); it goes when they press in it,
+  on a navigation or after 20 s. The chat is told to use the tools by
+  default for anything live web content could answer or do, to do the
+  steps itself, and to stop only at passwords, payment details and a final
+  irreversible submit, where it highlights and asks. A call waits for the
+  final page through server and client redirects. A click or key that
+  opens a new tab (`target=_blank`, `window.open`) counts as a press for
+  the tab gate, and the chat follows the new tab (`browser_back` returns
+  to the one it came from). A page dialog a call opens is answered, never
+  shown: alerts OK, confirms and prompts cancelled unless the call said
+  `accept`; its text is in the answer. A load that fails or lands blank is
+  said in the answer. "On screen" is the
   shown tab of the key window, else the main, else the frontmost, counted
   while its picture or the host's UI stands in for it. `browser_open` loads
   in that tab, a blank one included; with no browser tab on screen it shows
@@ -15363,14 +15382,27 @@ links go to the default browser (§12), and nothing of this section is drawn.
   with refs); `fused_render/browser_drive.py` documents its shape. Page text
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
-  a call runs, and for 4 s after the last one, the driven tab wears a dot on
-  its icon's lower corner in the strip (shown or not) and its page a line
-  under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
+  a call runs, and for 4 s after the last one, the driven tab wears a full
+  accent outline in the strip (shown or not), its page area a border of
+  the same (the web view inside it) and a line under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
   it ends the chat's turn); after the last call both stay while that
   chat's turn runs and go when it ends or Stop is pressed. Before a click
   or a type on a tab the person can see, a small pointer glides to the
   element and pulses; it takes no input, is in neither the snapshot's text
-  nor its elements, and goes 3 s after the last action. A chat is bound to the tab
+  nor its elements, and goes 3 s after the last action. A real click or
+  key press of the person's in the chat's tab since its last call (not the
+  tools' own input, not switching tabs) never stops it: the next answer
+  starts with a line saying so over a fresh snapshot, and an op by ref is
+  refused with "call browser_read" instead of acting on refs read before
+  the touch. The panel's home
+  over a web tab with a page lists Quick actions under the composer
+  ("Summarise this page", "What can I do on this page?", "List the main
+  links"): one tap starts a Claude chat on the tab with that prompt. The
+  chat is told up front that it can browse (the tool server's instructions,
+  the tools' descriptions, and on a web tab its first note). A chat started
+  on a browser tab (its address carries `chat=`, which the host's sync
+  reports per view) acts on that tab whatever is on screen. A chat
+  is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so

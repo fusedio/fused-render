@@ -93,10 +93,10 @@ def test_sync_normalizes_each_view():
     w1, w2, w3 = msg["views"]
     assert w1 == {"id": "w1", "url": "https://github.com/", "rect": (200, 36, 800, 600),
                   "holes": [(180, 120, 260, 180, 12), (0, 0, 10, 10, 0)],
-                  "block": True, "dim": (0, 0, 0, 0.5), "profile": None}
+                  "block": True, "dim": (0, 0, 0, 0.5), "profile": None, "chat": None}
     # Not a web address: an empty view, never a `javascript:` load.
     assert w2 == {"id": "w2", "url": None, "rect": None, "holes": [], "block": False, "dim": None,
-                  "profile": None}
+                  "profile": None, "chat": None}
     # Thinner than a pixel is no rectangle; a colour with no alpha is no dim.
     assert w3["rect"] is None and w3["dim"] is None
 
@@ -368,7 +368,7 @@ def test_numbers_and_keys_that_would_raise_are_just_refused():
     assert bp.parse_message('{"op":"sync","dpr":%s,"views":[{"id":"w1","rect":[0,0,%s,10]}]}' % (big, big)) == {
         "op": "sync", "dpr": None,
         "views": [{"id": "w1", "url": None, "rect": None, "holes": [], "block": False, "dim": None,
-                   "profile": None}], "front": None}
+                   "profile": None, "chat": None}], "front": None}
     assert bp.combo_of("\u0130", 1 << 20) is None      # one character, two once lower-cased
 
 
@@ -445,3 +445,10 @@ def test_drive_event_names_a_chat_only_when_it_is_an_id():
     assert bp.drive_event("w1", True, "sess-1") == {"type": "drive", "id": "w1", "on": True, "chat": "sess-1"}
     assert bp.drive_event("w1", False, "a b")["chat"] is None
     assert bp.drive_event("w1", False)["chat"] is None
+
+
+def test_sync_names_the_chat_a_tab_carries():
+    msg = '{"op":"sync","dpr":2,"views":[{"id":"w1","rect":null,"chat":%s}]}'
+    assert bp.parse_message(msg % '"sess-1"')["views"][0]["chat"] == "sess-1"
+    assert bp.parse_message(msg % '"a b"')["views"][0]["chat"] is None
+    assert bp.parse_message(msg % "null")["views"][0]["chat"] is None

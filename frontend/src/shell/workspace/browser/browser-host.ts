@@ -26,11 +26,21 @@ import {
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
+/** The chat a tab frame's address carries (`chat=`), or null. */
+function frameChat(iframe: HTMLIFrameElement): string | null {
+  try {
+    const href = iframe.contentWindow?.location.href;
+    return href ? chatOf(href) : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface BrowserHostAccess {
   /** Every mounted tab frame, by tab id. */
   frames(): Iterable<[string, HTMLIFrameElement]>;
@@ -624,6 +634,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       const view: BrowserSyncView = { id, url: at.url, rect: null, holes: [], block: false, dim: null };
       // Read by native only as it makes the view (D1741).
       if (at.profile) view.profile = at.profile;
+      // The chat the tab carries: its browser tools act here (D1745).
+      const chat = frameChat(f.iframe);
+      if (chat) view.chat = chat;
       if (f.tab === active) {
         browserShown = true;
         front = id;

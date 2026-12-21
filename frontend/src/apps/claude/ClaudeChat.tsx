@@ -229,6 +229,7 @@ import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
+import { quickActionsFor } from "./ui/quick-actions";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -8540,6 +8541,8 @@ function ChatBody(props: ChatBodyProps) {
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
+            // On a web tab with a page: one-tap prompts that drive it (D1745).
+            quickActions={quickActionsFor(homeWeb?.site, chatBackend)}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}

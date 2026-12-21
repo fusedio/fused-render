@@ -26,3 +26,4 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
         return drive.run(body)
     except drive.Refused as exc:
         return _error(str(exc), exc.status)
+
