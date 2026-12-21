@@ -615,3 +615,11 @@ def test_every_browser_tool_says_whose_tab_in_its_first_sentence(tmp_path):
     finally:
         s.close()
         stub.close()
+
+
+def test_the_settle_round_trip_is_throttled_like_the_pages_own_timers():
+    # A zero-delay timer is not throttled in a hidden page (measured); a
+    # delayed one is, so the page's due timers run before it.
+    assert "setTimeout(() => r(true), 50)" in drive._TIMERS_RAN_JS
+    assert drive._THROTTLED_S > 0.05 and drive._NAV_SHOW_S > 0
+    assert "this.click()" in drive._DOM_CLICK_FN

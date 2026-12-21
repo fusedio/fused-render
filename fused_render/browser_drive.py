@@ -113,7 +113,7 @@ ACTION_SETTLE_S = 8.0
 CALL_TIMEOUT_S = 10.0
 #: How long a fresh load may look finished before it has started (the old
 #: document is still `complete` for a moment after the request).
-_START_GRACE_S = 1.5
+_START_GRACE_S = 0.5
 _REF_RE = re.compile(r"^sb\d{1,6}$")
 _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
@@ -145,12 +145,21 @@ _MEMORY_LINE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?P<site>[^\s:]+):\s*(?P<f
 #: How long a loaded page must stay put to count as loaded (a client
 #: redirect moves it on within this).
 _QUIET_S = 0.5
+#: One timer round trip in the page, with a delay so that a hidden page's
+#: throttling holds it back like the page's own timers (a zero delay is not
+#: throttled, measured): every timer due before it runs first. 50 ms on a
+#: page that is not throttled.
+_TIMERS_RAN_JS = "new Promise(r => setTimeout(() => r(true), 50))"
+#: A round trip longer than this was throttled (a hidden or covered page)…
+_THROTTLED_S = 0.2
+#: …and a navigation its timers started gets this long to show.
+_NAV_SHOW_S = 0.2
 #: Milliseconds since this document's load event ended; -1 before it has.
 _SINCE_LOAD_JS = ("(() => { if (document.readyState !== 'complete') return -1;"
                   " const t = performance.getEntriesByType('navigation')[0];"
                   " return t && t.loadEventEnd > 0 ? performance.now() - t.loadEventEnd : 0; })()")
 #: After a click or a key, how long a new tab it opened may take to appear.
-NEW_TAB_GRACE_S = 0.6
+NEW_TAB_GRACE_S = 0.3
 #: How long `open` waits for the tab the host makes to come up.
 NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
@@ -703,6 +712,9 @@ def shot_stale(shot: dict | None, url: str, sx: float, sy: float) -> str:
 _SHOTS: dict = {}
 
 
+_DOM_CLICK_FN = r"""function() { this.scrollIntoView({block: 'center'}); this.click(); return {clicked: true}; }"""
+
+
 _SET_VALUE_FN = r"""function(text) {
   const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
   if (d && d.set) d.set.call(this, text); else if (this.isContentEditable) this.textContent = text; else return false;
@@ -822,6 +834,16 @@ class _Tab:
                         # meta refresh) comes just after the load: loaded
                         # means still there _QUIET_S after the load ended.
                         time.sleep(max(0.0, _QUIET_S - since / 1000.0))
+                        # A hidden or covered page runs its timers about once
+                        # a second: a redirect timer set at load may not have
+                        # run yet. One timer round trip in the page runs every
+                        # timer already due first; when it was held back
+                        # (throttled), give a navigation it started a moment
+                        # to show before calling the page settled.
+                        t0 = time.monotonic()
+                        self.eval(_TIMERS_RAN_JS)
+                        if time.monotonic() - t0 > _THROTTLED_S:
+                            time.sleep(_NAV_SHOW_S)
                         again = self.state()
                         if not again["loading"] and again["url"] == st["url"]:
                             return True
@@ -1518,9 +1540,15 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         prep = _same_tab(tab, ref)
-        box = tab.on_ref(ref, bb._CLICK_FN)
-        if isinstance(box, dict) and not box.get("clicked"):
-            _mouse(tab, box)
+        if tab.state().get("shown", True):
+            box = tab.on_ref(ref, bb._CLICK_FN)
+            if isinstance(box, dict) and not box.get("clicked"):
+                _mouse(tab, box)
+        else:
+            # A tab in the background may never have drawn a frame since its
+            # page loaded, and then drops pointer events (measured): the
+            # element's own click, which runs the same handlers.
+            tab.on_ref(ref, _DOM_CLICK_FN)
         out = tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
         _same_tab_off(tab)
         if prep.get("sameTab"):
