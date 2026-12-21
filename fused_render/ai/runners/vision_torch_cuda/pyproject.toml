@@ -9,10 +9,10 @@
 [project]
 name = "fused-render-runner-vision-torch-cuda"
 version = "0.1.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "torch>=2.13,<3",
-    "transformers>=5.19,<6",
+    "transformers>=5.27,<6",
     "tokenizers>=0.23,<1",
     "safetensors>=0.4,<1",
     "numpy>=1.26,<3",
