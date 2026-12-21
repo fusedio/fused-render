@@ -30,7 +30,7 @@ import {
 import { isProfileMenuKey, isWebUrl } from "./browser-lib";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { openProfileDialog } from "./ProfileDialogs";
-import { openBlankIn, openHistoryPage, openPageIn, openProfileFolder, switchThisTab } from "./profile-actions";
+import { openHistoryPage, openNewTabIn, openPageIn, openProfileFolder, switchThisTab } from "./profile-actions";
 import { isHistoryKey } from "./history-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
@@ -114,7 +114,7 @@ export function ProfileButton({
     openProfileDialog({
       kind: "add",
       // The new profile, at once: in place on a blank tab, else a new tab.
-      onSaved: (p) => (blank ? switchThisTab(p.id) : openBlankIn(p.id)),
+      onSaved: (p) => (blank ? switchThisTab(p.id) : openNewTabIn(p.id)),
     });
 
   return (

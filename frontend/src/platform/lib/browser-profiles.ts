@@ -269,6 +269,8 @@ export interface BrowserProfileUi {
   dialog(req: ProfileUiDialog): void;
   /** A `/browser` tab URL on `web` (null: blank) in `profile`. */
   pageUrl(web: string | null, profile: string | null): string;
+  /** A NEW browser tab's URL in `profile`: the start page (D1740). */
+  startUrl(profile: string | null): string;
 }
 
 let ui: BrowserProfileUi | null = null;
