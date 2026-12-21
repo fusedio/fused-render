@@ -6358,3 +6358,11 @@ Amends D1745.
 ## D1749: Turning Browser tabs on mid-run asks to restart for profiles (2026-12-21)
 - **Decision.** Switching Browser tabs on while this run's engine started without profiles asks at once: "Restart to finish turning on Browser tabs?", Restart now / Later. Restart now is the existing same-version relaunch (`relaunch?reason=browser`, ignored by a process with profiles live): windows come back from the snapshot, running chats continue in their hosts. Later keeps today's state; the settings row and every browser tab's bar then carry the line and a Restart now. Never without the click; turning it off asks nothing.
 - **Why.** Owner, 2026-12-21, after a teammate opened a tab with no profile circle: "when we turn the flag on i think we should restart it as well".
+
+## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
+- **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
+- **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
+
+## D1751: The user-agent names a current Chrome major, not the engine's (2026-12-22)
+- **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
+- **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.
