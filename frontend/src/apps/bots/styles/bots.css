@@ -384,8 +384,38 @@ div.bots-page.stage .chat header #rcol { display: none; }  /* same: the preview 
 /* The hover affordances assume a bubble narrower than the thread: on a full-width bubble the react/reply pair and the time move inside its top-right corner. */
 .bots-page .msg.md:has(> .wide) .acts { left: auto; right: 10px; top: 10px; transform: none; margin: 0; }
 .bots-page .msg.md:has(> .wide) .when { left: auto; right: 64px; top: 10px; transform: none; }
+/* A reply holding a wide table (md.ts wrapWide, D1733): the message drops its own bubble and stacks full-width blocks. Each run
+   of prose is a .seg that wears the bubble; the table is a bordered .tpanel with a title bar. The :has() chain outranks
+   the .thought/.done/.question card backgrounds declared further down. */
+.bots-page .msg.md:has(> .tpanel), .bots-page .msg.thought.md:has(> .tpanel), .bots-page .msg.done.md:has(> .tpanel), .bots-page .msg.question.md:has(> .tpanel) {
+  background: transparent; padding: 0; border-radius: 0; max-width: none; width: 100%; display: flex; flex-direction: column; gap: 10px; box-shadow: none; }
+.bots-page .msg.md > .seg:not(.wide) { align-self: flex-start; max-width: min(42rem, 78%); padding: 9px 16px; border-radius: 20px; background: var(--card); }
+.bots-page .msg.md > .seg > p, .bots-page .msg.md > .seg > ul, .bots-page .msg.md > .seg > ol, .bots-page .msg.md > .seg > pre, .bots-page .msg.md > .seg > blockquote, .bots-page .msg.md > .seg > .tablewrap, .bots-page .msg.md > .seg > h1, .bots-page .msg.md > .seg > h2, .bots-page .msg.md > .seg > h3, .bots-page .msg.md > .seg > h4, .bots-page .msg.md > .seg > h5, .bots-page .msg.md > .seg > h6 { margin: 0 0 .6em; }
+.bots-page .msg.md > .seg > :last-child { margin-bottom: 0; }
+.bots-page .msg.md > .tpanel { align-self: stretch; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); margin: 0; max-width: none; }
+.bots-page .msg.md .tpanel .thead { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.bots-page .msg.md .tpanel .tcount { color: var(--text); font-weight: 600; flex: 1; }
+.bots-page .msg.md .tpanel .thead button { background: var(--raised); color: var(--text); border: 0; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; }
+.bots-page .msg.md .tpanel th, .bots-page .msg.md .tpanel td { padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.bots-page .msg.md .tpanel th { font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; background: var(--card); }
+.bots-page .msg.md .tpanel tr:last-child td { border-bottom: 0; }
+.bots-page .msg.md .tpanel tbody tr:hover td { background: var(--raised); }
+.bots-page .msg.md .tpanel .tablewrap { margin: 0; }
+.bots-page .msg.md .tpanel .tfoot { padding: 6px 12px; border-top: 1px solid var(--line); margin: 0; }
+/* An icon link inside a cell must not split "#3025" (same rule as transcript.css): cells break at words, never inside one. */
+.bots-page .msg.md :is(th, td) * { word-break: normal; overflow-wrap: normal; }
+/* Link icons (protocol/link-icons.ts): the GitHub mark glued to the link's first character. */
+.bots-page .msg.md .c-link-lead { white-space: nowrap; }
+.bots-page .msg.md .c-link-ico { display: inline-block; width: 14px; height: 14px; vertical-align: -0.15em; margin-inline-end: .25em; }
+.bots-page .msg.md .c-link-ico svg { width: 100%; height: 100%; display: block; }
+.bots-page .msg.md .c-link-brand { color: inherit; }
+/* A panel at the very top owns the corner the hover pair uses: step left of its Copy as CSV button. */
+.bots-page .msg.md:has(> .when + .tpanel) .acts { right: 130px; }
+.bots-page .msg.md:has(> .when + .tpanel) .when { right: 184px; }
 .bots-page .msg.md th:first-child, .bots-page .msg.md td:first-child { padding-left: 0; }
 .bots-page .msg.md th:last-child, .bots-page .msg.md td:last-child { padding-right: 0; }
+.bots-page .msg.md .tpanel th:first-child, .bots-page .msg.md .tpanel td:first-child { padding-left: 12px; }
+.bots-page .msg.md .tpanel th:last-child, .bots-page .msg.md .tpanel td:last-child { padding-right: 12px; }
 .bots-page .msg.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* An S3 address the local index holds (HtmlMsg → linkifyPaths): the Claude chat's path-link look (filepreview.css). */
 .bots-page .msg.md .c-path-link { cursor: pointer; }

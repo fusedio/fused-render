@@ -499,7 +499,7 @@ class _FakeLlamaModel:
     """Mirrors `llama_cpp._internals.LlamaModel`, reachable as `Llama._model`
     — the surface this runner actually calls. `Llama` ITSELF has no
     `token_get_text`/`add_bos_token`/`add_eos_token` (checked against the
-    installed 0.3.29): a fake that put those methods directly on `_FakeLlama`
+    installed 0.3.38): a fake that put those methods directly on `_FakeLlama`
     would be MORE capable than the real object, which is exactly what let a
     call to the wrong one pass every test while raising `AttributeError` in
     production (code review finding 1)."""
@@ -565,6 +565,37 @@ def test_a_chat_prompt_is_rendered_through_the_templates_own_shape(worker):
     rendered = worker._prompt_text(
         llm, [{"role": "user", "content": "hi"}], "")
     assert rendered == "user: hi\nassistant:"
+
+
+def test_a_template_with_a_generation_block_renders(worker):
+    """LFM3's template wraps assistant turns in HF's `{% generation %}` marker
+    (the training-mask tag). Plain Jinja does not know it and the render fell
+    back to a plain join, so the model answered garbage; it must be a
+    pass-through here."""
+    template = (
+        "{% for m in messages %}{% if m.role == 'assistant' %}"
+        "{% generation %}{{ m.content }}{% endgeneration %}"
+        "{% else %}{{ m.content }}{% endif %}|{% endfor %}"
+    )
+    llm = _FakeLlama(metadata={"tokenizer.chat_template": template})
+    rendered = worker._prompt_text(
+        llm, [{"role": "user", "content": "hi"},
+              {"role": "assistant", "content": "yo"}], "")
+    assert rendered == "hi|yo|"
+
+
+def test_a_template_may_call_raise_exception(worker):
+    """Templates guard bad input with the transformers-sandbox
+    `raise_exception`; the render must reach the template's own error rather
+    than an UndefinedError about the helper, and a template that never calls
+    it is unaffected."""
+    template = "{{ raise_exception('bad roles') }}"
+    llm = _FakeLlama(metadata={"tokenizer.chat_template": template})
+    # a failed render falls back to the plain join (existing behaviour); the
+    # point is that the helper exists, so the message is the template's own
+    from jinja2.exceptions import TemplateError
+    with pytest.raises(TemplateError, match="bad roles"):
+        worker._render_chat(template, llm, [])
 
 
 def test_reasoning_is_on_by_default(worker):
@@ -642,7 +673,7 @@ def test_a_programming_bug_in_render_is_not_swallowed_as_a_template_failure(work
 
 def test_bos_and_eos_tokens_reach_the_template_via_the_internal_model(worker):
     """The exact call path code review finding 1 named: `Llama` itself has no
-    `token_get_text` (checked against the installed 0.3.29), so this has to
+    `token_get_text` (checked against the installed 0.3.38), so this has to
     reach `llm._model.token_get_text` — and the fake mirrors that shape
     rather than shortcutting it, so a regression to the wrong call raises
     `AttributeError` here instead of silently falling back to the plain join.
