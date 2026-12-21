@@ -109,7 +109,8 @@ describe("the list", () => {
       { url: "d", last: at(2026, 11, 14, 10) / 1000 },
     ];
     const groups = groupByDay(rows, now, "en-GB");
-    expect(groups.map((g) => g.label)).toEqual(["Today", "Yesterday", "Monday, 14 December"]);
+    // The weekday's comma is the runtime's own (ICU versions differ on en-GB): not ours to pin.
+    expect(groups.map((g) => g.label.replace(",", ""))).toEqual(["Today", "Yesterday", "Monday 14 December"]);
     expect(groups.map((g) => g.rows.map((r) => r.url))).toEqual([["a", "b"], ["c"], ["d"]]);
   });
 
