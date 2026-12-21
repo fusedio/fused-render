@@ -15388,10 +15388,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
   a call runs, and for 4 s after the last one, the driven tab wears a full
-  accent outline in the strip (shown or not), its page area a border of
-  the same (the web view inside it) and a line under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
-  it ends the chat's turn); after the last call both stay while that
-  chat's turn runs and go when it ends or Stop is pressed. Before a click
+  accent outline in the strip (shown or not), its caption "Claude is using
+  this tab"; after the last call it stays while that chat's turn runs. The
+  page itself shows no bar and no border: it never changes size. Before a click
   or a type on a tab the person can see, a small pointer glides to the
   element and pulses; it takes no input, is in neither the snapshot's text
   nor its elements, and goes 3 s after the last action. A real click or

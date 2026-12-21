@@ -106,10 +106,6 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 #: How long a driven tab keeps its mark after the last call: a run of calls
 #: reads as one stretch.
 MARK_TAIL_S = 4.0
-#: How long the first call of a stretch waits after putting the mark on: the
-#: page's bar comes in and the view settles at its new size before any
-#: element is measured.
-MARK_SETTLE_S = 0.3
 GONE = ("The browser tab this chat was using was closed. Call browser_open to "
         "open a page in a new one.")
 TOUCHED = ("The person clicked or typed in the page since your last action; "
@@ -544,8 +540,8 @@ class _Tab:
             fresh = _MARKS.start(self.key)
         self.chat = chat or None
         if fresh:
+            # The strip's outline only: the page keeps its size, so nothing waits.
             self._main(lambda: self.owner.tell_drive(self.vid, True, self.chat))
-            time.sleep(MARK_SETTLE_S)
 
     def unmark(self):
         with _MARKS_LOCK:
