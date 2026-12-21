@@ -282,3 +282,29 @@ def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
 def test_browser_tools_are_never_pre_allowed():
     src = open(os.path.join(os.path.dirname(drive.__file__), "claude_agent", "agent.py")).read()
     assert "browser_read" not in src and "browser_open" not in src
+
+
+# ---- the "being driven" mark ---------------------------------------------------------------
+
+
+def test_marks_one_stretch_for_a_run_of_calls():
+    m = drive.Marks()
+    assert m.start("t") is True          # the mark goes on
+    g1 = m.end("t")
+    assert m.start("t") is False         # a call within the tail: still on
+    assert m.expire("t", g1) is False    # the first call's tail: a call is running
+    g2 = m.end("t")
+    assert m.expire("t", g1) is False    # stale tail
+    assert m.expire("t", g2) is True     # the last call's tail: off
+    assert m.expire("t", g2) is False    # once
+    assert m.start("t") is True          # a new stretch
+
+
+def test_marks_are_per_tab():
+    m = drive.Marks()
+    m.start("a")
+    ga = m.end("a")
+    assert m.start("b") is True
+    assert m.expire("a", ga) is True
+    gb = m.end("b")
+    assert m.expire("b", gb) is True

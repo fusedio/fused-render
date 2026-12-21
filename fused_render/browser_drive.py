@@ -63,6 +63,13 @@ _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 NO_PAGE = "No page is open in the browser tab. Call browser_open with an address first."
 NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person to open "
              "the app's window and try again.")
+#: How long a driven tab keeps its mark after the last call: a run of calls
+#: reads as one stretch.
+MARK_TAIL_S = 4.0
+#: How long the first call of a stretch waits after putting the mark on: the
+#: page's bar comes in and the view settles at its new size before any
+#: element is measured.
+MARK_SETTLE_S = 0.3
 #: How long `open` waits for the tab the host makes to come up.
 NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
@@ -187,6 +194,37 @@ _SET_VALUE_FN = r"""function(text) {
 
 # ---- one drive against the tab on screen ----------------------------------------------------
 
+class Marks:
+    """Which tabs wear the "being driven" mark (D1745). A call `start`s
+    (True: the mark was off and goes on), then `end`s, handing back a
+    generation; the mark goes off when `expire` is asked with that same
+    generation after the tail (no call came meanwhile)."""
+
+    def __init__(self):
+        self._gen: dict = {}
+        self._busy: dict = {}
+
+    def start(self, key) -> bool:
+        fresh = key not in self._gen
+        self._gen[key] = self._gen.get(key, 0) + 1
+        self._busy[key] = self._busy.get(key, 0) + 1
+        return fresh
+
+    def end(self, key) -> int:
+        self._busy[key] = max(0, self._busy.get(key, 0) - 1)
+        return self._gen.get(key, 0)
+
+    def expire(self, key, gen: int) -> bool:
+        """True when the mark goes off now: no call since ``gen`` and none running."""
+        if self._gen.get(key) != gen or self._busy.get(key):
+            return False
+        self._gen.pop(key, None)
+        self._busy.pop(key, None)
+        return True
+
+
+_MARKS = Marks()
+_MARKS_LOCK = threading.Lock()
 _LOCK = threading.Lock()
 #: Per tab, the AX backend node of each ref of its last snapshot (refs the DOM
 #: scan cannot reach: shadow roots, frames).
@@ -201,6 +239,32 @@ class _Tab:
         self.key = (id(owner), vid)
         self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
         self.ops = _page_ops()
+
+    def mark(self):
+        """Put the mark on this tab for this call; call `unmark` after."""
+        with _MARKS_LOCK:
+            fresh = _MARKS.start(self.key)
+        if fresh:
+            self._main(lambda: self.owner.tell_drive(self.vid, True))
+            time.sleep(MARK_SETTLE_S)
+
+    def unmark(self):
+        with _MARKS_LOCK:
+            gen = _MARKS.end(self.key)
+        owner, vid, key, main = self.owner, self.vid, self.key, self._main
+
+        def off():
+            with _MARKS_LOCK:
+                due = _MARKS.expire(key, gen)
+            if due:
+                try:
+                    main(lambda: owner.tell_drive(vid, False))
+                except Exception:  # noqa: BLE001 — the window went away: no mark left either
+                    pass
+
+        timer = threading.Timer(MARK_TAIL_S, off)
+        timer.daemon = True
+        timer.start()
 
     def state(self) -> dict:
         st = self._main(lambda: self.owner.view_state(self.vid))
@@ -343,13 +407,20 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         raise Refused("Another browser action is still running; try again.", 409)
     try:
         tab = _find_tab(main)
-        if op == "open" and tab is None:
+        new = op == "open" and tab is None
+        if new:
             tab = _open_new(main, url)
-            out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
-            out["tab"] = "new"
-            return out
-        return _run(op, tab if op == "open" else _with_page(tab), url, ref, text,
-                    bool(body.get("submit")))
+        elif op != "open":
+            _with_page(tab)
+        tab.mark()
+        try:
+            if new:
+                out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
+                out["tab"] = "new"
+                return out
+            return _run(op, tab, url, ref, text, bool(body.get("submit")))
+        finally:
+            tab.unmark()
     except TimeoutError as exc:
         raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
     except RuntimeError as exc:

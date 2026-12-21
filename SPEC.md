@@ -15358,4 +15358,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   (address, title, visible text up to 12,000 characters, up to 80 elements
   with refs); `fused_render/browser_drive.py` documents its shape. Page text
   reaches the model only through such a call, and is untrusted data; the
-  chat's first note still names only the profile and site (BT-16) (D1745).
+  chat's first note still names only the profile and site (BT-16). While
+  a call runs, and for 4 s after the last one, the driven tab wears a dot on
+  its icon's lower corner in the strip (shown or not) and its page a line
+  under the bar, "Claude is using this tab" (D1745).

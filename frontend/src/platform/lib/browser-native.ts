@@ -103,7 +103,9 @@ export type BrowserNativeEvent =
   | { type: "close"; id: string }
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
-  | { type: "key"; n: number; combo: string };
+  | { type: "key"; n: number; combo: string }
+  /** The chat's browser tools are driving this view (`on`), or let go (D1745). */
+  | { type: "drive"; id: string; on: boolean };
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -144,6 +146,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    case "drive":
+      return isViewId(d.id) ? { type: "drive", id: d.id, on: bool(d.on) } : null;
     default:
       return null;
   }

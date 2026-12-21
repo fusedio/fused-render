@@ -95,6 +95,7 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
 import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
+import { DRIVEN_PHRASE } from "./browser/browser-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -197,10 +198,18 @@ export interface StripTab {
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
    *  §56 WS-55): drawn as a small count on the icon's corner. */
   notes?: number;
+  /** The chat's browser tools are driving this tab's page (D1745): a dot on
+   *  the icon's lower corner, on whichever tab it is, shown or not. */
+  driven?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
   /** A × is drawn: unpinned. */
   closable: boolean;
+}
+
+/** A tab's caption: its label, then its unsent notes and the drive mark. */
+export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven">, sep: string): string {
+  return [t.label, t.notes ? notesPhrase(t.notes) : "", t.driven ? DRIVEN_PHRASE : ""].filter(Boolean).join(sep);
 }
 
 /** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
@@ -809,8 +818,8 @@ function TabStrip({
                 tabIndex={t.id === stopId ? 0 : -1}
                 // The whole title in the app's instant caption (platform/lib/hints),
                 // not the browser's slow `title` (D1688); none while a drag moves it.
-                data-hint={lift ? "" : t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
-                aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : t.pinned ? t.label : undefined}
+                data-hint={lift ? "" : tabHint(t, " — ")}
+                aria-label={t.notes || t.driven ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
                 className={
                   "ws-tab" +
                   (t.active ? " is-active" : "") +
@@ -860,6 +869,7 @@ function TabStrip({
                     {t.notes > 9 ? "9+" : t.notes}
                   </span>
                 ) : null}
+                {t.driven ? <span className="ws-tab-drive" aria-hidden="true" /> : null}
                 <span className="ws-tab-label">{t.label}</span>
                 {t.closable && !t.home && (
                   <button

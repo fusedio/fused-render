@@ -49,6 +49,8 @@ export interface BrowserHostAccess {
   /** Open an app page as the host opens any (the tab already on it, else a
    *  new one; one history step). */
   openPage(url: string): void;
+  /** The tabs the chat drives changed (`drivenTabs`, D1745). */
+  driveChanged?(): void;
 }
 
 interface Attached {
@@ -177,6 +179,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
 
+  /** Views the chat's browser tools drive now (native's `drive`, D1745). */
+  private readonly driven = new Set<string>();
+
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
     // back by a web view that had the keyboard (`onKey`) — puts the keyboard
@@ -273,7 +278,26 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     const url = typeof port.url === "string" && isWebUrl(port.url) ? port.url : null;
     const profile = isProfileId(port.profile) ? port.profile : null;
     this.ports.set(port.id, { port, win, doc: docOf(win), url, profile });
+    // A page that comes while its view is driven wears the mark at once.
+    if (this.driven.has(port.id)) this.deliver(port.id, { type: "drive", id: port.id, on: true });
     this.schedule();
+  }
+
+  /** The tabs whose views the chat's browser tools drive now (D1745). */
+  drivenTabs(): Set<string> {
+    const out = new Set<string>();
+    for (const id of this.driven) {
+      const tab = this.tabOf(id);
+      if (tab) out.add(tab);
+    }
+    return out;
+  }
+
+  private setDriven(id: string, on: boolean): void {
+    if (on === this.driven.has(id)) return;
+    if (on) this.driven.add(id);
+    else this.driven.delete(id);
+    this.host.driveChanged?.();
   }
 
   detach(win: Window, id: string): void {
@@ -409,7 +433,12 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "key":
         this.onKey(e.n, e.combo);
         return;
+      case "drive":
+        this.setDriven(e.id, e.on);
+        this.deliver(e.id, e);
+        return;
       case "close": {
+        this.setDriven(e.id, false);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.
@@ -502,6 +531,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   private drop(id: string): void {
     if (!this.ports.delete(id)) return;
+    this.setDriven(id, false);
     // The next frame tells native the view is gone.
     this.schedule();
   }
