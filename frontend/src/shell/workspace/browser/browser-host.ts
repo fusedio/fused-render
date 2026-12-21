@@ -192,6 +192,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
+  /** Views the person is recording with "Watch me" (native's `watch`, D1747). */
+  private readonly watching = new Set<string>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -292,7 +294,18 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // A page that comes while its view is driven wears the mark at once.
     const mark = this.driven.get(port.id);
     if (mark) this.deliver(port.id, { type: "drive", id: port.id, ...mark });
+    if (this.watching.has(port.id)) this.deliver(port.id, { type: "watch", id: port.id, on: true });
     this.schedule();
+  }
+
+  /** The tabs being recorded with "Watch me" (D1747). */
+  watchedTabs(): Set<string> {
+    const out = new Set<string>();
+    for (const id of this.watching) {
+      const tab = this.tabOf(id);
+      if (tab) out.add(tab);
+    }
+    return out;
   }
 
   /** The tabs that wear the drive mark (D1745), given the chats in their
@@ -351,13 +364,16 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "shot":
         if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
         return;
+      case "watch":
+        postBrowserNative({ op: "watch", id, on: cmd.on === true, ...(typeof cmd.note === "string" && cmd.note ? { note: cmd.note.slice(0, 200) } : {}) });
+        return;
     }
   }
 
   /** A web page as a tab: the tab already on exactly that url IN THAT
    *  PROFILE is shown, else a new one opens at the end (D1741). `profile`:
    *  the one asked for (a web page's link: its own); none, the last used. */
-  open(url: string, opts?: { profile?: string | null }): void {
+  open(url: string, opts?: { profile?: string | null; fresh?: boolean }): void {
     if (this.disposed || !isWebUrl(String(url))) return;
     // Canonical, as a tab's own address reads back (`webUrlOf`): the same
     // link pressed twice finds the tab it opened.
@@ -366,7 +382,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     const profile = isProfileId(asked) ? asked : lastUsedProfileId();
     const page = browserPageUrl(u, { profile });
     const def = defaultProfileId();
-    const hit = this.host.tabs().find((t) => sameBrowserPage(t.url, page, def));
+    // `fresh` (the chat's own tab, D1745): never a tab already on that page.
+    const hit = opts?.fresh ? undefined : this.host.tabs().find((t) => sameBrowserPage(t.url, page, def));
     if (hit) this.host.showTab(hit.id);
     else this.host.appendTab(page);
     noteProfileUsed(profile);
@@ -447,13 +464,22 @@ export class BrowserHostController implements WorkspaceBrowserApi {
           this.host.appendTab(browserPageUrl(isWebUrl(e.url) ? e.url : null, { adopt: e.view, profile }));
         } else if (!isWebUrl(e.url)) return;
         else if (e.from) this.openFrom(e.from, e.url, e.profile);
-        else this.open(e.url, { profile: e.profile });
+        else this.open(e.url, { profile: e.profile, fresh: e.fresh });
         return;
       case "key":
         this.onKey(e.n, e.combo);
         return;
       case "drive":
         this.setDriven(e.id, { on: e.on, chat: e.chat });
+        this.deliver(e.id, e);
+        return;
+      case "watch":
+        // The strip marks a watched tab as it does a driven one (D1747).
+        if (e.on !== this.watching.has(e.id)) {
+          if (e.on) this.watching.add(e.id);
+          else this.watching.delete(e.id);
+          this.host.driveChanged?.();
+        }
         this.deliver(e.id, e);
         return;
       case "close": {
@@ -551,6 +577,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   private drop(id: string): void {
     if (!this.ports.delete(id)) return;
     this.setDriven(id, null);
+    if (this.watching.delete(id)) this.host.driveChanged?.();
     // The next frame tells native the view is gone.
     this.schedule();
   }

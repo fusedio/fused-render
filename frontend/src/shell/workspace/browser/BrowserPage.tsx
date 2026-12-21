@@ -43,14 +43,13 @@
 // window's focus and blur: once the web view took the keyboard the field is
 // still the document's active element, so that is no answer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Eye, RotateCw, X } from "lucide-react";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
 import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
-import { getBrowserSite, stopTaskTurn } from "@platform/lib/api";
-import { useTasksPulseRows } from "@shell/tasksPulse";
+import { getBrowserSite } from "@platform/lib/api";
 import { profileById, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
@@ -61,10 +60,6 @@ import {
   blankStartUrl,
   browserPageUrl,
   chatOf,
-  DRIVEN_PHRASE,
-  driveShown,
-  runningChats,
-  type DriveMark,
   failReason,
   fieldAddress,
   frameFocusTarget,
@@ -167,21 +162,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(false);
-  // The chat's browser tools drove this tab (D1745): a call on, and the chat
-  // that drove it. The bar shows while a call is on or that chat's turn runs.
-  const [drive, setDrive] = useState<DriveMark | null>(null);
-  const driveRows = useTasksPulseRows(!!drive?.chat);
-  const driveRunning = useMemo(() => runningChats(driveRows), [driveRows]);
-  const driveOn = driveShown(drive ?? undefined, driveRunning);
-  useEffect(() => {
-    // The call is over and the chat's turn has ended: the bar goes for good.
-    if (drive && !driveOn) setDrive(null);
-  }, [drive, driveOn]);
-  const stopDrive = () => {
-    const chat = drive?.chat;
-    setDrive(null);
-    if (chat) void stopTaskTurn(chat).catch(() => {});
-  };
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [status, setStatus] = useState<Status>(OK);
@@ -238,6 +218,21 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
 
   useDocumentTitle(title.trim() || hostOf(url) || "Browser");
 
+  // "Watch me" (D1747): the person records how they use this site for the
+  // Browser expert. `ask`: the optional "What were you doing?" line on stop;
+  // `saved`: the plain confirmation for a few seconds after.
+  const [watching, setWatching] = useState(false);
+  const [watchAsk, setWatchAsk] = useState<string | null>(null);
+  const [watchSaved, setWatchSaved] = useState<{ text: string; expert: string | null } | null>(null);
+  useEffect(() => {
+    if (!watchSaved) return;
+    const t = window.setTimeout(() => setWatchSaved(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [watchSaved]);
+  const stopWatching = (note: string) => {
+    setWatchAsk(null);
+    send({ op: "watch", on: false, ...(note.trim() ? { note: note.trim() } : {}) });
+  };
   const send = (cmd: Parameters<WorkspaceBrowserApi["send"]>[1]) => {
     try {
       api?.send(boot.id, cmd);
@@ -409,9 +404,18 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       case "shot":
         onShot.current(e);
         return;
-      case "drive":
-        setDrive((was) => ({ on: e.on, chat: e.chat ?? was?.chat ?? null }));
+      case "watch":
+        setWatching(e.on);
         return;
+      case "watched": {
+        const why = e.reason === "time" ? "Stopped watching after 30 minutes. " : e.reason === "steps" ? "Stopped watching after 300 steps. " : "";
+        setWatchSaved(
+          e.error
+            ? { text: why + e.error, expert: null }
+            : { text: `${why}Saved ${e.saved} step${e.saved === 1 ? "" : "s"} for the Browser expert. It learns from them at its next update.`, expert: e.expert },
+        );
+        return;
+      }
       default:
         // `close`: the host closes this tab.
         return;
@@ -1052,22 +1056,73 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        {watchAsk !== null ? (
+          <form
+            className="browser-watch-ask"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              stopWatching(watchAsk);
+            }}
+          >
+            <input
+              className="browser-watch-input"
+              aria-label="What were you doing?"
+              placeholder="What were you doing?"
+              autoFocus
+              maxLength={200}
+              value={watchAsk}
+              onChange={(ev) => setWatchAsk(ev.currentTarget.value)}
+              onKeyDown={(ev) => {
+                if (ev.key === "Escape") stopWatching("");
+              }}
+            />
+            <button type="submit" className="btn btn-secondary browser-watch-btn">
+              Save
+            </button>
+            <button type="button" className="btn btn-secondary browser-watch-btn" onClick={() => stopWatching("")}>
+              Skip
+            </button>
+          </form>
+        ) : watchSaved ? (
+          <div className="browser-watch-saved" role="status">
+            <span className="browser-watch-saved-text" data-hint={watchSaved.text}>
+              {watchSaved.text}
+            </span>
+            {watchSaved.expert && (
+              <button
+                type="button"
+                className="btn btn-secondary browser-watch-btn"
+                onClick={() => workspaceHost()?.openPage("/bots/" + encodeURIComponent(watchSaved.expert!), { newTab: true })}
+              >
+                Open Browser expert
+              </button>
+            )}
+          </div>
+        ) : null}
+        {api && (
+          <button
+            type="button"
+            className={"bar-ctl bar-ctl-icon" + (watching ? " is-on" : "")}
+            aria-label="Watch me: learn how I use this site"
+            aria-pressed={watching}
+            data-hint={watching ? "Watching: click to stop" : "Watch me: learn how I use this site"}
+            onClick={() => {
+              if (watching) setWatchAsk("");
+              else {
+                setWatchSaved(null);
+                send({ op: "watch", on: true });
+              }
+            }}
+          >
+            <Eye {...ICON} />
+          </button>
+        )}
         {/* An untouched start page is a blank tab to the circle: another
             profile switches it in place. */}
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
-      {driveOn && (
-        <div className="browser-drive-bar" role="status">
-          <span className="browser-drive-bar-text">{DRIVEN_PHRASE}</span>
-          {drive?.chat && (
-            <button type="button" className="btn btn-secondary browser-drive-stop" onClick={stopDrive}>
-              Stop
-            </button>
-          )}
-        </div>
-      )}
-      <div id="content" className={"browser-content" + (driveOn ? " is-driven" : "")}>
+      <div id="content" className="browser-content">
         <div
           ref={slotRef}
           className="browser-slot"

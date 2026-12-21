@@ -344,46 +344,44 @@
   height: 1px;
 }
 
-/* The chat's browser tools are driving this tab (D1745): a slim line under
-   the bar, gone when they let go; the strip outlines the tab (`.is-driven`). */
-.browser-drive-bar {
-  flex: 0 0 auto;
+/* "Watch me" (D1747): the toggle's on state in the accent, and the stop line
+   ("What were you doing?") and the confirmation, inline in the bar. */
+#breadcrumb.browser-bar > .bar-ctl.is-on {
+  color: var(--accent);
+}
+.browser-watch-ask,
+.browser-watch-saved {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 24px;
-  padding: 0 16px;
+  gap: 6px;
+}
+.browser-watch-input {
+  width: 220px;
+  min-width: 80px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font: inherit;
   font-size: 12px;
-  color: var(--fg-muted);
+  color: var(--fg);
   background: var(--bg-alt);
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
-.browser-drive-bar::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.browser-drive-bar-text {
-  flex: 1 1 auto;
+.browser-watch-saved-text {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg-muted);
 }
-/* The bar's Stop: the shared secondary button, cut to the slim bar. */
-.browser-drive-bar .browser-drive-stop {
+.browser-watch-btn {
   flex: 0 0 auto;
-  height: 20px;
+  height: 24px;
   min-height: 0;
   padding: 0 8px;
   font-size: 12px;
-  line-height: 18px;
-}
-
-/* …and a full border round the page area: drawn in the content's own padding,
-   so the slot (and the web view over it) sits inside it, never under it. */
-.browser-content.is-driven {
-  padding: 2px;
-  box-shadow: inset 0 0 0 2px var(--accent);
+  line-height: 22px;
 }

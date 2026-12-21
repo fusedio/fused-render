@@ -533,8 +533,8 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
   }
 }
 
-/** What a tab the chat's browser tools drive says of it: its strip dot's
- *  caption and its page's bar (D1745). */
+/** What a tab the chat's browser tools drive says of it: its strip
+ *  outline's caption (D1745). */
 export const DRIVEN_PHRASE = "Claude is using this tab";
 
 /** One view the chat's browser tools drove: a call is running (or its short
@@ -555,3 +555,6 @@ export function driveShown(mark: DriveMark | undefined, running: ReadonlySet<str
 export function runningChats(rows: readonly { key: string; status: string }[]): Set<string> {
   return new Set(rows.filter((r) => r.status === "in_progress").map((r) => r.key));
 }
+
+/** A tab the person records with "Watch me" says so (D1747). */
+export const WATCHED_PHRASE = "Watching how you use this site";

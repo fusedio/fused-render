@@ -15365,13 +15365,23 @@ links go to the default browser (§12), and nothing of this section is drawn.
   default for anything live web content could answer or do, to do the
   steps itself, and to stop only at passwords, payment details and a final
   irreversible submit, where it highlights and asks. A call waits for the
-  final page through server and client redirects. A click or key that
-  opens a new tab (`target=_blank`, `window.open`) counts as a press for
-  the tab gate, and the chat follows the new tab (`browser_back` returns
-  to the one it came from). A page dialog a call opens is answered, never
+  final page through server and client redirects. The chat browses in one
+  tab: a link a tool clicks that would open a new tab (`target=_blank`), or
+  a `window.open` without window features, loads in the chat's own tab
+  instead (the answer says so; `browser_back` returns). A `window.open`
+  with features (a sign-in popup) still gets its own tab: the tool's click
+  counts as a press for the tab gate and the chat follows it
+  (`browser_back` returns to the one it came from). The person's own
+  clicks open tabs as before. `browser_open` reuses the chat's tab; a chat
+  with none makes a new tab rather than load over another chat's. A page dialog a call opens is answered, never
   shown: alerts OK, confirms and prompts cancelled unless the call said
   `accept`; its text is in the answer. A load that fails or lands blank is
-  said in the answer. "On screen" is the
+  said in the answer. A shipped Browser expert (seeded only with browser
+  tabs on) learns how sites work: before a chat's first step on a site, and
+  on each move to another, the answer starts with its notes for that site
+  (`site_notes`, its own words from earlier sessions, at most 1,500
+  characters); each chat that drives a tab points its inbox at the
+  conversation, and the chat is asked for a short `expert_note` (D1746). "On screen" is the
   shown tab of the key window, else the main, else the frontmost, counted
   while its picture or the host's UI stands in for it. `browser_open` loads
   in that tab, a blank one included; with no browser tab on screen it shows
@@ -15383,18 +15393,23 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
   a call runs, and for 4 s after the last one, the driven tab wears a full
-  accent outline in the strip (shown or not), its page area a border of
-  the same (the web view inside it) and a line under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
-  it ends the chat's turn); after the last call both stay while that
-  chat's turn runs and go when it ends or Stop is pressed. Before a click
-  or a type on a tab the person can see, a small pointer glides to the
-  element and pulses; it takes no input, is in neither the snapshot's text
+  accent outline in the strip (shown or not), its caption "Claude is using
+  this tab"; after the last call it stays while that chat's turn runs. The
+  page itself shows no bar and no border: it never changes size. Before a click
+  or a type on a tab the person can see, a pointer in the app's accent with a
+  black edge (larger than the system's) glides to the element and pulses; it takes no input, is in neither the snapshot's text
   nor its elements, and goes 3 s after the last action. A real click or
   key press of the person's in the chat's tab since its last call (not the
-  tools' own input, not switching tabs) never stops it: the next answer
-  starts with a line saying so over a fresh snapshot, and an op by ref is
-  refused with "call browser_read" instead of acting on refs read before
-  the touch. The panel's home
+  tools' own input, not scrolling, not switching tabs) never stops it: the
+  next answer starts with what they did, in order (at most 10): what they
+  clicked (its role and text, at most 60 characters), which field they
+  typed in (its label, never the text; a password, card or one-time-code
+  field only as "a private field") and where it took them (site and page
+  title), over a fresh snapshot. An op by ref still acts when its element
+  is there on the same page; after the person moved the page it answers
+  the fresh snapshot with "choose again". The log is kept in memory for
+  that tab and cleared once told. A private field's value is never in a
+  snapshot. The panel's home
   over a web tab with a page lists Quick actions under the composer
   ("Summarise this page", "What can I do on this page?", "List the main
   links"): one tap starts a Claude chat on the tab with that prompt. The
@@ -15407,3 +15422,21 @@ links go to the default browser (§12), and nothing of this section is drawn.
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
   and `browser_open` binds a new one (D1745).
+- **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
+  profile circle (tooltip "Watch me: learn how I use this site"), off by
+  default, per tab, never on by itself and off after the tab closes or the
+  app restarts; only the person can switch it on. While on, the toggle is
+  lit and the strip outlines the tab ("Watching how you use this site"),
+  and the person's own actions on that tab are recorded in the app's memory
+  as steps with their time from the start and their page (site, title,
+  path; a query keeps its parameter names, never their values): what they
+  clicked, which field they typed in (its label, never the text; a password,
+  card or one-time-code field as "a private field") and where they went; a
+  page on a sign-in host is one step, "signed in on <host>". Never page
+  text, cookies or another tab. Pressing the toggle again asks "What were
+  you doing?" (Save, Skip); then, or at 300 steps, 30 minutes or the tab
+  closing, one note "Watched: <sites> — <their line or "no description">"
+  with the steps numbered and grouped by page goes into the Browser expert's
+  inbox, the recording is dropped, and the bar says "Saved N steps for the
+  Browser expert. It learns from them at its next update." with "Open
+  Browser expert" for a few seconds (D1747).

@@ -2660,6 +2660,7 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
+  const watchedTabs = browserCtl.current?.watchedTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2679,6 +2680,7 @@ export default function WorkspaceHost({
       closable: !t.pinned,
       ...(notes ? { notes } : {}),
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
+      ...(watchedTabs?.has(id) ? { watched: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host

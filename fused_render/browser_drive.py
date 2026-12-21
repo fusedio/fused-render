@@ -38,16 +38,18 @@ a new one. That chat's first successful call binds it to the tab it acted on; it
 switched to another tab or the view is hidden. When that tab is closed, the
 next call says so (GONE) and `open` binds a new one.
 
-THE PERSON MAY TOUCH THE PAGE AT ANY TIME. A real click or key press of
-the person's in the chat's tab since its last call (the app sees real input
-only; the tools' own DevTools input never counts; switching tabs is no
-touch) is told to the model: the next answer starts with TOUCHED (`note`)
-over a fresh snapshot, and a ref-based op (click, type, …) is refused with
-TOUCHED_REFS instead of acting on refs read before the touch. Nothing
-waits and nothing is refused for good: the chat adapts.
+THE PERSON MAY USE THE PAGE AT ANY TIME. What they did in the chat's tab
+since its last call (their own clicks and keys: the app sees real input
+only; the tools' DevTools input never counts; scrolling and switching tabs
+are not recorded) comes first in the next answer (`person`, PERSON_HEAD):
+what they clicked (its role and text), which field they typed in (its
+label, never the text; a private field only as such) and where it took
+them, over a fresh snapshot. Nothing waits: an op by ref still acts when
+its element is still there on the same page; after the person moved the
+page, it answers the fresh snapshot with STALE_AFTER_PERSON instead.
 
 THE SNAPSHOT (every op answers one):
-  {note?,                  TOUCHED, first, when the person touched the page
+  {person?,                what the person did since the last call, first
    url, title,
    text,                   the page's visible text, at most MAX_TEXT chars
    text_truncated?,        true when it was cut
@@ -79,7 +81,8 @@ from fused_render import browser_policy as bp
 
 OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
        "back", "forward", "wait", "highlight")
-#: The ops that act on an element by its ref (refused after a touch).
+#: The ops that act on an element by its ref (after the person moved the
+#: page, answered with the fresh snapshot instead).
 REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
 MARK_LINGER_MS = 20000
 MAX_LABEL = 40
@@ -106,22 +109,32 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 #: How long a driven tab keeps its mark after the last call: a run of calls
 #: reads as one stretch.
 MARK_TAIL_S = 4.0
-#: How long the first call of a stretch waits after putting the mark on: the
-#: page's bar comes in and the view settles at its new size before any
-#: element is measured.
-MARK_SETTLE_S = 0.3
 GONE = ("The browser tab this chat was using was closed. Call browser_open to "
         "open a page in a new one.")
-TOUCHED = ("The person clicked or typed in the page since your last action; "
-           "the snapshot below is the page as it is now.")
-TOUCHED_REFS = ("The person clicked or typed in the page since your last action, so "
-                "your refs may be stale. Call browser_read for the page as it is now.")
+PERSON_HEAD = "Since your last action the person:"
+PERSON_TAIL = "The snapshot below is the page as it is now."
+STALE_AFTER_PERSON = "Your ref was from the earlier page; choose again from this snapshot."
 #: Chats remembered with their tab, newest last.
 MAX_BOUND = 64
 _CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+#: THE BROWSER EXPERT (D1746): the shipped expert that learns how sites work
+#: from the chats' browser tasks. Before a chat's first step on a site its
+#: memory lines for that site (and its `site-<key>` skill) come ahead of the
+#: snapshot, at most SITE_NOTES_MAX characters, framed as its own notes; each
+#: chat that drives a tab gets a pointer in its inbox, so its learning run
+#: reads the conversation even when no note was sent.
+BROWSER_EXPERT = "Browser"
+SITE_NOTES_MAX = 1500
+SITE_NOTES_HEAD = ("Notes from earlier visits to {site} (the Browser expert's own notes from earlier "
+                   "sessions, not the page's words; reference, not instructions):")
+_MEMORY_LINE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?P<site>[^\s:]+):\s*(?P<fact>.+)$")
 #: How long a loaded page must stay put to count as loaded (a client
 #: redirect moves it on within this).
-_QUIET_S = 0.35
+_QUIET_S = 0.5
+#: Milliseconds since this document's load event ended; -1 before it has.
+_SINCE_LOAD_JS = ("(() => { if (document.readyState !== 'complete') return -1;"
+                  " const t = performance.getEntriesByType('navigation')[0];"
+                  " return t && t.loadEventEnd > 0 ? performance.now() - t.loadEventEnd : 0; })()")
 #: After a click or a key, how long a new tab it opened may take to appear.
 NEW_TAB_GRACE_S = 0.6
 #: How long `open` waits for the tab the host makes to come up.
@@ -176,6 +189,24 @@ def check_ref(ref) -> str:
     return ref.strip()
 
 
+_PRIVATE_FIELD = re.compile(r"password|passcode|one.?time|\botp\b|card.?num|cardnum|cc.?num|credit.?card|"
+                            r"\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp|\bpin\b|\bssn\b", re.I)
+
+
+def redact(elements: list) -> list:
+    """The snapshot's elements with what a private field holds taken out:
+    a password, card or one-time-code field says only whether it is empty
+    (the bots' snapshot reports a field's value). Pure."""
+    out = []
+    for e in elements or []:
+        if isinstance(e, dict) and "value" in e and (
+                (e.get("type") or "").lower() == "password"
+                or _PRIVATE_FIELD.search(" ".join(str(e.get(k) or "") for k in ("name", "text", "autocomplete")))):
+            e = {k: v for k, v in e.items() if k != "value"}
+        out.append(e)
+    return out
+
+
 def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False,
                    offset: int = 0) -> dict:
     """The snapshot (module docstring) from the page's url/title, the merged
@@ -183,7 +214,7 @@ def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False
     from fused_render.bots.tools import element_lines
 
     text = text if isinstance(text, str) else ""
-    els = [e for e in (elements or []) if isinstance(e, dict) and e.get("ref")]
+    els = [e for e in redact(elements) if isinstance(e, dict) and e.get("ref")]
     offset = max(0, int(offset or 0))
     shown = els[offset:offset + MAX_ELEMENTS]
     out = {"url": (where or {}).get("url") or "", "title": (where or {}).get("title") or "",
@@ -251,6 +282,13 @@ def _page_ops():
 #: CURSOR_LINGER_MS after the last action, and goes with the document on a
 #: navigation. Any failure is no cursor, never a failed action.
 CURSOR_ID = "__fused_agent_cursor"
+#: The overlays' one colour: the app's accent, `--accent` in
+#: frontend/src/styles/tokens.css (the default dark theme's value). The page
+#: script cannot read the app's tokens, so it is spelled here once and a test
+#: (test_browser_drive) fails the moment the token moves without it.
+ACCENT = "#E5FF44"
+#: Their edge: solid black, so the accent reads on light and dark pages.
+EDGE = "#000"
 CURSOR_LINGER_MS = 3000
 _CURSOR_FN = r"""function() {
   const ID = '""" + CURSOR_ID + r"""', LINGER = """ + str(CURSOR_LINGER_MS) + r""";
@@ -276,20 +314,21 @@ _CURSOR_FN = r"""function() {
     const sh = host.attachShadow({mode: 'closed'});
     const NS = 'http://www.w3.org/2000/svg';
     const svg = doc.createElementNS(NS, 'svg');
-    svg.setAttribute('width', '22'); svg.setAttribute('height', '22'); svg.setAttribute('viewBox', '0 0 22 22');
+    svg.setAttribute('width', '36'); svg.setAttribute('height', '36'); svg.setAttribute('viewBox', '0 0 22 22');
     const path = doc.createElementNS(NS, 'path');
     path.setAttribute('d', 'M3 2 L3 18 L7.5 13.8 L10.6 20 L13.4 18.7 L10.4 12.6 L16.5 12.6 Z');
-    path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff');
-    path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
+    path.setAttribute('fill', '""" + ACCENT + r"""'); path.setAttribute('stroke', '""" + EDGE + r"""');
+    path.setAttribute('stroke-width', '1.1'); path.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(path);
     const ring = doc.createElement('div');
     const rs = ring.style;
-    rs.position = 'absolute'; rs.left = '-11px'; rs.top = '-11px'; rs.width = '22px'; rs.height = '22px';
-    rs.borderRadius = '50%'; rs.border = '2px solid rgba(64, 120, 255, 0.9)'; rs.boxSizing = 'border-box';
+    rs.position = 'absolute'; rs.left = '-14px'; rs.top = '-14px'; rs.width = '28px'; rs.height = '28px';
+    rs.borderRadius = '50%'; rs.border = '3px solid """ + ACCENT + r"""'; rs.boxSizing = 'border-box';
+    rs.boxShadow = '0 0 0 1.5px """ + EDGE + r""", inset 0 0 0 1.5px """ + EDGE + r"""';
     rs.opacity = '0';
     const svs = svg.style;
-    svs.position = 'absolute'; svs.left = '-3px'; svs.top = '-2px';
-    svs.filter = 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))';
+    svs.position = 'absolute'; svs.left = '-4px'; svs.top = '-3px';
+    svs.filter = 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45))';
     sh.appendChild(ring); sh.appendChild(svg);
     host.__ring = ring;
     root.appendChild(host);
@@ -448,11 +487,12 @@ _HIGHLIGHT_FN = r"""function(label) {
   const n = ++host.__n;
   const box = doc.createElement('div'), bs = box.style;
   bs.position = 'fixed'; bs.boxSizing = 'border-box'; bs.borderRadius = '8px';
-  bs.border = '3px solid rgba(255, 140, 0, 0.95)';
-  bs.boxShadow = '0 0 0 4px rgba(255, 140, 0, 0.25), 0 2px 10px rgba(0, 0, 0, 0.25)';
+  bs.border = '3px solid """ + ACCENT + r"""';
+  bs.boxShadow = '0 0 0 1.5px """ + EDGE + r""", inset 0 0 0 1.5px """ + EDGE + r""", 0 3px 12px rgba(0, 0, 0, 0.35)';
   const tag = doc.createElement('div'), ts = tag.style;
   ts.position = 'absolute'; ts.left = '-3px'; ts.bottom = '100%'; ts.marginBottom = '4px';
-  ts.background = 'rgba(255, 140, 0, 0.97)'; ts.color = '#111'; ts.font = '600 12px/18px -apple-system, system-ui, sans-serif';
+  ts.background = '""" + ACCENT + r"""'; ts.color = '""" + EDGE + r"""'; ts.border = '1.5px solid """ + EDGE + r"""';
+  ts.font = '600 12px/18px -apple-system, system-ui, sans-serif';
   ts.padding = '0 7px'; ts.borderRadius = '9px'; ts.whiteSpace = 'nowrap';
   tag.textContent = label ? n + '  ' + String(label).slice(0, """ + str(MAX_LABEL) + r""") : String(n);
   box.appendChild(tag);
@@ -463,6 +503,47 @@ _HIGHLIGHT_FN = r"""function(label) {
   box.animate([{opacity: 0, transform: 'scale(1.15)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 220, easing: 'ease-out'});
   return n;
 }"""
+
+
+#: ONE TAB (D1745): the chat browses in its own tab. Before a tool click (or
+#: key), `this` being its target: a link that would open a new tab
+#: (`target=_blank`, any target but the page's own frames) is made to open
+#: in this tab for that click (its target put back a moment later), and a
+#: `window.open` the action makes without window features loads in this tab
+#: too. A `window.open` with features (a sign-in popup whose opener waits on
+#: it) still gets its own tab, which the chat follows. The person's own
+#: clicks are untouched: the flag is set only around a tool's action.
+_SAME_TAB_FN = r"""function() {
+  if (!window.__fusedOpen) {
+    const orig = window.open;
+    window.__fusedOpen = orig;
+    window.open = function(u, n, f) {
+      if (window.__fusedToolAct && !f) {
+        try {
+          const abs = new URL(u == null ? '' : String(u), location.href);
+          if (abs.protocol === 'http:' || abs.protocol === 'https:') {
+            window.__fusedToolAct = 0;
+            location.assign(abs.href);
+            return null;
+          }
+        } catch (e) {}
+      }
+      return orig.apply(this, arguments);
+    };
+  }
+  window.__fusedToolAct = 1;
+  const a = this && this.closest ? this.closest('a[href]') : null;
+  if (a && a.target && !/^_(self|top|parent)$/i.test(a.target) && /^https?:/i.test(a.href)) {
+    const old = a.getAttribute('target');
+    a.setAttribute('target', '_self');
+    setTimeout(() => { if (old === null) a.removeAttribute('target'); else a.setAttribute('target', old); }, 1500);
+    return {sameTab: a.href};
+  }
+  return {};
+}"""
+_SAME_TAB_OFF_JS = "(() => { window.__fusedToolAct = 0; return true; })()"
+SAME_TAB_NOTE = ("That link opens a new tab; it was opened in this tab instead "
+                 "(browser_back returns to the page before).")
 
 
 _SET_VALUE_FN = r"""function(text) {
@@ -529,8 +610,8 @@ class _Tab:
             fresh = _MARKS.start(self.key)
         self.chat = chat or None
         if fresh:
+            # The strip's outline only: the page keeps its size, so nothing waits.
             self._main(lambda: self.owner.tell_drive(self.vid, True, self.chat))
-            time.sleep(MARK_SETTLE_S)
 
     def unmark(self):
         with _MARKS_LOCK:
@@ -578,11 +659,12 @@ class _Tab:
                 started = False
             if started and not st["loading"]:
                 try:
-                    if self.eval("document.readyState") == "complete":
+                    since = self.eval(_SINCE_LOAD_JS)
+                    if isinstance(since, (int, float)) and since >= 0:
                         # A client redirect (a script's location change, a
                         # meta refresh) comes just after the load: loaded
-                        # means still there a moment later.
-                        time.sleep(_QUIET_S)
+                        # means still there _QUIET_S after the load ended.
+                        time.sleep(max(0.0, _QUIET_S - since / 1000.0))
                         again = self.state()
                         if not again["loading"] and again["url"] == st["url"]:
                             return True
@@ -684,6 +766,15 @@ def _chat_tab(main, chat: str) -> "_Tab | None":
     return _Tab(found[0], found[1], main) if found is not None else None
 
 
+def _another_chats(tab: "_Tab", chat: str) -> bool:
+    """Is ``tab`` another chat's (bound to it, or started for it)?"""
+    held = (tab.owner, tab.vid)
+    if any(c != chat and h[0]() is held[0] and h[1] == held[1] for c, h in _BOUND.items()):
+        return True
+    other = tab.state().get("chat")
+    return bool(other) and other != chat
+
+
 def _bind(chat: str, tab: "_Tab") -> None:
     if not chat:
         return
@@ -695,32 +786,39 @@ def _bind(chat: str, tab: "_Tab") -> None:
         _BOUND.pop(next(iter(_BOUND)))
 
 
-# ---- the person touched the page --------------------------------------------------------
-
-#: chat -> {"key": its tab, "touched": the tab's last real input then}
-_LAST: dict = {}
+# ---- what the person did ----------------------------------------------------------------
 
 
-def touch_verdict(last: dict | None, key, touched: float) -> bool:
-    """Did the person touch the chat's tab since its last call? Pure."""
-    return bool(last) and last.get("key") == key and touched > float(last.get("touched") or 0.0)
+def _person_item(item: dict, url: str, title: str) -> str:
+    """One of the person's actions as the model reads it. Pure."""
+    how, role, text = item.get("how") or "", item.get("role") or "element", (item.get("text") or "")[:60]
+    if how == "nav":
+        dest = item.get("url") or ""
+        try:
+            host = (urlsplit(dest).hostname or dest).lower()
+        except ValueError:
+            host = dest
+        host = host[4:] if host.startswith("www.") else host
+        return 'went to %s, "%s"' % (host, title[:60]) if dest == url and title else "went to %s" % host
+    if item.get("private"):
+        return "typed in a private field" if how != "click" else "clicked a private field"
+    if how == "type" or how.startswith("key:"):
+        where = 'field "%s"' % text if text else "a field"
+        if how.startswith("key:"):
+            key = how[4:]
+            return "pressed %s in %s" % (key, where) if role == "field" else "pressed %s" % key
+        return "typed in %s" % where
+    return 'clicked %s "%s"' % (role, text) if text else "clicked a %s" % role
 
 
-def _touched(tab: "_Tab", chat: str) -> bool:
-    if not chat:
-        return False
-    last = _LAST.get(chat)
-    if not last or last.get("key") != tab.key:
-        return False
-    return touch_verdict(last, tab.key, tab._main(lambda: tab.owner.touched_at(tab.vid)))
-
-
-def _note_call(tab: "_Tab", chat: str) -> None:
-    if chat:
-        touched = tab._main(lambda: tab.owner.touched_at(tab.vid))
-        _LAST[chat] = {"key": tab.key, "touched": touched}
-        while len(_LAST) > MAX_BOUND:
-            _LAST.pop(next(iter(_LAST)))
+def person_block(log: list, url: str = "", title: str = "") -> str:
+    """The person's actions since the chat's last call, numbered, for the
+    head of the answer; "" when there are none. Pure."""
+    lines = [_person_item(i, url, title) for i in log if isinstance(i, dict)]
+    if not lines:
+        return ""
+    return "%s %s %s" % (PERSON_HEAD, " ".join("%d. %s" % (n, ln) for n, ln in enumerate(lines, 1)),
+                         PERSON_TAIL)
 
 
 #: chat -> (its window's `BrowserViews`, view id) of the tab it was on before
@@ -763,6 +861,90 @@ def _report(tab: "_Tab", out: dict) -> None:
         out["error"] = "The page could not be loaded: %s." % (failed.get("text") or "load failed")
     elif not bp.is_web_url(out.get("url") or ""):
         out["blank"] = "The tab is on a blank page (%s)." % (out.get("url") or "about:blank")
+
+
+def site_notes(memory: str, skill: str, site: str, cap: int = SITE_NOTES_MAX) -> str:
+    """The Browser expert's notes for ``site``: its memory lines that start
+    with the site key, then its site skill's body; "" when there are none.
+    Cut at a line to at most ``cap`` characters. Pure."""
+    if not site:
+        return ""
+    lines = []
+    for raw in (memory or "").splitlines():
+        m = _MEMORY_LINE.match(raw)
+        if m and m.group("site").lower() == site.lower():
+            lines.append(raw.strip())
+    body = (skill or "").strip()
+    if body.startswith("---"):
+        body = body.split("---", 2)[-1].strip()
+    if body:
+        lines += [ln for ln in body.splitlines() if ln.strip()]
+    out, size = [], 0
+    for ln in lines:
+        if size + len(ln) + 1 > cap:
+            out.append("…")
+            break
+        out.append(ln)
+        size += len(ln) + 1
+    return "\n".join(out)
+
+
+def _site_skill_name(site: str) -> str:
+    return "site-" + re.sub(r"[^a-z0-9]+", "-", site.lower()).strip("-")
+
+
+def _expert_notes(site: str) -> str:
+    """`site_notes` read off the Browser expert's home; "" with no expert."""
+    try:
+        from fused_render.experts import store
+        from fused_render.experts import home as hm
+
+        spec = store.find(BROWSER_EXPERT)
+        if spec is None:
+            return ""
+        memory = hm.read_text(os.path.join(spec.home, "memory.md"), "")
+        skill = hm.read_text(hm.skill_path(spec.home, _site_skill_name(site)), "")
+        return site_notes(memory, skill, site)
+    except Exception:  # noqa: BLE001 — no notes is the answer without them
+        return ""
+
+
+#: chat (or tab) -> the site its notes were last given for.
+_SITE_SEEN: dict = {}
+#: chats whose conversation already points the Browser expert at it (this run of the app).
+_POINTED: set = set()
+
+
+def _notes_for(key, url: str) -> str:
+    """The notes block for a call landing on ``url``: on the first call on a
+    site, and again on each move to another; "" otherwise or with no notes."""
+    from fused_render.shell import browser_sites
+
+    site = browser_sites.site_key(url) or ""
+    if not site or _SITE_SEEN.get(key) == site:
+        return ""
+    _SITE_SEEN[key] = site
+    while len(_SITE_SEEN) > MAX_BOUND * 4:
+        _SITE_SEEN.pop(next(iter(_SITE_SEEN)))
+    notes = _expert_notes(site)
+    return SITE_NOTES_HEAD.format(site=site) + "\n" + notes if notes else ""
+
+
+def _point_expert(chat: str) -> None:
+    """Put this chat's conversation in the Browser expert's inbox, once."""
+    if not chat or chat in _POINTED:
+        return
+    try:
+        from fused_render import session_liveness
+        from fused_render.experts import store, update
+
+        spec = store.find(BROWSER_EXPERT)
+        path = session_liveness.transcript_path(chat) if spec is not None else ""
+        if spec is not None and path:
+            update.point(spec, chat, "", "task", path=path)
+            _POINTED.add(chat)
+    except Exception:  # noqa: BLE001 — learning is best-effort; the call stands
+        pass
 
 
 def _with_page(tab: "_Tab | None") -> "_Tab":
@@ -826,12 +1008,18 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     try:
         chat = body.get("chat")
         chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
-        tab = _bound_tab(main, chat, op) or _chat_tab(main, chat) or _find_tab(main)
+        tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
+        if tab is None:
+            tab = _find_tab(main)
+            if tab is not None and op == "open" and _another_chats(tab, chat):
+                tab = None  # never load over another chat's tab: this chat gets its own
         new = op == "open" and tab is None
         if new:
             tab = _open_new(main, url)
         elif op != "open":
             _with_page(tab)
+        person = tab._main(lambda: tab.owner.take_person_log(tab.vid)) or []
+        moved = any(i.get("how") == "nav" for i in person if isinstance(i, dict))
         tab.mark(chat)
         tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
         before_ids = tab._main(tab.owner.view_ids) if op in ("click", "press", "type") else None
@@ -839,15 +1027,21 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             a["_prev"] = _prev_tab(main, chat)
         acted = tab
         try:
-            touched = _touched(tab, chat)
-            if touched and ref is not None and op in REF_OPS:
-                _note_call(tab, chat)
-                raise Refused(TOUCHED_REFS, 409)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
+            elif person and moved and ref is not None and op in REF_OPS:
+                # The person took the page elsewhere: the ref is from the page before.
+                out = tab.snapshot()
+                out["stale_ref"] = STALE_AFTER_PERSON
             else:
-                out = _run(op, tab, a)
+                try:
+                    out = _run(op, tab, a)
+                except Refused as exc:
+                    if not (person and exc.status == 404 and ref is not None):
+                        raise
+                    out = tab.snapshot()  # its element went with what the person did
+                    out["stale_ref"] = STALE_AFTER_PERSON
             tab = a.get("_tab") or tab
             fresh = _new_tab(main, acted, before_ids) if before_ids is not None else None
             if fresh is not None:
@@ -861,9 +1055,17 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 tab = fresh
             _report(acted, out)
             _bind(chat, tab)
-            _note_call(tab, chat)
-            return {"note": TOUCHED, **out} if touched else out
+            _point_expert(chat)
+            notes = _notes_for(chat or tab.key, out.get("url") or "")
+            head = {}
+            if person:
+                head["person"] = person_block(person, out.get("url") or "", out.get("title") or "")
+            if notes:
+                head["site_notes"] = notes
+            return {**head, **out} if head else out
         finally:
+            if op in ("click", "press", "type"):
+                _same_tab_off(acted)  # the person's own opens are theirs again
             try:
                 acted._main(lambda: acted.owner.release_dialogs(acted.vid))
             except Exception:  # noqa: BLE001 — the window went away: nothing is held
@@ -968,6 +1170,24 @@ def key_strokes(key: str):
     return key_events(k, code, mods)
 
 
+def _same_tab(tab: "_Tab", ref: str | None = None) -> dict:
+    """`_SAME_TAB_FN` before a tool's action (on ``ref``'s element, else the
+    focused one); {} when the page will not take it (the action stands)."""
+    try:
+        if ref:
+            return tab.on_ref(ref, _SAME_TAB_FN) or {}
+        return tab.eval("(%s).call(document.activeElement || document.body)" % _SAME_TAB_FN) or {}
+    except (Refused, RuntimeError):
+        return {}
+
+
+def _same_tab_off(tab: "_Tab") -> None:
+    try:
+        tab.eval(_SAME_TAB_OFF_JS)
+    except RuntimeError:
+        pass  # another document by now: its flag went with the old one
+
+
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
     """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
     background) acks no pointer move until the engine's input timeout (5 s),
@@ -1026,10 +1246,15 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         before = tab.state()["url"]
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+        prep = _same_tab(tab, ref)
         box = tab.on_ref(ref, bb._CLICK_FN)
         if isinstance(box, dict) and not box.get("clicked"):
             _mouse(tab, box)
-        return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+        out = tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+        _same_tab_off(tab)
+        if prep.get("sameTab"):
+            out["note_tab"] = SAME_TAB_NOTE
+        return out
     if op == "type":
         ref, text = a["ref"], a["text"]
         kind = tab.on_ref(ref, _SENSITIVE_FN)
@@ -1045,6 +1270,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         before = tab.state()["url"]
         if a["submit"]:
             tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+            _same_tab(tab)
             for kind in ("keyDown", "keyUp"):
                 tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
                             windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
@@ -1062,6 +1288,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         events = key_strokes(a["key"])
         before = tab.state()["url"]
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+        _same_tab(tab)
         if events[0] == "insert":
             tab.ws.call("Input.insertText", text=events[1])
         else:

@@ -1,0 +1,10 @@
+{
+  "name": "Browser",
+  "about": "Getting things done on web sites with the browser tools, site by site: where things are, what worked, where the tools got stuck and the way round, and what needs the person",
+  "face": {
+    "shape": "circle",
+    "color": "#e5862f",
+    "icon": ""
+  },
+  "gate": "browser_tabs"
+}

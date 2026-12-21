@@ -4795,12 +4795,6 @@ export function getTaskChanges(
  *  predates it. */
 export type TasksSeenMap = Record<string, number>;
 
-/** Stop the turn running in task `key` (a chat's session id): the server's
- *  Stop (`agent._cancel`, interrupt first), as the Tasks page's. */
-export function stopTaskTurn(key: string): Promise<{ cancelled: boolean }> {
-  return postJson<{ cancelled: boolean }>("/api/tasks/" + encodeURIComponent(key) + "/cancel", {});
-}
-
 export function getTasksPulse(): Promise<{ tasks: TaskPulseTask[]; seen?: TasksSeenMap }> {
   return getJson<{ tasks: TaskPulseTask[]; seen?: TasksSeenMap }>("/api/tasks/pulse");
 }

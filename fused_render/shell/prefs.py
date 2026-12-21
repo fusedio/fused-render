@@ -2134,6 +2134,9 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
+    if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
+        # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.
+        _start_canvases_on_for_experts()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases
         # (experts/seed.py), and their first seed runs git in each new home.

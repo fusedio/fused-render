@@ -1626,7 +1626,17 @@ BROWSER_INSTRUCTIONS = (
     "forms, comparisons) instead of answering from memory or saying you cannot "
     "browse, and do the steps yourself rather than describing them. Stop only "
     "at passwords, payment details and a final irreversible submit: there, "
-    "point at it with browser_highlight and ask.")
+    "point at it with browser_highlight and ask. The person may click and type "
+    "in the tab too: an answer that starts with `person` says what they did; "
+    "treat it as a signal of what they want, fold it into your plan and carry on "
+    "when it clearly fits the task, ask one short question in the chat when it "
+    "contradicts the task or is unclear, and never undo what they did. A tool "
+    "answer may start with "
+    "site_notes: the Browser expert's notes from earlier visits to that site; "
+    "use them. When a browser task ends, or you had to work around something, "
+    "send the Browser expert one short expert_note: the site, what you were "
+    "doing, what worked, what failed and the way round, what you handed to the "
+    "person; never personal data.")
 
 _BROWSER_COMMON = (
     " Acts on this chat's browser tab in the Fused Render app (the tab it was "
@@ -1673,7 +1683,12 @@ BROWSER_SCHEMAS = [
             "Read the page in the person's browser tab. You CAN browse the web: "
             "use the browser_* tools by default for anything live web content "
             "could answer or do (look-ups, prices, availability, news, docs, "
-            "forms, comparisons), and do the steps yourself. The element list is capped; "
+            "forms, comparisons), and do the steps yourself. An answer starting with "
+            "`person` lists what the person did in the page since your last action: "
+            "take it as what they want, carry on when it fits, ask briefly when it "
+            "does not, never undo it. After a browser task, "
+            "send the Browser expert a short expert_note on how the site worked. "
+            "The element list is capped; "
             "pass offset for the next ones, or use browser_find." + _BROWSER_COMMON),
         "inputSchema": {"type": "object", "properties": {
             "offset": {"type": "integer", "description": "List the elements from this index on."}}},

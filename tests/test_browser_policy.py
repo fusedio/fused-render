@@ -452,3 +452,8 @@ def test_sync_names_the_chat_a_tab_carries():
     assert bp.parse_message(msg % '"sess-1"')["views"][0]["chat"] == "sess-1"
     assert bp.parse_message(msg % '"a b"')["views"][0]["chat"] is None
     assert bp.parse_message(msg % "null")["views"][0]["chat"] is None
+
+
+def test_the_chats_open_event_asks_for_a_fresh_tab():
+    assert "fresh" not in bp.open_event("https://a.test/", None, None)
+    assert bp.open_event("https://a.test/", None, None, fresh=True)["fresh"] is True

@@ -102,6 +102,36 @@ def _url_string(url) -> str | None:
     return str(url.absoluteString()) if url is not None else None
 
 
+#: THE PERSON'S ACTIONS (D1745): what the reader's own press or key landed
+#: on, described in the page at that moment — its role and its visible text
+#: or label (at most PERSON_TEXT_MAX characters), never what is typed; a
+#: password, card or one-time-code field is only "private".
+PERSON_LOG_MAX = 10
+PERSON_TEXT_MAX = 60
+_DESCRIBE_FN = r"""function(el, how) {
+  if (!el || el.nodeType !== 1) return null;
+  const ACT = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=textbox],[role=combobox],[contenteditable=true],[onclick]';
+  let t = el.closest(ACT);
+  if (!t) { for (let a = el, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) if (getComputedStyle(a).cursor === 'pointer') { t = a; break; } }
+  t = t || el;
+  if (t.tagName === 'LABEL' && t.control) t = t.control;
+  const tag = t.tagName.toLowerCase(), type = (t.type || '').toLowerCase(), r = (t.getAttribute('role') || '').toLowerCase();
+  const field = tag === 'textarea' || t.isContentEditable || r === 'textbox' || r === 'combobox' ||
+    (tag === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'image', 'file', 'range', 'color'].includes(type));
+  const ac = (t.autocomplete || '').toLowerCase();
+  const hint = [ac, t.name, t.id, t.getAttribute('aria-label'), t.placeholder].filter(Boolean).join(' ').toLowerCase();
+  const priv = field && (type === 'password' || /password|one-time-code|^cc-|cc-/.test(ac) ||
+    /(card.?number|cardnum|cc.?num|credit.?card|cvc|cvv|csc|security.?code|otp|one.?time|passcode|pin|ssn)/.test(hint));
+  const clean = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, """ + str(PERSON_TEXT_MAX) + r""");
+  const label = () => clean((t.labels && t.labels[0] && t.labels[0].innerText) || t.getAttribute('aria-label') ||
+    t.placeholder || t.title || t.name || '');
+  const role = field ? 'field' : (r || ({a: 'link', button: 'button', select: 'dropdown', summary: 'button'}[tag]) ||
+    (tag === 'input' ? (type === 'checkbox' || type === 'radio' ? type : 'button') : 'element'));
+  const text = field ? label() : clean(t.getAttribute('aria-label') || t.innerText || (tag === 'input' ? t.value : '') || t.title || t.alt || label());
+  return {how, role, text: priv ? '' : text, private: !!priv};
+}"""
+
+
 def _devtools_error(error) -> str:
     """The sentence in an engine DevTools failure (a JSON `{code, message}`
     or plain text)."""
@@ -246,7 +276,8 @@ class _Entry:
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
-                 "profile", "store", "chat", "tool_press", "drive_dialogs", "failed")
+                 "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
+                 "watched", "person_log", "logged_url", "watch")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -302,6 +333,14 @@ class _Entry:
         self.tool_press = 0.0
         self.drive_dialogs: dict | None = None
         self.failed: dict | None = None
+        # The person's own actions in this page since the chat's last call
+        # (`take_person_log`): kept only once a chat has driven the view.
+        self.watched = False
+        self.person_log: list = []
+        self.logged_url: str | None = None
+        # "Watch me" (D1747): the person's recording of this tab while their
+        # toggle is on — `{start, steps, signed}` — else None.
+        self.watch: dict | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -664,6 +703,8 @@ class BrowserViews:
             from fused_render.mac_window import _open_external
 
             _open_external(msg["url"])
+        elif op == "watch":
+            self._watch(msg["id"], msg["on"], msg.get("note") or "")
         elif op == "devtools":
             entry = self._views.get(msg["id"])
             if entry is not None:
@@ -1073,6 +1114,21 @@ class BrowserViews:
         if state != entry.last_state:
             entry.last_state = state
             self._emit(state)
+        url_now = state["url"]
+        if entry.watch is not None:
+            self._watch_page(entry, url_now, state.get("title") or "")
+        if (entry.watched and entry.drive_dialogs is None and url_now and url_now != entry.logged_url
+                and entry.person_log):
+            # A move the reader caused (their press or key came first; a page's
+            # own redirect with nobody pressing is not theirs). Redirects that
+            # follow it move the same entry on.
+            if entry.person_log[-1].get("how") == "nav":
+                entry.person_log[-1]["url"] = url_now
+            else:
+                self._append_person(entry, {"how": "nav", "url": url_now})
+            entry.logged_url = url_now
+        if url_now and (entry.drive_dialogs is not None or not entry.watched):
+            entry.logged_url = url_now
         self._settle(entry)
         done = entry.was_loading and not loading
         if done:
@@ -1254,6 +1310,58 @@ class BrowserViews:
         entry.touched = now
         if kind == _RIGHT_DOWN:
             entry.menu_until = now + bp.MENU_ACTIVATION_S
+        if entry.watched or entry.watch is not None:
+            self._log_person(entry, event, kind)
+
+    def _log_person(self, entry: _Entry, event, kind: int) -> None:
+        """Describe what the reader's press or key landed on, in the page, for
+        the chat that drives this view (`take_person_log`). Never what is
+        typed. Main thread; the page answers on a later turn."""
+        from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
+
+        view = entry.view
+        if not view.respondsToSelector_(DEVTOOLS_SEL):
+            return
+        if kind == _KEY_DOWN:
+            flags = int(event.modifierFlags())
+            if flags & (1 << 20) or flags & (1 << 18):  # ⌘ / ⌃ combos: shortcuts, not typing
+                return
+            code = int(event.keyCode())
+            key = {36: "Enter", 76: "Enter", 48: "Tab", 53: "Escape"}.get(code)
+            if code in (123, 124, 125, 126):
+                return  # arrows move, they do not type
+            expr = "(%s)(document.activeElement, %s)" % (_DESCRIBE_FN, json.dumps("key:" + key if key else "type"))
+        else:
+            p = entry.clip.convertPoint_fromView_(event.locationInWindow(), None)
+            expr = "(%s)(document.elementFromPoint(%f, %f), 'click')" % (_DESCRIBE_FN, float(p.x), float(p.y))
+
+        def answered(result_json, error):
+            # Inside the engine's callback: never raise here.
+            try:
+                if error is None:
+                    val = (json.loads(result_json or "{}").get("result") or {}).get("value")
+                    if isinstance(val, dict):
+                        if entry.watched:
+                            self._append_person(entry, val)
+                        if entry.watch is not None:
+                            self._watch_step(entry, val)
+            except Exception:  # noqa: BLE001
+                logger.debug("browser view %s: person's action not described", entry.id, exc_info=True)
+
+        try:
+            _register_metadata()
+            view.callDevToolsMethod_paramsJSON_completionHandler_(
+                "Runtime.evaluate", json.dumps({"expression": expr, "returnByValue": True}), answered)
+        except Exception:  # noqa: BLE001 — the page stays live
+            logger.debug("browser view %s: describing a press failed", entry.id, exc_info=True)
+
+    @staticmethod
+    def _append_person(entry: _Entry, item: dict) -> None:
+        log = entry.person_log
+        if log and log[-1] == item and item.get("how") == "type":
+            return  # one "typed in" per field run
+        log.append(item)
+        del log[:-PERSON_LOG_MAX]
 
     def _entry_of(self, view) -> _Entry | None:
         """The web view of this window ``view`` is inside, or None."""
@@ -1317,6 +1425,126 @@ class BrowserViews:
         ok = kind == "alert" or bool(held["accept"])
         held["seen"].append({"kind": kind, "text": str(text)[:300], "answer": "ok" if ok else "cancel"})
         return ok
+
+    # ---- "Watch me" (D1747) --------------------------------------------------------------
+
+    def _watch(self, vid: str, on: bool, note: str = "", reason: str = "") -> None:
+        """The person's toggle: start recording ``vid``'s steps, or stop and
+        file them for the Browser expert (`browser_watch.save`). Main thread."""
+        from fused_render import browser_watch as bw
+
+        entry = self._views.get(vid)
+        if entry is None:
+            return
+        if on:
+            if entry.watch is None:
+                entry.watch = {"start": time.monotonic(), "steps": [], "signed": set()}
+                self._watch_page(entry, self._url_of(entry.view) or "", str(entry.view.title() or ""))
+                from PyObjCTools import AppHelper
+
+                AppHelper.callLater(bw.MAX_SECONDS + 1, self._watch_timeout, vid, entry.watch)
+            self._emit({"type": "watch", "id": vid, "on": True})
+            return
+        held, entry.watch = entry.watch, None
+        self._emit({"type": "watch", "id": vid, "on": False})
+        if held is not None:
+            self._file_watch(vid, held["steps"], note, reason)
+
+    def _watch_timeout(self, vid: str, held: dict) -> None:
+        entry = self._views.get(vid)
+        if entry is not None and entry.watch is held:
+            self._watch(vid, False, "", "time")
+
+    def _file_watch(self, vid: str, steps: list, note: str, reason: str) -> None:
+        """Write the note off the main thread; the page hears how it went."""
+        import threading as _threading
+
+        from fused_render import browser_watch as bw
+
+        def work():
+            res = bw.save(steps, note)
+            res.update({"type": "watched", "id": vid, "reason": reason})
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self._emit, res)
+
+        _threading.Thread(target=work, name="watch-note", daemon=True).start()
+
+    def _watch_elapsed(self, entry: _Entry) -> int:
+        return int(time.monotonic() - entry.watch["start"]) if entry.watch else 0
+
+    def _watch_add(self, entry: _Entry, step: dict) -> None:
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None:
+            return
+        last = held["steps"][-1] if held["steps"] else None
+        same = ("how", "role", "text", "private")
+        if (last is not None and step.get("how") == "type"
+                and all(last.get(k) == step.get(k) for k in same)
+                and (last.get("page") or {}).get("url") == (step.get("page") or {}).get("url")):
+            return  # one "typed in" per run of keys in one field
+        step["t"] = self._watch_elapsed(entry)
+        held["steps"].append(step)
+        if len(held["steps"]) >= bw.MAX_STEPS:
+            self._watch(entry.id, False, "", "steps")
+
+    def _watch_page(self, entry: _Entry, url: str, title: str) -> None:
+        """The watched tab is on ``url``: a step when it moved there (a sign-in
+        host once, as such); the title fills in as it arrives."""
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None or not url:
+            return
+        if bw.is_signin(url):
+            host = (bp.host_of(url) or "a sign-in page")
+            if host not in held["signed"]:
+                held["signed"].add(host)
+                self._watch_add(entry, {"how": "signin", "host": host,
+                                        "page": {"url": bw.scrub_url(url), "title": ""}})
+            return
+        page = {"url": bw.scrub_url(url), "title": title[:bw.TITLE_MAX]}
+        steps = held["steps"]
+        last = steps[-1] if steps else None
+        if last is not None and last.get("how") == "nav" and last.get("raw") == url:
+            if title:
+                last["page"]["title"] = title[:bw.TITLE_MAX]
+            return
+        now = time.monotonic()
+        if (last is not None and last.get("how") == "nav" and not held.get("acted")
+                and now - last.get("at", 0.0) < 2.0):
+            last.update({"raw": url, "page": page, "at": now})  # a redirect right after the move
+            return
+        held["acted"] = False
+        self._watch_add(entry, {"how": "nav", "raw": url, "page": page, "at": now})
+
+    def _watch_step(self, entry: _Entry, item: dict) -> None:
+        """One of the person's actions on the watched tab, with its page."""
+        from fused_render import browser_watch as bw
+
+        held = entry.watch
+        if held is None:
+            return
+        url = self._url_of(entry.view) or ""
+        if bw.is_signin(url):
+            return  # a sign-in page is one step, made when the tab got there
+        step = dict(item)
+        step["page"] = {"url": bw.scrub_url(url), "title": str(entry.view.title() or "")[:bw.TITLE_MAX]}
+        held["acted"] = True
+        self._watch_add(entry, step)
+
+    def take_person_log(self, vid: str) -> list:
+        """The reader's actions in ``vid`` since the last call, oldest first,
+        and the log cleared; the view is watched from now on. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return []
+        entry.watched = True
+        log, entry.person_log = list(entry.person_log), []
+        entry.logged_url = self._url_of(entry.view) or entry.logged_url
+        return log
 
     def catch_dialogs(self, vid: str, accept: bool) -> None:
         """The chat's browser tools hold ``vid``'s page dialogs until
@@ -1511,16 +1739,10 @@ class BrowserViews:
         if self.enabled and vid in self._views:
             self._emit(bp.drive_event(vid, on, chat))
 
-    def touched_at(self, vid: str) -> float:
-        """When the person last pressed a key or a button in view ``vid``
-        (monotonic; 0 never): real input only (`note_input`). Main thread."""
-        entry = self._views.get(vid)
-        return entry.touched if entry is not None else 0.0
-
     def open_shown(self, url: str) -> bool:
-        """Ask the host to show ``url`` as a browser tab (the tab already on
-        it, else a new one), as a link from the app itself does. Main thread."""
-        return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None))
+        """Ask the host for a new browser tab on ``url`` for the chat (never a
+        tab of the person's already on it). Main thread."""
+        return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None, fresh=True))
 
 
     def has_view(self, vid: str) -> bool:
@@ -1537,7 +1759,7 @@ class BrowserViews:
         view = entry.view
         return {"url": self._url_of(view) or entry.asked,
                 "loading": bool(view.isLoading()), "back": bool(view.canGoBack()),
-                "shown": not entry.clip.isHidden()}
+                "shown": not entry.clip.isHidden(), "chat": entry.chat}
 
     def load(self, vid: str, url: str) -> bool:
         """Load ``url`` (already checked by the caller) in view ``vid``; False
@@ -1634,6 +1856,11 @@ class BrowserViews:
     # ---- closing ------------------------------------------------------------------------
 
     def _close(self, vid: str) -> None:
+        entry = self._views.get(vid)
+        if entry is not None and entry.watch is not None:
+            # Closed while watching: the note is still written from what was recorded.
+            held, entry.watch = entry.watch, None
+            self._file_watch(vid, held["steps"], "", "closed")
         entry = self._views.pop(vid, None)
         if entry is None:
             return
