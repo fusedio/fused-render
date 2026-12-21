@@ -100,7 +100,8 @@ export type BrowserNativeEvent =
    *  location afterwards (a sign-in window). */
   /** `profile`: the opener's (a web page's link or popup lands in it,
    *  D1741), or null. */
-  | { type: "open"; url: string | null; view: string | null; from: string | null; profile: string | null }
+  /** `fresh`: always a new tab (the chat's own, D1745), never one already on `url`. */
+  | { type: "open"; url: string | null; view: string | null; from: string | null; profile: string | null; fresh?: boolean }
   | { type: "fail"; id: string; url: string; code: number; text: string }
   | { type: "crash"; id: string }
   | { type: "close"; id: string }
@@ -139,7 +140,9 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       const view = idOrNull(d.view);
       const url = typeof d.url === "string" && d.url ? d.url : null;
       // A page to open, or a view native already made (its page comes later).
-      return url || view ? { type: "open", url, view, from: idOrNull(d.from), profile: isProfileId(d.profile) ? d.profile : null } : null;
+      return url || view
+        ? { type: "open", url, view, from: idOrNull(d.from), profile: isProfileId(d.profile) ? d.profile : null, ...(d.fresh === true ? { fresh: true } : {}) }
+        : null;
     }
     case "fail":
       return isViewId(d.id) ? { type: "fail", id: d.id, url: str(d.url), code: num(d.code), text: str(d.text) } : null;

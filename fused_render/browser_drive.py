@@ -496,6 +496,47 @@ _HIGHLIGHT_FN = r"""function(label) {
 }"""
 
 
+#: ONE TAB (D1745): the chat browses in its own tab. Before a tool click (or
+#: key), `this` being its target: a link that would open a new tab
+#: (`target=_blank`, any target but the page's own frames) is made to open
+#: in this tab for that click (its target put back a moment later), and a
+#: `window.open` the action makes without window features loads in this tab
+#: too. A `window.open` with features (a sign-in popup whose opener waits on
+#: it) still gets its own tab, which the chat follows. The person's own
+#: clicks are untouched: the flag is set only around a tool's action.
+_SAME_TAB_FN = r"""function() {
+  if (!window.__fusedOpen) {
+    const orig = window.open;
+    window.__fusedOpen = orig;
+    window.open = function(u, n, f) {
+      if (window.__fusedToolAct && !f) {
+        try {
+          const abs = new URL(u == null ? '' : String(u), location.href);
+          if (abs.protocol === 'http:' || abs.protocol === 'https:') {
+            window.__fusedToolAct = 0;
+            location.assign(abs.href);
+            return null;
+          }
+        } catch (e) {}
+      }
+      return orig.apply(this, arguments);
+    };
+  }
+  window.__fusedToolAct = 1;
+  const a = this && this.closest ? this.closest('a[href]') : null;
+  if (a && a.target && !/^_(self|top|parent)$/i.test(a.target) && /^https?:/i.test(a.href)) {
+    const old = a.getAttribute('target');
+    a.setAttribute('target', '_self');
+    setTimeout(() => { if (old === null) a.removeAttribute('target'); else a.setAttribute('target', old); }, 1500);
+    return {sameTab: a.href};
+  }
+  return {};
+}"""
+_SAME_TAB_OFF_JS = "(() => { window.__fusedToolAct = 0; return true; })()"
+SAME_TAB_NOTE = ("That link opens a new tab; it was opened in this tab instead "
+                 "(browser_back returns to the page before).")
+
+
 _SET_VALUE_FN = r"""function(text) {
   const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
   if (d && d.set) d.set.call(this, text); else if (this.isContentEditable) this.textContent = text; else return false;
@@ -714,6 +755,15 @@ def _chat_tab(main, chat: str) -> "_Tab | None":
 
     found = main(lambda: browser_views.chat_tab(chat))
     return _Tab(found[0], found[1], main) if found is not None else None
+
+
+def _another_chats(tab: "_Tab", chat: str) -> bool:
+    """Is ``tab`` another chat's (bound to it, or started for it)?"""
+    held = (tab.owner, tab.vid)
+    if any(c != chat and h[0]() is held[0] and h[1] == held[1] for c, h in _BOUND.items()):
+        return True
+    other = tab.state().get("chat")
+    return bool(other) and other != chat
 
 
 def _bind(chat: str, tab: "_Tab") -> None:
@@ -949,7 +999,11 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     try:
         chat = body.get("chat")
         chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
-        tab = _bound_tab(main, chat, op) or _chat_tab(main, chat) or _find_tab(main)
+        tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
+        if tab is None:
+            tab = _find_tab(main)
+            if tab is not None and op == "open" and _another_chats(tab, chat):
+                tab = None  # never load over another chat's tab: this chat gets its own
         new = op == "open" and tab is None
         if new:
             tab = _open_new(main, url)
@@ -1001,6 +1055,8 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 head["site_notes"] = notes
             return {**head, **out} if head else out
         finally:
+            if op in ("click", "press", "type"):
+                _same_tab_off(acted)  # the person's own opens are theirs again
             try:
                 acted._main(lambda: acted.owner.release_dialogs(acted.vid))
             except Exception:  # noqa: BLE001 — the window went away: nothing is held
@@ -1105,6 +1161,24 @@ def key_strokes(key: str):
     return key_events(k, code, mods)
 
 
+def _same_tab(tab: "_Tab", ref: str | None = None) -> dict:
+    """`_SAME_TAB_FN` before a tool's action (on ``ref``'s element, else the
+    focused one); {} when the page will not take it (the action stands)."""
+    try:
+        if ref:
+            return tab.on_ref(ref, _SAME_TAB_FN) or {}
+        return tab.eval("(%s).call(document.activeElement || document.body)" % _SAME_TAB_FN) or {}
+    except (Refused, RuntimeError):
+        return {}
+
+
+def _same_tab_off(tab: "_Tab") -> None:
+    try:
+        tab.eval(_SAME_TAB_OFF_JS)
+    except RuntimeError:
+        pass  # another document by now: its flag went with the old one
+
+
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
     """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
     background) acks no pointer move until the engine's input timeout (5 s),
@@ -1163,10 +1237,15 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         before = tab.state()["url"]
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+        prep = _same_tab(tab, ref)
         box = tab.on_ref(ref, bb._CLICK_FN)
         if isinstance(box, dict) and not box.get("clicked"):
             _mouse(tab, box)
-        return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+        out = tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+        _same_tab_off(tab)
+        if prep.get("sameTab"):
+            out["note_tab"] = SAME_TAB_NOTE
+        return out
     if op == "type":
         ref, text = a["ref"], a["text"]
         kind = tab.on_ref(ref, _SENSITIVE_FN)
@@ -1182,6 +1261,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         before = tab.state()["url"]
         if a["submit"]:
             tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+            _same_tab(tab)
             for kind in ("keyDown", "keyUp"):
                 tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
                             windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
@@ -1199,6 +1279,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         events = key_strokes(a["key"])
         before = tab.state()["url"]
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+        _same_tab(tab)
         if events[0] == "insert":
             tab.ws.call("Input.insertText", text=events[1])
         else:

@@ -15365,10 +15365,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   default for anything live web content could answer or do, to do the
   steps itself, and to stop only at passwords, payment details and a final
   irreversible submit, where it highlights and asks. A call waits for the
-  final page through server and client redirects. A click or key that
-  opens a new tab (`target=_blank`, `window.open`) counts as a press for
-  the tab gate, and the chat follows the new tab (`browser_back` returns
-  to the one it came from). A page dialog a call opens is answered, never
+  final page through server and client redirects. The chat browses in one
+  tab: a link a tool clicks that would open a new tab (`target=_blank`), or
+  a `window.open` without window features, loads in the chat's own tab
+  instead (the answer says so; `browser_back` returns). A `window.open`
+  with features (a sign-in popup) still gets its own tab: the tool's click
+  counts as a press for the tab gate and the chat follows it
+  (`browser_back` returns to the one it came from). The person's own
+  clicks open tabs as before. `browser_open` reuses the chat's tab; a chat
+  with none makes a new tab rather than load over another chat's. A page dialog a call opens is answered, never
   shown: alerts OK, confirms and prompts cancelled unless the call said
   `accept`; its text is in the answer. A load that fails or lands blank is
   said in the answer. A shipped Browser expert (seeded only with browser

@@ -348,14 +348,20 @@ def hello_event(profiles: bool) -> dict:
     return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles)}
 
 
-def open_event(url, view: str | None, source: str | None, profile: str | None = None) -> dict:
+def open_event(url, view: str | None, source: str | None, profile: str | None = None,
+               fresh: bool = False) -> dict:
     """Open a NEW browser tab: on ``url`` (None only with a ``view``: a popup
     that starts blank), in the native view ``view`` when one was already made
     for it, asked for by web view ``source`` (None: by the app's own page),
     in browser profile ``profile`` — the source view's, so a link opened from
-    a web page lands in the same profile (None: the default one)."""
-    return {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source,
-            "profile": profile if is_profile_id(profile) else None}
+    a web page lands in the same profile (None: the default one). ``fresh``:
+    always a new tab, never another tab already on that address (the chat's
+    browser tools make their own tab, D1745)."""
+    out = {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source,
+           "profile": profile if is_profile_id(profile) else None}
+    if fresh:
+        out["fresh"] = True
+    return out
 
 
 def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:

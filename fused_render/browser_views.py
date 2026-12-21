@@ -1621,9 +1621,9 @@ class BrowserViews:
             self._emit(bp.drive_event(vid, on, chat))
 
     def open_shown(self, url: str) -> bool:
-        """Ask the host to show ``url`` as a browser tab (the tab already on
-        it, else a new one), as a link from the app itself does. Main thread."""
-        return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None))
+        """Ask the host for a new browser tab on ``url`` for the chat (never a
+        tab of the person's already on it). Main thread."""
+        return self.enabled and bp.is_web_url(url) and self._emit(bp.open_event(url, None, None, fresh=True))
 
 
     def has_view(self, vid: str) -> bool:
@@ -1640,7 +1640,7 @@ class BrowserViews:
         view = entry.view
         return {"url": self._url_of(view) or entry.asked,
                 "loading": bool(view.isLoading()), "back": bool(view.canGoBack()),
-                "shown": not entry.clip.isHidden()}
+                "shown": not entry.clip.isHidden(), "chat": entry.chat}
 
     def load(self, vid: str, url: str) -> bool:
         """Load ``url`` (already checked by the caller) in view ``vid``; False

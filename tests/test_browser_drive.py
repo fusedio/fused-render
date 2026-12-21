@@ -509,3 +509,10 @@ def test_a_private_fields_value_never_reaches_the_snapshot():
     snap = drive.shape_snapshot({}, els, "")
     blob = " ".join(snap["elements"])
     assert "hunter2" not in blob and "4111" not in blob and "hello" in blob
+
+
+def test_one_tab_script_only_redirects_a_tools_featureless_open():
+    js = drive._SAME_TAB_FN
+    assert "window.__fusedToolAct && !f" in js and "orig.apply(this, arguments)" in js
+    assert "setAttribute('target', '_self')" in js and "_(self|top|parent)" in js
+    assert "__fusedToolAct = 0" in drive._SAME_TAB_OFF_JS
