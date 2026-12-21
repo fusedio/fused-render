@@ -791,7 +791,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       // A drag keeps what it selected; a plain click selects all — whatever
       // selection the field still held from before it lost the keyboard.
       const dragged = !!at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4;
-      if (document.activeElement === input && !dragged) input.select();
+      if (document.activeElement !== input || dragged) return;
+      input.select();
+      // A click INSIDE a selection the field still held collapses it after
+      // this release (the engine's own click rule): select again once it has.
+      window.setTimeout(() => {
+        if (document.activeElement === input && !fieldPress.current && input.selectionStart === input.selectionEnd) input.select();
+      }, 0);
     };
     window.addEventListener("blur", onWinBlur);
     window.addEventListener("focus", onWinFocus);
