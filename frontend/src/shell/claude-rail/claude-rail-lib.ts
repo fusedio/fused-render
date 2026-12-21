@@ -318,12 +318,12 @@ export function chipDoor(
     return { href, title, select: { udfName } };
   }
   if (scope.kind === "file") {
-    const door = { href: urlForFsPath(scope.file), title: `Open ${scope.file}` };
+    const door = { href: urlForFsPath(scope.file), title: `Open ${siteLabel(scope.file)}` };
     return `file:${scope.file}` === pageRoot ? null : door;
   }
   const door: ChipDoor =
     at.kind === "file"
-      ? { href: urlForFsPath(at.file), title: `Open ${at.file}` }
+      ? { href: urlForFsPath(at.file), title: `Open ${siteLabel(at.file)}` }
       : { href: urlForFsPath(trimSlash(at.dir)), isDir: true, title: `Open ${trimSlash(at.dir)}` };
   return placeRoot(at) === pageRoot ? null : door;
 }
@@ -427,10 +427,10 @@ export function placeTags(
   if (at.kind === "file") {
     return [
       {
-        label: lastSegment(at.file) || at.file,
+        label: fileName(at.file) || at.file,
         kind: "place",
         path: at.file,
-        door: own ? null : { href: urlForFsPath(at.file), title: `Open ${at.file}` },
+        door: own ? null : { href: urlForFsPath(at.file), title: `Open ${siteLabel(at.file)}` },
       },
     ];
   }
@@ -449,7 +449,7 @@ export function placeTags(
       kind: "file",
       path: scope.file,
       file: scope.file,
-      door: `file:${scope.file}` === opts.pageRoot ? null : { href: urlForFsPath(scope.file), title: `Open ${scope.file}` },
+      door: `file:${scope.file}` === opts.pageRoot ? null : { href: urlForFsPath(scope.file), title: `Open ${siteLabel(scope.file)}` },
     },
   ];
 }
@@ -466,9 +466,9 @@ export function hasWhereTag(scope: RailScope, at: RailPlace): boolean {
  *  `title` (RailPeek, a chip that goes nowhere) — the door's `Open …` caption
  *  without the verb. */
 export function chipPath(scope: RailScope, at: RailPlace): string {
-  if (scope.kind === "file") return scope.file;
+  if (scope.kind === "file") return siteLabel(scope.file);
   if (at.kind === "canvas") return scope.kind === "node" ? `${scope.name} on ${at.name}` : at.name;
-  if (at.kind === "file") return at.file;
+  if (at.kind === "file") return siteLabel(at.file);
   return trimSlash(at.dir);
 }
 
@@ -481,7 +481,7 @@ export function chipPath(scope: RailScope, at: RailPlace): string {
  *  "App"), and so does the canvas ("Canvas"). */
 export function chipLabel(scope: RailScope, at: RailPlace): string {
   if (scope.kind !== "whole") return scope.name;
-  if (at.kind === "file") return lastSegment(at.file) || scope.word;
+  if (at.kind === "file") return fileName(at.file) || scope.word;
   if (at.kind === "folder" && (!at.word || at.word === "Folder")) return lastSegment(at.dir) || scope.word;
   return scope.word;
 }
@@ -489,6 +489,12 @@ export function chipLabel(scope: RailScope, at: RailPlace): string {
 function lastSegment(path: string): string {
   const p = trimSlash(path);
   return p.slice(p.lastIndexOf("/") + 1);
+}
+
+/** A file's name as a label prints it: a domain file's site key, never its
+ *  `.fusedsite` (D1742). */
+function fileName(path: string): string {
+  return siteLabel(lastSegment(path));
 }
 
 /** A node file's name as the workbench names the node: the file's stem
@@ -650,7 +656,7 @@ export function homeSplit(place: RailPlace): HomeSplit | null {
     const file = trimSlash(place.file);
     const wide = trimSlash(place.dir || file.slice(0, file.lastIndexOf("/")));
     if (!wide || wide === file) return null;
-    return { narrow: place, wide, ours: siteLabel(lastSegment(file)), rest: lastSegment(wide) || wide };
+    return { narrow: place, wide, ours: fileName(file), rest: lastSegment(wide) || wide };
   }
   if (place.kind === "canvas" && place.file && place.dir) {
     const wide = trimSlash(place.dir);

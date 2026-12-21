@@ -132,8 +132,8 @@ def test_an_existing_browser_folder_is_used_as_it_is(tmp_path):
     row = bp.ensure_default()
     assert row["name"] == "Personal 2"
     assert (_browser(tmp_path) / "Personal" / "mine.txt").read_text() == "keep"
-    assert not (_browser(tmp_path) / ".gitignore").exists()
-    assert not (_browser(tmp_path) / "CLAUDE.md").exists()
+    # Its browsing records stay out of any repo above it all the same.
+    assert (_browser(tmp_path) / ".gitignore").read_text() == "*\n"
 
 
 def test_a_folder_without_a_marker_is_plain(tmp_path):
@@ -406,8 +406,73 @@ def test_before_engine_start_removes_only_deleted_stores(tmp_path, monkeypatch):
 
 
 def test_before_engine_start_never_raises(monkeypatch, tmp_path):
+    _on()
     monkeypatch.setattr(bp, "reconcile", lambda force=False: 1 / 0)
     bp.before_engine_start(str(tmp_path))
+    assert bp._ENGINE == {"started": True, "live": False}
+
+
+def test_before_engine_start_with_the_switch_off_touches_nothing(tmp_path, monkeypatch, env):
+    """Profiles made while the switch was on, then the switch off: the
+    start-up scans nothing, writes no registry, rewrites no marker, moves no
+    chat and sweeps no store — even with a folder renamed in Finder and a
+    deleted profile's store waiting."""
+    _on()
+    _fake_trash(monkeypatch, tmp_path)
+    root = tmp_path / "home" / "chromium" / "profile"
+    bp.ensure_default()
+    work, _ = bp.create("Work")
+    gone, _ = bp.create("Gone")
+    (root / ("tab-" + gone["id"])).mkdir(parents=True)
+    bp.delete(gone["id"])
+    os.rename(work["path"], str(_browser(tmp_path) / "Clients"))
+    prefs.write_pref("browser_tabs_enabled", False)
+    before = open(bp.registry_path(), "rb").read()
+    marker = (_browser(tmp_path) / "Clients" / ".fused" / "profile.json").read_bytes()
+    env.clear()
+
+    def scan(*_a, **_k):
+        raise AssertionError("scanned with the switch off")
+
+    monkeypatch.setattr(bp, "_scan", scan)
+    bp.before_engine_start(str(root))
+    assert open(bp.registry_path(), "rb").read() == before
+    assert (_browser(tmp_path) / "Clients" / ".fused" / "profile.json").read_bytes() == marker
+    assert (root / ("tab-" + gone["id"])).is_dir()
+    assert env == [], "no chat moved"
+    assert bp._ENGINE == {"started": True, "live": False}
+
+
+def test_browser_folder_files_are_written_into_a_folder_that_was_there(tmp_path):
+    """`.gitignore` (`*`) and `CLAUDE.md` whenever profiles are live and one
+    is missing — also in a `browser/` folder the user had before; never with
+    the switch off, and a file already there is left as it is."""
+    own = _browser(tmp_path)
+    own.mkdir()
+    (own / "CLAUDE.md").write_text("mine\n")
+    assert bp.ensure_default() is None
+    assert sorted(os.listdir(own)) == ["CLAUDE.md"], "switch off: nothing written"
+    _on()
+    bp.ensure_default()
+    assert (own / ".gitignore").read_text() == "*\n"
+    assert (own / "CLAUDE.md").read_text() == "mine\n"
+    (own / ".gitignore").unlink()
+    (own / "CLAUDE.md").unlink()
+    bp.ensure_default()                               # the profile is there already
+    assert (own / ".gitignore").read_text() == "*\n"
+    text = " ".join((own / "CLAUDE.md").read_text().split())
+    assert "browsing records" in text and "do not read them unless the user asks" in text
+
+
+def test_a_move_with_no_registry_creates_nothing(tmp_path):
+    from fused_render import app_state_move
+
+    old, new = str(tmp_path / "Fused" / "a"), str(tmp_path / "Fused" / "b")
+    app_state_move._rewrite_browser(old, new)
+    assert not os.path.exists(bp.registry_path())
+    assert not os.path.exists(os.path.dirname(bp.registry_path()))
+    assert not os.path.exists(os.path.join(tasks_store.STATE_DIR, sites.WEB_FILE))
+    assert not _browser(tmp_path).exists()
 
 
 # ---- last used ----------------------------------------------------------------

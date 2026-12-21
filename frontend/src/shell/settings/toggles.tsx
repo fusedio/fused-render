@@ -36,7 +36,7 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
 import { ArrowRight } from "lucide-react";
-import { profilesNeedRestart, profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { profilesNeedRestart, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
@@ -262,18 +262,19 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
 // page is itself a tab inside it).
 export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   // BROWSER PROFILES (D1741, BT-15): the second door to Manage profiles,
-  // while the tabs are on and this server has profiles.
-  const profiles = useBrowserProfiles();
+  // while the tabs are on and this server has profiles. Read only while the
+  // switch is on: off, Settings never asks the server about profiles.
   const on = prefs.browser_tabs?.enabled === true;
+  const profiles = useBrowserProfilesWhile(on);
   return (
     <PrefToggleRow
       id="browser-tabs"
       checked={on}
       // Turned on after this run's engine started: profiles wait for the
       // next start (the one-time sign-in copy runs before the engine, D1741).
-      status={on && profilesNeedRestart(profiles) ? "Restart the app to use profiles." : undefined}
+      status={profiles && profilesNeedRestart(profiles) ? "Restart the app to use profiles." : undefined}
       controlLead={
-        on &&
+        profiles &&
         profilesOn(profiles) && (
           <button type="button" className="wb-open" onClick={() => openProfileDialog({ kind: "manage" })}>
             Profiles
