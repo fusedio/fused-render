@@ -6294,6 +6294,10 @@ Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 
 - **Why.** sherpa-onnx 2.0 removed espeak-ng, so Kokoro skips out-of-vocabulary words: "Zyrtec, Kubernetes and Ngozi met in Llanfair." is 2.97 s of audio on 1.13.8 but 0.86 s on 2.0.4. int8 matches fp32 quality, about 2x slower on CPU (still faster than real time). Cohere nano needs runtime support (#4481, #4493, #4535) that no release after 2.0.4 carries; decode fails on 2.0.4.
 - **To revisit.** Once a sherpa-onnx release has those changes: raise the whisper floor, add a Cohere predicate, a `from_cohere_transcribe` loader branch, and a transcribe-only variant that pins a language.
 
+## D1731: Engine pin bumps for the torch/onnx runners; Z-Image Turbo and FLUX 3 klein join diffusers-image (2026-12-21)
+- **Decision.** Bump the pins: `diffusers>=0.43,<0.44`, `sdnq>=0.2.8,<0.4`, `onnxruntime(-gpu)>=1.32,<2`, `transformers>=5.27,<6` (`requires-python >=3.11`), and cap `torch<2.16`. Add two catalog rows: Z-Image Turbo SDNQ loads through the stock AutoPipeline; FLUX 3 klein loads through a Modular pipeline, admitted only by the `formats.MODULAR_LOADABLE` allow-list (other modular repos stay unloadable, D1455). Neither has live preview.
+- **Why.** torch 2.16 removed `torch.jit.script`, which diffusers uses at import, so any fresh env resolving it failed `from diffusers import AutoPipelineForText2Image`; the cap avoids that. Modular pipelines expose no per-step latents, and Z-Image's 16-channel VAE would take the wrong SD1.5 projection, so preview is withheld. The allow-list keeps unvetted modular repos out.
+
 ## D1732: llama-cpp-python 0.3.38 for both llama.cpp runners; llamacpp-text list gets LFM3, Gemma 4 12B and Muse Glimmer 1.5 (2026-12-21)
 Amends D411, D1413.
 - **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29). The suggestions put LFM3 1.7B at position 0 (replacing LFM2.5 1.2B) and add Gemma 4 12B and Muse Glimmer 1.5 30B; `GGUF_TEXT_ARCHITECTURES` gains only `lfm3` and `muse-glimmer`. `llama_text` renders `{% generation %}` blocks and streams channel special tokens.

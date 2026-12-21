@@ -1472,6 +1472,18 @@ def test_modular_only_and_library_name_snapshots_have_no_diffusers_loader(names,
     assert not formats.is_diffusers_snapshot(names)
 
 
+def test_only_the_render_gated_modular_repo_has_a_diffusers_loader():
+    """`_load_modular` is gated per repo (`formats.MODULAR_LOADABLE`): the same
+    layout under any other id (MiniMax H3's) still has no loader."""
+    for repo in formats.MODULAR_LOADABLE:
+        assert formats.loaders(
+            repo_id=repo, names={"modular_model_index.json"}, dirnames=set(),
+            config={}, torch_weights=False) == formats.DIFFUSERS_RUNNERS
+    assert formats.loaders(
+        repo_id="org/other", names={"modular_model_index.json"}, dirnames=set(),
+        config={}, torch_weights=False) == ()
+
+
 def test_admission_is_wider_than_the_loading_predicate():
     """Admission is the Hub-metadata net; only the flat index is loadable."""
     from fused_render.ai import hub_architecture

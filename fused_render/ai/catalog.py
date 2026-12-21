@@ -937,9 +937,9 @@ SUGGESTIONS: dict[str, list[dict]] = {
             # public API (see the runner manifests, and
             # `torch_image._register_extra_quantizers`). If that breaks, it
             # breaks the RECOMMENDED image model rather than an alternative
-            # one — which is what the manifests' `<0.3` ceiling and
+            # one — which is what the manifests' `<0.4` ceiling and
             # `test_the_diffusers_image_manifests_declare_sdnq_and_ceiling_it_
-            # below_0_3` exist to make loud instead of silent.
+            # below_0_4` exist to make loud instead of silent.
             "recommended": True,
             "label": "FLUX.2 klein 4B (SDNQ 4-bit)",
             "nickname": "FLUX.2 klein",
@@ -974,6 +974,54 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "int8 split below.",
             # The same step-distilled model as the other two klein rows.
             "defaults": {"steps": 4},
+        },
+        # Z-Image Turbo (Tongyi), Apache-2.0, SDNQ uint4 + SVD rank-32 by Disty0
+        # — the diffusers twin of the mflux Z-Image row below. 6.51e9 bytes on
+        # the Hub (2026-12-20), one repo. **Render-gated 2026-12-20** through
+        # the worker's own `load`/`generate` on diffusers 0.43 + sdnq 0.3.1,
+        # M-series Mac (MPS): 512x512, 8 steps in 44s, a clean fox; the stock
+        # `AutoPipelineForText2Image` branch loads it (`ZImagePipeline`), no
+        # recipe. Distilled and CFG-free: diffusers turns CFG on only above
+        # `guidance_scale` 1.0, so the default is 1.0 — not the worker's 4.0,
+        # which would double every step and degrade the image — and the
+        # runner's `guidance or 4.0` coerces a literal 0 back to 4.0. No live
+        # preview: its 16-channel `AutoencoderKL` shares a class name with the
+        # SD1.5 fit in `preview.PROJECTIONS`, so `torch_image.load` withholds
+        # the preview key for it.
+        {
+            "id": "Disty0/Z-Image-Turbo-SDNQ-uint4-svd-r32",
+            "params": "6B",
+            "quantization": "SDNQ 4-bit",
+            "label": "Z-Image Turbo (SDNQ 4-bit)",
+            "nickname": "Z-Image",
+            "size_gb": 6.5,
+            "note": "A different family from klein for the same 8-step "
+                    "quickness — worth a try when klein's look is not the "
+                    "one you want.",
+            "defaults": {"steps": 8, "guidance": 1.0},
+        },
+        # FLUX 3 Image Klein (Black Forest Labs) as OzzyGT's SDNQ dynamic 4-bit
+        # conversion, 6.65e9 bytes on the Hub (2026-12-20), under the FLUX
+        # Kommunity License (non-commercial, as the mflux FLUX 3 row says).
+        # A MODULAR-ONLY repo (`modular_model_index.json`, no
+        # `model_index.json`), loaded by `torch_image._load_modular` — the one
+        # repo in `formats.MODULAR_LOADABLE`. **Render-gated 2026-12-20** on
+        # diffusers 0.43 + sdnq 0.3.1 (needs torchvision for the Qwen3-VL
+        # processor, now in the manifests): 512x512, 16 steps in 35s on MPS,
+        # pixel-identical to the model card's own sample call. Distilled,
+        # guidance ignored, text-to-image only (the prompt upsampler is not
+        # loaded), and it wants a full scene caption rather than a few words.
+        {
+            "id": "OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit",
+            "params": "5.6B",
+            "quantization": "SDNQ 4-bit",
+            "label": "FLUX 3 Image Klein (SDNQ 4-bit)",
+            "nickname": "FLUX 3 klein",
+            "size_gb": 6.7,
+            "note": "The newest klein. Wants a full scene description "
+                    "rather than a few words, and carries a "
+                    "non-commercial licence.",
+            "defaults": {"steps": 16},
         },
         {
             "id": "tonera/FLUX.2-klein-4B-int8-diffusers",

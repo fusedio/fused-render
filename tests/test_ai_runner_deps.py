@@ -731,10 +731,10 @@ def test_the_diffusers_image_manifests_ceiling_torchao_below_the_broken_release(
             )
 
 
-def test_the_diffusers_image_manifests_declare_sdnq_and_ceiling_it_below_0_3():
+def test_the_diffusers_image_manifests_declare_sdnq_and_ceiling_it_below_0_4():
     """`Disty0/FLUX.2-klein-4B-SDNQ-4bit-dynamic` is a `diffusers-image`
     suggestion whose every component config carries `"quant_method": "sdnq"`,
-    and diffusers 0.39 had no quantizer for that name (0.41 ships one natively) — its
+    and diffusers 0.39 had no quantizer for that name (0.41+ ships one natively) — its
     `quantizers/auto.py` mapping knows autoround, bitsandbytes, gguf, modelopt,
     quanto and torchao. The package supplies one by MUTATING that mapping at
     import (`AUTO_QUANTIZER_MAPPING["sdnq"] = SDNQQuantizer`, plus the
@@ -748,8 +748,9 @@ def test_the_diffusers_image_manifests_declare_sdnq_and_ceiling_it_below_0_3():
     * **Declared at all**, in all three folders — the parity test above only
       proves the three AGREE, so removing the line from all three would sail
       past it while making a suggested model unloadable everywhere at once.
-    * **Below 0.3.** The registration mutates a mapping that is not diffusers'
-      public API, and sdnq is a young project (0.2.1 through 0.2.6 at the time
+    * **Below 0.4.** (Widened from 0.3 after sdnq 0.3.1 was load-gated on
+      diffusers 0.43: it registers and renders every SDNQ row.) The registration mutates a mapping that is not diffusers'
+      public API, and sdnq is a young project (0.2.1 through 0.3.1 at the time
       of writing). A minor bump is where a project that young rearranges its
       own module layout, and the failure mode is a silent no-registration
       followed by an unknown-`quant_method` error at load — so this ceiling is
@@ -769,17 +770,28 @@ def test_the_diffusers_image_manifests_declare_sdnq_and_ceiling_it_below_0_3():
             f"unknown quantization method, on every platform at once."
         )
         if SpecifierSet is not None:
-            assert "0.3.0" not in SpecifierSet(specifier), (
-                f"{name} declares sdnq{specifier}, which admits 0.3.0 — that "
+            assert "0.4.0" not in SpecifierSet(specifier), (
+                f"{name} declares sdnq{specifier}, which admits 0.4.0 — that "
                 f"minor may move the module whose import registers the "
                 f"quantizer, and nothing here would notice until a load "
-                f"failed. Keep the ceiling below 0.3."
+                f"failed. Keep the ceiling below 0.4."
             )
         else:
-            assert "<0.3" in specifier, (
+            assert "<0.4" in specifier, (
                 f"{name} declares sdnq{specifier}, which does not plainly "
-                f"exclude 0.3.0."
+                f"exclude 0.4.0."
             )
+
+
+def test_the_diffusers_image_manifests_cap_torch_below_2_16_and_declare_torchvision():
+    """torch 2.16 drops `torch.jit.script`, which diffusers' Kolors text encoder
+    applies at import: `from diffusers import AutoPipelineForText2Image` raises
+    on it (probed on diffusers 0.41 and 0.43). And FLUX 3 klein's Qwen3-VL
+    processor needs torchvision to import at all."""
+    for name in _DIFFUSERS_IMAGE_FOLDERS:
+        folder = os.path.join(RUNNERS_DIR, name)
+        assert "<2.16" in _declared_specifier(folder, "torch").replace(" ", ""), name
+        assert _declared_specifier(folder, "torchvision"), name
 
 
 def test_the_split_table_is_not_quietly_unused():

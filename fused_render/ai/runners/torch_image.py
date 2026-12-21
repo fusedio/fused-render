@@ -168,11 +168,11 @@ def _register_extra_quantizers():
 
     Today that is exactly one backend: `sdnq`, which
     `Disty0/FLUX.2-klein-4B-SDNQ-4bit-dynamic` (`catalog.py`) is serialized
-    with. **diffusers 0.41 ships an sdnq quantizer of its own**
+    with. **diffusers 0.41 and later ship an sdnq quantizer of their own**
     (`diffusers/quantizers/sdnq`), and `AUTO_QUANTIZER_MAPPING["sdnq"]` is
     already `diffusers.quantizers.sdnq.sdnq_quantizer.SDNQQuantizer` before
     anything imports the `sdnq` package; after `import sdnq` it is the same
-    class (probed on 0.41.0 with sdnq 0.2.8), so for diffusers this import no
+    class (probed on 0.41.0 with sdnq 0.2.8, and again on 0.43.0 with sdnq 0.3.1), so for diffusers this import no
     longer changes anything. It is kept for the transformers twin:
     `transformers.quantizers.auto.AUTO_QUANTIZER_MAPPING` has no `"sdnq"` until
     `sdnq/quantizer.py` adds `sdnq.quantizer.SDNQQuantizer` to it, which a
@@ -527,6 +527,74 @@ def _place(pipe):
     return "cpu", "cpu"
 
 
+class _ModularPipe:
+    """A Modular Diffusers pipeline wearing the `pipe(...).images` shape the rest
+    of this file drives.
+
+    FLUX 3 Image Klein (`formats.MODULAR_LOADABLE`) ships ONLY a
+    `modular_model_index.json`, so `AutoPipelineForText2Image` cannot open it;
+    `ModularPipeline.from_pretrained(...).blocks` is the entry, and its
+    `prompt_upsampler` block is popped (it needs a second, text-generation
+    model, and this runner is text-to-image only). Two things a classic
+    pipeline gives for free are rebuilt here:
+
+    - **Progress and cancel.** A modular `__call__` has no
+      `callback_on_step_end`, so a forward hook on the transformer ticks the
+      same callback instead. The model is distilled (no CFG), so one transformer
+      forward is exactly one step. The callback gets no latents and the wrapper
+      has no `scheduler`, which is what keeps `_sigma_after` from writing a
+      preview frame — `load()` also clears the VAE key, so no sink is built.
+    - **`guidance_scale`.** Ignored: the checkpoint is guidance-distilled.
+    """
+
+    def __init__(self, pipe):
+        self._pipe = pipe
+        self.scheduler = None
+
+    @property
+    def components(self):
+        return self._pipe.components
+
+    def __getattr__(self, name):
+        return getattr(self._pipe, name)
+
+    def to(self, device):
+        self._pipe.to(device)
+        return self
+
+    def __call__(self, *, prompt, height, width, num_inference_steps,
+                 generator, callback_on_step_end=None, guidance_scale=None):
+        import types
+
+        step = [0]
+
+        def tick(module, args, output=None):
+            if callback_on_step_end is not None:
+                callback_on_step_end(self, step[0], None, {"latents": None})
+            step[0] += 1
+
+        handle = self._pipe.transformer.register_forward_hook(tick)
+        try:
+            images = self._pipe(
+                prompt=prompt, height=height, width=width,
+                num_inference_steps=num_inference_steps,
+                generator=generator, output="images")
+        finally:
+            handle.remove()
+        return types.SimpleNamespace(images=images)
+
+
+def _load_modular(model_id):
+    import torch
+    from diffusers import ModularPipeline
+
+    blocks = ModularPipeline.from_pretrained(model_id).blocks
+    blocks.sub_blocks.pop("prompt_upsampler", None)
+    pipe = blocks.init_pipeline(model_id)
+    pipe.load_components(dtype=torch.bfloat16)
+    return _ModularPipe(pipe)
+
+
 def load(model_id, fetched):
     import torch
 
@@ -563,6 +631,8 @@ def load(model_id, fetched):
         pipe = pipeline_cls.from_pretrained(
             model_id, transformer=transformer, torch_dtype=torch.bfloat16,
             quantization_config=_load_quantization(recipe))
+    elif model_id in formats.MODULAR_LOADABLE:
+        pipe = _load_modular(model_id)
     else:
         from diffusers import AutoPipelineForText2Image
 
@@ -579,10 +649,19 @@ def load(model_id, fetched):
     # class that `preview.PROJECTIONS` has no entry for gets no preview at all,
     # which is what keeps this additive for every other pipeline.
     vae = getattr(pipe, "vae", None)
-    _loaded["vae"] = None if vae is None else type(vae).__name__
+    # No key for a modular pipeline (it reports no latents, see `_ModularPipe`)
+    # and none for a 16-channel `AutoencoderKL` (Z-Image's, the FLUX.1 VAE):
+    # `preview.PROJECTIONS["AutoencoderKL"]` is SD1.5's 4-channel fit, shared
+    # by CLASS NAME, and would draw garbage from those latents.
+    vae_name = None if vae is None else type(vae).__name__
+    if isinstance(pipe, _ModularPipe) or (
+            vae_name == "AutoencoderKL"
+            and getattr(getattr(vae, "config", None), "latent_channels", 4) != 4):
+        vae_name = None
+    _loaded["vae"] = vae_name
     # Tile the VAE's own decode rather than the pipeline's: `Flux2KleinPipeline`
     # has neither `enable_vae_tiling` nor `enable_vae_slicing` (`hasattr` is
-    # False for both, diffusers 0.39 and still on 0.41), so the usual one-line pipeline wrapper
+    # False for both, diffusers 0.39, still on 0.41 and on 0.43), so the usual one-line pipeline wrapper
     # is not there to call — but `AutoencoderKLFlux2.enable_tiling()` is, and
     # going straight to the VAE object captured above is what this recipe has
     # instead. It is a no-op until a render is actually big enough to need it:
