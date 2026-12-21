@@ -16,7 +16,7 @@ from test_claude_terminal_tools import _call, _server
 
 BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
                                               "scroll", "hover", "back", "forward", "wait",
-                                              "highlight")]
+                                              "highlight", "screenshot", "click_at")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -468,8 +468,8 @@ def test_sensitive_fields_cover_passwords_and_cards():
 
 def test_highlight_args_and_overlay_rules():
     assert drive.check_args("highlight", {"ref": "sb3", "label": "  Type your password here  "}) == {
-        "ref": "sb3", "label": "Type your password here"}
-    assert drive.check_args("highlight", {"text": "Pay now"}) == {"text": "Pay now", "label": ""}
+        "ref": "sb3", "label": "Type your password here", "pulse": False}
+    assert drive.check_args("highlight", {"text": "Pay now"}) == {"text": "Pay now", "label": "", "pulse": False}
     with pytest.raises(drive.Refused):
         drive.check_args("highlight", {})
     js = drive._HIGHLIGHT_FN
@@ -526,3 +526,36 @@ def test_the_overlays_accent_is_the_apps_accent_token():
     assert drive.ACCENT.lower() == first.lower()
     for js in (drive._CURSOR_FN, drive._HIGHLIGHT_FN):
         assert drive.ACCENT in js and drive.EDGE in js
+
+
+# ---- see, click at a point, and point when stuck ---------------------------------------------
+
+
+def test_screenshot_and_click_at_args():
+    assert drive.check_args("screenshot", {}) == {"full_page": False}
+    assert drive.check_args("screenshot", {"ref": "sb2", "full_page": True}) == {"ref": "sb2", "full_page": True}
+    assert drive.check_args("click_at", {"x": 10, "y": 20.5}) == {"x": 10.0, "y": 20.5, "accept": False}
+    for bad in ({}, {"x": -1, "y": 2}, {"x": "3", "y": 4}, {"x": True, "y": 1}):
+        with pytest.raises(drive.Refused):
+            drive.check_args("click_at", bad)
+    assert drive.check_args("highlight", {"ref": "sb1", "pulse": True})["pulse"] is True
+
+
+def test_points_map_from_the_last_screenshot():
+    assert drive.point_on_page(None, 50, 60) == (50, 60, False)
+    assert drive.point_on_page({"scale": 0.5, "x0": 0, "y0": 0, "page": False}, 100, 40) == (200.0, 80.0, False)
+    assert drive.point_on_page({"scale": 2.0, "x0": 10, "y0": 300, "page": True}, 40, 20) == (30.0, 310.0, True)
+
+
+def test_masks_cover_private_fields_and_never_style_the_page():
+    js = drive._MASK_JS
+    assert "attachShadow({mode: 'closed'})" in js and "'pointer-events', 'none'" in js
+    assert "password" in js and "cc-" in js and "one-time-code" in js
+    assert "held" in js and "covered" in js
+    hl = drive._HIGHLIGHT_FN
+    assert "iterations: Infinity" in hl and "this.style" not in hl and "el.style" not in hl
+
+
+def test_stuck_line_points_at_highlight():
+    assert "browser_highlight" in drive.STUCK
+    assert set(drive.ACT_OPS) >= {"click", "type", "click_at"}

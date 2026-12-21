@@ -15418,7 +15418,14 @@ links go to the default browser (§12), and nothing of this section is drawn.
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one (D1745).
+  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  (its visible part, one element or the whole page) as a JPEG of at most
+  1,400 pixels on its longest side, with every password, card,
+  one-time-code or PIN field that holds anything covered by an opaque box
+  first (refused when one cannot be covered), and says how its pixels map
+  to the page; `browser_click_at` clicks at a point of it (never on such a
+  field). A click, type or point that fails or is refused ends with a line
+  pointing the model at `browser_highlight`, which can pulse (D1745).
 - **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
   profile circle (tooltip "Watch me: learn how I use this site"), off by
   default, per tab, never on by itself and off after the tab closes or the
