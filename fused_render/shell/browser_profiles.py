@@ -439,6 +439,15 @@ def get(profile_id) -> dict | None:
     return next((r for r in list_profiles() if r["id"] == profile_id), None)
 
 
+def last_known_name(profile_id) -> str | None:
+    """The name the registry last saw for this id — also a deleted or gone
+    profile's (a chat of it still names it). None for an id it never knew."""
+    if not valid_id(profile_id):
+        return None
+    name = (_read_registry()["profiles"].get(profile_id) or {}).get("name")
+    return name if isinstance(name, str) and name else None
+
+
 def default_profile() -> dict | None:
     rows = list_profiles()
     return rows[0] if rows else None

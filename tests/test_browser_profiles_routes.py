@@ -83,7 +83,7 @@ def test_list_makes_personal_and_reads_signed_in_sites(client, tmp_path):
     assert body["default"] == row["id"] and body["last_used"] == row["id"]
     assert row["name"] == "Personal" and row["letter"] == "P" and row["colour"] == "blue"
     assert row["path"] == str(tmp_path / "Fused" / "browser" / "Personal")
-    assert row["site_count"] == 1 and row["sites"] == [] and row["missing"] is False
+    assert row["site_count"] == 0 and row["sites"] == [] and row["missing"] is False
     _jar(os.path.join(bp.store_dir(row["id"]), "Network", "Cookies"),
          [(".google.com", "SID"), (".github.com", "_gh_sess"), (".x.com", "auth_token")])
     (row,) = client.get("/api/browser/profiles").json()["profiles"]
@@ -96,7 +96,7 @@ def test_create_edit_delete(client, tmp_path, monkeypatch):
     r = client.post("/api/browser/profiles", json={"name": "  Work ", "colour": "teal"}, headers=H)
     assert r.status_code == 200, r.text
     work = r.json()
-    assert work["name"] == "Work" and work["colour"] == "teal" and work["site_count"] == 1
+    assert work["name"] == "Work" and work["colour"] == "teal" and work["site_count"] == 0
     r = client.post("/api/browser/profiles", json={"name": "work"}, headers=H)
     assert r.status_code == 400 and r.json() == {"error": "Name already used."}
     r = client.post("/api/browser/profiles", json={"name": "a/b"}, headers=H)

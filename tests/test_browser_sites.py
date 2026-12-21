@@ -186,6 +186,15 @@ def test_a_sync_copy_is_ignored_in_the_listing(profile):
     assert sites.site_count(profile["path"]) == 2
 
 
+def test_an_empty_site_file_is_not_a_site_yet(profile):
+    sites.ensure_file(profile["path"], "google.com")
+    assert sites.site_count(profile["path"]) == 0
+    sites.attach("sess-1", profile, "https://a.com/", now=1)
+    assert sites.site_count(profile["path"]) == 1, "a chat makes it one"
+    sites.record_visit(profile, "https://google.com/", "G", now=2)
+    assert sites.site_count(profile["path"]) == 2
+
+
 def test_strings_from_the_file_are_cleaned_on_read(profile):
     path = os.path.join(profile["path"], "x.com.fusedsite")
     with open(path, "w") as fh:

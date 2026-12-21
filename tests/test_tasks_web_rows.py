@@ -157,6 +157,21 @@ def test_a_profile_renamed_in_finder_keeps_its_chats(client, env, tmp_path, monk
     assert row["web"]["profile_name"] == "Home"
 
 
+def test_a_deleted_profiles_chat_keeps_its_last_known_name(client, env):
+    import shutil
+
+    profile = _web_chat(env)
+    bp.create("Work")
+    shutil.rmtree(profile["path"])
+    reg = bp._read_registry()
+    reg["profiles"][profile["id"]]["deleted"] = 1
+    bp._write_registry(reg)
+    bp._RECONCILED["at"] = None
+    tasks_mod.reset_cache()
+    row = _rows(client)["sess-w"]
+    assert row["web"]["profile_name"] == "Personal"
+
+
 @pytest.mark.parametrize("how", ["app", "finder"])
 def test_a_running_chat_left_behind_by_a_rename_stays_the_profiles(client, env, tmp_path,
                                                                     monkeypatch, how):

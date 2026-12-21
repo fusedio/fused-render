@@ -4062,7 +4062,9 @@ def _web_of(task: dict) -> dict | None:
     if site.endswith(browser_sites.EXT):
         site = site[:-len(browser_sites.EXT)]
     return {"profile": rec.get("profile"),
-            "profile_name": profile["name"] if profile else None,
+            # A deleted profile's chat names it by its last known name.
+            "profile_name": (profile["name"] if profile
+                             else browser_profiles.last_known_name(rec.get("profile"))),
             "profile_colour": profile["colour"] if profile else None,
             "site": site or None,
             "last_url": str(rec.get("last_url") or ""),
