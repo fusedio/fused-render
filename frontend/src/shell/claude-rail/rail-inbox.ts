@@ -6,7 +6,8 @@
 //
 // What is in it:
 //   a task or a bot that CALLS FOR THE READER — blocked (a task needing
-//   attention or blocked; a bot waiting or in error), in progress, or unread;
+//   attention or blocked; a bot waiting or in error), in progress (from
+//   anywhere, D1734), or unread;
 //   plus one the reader HAS OPEN that was in the inbox a moment ago: reading
 //   an item must not pull its ring from under the card it opened. It leaves
 //   when the card closes. An in-progress or blocked item stays while it is
@@ -43,15 +44,23 @@ const old = (at: number, nowMs: number): boolean => at > 0 && nowMs / 1000 - at 
  *  unread tasks from all tasks as well. unread independent of the tabs"): the
  *  list is the open tabs' tasks again, and this is what joins them from every
  *  other place — an unread task, or a blocked one (it waits on the reader, and
- *  the favourites do not hold it while the flag is on). Not one merely in
- *  progress: it comes when it has something to read. A row with no chat (no
+ *  the favourites do not hold it while the flag is on). A row with no chat (no
  *  session) or an archived one never does. Unread is the server's count
  *  (`unread`), the same word every dot reads. One nothing has moved on for a
- *  week has left the bar (D1640). */
+ *  week has left the bar (D1640).
+ *  IN PROGRESS TOO, FROM ANYWHERE (D1734; owner, 2026-12-21: "all the in
+ *  progress should always be visible (fav or no fav)"): a running or queued
+ *  task joins the list wherever it lives, starred or not, with no week's
+ *  limit — it was listed only once it had something to read, so a task
+ *  running outside the open tabs could be followed only by starring it. */
 export function unreadAnywhere(t: TaskPulseTask, nowMs: number = Date.now()): boolean {
   if (t.status === "archived" || !t.session_id) return false;
+  if (isRunningChat(t)) return true;
   return (isBlockedChat(t) || t.unread > 0) && !old(taskAt(t), nowMs);
 }
+
+/** Running or queued: the In Progress lane's yellow ring (D1734). */
+const isRunningChat = (t: { status: string }): boolean => t.status === "in_progress" || t.status === "queued";
 
 /** THE LIST UNDER THE FLAG (D1661): every task of the open tabs (`tabs`, the
  *  rail's own seats without the flag) bar the archived, then the unread from
