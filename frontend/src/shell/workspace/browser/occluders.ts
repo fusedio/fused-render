@@ -34,11 +34,55 @@
 import type { BrowserRgba } from "@platform/lib/browser-native";
 import { contains, finishHoles, intersect, type Hole, type Rect } from "./browser-lib";
 
+/** An sRGB channel (0–1) from a linear one. */
+function gammaOf(c: number): number {
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
+/** OKLab (L 0–1) as sRGB 0–255 (Björn Ottosson's matrices). */
+function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+  const lin = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+  return lin.map((c) => Math.round(Math.min(1, Math.max(0, gammaOf(c))) * 255)) as [number, number, number];
+}
+
+/** An `oklab(…)` / `oklch(…)` body (what a `color-mix(in oklab, …)` computes
+ *  to — the shadcn dialogs' and menus' scrims) as `[r, g, b, a]`, or null. */
+function parseOk(space: "oklab" | "oklch", body: string): BrowserRgba | null {
+  const parts = body.split(/[\s,/]+/).filter(Boolean);
+  if (parts.length < 3) return null;
+  const read = (p: string, pctScale: number) => (p === "none" ? 0 : p.endsWith("%") ? (parseFloat(p) / 100) * pctScale : parseFloat(p));
+  const L = read(parts[0], 1);
+  let a: number;
+  let b: number;
+  if (space === "oklab") {
+    a = read(parts[1], 0.4);
+    b = read(parts[2], 0.4);
+  } else {
+    const c = read(parts[1], 0.4);
+    const h = (parseFloat(parts[2] === "none" ? "0" : parts[2]) * Math.PI) / 180;
+    a = c * Math.cos(h);
+    b = c * Math.sin(h);
+  }
+  const alpha = parts.length > 3 ? read(parts[3], 1) : 1;
+  if (![L, a, b, alpha].every(Number.isFinite)) return null;
+  const [r, g, bl] = oklabToRgb(L, a, b);
+  return [r, g, bl, Math.round(Math.min(1, Math.max(0, alpha)) * 1000) / 1000];
+}
+
 /** A computed colour as `[r, g, b, a]`, or null when it cannot be read. */
 export function parseRgba(css: string): BrowserRgba | null {
   const s = (css || "").trim().toLowerCase();
   if (!s) return null;
   if (s === "transparent") return [0, 0, 0, 0];
+  const ok = s.match(/^(oklab|oklch)\((.*)\)$/);
+  if (ok) return parseOk(ok[1] as "oklab" | "oklch", ok[2]);
   const fn = s.match(/^(rgba?|color)\((.*)\)$/);
   if (!fn) return null;
   let body = fn[2];

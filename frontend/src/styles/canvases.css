@@ -1383,6 +1383,11 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .as-icon.canvas-tile .as-icon-initials {
   text-shadow: none;
 }
+/* A site file's tile (platform/ui/SiteTile.tsx, D1742): the same soft tile in
+   the neutral grey, whatever tint its seed hashed to. */
+.as-icon.canvas-tile.site-tile {
+  --tint-hue: var(--app-icon-gray);
+}
 
 /* Upload mode: the picked zip as a chip above the name field. */
 .canvas-new-dialog .canvas-new-file {

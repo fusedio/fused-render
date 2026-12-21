@@ -88,7 +88,7 @@ describe("combos", () => {
   });
 
   test("round trip: a press's combo comes back as that press", () => {
-    for (const combo of ["meta+t", "meta+w", "meta+l", "meta+k", "meta+shift+f", "ctrl+alt+1", "meta+/"]) {
+    for (const combo of ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k", "meta+shift+f", "ctrl+alt+1", "meta+/"]) {
       const init = keyEventInitOfCombo(combo)!;
       expect(comboOfKeyEvent({ key: init.key!, code: init.code!, metaKey: !!init.metaKey, ctrlKey: !!init.ctrlKey, altKey: !!init.altKey, shiftKey: !!init.shiftKey })).toBe(combo);
     }
@@ -102,20 +102,21 @@ describe("combos", () => {
     expect(comboOfSearchSpec("k", true)).toBeNull();
   });
 
-  test("hello's keys: new tab, close tab, address, and the search's own", () => {
-    expect(helloKeys("cmd+k", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+k"]);
-    expect(helloKeys("alt+shift+p", true)).toEqual(["meta+t", "meta+w", "meta+l", "alt+shift+p"]);
+  test("hello's keys: new tab, close tab, address, the profile menu, and the search's own", () => {
+    expect(helloKeys("cmd+k", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
+    expect(helloKeys("alt+shift+p", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "alt+shift+p"]);
     // Unusable or unread: the default.
-    expect(helloKeys(null, true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+k"]);
-    expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+k"]);
+    expect(helloKeys(null, true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
+    expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+k"]);
     // Never twice.
-    expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l"]);
+    expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m"]);
   });
 });
 
 describe("parseBrowserNativeEvent", () => {
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1 });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true });
     expect(parseBrowserNativeEvent({ type: "state", id: "w3", url: "https://a.b/", title: "A", loading: true, back: false, forward: true })).toEqual({
       type: "state",
       id: "w3",
@@ -125,7 +126,7 @@ describe("parseBrowserNativeEvent", () => {
       back: false,
       forward: true,
     });
-    expect(parseBrowserNativeEvent({ type: "open", url: "https://a.b/", view: "p4", from: null })).toEqual({ type: "open", url: "https://a.b/", view: "p4", from: null });
+    expect(parseBrowserNativeEvent({ type: "open", url: "https://a.b/", view: "p4", from: null })).toEqual({ type: "open", url: "https://a.b/", view: "p4", from: null, profile: null });
     expect(parseBrowserNativeEvent({ type: "fail", id: "w3", url: "https://x/", code: -105, text: "ERR_NAME_NOT_RESOLVED" })).toEqual({
       type: "fail",
       id: "w3",
@@ -152,7 +153,10 @@ describe("parseBrowserNativeEvent", () => {
     // A junk `view` is no view.
     expect(parseBrowserNativeEvent({ type: "open", url: "https://a/", view: "x y" })).toMatchObject({ view: null });
     // A popup opened blank: no url yet, its view already made.
-    expect(parseBrowserNativeEvent({ type: "open", url: null, view: "p4", from: "w3" })).toEqual({ type: "open", url: null, view: "p4", from: "w3" });
+    expect(parseBrowserNativeEvent({ type: "open", url: null, view: "p4", from: "w3" })).toEqual({ type: "open", url: null, view: "p4", from: "w3", profile: null });
+    // The opener's profile (D1741): a well-formed id, else none.
+    expect(parseBrowserNativeEvent({ type: "open", url: "https://a/", view: null, from: "w3", profile: "bp_0123456789ab" })).toMatchObject({ profile: "bp_0123456789ab" });
+    expect(parseBrowserNativeEvent({ type: "open", url: "https://a/", view: null, from: "w3", profile: "../etc" })).toMatchObject({ profile: null });
     expect(parseBrowserNativeEvent({ type: "open", url: null, view: null, from: "w3" })).toBeNull();
     // A picture is a PNG data URL and nothing else: anything more is no picture.
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: null })).toMatchObject({ data: null });
@@ -194,6 +198,6 @@ describe("the boot decision", () => {
     await Promise.resolve();
     expect(browserHelloSent()).toBe(true);
     expect(ran).toBe(1);
-    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", expect.any(String)] }]);
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", expect.any(String)] }]);
   });
 });

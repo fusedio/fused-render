@@ -115,4 +115,8 @@ test("midSplit (D1689): long names keep their end whole, cut at a word break", a
   expect(midSplit("fm_tile_error_oldnew_82259_satellite")).toEqual(["fm_tile_error_oldnew_82259", "_satellite"]);
   expect(midSplit("analysis_notebook_final_v2.html")).toEqual(["analysis_notebook_final", "_v2.html"]);
   expect(midSplit("abcdefghijklmnopqrstuvwxyz")).toEqual(["abcdefghijklmnopqrst", "uvwxyz"]);
+  // A web chat's site is whole up to SITE_CUT_FROM letters (D1742).
+  const { SITE_CUT_FROM } = await import("./PlaceTags");
+  expect(midSplit("en.wikipedia.org", SITE_CUT_FROM)).toEqual(["en.wikipedia.org", ""]);
+  expect(midSplit("Personal Profile Long Name Test 12345678")).toEqual(["Personal Profile Long Name Test", " 12345678"]);
 });

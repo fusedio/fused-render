@@ -40,6 +40,7 @@ TIER_ONE_TEMPLATES = (
     "fusedapp",
     "fusedbot",
     "fusedexpert",
+    "fusedsite",
     "git",
     "graph",
     "joblib_model",

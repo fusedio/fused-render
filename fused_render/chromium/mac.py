@@ -40,6 +40,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 
 import objc
 from AppKit import (
@@ -62,6 +63,11 @@ _SIG_POLICY_RESPONSE = b"q@:@@ZZ@"
 
 # FRNavigationPolicy (FRChromiumView.h)
 POLICY_ALLOW, POLICY_CANCEL, POLICY_DOWNLOAD = 0, 1, 2
+
+#: The browser-profile initialiser (D1741 / SPEC BT-15): an engine whose
+#: view answers it keeps each profile's cookies in a store of its own; an
+#: older one has none, and every browser tab uses the global store.
+PROFILE_SEL = b"initWithFrame:engine:profilePath:"
 
 # Chromium's context-menu commands arrive under WebKit's identifiers (the
 # framework translates), so `window_policy.context_menu_item` applies as is.
@@ -120,6 +126,7 @@ def _load() -> None:
     # the file mode is what guards the profile (cookies, local storage).
     os.makedirs(cache, mode=0o700, exist_ok=True)
     os.chmod(cache, 0o700)
+    _before_engine_start(cache)
     from fused_render import browser_policy
     from fused_render.mac_window import THEME_HANDLER_NAME, USER_AGENT_MARKER
 
@@ -134,16 +141,132 @@ def _load() -> None:
     with _lock:
         _loaded["engine"] = engine
     logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
+    _register_store_release()
+
+
+def _register_store_release() -> None:
+    """The server runs in THIS process (uvicorn on a thread of the AppKit
+    app, `app._start_server_thread`): a profile deleted while the app runs
+    has its store removed as soon as the engine lets it go
+    (`release_store`), not only at the next start (D1741 / SPEC BT-15)."""
+    try:
+        from fused_render.shell import browser_profiles
+    except ImportError:
+        return
+    hook = getattr(browser_profiles, "set_store_release", None)
+    if hook is not None:
+        hook(release_store)
+
+
+#: `release_store`: how long a delete waits for the store's last browser to
+#: finish closing, and the grace after the engine first says "free".
+RELEASE_WAIT_S = 3.0
+RELEASE_GRACE_S = 0.5
+_MAIN_CALL_TIMEOUT_S = 2.0
+
+
+def _ask_on_main(fn, default):
+    """``fn()`` on AppKit's main thread, waited for from another thread;
+    ``default`` when the main thread does not answer in time."""
+    from Foundation import NSThread
+    from PyObjCTools import AppHelper
+
+    if NSThread.isMainThread():
+        return fn()
+    box: dict = {}
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            box["v"] = fn()
+        except Exception:  # noqa: BLE001 — the default stands
+            logger.debug("main-thread call failed", exc_info=True)
+        finally:
+            done.set()
+
+    AppHelper.callAfter(run)
+    if not done.wait(_MAIN_CALL_TIMEOUT_S):
+        return default
+    return box.get("v", default)
+
+
+def release_store(store: str) -> bool:
+    """`browser_profiles.set_store_release`'s hook: True once the engine
+    holds the store at ``store`` no more — `profile_in_use` says NO, and
+    still NO after `RELEASE_GRACE_S` (contract §3). Waits up to
+    `RELEASE_WAIT_S` for a browser that is still closing. Called from the
+    server's thread; on the main thread it never waits (False = the next
+    start removes the store)."""
+    from Foundation import NSThread
+
+    if NSThread.isMainThread():
+        return False
+    deadline = time.monotonic() + RELEASE_WAIT_S
+    while True:
+        if not _ask_on_main(lambda: profile_in_use(store), True):
+            time.sleep(RELEASE_GRACE_S)
+            if not _ask_on_main(lambda: profile_in_use(store), True):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
+def _before_engine_start(cache: str) -> None:
+    """The browser profiles' chores that must run while no context holds
+    a store (the Personal cookie migration, deleting stores marked
+    deleted): `fused_render.shell.browser_profiles.before_engine_start`,
+    when that module is there. Nothing it does may stop the engine."""
+    try:
+        from fused_render.shell import browser_profiles
+    except ImportError:
+        return
+    hook = getattr(browser_profiles, "before_engine_start", None)
+    if hook is None:
+        return
+    try:
+        hook(cache)
+    except Exception:  # noqa: BLE001 — the engine starts regardless
+        logger.exception("browser profiles: start-up chores failed")
 
 
 def engine():
     return _loaded.get("engine")
 
 
+def profiles_supported() -> bool:
+    """Does this process's engine keep browser profiles apart? The engine is
+    up and its view answers `PROFILE_SEL` (the probe style of
+    `canvas_layout_shot_mac.DEVTOOLS_SEL`)."""
+    if engine() is None:
+        return False
+    try:
+        view_cls = objc.lookUpClass("FRChromiumView")
+    except objc.nosuchclass_error:
+        return False
+    return bool(view_cls.instancesRespondToSelector_(PROFILE_SEL))
+
+
+def profile_in_use(store: str) -> bool:
+    """Does a view (or a browser still closing) hold the store at
+    ``store``? Unknown (an old engine, no engine) counts as in use: a store
+    is only deleted on a certain NO."""
+    eng = engine()
+    if eng is None or not eng.respondsToSelector_(b"isProfileInUse:"):
+        return True
+    return bool(eng.isProfileInUse_(store))
+
+
 def shutdown() -> None:
     """At quit, after every window closed: CEF wants an orderly shutdown or
     it leaves helper processes behind."""
     eng = _loaded.pop("engine", None)
+    try:
+        from fused_render.shell import browser_profiles
+
+        browser_profiles.set_store_release(None)
+    except Exception:  # noqa: BLE001 — exiting regardless
+        pass
     if eng is not None:
         try:
             eng.shutdown()
@@ -151,11 +274,28 @@ def shutdown() -> None:
             logger.debug("chromium shutdown failed", exc_info=True)
 
 
-def make_view(frame) -> object:
+def make_view(frame, profile_path: str | None = None) -> object:
     """A fresh `FRChromiumView` for a window (no browser yet: `loadRequest:`
-    or a popup adoption creates it)."""
+    or a popup adoption creates it). ``profile_path``: the browser profile
+    store its cookies and site data live in (`chromium.profile_store`);
+    None = the global store. A store the engine cannot use is a
+    RuntimeError, never the global store instead (D1741 / SPEC BT-15)."""
     view_cls = objc.lookUpClass("FRChromiumView")
-    return view_cls.alloc().initWithFrame_engine_(frame, engine())
+    if not profile_path:
+        return view_cls.alloc().initWithFrame_engine_(frame, engine())
+    if not profiles_supported():
+        raise RuntimeError("this engine has no browser profiles")
+    store = engine().validProfilePath_(profile_path)
+    if store is None:
+        raise RuntimeError(f"not a profile store of this engine: {profile_path}")
+    profile_path = str(store)
+    # Owner-only, as the root (`_load`): the store holds a profile's logins.
+    os.makedirs(profile_path, mode=0o700, exist_ok=True)
+    os.chmod(profile_path, 0o700)
+    view = view_cls.alloc().initWithFrame_engine_profilePath_(frame, engine(), profile_path)
+    if view is None:
+        raise RuntimeError(f"the engine refused the profile store {profile_path}")
+    return view
 
 
 def make_delegate(manager, window):

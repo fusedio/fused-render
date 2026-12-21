@@ -132,6 +132,11 @@ import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import { BROWSER_URL } from "./workspace-lib";
+import { browserPageUrl } from "./browser/browser-lib";
+import { ProfileAvatar } from "./browser/ProfileAvatar";
+import { openProfileDialog } from "./browser/ProfileDialogs";
+import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import {
   filterNewTabRows,
   NEW_TAB_APPS_PAGE,
@@ -981,6 +986,19 @@ export default function NewTabMenu({
       })}
     </>
   );
+  // BROWSER PROFILES (D1741): the + menu's Browser opens the last-used one;
+  // off (no route, an engine without them), a plain blank tab as before.
+  // Read only with the tabs on (`browser`): off, the menu never asks.
+  const webStore = useBrowserProfilesWhile(browser);
+  const webOn = !!webStore && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
+  const webProfiles = webStore && webOn ? profileList(webStore) : [];
+  const lastWeb = webStore && webOn ? profileById(lastUsedProfileId(webStore), webStore) : null;
+  const openBrowserIn = (profile: string | null) => {
+    picked.current = "page";
+    noteProfileUsed(profile);
+    onOpenPage(profile ? browserPageUrl(null, { profile }) : BROWSER_URL);
+  };
+
   /** One page row of a nested list: its glyph, its name, its place. */
   const rowOf = (r: NewTabRow) => (
     <DropdownMenuItem key={r.key} className={ITEM} title={r.location ? `${r.name} — ${r.location}` : r.name} onClick={() => pick(r)}>
@@ -1283,20 +1301,62 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
-            {browser && (
-              <DropdownMenuItem
-                className={ITEM}
-                onClick={() => {
-                  picked.current = "page";
-                  onOpenPage(BROWSER_URL);
-                }}
-              >
-                <span className="ws-newtab-ico" aria-hidden="true">
-                  <Globe {...LUCIDE} />
-                </span>
-                <span className="ws-newmenu-name">Browser</span>
-              </DropdownMenuItem>
-            )}
+            {browser &&
+              (webProfiles.length >= 2 ? (
+                // BROWSER PROFILES (D1741, BT-15): with two or more, Browser is a
+                // list — its head the last-used profile's new tab, then each
+                // profile, then Add profile.
+                <NestMenu
+                  bound={bound}
+                  label="Browser"
+                  glyph={<Globe {...LUCIDE} />}
+                  className={subClass("browser")}
+                  onLive={onLive("browser")}
+                  finalFocus={subFinalFocus}
+                  rows={webProfiles.length + 1}
+                  empty=""
+                  head={
+                    <DropdownMenuItem
+                      className={ITEM + " ws-newmenu-add"}
+                      title={lastWeb ? `Browser — ${lastWeb.name}` : "Browser"}
+                      onClick={() => openBrowserIn(lastWeb?.id ?? null)}
+                    >
+                      {plusIco}
+                      <span className="ws-newmenu-name">Browser</span>
+                      {lastWeb && <span className="ws-newtab-place">{lastWeb.name}</span>}
+                    </DropdownMenuItem>
+                  }
+                >
+                  {webProfiles.map((p) => (
+                    <DropdownMenuItem key={p.id} className={ITEM} title={p.name} onClick={() => openBrowserIn(p.id)}>
+                      <span className="ws-newtab-ico" aria-hidden="true">
+                        <ProfileAvatar name={p.name} colour={p.colour} size={16} />
+                      </span>
+                      <span className="ws-newmenu-name">{p.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      // The new profile's first tab, once it is made.
+                      picked.current = "own";
+                      openProfileDialog({ kind: "add", onSaved: (p) => openBrowserIn(p.id) });
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Plus {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">Add profile</span>
+                  </DropdownMenuItem>
+                </NestMenu>
+              ) : (
+                <DropdownMenuItem className={ITEM} onClick={() => openBrowserIn(lastWeb?.id ?? null)}>
+                  <span className="ws-newtab-ico" aria-hidden="true">
+                    <Globe {...LUCIDE} />
+                  </span>
+                  <span className="ws-newmenu-name">Browser</span>
+                </DropdownMenuItem>
+              ))}
           </>
         ) : (
           <>

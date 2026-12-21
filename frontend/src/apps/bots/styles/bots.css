@@ -1192,10 +1192,8 @@ div.bots-page:is(.lcol, .lfit, .stage) .bots .botfoot { flex-direction: column; 
 }
 [data-theme="light"] .bots-page { --shadow-ink: rgba(0,0,0,.12); --shadow-ink-soft: rgba(0,0,0,.08); --shadow-ink-deep: rgba(0,0,0,.25); }
 
-/* The shadcn dialogs portal onto <body>, outside .bots-page, so their surface is pinned here per theme rather than
-   left to the shell's --popover (dark grey): near-black in dark, white in light. */
-.bots-dialog { background: #0a0a0a; color: #fafafa; }
-[data-theme="light"] .bots-dialog { background: #ffffff; color: #1b1d21; }
+/* .bots-dialog (every dialog's surface) lives in the shell's styles/dialogs.css: the browser profiles' dialogs wear it
+   too (platform/ui/dialog-shell.ts, D1741). */
 
 /* shadcn roots in OpenBot's look: pill buttons (12px / 300), 10px fields, 20px dialog cards, the frosted menu. */
 .bots-page button[data-slot]:where(:not(.chat-root *)) { border-radius: 999px; font-size: 12px; font-weight: 300; }

@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import platform
+import re
 import sys
 
 logger = logging.getLogger(__name__)
@@ -112,6 +113,50 @@ def profile_dir() -> str:
     from fused_render.shell.storage import base_home_dir
 
     return os.path.join(base_home_dir(), "chromium", "profile")
+
+
+#: A browser profile's id (D1741 / SPEC BT-15): it becomes a path part, so
+#: it is checked everywhere one enters.
+PROFILE_ID_RE = re.compile(r"bp_[0-9a-f]{12}")
+#: A profile's engine store is ``<profile_dir()>/<PROFILE_STORE_PREFIX><id>``.
+PROFILE_STORE_PREFIX = "tab-"
+
+
+def valid_profile_id(profile_id) -> bool:
+    return isinstance(profile_id, str) and bool(PROFILE_ID_RE.fullmatch(profile_id))
+
+
+def profile_engine_dir(profile_id: str) -> str:
+    """Where browser profile ``profile_id`` keeps its cookies and site data:
+    ``<profile_dir()>/tab-<id>``, a DIRECT child of the engine's
+    root_cache_path (CEF refuses a store anywhere else) and never inside the
+    workspace. ValueError for anything but a valid id."""
+    if not valid_profile_id(profile_id):
+        raise ValueError(f"not a browser profile id: {profile_id!r}")
+    return os.path.join(profile_dir(), PROFILE_STORE_PREFIX + profile_id)
+
+
+def profile_store(profile_id) -> str | None:
+    """The engine store a browser tab of profile ``profile_id`` uses: an
+    absolute folder, or None for the global store (the app's own). ``None``
+    in = the default profile.
+
+    The profiles module (`fused_render.shell.browser_profiles.engine_store`)
+    decides when it is there — it knows the default profile and whether the
+    feature is on. Without it: an id has its own store, None the global
+    one. An invalid id is a ValueError: it never reaches a path,
+    and a tab that asked for one gets no view rather than another store."""
+    if profile_id is not None and not valid_profile_id(profile_id):
+        raise ValueError(f"not a browser profile id: {profile_id!r}")
+    try:
+        from fused_render.shell import browser_profiles
+    except ImportError:
+        browser_profiles = None
+    resolve = getattr(browser_profiles, "engine_store", None)
+    if resolve is not None:
+        store = resolve(profile_id)
+        return os.path.abspath(store) if store else None
+    return profile_engine_dir(profile_id) if profile_id is not None else None
 
 
 def info_path(d: str) -> str:

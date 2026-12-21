@@ -15034,8 +15034,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   Chromium view exactly over the slot (`fused_render/browser_views.py`, its
   rules in `browser_policy.py`). Not an iframe: most sites refuse to be
   framed, and a framed site never gets its sign-in cookies. The view is a
-  real browser page; it shares the app's Chromium profile, so a sign-in
-  (GitHub) is kept across restarts.
+  real browser page in its PROFILE's store (BT-15), not the app's: a sign-in
+  (GitHub) is kept across restarts, in that profile only. The app's own
+  pages stay on the app's store.
 - **BT-2 What opens one.** (a) Every external http(s) link pressed anywhere in
   the window — a chat's link, a PR or branch tag, a markdown file's, a
   `window.open` — where it used to leave for the default browser: the host's
@@ -15134,8 +15135,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only); a web page's messages on that channel are read for one thing, the
   address of its icon, and its title, address and icon are carried into the
   shell as data, never as markup or script.
-- **BT-11 Not built.** Find in page, a history page and bookmarks of web
-  pages (the history of web pages feeds the field's suggestions only, BT-14),
+- **BT-11 Not built.** Find in page and bookmarks of web pages (the
+  history of web pages is kept and feeds the field's suggestions: BT-14),
   passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a WebKit window.
 - **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
@@ -15214,3 +15215,51 @@ links go to the default browser (§12), and nothing of this section is drawn.
   back only on a key or a focus. The history is the server's
   (`~/.fused-render/browser-history.json`): at most 2000 pages and 500 picks
   (D1740).
+- **BT-15 Profiles.** Every browser tab belongs to a profile, as in Chrome.
+  A profile is a folder directly in `<workspace>/browser/` holding a marker
+  (`.fused/profile.json`: `bp_` + 12 hex id, colour); a plain folder there
+  stays plain. The folder's name is the profile's name: renamed or moved in
+  Finder it keeps its id, its sign-ins and its chats. Each profile has its
+  own engine store, `<app home>/chromium/profile/tab-<id>`, never inside the
+  workspace; the app's own pages stay alone on the app's store. The tab URL
+  carries `profile=<id>`; none or an unknown id is the default profile (the
+  first one); a malformed id gets no view at all, never another store. A
+  link or popup from a web page opens in that page's profile, and a site's
+  camera or microphone answer belongs to one profile. The + menu's Browser
+  row opens the last used profile: the one whose tab was last opened or
+  shown (kept by the server). The bar shows the
+  profile circle (its letter in its colour; no colour on the tab) with
+  Chrome's add, rename and delete dialogs; the last profile cannot be
+  deleted. Nothing is made while the switch is off, and profiles are live
+  only in a run whose engine started with the switch on: turned on while
+  the app runs, tabs stay as before until the next start and Settings says
+  "Restart the app to use profiles." The first time a profile
+  is needed `browser/` and "Personal" (blue, with an empty `google.com`
+  file) are made, and before the engine next starts Personal's store gets a
+  one-time copy of the app store's cookies. A deleted profile's folder goes
+  to the Trash; its store is removed once the engine lets go of it, else at
+  the next start (D1741).
+- **BT-16 Site files and web chats.** A profile folder holds one
+  `<site>.fusedsite` file per site (the full host lowercased, one leading
+  `www.` dropped, a port other than the default as `_<port>`), made on the
+  first page of that site that loads, never for a failed load, `about:`,
+  `file:` or `data:`. It keeps the site's pages (at most 200) and the chats
+  started on it; the `site` inside is its identity, so a renamed file still
+  works, and an unreadable one counts as empty. Page titles are data, never
+  markup. A chat started while a browser tab is shown works in the profile
+  folder and points at its origin site file: the tab's site, or, from a
+  blank tab or a search page, `google.com` until the first real site, once.
+  The tab's later pages join the chat's trail (at most 100) and its last
+  page; the tab URL gains `chat=<session>`. Opening the chat shows the tab
+  carrying it, else opens its last page in its profile. A web chat stands on
+  any browser tab of its profile; elsewhere the place-switch row names the
+  profile. A chat whose target is a site file in a profile folder is a web
+  chat even with no record of a tab (started from "New task here" on the
+  file, or the task form): its profile is the folder's, its site the file's,
+  its last page the file's. A web link pressed in the right panel's chat
+  opens in that chat's profile, elsewhere in the last used. Starting a chat
+  on a site (or its first real site after a blank start) and opening a chat
+  for its site put that site file in Recents (the site as title, the
+  profile as folder); a plain page visit never does. No label prints the
+  `.fusedsite` extension. A chat's first note names the profile and the
+  site, never the address or the page's text (D1742).

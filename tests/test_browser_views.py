@@ -314,7 +314,18 @@ def env(monkeypatch):
 
     made = []
     cmac = types.ModuleType("fused_render.chromium.mac")
-    cmac.make_view = lambda frame: made.append(_Web().initWithFrame_(frame)) or made[-1]
+    cmac.profiles = False      # the engine keeps browser profiles apart (D1741)
+    cmac.profiles_supported = lambda: cmac.profiles
+
+    def make_view(frame, profile_path=None):
+        if profile_path == "/refused":
+            raise RuntimeError("the engine refused the profile store")
+        view = _Web().initWithFrame_(frame)
+        view.store = profile_path
+        made.append(view)
+        return view
+
+    cmac.make_view = make_view
     mw = types.ModuleType("fused_render.mac_window")
     mw.opened_external = []
     mw._open_external = mw.opened_external.append
@@ -383,7 +394,7 @@ def env(monkeypatch):
     return types.SimpleNamespace(
         press=press,
         bv=bv, views=views, window=window, ns=ns, host=host, host_widget=host_widget,
-        made=made, events=events, flush=flush, post=post, sync=sync, queue=queue,
+        made=made, events=events, flush=flush, post=post, sync=sync, queue=queue, cmac=cmac,
         alerts=alerts, menu=menu, monitors=monitors, mw=mw, monkeypatch=monkeypatch)
 
 
@@ -401,7 +412,8 @@ def test_nothing_happens_before_hello(env):
 
 def test_hello_turns_the_window_on_and_answers(env):
     _hello(env)
-    assert env.views.enabled and env.events() == [{"type": "hello", "v": bp.PROTOCOL_VERSION}]
+    assert env.views.enabled and env.events() == [
+        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False}]
     assert len(env.monitors) == 1
     _hello(env)  # a reload: one monitor for the process, ever
     assert len(env.monitors) == 1
@@ -652,7 +664,8 @@ def test_a_web_views_navigations(env):
     assert decide("file:///etc/passwd") == 1                        # refused
     env.press("w1")
     assert decide("https://example.org/", flags=CMD) == 1           # ⌘-click: a tab instead
-    assert env.events("open") == [{"type": "open", "url": "https://example.org/", "view": None, "from": "w1"}]
+    assert env.events("open") == [{"type": "open", "url": "https://example.org/", "view": None,
+                                   "from": "w1", "profile": None}]
     # The question for another app's link is asked on a turn of its own,
     # never inside the engine's callback.
     env.alerts.answer = 1001                                        # Cancel
@@ -677,7 +690,7 @@ def test_a_popup_gets_its_view_at_once_and_a_tab_adopts_it(env):
     assert view is env.made[1] and view.loads == []          # the engine loads it, with its opener
     assert view.superview().isHidden()
     assert env.events("open") == [{"type": "open", "url": "https://accounts.example/oauth",
-                                   "view": "p1", "from": "w1"}]
+                                   "view": "p1", "from": "w1", "profile": None}]
     # A sync that does not name it yet does not close it…
     env.sync({"id": "w1"})
     assert "closeBrowser" not in view.calls
@@ -1033,3 +1046,111 @@ def test_a_tab_that_could_not_be_asked_for_is_not_claimed(env):
     env.window.webview = None
     assert env.views.open_tab("https://github.com/x") is False
 
+
+
+# ---- browser profiles (D1741 / SPEC BT-15) --------------------------------------------------
+
+A, B = "bp_aaaaaaaaaaaa", "bp_bbbbbbbbbbbb"
+
+
+def _stores(env, on=True):
+    """The engine keeps profiles apart (``on``); each id's store is
+    `/root/tab-<id>`, the default profile's `/root/tab-default`. Returns the
+    ids resolved, in order."""
+    import fused_render.chromium as pkg
+
+    env.cmac.profiles = on
+    asked = []
+
+    def profile_store(pid):
+        asked.append(pid)
+        if pid == "bp_000000000bad":
+            raise ValueError("no such profile")
+        if pid == "bp_00000refused":
+            return "/refused"
+        return f"/root/tab-{pid or 'default'}"
+
+    env.monkeypatch.setattr(pkg, "profile_store", profile_store)
+    from fused_render.shell import browser_profiles
+
+    env.monkeypatch.setattr(browser_profiles, "engine_ready", lambda: True)
+    return asked
+
+
+def test_each_view_lives_in_its_profiles_store(env):
+    asked = _stores(env)
+    _hello(env)
+    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}]
+    env.sync({"id": "w1", "profile": A, "url": "https://a.example/"},
+             {"id": "w2", "profile": B}, {"id": "w3"})
+    assert [v.store for v in env.made] == ["/root/tab-" + A, "/root/tab-" + B, "/root/tab-default"]
+    assert [env.views._views[v].profile for v in ("w1", "w2", "w3")] == [A, B, None]
+    # A view's profile is fixed at creation: a later sync naming another
+    # one changes nothing (the host makes a new view for a new profile).
+    env.sync({"id": "w1", "profile": B}, {"id": "w2", "profile": B}, {"id": "w3"})
+    assert len(env.made) == 3 and env.views._views["w1"].profile == A
+    assert asked == [A, B, None]
+
+
+def test_hello_says_profiles_only_with_the_switch_on_and_a_default_profile(env):
+    """`hello.profiles` = the engine keeps profiles apart AND the Browser
+    tabs switch is on AND a default profile exists (D1741)."""
+    from fused_render.shell import browser_profiles
+
+    _stores(env)
+    env.monkeypatch.setattr(browser_profiles, "engine_ready", lambda: False)
+    _hello(env)
+    assert env.events("hello")[0]["profiles"] is False
+
+
+def test_a_popup_and_a_tab_opened_from_a_page_stay_in_its_profile(env):
+    asked = _stores(env)
+    _hello(env)
+    env.sync({"id": "w1", "profile": A, "url": "https://a.example/"})
+    opener = env.made[0].delegate
+    env.press("w1")
+    popup = opener.chromiumView_createViewForPopupWithURL_(
+        env.made[0], types.SimpleNamespace(absoluteString=lambda: "https://login.example/"))
+    assert popup is env.made[1] and popup.store == "/root/tab-" + A
+    assert env.views._views["p1"].profile == A
+    assert asked == [A]          # the popup takes its opener's store, never resolves its own
+    env.press("w1")
+    assert env.views.open_tab("https://a.example/next", "w1")
+    assert [(e["view"], e["profile"]) for e in env.events("open")] == [("p1", A), (None, A)]
+    # The app's own page asks for no profile: the default one.
+    assert env.views.open_tab("https://b.example/")
+    assert env.events("open")[-1]["profile"] is None
+
+
+def test_a_store_that_cannot_be_had_is_no_view_never_the_global_store(env):
+    _stores(env)
+    _hello(env)
+    env.sync({"id": "w1", "profile": "bp_00000refused"}, {"id": "w2", "profile": "bp_000000000bad"})
+    assert env.made == [] and env.views._views == {}
+
+
+def test_an_engine_without_profiles_puts_every_tab_in_the_global_store(env):
+    asked = _stores(env, on=False)
+    _hello(env)
+    assert env.events("hello")[0]["profiles"] is False
+    env.sync({"id": "w1", "profile": A}, {"id": "w2"})
+    assert [v.store for v in env.made] == [None, None] and asked == []
+    # The tab still says which profile it is: its links open in it.
+    assert env.views._views["w1"].profile == A
+
+
+def test_a_permission_answer_belongs_to_one_profile(env):
+    _stores(env)
+    _hello(env)
+    env.sync({"id": "w1", "profile": A}, {"id": "w2", "profile": B})
+    allow = env.views.allow_permission
+    site = "https://meet.example.com/"
+    assert allow("camera", site, "w1") is False
+    env.flush()
+    assert allow("camera", site, "w1") is True
+    # The same site in another profile was never answered: asked again.
+    assert allow("camera", site, "w2") is False
+    env.alerts.answer = 1001
+    env.flush()
+    assert allow("camera", site, "w2") is False and len(env.alerts.shown) == 2
+    assert allow("camera", site, "w1") is True

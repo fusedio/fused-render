@@ -1111,6 +1111,48 @@ def _fs_trash_move(body: dict, x_fused: str | None):
     return result
 
 
+def settle_folder_move(src: str, dst: str) -> None:
+    """After a FOLDER moved from `src` to `dst`: its chats and the app's
+    stores follow. `_fs_rename`'s own settle, and the one a browser profile
+    renamed in Finder runs when it is found again (browser_profiles.reconcile,
+    D1741). A profile's chat still running keeps its transcript where it was;
+    the profile notes the move and retries it (`note_unfinished_move`).
+    Never raises."""
+    try:
+        from fused_render import (app_fused_dir, app_state_move,
+                                  claude_session_move)
+
+        s0, d0 = os.path.abspath(src), os.path.abspath(dst)
+        recorded = app_fused_dir.recorded_app_dir(d0)
+        if recorded and (os.path.normcase(os.path.abspath(recorded))
+                         == os.path.normcase(s0)):
+            app_fused_dir.ensure(d0)
+        else:
+            app_state_move.rewrite_stores(s0, d0)
+            carried = claude_session_move.relocate(s0, d0)
+            if not carried.get("complete", True):
+                # A RUNNING chat's transcript stays put (relocate leaves it
+                # pending). A browser profile remembers the move and its
+                # reconcile tries again until it is done (D1741).
+                from fused_render.shell import browser_profiles
+
+                browser_profiles.note_unfinished_move(s0, d0)
+        # AND SAY SO (Akshil, 2026-09-21: "cut and paste a folder — do I
+        # get the chats instantly, or do I need to reload?"). The relocate
+        # rewrote transcripts on disk, but nothing the tasks watcher ticks
+        # on changed — no registry row, no live transcript — so the Tasks
+        # listing and every chat landing kept the old folder's rows until
+        # a reload. `notify_all`, not `notify()`: the `ensure` branch names
+        # no session ids, and a bump with no keys is one the client skips
+        # (it waited for the 20 s floor — "took 10–15 seconds").
+        tasks_watch.notify_all()
+    except Exception:
+        # The rename itself is done and must answer OK; the chats not
+        # following is worth a line in the log, not a failed move.
+        logger.warning("rename %s -> %s: chat/app-state settle failed",
+                       src, dst, exc_info=True)
+
+
 def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     # Move/rename src -> dst. dst must be absolute and its parent writable
     # (same "outside"/readonly guards as elsewhere). An existing dst is a 409
@@ -1179,32 +1221,7 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     # (`.fused/meta.json` naming the old path) settles through `ensure`'s full
     # machinery; a folder with no witness settles best-effort by hand.
     if settle and os.path.isdir(dst) and not os.path.islink(dst):
-        try:
-            from fused_render import (app_fused_dir, app_state_move,
-                                      claude_session_move)
-
-            s0, d0 = os.path.abspath(src), os.path.abspath(dst)
-            recorded = app_fused_dir.recorded_app_dir(d0)
-            if recorded and (os.path.normcase(os.path.abspath(recorded))
-                             == os.path.normcase(s0)):
-                app_fused_dir.ensure(d0)
-            else:
-                app_state_move.rewrite_stores(s0, d0)
-                claude_session_move.relocate(s0, d0)
-            # AND SAY SO (Akshil, 2026-09-21: "cut and paste a folder — do I
-            # get the chats instantly, or do I need to reload?"). The relocate
-            # rewrote transcripts on disk, but nothing the tasks watcher ticks
-            # on changed — no registry row, no live transcript — so the Tasks
-            # listing and every chat landing kept the old folder's rows until
-            # a reload. `notify_all`, not `notify()`: the `ensure` branch names
-            # no session ids, and a bump with no keys is one the client skips
-            # (it waited for the 20 s floor — "took 10–15 seconds").
-            tasks_watch.notify_all()
-        except Exception:
-            # The rename itself is done and must answer OK; the chats not
-            # following is worth a line in the log, not a failed move.
-            logger.warning("rename %s -> %s: chat/app-state settle failed",
-                           src, dst, exc_info=True)
+        settle_folder_move(src, dst)
     # A WHOLE app folder moved: record both sides in the shared repo, or the
     # old name's deletion sits uncommitted forever (see _record_app_removal).
     # The dst-only case is the RESTORE path — undo-from-trash comes back as a

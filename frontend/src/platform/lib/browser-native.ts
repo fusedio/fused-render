@@ -28,6 +28,13 @@ export function isViewId(id: unknown): id is string {
   return typeof id === "string" && VIEW_ID_RE.test(id);
 }
 
+/** A browser profile's id (D1741, BT-15): it becomes a path part on the
+ *  server, so nothing else is ever sent or taken. */
+export const PROFILE_ID_RE = /^bp_[0-9a-f]{12}$/;
+export function isProfileId(id: unknown): id is string {
+  return typeof id === "string" && PROFILE_ID_RE.test(id);
+}
+
 /** `[x, y, width, height]` in HOST viewport CSS px. */
 export type BrowserRect = [number, number, number, number];
 /** A hole cut out of a view: a rect plus its corner radius. */
@@ -45,6 +52,10 @@ export interface BrowserSyncView {
   /** A modal scrim is up: the whole view ignores the pointer. */
   block: boolean;
   dim: BrowserRgba | null;
+  /** The profile the view is made in (D1741): read only when this sync
+   *  creates it — a view's profile is fixed for its life. Absent: the
+   *  shared store, as before profiles. */
+  profile?: string;
 }
 
 export type BrowserNavStep = "back" | "forward" | "reload" | "stop" | "zoom_in" | "zoom_out";
@@ -75,12 +86,16 @@ export type BrowserCommand =
 
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
-  | { type: "hello"; v: number }
+  /** `profiles`: native can make a view in a profile's own store (D1741);
+   *  null when an older native does not say. */
+  | { type: "hello"; v: number; profiles: boolean | null }
   | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
   | { type: "icon"; id: string; href: string }
   /** `url` null only with `view`: a popup opened blank that sets its own
    *  location afterwards (a sign-in window). */
-  | { type: "open"; url: string | null; view: string | null; from: string | null }
+  /** `profile`: the opener's (a web page's link or popup lands in it,
+   *  D1741), or null. */
+  | { type: "open"; url: string | null; view: string | null; from: string | null; profile: string | null }
   | { type: "fail"; id: string; url: string; code: number; text: string }
   | { type: "crash"; id: string }
   | { type: "close"; id: string }
@@ -104,7 +119,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   const d = detail as Record<string, unknown>;
   switch (d.type) {
     case "hello":
-      return { type: "hello", v: num(d.v) };
+      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null };
     case "state":
       if (!isViewId(d.id)) return null;
       return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };
@@ -114,7 +129,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       const view = idOrNull(d.view);
       const url = typeof d.url === "string" && d.url ? d.url : null;
       // A page to open, or a view native already made (its page comes later).
-      return url || view ? { type: "open", url, view, from: idOrNull(d.from) } : null;
+      return url || view ? { type: "open", url, view, from: idOrNull(d.from), profile: isProfileId(d.profile) ? d.profile : null } : null;
     }
     case "fail":
       return isViewId(d.id) ? { type: "fail", id: d.id, url: str(d.url), code: num(d.code), text: str(d.text) } : null;
@@ -268,9 +283,10 @@ export function comboOfSearchSpec(spec: string, mac: boolean = isMac): string | 
 }
 
 /** The keys a web view hands back to the host while it has the keyboard:
- *  new tab, close tab, the address field, and the search's shortcut. */
+ *  new tab, close tab, the address field, the profile menu (⌘⇧M, D1741),
+ *  and the search's shortcut. */
 export function helloKeys(searchSpec: string | null | undefined, mac: boolean = isMac): string[] {
-  const keys = ["meta+t", "meta+w", "meta+l"];
+  const keys = ["meta+t", "meta+w", "meta+l", "meta+shift+m"];
   const search = comboOfSearchSpec(searchSpec || DEFAULT_SEARCH_HOTKEY, mac) ?? comboOfSearchSpec(DEFAULT_SEARCH_HOTKEY, mac);
   if (search && !keys.includes(search)) keys.push(search);
   return keys;

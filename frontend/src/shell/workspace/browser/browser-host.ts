@@ -14,6 +14,7 @@
 // is on (platform/lib/browser-native `browserTabsActive`).
 import {
   browserHelloSent,
+  isProfileId,
   isViewId,
   postBrowserNative,
   keyEventInitOfCombo,
@@ -22,9 +23,10 @@ import {
   type BrowserNativeEvent,
   type BrowserSyncView,
 } from "@platform/lib/browser-native";
-import type { BrowserPort, WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
+import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
-import { adoptIdOf, browserPageUrl, holeTuple, isWebUrl, rectTuple, slotInHost, webUrlOf, type Rect } from "./browser-lib";
+import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 
 /** What the controller reads off the host (WorkspaceHost). */
@@ -52,6 +54,17 @@ interface Attached {
   doc: Document | null;
   /** The view's url at creation (`sync`'s `url`). */
   url: string | null;
+  /** The profile it is made in (`sync`'s `profile`, D1741). */
+  profile: string | null;
+}
+
+/** Is `url` a browser tab's page? */
+function webPageTab(url: string): boolean {
+  try {
+    return new URL(url, "http://x.invalid").pathname === BROWSER_PAGE;
+  } catch {
+    return false;
+  }
 }
 
 function docOf(win: Window): Document | null {
@@ -156,12 +169,30 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   private openedFrom = new Set<string>();
   private openRaf = 0;
   private readonly scans = new ScanScheduler(document);
+  // Native's hello said whether it keeps profiles apart (D1741); null until
+  // it has, or from an older native.
+  private nativeProfiles: boolean | null = null;
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
     // back by a web view that had the keyboard (`onKey`) — puts the keyboard
     // in the shown browser tab's address field. Any other tab: not ours.
     this.keyHandler = (e) => {
+      // ⌘⇧M: the shown browser tab's profile menu (D1741). What it opens is
+      // a menu over the page, so a key handed back waits for it as for ⌘T's.
+      if (isProfileMenuKey(e, isMod(e))) {
+        const shown = this.shownPort();
+        if (!shown?.port.openProfiles) return;
+        try {
+          shown.port.openProfiles();
+        } catch {
+          this.drop(shown.port.id);
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       // By physical key too: ⌘L is ⌘L on a layout whose L types another letter.
       if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || (e.code !== "KeyL" && e.key.toLowerCase() !== "l")) return;
       const shown = this.shownPort();
@@ -220,12 +251,13 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     if (this.closedEarly.delete(port.id)) {
       // Its popup closed before this page was here: the tab goes, and the
       // view (gone in native) is never shown again.
-      const tab = this.frameOf({ port, win, doc: docOf(win), url: null })?.tab;
+      const tab = this.frameOf({ port, win, doc: docOf(win), url: null, profile: null })?.tab;
       if (tab) this.host.closeTab(tab);
       return;
     }
     const url = typeof port.url === "string" && isWebUrl(port.url) ? port.url : null;
-    this.ports.set(port.id, { port, win, doc: docOf(win), url });
+    const profile = isProfileId(port.profile) ? port.profile : null;
+    this.ports.set(port.id, { port, win, doc: docOf(win), url, profile });
     this.schedule();
   }
 
@@ -264,16 +296,45 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     }
   }
 
-  /** A web page as a tab: the tab already on exactly that url is shown, else
-   *  a new one opens at the end. */
-  open(url: string): void {
+  /** A web page as a tab: the tab already on exactly that url IN THAT
+   *  PROFILE is shown, else a new one opens at the end (D1741). `profile`:
+   *  the one asked for (a web page's link: its own); none, the last used. */
+  open(url: string, opts?: { profile?: string | null }): void {
     if (this.disposed || !isWebUrl(String(url))) return;
     // Canonical, as a tab's own address reads back (`webUrlOf`): the same
     // link pressed twice finds the tab it opened.
     const u = new URL(String(url)).href;
-    const hit = this.host.tabs().find((t) => webUrlOf(t.url) === u);
+    const asked = opts?.profile;
+    const profile = isProfileId(asked) ? asked : lastUsedProfileId();
+    const page = browserPageUrl(u, { profile });
+    const def = defaultProfileId();
+    const hit = this.host.tabs().find((t) => sameBrowserPage(t.url, page, def));
     if (hit) this.host.showTab(hit.id);
-    else this.host.appendTab(browserPageUrl(u));
+    else this.host.appendTab(page);
+    noteProfileUsed(profile);
+  }
+
+  profilesNative(): boolean | null {
+    return this.nativeProfiles;
+  }
+
+  /** A profile was deleted (D1741): its tabs in this window close. */
+  closeProfileTabs(profile: string, defaultId: string | null): void {
+    if (this.disposed || !isProfileId(profile)) return;
+    const ids = this.host
+      .tabs()
+      .filter((t) => webPageTab(t.url) && tabProfile(t.url, defaultId) === profile)
+      .map((t) => t.id);
+    for (const id of ids) this.host.closeTab(id);
+  }
+
+  /** Delete `profile` (D1741): its tabs close FIRST — the engine lets go of
+   *  its store only once no view of it is left — then the server deletes
+   *  it. Run here, in the window's own document: the page that asked may be
+   *  one of those tabs, and its request would close with it. */
+  deleteProfile(profile: string, defaultId: string | null): Promise<void> {
+    this.closeProfileTabs(profile, defaultId);
+    return removeProfile(profile);
   }
 
   /** The shown tab may have changed (WorkspaceHost `activate`): sync on the
@@ -297,16 +358,29 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         // Native starts over from what it is told next: the whole state again.
         this.last = "";
         this.closedEarly.clear();
+        // …and says whether it keeps profiles apart: every page hears it.
+        this.nativeProfiles = e.profiles;
+        for (const at of this.ports.values()) {
+          try {
+            at.win.dispatchEvent(new (at.win as Window & typeof globalThis).Event(BROWSER_PROFILES_NATIVE_EVENT));
+          } catch {
+            /* that page is gone */
+          }
+        }
         return;
       case "open":
         // A popup native already made (a live opener) is that view's own new
         // tab — on no url yet when it opened blank (a sign-in window sets its
         // own location next); a web page's new-tab link always a new tab; a
         // link from the app itself by the open rule above.
-        if (e.view) this.host.appendTab(browserPageUrl(isWebUrl(e.url) ? e.url : null, e.view));
-        else if (!isWebUrl(e.url)) return;
-        else if (e.from) this.openFrom(e.from, e.url);
-        else this.open(e.url);
+        // Each in the opener's profile (D1741): the one native names, else
+        // the opening view's own.
+        if (e.view) {
+          const profile = e.profile ?? (e.from ? (this.ports.get(e.from)?.profile ?? null) : null);
+          this.host.appendTab(browserPageUrl(isWebUrl(e.url) ? e.url : null, { adopt: e.view, profile }));
+        } else if (!isWebUrl(e.url)) return;
+        else if (e.from) this.openFrom(e.from, e.url, e.profile);
+        else this.open(e.url, { profile: e.profile });
         return;
       case "key":
         this.onKey(e.n, e.combo);
@@ -326,8 +400,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     }
   }
 
-  /** A web page's new-tab link: a new tab, at most one per view per frame. */
-  private openFrom(from: string, url: string): void {
+  /** A web page's new-tab link: a new tab in the page's profile, at most
+   *  one per view per frame. */
+  private openFrom(from: string, url: string, profile: string | null = null): void {
     if (this.openedFrom.has(from)) return;
     this.openedFrom.add(from);
     if (!this.openRaf) {
@@ -336,7 +411,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.openedFrom.clear();
       });
     }
-    this.host.appendTab(browserPageUrl(url));
+    this.host.appendTab(browserPageUrl(url, { profile: profile ?? this.ports.get(from)?.profile ?? null }));
   }
 
   /** The tab whose url still asks its page to adopt view `id`. */
@@ -481,9 +556,14 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         continue;
       }
       const view: BrowserSyncView = { id, url: at.url, rect: null, holes: [], block: false, dim: null };
+      // Read by native only as it makes the view (D1741).
+      if (at.profile) view.profile = at.profile;
       if (f.tab === active) {
         browserShown = true;
         this.scans.watch(frameDocOf(f.iframe));
+        // The browser tab on screen: its profile is the last used (D1741;
+        // a no-op while it already is).
+        if (at.profile) noteProfileUsed(at.profile);
       }
       const rect = f.tab === active && this.host.frameShown(f.iframe) && slot ? this.hostRect(f.iframe, slot) : null;
       if (rect) {

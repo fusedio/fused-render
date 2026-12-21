@@ -484,6 +484,24 @@ def test_task_results_match_title_and_number_open_first():
     assert len(launcher.task_results("t", [_task(str(i), "t") for i in range(9)])) == launcher.TASK_RESULTS
 
 
+def test_task_results_match_web_chat_profile_and_site():
+    """A chat started on a web tab (D1742) is found by its browser profile's
+    name and by the sites it went to, a step under a title match."""
+    web = _task("w", "Compare breeds", tid="TASK-010", at=1)
+    web["web"] = {"profile": "bp_0123456789ab", "profile_name": "Work", "profile_colour": "green",
+                  "site": "en.wikipedia.org", "last_url": "https://search.yahoo.com/",
+                  "sites": ["en.wikipedia.org", "search.yahoo.com"], "provisional": False}
+    titled = _task("t", "Work log", tid="TASK-011", at=0)
+    rows = [web, titled, _task("x", "Unrelated", tid="TASK-012")]
+    assert [r["path"] for r in launcher.task_results("work", rows)] == ["t", "w"]
+    assert [r["path"] for r in launcher.task_results("wikipedia", rows)] == ["w"]
+    assert [r["path"] for r in launcher.task_results("yahoo", rows)] == ["w"]
+    assert launcher.task_results("personal", rows) == []
+    # A row with no web facts (or a malformed one) is matched by title alone.
+    rows[2]["web"] = "nonsense"
+    assert launcher.task_results("nonsense", rows) == []
+
+
 def test_task_page_for():
     assert launcher.task_page_for("pending:a/b") == "/tasks?peek=pending%3Aa%2Fb"
     assert launcher.task_page_for("") is None
@@ -1134,3 +1152,15 @@ def test_address_view_empty_lists_recents_without_tasks(groups, monkeypatch):
     assert [r["name"] for r in body["apps"]] == ["cat-app", "cat-file", "cat-one", "cat-two"]
     assert set(body["recents"]) == {"canvases", "files", "apps", "tasks"}
     assert body["recents"]["tasks"] == []
+
+
+def test_a_site_file_row_prints_its_site_key(tmp_path):
+    """A browser profile's site file (D1742): ⌘K and the recents name it by
+    its site key, never `.fusedsite`; its path and url are the file's."""
+    site = tmp_path / "en.wikipedia.org.fusedsite"
+    site.write_text("{}")
+    row = launcher._file_row(str(site), False)  # noqa: SLF001
+    assert row["name"] == row["title"] == "en.wikipedia.org"
+    assert row["path"].endswith("en.wikipedia.org.fusedsite")
+    folder = launcher._file_row(str(tmp_path / "x.fusedsite"), True)  # noqa: SLF001
+    assert folder["name"] == "x.fusedsite"

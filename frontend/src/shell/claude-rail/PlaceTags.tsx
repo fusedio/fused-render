@@ -35,8 +35,11 @@ import { navigateUrl } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
-import type { RailGitRepo } from "@platform/lib/api";
-import { placeRoot, placeTags, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
+import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
+import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
+import { useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
+import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
+import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
 export interface PlaceTagsProps {
   scope: RailScope;
@@ -81,6 +84,16 @@ export interface PlaceTagsProps {
   doorFace?: ReactNode;
   /** `doorFace` only: the face's visible words, so the accessible name starts with them. */
   doorFaceLabel?: string;
+  /** A WEB CHAT'S FACTS (`Task.web`, D1742, BT-16): its tags name the
+   *  profile (a dot in its colour) and the site, and open the chat's tab. A
+   *  folder that is a profile shows the dot without them too. */
+  web?: TaskWeb | null;
+}
+
+/** THE PROFILE'S DOT (D1742): a small disc in the profile's colour before its
+ *  name — what tells a profile from a plain folder of the same name. */
+export function ProfileDot({ face }: { face: ProfileFace }) {
+  return <span className="place-profile-dot" style={{ background: profileHue(face.colour) }} aria-hidden="true" />;
 }
 
 /** The where-tag's icon — CANVASES ONLY (Akshil, 2026-11-16: "the icons for
@@ -93,28 +106,12 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
-/** WHERE A LONG NAME IS CUT (D1689; Akshil, 2026-12-15: "if it has long
- *  names i can't make them out"): in the MIDDLE — names that differ, differ at
- *  the end (`_satellite`, `_v2.html`), so the end stays whole and the start
- *  gives width. The tail starts at a word break (`_ - . space`) 4–12 letters
- *  from the end, the longest such; else it is the last six. A short name is
- *  not split. */
-export function midSplit(name: string): [string, string] {
-  if (name.length <= 14) return [name, ""];
-  let cut = -1;
-  for (let i = name.length - 12; i <= name.length - 4; i += 1) {
-    if (i > 0 && /[_\-.\s]/.test(name[i]!)) {
-      cut = i;
-      break;
-    }
-  }
-  if (cut === -1) cut = name.length - 6;
-  return [name.slice(0, cut), name.slice(cut)];
-}
+export { midSplit, SITE_CUT_FROM };
 
-/** A name that, short of room, ellipsises in its middle (`midSplit`). */
-export function MidName({ name }: { name: string }) {
-  const [head, tail] = midSplit(name);
+/** A name that, short of room, ellipsises in its middle (`midSplit`; not
+ *  split at all up to `cutFrom` letters). */
+export function MidName({ name, cutFrom }: { name: string; cutFrom?: number }) {
+  const [head, tail] = midSplit(name, cutFrom);
   if (!tail) return <span className="mid-name">{name}</span>;
   return (
     <span className="mid-name">
@@ -147,9 +144,12 @@ export function withoutSession(href: string): string {
   return href.slice(0, q) + (rest ? "?" + rest : "") + (hashAt === -1 ? "" : href.slice(hashAt));
 }
 
-export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace, doorFaceLabel }: PlaceTagsProps) {
+export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavigate, onSelected, onlyDoor, onTabDoor, secondaryOnly, part, doorFace, doorFaceLabel, web }: PlaceTagsProps) {
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
-  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null });
+  const face = useProfileFace(at.kind === "folder" ? at.dir : null, web);
+  const webHref = web ? webChatHref({ web, session_id: sessionId ?? null }) : null;
+  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref });
+  const dot = face ? <ProfileDot face={face} /> : null;
   const tags = part && part !== "joined"
     ? all.filter((t) => (t.kind === "place") === (part === "place"))
     : secondaryOnly
@@ -173,7 +173,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const ws = workspaceHost();
     if (ws) {
       onTabDoor?.();
-      ws.openPage(tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
+      ws.openPage(door.web ? door.href : tag.kind === "place" ? bareHref(door.href) : withoutSession(door.href), { newTab: true });
       return;
     }
     if (onNavigate) onNavigate(door.href, { keyboard: e.detail === 0, ...(door.isDir === undefined ? {} : { isDir: door.isDir }) });
@@ -204,6 +204,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     const face = (
       <>
         <span className="place-tag-dir">
+          {tags[0]!.kind === "place" ? dot : null}
           <MidName name={tags[0]!.label} />
         </span>
         {leaf ? (
@@ -213,7 +214,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
             </span>
             {icon}
             <span className={`place-tag-leaf is-${leaf.kind}`}>
-              <MidName name={leaf.label} />
+              <MidName name={leaf.label} {...(web ? { cutFrom: SITE_CUT_FROM } : {})} />
             </span>
           </>
         ) : null}
@@ -252,8 +253,13 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
               <MidName name={tag.label} />
             </span>
           </>
+        ) : tag.kind === "place" && dot ? (
+          <>
+            {dot}
+            <MidName name={tag.label} />
+          </>
         ) : (
-          <MidName name={tag.label} />
+          <MidName name={tag.label} {...(web && tag.kind !== "place" ? { cutFrom: SITE_CUT_FROM } : {})} />
         );
         return (
           <span key={tag.kind} className="place-tags-seat">

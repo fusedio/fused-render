@@ -33,7 +33,9 @@ import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
-import { workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
+import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
+import { getBrowserSite } from "@platform/lib/api";
+import { profileById, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
@@ -41,21 +43,27 @@ import {
   annLayerRootOf,
   annRoundOn,
   browserPageUrl,
+  chatOf,
   failReason,
   fieldAddress,
   frameFocusTarget,
   hostOf,
   isWebUrl,
+  keptOf,
   normalizeAddress,
+  profileOf,
   STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
   WEB_SEARCH_PREFIX,
   webUrlOf,
   zoomStepOf,
 } from "./browser-lib";
-import { recordVisit } from "./omnibox-data";
+import { recordVisit, type VisitRoute } from "./omnibox-data";
 import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
+// Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
+import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { useTabProfile } from "./use-tab-profile";
 
 type Status =
   | { kind: "ok" }
@@ -82,6 +90,16 @@ const TYPED_LOAD_MS = 30_000;
 function browserApi(): WorkspaceBrowserApi | null {
   try {
     return workspaceHost()?.browser ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** A web address's host with its port (`localhost:3000`): one site each
+ *  (contract §1) — only to tell when the site changed; the key is the server's. */
+function siteHostOf(url: string | null | undefined): string | null {
+  try {
+    return url ? new URL(url).host.toLowerCase() || null : null;
   } catch {
     return null;
   }
@@ -123,6 +141,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // What the field holds while it has the keyboard; null at rest (it then
   // shows the view's url).
   const [draft, setDraft] = useState<string | null>(null);
+  // The view waits for its profile (D1741): fixed when it is made.
+  const tab = useTabProfile(api);
+  // THE TAB STANDS ON ITS PROFILE (D1742, BT-16): the rail, the panel's home
+  // and the + read this tab's place as the profile's folder — the site's
+  // domain file selected in it — and its new task is a chat there. The site's
+  // file is the server's answer (the page never computes a site key): asked
+  // on each address, and given by each visit.
+  const profiles = useBrowserProfiles();
+  const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
+  const [site, setSite] = useState<{ host: string | null; path: string } | null>(null);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -139,7 +167,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const viewUrl = useRef<string | null>(boot.url);
   // Is the view on screen (read by the host every frame through `rect`)? An
   // adopted popup is, before it has a web url (it opened blank).
-  const shown = !!api && (!!url || boot.adopt) && status.kind === "ok";
+  const shown = !!api && tab.ready && !tab.gone && (!!url || boot.adopt) && status.kind === "ok";
   const shownRef = useRef(shown);
   shownRef.current = shown;
   // The view's picture stands in for it (a comment round is on): native
@@ -200,7 +228,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     setUrl(next);
     setShownAddress(next);
     setStatus(OK);
-    if (webUrlOf(location.href) !== next) history.replaceState(history.state, "", browserPageUrl(next));
+    if (webUrlOf(location.href) !== next) history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
     send({ op: "nav", do: "load", url: next });
   };
 
@@ -222,7 +250,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         if (iconHostRef.current !== null && hostOf(e.url) !== iconHostRef.current) setIcon(null);
         viewUrl.current = e.url;
         setUrl(e.url);
-        if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url));
+        if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url, keptOf(location.href)));
         // A VISIT for the field's suggestions: once per page that finishes
         // loading here — never one whose load failed — typed when it is the
         // load the field sent (its address, or the first finish after that
@@ -242,12 +270,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         if (failedUrl.current === e.url) return;
         // A typed load counts even onto the page already recorded (the
         // server counts every typed visit; only untyped ones are throttled).
+        // …through the profile's own route while profiles are on here
+        // (D1742): the site's file gains the visit, the attached chat (the
+        // tab address's `chat`) its trail and last page.
+        const via = tab.on && !tab.gone ? visitRoute(tab.profile, e.url) : null;
         if (was?.url !== e.url || typed) {
           recorded.current = { url: e.url, title: e.title };
-          recordVisit({ url: e.url, title: e.title, typed });
+          recordVisit({ url: e.url, title: e.title, typed }, via);
         } else if (e.title && e.title !== was.title) {
           was.title = e.title;
-          recordVisit({ url: e.url, title: e.title, typed: false, bump: false });
+          recordVisit({ url: e.url, title: e.title, typed: false, bump: false }, via);
         }
         return;
       }
@@ -273,14 +305,58 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     }
   };
 
+  const visitRoute = (profile: string | null, at: string): VisitRoute => ({
+    profile,
+    chat: chatOf(location.href),
+    done: (ref) => {
+      if (ref && siteHostOf(viewUrl.current) === siteHostOf(at)) setSite({ host: siteHostOf(at), path: ref.path });
+    },
+  });
+  const siteProfile = profileRow?.id ?? null;
+  // Once per site (a host), not per page: every page of it is one file.
+  const urlHost = isWebUrl(url) ? siteHostOf(url) : null;
+  const urlNow = useRef(url);
+  urlNow.current = url;
+  useEffect(() => {
+    const at = urlNow.current;
+    if (!siteProfile || !urlHost || !at) {
+      setSite(null);
+      return;
+    }
+    const host = urlHost;
+    let live = true;
+    void getBrowserSite(siteProfile, at).then(
+      (r) => {
+        if (live && r.path) setSite({ host, path: r.path });
+        else if (live) setSite(null);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [siteProfile, urlHost]);
+  const sitePath = site && site.host === urlHost ? site.path : null;
+  useWorkspacePlace(
+    profileRow
+      ? {
+          place: { kind: "folder", dir: profileRow.path, file: sitePath },
+          newTask: { target: profileRow.path, waiting: null, on: null },
+          fileModes: null,
+        }
+      : null,
+  );
+
   // ATTACH: the host shows this page's view from now on, and lets go of it
   // when the page goes (unmount, or the document being left).
   useEffect(() => {
-    if (!api) return;
+    if (!api || !tab.ready || tab.gone) return;
     const port: BrowserPort = {
       id: boot.id,
       url: boot.url,
       adopt: boot.adopt,
+      profile: tab.profile,
+      openProfiles: () => openProfileMenu(),
       rect: () => {
         const el = slotRef.current;
         if (!shownRef.current || frozenRef.current || !el) return null;
@@ -306,7 +382,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     };
     attach();
     // The adopted id is spent: a reload makes a view of its own.
-    if (boot.adopt) history.replaceState(history.state, "", browserPageUrl(boot.url));
+    if (boot.adopt) history.replaceState(history.state, "", browserPageUrl(boot.url, keptOf(location.href)));
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) attach();
     };
@@ -321,8 +397,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       window.removeEventListener("pageshow", onShow);
       detach();
     };
-    // Once per mount: everything it reads is fixed at mount or read live.
-  }, []);
+    // Once per mount, once its profile is known (D1741): everything it reads
+    // is fixed at mount or read live.
+  }, [tab.ready, tab.gone]);
 
   // A LOCATION THE VIEW IS NOT ON, not from a `state` (Back / Forward over
   // this frame's own entries): the view goes there.
@@ -626,7 +703,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     }
     if (row.kind === "url" || row.kind === "go" || row.kind === "search") {
       if (how.newTab && host) {
-        host.openPage(browserPageUrl(row.href), { newTab: true });
+        // A new tab of the same profile (D1741).
+        host.openPage(browserPageUrl(row.href, { profile: profileOf(location.href) }), { newTab: true });
         input?.blur();
         return;
       }
@@ -670,7 +748,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         viewUrl.current = next;
         setUrl(next);
         setShownAddress(next);
-        history.replaceState(history.state, "", browserPageUrl(next));
+        history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
         e.currentTarget.blur();
         return;
       }
@@ -777,6 +855,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        <ProfileButton api={api} profile={tab.profile} on={tab.on} url={url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
       <div id="content" className="browser-content">
@@ -802,7 +881,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
               style={frozen ? { pointerEvents: "auto" } : undefined}
             />
           )}
-          {note && (
+          {api && tab.gone && <ProfileGone api={api} url={url} />}
+          {note && !tab.gone && (
             <div className="browser-note" role="status">
               <div className="browser-note-title">{note.title}</div>
               {note.line && <div className="browser-note-line">{note.line}</div>}

@@ -15,7 +15,8 @@ import type { TaskPulseTask } from "@platform/lib/api";
 import { railOnLeft } from "@platform/lib/rail-side";
 import { currentPageUrl, openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
-import { placeTabHref } from "./claude-rail-lib";
+import { chatOf } from "@shell/workspace/browser/browser-lib";
+import { placeTabHref, webChatHref, type WebDoorFacts } from "./claude-rail-lib";
 
 /** The page path of a URL, decoded, without a trailing slash. */
 function pagePath(url: string): string {
@@ -31,14 +32,17 @@ function pagePath(url: string): string {
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
  *  no place, or the place's page already on screen (whatever its query):
  *  nothing. */
-export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
+export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project"> & WebDoorFacts): boolean {
   if (!topWorkspaceHost()) return false;
   // The active tab's page (`currentPageUrl`): the host's own address mirrors
   // it only for a page that can sit there (an embed or app page leaves Home).
   const here = currentPageUrl();
   if (isTasksUrl(here) && !railOnLeft()) return false;
   const tab = placeTabHref(t);
-  if (!tab || pagePath(tab) === pagePath(here)) return false;
+  // A web chat's tab (D1742): every browser tab is `/browser`, so "already
+  // on screen" is the tab attached to this very chat.
+  const web = webChatHref(t);
+  if (!tab || (web ? chatOf(here) === t.session_id : pagePath(tab) === pagePath(here))) return false;
   if (!openInNewTab(tab)) return false;
   // The chat that follows rides on this tab's history step: Back takes both.
   topWorkspaceHost()?.joinNextRight?.();
@@ -51,7 +55,7 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
  *  the side panel, one history step (`joinNextRight`). False outside a
  *  workspace, or for a row with no place or no chat: the caller keeps its
  *  own door. */
-export function openPlaceAndChat(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, chatHref: string | null): boolean {
+export function openPlaceAndChat(t: Pick<TaskPulseTask, "canvas" | "target" | "project"> & WebDoorFacts, chatHref: string | null): boolean {
   const host = topWorkspaceHost();
   if (!host || !chatHref) return false;
   const tab = placeTabHref(t);

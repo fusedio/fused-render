@@ -315,7 +315,7 @@ void FRCefApp::OnScheduleMessagePumpWork(int64_t delay_ms) {
   if (schedule_) schedule_(delay_ms);
 }
 
-void FRCefApp::OnContextInitialized() {
+void AllowAutomaticDownloads(CefRefPtr<CefRequestContext> context) {
   // Chromium's automatic-downloads limiter (DownloadRequestLimiter), which
   // WebKit never had. After a page's first download it asks before the next
   // one, and the answer is saved in the profile (root_cache_path persists it
@@ -326,8 +326,9 @@ void FRCefApp::OnContextInitialized() {
   // reads BLOCK and refuses the second download without asking, so granting
   // the prompt never got the chance to help. Clear those saved answers and
   // make "allow" the default, so a page downloads as often as it asks and
-  // the prompt is never raised.
-  CefRefPtr<CefRequestContext> context = CefRequestContext::GetGlobalContext();
+  // the prompt is never raised. A browser profile's context is a profile of
+  // its own, so it gets the same (browser_views' press rule is what limits a
+  // web page's downloads).
   if (!context) return;
   CefString error;
   if (!context->SetPreference("profile.content_settings.exceptions.automatic_downloads",
@@ -338,6 +339,30 @@ void FRCefApp::OnContextInitialized() {
   context->SetContentSetting(CefString(), CefString(),
                              CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS,
                              CEF_CONTENT_SETTING_VALUE_ALLOW);
+}
+
+namespace {
+
+class ProfileContextHandler : public CefRequestContextHandler {
+ public:
+  ProfileContextHandler() = default;
+  void OnRequestContextInitialized(CefRefPtr<CefRequestContext> request_context) override {
+    AllowAutomaticDownloads(request_context);
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(ProfileContextHandler);
+  DISALLOW_COPY_AND_ASSIGN(ProfileContextHandler);
+};
+
+}  // namespace
+
+CefRefPtr<CefRequestContextHandler> CreateProfileContextHandler() {
+  return new ProfileContextHandler();
+}
+
+void FRCefApp::OnContextInitialized() {
+  AllowAutomaticDownloads(CefRequestContext::GetGlobalContext());
 }
 
 void FRCefApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,

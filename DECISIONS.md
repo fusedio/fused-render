@@ -6215,6 +6215,7 @@ Amends D1689.
 - **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
 
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
+Amended by D1741.
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
 
@@ -6311,7 +6312,17 @@ Amends D411, D1413.
 ## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
 - **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files.
 - **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown.
+
 ## D1734: The left bar lists every task in progress, from anywhere (2026-12-21)
 Amends D1661.
 - **Decision.** The left bar's list under the + takes every running or queued task from any place, starred or not, read or not, beside the open tabs' tasks and the unread or blocked from anywhere. An in-progress task has no week's limit. It leaves when it stops running, unless it is then unread, blocked or one of an open tab's. Order, the five rings, the count item and the favourites are unchanged; a starred running task shows in both the list and the favourites.
 - **Why.** Akshil, 2026-12-21: "in progress app does not show up in the left rails on the top left. only if I fav it, i can track. all the in progress should always be visible (fav or no fav)". D1661 listed a task from outside the open tabs only once it was unread or blocked.
+
+## D1741: Browser profiles as in Chrome: each profile is a folder with its own sign-ins (2026-12-21)
+Amends D1578.
+- **Decision.** A profile is a folder in `<workspace>/browser/` holding a marker (`.fused/profile.json`: its id and colour); the folder's name is the profile's name, so a rename in Finder keeps it and its sign-ins. Each profile has its own engine store under the app home (`chromium/profile/tab-<id>`), never in the workspace; the app's own pages stay alone on the shared store. A browser tab shows a Chrome-style profile circle (letter and colour) with Chrome's add, rename and delete dialogs. The first profile, "Personal", gets a one-time copy of today's cookies, so nobody is signed out.
+- **Why.** Owner, 2026-12-20: "profiles similar to Chrome inside browsers, same UI", to keep work and personal sign-ins apart. A folder is a place he can see, rename and start a chat in.
+
+## D1742: Each site is a file in its profile; a chat started on a web tab reopens where it left off (2026-12-21)
+- **Decision.** A profile folder holds one `<site>.fusedsite` file per site visited (the full host without `www.`), with its pages and the chats started on it. A chat started on a web tab works in the profile folder and points at its origin site file: the site the tab was on, or the first real site after a search page. It keeps the trail of pages its tab visits and its last page; opening the chat brings its tab back on that page. A web tab stands on its profile: a web chat stands on any tab of that profile, and anywhere else the place-switch row names the profile.
+- **Why.** Owner, 2026-12-20: each web domain is a file, and a chat on a web page remembers its pages and reopens on the last one. Labels say the profile name, never "Fused".

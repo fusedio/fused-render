@@ -74,6 +74,9 @@ MAX_WAITING_POPUPS = 4
 MAX_VIEWS_FOR_POPUPS = 48
 #: Icon reports taken from a page per address (the probe asks twice).
 ICON_REPORTS = 4
+#: `_create`'s "resolve the profile's store here" (a popup passes its
+#: opener's store instead, None included).
+_RESOLVE = object()
 
 # FRNavigationPolicy (chromium/native/FRChromiumView.h)
 _ALLOW, _CANCEL, _DOWNLOAD = 0, 1, 2
@@ -148,10 +151,17 @@ class _Entry:
     __slots__ = ("id", "clip", "view", "delegate", "dim", "mask", "frame", "holes",
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
-                 "dialogs", "muted", "icon_budget", "download_press", "asked")
+                 "dialogs", "muted", "icon_budget", "download_press", "asked",
+                 "profile", "store")
 
-    def __init__(self, vid, clip, view, delegate):
+    def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
+        # The browser profile the view was made for (D1741 / SPEC BT-15): its
+        # id as the tab named it (None: the default one), and the engine
+        # store its cookies live in (None: the global store). Fixed for the
+        # view's life; its popups and the tabs it opens get the same.
+        self.profile: str | None = profile
+        self.store: str | None = store
         self.clip = clip
         self.view = view
         self.delegate = delegate
@@ -400,7 +410,7 @@ class _BrowserDelegate(NSObject):
         owner = self._owner
         if owner is None:
             return False
-        return owner.allow_permission(str(kind or ""), _url_string(origin))
+        return owner.allow_permission(str(kind or ""), _url_string(origin), self._id)
 
     # ---- the right-click menu ---------------------------------------------------------
 
@@ -489,10 +499,10 @@ class BrowserViews:
         self._popup_seq = 0
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
-        # A site's answers, by origin and kind, for as long as the window
-        # lives — and the questions on their way to the reader.
-        self._permissions: dict[tuple[str, str], bool] = {}
-        self._asking: set[tuple[str, str]] = set()
+        # A site's answers, by browser profile, origin and kind, for as long
+        # as the window lives — and the questions on their way to the reader.
+        self._permissions: dict[tuple[str | None, str, str], bool] = {}
+        self._asking: set[tuple[str | None, str, str]] = set()
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
         self._focus_pending: str | None = None
@@ -519,7 +529,7 @@ class BrowserViews:
             self.enabled = True
             self._keys = frozenset(msg["keys"])
             _install_key_monitor()
-            self._emit({"type": "hello", "v": bp.PROTOCOL_VERSION})
+            self._emit(bp.hello_event(self._profiles_ready()))
             return
         if op == "bye":
             self.close_all()
@@ -566,7 +576,8 @@ class BrowserViews:
                     self._emit({"type": "close", "id": spec["id"]})
                     continue
                 entry = self._create(
-                    spec["id"], self._first_loads.pop(spec["id"], None) or spec["url"])
+                    spec["id"], self._first_loads.pop(spec["id"], None) or spec["url"],
+                    spec.get("profile"))
                 if entry is None:
                     continue
             # The host knows it now: no longer a popup waiting for its tab.
@@ -583,16 +594,51 @@ class BrowserViews:
                 self._close(vid)
         window.sync_nav_buttons()
 
-    def _create(self, vid: str, url: str | None) -> _Entry | None:
+    @staticmethod
+    def _profiles_on() -> bool:
+        """Does the engine keep browser profiles apart (D1741)? An older
+        engine does not: every tab then uses the global store."""
+        from fused_render.chromium import mac as chromium_mac
+
+        try:
+            return bool(chromium_mac.profiles_supported())
+        except Exception:  # noqa: BLE001 — unknown means "no profiles"
+            logger.debug("browser profiles probe failed", exc_info=True)
+            return False
+
+    @classmethod
+    def _profiles_ready(cls) -> bool:
+        """`hello.profiles` (D1741): the engine keeps profiles apart AND the
+        Browser tabs switch is on AND a default profile exists — a cheap
+        lookup (`browser_profiles.engine_ready`), never a reconcile here."""
+        if not cls._profiles_on():
+            return False
+        try:
+            from fused_render.shell import browser_profiles
+
+            return bool(browser_profiles.engine_ready())
+        except Exception:  # noqa: BLE001 — unknown means "no profiles"
+            logger.debug("browser profiles lookup failed", exc_info=True)
+            return False
+
+    def _create(self, vid: str, url: str | None, profile: str | None = None,
+                store=_RESOLVE) -> _Entry | None:
+        """A web view of browser profile ``profile`` (None: the default
+        one), its store resolved here — or ``store`` as given (a popup: its
+        opener's). A store that cannot be had is no view, never the global
+        store in its place."""
+        from fused_render import chromium
         from fused_render.chromium import mac as chromium_mac
 
         window = self.window
         host, ns = window.webview, window.ns
         try:
+            if store is _RESOLVE:
+                store = chromium.profile_store(profile) if self._profiles_on() else None
             clip = _BrowserClip.alloc().initWithFrame_(NSMakeRect(0, 0, 16, 16))
             clip.setWantsLayer_(True)
             clip.setHidden_(True)
-            view = chromium_mac.make_view(clip.bounds())
+            view = chromium_mac.make_view(clip.bounds(), store or None)
             view.setAutoresizingMask_(_WIDTH_HEIGHT_SIZABLE)
             delegate = _BrowserDelegate.alloc().initWithOwner_viewId_(self, vid)
             view.setDelegate_(delegate)
@@ -611,7 +657,7 @@ class BrowserViews:
         except Exception:  # noqa: BLE001 — a tab without its page, never a dead window
             logger.exception("browser view %s failed to build", vid)
             return None
-        entry = _Entry(vid, clip, view, delegate)
+        entry = _Entry(vid, clip, view, delegate, profile, store or None)
         entry.keeper = keeper
         self._views[vid] = entry
         if url:
@@ -1012,7 +1058,11 @@ class BrowserViews:
             logger.info("browser view %s: a tab without a press refused", source)
             return False
         # Not handed over: the caller opens the link where it did before.
-        return self._emit(bp.open_event(url, None, source))
+        return self._emit(bp.open_event(url, None, source, self._profile_of(source)))
+
+    def _profile_of(self, vid: str | None) -> str | None:
+        entry = self._views.get(vid) if vid is not None else None
+        return entry.profile if entry is not None else None
 
     def popup(self, source: str, url: str | None):
         """A web page's `window.open` / `target=_blank`: the view for it,
@@ -1034,17 +1084,21 @@ class BrowserViews:
             return None
         self._popup_seq += 1
         vid = f"p{self._popup_seq}"
-        entry = self._create(vid, None)
+        # The popup lives in its opener's profile: CEF puts its browser in
+        # the opener's request context, and the view holds that same store.
+        opener = self._views.get(source)
+        profile = opener.profile if opener is not None else None
+        entry = self._create(vid, None, profile, opener.store if opener is not None else _RESOLVE)
         if entry is None:
             # No view could be made: a plain tab on the address instead.
             if bp.is_web_url(url):
-                self._emit(bp.open_event(url, None, source))
+                self._emit(bp.open_event(url, None, source, profile))
             return None
         entry.deadline = now + ADOPT_TTL_S
         from PyObjCTools import AppHelper
 
         AppHelper.callLater(ADOPT_TTL_S + 1.0, self._reap, vid)
-        self._emit(bp.open_event(url, vid, source))
+        self._emit(bp.open_event(url, vid, source, profile))
         return entry.view
 
     def _reap(self, vid: str) -> None:
@@ -1162,9 +1216,11 @@ class BrowserViews:
 
             _open_external(url)
 
-    def allow_permission(self, kind: str, origin: str | None) -> bool:
-        """A web page's permission request, answered at once from what the
-        reader already said for that site (origin) and kind. Not said yet:
+    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
+        """A web page's permission request (from web view ``vid``), answered
+        at once from what the reader already said for that site (origin) and
+        kind in that view's browser profile (D1741): an answer given in one
+        profile is never another's. Not said yet:
         THIS request is refused and the reader is asked on the next turn of
         the run loop — the engine wants its answer inside its own callback,
         where a modal panel would freeze every window — so the answer
@@ -1174,7 +1230,7 @@ class BrowserViews:
         if question is None:
             logger.info("%s permission request from %s -> deny", kind, bp.host_of(origin) or "?")
             return False
-        key = (bp.origin_key(origin), kind)
+        key = (self._profile_of(vid), bp.origin_key(origin), kind)
         if key in self._permissions:
             return self._permissions[key]
         if key not in self._asking:
@@ -1184,7 +1240,7 @@ class BrowserViews:
             AppHelper.callAfter(self._ask_permission, key, question)
         return False
 
-    def _ask_permission(self, key: tuple[str, str], question: str) -> None:
+    def _ask_permission(self, key: tuple[str | None, str, str], question: str) -> None:
         alert = NSAlert.alloc().init()
         alert.setMessageText_(question)
         alert.setInformativeText_("If you allow it, try again on the page.")
@@ -1193,7 +1249,7 @@ class BrowserViews:
         answer = alert.runModal() == NSAlertFirstButtonReturn
         self._asking.discard(key)
         self._permissions[key] = answer
-        logger.info("%s permission for %s -> %s", key[1], key[0], "grant" if answer else "deny")
+        logger.info("%s permission for %s -> %s", key[2], key[1], "grant" if answer else "deny")
 
     # ---- keys --------------------------------------------------------------------------
 

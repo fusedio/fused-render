@@ -35,6 +35,7 @@ import {
   placeName,
   placeRoot,
   placeTabHref,
+  webChatHref,
   queuedEditHref,
   railRingFailed,
   capSections,
@@ -1353,5 +1354,93 @@ describe("switchToneOf (D1698)", () => {
     expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", `${clone}/udf_1.py`, "")).toBe("where");
     // no stamp: the target's own spelling, as before
     expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone, null)).toBe("where");
+  });
+});
+
+// CHATS ON WEB TABS (D1742, SPEC BT-16): a web chat's place is its profile
+// folder, its where its domain file — named by the site key — and every door
+// it has opens its tab (`/browser` on the last page, in its profile, attached).
+describe("web chats", () => {
+  const work = "/ws/browser/Work";
+  const origin = `${work}/en.wikipedia.org.fusedsite`;
+  const web = {
+    profile: "bp_000000000002",
+    profile_name: "Work",
+    profile_colour: "green",
+    site: "en.wikipedia.org",
+    last_url: "https://search.yahoo.com/search?p=cats",
+    sites: ["en.wikipedia.org", "search.yahoo.com"],
+    provisional: false,
+  };
+  const t = { canvas: null, target: origin, project: work, session_id: "s-1", web };
+  const tab = browserTabHref(web.last_url, web.profile, "s-1");
+
+  function browserTabHref(url: string | null, profile: string, chat: string): string {
+    return "/browser?" + (url ? "url=" + encodeURIComponent(url) + "&" : "") + `profile=${profile}&chat=${chat}`;
+  }
+
+  it("opens the chat's tab on its last page, in its profile, attached", () => {
+    expect(webChatHref(t)).toBe(tab);
+    expect(placeTabHref(t)).toBe(tab);
+    // Blank last page: the tab opens blank, still attached.
+    expect(webChatHref({ ...t, web: { ...web, last_url: "" } })).toBe(browserTabHref(null, web.profile, "s-1"));
+    // Not a web chat, or no session yet: no tab of its own.
+    expect(webChatHref({ session_id: "s-1", web: null })).toBeNull();
+    expect(webChatHref({ session_id: "", web })).toBeNull();
+    expect(placeTabHref({ ...t, web: null })).toBe(urlForFsPath(origin));
+  });
+
+  it("names the site without its extension, and the profile by its folder", () => {
+    const at = ownPlace(t);
+    expect(at).toEqual({ kind: "folder", dir: work, word: "Folder" });
+    const scope = railScope(t, at);
+    expect(scope).toEqual({ kind: "file", name: "en.wikipedia.org", file: origin });
+    const tags = placeTags(scope, at, { pageRoot: null, here: false, sessionId: "s-1", webHref: tab });
+    expect(tags.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
+    expect(tags.map((x) => x.door?.href)).toEqual([tab, tab]);
+    expect(tags.every((x) => x.door?.web)).toBe(true);
+    expect(placeLabel(t)).toBe("Work / en.wikipedia.org");
+  });
+
+  it("on a tab of its profile the profile tag goes nowhere; the site still opens its tab", () => {
+    const at = ownPlace(t);
+    const tags = placeTags(railScope(t, at), at, { pageRoot: `folder:${work}`, here: false, sessionId: "s-1", webHref: tab });
+    expect(tags[0]!.door).toBeNull();
+    expect(tags[1]!.door?.href).toBe(tab);
+    // Standing: any tab of the same profile (its place is the profile folder,
+    // whichever site it is on).
+    expect(standsOn(at, placeRoot({ kind: "folder", dir: work, file: `${work}/github.com.fusedsite` }))).toBe(true);
+    expect(standsOn(at, placeRoot({ kind: "folder", dir: "/ws/browser/Personal" }))).toBe(false);
+  });
+
+  it("a web tab's panel home: this site's chats first, then the profile's", () => {
+    const split = homeSplit({ kind: "folder", dir: work, file: origin })!;
+    expect(split).toMatchObject({ wide: work, ours: "en.wikipedia.org", rest: "Work" });
+    const other = { canvas: null, target: `${work}/github.com.fusedsite`, project: work };
+    const folderChat = { canvas: null, target: work, project: work };
+    const cut = splitHome([other, t, folderChat], split);
+    expect(cut.ours).toEqual([t]);
+    expect(cut.rest).toEqual([other, folderChat]);
+  });
+
+  it("a site file arriving as the place itself (at.file) never prints .fusedsite", () => {
+    const at = { kind: "file" as const, file: origin, dir: work };
+    const whole = railScope(t, at);
+    expect(whole).toEqual({ kind: "whole", word: "File" });
+    const tags = placeTags(whole, at, { pageRoot: null, here: false, sessionId: "s-1" });
+    expect(tags.map((x) => x.label)).toEqual(["en.wikipedia.org"]);
+    expect(tags[0]!.door?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    expect(chipLabel(whole, at)).toBe("en.wikipedia.org");
+    expect(chipPath(whole, at)).toBe(`${work}/en.wikipedia.org`);
+    expect(chipDoor(whole, at, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    // A site file under a folder place: the where tag, its caption and door.
+    const folder = { kind: "folder" as const, dir: work, word: "Folder" };
+    const under = railScope(t, folder);
+    expect(chipLabel(under, folder)).toBe("en.wikipedia.org");
+    expect(chipPath(under, folder)).toBe(`${work}/en.wikipedia.org`);
+    expect(chipDoor(under, folder, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
+    const plain = placeTags(under, folder, { pageRoot: null, here: false, sessionId: "s-1" });
+    expect(plain.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
+    expect(JSON.stringify(plain.map((x) => [x.label, x.door?.title]))).not.toContain(".fusedsite");
   });
 });

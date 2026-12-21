@@ -25,7 +25,7 @@ import { closedToastText } from "@shell/teardown-notice";
 import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "@shell/TaskBulk";
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
-import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
+import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, SiteChip, StatusIcon } from "@shell/ScheduleTaskViews";
 import { Highlight, useSearchQuery } from "./search-highlight";
 import { queryKey } from "@platform/lib/search-query";
 import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
@@ -396,7 +396,9 @@ function WorkspaceCard({
         <div className="ws-card-line2">
       {hasContext && (
         <div className="ws-card-ctx">
-          {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
+          {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} web={task.web} />}
+          {/* A web chat's site pill (D1742): the List row's, after the chip. */}
+          {showChip && task.web ? <SiteChip site={task.web.site} /> : null}
           {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>

@@ -65,6 +65,13 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 #: popup closed before its tab was ready) makes no view.
 _NATIVE_ID = re.compile(r"^p[0-9]{1,12}$")
 _NAV = ("load", "back", "forward", "reload", "stop", "zoom_in", "zoom_out")
+#: A browser profile's id (D1741 / SPEC BT-15; `chromium.PROFILE_ID_RE`).
+#: The page names a profile, never a path: the native side resolves it.
+_PROFILE_ID = re.compile(r"bp_[0-9a-f]{12}")
+
+
+def is_profile_id(value) -> bool:
+    return isinstance(value, str) and bool(_PROFILE_ID.fullmatch(value))
 
 
 # ---- urls ---------------------------------------------------------------------
@@ -176,6 +183,12 @@ def _view(raw) -> dict | None:
     if not isinstance(vid, str) or not _ID.match(vid):
         return None
     url = raw.get("url")
+    # The view's browser profile (D1741): absent / null = the default one.
+    # Anything else that is not an id drops the view whole — a tab is
+    # never put in another profile's store than the one it named.
+    profile = raw.get("profile")
+    if profile is not None and not is_profile_id(profile):
+        return None
     holes = raw.get("holes")
     parsed = [h for h in (_hole(x) for x in holes[:MAX_HOLES * 2])
               if h is not None] if isinstance(holes, list) else []
@@ -191,6 +204,7 @@ def _view(raw) -> dict | None:
         # partial list.
         "block": raw.get("block") is True or len(parsed) > MAX_HOLES,
         "dim": _dim(raw.get("dim")),
+        "profile": profile,
     }
 
 
@@ -316,11 +330,21 @@ def state_event(vid: str, url, title, loading, back, forward) -> dict:
             "back": bool(back), "forward": bool(forward)}
 
 
-def open_event(url, view: str | None, source: str | None) -> dict:
+def hello_event(profiles: bool) -> dict:
+    """The answer to the host's `hello`. ``profiles``: this engine keeps each
+    browser profile's cookies apart (D1741 / SPEC BT-15); False = every tab
+    shares the global store whatever profile it names."""
+    return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles)}
+
+
+def open_event(url, view: str | None, source: str | None, profile: str | None = None) -> dict:
     """Open a NEW browser tab: on ``url`` (None only with a ``view``: a popup
     that starts blank), in the native view ``view`` when one was already made
-    for it, asked for by web view ``source`` (None: by the app's own page)."""
-    return {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source}
+    for it, asked for by web view ``source`` (None: by the app's own page),
+    in browser profile ``profile`` — the source view's, so a link opened from
+    a web page lands in the same profile (None: the default one)."""
+    return {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source,
+            "profile": profile if is_profile_id(profile) else None}
 
 
 def fail_event(vid: str, url, code, text) -> dict:

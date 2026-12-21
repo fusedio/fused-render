@@ -54,6 +54,7 @@ import {
   DraftChip,
   FileAct,
   IdentityChip,
+  SiteChip,
   RingSeat,
   StatusIcon,
   StopJobButton,
@@ -792,8 +793,10 @@ function TaskCard({
               title={tildePath(task.project, home)}
               onPick={project.onPick && (() => project.onPick?.(task.project))}
               active={project.pinned}
+              web={task.web}
             />
           )}
+          {project && task.web ? <SiteChip site={task.web.site} /> : null}
           <span className="task-card-when" title={when.title}>
             {when.text}
           </span>

@@ -180,6 +180,16 @@ def allowed_roots() -> list[str]:
 
 
 def _inside_root(path: str, roots: list[str] | None = None) -> bool:
+    # NEVER the browser profiles (D1741, scope J1): `<fused_dir>/browser/`
+    # holds every site a profile visited and the pages its chats went
+    # through. The workspace root and a web chat's folder (a task root) both
+    # contain it, so it is cut out here, under every root at once
+    # (`is_private`: with the switch off, only real profile folders — a
+    # `browser/` folder of the user's own stays reachable).
+    from fused_render.shell import browser_profiles
+
+    if browser_profiles.is_private(path):
+        return False
     try:
         real = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
         roots = [os.path.realpath(r) for r in (allowed_roots() if roots is None else roots)]

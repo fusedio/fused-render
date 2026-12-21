@@ -294,7 +294,7 @@ export function useTranscriptHit(key: string): TranscriptHit | null {
 
 /** The fields a List row prints, and so marks where a token is found. */
 const LIST_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>([
-  "id", "title", "reply", "folder", "draftchip", "caption",
+  "id", "title", "reply", "folder", "draftchip", "caption", "site",
 ]);
 /** …the compact views' (Board, Detailed): the title, the id, the folder. */
 const CARD_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>(["id", "title", "folder", "draftchip", "caption"]);
@@ -309,6 +309,8 @@ const FIELD_LABEL: Partial<Record<SearchField, string>> = {
   draftchip: "Draft",
   reply: "Reply",
   pr: "PR",
+  site: "Site",
+  visited: "Visited",
 };
 
 /** A field that holds a match but is not printed: its line under the row. */

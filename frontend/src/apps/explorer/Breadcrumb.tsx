@@ -56,6 +56,7 @@ import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
 import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation, remoteParent } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
+import { siteLabel } from "@apps/explorer/lib/browser-entries";
 import { notify } from "@platform/lib/notifications";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
 import { springDisarms } from "@apps/explorer/listing/drag-drop";
@@ -783,7 +784,8 @@ export function Breadcrumb({
         // the pointer is sitting on, so it is the one that has to accept the
         // release (see dropProps).
         <span key={target} className={cls} title={part} {...dropProps(target)}>
-          {part}
+          {/* A site file shows its site key, no extension (D1742). */}
+          {siteLabel(part)}
         </span>
       );
     } else {

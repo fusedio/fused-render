@@ -86,6 +86,11 @@ export interface BrowserPort {
   url: string | null;
   /** True when native already made the view (the page adopted its id). */
   adopt: boolean;
+  /** The browser profile the view is made in (D1741, BT-15); null: the
+   *  shared store (profiles off, or an older server). Fixed for its life. */
+  profile?: string | null;
+  /** Open the page's profile menu (⌘⇧M in the host, D1741). */
+  openProfiles?(): void;
   /** The slot, in the FRAME's viewport CSS px — or null while the page shows
    *  one of its own states (a failed load, a crash): the view is hidden. */
   rect(): { x: number; y: number; width: number; height: number } | null;
@@ -106,11 +111,25 @@ export interface WorkspaceBrowserApi {
   /** A command for that page's own view (attached views only). */
   send(id: string, cmd: BrowserCommand): void;
   /** A new browser tab on an http(s) url (a tab already on exactly that url
-   *  is shown instead). */
-  open(url: string): void;
+   *  in that profile is shown instead). `profile`: the profile it opens in
+   *  (D1741); none, the last used. */
+  open(url: string, opts?: { profile?: string | null }): void;
   /** Open an http(s) url in the default browser. */
   external(url: string): void;
+  /** Did native say it keeps profiles apart (its hello, D1741)? Null: it has
+   *  not said (an older native, or no hello yet). */
+  profilesNative?(): boolean | null;
+  /** Close every browser tab of this window in `profile` (a deleted one;
+   *  a tab naming no profile is `defaultId`'s). */
+  closeProfileTabs?(profile: string, defaultId: string | null): void;
+  /** Close those tabs, then delete `profile` on the server, from the
+   *  window's own document (the asking page may be one of the tabs). */
+  deleteProfile?(profile: string, defaultId: string | null): Promise<void>;
 }
+
+/** Fired on a `/browser` page's window when native's hello said whether it
+ *  keeps profiles apart (`profilesNative`). */
+export const BROWSER_PROFILES_NATIVE_EVENT = "fused:browser-profiles-native";
 
 export interface WorkspaceHostApi {
   /** Open a same-origin page by the open rules (shell/workspace
@@ -314,8 +333,12 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             attach: (win: Window, port: BrowserPort) => impl?.browser?.attach(win, port),
             detach: (win: Window, id: string) => impl?.browser?.detach(win, id),
             send: (id: string, cmd: BrowserCommand) => impl?.browser?.send(id, cmd),
-            open: (url: string) => whenHostReady((api) => api.browser?.open(url)),
+            open: (url: string, o?: { profile?: string | null }) => whenHostReady((api) => api.browser?.open(url, o)),
             external: (url: string) => impl?.browser?.external(url),
+            profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
+            closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
+            deleteProfile: (profile: string, defaultId: string | null) =>
+              impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
           },
         }
       : {}),
