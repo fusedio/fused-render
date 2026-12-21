@@ -15378,7 +15378,11 @@ links go to the default browser (§12), and nothing of this section is drawn.
   the touch. The panel's home
   over a web tab with a page lists Quick actions under the composer
   ("Summarise this page", "What can I do on this page?", "List the main
-  links"): one tap starts a Claude chat on the tab with that prompt. A chat
+  links"): one tap starts a Claude chat on the tab with that prompt. The
+  chat is told up front that it can browse (the tool server's instructions,
+  the tools' descriptions, and on a web tab its first note). A chat started
+  on a browser tab (its address carries `chat=`, which the host's sync
+  reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls

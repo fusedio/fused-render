@@ -176,6 +176,10 @@ def _dim(raw) -> tuple[float, float, float, float] | None:
     return (clamp(r), clamp(g), clamp(b), min(1.0, a))
 
 
+#: A chat's session id as a tab's sync and a drive event name it (D1745).
+_CHAT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
 def _view(raw) -> dict | None:
     if not isinstance(raw, dict):
         return None
@@ -205,6 +209,8 @@ def _view(raw) -> dict | None:
         "block": raw.get("block") is True or len(parsed) > MAX_HOLES,
         "dim": _dim(raw.get("dim")),
         "profile": profile,
+        # The chat the tab carries (`chat=`): its browser tools act here (D1745).
+        "chat": raw.get("chat") if isinstance(raw.get("chat"), str) and _CHAT_ID.match(raw.get("chat")) else None,
     }
 
 
@@ -350,9 +356,6 @@ def open_event(url, view: str | None, source: str | None, profile: str | None = 
     a web page lands in the same profile (None: the default one)."""
     return {"type": "open", "url": url if is_web_url(url) else None, "view": view, "from": source,
             "profile": profile if is_profile_id(profile) else None}
-
-
-_CHAT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
 def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:

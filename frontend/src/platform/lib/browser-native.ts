@@ -56,6 +56,9 @@ export interface BrowserSyncView {
    *  creates it — a view's profile is fixed for its life. Absent: the
    *  shared store, as before profiles. */
   profile?: string;
+  /** The chat this tab carries (`chat=` in its address, D1742): the chat's
+   *  browser tools act on this view (D1745). Absent: none. */
+  chat?: string;
 }
 
 export type BrowserNavStep = "back" | "forward" | "reload" | "stop" | "zoom_in" | "zoom_out";
