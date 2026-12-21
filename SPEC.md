@@ -15371,7 +15371,11 @@ links go to the default browser (§12), and nothing of this section is drawn.
   tools' own input, not switching tabs) makes the next call wait while the
   bar asks "You touched the page. Let Claude continue, or take over?":
   Continue goes on; Take over (or no answer in 2 minutes) refuses that
-  chat's calls until the person sends it a new message. A chat is bound to the tab
+  chat's calls until the person sends it a new message. The panel's home
+  over a web tab with a page lists Quick actions under the composer
+  ("Summarise this page", "What can I do on this page?", "List the main
+  links"): one tap starts a Claude chat on the tab with that prompt. A chat
+  is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
