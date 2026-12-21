@@ -4,7 +4,7 @@
 //
 // Its menu (the circle, or ⌘⇧M — also while the web page has the keyboard:
 // native hands the key back and the host asks the shown page, browser-host):
-// this profile and Edit; the other profiles; Add profile; History (later);
+// this profile and Edit; the other profiles; Add profile;
 // Show profile folder; Manage profiles. Picking another profile: a BLANK tab
 // switches in place, a loaded one opens the same page in a new tab in that
 // profile (D1741 default D2, as Chrome).
@@ -14,7 +14,7 @@
 //
 // Also here: what a tab whose profile was deleted shows (`ProfileGone`).
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, History, Plus, Settings2 } from "lucide-react";
+import { FolderOpen, Plus, Settings2 } from "lucide-react";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, profileById, profileList, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
@@ -140,12 +140,6 @@ export function ProfileButton({
           Add profile
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {/* Per-profile history is a later stage (not built yet): the row stands, off. */}
-        <DropdownMenuItem disabled title="Coming with history">
-          <History {...ICON} />
-          History
-          <span className="browser-profile-aside">Coming with history</span>
-        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => openProfileFolder(current.path)} disabled={current.missing}>
           <FolderOpen {...ICON} />
           Show profile folder
