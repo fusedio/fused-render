@@ -71,7 +71,9 @@ export function webTabLine(web: { name: string; site: string | null }): string {
   const where = site ? `on the site ${site}` : "on a blank page";
   return (
     `The chat was started on a web tab in the browser profile "${name}", ${where}. ` +
-    "This folder is that profile: its `.fusedsite` files are the app's own records of the sites visited — do not edit them."
+    "This folder is that profile: its `.fusedsite` files are the app's own records of the sites visited — do not edit them. " +
+    // D1745: the chat can browse; it reads the page only through the tools.
+    "You can read and act in the person's browser tab with the browser_* tools when you have them; use them when the task is about a web page instead of saying you cannot browse."
   );
 }
 

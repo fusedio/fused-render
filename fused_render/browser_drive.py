@@ -18,8 +18,10 @@ OPS (stable names; the tool is `browser_<op>`):
   ops need a page: on a blank tab or none they answer NO_PAGE.
 
 A CHAT IS BOUND TO ITS TAB. A request may name its `chat` (the session the
-tool server runs for). That chat's first successful call binds it to the tab
-it acted on; its later calls go to that tab even when the person has
+tool server runs for). A chat started on a browser tab acts on that tab
+(the one whose address carries `chat=<session>`, as the host's sync says),
+whatever tab is on screen; a chat with none acts on the tab on screen, else
+a new one. That chat's first successful call binds it to the tab it acted on; its later calls go to that tab even when the person has
 switched to another tab or the view is hidden. When that tab is closed, the
 next call says so (GONE) and `open` binds a new one.
 
@@ -469,6 +471,17 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     return None
 
 
+def _chat_tab(main, chat: str) -> "_Tab | None":
+    """The tab that carries ``chat`` (`chat=` in its address: the chat was
+    started on it), whatever tab is on screen now."""
+    if not chat:
+        return None
+    from fused_render import browser_views
+
+    found = main(lambda: browser_views.chat_tab(chat))
+    return _Tab(found[0], found[1], main) if found is not None else None
+
+
 def _bind(chat: str, tab: "_Tab") -> None:
     if not chat:
         return
@@ -575,7 +588,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
     try:
         chat = body.get("chat")
         chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
-        tab = _bound_tab(main, chat, op) or _find_tab(main)
+        tab = _bound_tab(main, chat, op) or _chat_tab(main, chat) or _find_tab(main)
         new = op == "open" and tab is None
         if new:
             tab = _open_new(main, url)

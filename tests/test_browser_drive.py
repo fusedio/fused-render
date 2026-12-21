@@ -384,3 +384,25 @@ def test_touch_verdict():
 
 def test_touch_lines_tell_the_model_to_read_again():
     assert "browser_read" in drive.TOUCHED_REFS and "as it is now" in drive.TOUCHED
+
+
+def test_a_chat_started_on_a_tab_acts_on_that_tab_first(monkeypatch):
+    drive._BOUND.clear()
+    owner = _Owner({"w1", "w2"})
+    seen = []
+
+    def main(fn):
+        seen.append(fn)
+        return fn()
+
+    import types
+    import sys as _sys
+
+    fake = types.SimpleNamespace(chat_tab=lambda chat: (owner, "w2") if chat == "s9" else None,
+                                 on_screen_tab=lambda: (owner, "w1"))
+    monkeypatch.setitem(_sys.modules, "fused_render.browser_views", fake)
+    import fused_render
+    monkeypatch.setattr(fused_render, "browser_views", fake, raising=False)
+    assert drive._chat_tab(main, "s9").vid == "w2"
+    assert drive._chat_tab(main, "other") is None
+    assert drive._chat_tab(main, "") is None

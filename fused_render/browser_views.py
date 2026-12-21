@@ -156,6 +156,20 @@ def front_window():
     return min(shown, key=lambda o: o.window.ns.orderedIndex())
 
 
+def chat_tab(chat: str):
+    """``(owner, view id)`` of the tab that carries ``chat`` (`chat=` in its
+    address), or None. Main thread."""
+    if not chat:
+        return None
+    for owner in list(_owners):
+        if not owner.enabled:
+            continue
+        for entry in owner._views.values():
+            if entry.chat == chat and entry.deadline is None:
+                return owner, entry.id
+    return None
+
+
 def on_screen_tab():
     """``(owner, view id)`` of the browser tab on screen, or None. With
     several windows showing one: the key window's, else the main window's,
@@ -232,7 +246,7 @@ class _Entry:
                  "deadline", "last_state", "was_loading", "queued", "keeper",
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
-                 "profile", "store")
+                 "profile", "store", "chat")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -278,6 +292,9 @@ class _Entry:
         self.dialogs = 0
         self.muted = False
         self.icon_budget = ICON_REPORTS
+        # The chat the tab carries (`chat=`, the host's sync): its browser
+        # tools act on this view (D1745).
+        self.chat: str | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -664,6 +681,7 @@ class BrowserViews:
                     spec.get("profile"))
                 if entry is None:
                     continue
+            entry.chat = spec.get("chat")
             # The host knows it now: no longer a popup waiting for its tab.
             adopted = entry.deadline is not None
             entry.deadline = None
