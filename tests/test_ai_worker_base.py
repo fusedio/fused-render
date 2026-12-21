@@ -3607,6 +3607,14 @@ def test_think_splitter_separates_deliberation_from_the_answer():
     assert sp.feed("<thinking>x</thinking>y") + sp.finish() == [("reasoning", "x"), ("text", "y")]
 
 
+def test_think_splitter_reads_gemma4_channel_thought_blocks():
+    from fused_render.ai.runners.worker_base import ThinkSplitter
+    sp = ThinkSplitter()
+    out = (sp.feed("<|chan") + sp.feed("nel>thought\nParis.<chan")
+           + sp.feed("nel|>The capital is Paris.") + sp.finish())
+    assert out == [("reasoning", "\nParis."), ("text", "The capital is Paris.")]
+
+
 def test_text_writer_splits_once_at_the_worker_and_flushes_on_done():
     from fused_render.ai.runners.worker_base import TextWriter, open_think
     assert open_think("<|im_start|>assistant\n<think>\n") is True

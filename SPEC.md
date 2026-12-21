@@ -9014,7 +9014,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   `llama-cpp-python` found roughly a coin flip's worth intact (4 of 16), every
   failure with a sha256 matching its own published digest, root-caused to
   upstream issue #1650 (the release job's own artifact-merge step, corrupting
-  wheels that built cleanly). The pin (`0.3.29`) is the newest release where
+  wheels that built cleanly). The pin (`0.3.38`) is the newest release where
   every platform tag this runner ships — macOS arm64 and both `manylinux_2_17`
   tags and `win_amd64` — passes a `zipfile.testzip()` audit, not the newest
   release that resolves; `llamacpp_text/pyproject.toml` carries the full
@@ -9048,7 +9048,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   template reads
   `Llama._model.token_get_text`/`add_bos_token`, not the public `Llama`
   surface** — `Llama` itself has no `token_get_text` at all, verified
-  against the installed 0.3.29, and `add_bos_token` decides whether
+  against the installed 0.3.38, and `add_bos_token` decides whether
   `create_completion` will prepend BOS itself; the rendered `bos_token` is
   therefore left EMPTY whenever it will, so a template that also spells it
   out cannot double it. `formats.py` gains a DECISIVE branch, but presence
@@ -9075,7 +9075,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   linked `libggml-metal.dylib`) and the maintainer publishes a separate
   `vulkan` index with no ROCm/HIP index alongside it, making Vulkan the one
   path that reaches both vendors. That index publishes wheels for exactly
-  two platform tags at the shared `0.3.29` pin —
+  two platform tags at the shared `0.3.38` pin —
   `manylinux2014_x86_64.manylinux_2_17_x86_64` and `win_amd64`, audited by
   D411's own method and passing — so `registry._vulkan` refuses every other
   architecture outright. Where it differs from `_cuda`/`_rocm` is WHY a
@@ -9167,7 +9167,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   come from the maintainer's GitHub Pages index rather than PyPI, where 4 of 16
   audited macOS arm64 releases fail `testzip()`. What makes it affordable is that
   the failure is loud and at install time (`uv sync` reports it verbatim through
-  PY-18), the pinned `0.3.29` Linux wheels were verified intact and
+  PY-18), the pinned `0.3.38` Linux wheels were verified intact and
   working, and macOS arm64 — where the audit's failures were — still resolves to
   `mlx-text` ahead of this row. Second, `llamacpp-text-vulkan` is now the only
   GPU text path on Linux/AMD, and its `_offload_schedule` over-commit backoff is

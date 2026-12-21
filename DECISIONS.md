@@ -1851,6 +1851,7 @@ Amends D146.
 - **Why.** Without "Other", users had to pick the nearest wrong answer and the model acted on a choice nobody made, the failure D146 prevents. Rejected: accepting any string (deletes the validator, loses authorship). The CLI downgrades answers missing from `options`. Answers are often sentences. Rejected: fitting the box into leftover room (on short windows there is none, giving nested scrollers).
 
 ## D411: `llamacpp-text` loads GGUF via `llama-cpp-python`, pinned by a wheel-integrity audit (2026-08-21)
+Amended by D1732.
 Amended by D412.
 Amended by D416.
 Amended by D418.
@@ -5015,6 +5016,7 @@ Reverts D1408 (the "not bundled, fetched on demand" half).
 - **Why.** A folder, not a flag, per D381: `uv sync` runs bare in the runner folder, so one environment is one manifest. No NVIDIA machine was available.
 
 ## D1413: llama-cpp-python stays at 0.3.29; Ternary-Bonsai-2-27B GGUF gets no row (2026-10-22)
+Amended by D1732.
 - **Decision.** No bump; both pins stay at 0.3.29 and the wheel sweep is recorded in the pyproject comments. No suggestion, recipe or mirror upload for Bonsai 2. A bump is allowed only where every shipped wheel passes `testzip()` (`scripts/llamacpp_wheel_sweep.py`).
 - **Why.** The macOS arm64 wheel is corrupt (upstream's published bytes) in every version 0.3.30-0.3.36 (0.3.31 has no CPU wheels), and macOS is a shipped tag; a Linux-only bump would split the pin. Bonsai 2's PQ2_0 uses PrismML's ggml type 142, unknown to 0.3.29.
 
@@ -6291,3 +6293,9 @@ Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 
 - **Decision.** The faster-whisper and mlx-whisper runners pin `sherpa-onnx>=2.0.4,<3` (Parakeet and diarization unchanged on 2.0.4). The sherpa-tts runner stays `>=1.13,<2`. The suggested list gains `csukuangfj/kokoro-int8-multi-lang-v1_1` (0.22 GB, `default_for`; fp32 keeps `recommended`); the loader accepts `model.int8.onnx`. Cohere Transcribe 2.0 nano is NOT added.
 - **Why.** sherpa-onnx 2.0 removed espeak-ng, so Kokoro skips out-of-vocabulary words: "Zyrtec, Kubernetes and Ngozi met in Llanfair." is 2.97 s of audio on 1.13.8 but 0.86 s on 2.0.4. int8 matches fp32 quality, about 2x slower on CPU (still faster than real time). Cohere nano needs runtime support (#4481, #4493, #4535) that no release after 2.0.4 carries; decode fails on 2.0.4.
 - **To revisit.** Once a sherpa-onnx release has those changes: raise the whisper floor, add a Cohere predicate, a `from_cohere_transcribe` loader branch, and a transcribe-only variant that pins a language.
+
+## D1732: llama-cpp-python 0.3.38 for both llama.cpp runners; llamacpp-text list gets LFM3, Gemma 4 12B and Muse Glimmer 1.5 (2026-12-21)
+Amends D411, D1413.
+- **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29). The suggestions put LFM3 1.7B at position 0 (replacing LFM2.5 1.2B) and add Gemma 4 12B and Muse Glimmer 1.5 30B; `GGUF_TEXT_ARCHITECTURES` gains only `lfm3` and `muse-glimmer`. `llama_text` renders `{% generation %}` blocks and streams channel special tokens.
+- **Audit.** `zipfile.testzip()` on 2026-12-20 passes every shipped tag for 0.3.38, sha256 matching; no macOS x86_64 wheel, so `registry` needed no change. Load-gated on macOS arm64: each added row answered a chat turn.
+- **Why.** 0.3.30-0.3.36 ship a corrupt macOS arm64 wheel (0.3.31 has no CPU release); 0.3.38 is the first valid bump. Muse runs about 6 tokens/s at Q3 on 32GB.
