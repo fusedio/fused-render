@@ -17,11 +17,24 @@ describe("unreadAnywhere (D1661)", () => {
     expect(unreadAnywhere(task({ status: "in_progress", unread: 1 }))).toBe(true);
   });
 
-  test("a read one does not, in progress or finished; nor an archived one, nor a row with no chat", () => {
-    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(false);
+  test("a read finished one does not; nor an archived one, nor a row with no chat", () => {
     expect(unreadAnywhere(task({ status: "done", unread: 0 }))).toBe(false);
     expect(unreadAnywhere(task({ status: "archived", unread: 3 }))).toBe(false);
     expect(unreadAnywhere(task({ status: "done", unread: 2, session_id: "" }))).toBe(false);
+  });
+});
+
+describe("unreadAnywhere: in progress from anywhere (D1734)", () => {
+  const now = 1_000_000_000_000; // ms
+  const longAgo = now / 1000 - 30 * 24 * 60 * 60;
+  test("a running or queued task joins the list read, unstarred, and with no week's limit", () => {
+    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "queued" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", starred: false }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", happened_at: longAgo }), now)).toBe(true);
+  });
+  test("a running row with no chat yet does not", () => {
+    expect(unreadAnywhere(task({ status: "in_progress", session_id: "" }))).toBe(false);
   });
 });
 

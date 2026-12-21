@@ -6095,7 +6095,7 @@ Amended by D1688 (the + is named and captioned "New task").
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1673, D1684, D1692.
+Amended by D1673, D1684, D1692, D1734 (in progress from anywhere is listed).
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6311,3 +6311,7 @@ Amends D411, D1413.
 ## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
 - **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files.
 - **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown.
+## D1734: The left bar lists every task in progress, from anywhere (2026-12-21)
+Amends D1661.
+- **Decision.** The left bar's list under the + takes every running or queued task from any place, starred or not, read or not, beside the open tabs' tasks and the unread or blocked from anywhere. An in-progress task has no week's limit. It leaves when it stops running, unless it is then unread, blocked or one of an open tab's. Order, the five rings, the count item and the favourites are unchanged; a starred running task shows in both the list and the favourites.
+- **Why.** Akshil, 2026-12-21: "in progress app does not show up in the left rails on the top left. only if I fav it, i can track. all the in progress should always be visible (fav or no fav)". D1661 listed a task from outside the open tabs only once it was unread or blocked.
