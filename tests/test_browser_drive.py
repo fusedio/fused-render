@@ -1,0 +1,257 @@
+"""The chat's browser tools (D1745): the pure parts of `browser_drive`, the
+route's guard, and the `browser_*` tools on the per-run permission server.
+
+The engine half (a real tab on screen) is exercised by the native harness,
+not here: these tests need no AppKit.
+"""
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from fused_render import browser_drive as drive
+from test_claude_terminal_tools import _call, _server
+
+BROWSER_TOOLS = ["browser_read", "browser_open", "browser_click", "browser_type", "browser_back"]
+OWN = "http://127.0.0.1:1777"
+
+
+# ---- open: which addresses ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.google.com/search?q=fused%20io",
+    "http://example.com/",
+    "http://127.0.0.1:18862/a.html",   # a local site on another port
+])
+def test_open_accepts_web_addresses(url):
+    assert drive.check_open_url(url, OWN) == url
+
+
+@pytest.mark.parametrize("url", [
+    "", None, 42, "file:///etc/hosts", "javascript:alert(1)", "data:text/html,hi",
+    "about:blank", "chrome://settings", "www.google.com", "https://", "http://a b.com/",
+])
+def test_open_refuses_everything_but_http_s(url):
+    with pytest.raises(drive.Refused) as exc:
+        drive.check_open_url(url, OWN)
+    assert exc.value.status == 400
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:1777/tasks", "http://localhost:1777/", "http://[::1]:1777/x",
+])
+def test_open_refuses_the_apps_own_origin(url):
+    with pytest.raises(drive.Refused, match="Fused Render itself"):
+        drive.check_open_url(url, OWN)
+
+
+def test_run_validates_before_touching_the_app():
+    def main(fn):
+        raise AssertionError("must not reach the app")
+
+    for body, status in [({"op": "zoom"}, 400), ({"op": "open", "url": "file:///x"}, 400),
+                         ({"op": "click", "ref": "#btn"}, 400), ({"op": "click"}, 400),
+                         ({"op": "type", "ref": "sb1"}, 400),
+                         ({"op": "type", "ref": "sb1", "text": "x" * (drive.MAX_TYPE + 1)}, 400)]:
+        with pytest.raises(drive.Refused) as exc:
+            drive.run(body, main=main, own_origin=OWN)
+        assert exc.value.status == status, body
+
+
+def test_run_without_a_tab_on_screen_says_to_open_one():
+    with pytest.raises(drive.Refused) as exc:
+        drive.run({"op": "read"}, main=lambda fn: None, own_origin=OWN)
+    assert exc.value.status == 409
+    assert "open a browser tab" in str(exc.value)
+
+
+# ---- the snapshot ---------------------------------------------------------------------
+
+
+def test_snapshot_caps_text_and_elements_and_formats_refs():
+    els = [{"ref": "sb%d" % i, "tag": "a", "text": "link %d" % i, "x": 1, "y": 1, "backend": i}
+           for i in range(1, drive.MAX_ELEMENTS + 11)]
+    els.append({"tag": "a", "text": "no ref"})
+    snap = drive.shape_snapshot({"url": "https://x.test/", "title": "X"}, els,
+                                "t" * (drive.MAX_TEXT + 5), loading=True)
+    assert snap["url"] == "https://x.test/" and snap["title"] == "X"
+    assert len(snap["text"]) == drive.MAX_TEXT and snap["text_truncated"] is True
+    assert len(snap["elements"]) == drive.MAX_ELEMENTS
+    assert snap["elements_total"] == drive.MAX_ELEMENTS + 10
+    assert snap["elements"][0] == 'sb1 a "link 1"'
+    assert snap["loading"] is True
+    json.dumps(snap)
+
+
+def test_snapshot_small_page_has_no_flags():
+    snap = drive.shape_snapshot({}, [], "hello")
+    assert snap == {"url": "", "title": "", "text": "hello", "elements": [], "elements_total": 0}
+
+
+# ---- the adapter the bots' page code runs on --------------------------------------------
+
+
+def test_engine_session_call_and_call_many():
+    sent = []
+
+    def transport(calls, timeout):
+        sent.append((list(calls), timeout))
+        return [RuntimeError("%s: nope" % m) if m == "Bad.x" else {"m": m, **p} for m, p in calls]
+
+    ws = drive.EngineSession(transport, timeout=7)
+    assert ws.call("Runtime.evaluate", expression="1") == {"m": "Runtime.evaluate", "expression": "1"}
+    assert sent[-1][1] == 7
+    ws.call("Page.x", _timeout=3)
+    assert sent[-1][1] == 3
+    with pytest.raises(RuntimeError, match="nope"):
+        ws.call("Bad.x")
+    out = ws.call_many([("A.a", {"i": i}) for i in range(5)] + [("Bad.x", {})], chunk=4)
+    assert len(out) == 6 and isinstance(out[-1], RuntimeError) and out[0]["i"] == 0
+    assert [len(c) for c, _ in sent[-2:]] == [4, 2]
+
+
+def test_bots_eval_runs_unchanged_over_the_adapter():
+    def transport(calls, timeout):
+        return [{"result": {"value": {"url": "https://x.test/", "title": "T"}}} for _ in calls]
+
+    ops = drive._page_ops()
+    assert ops._where(drive.EngineSession(transport)) == {"url": "https://x.test/", "title": "T"}
+
+    def raising(calls, timeout):
+        return [{"exceptionDetails": {"text": "boom"}} for _ in calls]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        ops._eval(drive.EngineSession(raising), "x")
+
+
+# ---- the route ------------------------------------------------------------------------
+
+
+def test_route_needs_the_fused_header(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    r = client.post("/api/browser/drive", json={"op": "read"})
+    assert r.status_code == 403
+    r = client.post("/api/browser/drive", json={"op": "nope"}, headers={"X-Fused": "1"})
+    assert r.status_code == 400 and "op must be" in r.json()["error"]
+
+
+# ---- the tools on the permission server --------------------------------------------------
+
+
+class _Stub:
+    def __init__(self, status=200, body=None):
+        stub = self
+        self.requests = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                stub.requests.append((self.path, dict(self.headers), json.loads(self.rfile.read(n) or b"{}")))
+                raw = json.dumps(body if body is not None else {"url": "https://x.test/", "title": "X",
+                                                                 "text": "hi", "elements": []}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.origin = "http://127.0.0.1:%d" % self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_browser_tools_absent_without_the_origin(tmp_path):
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": "", "FUSED_RENDER_TERMINAL_ORIGIN": ""})
+    try:
+        names = [t["name"] for t in s.call("tools/list")["result"]["tools"]]
+        assert not set(names) & set(BROWSER_TOOLS)
+        res = s.call("tools/call", {"name": "browser_read", "arguments": {}})
+        assert "error" in res
+    finally:
+        s.close()
+
+
+def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
+    stub = _Stub()
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": ""})
+    try:
+        tools = s.call("tools/list")["result"]["tools"]
+        names = [t["name"] for t in tools]
+        assert names[-5:] == BROWSER_TOOLS
+        desc = {t["name"]: t["description"] for t in tools}
+        assert all("untrusted" in desc[n] and "on screen" in desc[n] for n in BROWSER_TOOLS)
+        assert "google.com/search?q=" in desc["browser_open"]
+        assert "password" in desc["browser_type"]
+        payload, is_error = _call(s, "browser_type", {"ref": "sb3", "text": "hi", "submit": True, "junk": 1})
+        assert not is_error and payload["title"] == "X"
+        path, headers, body = stub.requests[-1]
+        assert path == "/api/browser/drive" and headers.get("X-Fused") == "1"
+        assert body == {"op": "type", "ref": "sb3", "text": "hi", "submit": True}
+        _call(s, "browser_back")
+        assert stub.requests[-1][2] == {"op": "back"}
+    finally:
+        s.close()
+        stub.close()
+
+
+def test_browser_tool_refusal_is_a_tool_error(tmp_path):
+    stub = _Stub(409, {"error": drive.NO_TAB})
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin})
+    try:
+        payload, is_error = _call(s, "browser_read")
+        assert is_error and "open a browser tab" in payload["error"]
+    finally:
+        s.close()
+        stub.close()
+
+
+# ---- agent.py stamps the origin only where it applies -------------------------------------
+
+
+def _agent():
+    from test_claude_app_state import _load
+
+    return _load("agent")
+
+
+@pytest.mark.parametrize("on,platform,desktop,expected", [
+    (True, "darwin", "desktop-v1", True),
+    (False, "darwin", "desktop-v1", False),
+    (True, "linux", "desktop-v1", False),
+    (True, "darwin", "", False),
+])
+def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
+        tmp_path, monkeypatch, on, platform, desktop, expected):
+    agent = _agent()
+    (tmp_path / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": on}))
+    monkeypatch.setattr(agent, "_home_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
+    monkeypatch.setattr(agent.sys, "platform", platform)
+    monkeypatch.setenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", desktop)
+    assert agent._browser_tools_supported() is expected
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    for kw, offered in [({}, expected), ({"handoff_dir": str(tmp_path / "h")}, False),
+                        ({"approve": False}, False)]:
+        path = agent._write_mcp_config(str(run_dir), pane=False, **kw)
+        env = json.load(open(path))["mcpServers"][agent.PERMISSION_SERVER]["env"]
+        assert ("FUSED_RENDER_BROWSER_ORIGIN" in env) is offered, kw
+
+
+def test_browser_tools_are_never_pre_allowed():
+    src = open(os.path.join(os.path.dirname(drive.__file__), "claude_agent", "agent.py")).read()
+    assert "browser_read" not in src and "browser_open" not in src
