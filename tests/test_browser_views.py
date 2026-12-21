@@ -78,6 +78,12 @@ class _View:
     def isHidden(self):
         return self.hidden
 
+    def setAlphaValue_(self, alpha):
+        self.alpha = float(alpha)
+
+    def alphaValue(self):
+        return getattr(self, "alpha", 1.0)
+
     def setWantsLayer_(self, _on):
         pass
 
@@ -451,6 +457,43 @@ def test_sync_makes_places_hides_and_closes(env):
 
     env.sync()                                    # its tab closed
     assert "closeBrowser" in web.calls and web.observed == set() and web.delegate is None
+
+
+def test_a_view_a_chat_uses_stays_awake_backstage_out_of_sight(env):
+    """D1745: a background view a chat's tools use is never hidden for that
+    stretch (a hidden view's renderer is backgrounded and starves): it stays
+    in the window, transparent and blind to the pointer, in the slot's place;
+    it never counts as shown; once the stretch ends it is hidden again."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.example/"}, {"id": "w2", "url": "https://b.example/", "rect": None})
+    shown, back = (env.views._views[v] for v in ("w1", "w2"))
+    assert back.clip.isHidden()
+    env.views.keep_awake("w2", True)
+    assert not back.clip.isHidden() and back.clip.alphaValue() == 0.0 and back.backstage
+    assert back.clip.frame.tuple() == shown.clip.frame.tuple()
+    assert back.clip.hitTest_(types.SimpleNamespace(x=500, y=300)) is None
+    assert env.views.shown_id() == "w1" and env.views.active() is shown.view
+    assert env.views.view_state("w2")["shown"] is False
+    env.sync({"id": "w1", "url": "https://a.example/"}, {"id": "w2", "rect": None})   # still in the background
+    assert back.backstage and not back.clip.isHidden()
+    env.sync({"id": "w1", "rect": None}, {"id": "w2"})                                 # the person shows it
+    assert not back.backstage and back.clip.alphaValue() == 1.0 and env.views.shown_id() == "w2"
+    env.sync({"id": "w1"}, {"id": "w2", "rect": None})                                 # and leaves it again
+    assert back.backstage and shown.clip.alphaValue() == 1.0
+    env.views.keep_awake("w2", False)
+    assert back.clip.isHidden() and not back.backstage and back.clip.alphaValue() == 1.0
+    env.views.keep_awake("w1", True)                                                   # a shown view: untouched
+    env.views.keep_awake("w1", False)
+    assert not shown.clip.isHidden() and shown.clip.alphaValue() == 1.0
+
+
+def test_tab_list_and_show_view(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.example/", "profile": None},
+             {"id": "w2", "url": "https://b.example/", "rect": None})
+    rows = env.views.tab_list()
+    assert [(r["vid"], r["shown"]) for r in rows] == [("w1", True), ("w2", False)]
+    assert env.views.show_view("w2") is True and env.views.show_view("nope") is False
 
 
 def test_the_shown_view_remembers_the_address_asked_of_it(env):

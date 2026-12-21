@@ -308,7 +308,8 @@ class _Entry:
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
                  "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
-                 "watched", "person_log", "logged_url", "visit", "recent", "recent_url")
+                 "watched", "person_log", "logged_url", "visit", "recent", "recent_url",
+                 "awake", "backstage", "last_frame")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -377,6 +378,20 @@ class _Entry:
         # the moves they made, described as the chat's log is; in memory only.
         self.recent: list = []
         self.recent_url: str | None = None
+        # KEPT AWAKE (D1745): a chat's browser tools are using this view
+        # (`keep_awake`). Off screen it then stays in the window, unhidden but
+        # transparent and out of the pointer's way (`backstage`), so the
+        # engine keeps its page visible: frames, timers and the renderer's
+        # priority as a shown tab's. A hidden view's renderer is backgrounded
+        # by the system and starves on a busy Mac (measured).
+        self.awake = False
+        self.backstage = False
+        # The frame it was last placed at (`frame` is None while off screen).
+        self.last_frame = None
+
+    def on_screen(self) -> bool:
+        """Is this view's box shown to the reader (not hidden, not backstage)?"""
+        return not self.clip.isHidden() and not self.backstage
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -876,6 +891,7 @@ class BrowserViews:
         if entry.frame != frame:
             clip.setFrame_(NSMakeRect(*frame))
             entry.frame = frame
+        entry.last_frame = frame
         holes = bp.local_holes(frame, spec["holes"], factor)
         if holes != entry.holes or resized:
             entry.holes = holes
@@ -883,7 +899,11 @@ class BrowserViews:
         clip.fr_holes = holes
         clip.fr_block = bool(spec["block"])
         self._dim(entry, spec["dim"])
-        if clip.isHidden():
+        if entry.backstage:
+            entry.backstage = False
+            clip.setAlphaValue_(1.0)
+            self._settle(entry)
+        elif clip.isHidden():
             clip.setHidden_(False)
             self._settle(entry)
 
@@ -895,12 +915,51 @@ class BrowserViews:
         shell's own page takes it."""
         clip = entry.clip
         entry.frame = None
-        if clip.isHidden():
+        if clip.isHidden() or entry.backstage:
             return
         had_keyboard = self._holds_keyboard(entry)
-        clip.setHidden_(True)
+        if entry.awake:
+            self._backstage(entry)
+        else:
+            clip.setHidden_(True)
         if had_keyboard:
             self._focus(None)
+
+    def _backstage(self, entry: _Entry) -> None:
+        """Off screen but awake (`_Entry.awake`): the box stays in the window,
+        unhidden, fully transparent and blind to the pointer, in the browser
+        slot's place (the shown tab's frame, else its own last one) so the
+        page keeps its size."""
+        clip = entry.clip
+        shown = next((e for e in self._views.values() if e is not entry and e.frame is not None), None)
+        frame = shown.frame if shown is not None else entry.last_frame
+        if frame is not None:
+            clip.setFrame_(NSMakeRect(*frame))
+        elif self.window is not None and self.window.webview is not None:
+            clip.setFrame_(self.window.webview.bounds())
+        clip.fr_block = True
+        clip.fr_holes = []
+        entry.backstage = True
+        clip.setAlphaValue_(0.0)
+        if clip.isHidden():
+            clip.setHidden_(False)
+
+    def keep_awake(self, vid: str, on: bool) -> None:
+        """A chat's browser tools start (``on``) or end a stretch on view
+        ``vid`` (D1745): while on, the view is never hidden, only put
+        backstage; once off, a backstage view is hidden again. A view the
+        reader is shown is left as it is. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None or entry.awake == bool(on):
+            return
+        entry.awake = bool(on)
+        if on:
+            if entry.frame is None:
+                self._backstage(entry)
+        elif entry.backstage:
+            entry.backstage = False
+            entry.clip.setHidden_(True)
+            entry.clip.setAlphaValue_(1.0)
 
     def _mask(self, entry: _Entry) -> None:
         """Cut ``entry.holes`` out of the box's layer: one path, the box's
@@ -1038,7 +1097,7 @@ class BrowserViews:
         from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
 
         view = entry.view if entry is not None else None
-        if view is None or entry.clip.isHidden() or not view.respondsToSelector_(DEVTOOLS_SEL):
+        if view is None or not entry.on_screen() or not view.respondsToSelector_(DEVTOOLS_SEL):
             self._emit(bp.shot_event(vid, n, None, "no view"))
             return
 
@@ -1069,7 +1128,7 @@ class BrowserViews:
             entry = self._views.get(vid)
             if entry is not None:
                 entry.keeper = None
-            target = (None if entry is None or entry.clip.isHidden()
+            target = (None if entry is None or not entry.on_screen()
                       else _key_view(entry.view))
             if target is None:
                 # Not made yet (a new tab's page asks for the keyboard a
@@ -1606,6 +1665,21 @@ class BrowserViews:
         entry = self._views.get(vid)
         return list(entry.recent) if entry is not None else []
 
+    def tab_list(self) -> list:
+        """This window's browser tabs (a popup waiting for its tab left out),
+        oldest first: ``{vid, url, title, profile, chat, shown}``; ``profile``
+        is the tab's profile id (None: the default one). Main thread."""
+        shown = self.shown_id()
+        return [{"vid": vid, "url": self._url_of(e.view) or e.asked or "",
+                 "title": str(e.view.title() or ""), "profile": e.profile,
+                 "chat": e.chat, "shown": vid == shown}
+                for vid, e in self._views.items() if e.deadline is None]
+
+    def show_view(self, vid: str) -> bool:
+        """Ask the host to show the tab of view ``vid`` (the chat's
+        `browser_show`, D1745); False when there is no such view. Main thread."""
+        return self.enabled and self.has_view(vid) and self._emit({"type": "show", "id": vid})
+
     def take_person_log(self, vid: str) -> list:
         """The reader's actions in ``vid`` since the last call, oldest first,
         and the log cleared; the view is watched from now on. Main thread."""
@@ -1780,7 +1854,7 @@ class BrowserViews:
         """The web view on screen (the shown tab's), or None: what the
         window's Reload / Back / Forward / Print / Copy URL act on."""
         for entry in self._views.values():
-            if entry.deadline is None and not entry.clip.isHidden():
+            if entry.deadline is None and entry.on_screen():
                 return entry.view
         return None
 
@@ -1789,7 +1863,7 @@ class BrowserViews:
         going while it has not said where it is (a view starts
         asynchronously, and reports its address a moment later)."""
         for entry in self._views.values():
-            if entry.deadline is None and not entry.clip.isHidden():
+            if entry.deadline is None and entry.on_screen():
                 return entry.asked
         return None
 
@@ -1800,7 +1874,7 @@ class BrowserViews:
         whose box shows, else the shown tab's while something stands in for
         it (a comment round's picture, the address field's list). Main thread."""
         for entry in self._views.values():
-            if entry.deadline is None and not entry.clip.isHidden():
+            if entry.deadline is None and entry.on_screen():
                 return entry.id
         front = self._views.get(self._front) if self._front else None
         return front.id if front is not None and front.deadline is None else None
@@ -1830,7 +1904,7 @@ class BrowserViews:
         view = entry.view
         return {"url": self._url_of(view) or entry.asked,
                 "loading": bool(view.isLoading()), "back": bool(view.canGoBack()),
-                "shown": not entry.clip.isHidden(), "chat": entry.chat}
+                "shown": entry.on_screen(), "chat": entry.chat}
 
     def load(self, vid: str, url: str) -> bool:
         """Load ``url`` (already checked by the caller) in view ``vid``; False

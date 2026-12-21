@@ -16,7 +16,8 @@ from test_claude_terminal_tools import _call, _server
 
 BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
                                               "scroll", "hover", "back", "forward", "wait",
-                                              "highlight", "screenshot", "click_at")]
+                                              "highlight", "screenshot", "click_at", "tabs", "use_tab",
+                                              "show")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -656,3 +657,136 @@ def test_a_point_click_asks_devtools_what_is_there():
     assert "{frame: true}" in drive._POINT_KIND_FN and drive._SENSITIVE_FN in drive._POINT_KIND_FN
     js = drive._MASK_JS
     assert "warped(el)" in js and "covered whole" in js and "PAY" not in js
+
+
+# ---- which tab the chat uses: tabs, use_tab, show --------------------------------------------
+
+
+_RAW = [
+    {"vid": "w1", "url": "https://mail.google.com/mail/u/0/#inbox?secret=1", "title": "Inbox", "profile": None,
+     "chat": None, "shown": False},
+    {"vid": "w2", "url": "https://www.github.com/org/repo/pull/9", "title": "PR 9", "profile": "bp_se2",
+     "chat": None, "shown": True},
+    {"vid": "w3", "url": "about:blank", "title": "", "profile": "bp_gone", "chat": "other", "shown": False},
+]
+
+
+def test_tab_rows_name_the_profile_and_never_the_full_address():
+    rows = drive.tab_rows(_RAW, {"bp_akshil": "akshil", "bp_se2": "se2"}, "akshil", "w1", {"w3"})
+    pub = drive.public_rows(rows)
+    assert pub[0] == {"index": 0, "title": "Inbox", "site": "mail.google.com", "profile": "akshil",
+                      "on_screen": False, "this_chat": True}
+    assert pub[1] == {"index": 1, "title": "PR 9", "site": "github.com", "profile": "se2", "on_screen": True}
+    assert pub[2]["other_chat"] is True and pub[2]["site"] == "" and pub[2]["profile"] == "akshil"
+    assert "secret" not in json.dumps(pub) and "/pull/" not in json.dumps(pub)
+    assert all("_vid" not in r for r in pub) and rows[1]["_vid"] == "w2"
+
+
+def test_pick_tab_rules():
+    rows = drive.tab_rows(_RAW, {"bp_se2": "se2"}, "akshil", None, {"w3"})
+    assert drive.pick_tab(rows, "on_screen")["_vid"] == "w2"
+    assert drive.pick_tab(rows, 0)["_vid"] == "w1"
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(rows, 7)
+    assert exc.value.status == 404 and "browser_tabs" in str(exc.value)
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(rows, 2)                          # another chat drives it
+    assert exc.value.status == 409 and "Another chat" in str(exc.value)
+    none_shown = drive.tab_rows([dict(r, shown=False) for r in _RAW], {}, "", None, set())
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(none_shown, "on_screen")
+    assert exc.value.status == 409
+
+
+def test_use_tab_args():
+    assert drive.check_args("use_tab", {"which": "on_screen"}) == {"which": "on_screen"}
+    assert drive.check_args("use_tab", {"which": 2}) == {"which": 2}
+    assert drive.check_args("use_tab", {"which": " 3 "}) == {"which": 3}
+    for bad in ({}, {"which": -1}, {"which": True}, {"which": "the other one"}):
+        with pytest.raises(drive.Refused):
+            drive.check_args("use_tab", bad)
+
+
+class _TabsOwner(_Owner):
+    def __init__(self, raw):
+        super().__init__({r["vid"] for r in raw})
+        self.raw = raw
+        self.shown_asked = []
+
+    def tab_list(self):
+        return [dict(r) for r in self.raw]
+
+    def view_state(self, vid):
+        r = next(r for r in self.raw if r["vid"] == vid)
+        return {"url": r["url"], "loading": False, "back": False, "shown": r["shown"], "chat": r["chat"]}
+
+    def show_view(self, vid):
+        self.shown_asked.append(vid)
+        return True
+
+
+def test_use_tab_moves_the_chat_and_a_stale_chat_is_told(monkeypatch):
+    drive._BOUND.clear()
+    drive._LAST_CALL.clear()
+    drive._TAKEN.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({"bp_se2": "se2"}, "akshil"))
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    drive._bind("old", drive._Tab(owner, "w2", _main))
+    drive._LAST_CALL["old"] = -1e9                       # long ago: not driving it
+    note, has_page = drive._use_tab(_main, "me", "on_screen")
+    assert has_page and note == "Now using the tab in profile se2: PR 9."
+    assert drive._BOUND["me"][1] == "w2" and "old" not in drive._BOUND
+    with pytest.raises(drive.Refused) as exc:
+        drive._bound_tab(_main, "old", "read")
+    assert exc.value.status == 409 and str(exc.value) == drive.TAKEN
+    assert drive._bound_tab(_main, "old", "read") is None    # told once
+
+
+def test_use_tab_refuses_a_tab_another_chat_is_driving(monkeypatch):
+    import time as _time
+
+    drive._BOUND.clear()
+    drive._LAST_CALL.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({}, "akshil"))
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    drive._bind("busy", drive._Tab(owner, "w2", _main))
+    drive._LAST_CALL["busy"] = _time.monotonic()
+    with pytest.raises(drive.Refused) as exc:
+        drive._use_tab(_main, "me", 1)
+    assert exc.value.status == 409 and drive._BOUND["me"][1] == "w1" and drive._BOUND["busy"][1] == "w2"
+    with pytest.raises(drive.Refused):
+        drive._use_tab(_main, "", 0)                     # only a chat moves
+
+
+def test_show_asks_the_host_for_the_chats_tab_and_tabs_list_it(monkeypatch):
+    drive._BOUND.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({"bp_se2": "se2"}, "akshil"))
+    monkeypatch.setattr(drive, "SHOW_WAIT_S", 0.2)
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    assert "not on screen yet" in drive._show(_main, "me") and owner.shown_asked == ["w1"]
+    owner.raw[0]["shown"] = True
+    assert drive._show(_main, "me") == "This chat's tab was already on screen."
+    _owner, rows = drive._list_tabs(_main, "me")
+    assert [r.get("this_chat") for r in rows] == [True, None]
+    drive._BOUND.clear()
+    with pytest.raises(drive.Refused) as exc:
+        drive._show(_main, "nobody")
+    assert exc.value.status == 409 or str(exc.value) == drive.NO_WINDOW
+
+
+def test_a_background_tab_that_does_not_answer_fails_fast():
+    class _Hidden(_TabsOwner):
+        def devtools_batch(self, vid, calls, timeout):
+            assert timeout <= drive.PING_S
+            raise TimeoutError("the browser tab did not answer in %.0f s" % timeout)
+
+    owner = _Hidden([dict(_RAW[0])])
+    with pytest.raises(drive.Refused) as exc:
+        drive._ping(drive._Tab(owner, "w1", _main))
+    assert exc.value.status == 504 and str(exc.value) == drive.BACKGROUND_STUCK
+    assert "browser_show" in drive.BACKGROUND_STUCK
+    owner.raw[0]["shown"] = True
+    drive._ping(drive._Tab(owner, "w1", _main))          # a shown tab is not pinged

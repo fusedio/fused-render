@@ -15418,9 +15418,25 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
-  the person is on another tab (a background view: pages load and calls
-  answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  the person is on another tab, of any profile. A view in the background is
+  kept awake for the chat's calls and 4 s after: unhidden but transparent
+  and blind to the pointer, so its page runs and answers as a shown one
+  (frames, timers, its renderer's priority), then hidden again; nothing
+  costs outside those calls. A background tab that still does not answer a
+  first ping within 3 s fails at once: "The tab is in the background and
+  not responding; call browser_show to bring it to the front, or try
+  again." When that tab is closed the call says so and `browser_open`
+  binds a new one. `browser_tabs` lists the window's tabs (index, title,
+  site, profile name, on screen, this chat's, another chat's; never a full
+  address). `browser_use_tab` moves the chat to one (`on_screen`, or an
+  index) only when the person asks ("this tab", "the tab I'm looking at",
+  "my other profile's tab"), never on its own; it is refused for a tab
+  another chat drives (started on it, or called on it in the last
+  2 minutes; a chat whose idle tab was taken is told so on its next call);
+  its answer names the profile it now acts in, then reads the tab. The
+  chat cannot make or switch profiles, only use a tab already open in one,
+  and its home folder does not change. `browser_show` asks the host to show
+  the chat's tab, then reads it. `browser_screenshot` answers the tab
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
   one-time-code or PIN field that holds anything (in shadow roots and

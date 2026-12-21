@@ -25,6 +25,13 @@ OPS (stable names; the tool is `browser_<op>`; every op answers a snapshot):
   screenshot {ref?, full_page?}  the tab as an image (`image`, base64 JPEG,
                            longest side SHOT_MAX_SIDE), private fields covered
   click_at {x, y}          a real click at a point of the last screenshot
+  tabs                     the browser tabs of this chat's window (`tabs`:
+                           index, title, site, profile name, on screen,
+                           this chat's, another chat's); no snapshot
+  use_tab {which}          this chat now uses that tab ("on_screen", or an
+                           index from `tabs`), only when the person asks;
+                           refused for a tab another chat is driving
+  show                     the host shows this chat's tab
   highlight {ref | text, label?, pulse?}  a numbered ring (and a short label) round
                            that element for the person: what the chat
                            points at but must not or cannot do itself
@@ -39,7 +46,22 @@ tool server runs for). A chat started on a browser tab acts on that tab
 whatever tab is on screen; a chat with none acts on the tab on screen, else
 a new one. That chat's first successful call binds it to the tab it acted on; its later calls go to that tab even when the person has
 switched to another tab or the view is hidden. When that tab is closed, the
-next call says so (GONE) and `open` binds a new one.
+next call says so (GONE) and `open` binds a new one. `use_tab` moves the
+binding to another tab of the window, in any profile, on the person's word
+only: the chat cannot make or switch profiles, only use a tab already open
+in one; its own home (folder) never changes. Another chat drives a tab when
+it was started on it or called on it in the last DRIVING_S.
+
+A TAB IN THE BACKGROUND ANSWERS AS A SHOWN ONE. The engine hides a view the
+person is not shown, and the system then backgrounds its renderer (on a
+busy Mac it starves: plain calls took seconds, page timers once a minute,
+no animation frames). For a chat's stretch (its calls and MARK_TAIL_S
+after) the view is kept awake, backstage (`BrowserViews.keep_awake`):
+unhidden, transparent, blind to the pointer, so its page runs as a shown
+one's; then hidden again. No call waits on an animation frame, and a page
+timer round trip is bounded (`_ROUND_TRIP_MAX_S`). A background tab that
+still does not answer a first ping within PING_S fails at once with
+BACKGROUND_STUCK.
 
 THE PERSON MAY USE THE PAGE AT ANY TIME. What they did in the chat's tab
 since its last call (their own clicks and keys: the app sees real input
@@ -83,7 +105,15 @@ from urllib.parse import urlsplit
 from fused_render import browser_policy as bp
 
 OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
-       "back", "forward", "wait", "highlight", "screenshot", "click_at")
+       "back", "forward", "wait", "highlight", "screenshot", "click_at", "tabs", "use_tab", "show")
+BACKGROUND_STUCK = ("The tab is in the background and not responding; call browser_show to bring it "
+                    "to the front, or try again.")
+#: How long a background tab gets to answer a first ping.
+PING_S = 3.0
+#: A chat that called on a tab this recently is driving it (`use_tab` refuses it).
+DRIVING_S = 120.0
+TAKEN = ("Another chat now uses the browser tab this chat was using. Call browser_open to "
+         "open a page in a new one, or ask the person.")
 #: The ops that act on an element by its ref (after the person moved the
 #: page, answered with the fresh snapshot instead).
 REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
@@ -150,6 +180,9 @@ _QUIET_S = 0.5
 #: throttled, measured): every timer due before it runs first. 50 ms on a
 #: page that is not throttled.
 _TIMERS_RAN_JS = "new Promise(r => setTimeout(() => r(true), 50))"
+#: The longest that round trip may take (a page in the background for a
+#: while runs its timers about once a minute): past it, counted as throttled.
+_ROUND_TRIP_MAX_S = 2.5
 #: A round trip longer than this was throttled (a hidden or covered page)…
 _THROTTLED_S = 0.2
 #: …and a navigation its timers started gets this long to show.
@@ -874,8 +907,11 @@ class _Tab:
             fresh = _MARKS.start(self.key)
         self.chat = chat or None
         if fresh:
-            # The strip's outline only: the page keeps its size, so nothing waits.
-            self._main(lambda: self.owner.tell_drive(self.vid, True, self.chat))
+            # The strip's outline only: the page keeps its size, so nothing
+            # waits. A tab in the background is kept awake for the stretch
+            # (`BrowserViews.keep_awake`): its page answers as a shown one's.
+            owner, vid = self.owner, self.vid
+            self._main(lambda: (owner.keep_awake(vid, True), owner.tell_drive(vid, True, self.chat)))
 
     def unmark(self):
         with _MARKS_LOCK:
@@ -888,7 +924,7 @@ class _Tab:
                 due = _MARKS.expire(key, gen)
             if due:
                 try:
-                    main(lambda: owner.tell_drive(vid, False, chat))
+                    main(lambda: (owner.keep_awake(vid, False), owner.tell_drive(vid, False, chat)))
                 except Exception:  # noqa: BLE001 — the window went away: no mark left either
                     pass
 
@@ -936,7 +972,10 @@ class _Tab:
                         # (throttled), give a navigation it started a moment
                         # to show before calling the page settled.
                         t0 = time.monotonic()
-                        self.eval(_TIMERS_RAN_JS)
+                        try:
+                            self.ops._eval(EngineSession(self.ws._transport, _ROUND_TRIP_MAX_S), _TIMERS_RAN_JS)
+                        except TimeoutError:
+                            pass  # held back past the bound: throttled, as below
                         if time.monotonic() - t0 > _THROTTLED_S:
                             time.sleep(_NAV_SHOW_S)
                         again = self.state()
@@ -1012,6 +1051,10 @@ def _find_tab(main) -> "_Tab | None":
 
 #: chat -> (weakref to its window's `BrowserViews`, view id), newest last.
 _BOUND: dict = {}
+#: chat -> when its last call ended (monotonic).
+_LAST_CALL: dict = {}
+#: chats whose tab another chat took with `use_tab`.
+_TAKEN: set = set()
 
 
 def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
@@ -1019,6 +1062,10 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     the binding goes, and anything but `open` is refused with GONE."""
     held = _BOUND.get(chat) if chat else None
     if held is None:
+        if chat in _TAKEN:
+            _TAKEN.discard(chat)
+            if op != "open":
+                raise Refused(TAKEN, 409)
         return None
     owner = held[0]()
     if owner is not None and main(lambda: owner.has_view(held[1])):
@@ -1056,8 +1103,11 @@ def _bind(chat: str, tab: "_Tab") -> None:
 
     _BOUND.pop(chat, None)
     _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
+    _TAKEN.discard(chat)
     while len(_BOUND) > MAX_BOUND:
-        _BOUND.pop(next(iter(_BOUND)))
+        gone = next(iter(_BOUND))
+        _BOUND.pop(gone)
+        _LAST_CALL.pop(gone, None)
 
 
 # ---- what the person did ----------------------------------------------------------------
@@ -1221,6 +1271,167 @@ def _point_expert(chat: str) -> None:
         pass
 
 
+# ---- which tab the chat uses (tabs, use_tab, show) ----------------------------------------
+
+
+def tab_rows(raw: list, names: dict, default_name: str, mine, driving: set) -> list:
+    """The window's tabs as the model reads them, from `BrowserViews.tab_list`
+    rows: index, title, site (never the full address), profile name (a tab
+    of the default profile, or of none, says the default's), on screen,
+    this chat's, another chat's; each keeps its view id under `_vid` (never
+    answered). ``mine``: this chat's view id; ``driving``: view ids another
+    chat drives. Pure."""
+    from fused_render import browser_watch as bw
+
+    out = []
+    for i, r in enumerate(raw or []):
+        vid = r.get("vid")
+        row = {"index": i, "title": str(r.get("title") or "")[:80],
+               "site": bw.site_of(r.get("url") or ""),
+               "profile": names.get(r.get("profile")) or default_name or "default",
+               "on_screen": bool(r.get("shown"))}
+        if vid == mine:
+            row["this_chat"] = True
+        elif vid in driving:
+            row["other_chat"] = True
+        row["_vid"] = vid
+        out.append(row)
+    return out
+
+
+def pick_tab(rows: list, which) -> dict:
+    """The row `use_tab` means: "on_screen" or an index. Raises Refused. Pure."""
+    if which == "on_screen":
+        pick = next((r for r in rows if r["on_screen"]), None)
+        if pick is None:
+            raise Refused("No browser tab is on screen in this window: ask the person which tab, "
+                          "or call browser_tabs.", 409)
+    else:
+        pick = rows[which] if 0 <= which < len(rows) else None
+        if pick is None:
+            raise Refused("There is no tab %d: call browser_tabs for the list." % which, 404)
+    if pick.get("other_chat"):
+        raise Refused("Another chat is driving that tab; it cannot be used from this chat. "
+                      "Ask the person which tab to use.", 409)
+    return pick
+
+
+def public_rows(rows: list) -> list:
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
+
+
+def _driving(owner, chat: str, raw: list, now: float) -> set:
+    """View ids of ``owner`` another chat drives: started on it, or called on
+    it in the last DRIVING_S."""
+    out = {r["vid"] for r in raw if r.get("chat") and r.get("chat") != chat}
+    for c, held in _BOUND.items():
+        if c != chat and held[0]() is owner and now - _LAST_CALL.get(c, -1e9) < DRIVING_S:
+            out.add(held[1])
+    return out
+
+
+def _profile_names() -> tuple[dict, str]:
+    """``({profile id: name}, default profile's name)``; empty when unknown."""
+    try:
+        from fused_render.shell import browser_profiles
+
+        rows = browser_profiles.list_profiles()
+    except Exception:  # noqa: BLE001 — names are a courtesy; the tabs still list
+        return {}, ""
+    return {r["id"]: r.get("name") or "" for r in rows}, (rows[0].get("name") or "") if rows else ""
+
+
+def _tab_window(main, chat: str):
+    """The window whose tabs a tab op means: this chat's tab's, else the front one."""
+    from fused_render import browser_views
+
+    held = _BOUND.get(chat) if chat else None
+    owner = held[0]() if held else None
+    if owner is None:
+        found = _chat_tab(main, chat)
+        owner = found.owner if found is not None else main(browser_views.front_window)
+    if owner is None:
+        raise Refused(NO_WINDOW, 409)
+    return owner
+
+
+def _list_tabs(main, chat: str):
+    """``(owner, rows)`` for this chat's window (`tab_rows`)."""
+    owner = _tab_window(main, chat)
+    raw = main(owner.tab_list) or []
+    held = _BOUND.get(chat) if chat else None
+    mine = held[1] if held and held[0]() is owner else None
+    if mine is None and chat:
+        own = next((r["vid"] for r in raw if r.get("chat") == chat), None)
+        mine = own
+    names, default = _profile_names()
+    return owner, tab_rows(raw, names, default, mine, _driving(owner, chat, raw, time.monotonic()))
+
+
+def _use_tab(main, chat: str, which) -> tuple[str, bool]:
+    """Bind ``chat`` to the tab `use_tab` means (`pick_tab`); another chat's
+    stale binding to it is dropped (that chat is told, TAKEN). Answers the
+    note and whether the tab has a page to read. Raises Refused."""
+    if not chat:
+        raise Refused("browser_use_tab works only in a chat.", 400)
+    owner, rows = _list_tabs(main, chat)
+    pick = pick_tab(rows, which)
+    tab = _Tab(owner, pick["_vid"], main)
+    for c, held in list(_BOUND.items()):
+        if c != chat and held[0]() is owner and held[1] == pick["_vid"]:
+            _BOUND.pop(c, None)
+            if len(_TAKEN) >= MAX_BOUND:
+                _TAKEN.clear()
+            _TAKEN.add(c)
+    _bind(chat, tab)
+    note = "Now using the tab in profile %s: %s" % (pick["profile"], pick["title"] or pick["site"] or "a blank page")
+    if bp.is_web_url(tab.state()["url"]):
+        return note + ".", True
+    return note + " (no page yet: call browser_open)", False
+
+
+#: How long `show` waits for the host to put the tab on screen.
+SHOW_WAIT_S = 2.0
+
+
+def _show(main, chat: str) -> str:
+    """Ask the host to show this chat's tab, and wait until it is on screen.
+    Answers the note. Raises Refused (no tab yet, or no page in it)."""
+    tab = _bound_tab(main, chat, "show") or _chat_tab(main, chat)
+    if tab is None:
+        raise Refused("This chat has no browser tab yet: open a page with browser_open first.", 409)
+    if tab.state().get("shown"):
+        return "This chat's tab was already on screen."
+    main(lambda: tab.owner.show_view(tab.vid))
+    deadline = time.monotonic() + SHOW_WAIT_S
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        if tab.state().get("shown"):
+            return "This chat's tab is on screen now."
+    return "Asked for this chat's tab to come to the front; it is not on screen yet."
+
+
+def _shown(tab: "_Tab") -> bool:
+    try:
+        return bool(tab.state().get("shown", True))
+    except Exception:  # noqa: BLE001 — unknown counts as shown: the plain message
+        return True
+
+
+def _ping(tab: "_Tab") -> None:
+    """A background tab answers a trivial call within PING_S, else the call
+    fails now with BACKGROUND_STUCK (not after the full call timeout). A
+    shown tab is not pinged."""
+    if _shown(tab):
+        return
+    try:
+        tab.ws.call("Runtime.evaluate", _timeout=PING_S, expression="1", returnByValue=True)
+    except TimeoutError:
+        raise Refused(BACKGROUND_STUCK, 504) from None
+    except RuntimeError:
+        pass  # a document going: the op's own steps say what is wrong
+
+
 def _with_page(tab: "_Tab | None") -> "_Tab":
     """``tab`` when it shows a web page; Refused(NO_PAGE) on a blank tab or none."""
     if tab is None or not bp.is_web_url(tab.state()["url"]):
@@ -1279,9 +1490,21 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         main = _engine_main()
     if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + 10):
         raise Refused("Another browser action is still running; try again.", 409)
+    tab = None
+    chat = body.get("chat")
+    chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
     try:
-        chat = body.get("chat")
-        chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
+        if op == "tabs":
+            return {"tabs": public_rows(_list_tabs(main, chat)[1])}
+        note = ""
+        if op == "use_tab":
+            note, has_page = _use_tab(main, chat, a["which"])
+            if not has_page:
+                return {"note_tab": note}
+            op = "read"
+        elif op == "show":
+            note = _show(main, chat)
+            op = "read"
         tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
         if tab is None:
             tab = _find_tab(main)
@@ -1301,6 +1524,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             a["_prev"] = _prev_tab(main, chat)
         acted = tab
         try:
+            _ping(tab)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
@@ -1331,7 +1555,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             _bind(chat, tab)
             _point_expert(chat)
             notes = _notes_for(chat or tab.key, out.get("url") or "")
-            head = {}
+            head = {"note_tab": note} if note else {}
             if person:
                 head["person"] = person_block(person, out.get("url") or "", out.get("title") or "")
             if notes:
@@ -1345,11 +1569,15 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             except Exception:  # noqa: BLE001 — the window went away: nothing is held
                 pass
             acted.unmark()
+            if chat:
+                _LAST_CALL[chat] = time.monotonic()
     except Refused as exc:
         if op in ACT_OPS and exc.status in (403, 404) and STUCK not in str(exc):
             raise Refused("%s %s" % (exc, STUCK), exc.status) from None
         raise
     except TimeoutError as exc:
+        if tab is not None and not _shown(tab):
+            raise Refused(BACKGROUND_STUCK, 504) from None
         raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
     except RuntimeError as exc:
         raise Refused("The browser tab could not be driven: %s" % exc, 502) from None
@@ -1397,6 +1625,15 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
         label = body.get("label")
         a["label"] = label.strip()[:MAX_LABEL] if isinstance(label, str) else ""
         a["pulse"] = body.get("pulse") is True
+    if op == "use_tab":
+        which = body.get("which")
+        if isinstance(which, str) and which.strip().isdigit():
+            which = int(which.strip())
+        if which == "on_screen" or (isinstance(which, int) and not isinstance(which, bool) and which >= 0):
+            a["which"] = which
+        else:
+            raise Refused('browser_use_tab needs which: "on_screen" (the tab the person is looking at), '
+                          'or an index from browser_tabs.')
     if op == "screenshot":
         if body.get("ref") is not None:
             a["ref"] = check_ref(body.get("ref"))

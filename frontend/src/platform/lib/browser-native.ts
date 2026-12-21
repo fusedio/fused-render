@@ -110,7 +110,9 @@ export type BrowserNativeEvent =
   | { type: "key"; n: number; combo: string }
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
-  | { type: "drive"; id: string; on: boolean; chat: string | null };
+  | { type: "drive"; id: string; on: boolean; chat: string | null }
+  /** Show the tab of this view: the chat's browser_show (D1745). */
+  | { type: "show"; id: string };
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -155,6 +157,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    case "show":
+      return isViewId(d.id) ? { type: "show", id: d.id } : null;
     case "drive":
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }
