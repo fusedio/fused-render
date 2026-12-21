@@ -15395,10 +15395,16 @@ links go to the default browser (§12), and nothing of this section is drawn.
   element and pulses; it takes no input, is in neither the snapshot's text
   nor its elements, and goes 3 s after the last action. A real click or
   key press of the person's in the chat's tab since its last call (not the
-  tools' own input, not switching tabs) never stops it: the next answer
-  starts with a line saying so over a fresh snapshot, and an op by ref is
-  refused with "call browser_read" instead of acting on refs read before
-  the touch. The panel's home
+  tools' own input, not scrolling, not switching tabs) never stops it: the
+  next answer starts with what they did, in order (at most 10): what they
+  clicked (its role and text, at most 60 characters), which field they
+  typed in (its label, never the text; a password, card or one-time-code
+  field only as "a private field") and where it took them (site and page
+  title), over a fresh snapshot. An op by ref still acts when its element
+  is there on the same page; after the person moved the page it answers
+  the fresh snapshot with "choose again". The log is kept in memory for
+  that tab and cleared once told. A private field's value is never in a
+  snapshot. The panel's home
   over a web tab with a page lists Quick actions under the composer
   ("Summarise this page", "What can I do on this page?", "List the main
   links"): one tap starts a Claude chat on the tab with that prompt. The

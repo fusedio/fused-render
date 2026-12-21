@@ -38,16 +38,18 @@ a new one. That chat's first successful call binds it to the tab it acted on; it
 switched to another tab or the view is hidden. When that tab is closed, the
 next call says so (GONE) and `open` binds a new one.
 
-THE PERSON MAY TOUCH THE PAGE AT ANY TIME. A real click or key press of
-the person's in the chat's tab since its last call (the app sees real input
-only; the tools' own DevTools input never counts; switching tabs is no
-touch) is told to the model: the next answer starts with TOUCHED (`note`)
-over a fresh snapshot, and a ref-based op (click, type, …) is refused with
-TOUCHED_REFS instead of acting on refs read before the touch. Nothing
-waits and nothing is refused for good: the chat adapts.
+THE PERSON MAY USE THE PAGE AT ANY TIME. What they did in the chat's tab
+since its last call (their own clicks and keys: the app sees real input
+only; the tools' DevTools input never counts; scrolling and switching tabs
+are not recorded) comes first in the next answer (`person`, PERSON_HEAD):
+what they clicked (its role and text), which field they typed in (its
+label, never the text; a private field only as such) and where it took
+them, over a fresh snapshot. Nothing waits: an op by ref still acts when
+its element is still there on the same page; after the person moved the
+page, it answers the fresh snapshot with STALE_AFTER_PERSON instead.
 
 THE SNAPSHOT (every op answers one):
-  {note?,                  TOUCHED, first, when the person touched the page
+  {person?,                what the person did since the last call, first
    url, title,
    text,                   the page's visible text, at most MAX_TEXT chars
    text_truncated?,        true when it was cut
@@ -79,7 +81,8 @@ from fused_render import browser_policy as bp
 
 OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
        "back", "forward", "wait", "highlight")
-#: The ops that act on an element by its ref (refused after a touch).
+#: The ops that act on an element by its ref (after the person moved the
+#: page, answered with the fresh snapshot instead).
 REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
 MARK_LINGER_MS = 20000
 MAX_LABEL = 40
@@ -108,10 +111,9 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 MARK_TAIL_S = 4.0
 GONE = ("The browser tab this chat was using was closed. Call browser_open to "
         "open a page in a new one.")
-TOUCHED = ("The person clicked or typed in the page since your last action; "
-           "the snapshot below is the page as it is now.")
-TOUCHED_REFS = ("The person clicked or typed in the page since your last action, so "
-                "your refs may be stale. Call browser_read for the page as it is now.")
+PERSON_HEAD = "Since your last action the person:"
+PERSON_TAIL = "The snapshot below is the page as it is now."
+STALE_AFTER_PERSON = "Your ref was from the earlier page; choose again from this snapshot."
 #: Chats remembered with their tab, newest last.
 MAX_BOUND = 64
 _CHAT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -187,6 +189,24 @@ def check_ref(ref) -> str:
     return ref.strip()
 
 
+_PRIVATE_FIELD = re.compile(r"password|passcode|one.?time|\botp\b|card.?num|cardnum|cc.?num|credit.?card|"
+                            r"\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp|\bpin\b|\bssn\b", re.I)
+
+
+def redact(elements: list) -> list:
+    """The snapshot's elements with what a private field holds taken out:
+    a password, card or one-time-code field says only whether it is empty
+    (the bots' snapshot reports a field's value). Pure."""
+    out = []
+    for e in elements or []:
+        if isinstance(e, dict) and "value" in e and (
+                (e.get("type") or "").lower() == "password"
+                or _PRIVATE_FIELD.search(" ".join(str(e.get(k) or "") for k in ("name", "text", "autocomplete")))):
+            e = {k: v for k, v in e.items() if k != "value"}
+        out.append(e)
+    return out
+
+
 def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False,
                    offset: int = 0) -> dict:
     """The snapshot (module docstring) from the page's url/title, the merged
@@ -194,7 +214,7 @@ def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False
     from fused_render.bots.tools import element_lines
 
     text = text if isinstance(text, str) else ""
-    els = [e for e in (elements or []) if isinstance(e, dict) and e.get("ref")]
+    els = [e for e in redact(elements) if isinstance(e, dict) and e.get("ref")]
     offset = max(0, int(offset or 0))
     shown = els[offset:offset + MAX_ELEMENTS]
     out = {"url": (where or {}).get("url") or "", "title": (where or {}).get("title") or "",
@@ -707,32 +727,39 @@ def _bind(chat: str, tab: "_Tab") -> None:
         _BOUND.pop(next(iter(_BOUND)))
 
 
-# ---- the person touched the page --------------------------------------------------------
-
-#: chat -> {"key": its tab, "touched": the tab's last real input then}
-_LAST: dict = {}
+# ---- what the person did ----------------------------------------------------------------
 
 
-def touch_verdict(last: dict | None, key, touched: float) -> bool:
-    """Did the person touch the chat's tab since its last call? Pure."""
-    return bool(last) and last.get("key") == key and touched > float(last.get("touched") or 0.0)
+def _person_item(item: dict, url: str, title: str) -> str:
+    """One of the person's actions as the model reads it. Pure."""
+    how, role, text = item.get("how") or "", item.get("role") or "element", (item.get("text") or "")[:60]
+    if how == "nav":
+        dest = item.get("url") or ""
+        try:
+            host = (urlsplit(dest).hostname or dest).lower()
+        except ValueError:
+            host = dest
+        host = host[4:] if host.startswith("www.") else host
+        return 'went to %s, "%s"' % (host, title[:60]) if dest == url and title else "went to %s" % host
+    if item.get("private"):
+        return "typed in a private field" if how != "click" else "clicked a private field"
+    if how == "type" or how.startswith("key:"):
+        where = 'field "%s"' % text if text else "a field"
+        if how.startswith("key:"):
+            key = how[4:]
+            return "pressed %s in %s" % (key, where) if role == "field" else "pressed %s" % key
+        return "typed in %s" % where
+    return 'clicked %s "%s"' % (role, text) if text else "clicked a %s" % role
 
 
-def _touched(tab: "_Tab", chat: str) -> bool:
-    if not chat:
-        return False
-    last = _LAST.get(chat)
-    if not last or last.get("key") != tab.key:
-        return False
-    return touch_verdict(last, tab.key, tab._main(lambda: tab.owner.touched_at(tab.vid)))
-
-
-def _note_call(tab: "_Tab", chat: str) -> None:
-    if chat:
-        touched = tab._main(lambda: tab.owner.touched_at(tab.vid))
-        _LAST[chat] = {"key": tab.key, "touched": touched}
-        while len(_LAST) > MAX_BOUND:
-            _LAST.pop(next(iter(_LAST)))
+def person_block(log: list, url: str = "", title: str = "") -> str:
+    """The person's actions since the chat's last call, numbered, for the
+    head of the answer; "" when there are none. Pure."""
+    lines = [_person_item(i, url, title) for i in log if isinstance(i, dict)]
+    if not lines:
+        return ""
+    return "%s %s %s" % (PERSON_HEAD, " ".join("%d. %s" % (n, ln) for n, ln in enumerate(lines, 1)),
+                         PERSON_TAIL)
 
 
 #: chat -> (its window's `BrowserViews`, view id) of the tab it was on before
@@ -928,6 +955,8 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             tab = _open_new(main, url)
         elif op != "open":
             _with_page(tab)
+        person = tab._main(lambda: tab.owner.take_person_log(tab.vid)) or []
+        moved = any(i.get("how") == "nav" for i in person if isinstance(i, dict))
         tab.mark(chat)
         tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
         before_ids = tab._main(tab.owner.view_ids) if op in ("click", "press", "type") else None
@@ -935,15 +964,21 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             a["_prev"] = _prev_tab(main, chat)
         acted = tab
         try:
-            touched = _touched(tab, chat)
-            if touched and ref is not None and op in REF_OPS:
-                _note_call(tab, chat)
-                raise Refused(TOUCHED_REFS, 409)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
                 out["tab"] = "new"
+            elif person and moved and ref is not None and op in REF_OPS:
+                # The person took the page elsewhere: the ref is from the page before.
+                out = tab.snapshot()
+                out["stale_ref"] = STALE_AFTER_PERSON
             else:
-                out = _run(op, tab, a)
+                try:
+                    out = _run(op, tab, a)
+                except Refused as exc:
+                    if not (person and exc.status == 404 and ref is not None):
+                        raise
+                    out = tab.snapshot()  # its element went with what the person did
+                    out["stale_ref"] = STALE_AFTER_PERSON
             tab = a.get("_tab") or tab
             fresh = _new_tab(main, acted, before_ids) if before_ids is not None else None
             if fresh is not None:
@@ -957,12 +992,11 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 tab = fresh
             _report(acted, out)
             _bind(chat, tab)
-            _note_call(tab, chat)
             _point_expert(chat)
             notes = _notes_for(chat or tab.key, out.get("url") or "")
             head = {}
-            if touched:
-                head["note"] = TOUCHED
+            if person:
+                head["person"] = person_block(person, out.get("url") or "", out.get("title") or "")
             if notes:
                 head["site_notes"] = notes
             return {**head, **out} if head else out

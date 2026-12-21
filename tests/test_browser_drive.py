@@ -380,16 +380,27 @@ def test_the_cursor_takes_no_input_and_needs_no_inline_style():
 # ---- the person touched the page -------------------------------------------------------------
 
 
-def test_touch_verdict():
-    last = {"key": "k", "touched": 5.0}
-    assert drive.touch_verdict(last, "k", 9.0) is True
-    assert drive.touch_verdict(last, "k", 5.0) is False        # no press since the last call
-    assert drive.touch_verdict(last, "other", 9.0) is False    # another tab
-    assert drive.touch_verdict(None, "k", 9.0) is False        # the chat's first call
+def test_person_block_says_what_they_did_never_what_they_typed():
+    log = [{"how": "click", "role": "link", "text": "Shopping"},
+           {"how": "type", "role": "field", "text": "Search"},
+           {"how": "type", "role": "field", "text": "", "private": True},
+           {"how": "key:Enter", "role": "field", "text": "Search"},
+           {"how": "click", "role": "button", "text": ""},
+           {"how": "nav", "url": "https://www.myntra.com/men-boots"}]
+    block = drive.person_block(log, "https://www.myntra.com/men-boots", "Men boots")
+    assert block == (
+        'Since your last action the person: 1. clicked link "Shopping" 2. typed in field "Search" '
+        '3. typed in a private field 4. pressed Enter in field "Search" 5. clicked a button '
+        '6. went to myntra.com, "Men boots" The snapshot below is the page as it is now.')
+    assert drive.person_block([]) == ""
+    # a move whose page is not the current one: the site alone
+    assert drive.person_block([{"how": "nav", "url": "https://a.test/x"}], "https://b.test/", "B").endswith(
+        "1. went to a.test The snapshot below is the page as it is now.")
 
 
-def test_touch_lines_tell_the_model_to_read_again():
-    assert "browser_read" in drive.TOUCHED_REFS and "as it is now" in drive.TOUCHED
+def test_person_text_is_capped():
+    block = drive.person_block([{"how": "click", "role": "link", "text": "x" * 200}])
+    assert 'clicked link "' + "x" * 60 + '"' in block and "x" * 61 not in block
 
 
 def test_a_chat_started_on_a_tab_acts_on_that_tab_first(monkeypatch):
@@ -489,3 +500,12 @@ def test_report_tells_dialogs_failures_and_blank_pages():
     out = {"url": "about:blank"}
     drive._report(tab, out)
     assert "blank page" in out["blank"]
+
+
+def test_a_private_fields_value_never_reaches_the_snapshot():
+    els = [{"ref": "sb1", "tag": "input", "type": "password", "name": "pw", "empty": False, "value": "hunter2"},
+           {"ref": "sb2", "tag": "input", "type": "text", "name": "cardnumber", "empty": False, "value": "4111"},
+           {"ref": "sb3", "tag": "input", "type": "text", "name": "note", "empty": False, "value": "hello"}]
+    snap = drive.shape_snapshot({}, els, "")
+    blob = " ".join(snap["elements"])
+    assert "hunter2" not in blob and "4111" not in blob and "hello" in blob
