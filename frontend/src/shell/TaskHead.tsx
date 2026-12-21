@@ -344,6 +344,8 @@ const DROPS_PANEL: readonly string[] = TASK_HEAD_PANEL_DROPS;
  *  no wider than its words. Asked again on every render (the words) and as
  *  the row or the crumb resizes. */
 export function cutCrumb(crumb: HTMLElement): void {
+  // A stand-in node (a test renderer's) has nothing to measure: leave it be.
+  if (typeof crumb.removeAttribute !== "function" || typeof crumb.querySelector !== "function") return;
   crumb.removeAttribute("data-cut");
   const place = crumb.querySelector<HTMLElement>(":scope > .task-head-place");
   const where = crumb.querySelector<HTMLElement>(":scope > .task-head-where");
