@@ -277,7 +277,7 @@ class _Entry:
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
                  "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
-                 "watched", "person_log", "logged_url", "watch")
+                 "watched", "person_log", "logged_url", "watch", "recent", "recent_url")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -341,6 +341,11 @@ class _Entry:
         # "Watch me" (D1747): the person's recording of this tab while their
         # toggle is on — `{start, steps, signed}` — else None.
         self.watch: dict | None = None
+        # The person's last few actions on this page's tab, for its quick
+        # actions (`browser_actions`, D1748): clicks, an Enter in a field and
+        # the moves they made, described as the chat's log is; in memory only.
+        self.recent: list = []
+        self.recent_url: str | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -1115,6 +1120,11 @@ class BrowserViews:
             entry.last_state = state
             self._emit(state)
         url_now = state["url"]
+        if url_now and url_now != entry.recent_url:
+            if entry.recent and entry.recent[-1].get("how") != "nav" and entry.drive_dialogs is None:
+                entry.recent.append({"how": "nav"})  # a move the person's action made
+                del entry.recent[:-PERSON_LOG_MAX]
+            entry.recent_url = url_now
         if entry.watch is not None:
             self._watch_page(entry, url_now, state.get("title") or "")
         if (entry.watched and entry.drive_dialogs is None and url_now and url_now != entry.logged_url
@@ -1312,6 +1322,9 @@ class BrowserViews:
             entry.menu_until = now + bp.MENU_ACTIVATION_S
         if entry.watched or entry.watch is not None:
             self._log_person(entry, event, kind)
+        elif kind != _KEY_DOWN or int(event.keyCode()) in (36, 76):
+            # The quick actions read only clicks and an Enter (D1748).
+            self._log_person(entry, event, kind)
 
     def _log_person(self, entry: _Entry, event, kind: int) -> None:
         """Describe what the reader's press or key landed on, in the page, for
@@ -1341,6 +1354,9 @@ class BrowserViews:
                 if error is None:
                     val = (json.loads(result_json or "{}").get("result") or {}).get("value")
                     if isinstance(val, dict):
+                        if val.get("how") == "click" or val.get("how") == "key:Enter":
+                            entry.recent.append(val)
+                            del entry.recent[:-PERSON_LOG_MAX]
                         if entry.watched:
                             self._append_person(entry, val)
                         if entry.watch is not None:
@@ -1534,6 +1550,11 @@ class BrowserViews:
         step["page"] = {"url": bw.scrub_url(url), "title": str(entry.view.title() or "")[:bw.TITLE_MAX]}
         held["acted"] = True
         self._watch_add(entry, step)
+
+    def recent_actions(self, vid: str) -> list:
+        """The person's last actions on ``vid`` (`recent`), oldest first. Main thread."""
+        entry = self._views.get(vid)
+        return list(entry.recent) if entry is not None else []
 
     def take_person_log(self, vid: str) -> list:
         """The reader's actions in ``vid`` since the last call, oldest first,

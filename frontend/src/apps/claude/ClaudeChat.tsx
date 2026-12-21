@@ -229,7 +229,7 @@ import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
-import { quickActionsFor } from "./ui/quick-actions";
+import { useWebActions, WebActionChips, type WebAction } from "./ui/WebActions";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -5881,6 +5881,13 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
+  // THE WEB TAB'S QUICK ACTIONS (D1748): on the home and in a chat whose
+  // folder is the web tab's profile, in a Claude chat (the one with the
+  // browser tools), while that tab shows a page.
+  const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
+  const webActions = useWebActions(chatBackend === "claude" && !!chatWeb?.site);
+  const pickWebAction = (a: WebAction) =>
+    card.onSend(a.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
   // Worktrees are Claude's (§7 `worktrees`): no menu for an agent without them.
@@ -8490,6 +8497,10 @@ function ChatBody(props: ChatBodyProps) {
                 onRetried={retriedHere}
               />
             ) : null}
+            {!compact && chatBackend === "claude" && chatWeb?.site ? (
+              // A running turn holds the chips: they send a new message.
+              <WebActionChips actions={webActions} disabled={running} onPick={pickWebAction} />
+            ) : null}
             {!compact ? (
               <Composer
                 {...card}
@@ -8542,7 +8553,9 @@ function ChatBody(props: ChatBodyProps) {
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
             // On a web tab with a page: one-tap prompts that drive it (D1745).
-            quickActions={quickActionsFor(homeWeb?.site, chatBackend)}
+            {...(chatBackend === "claude" && homeWeb?.site
+              ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked} onPick={pickWebAction} /> }
+              : {})}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}

@@ -7,7 +7,7 @@ import type { Task } from "@platform/lib/api";
 import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { HomeCard, type HomeCardProps } from "./HomeCard";
 import { Lists } from "./Lists";
-import type { QuickAction } from "./quick-actions";
+import type { ReactNode } from "react";
 import { useLandingReads } from "./useLandingReads";
 
 export interface HomeProps extends HomeCardProps {
@@ -32,9 +32,8 @@ export interface HomeProps extends HomeCardProps {
    *  in the list under it (Akshil, 2026-09-17: "never create a list item for a
    *  draft I already have in the composer"). */
   heldKey?: string | null;
-  /** One-tap prompts above the lists (on a web tab, D1745): each starts a
-   *  chat here with its prompt, as a send from the card would. */
-  quickActions?: readonly QuickAction[];
+  /** The web tab's quick-action chips (D1748), drawn above the composer. */
+  actionsRow?: ReactNode;
 }
 
 export function Home({
@@ -46,7 +45,7 @@ export function Home({
   listsDisabled,
   snapInvalidation,
   heldKey,
-  quickActions,
+  actionsRow,
   ...cardProps
 }: HomeProps) {
   // The list draws the split's rows when there is one (D1682), less the held
@@ -86,37 +85,7 @@ export function Home({
         {/* One 32px of air at the bottom of the column, one margin per block
             inside it (T:3245-3252). */}
         <div className="c-home-inner">
-          <HomeCard {...cardProps} heldKey={heldKey ?? null} />
-          {quickActions && quickActions.length > 0 && (
-            // The lists' own heading and frame, its rows the frame's own row
-            // buttons: no new look.
-            <div className="c-lists">
-              <div className="c-list-panel">
-                <div className="c-head">
-                  <span>Quick actions</span>
-                </div>
-                <div className="tasks-list-frame">
-                  {quickActions.map((a) => (
-                    <button
-                      key={a.label}
-                      type="button"
-                      className="tasks-group-more"
-                      disabled={listsDisabled || cardProps.blocked}
-                      onClick={() =>
-                        cardProps.onSend(a.prompt, {
-                          model: cardProps.controls.model,
-                          effort: cardProps.controls.effort,
-                          permission: cardProps.controls.permission,
-                        })
-                      }
-                    >
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+          <HomeCard {...cardProps} heldKey={heldKey ?? null} above={actionsRow} />
           <Lists
             file={cardProps.file}
             recent={shown}

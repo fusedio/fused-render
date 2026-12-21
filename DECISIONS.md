@@ -6338,6 +6338,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
+Amended by D1748.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read, open, find, click, type, select, press, scroll, hover, go back and forward, wait, and highlight an element for the person. They act on the browser tab on screen (the key window's, else the frontmost), which the person watches; none is pre-allowed, so each asks on the approval card. Each answers a snapshot: address, title, visible text and elements with refs. Only http(s) addresses open, never the app's own; password and payment card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may click and type in the tab at any time: nothing waits; the chat's next answer lists what they clicked, which field they typed in (never the text) and where it took them. The chat's first note still names only the profile and the site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search for something and it figures it out in the browser. Reuses the bots' page snapshot; more page tools join the same module later.
 
@@ -6348,3 +6349,8 @@ Amends D1740.
 ## D1747: "Watch me": the person records how they use a site, and the Browser expert learns from it (2026-12-21)
 - **Decision.** A browser tab's bar has a "Watch me" toggle, off by default, per tab, only the person's (the chat cannot switch it on). While on, the person's own actions on that tab are recorded as steps with their page (site, title, path with query names but no values): what they clicked, which field they typed in (never the text; a private field as such), where it took them; a sign-in host is one step. It stops at the toggle, 300 steps, 30 minutes or the tab closing, and files one "Watched:" note into the Browser expert's inbox; the recording is dropped.
 - **Why.** Owner, 2026-12-21: "bigger focus is on the watch me and learn from me".
+
+## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
+Amends D1745.
+- **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
+- **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".

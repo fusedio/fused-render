@@ -2803,3 +2803,16 @@ a.hw-more:hover {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* A web tab's quick actions (D1748): the sample chips' row above a chat's
+   composer, its height kept while empty so the composer never moves. */
+.home-composer-samples.c-web-actions {
+  justify-content: flex-start;
+  /* The column's width, never its content's: a long row scrolls inside the
+     strip instead of spilling past both edges of a centred column. */
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 30px;
+  margin-bottom: 8px;
+}

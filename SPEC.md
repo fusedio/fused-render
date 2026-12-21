@@ -15409,10 +15409,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   is there on the same page; after the person moved the page it answers
   the fresh snapshot with "choose again". The log is kept in memory for
   that tab and cleared once told. A private field's value is never in a
-  snapshot. The panel's home
-  over a web tab with a page lists Quick actions under the composer
-  ("Summarise this page", "What can I do on this page?", "List the main
-  links"): one tap starts a Claude chat on the tab with that prompt. The
+  snapshot. A web tab's quick actions are chips (BT-21). The
   chat is told up front that it can browse (the tool server's instructions,
   the tools' descriptions, and on a web tab its first note). A chat started
   on a browser tab (its address carries `chat=`, which the host's sync
@@ -15440,3 +15437,22 @@ links go to the default browser (§12), and nothing of this section is drawn.
   inbox, the recording is dropped, and the bar says "Saved N steps for the
   Browser expert. It learns from them at its next update." with "Open
   Browser expert" for a few seconds (D1747).
+- **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
+  a Claude chat's panel home and a chat on that tab show up to four chips in
+  one row above the composer (the home composer's sample chips; the row
+  scrolls when they overflow, each with an icon and its label as caption),
+  best first, recomputed as the page or the person's last action changes,
+  none when nothing fits. They are inferred in the app with no model call:
+  a probe in the page yields only its kind's signals (schema.org and
+  og:type, forms, prices, result lists, an article, a video, cart and
+  travel words, a sign-in field), never its text, and nothing of it is
+  logged or stored. An article offers "Summarise this page" and "Key
+  points"; a product "Compare prices" and "Find reviews"; results "Open and
+  compare the top 3"; travel results "Find the cheapest"; a form "Help me
+  fill this"; a video "Summarise this video"; a sign-in page none. From the
+  person's last actions on that tab (clicks, an Enter in a field and the
+  moves they made, never what they typed): a search offers "Refine this
+  search", an add to cart "Check total and delivery", several pages opened
+  "Compare what I opened"; the Browser expert's most confirmed note for the
+  site offers "Use what worked before". A tap sends the chip's prompt as a
+  message; while a turn runs they are disabled (D1748).

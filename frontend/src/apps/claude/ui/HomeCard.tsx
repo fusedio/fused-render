@@ -64,9 +64,11 @@ export type HomeCardProps = Omit<ComposerCardProps, "variant"> & {
   /** The place tags (shell/claude-rail PlaceTags) of a chat on no page —
    *  the workspace panel's home: under the path, as its task's head will. */
   place?: ReactNode;
+  /** A row drawn right above the composer (a web tab's quick actions, D1748). */
+  above?: ReactNode;
 };
 
-export function HomeCard({ name, path, worktree, place, ...card }: HomeCardProps) {
+export function HomeCard({ name, path, worktree, place, above, ...card }: HomeCardProps) {
   const titleRef = useRef<HTMLDivElement | null>(null);
   useHomeTitleFit(titleRef, name);
   const { backend } = useAgent();
@@ -83,6 +85,7 @@ export function HomeCard({ name, path, worktree, place, ...card }: HomeCardProps
       {path ? <div className="c-home-sub">{path}</div> : null}
       {place ? <div className="c-home-place">{place}</div> : null}
       {worktree ? <div className="c-home-worktree">{worktree}</div> : null}
+      {above}
       <ComposerCard {...card} variant="home" />
     </>
   );
