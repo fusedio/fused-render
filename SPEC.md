@@ -15043,7 +15043,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   open rule, and under it the native window's own link policy, so a plain
   anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
   (WS-44), under Files: a new tab on the start page (BT-14) with the
-  keyboard in its address field;
+  keyboard in its address field — as is any browser tab that comes up blank,
+  a popup opened blank aside (BT-14);
   the left bar's copy of the menu (WS-62) has no such row. (c)
   A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
   middle click, the right-click menu's "Open Link in New Tab" — one per press
@@ -15227,9 +15228,12 @@ links go to the default browser (§12), and nothing of this section is drawn.
   suggestion, no chat origin moved — and neither is a reload or a restore of
   a tab still marked. The mark goes at the reader's first navigation (the
   field, a link, a search on the page); a later visit to Google counts. A
-  blank `/browser` (a popup, a sign-in window, an old tab) stays blank; a
-  link, a site file, a chat's door, a History row or a popup is never a
-  start page. THE FIELD'S CLICKS, AS CHROME'S: a click (or right-click)
+  tab whose page mounts blank (`/browser` with no web page: an old tab
+  restored or reopened, a profile switch on a blank tab, any door that still
+  builds one) becomes the start page, its profile and chat kept; only a
+  popup or sign-in window native opened blank (an adopted view, waiting for
+  its own location) stays blank. A link, a site file, a History row or a
+  popup is never a start page. THE FIELD'S CLICKS, AS CHROME'S: a click (or right-click)
   while the field does not have the keyboard — the web view had it, or
   anything else — selects it all on release, unless the press dragged a
   selection; with the keyboard it is a plain text field (caret, double-click

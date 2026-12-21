@@ -173,6 +173,18 @@ export function startPageUrl(profile?: string | null): string {
   return browserPageUrl(START_PAGE_URL, { profile, start: true });
 }
 
+/** WHAT A BLANK BROWSER TAB BECOMES when its page mounts (BT-2, D1740): a
+ *  `/browser` tab with no web page — saved before the start page, reopened,
+ *  a profile switch on one, any door that still builds a blank address — is
+ *  the start page, its profile and chat kept. Null: not the `/browser` page,
+ *  one on a web page already, or one adopting a view native made (a popup or
+ *  sign-in window opened blank, about to set its own location: it stays
+ *  blank). */
+export function blankStartUrl(tabUrl: string): string | null {
+  if (browserQuery(tabUrl) === null || webUrlOf(tabUrl) !== null || adoptIdOf(tabUrl) !== null) return null;
+  return browserPageUrl(START_PAGE_URL, { profile: profileOf(tabUrl), chat: chatOf(tabUrl), start: true });
+}
+
 /** Does a browser tab on `tabUrl` count as BLANK for what replaces a blank
  *  tab (a web chat's door, a picked app): no web page, or a start page the
  *  reader has not moved on from (D1740). */
