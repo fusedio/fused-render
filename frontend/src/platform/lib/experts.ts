@@ -34,6 +34,11 @@ export interface Expert {
    *  installed here: the quiet "from <App>" line. */
   app?: string;
   app_name?: string | null;
+  /** Where it lives (platform/lib/expert-places.ts): its patterns, one per entry ("Lives in" in its settings; none =
+   *  it lives nowhere), how many folders it has moved into, and the conversations waiting to be learned across them. */
+  places?: string[];
+  place_count?: number;
+  waiting?: number;
 }
 
 /** The agents an expert may run on, in fallback order (experts/store.py BACKENDS). */

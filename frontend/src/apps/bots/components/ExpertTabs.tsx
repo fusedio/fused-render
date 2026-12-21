@@ -21,9 +21,11 @@ export function seedChat(s: Expert, sessionId: string | null, text: string) {
 
 export const when = (at: number) => <span className="xp-when" title={fmtWhen(at)}>{agoShort(at, undefined, fmtWhenShort)}</span>;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND: Record<string, string> = { note: "Note", task: "Task", breakout: "Breakout", chat: "Chat", app: "App" };
+const KIND: Record<string, string> = { note: "Note", task: "Task", breakout: "Breakout", chat: "Chat", app: "App", lessons: "Lessons" };
+/** An inbox entry that holds its own text (a task's note, what a folder's learning run sent up), not a pointer to a conversation. */
+const isText = (kind: string) => kind === "note" || kind === "lessons";
 
-const I = {
+export const I = {
   file: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" /><path d="M14 3v5h5" /></svg>,
   // A skill: a tool the agent picks up, so a wrench with AI sparkles.
   tool: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 7.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.4-3.4a5.5 5.5 0 0 1-7.3 7.3l-6.3 6.3a2 2 0 0 1-2.8-2.8l6.3-6.3a5.5 5.5 0 0 1 7.3-7.3z" />
@@ -74,7 +76,9 @@ function Pips({ n }: { n: number }) {
   );
 }
 
-function FactCard({ f, onAsk, onForget }: { f: Fact; onAsk: () => void; onForget: () => void }) {
+/** One memory line as a card. Without `onAsk` / `onForget` it has no hover actions (a folder's memory is edited as
+ *  text, ExpertFolders.tsx). */
+export function FactCard({ f, onAsk, onForget }: { f: Fact; onAsk?: () => void; onForget?: () => void }) {
   return (
     <li className="xp-fact">
       <p className="xp-fact-text"><Inline text={f.text} /></p>
@@ -82,10 +86,10 @@ function FactCard({ f, onAsk, onForget }: { f: Fact; onAsk: () => void; onForget
         <Pips n={f.n} />
         <span>{f.n > 1 ? `Confirmed ${f.n}×` : "Seen once"}</span>
         <span className="xp-fact-when">{factDay(f.date)}</span>
-        <span className="xp-fact-acts">
+        {onAsk && onForget ? <span className="xp-fact-acts">
           <button type="button" className="xp-chipbtn" title="Ask about this in its chat" onClick={onAsk}>Ask</button>
           <button type="button" className="xp-chipbtn danger" title="Ask it in its chat to forget this" onClick={onForget}>Forget</button>
-        </span>
+        </span> : null}
       </div>
     </li>
   );
@@ -122,11 +126,11 @@ export function MemoryTab({ s, memory, path, chat }: { s: Expert; memory: string
   );
 }
 
-function Section({ label, right, children }: { label: string; right?: ReactNode; children: ReactNode }) {
+export function Section({ label, right, children }: { label: string; right?: ReactNode; children: ReactNode }) {
   return <div className="xp-sec"><p className="xp-lbl">{label}{right ? <span className="xp-sec-r">{right}</span> : null}</p>{children}</div>;
 }
 
-function Tip({ children }: { children: ReactNode }) {
+export function Tip({ children }: { children: ReactNode }) {
   return <p className="xp-tip"><span className="xp-ico">{I.spark}</span><span>{children}</span></p>;
 }
 
@@ -251,9 +255,11 @@ function Ring({ part, busy }: { part: number; busy: boolean }) {
 
 export type RunDetail = { sha: string; diff: string; facts?: ExpertFact[]; skills?: string[]; reply?: string; read?: { kind: string; title: string }[]; err?: string };
 
-export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNow, onDelete }: {
+export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNow, onDelete, idle }: {
   s: Expert; waiting: ExpertEntry[]; changes: ExpertChange[] | null; run: string | null; detail: RunDetail | null;
   onRun: (sha: string | null) => void; onLearnNow: () => void; onDelete: (name: string) => void;
+  /** The last Learn now found nothing to learn: said by the button until something moves. */
+  idle?: boolean;
 }) {
   const [openEntry, setOpenEntry] = useState("");
   const [quietOpen, setQuietOpen] = useState<Set<string>>(new Set());
@@ -298,29 +304,34 @@ export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNo
     else if (x.kind === "quiet") rows.push({ quiet: [x], key: x.c.sha });
     else rows.push(x);
   }
-  const n = waiting.length, convs = waiting.every((w) => w.kind !== "note");
+  const n = waiting.length, convs = waiting.every((w) => !isText(w.kind));
+  // Conversations in the folders it lives in (platform/lib/expert-places.ts) wait too: each folder's own run reads
+  // them, and Learn now starts those first. 0 for an expert that lives nowhere.
+  const inFolders = s.waiting || 0, all = n + inFolders;
   const dueAt = s.last_update ? s.last_update + 86400 : null, due = dueAt ? fmtIn(dueAt) : "";
-  const title = s.updating ? "Learning now" : n ? `${plural(n, convs ? "conversation" : "entry", convs ? "conversations" : "entries")} waiting` : "Nothing waiting";
-  const sub = s.updating ? `Reading ${plural(n, "entry", "entries")}…` : !n ? "Learns once a day from new tasks, breakouts and chats"
+  const title = s.updating ? "Learning now" : n ? `${plural(n, convs ? "conversation" : "entry", convs ? "conversations" : "entries")} waiting`
+    : inFolders ? `${plural(inFolders, "conversation")} waiting in its folders` : "Nothing waiting";
+  const sub = s.updating ? (n || !(s.places?.length || s.place_count) ? `Reading ${plural(n, "entry", "entries")}…` : "Reading what is new in its folders…") : !all ? "Learns once a day from new tasks, breakouts and chats"
     : due.startsWith("in ") ? `Learns on its own ${due}` : "Learns on its own soon";
-  const part = s.updating ? 0.6 : n && s.last_update ? (Date.now() / 1000 - s.last_update) / 86400 : 0;
+  const part = s.updating ? 0.6 : all && s.last_update ? (Date.now() / 1000 - s.last_update) / 86400 : 0;
   return (
     <div className="xp-tab">
       <div className="xp-status">
         <div className="xp-status-row"><Ring part={part} busy={s.updating} /><span><b>{title}</b><span>{sub}</span></span></div>
-        {n && !s.updating ? <div className="xp-status-act"><button type="button" className="xp-primary" onClick={onLearnNow}>Learn now</button><span>reads it right away</span></div> : null}
+        {all && !s.updating ? <div className="xp-status-act"><button type="button" className="xp-primary" onClick={onLearnNow}>Learn now</button>
+          {idle ? <span role="status">Nothing new to learn.</span> : <span>reads it right away</span>}</div> : null}
       </div>
       {n ? <Section label="Waiting">
         <ul className="xp-cards">{[...waiting].reverse().map((w) => (
           <li key={w.name} className={`xp-wait${openEntry === w.name ? " open" : ""}`}>
             <div className="xp-wait-row">
               <button type="button" className="xp-wait-main" aria-expanded={openEntry === w.name} onClick={() => setOpenEntry(openEntry === w.name ? "" : w.name)}>
-                <span className={`xp-ov-kind k-${w.kind === "note" ? "app" : w.kind}`}>{KIND[w.kind]}</span><span className="xp-origin">{w.title}</span>{when(w.at)}
+                <span className={`xp-ov-kind k-${isText(w.kind) ? "app" : w.kind}`}>{KIND[w.kind] || "Note"}</span><span className="xp-origin">{w.title}</span>{when(w.at)}
               </button>
               <button type="button" className="xp-x" aria-label={`Remove ${w.title} from waiting`} title="Remove from waiting" onClick={() => onDelete(w.name)}><span className="xp-ico">{I.x}</span></button>
             </div>
             {openEntry === w.name ? <div className="xp-wait-detail">
-              {w.kind === "note" ? <div className="xp-md"><MdDoc text={w.text.split("\n").slice(1).join("\n")} /></div>
+              {isText(w.kind) ? <div className="xp-md"><MdDoc text={w.text.split("\n").slice(1).join("\n")} /></div>
                 : <p className="xp-none">It will read this conversation from where it last stopped.</p>}
             </div> : null}
           </li>

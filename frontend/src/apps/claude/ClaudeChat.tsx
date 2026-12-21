@@ -488,6 +488,9 @@ export interface ClaudeChatProps {
    *  an expert's chat floating over another page (platform/lib/screen-context).
    *  Rides the `terminal_hint` param as its `screen` field. */
   screenNote?: () => string;
+  /** Where a bare file name in a reply points, when that is not the chat's own folder: an expert's chat in a
+   *  folder it lives in runs in its private notes folder but talks about the user's (experts/PlaceChat.tsx). */
+  workdir?: string;
   /** `/clear` calls this instead of going back to Chats. */
   onClear?: () => void;
   /** Replaces `window.top.location` hops (T:12029, 17054, 18222). */
@@ -7965,7 +7968,7 @@ function ChatBody(props: ChatBodyProps) {
   return (
    <AgentProvider backend={chatBackend}>
    <CardPolicyProvider value={cardPolicy}>
-   <FilePreviewProvider cwd={chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
+   <FilePreviewProvider cwd={props.workdir || chatWorkdir(file, pane.noun)} enabled={inChat} sessionKey={state.sessionId}>
     <RemoteControlConfirm open={rc.asking} onGo={rc.start} onCancel={rc.cancel} />
     {leaveModal}
     {hostBar}
@@ -8262,7 +8265,7 @@ function ChatBody(props: ChatBodyProps) {
               followRef={transcriptFollow}
               onOpenCardVisible={setOpenCardVisible}
               jumpRef={jumpToCard}
-              cwd={chatWorkdir(file, pane.noun)}
+              cwd={props.workdir || chatWorkdir(file, pane.noun)}
               state={transcriptState}
               /* "A follow-up is scheduled" only for a booked comeback still
                  pending, and never over a running turn — ours, or one the

@@ -490,6 +490,12 @@ function sendOpen(id: string): void {
 /** A user gesture opened the bot (a row click): select it and send the open. */
 export function openBot(id: string): void {
   select(id);
+  // One of this expert's folders is open (`/bots/<id>/<folder>`, routes.ts): a press on its row is the way back to
+  // its main chat. (select() leaves the URL alone when it already names this bot.)
+  try {
+    const r = parseBotsPath(location.pathname);
+    if (r.kind === "bot" && r.id === id && r.place) void navigateUrl(botHref(id) + (location.search || "") + (location.hash || ""));
+  } catch { /* no history (tests) */ }
   sendOpen(id);
 }
 

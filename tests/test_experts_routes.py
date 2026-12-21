@@ -34,7 +34,7 @@ def test_create_list_patch_delete(client, tmp_path):
     assert row == {"id": sid, "name": "Canvas", "about": "Fused canvases", "folder": str(tmp_path), "face": None, "backend": "claude",
                    "model": "sonnet", "effort": "medium", "home": row["home"], "working": False, "created": row["created"], "last": None, "updating": False, "last_update": None,
                    "new": False, "pinned": False, "app": "", "app_name": None,
-                   "app_dir": None}
+                   "app_dir": None, "places": [], "place_count": 0, "waiting": 0}
     assert os.path.isdir(row["home"]) and row["created"] > 0
     assert req(client, "POST", "/api/experts", {"name": "canvas", "about": "dup"})[0] == 409
     assert req(client, "POST", "/api/experts", {"about": "no name"})[0] == 400
