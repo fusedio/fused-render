@@ -39,7 +39,8 @@ def text(events):
     ("meta-llama/Llama-3.2-3B-Instruct", "llama3"),
     ("gemma-4-E4B-it-Q4_K_M.gguf", "gemma"),
     ("mlx-community/gemma-4-26B-A4B-it-4bit", "gemma"),
-    ("LFM2.5-1.2B-Instruct-Q4_K_M.gguf", "lfm"),
+    ("LFM2.5-24B-A2B-Q4_K_M.gguf", "lfm"),
+    ("LFM3-1.7B-Q4_K_M.gguf", "lfm3"),
     ("LiquidAI/LFM2.5-24B-A2B-MLX-4bit", "lfm"),
     ("someone/mystery-model", "hermes"),
     ("", "hermes"),
@@ -223,6 +224,29 @@ def test_lfm_python_style_call_list():
 def test_lfm_positional_arguments_ride_as_a_string():
     body = '<|tool_call_start|>[run("ls -la")]<|tool_call_end|>'
     assert calls(run("lfm", [body])) == [{"name": "run", "arguments": "'ls -la'"}]
+
+
+# -------------------------------------------------------------------- lfm3
+
+LFM3_CALL = ("<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n"
+             "</parameter>\n<parameter=days>\n3\n</parameter>\n"
+             "</function>\n</tool_call>")
+
+
+@pytest.mark.parametrize("n", [1, 5, 11, len(LFM3_CALL)])
+def test_lfm3_function_parameter_xml_call(n):
+    """LFM3's template teaches (and its model writes) the qwen3-coder style
+    `<function=NAME><parameter=KEY>VALUE</parameter>` body inside
+    `<tool_call>`, not the JSON LFM2 used."""
+    events = run("lfm3", split_every("Checking. " + LFM3_CALL, n))
+    assert calls(events) == [{"name": "get_weather",
+                              "arguments": {"city": "Paris", "days": 3}}]
+    assert text(events) == "Checking. "
+
+
+def test_lfm3_also_reads_a_json_tool_call():
+    body = '<tool_call>{"name": "a", "arguments": {"x": 1}}</tool_call>'
+    assert calls(run("lfm3", [body])) == [{"name": "a", "arguments": {"x": 1}}]
 
 
 # --------------------------------------------------------------- bookkeeping

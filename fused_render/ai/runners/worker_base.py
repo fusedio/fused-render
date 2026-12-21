@@ -380,7 +380,10 @@ def open_think(prompt: str) -> bool:
     return False
 
 
-_THINK_TAGS = (("<thinking>", "</thinking>"), ("<think>", "</think>"))
+# Gemma 4 wraps its deliberation `<|channel>thought\n…<channel|>` (the 12B
+# GGUF emits it with thinking on, and llama.cpp streams it as plain text).
+_THINK_TAGS = (("<thinking>", "</thinking>"), ("<think>", "</think>"),
+               ("<|channel>thought", "<channel|>"))
 
 
 class ThinkSplitter:

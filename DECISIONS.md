@@ -1851,6 +1851,7 @@ Amends D146.
 - **Why.** Without "Other", users had to pick the nearest wrong answer and the model acted on a choice nobody made, the failure D146 prevents. Rejected: accepting any string (deletes the validator, loses authorship). The CLI downgrades answers missing from `options`. Answers are often sentences. Rejected: fitting the box into leftover room (on short windows there is none, giving nested scrollers).
 
 ## D411: `llamacpp-text` loads GGUF via `llama-cpp-python`, pinned by a wheel-integrity audit (2026-08-21)
+Amended by D1732.
 Amended by D412.
 Amended by D416.
 Amended by D418.
@@ -5015,6 +5016,7 @@ Reverts D1408 (the "not bundled, fetched on demand" half).
 - **Why.** A folder, not a flag, per D381: `uv sync` runs bare in the runner folder, so one environment is one manifest. No NVIDIA machine was available.
 
 ## D1413: llama-cpp-python stays at 0.3.29; Ternary-Bonsai-2-27B GGUF gets no row (2026-10-22)
+Amended by D1732.
 - **Decision.** No bump; both pins stay at 0.3.29 and the wheel sweep is recorded in the pyproject comments. No suggestion, recipe or mirror upload for Bonsai 2. A bump is allowed only where every shipped wheel passes `testzip()` (`scripts/llamacpp_wheel_sweep.py`).
 - **Why.** The macOS arm64 wheel is corrupt (upstream's published bytes) in every version 0.3.30-0.3.36 (0.3.31 has no CPU wheels), and macOS is a shipped tag; a Linux-only bump would split the pin. Bonsai 2's PQ2_0 uses PrismML's ggml type 142, unknown to 0.3.29.
 
@@ -6286,6 +6288,13 @@ Amends D1593.
 Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 (pool half), D1257, D1258, D1266, D1273, D1276, D1279, D1281, D1284, D1286, D1304, and the undated "Hub catalog builds run in a child process and stream pages to parquet".
 - **Decision.** `api_hub_search` always takes the live per-search path (one overfetched Hub page, then the same drop rules, scoring and facets). The on-device Hub catalog is deleted: the pool builder, its child process, the manifest and parquet pools, the scored-pool cache, the daily delta-refresh thread, `hub_pool_tags`, the `poolState`/`poolPagesDone` response fields and the build card, banner and "local catalog" wait copy. The Hub `config.json` harvest stays, self-contained under the same `<home>/hub_catalog/metadata` directory; on first AI catalog read each process deletes every other entry in `<home>/hub_catalog` (about 230 MB on an existing install).
 - **Why.** Owner: the catalog caused random high CPU while it downloaded model lists, made first use slow, and indexed many models that have no loader, so its ranking was wrong; "we don't have bandwidth to maintain something this complex". The live path already existed as the fallback and ranks what the Hub returns for the query.
-## D1723: A wide table in a bot reply lifts into its own panel; GitHub refs link with the GitHub mark (2026-12-19)
+
+## D1732: llama-cpp-python 0.3.38 for both llama.cpp runners; llamacpp-text list gets LFM3, Gemma 4 12B and Muse Glimmer 1.5 (2026-12-21)
+Amends D411, D1413.
+- **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29). The suggestions put LFM3 1.7B at position 0 (replacing LFM2.5 1.2B) and add Gemma 4 12B and Muse Glimmer 1.5 30B; `GGUF_TEXT_ARCHITECTURES` gains only `lfm3` and `muse-glimmer`. `llama_text` renders `{% generation %}` blocks and streams channel special tokens.
+- **Audit.** `zipfile.testzip()` on 2026-12-20 passes every shipped tag for 0.3.38, sha256 matching; no macOS x86_64 wheel, so `registry` needed no change. Load-gated on macOS arm64: each added row answered a chat turn.
+- **Why.** 0.3.30-0.3.36 ship a corrupt macOS arm64 wheel (0.3.31 has no CPU release); 0.3.38 is the first valid bump. Muse runs about 6 tokens/s at Q3 on 32GB.
+
+## D1733: A wide table in a bot reply lifts into its own panel; GitHub refs link with the GitHub mark (2026-12-19)
 - **Decision.** In `bots/lib/md.ts` a message with a 4+ column table is laid out as stacked blocks: each run of other tokens is a `.seg` (the bubble), each wide table a bordered `.tpanel` (class `wide` kept, so Thread.tsx's `closest(".wide")` handlers still serve data-tmore and data-tcsv) with a "N rows" title bar and Copy as CSV; "Show all N rows" sits in a `.tfoot` only past 12 rows. A message holding only a wide code fence keeps the old shape; a fence beside a wide table joins the neighbouring `.seg`. The message drops its own bubble (`:has(> .tpanel)`). github.com links and bare `owner/repo#N` (a marked inline extension, so code and link text are excluded) get the GitHub mark via link-icons.ts; other hosts render as before (no favicon img: the bots page has no favicon-error handler).
 - **Why.** The table sat inside a narrow bubble and looked unlike a Task chat table. Mockup V3 chosen by the owner.
