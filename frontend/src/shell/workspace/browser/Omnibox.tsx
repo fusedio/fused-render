@@ -192,7 +192,7 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
             const st = stRef.current;
             const inList = st.selKey !== null || st.temp !== null || hovering.current;
             const current = dropStale(rowsRef.current, text, st.selKey);
-            merged(mergeLanded(current, incoming, text, { inlined: st.fill !== null, inList }));
+            merged(mergeLanded(current, incoming, text, { inlined: st.fill !== null, inList, keepKey: st.selKey }));
           })
           // Failed (not overtaken by a newer ask): nothing more is coming.
           .catch(() => {

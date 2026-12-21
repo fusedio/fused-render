@@ -271,6 +271,22 @@ describe("row 1 is what Enter does", () => {
     expect(withRoot.rows[0]).toMatchObject({ kind: "url", href: "http://devbox.internal/", name: "Root" });
   });
 
+  test("(c') a path's trailing slash is the reader's; a bare host's is not (D1740)", () => {
+    const report = visit("https://site.test/report", { title: "Report" });
+    expect(rankLocal("site.test/report/", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "go", href: "https://site.test/report/" });
+    const slashed = visit("https://site.test/report/", { title: "Report" });
+    expect(rankLocal("site.test/report/", src({ visits: [slashed] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "url", href: slashed.url });
+    const root = visit("https://site.test/", { title: "Root" });
+    expect(rankLocal("site.test/", src({ visits: [root] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "url", href: root.url });
+  });
+
+  test("visit fills differing in path case stay apart: the more used one fills (D1740)", () => {
+    const visits = [visit("https://site.test/docs", { count: 1 }), visit("https://site.test/Docs", { count: 50 })];
+    const r = rankLocal("site.test/", src({ visits }), NOW, { inline: true });
+    expect(r.fill).toBe("site.test/Docs");
+    expect(r.rows[0].href).toBe("https://site.test/Docs");
+  });
+
   test("(c') the host in any case, the path only as typed (D1740)", () => {
     const report = visit("https://site.test/report", { title: "Report" });
     expect(rankLocal("Site.Test/report", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "url", href: report.url });
@@ -325,6 +341,16 @@ describe("row 1 is what Enter does", () => {
     expect(merged.map((x) => x.kind)).toEqual(["search", "file"]);
     // One word that no page or app starts with: the same.
     expect(rankLocal("report", src(), NOW, { inline: true }).rows[0].kind).toBe("search");
+  });
+
+  test("(b) a confirmed path making room never drops the row the arrows are on (D1740)", () => {
+    const others = [1, 2, 3, 4, 5, 6, 7].map((i) => row("url", `https://r${i}.test/`));
+    const shown = [searchRow("~/a"), ...others];
+    const pasted: OmniRow = { ...row("file", "/explorer/view/Users/me/a", "a"), pasted: true };
+    const out = mergeAsync(shown, [pasted], { inlined: false, keepKey: others[6].key });
+    expect(out).toHaveLength(8);
+    expect(out.map((x) => x.key)).toEqual([pasted.key, ...others.slice(0, 5).map((x) => x.key), others[6].key, "search"]);
+    expect(mergeAsync(shown, [pasted], { inlined: false }).map((x) => x.key)).toContain(others[5].key);
   });
 
   test("(b) a typed path the server confirmed leads, the search goes last", () => {
@@ -549,6 +575,15 @@ describe("the next key, while its answer is pending", () => {
   const noteApp: OmniRow = { ...row("app", "/explorer/view/Users/me/Fused/local/notebook/index.html", "Notebook"), path: "/Users/me/Fused/local/notebook" };
   const site = row("url", "https://nodejs.org/", "nodejs.org");
   const file = (n: string): OmniRow => ({ ...row("file", `/explorer/view/x/${n}`, n), path: `/x/${n}`, sub: "~/x" });
+
+  test("a tab both fresh and held is listed once (D1740)", () => {
+    const dl: OmniTab = { id: "dl", label: "Downloads", url: "/explorer/view/Users/me/Downloads", kind: "folder", icon: null, home: false };
+    const shown = rankLocal("d", src({ tabs: [dl] }), NOW, { inline: false }).rows;
+    const next = carryOver(shown, rankLocal("do", src({ tabs: [dl] }), NOW, { inline: false }).rows, "do");
+    const keys = next.map((x) => x.key);
+    expect(keys.filter((k) => k === "tab:dl")).toHaveLength(1);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 
   test("every row on screen is held: matching first, then the rest; row 1 follows the text", () => {
     const out = carryOver([searchRow("no"), site, notesMd, noteApp], rankLocal("not", src(), NOW, { inline: true }).rows, "not");
