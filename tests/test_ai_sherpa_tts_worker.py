@@ -130,6 +130,14 @@ def test_load_refuses_a_directory_that_is_not_a_kokoro_export(monkeypatch, tmp_p
     assert sherpa.built == []
 
 
+def test_load_opens_the_int8_weights_when_that_is_the_export(monkeypatch, tmp_path):
+    worker, sherpa = load_worker(monkeypatch, FakeBase())
+    path = kokoro_dir(tmp_path)
+    os.rename(f"{path}/model.onnx", f"{path}/model.int8.onnx")
+    worker.load("csukuangfj/kokoro-int8-multi-lang-v1_1", path)
+    assert dict(sherpa.built)["kokoro"]["model"] == f"{path}/model.int8.onnx"
+
+
 def test_load_builds_the_config_from_the_six_paths_on_the_cpu(monkeypatch, tmp_path):
     base = FakeBase()
     worker, sherpa = load_worker(monkeypatch, base)
