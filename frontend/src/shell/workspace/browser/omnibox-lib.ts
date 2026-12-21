@@ -316,14 +316,14 @@ function startsForm(typed: string, f: { form: string; hostEnd: number }): boolea
 /** A typed text's one fill candidate from a visit: to the HOST, Chrome style
  *  (the typed path completed to the stored url once the text has a `/` past
  *  the host), or null when the visit does not start with the text. */
-function visitFill(typed: string, v: OmniVisit): { text: string; href: string } | null {
+function visitFill(typed: string, v: OmniVisit): { text: string; href: string; hostEnd: number } | null {
   for (const f of urlForms(v.url)) {
     if (!startsForm(typed, f)) continue;
     const pathTyped = typed.length > f.hostStart && typed.indexOf("/", f.hostStart) !== -1;
     // A typed `?` or `#` is past the host too: the stored url completes it.
     const pastHost = pathTyped || typed.length > f.hostEnd;
-    if (pastHost) return { text: typed + f.form.slice(typed.length), href: v.url };
-    return { text: typed + f.form.slice(typed.length, f.hostEnd), href: originRoot(v.url) };
+    if (pastHost) return { text: typed + f.form.slice(typed.length), href: v.url, hostEnd: f.hostEnd };
+    return { text: typed + f.form.slice(typed.length, f.hostEnd), href: originRoot(v.url), hostEnd: f.hostEnd };
   }
   return null;
 }
@@ -508,7 +508,7 @@ export function goRow(typed: string, url: string): OmniRow {
     dest: destOf("go", url),
     name: typed.trim(),
     // The address it will load, when that says more than the typed text.
-    sub: stripUrl(url) === typed.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "") ? "" : displayUrl(url),
+    sub: stripUrl(url) === bareRoot(typed.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "")) ? "" : displayUrl(url),
     fill: typed,
     icon: { glyph: "web" },
     canForget: false,
@@ -569,9 +569,12 @@ export function carryOver(shown: readonly OmniRow[], fresh: readonly OmniRow[], 
   const tail = fresh.length > 1 && fresh[fresh.length - 1].kind === "search" ? fresh[fresh.length - 1] : null;
   const seen = new Set(identities(first));
   if (tail) identities(tail).forEach((k) => seen.add(k));
+  // Each row once by its key, a tab too (D1740).
+  const keys = new Set([first.key]);
   const take = (r: OmniRow): boolean => {
     const ids = identities(r);
-    if (r.key === first.key || (r.kind !== "tab" && ids.some((k) => seen.has(k)))) return false;
+    if (keys.has(r.key) || (r.kind !== "tab" && ids.some((k) => seen.has(k)))) return false;
+    keys.add(r.key);
     ids.forEach((k) => seen.add(k));
     return true;
   };
@@ -733,13 +736,19 @@ export function rankLocal(
   return { rows: rows.slice(0, max), fill: fill ? fill.text : null };
 }
 
+/** A bare host's root slash dropped (`site.test/` is `site.test`); a path's
+ *  trailing slash is the reader's and stays (D1740). */
+function bareRoot(t: string): string {
+  return t.replace(/^([^/?#]+)\/$/, "$1");
+}
+
 /** The reader's text as a stripped url is spelled, for an exact compare;
  *  null when it names its own scheme (then the scheme is the reader's) or
  *  holds whitespace. */
 function strippedTyped(typed: string): string | null {
   const t = typed.trim().toLowerCase();
   if (!t || /\s/.test(t) || /^[a-z][a-z0-9+.-]*:\/\//.test(t)) return null;
-  return t.replace(/^www\./, "").replace(/(.)\/$/, "$1");
+  return bareRoot(t.replace(/^www\./, ""));
 }
 
 /**
@@ -752,7 +761,7 @@ function strippedTyped(typed: string): string | null {
 export function typedVisit(typed: string, visits: readonly OmniVisit[], now: number, next: string | null): OmniRow | null {
   const t = strippedTyped(typed);
   if (!t) return null;
-  const kept = typed.trim().replace(/^www\./i, "").replace(/(.)\/$/, "$1");
+  const kept = bareRoot(typed.trim().replace(/^www\./i, ""));
   let exact: { v: OmniVisit; f: number } | null = null;
   let onHost: { v: OmniVisit; f: number } | null = null;
   for (const v of visits) {
@@ -811,7 +820,8 @@ export function inlineFill(
     if (!isWebUrl(v.url)) continue;
     const f = visitFill(typed, v);
     if (!f || !fits(f.text)) continue;
-    const k = f.text.toLowerCase();
+    // One key per fill: the host in any case, the path and query as stored (D1740).
+    const k = f.text.slice(0, f.hostEnd).toLowerCase() + f.text.slice(f.hostEnd);
     const had = byText.get(k);
     const isRoot = canonWeb(v.url) === canonWeb(f.href);
     const score = frecency(v, now);
@@ -902,10 +912,10 @@ export function mergeLanded(
   shown: readonly OmniRow[],
   incoming: readonly OmniRow[],
   typed: string,
-  opts: { inlined: boolean; inList: boolean; max?: number },
+  opts: { inlined: boolean; inList: boolean; max?: number; keepKey?: string | null },
 ): OmniRow[] {
   const max = opts.max ?? OMNI_MAX;
-  if (opts.inList) return mergeAsync(shown, incoming, { inlined: opts.inlined, max });
+  if (opts.inList) return mergeAsync(shown, incoming, { inlined: opts.inlined, max, keepKey: opts.keepKey });
   const rows = mergeAsync(shown, incoming, { inlined: opts.inlined, max: Number.MAX_SAFE_INTEGER });
   if (rows.length < 2) return rows;
   const first = rows[0];
@@ -935,7 +945,7 @@ export function mergeLanded(
  * path the server confirmed, when row 1 is not an inline fill — `inlined`
  * says it is. At most `max`.
  */
-export function mergeAsync(shown: readonly OmniRow[], incoming: readonly OmniRow[], opts: { inlined: boolean; max?: number }): OmniRow[] {
+export function mergeAsync(shown: readonly OmniRow[], incoming: readonly OmniRow[], opts: { inlined: boolean; max?: number; keepKey?: string | null }): OmniRow[] {
   const max = opts.max ?? OMNI_MAX;
   let rows = [...shown];
   const pasted = incoming.find((r) => r.pasted);
@@ -950,7 +960,9 @@ export function mergeAsync(shown: readonly OmniRow[], incoming: readonly OmniRow
   }
   const tail = rows.length > 1 && rows[rows.length - 1].kind === "search" ? rows.pop()! : null;
   const room = max - (tail ? 1 : 0);
-  rows = rows.slice(0, room);
+  // The row the arrows are on stays; the last other row makes the room (D1740).
+  const kept = opts.keepKey ? rows.findIndex((r) => r.key === opts.keepKey) : -1;
+  rows = kept >= room ? [...rows.slice(0, room - 1), rows[kept]] : rows.slice(0, room);
   const seen = new Set<string>();
   const see = (r: OmniRow) => identities(r).forEach((k) => seen.add(k));
   rows.forEach(see);
