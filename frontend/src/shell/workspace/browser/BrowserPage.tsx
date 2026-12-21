@@ -27,7 +27,21 @@
 // an inline fill. Enter acts on its selected row, row 1 by default. Only with
 // the host's browser api: without it the field is exactly as before. Each web
 // page that finishes loading here is recorded for it (`recordVisit`).
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+//
+// THE START PAGE (D1740): a new tab from any door is `startPageUrl` — Google,
+// marked `start=1`. It opens with the field focused, its whole address
+// selected, the list down and the page loading underneath; that automatic
+// first load (redirects included) is no visit. The mark goes at the first
+// navigation the reader makes; a reload or a restore still carrying it is a
+// start page again.
+//
+// THE FIELD'S CLICKS, AS CHROME'S (D1740; omnibox_view_views.cc): a click
+// while the field does not have the keyboard selects it all on release (a
+// drag keeps what it selected), a right-click too; with the keyboard, it is a
+// plain text field. "Has the keyboard" is tracked from the field's and the
+// window's focus and blur: once the web view took the keyboard the field is
+// still the document's active element, so that is no answer.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from "lucide-react";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
@@ -48,6 +62,7 @@ import {
   fieldAddress,
   frameFocusTarget,
   hostOf,
+  isStartPage,
   isWebUrl,
   keptOf,
   normalizeAddress,
@@ -120,7 +135,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // Fixed at mount: the view this page shows, and the url it is made on.
   const boot = useMemo(() => {
     const adopted = adoptIdOf(location.href);
-    return { id: adopted ?? newViewId(), adopt: adopted !== null, url: webUrlOf(location.href) };
+    const url = webUrlOf(location.href);
+    return { id: adopted ?? newViewId(), adopt: adopted !== null, url, start: !!url && adopted === null && isStartPage(location.href) };
   }, []);
 
   // `url` is the page's own address (what reload and "Open in default
@@ -160,6 +176,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const recorded = useRef<{ url: string; title: string } | null>(null);
   const typedLoad = useRef<{ url: string; started: boolean; at: number } | null>(null);
   const failedUrl = useRef<string | null>(null);
+  // THE START PAGE (D1740): on until the reader navigates. Its first load
+  // settles once (`at`: the address it settled on, after any redirect); a
+  // later address the view reports is the reader's navigation.
+  const startRef = useRef(boot.start);
+  const [startPage, setStartPage] = useState(boot.start);
+  const startLoad = useRef<{ loading: boolean; at: string | null }>({ loading: false, at: null });
   // The field's text at rest, for the page's own focus paths (made once).
   const atRestRef = useRef("");
   // The web url the VIEW is on (or loading), as this page last heard or
@@ -194,10 +216,26 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const giveKeyboard = () => {
     if (shownRef.current && !frozenRef.current && !isTabHidden()) send({ op: "focus" });
   };
-  // A BLANK TAB WANTS ITS FIELD from mount until the reader acts (a press
-  // anywhere, a key in the field, the tab hidden): whoever focuses the frame
-  // meanwhile (the + menu closing onto it) gets the field focused again.
-  const wantsField = useRef(!!api && !boot.url && !boot.adopt);
+  // A BLANK TAB — or a start page (D1740) — WANTS ITS FIELD from mount until
+  // the reader acts (a press anywhere, a key in the field, the tab hidden):
+  // whoever focuses the frame meanwhile (the + menu closing onto it, the web
+  // view's first load) gets the field focused again.
+  const wantsField = useRef(!!api && (!boot.url || boot.start) && !boot.adopt);
+  // A start page hidden before the reader acted: shown again, its field
+  // (once: the hiding ends the wait, as for a blank tab).
+  const fieldOnShow = useRef(false);
+  // THE FIELD HAS THE KEYBOARD, as the reader sees it (Chrome's `HasFocus`):
+  // set by its own focus, cleared by its blur and by the window's (the web
+  // view taking the keyboard leaves the field the active element). A focus
+  // the window's return hands back to it (`refocus`) does not set it: the
+  // click that brought the keyboard back is a click from outside.
+  const fieldFocus = useRef(false);
+  const refocus = useRef(false);
+  // A press on the field under way, and whether its release selects it all.
+  const fieldPress = useRef(false);
+  const selectOnRelease = useRef(false);
+  // The field is selected whole after the next render (Esc's revert).
+  const selectAllNext = useRef(false);
   // A pointer press under way in this page, and the page focusing its own
   // field: the frame taking the focus then is no hand-back to the view.
   const pressing = useRef(false);
@@ -215,20 +253,39 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     if (!input) return;
     input.focus();
     input.select();
+    fieldFocus.current = true;
     // The focus event may come late or never (the window without the
     // system's focus): the suggestions are told now. ⌘L while typing: the
     // text selected, the list down; a blank tab's empty field: its list.
     omni.wake(atRestRef.current);
   };
 
+  // What the tab's address keeps (`keptOf`), with the start mark as it
+  // stands now: once the reader navigated it is dropped.
+  const kept = () => ({ ...keptOf(location.href), start: startRef.current });
+  const follow = (next: string) => {
+    if (webUrlOf(location.href) !== next || isStartPage(location.href) !== startRef.current) {
+      history.replaceState(history.state, "", browserPageUrl(next, kept()));
+    }
+  };
+  const endStart = () => {
+    if (!startRef.current) return;
+    startRef.current = false;
+    setStartPage(false);
+  };
+
   // A web url the page itself sends the view to: the address follows at once,
-  // so a location sync meanwhile never reads as a Back to the old one.
-  const load = (next: string) => {
+  // so a location sync meanwhile never reads as a Back to the old one. The
+  // reader's navigation: a start page is one no more (`again`: the start
+  // page's own address once more — Try again on its failed load — keeps it).
+  const load = (next: string, again = false) => {
+    if (!again) endStart();
     viewUrl.current = next;
     setUrl(next);
     setShownAddress(next);
     setStatus(OK);
-    if (webUrlOf(location.href) !== next) history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
+    follow(next);
+    omni.sent();
     send({ op: "nav", do: "load", url: next });
   };
 
@@ -248,9 +305,26 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         // gives way to it.
         if (e.loading && status.kind === "fail" && e.url !== status.url) setStatus(OK);
         if (iconHostRef.current !== null && hostOf(e.url) !== iconHostRef.current) setIcon(null);
+        // The tab moved on (another address, or a load began): text the field
+        // kept while it had no keyboard goes (D1740).
+        if (e.url !== viewUrl.current || (e.loading && !loading)) omni.discard();
+        // THE START PAGE'S FIRST LOAD (D1740), redirects included, settles
+        // once; another address after that — or one that never was that
+        // load's — is the reader's navigation.
+        if (startRef.current) {
+          const sl = startLoad.current;
+          if (sl.at !== null) {
+            if (e.url !== sl.at) endStart();
+          } else if (e.loading) sl.loading = true;
+          else if (sl.loading || e.url === boot.url) sl.at = e.url;
+          else endStart();
+        }
         viewUrl.current = e.url;
         setUrl(e.url);
-        if (webUrlOf(location.href) !== e.url) history.replaceState(history.state, "", browserPageUrl(e.url, keptOf(location.href)));
+        follow(e.url);
+        // A start page's automatic load is no visit: nothing counted, no
+        // History row, nothing for the suggestions, no chat origin moved.
+        if (startRef.current) return;
         // A VISIT for the field's suggestions: once per page that finishes
         // loading here — never one whose load failed — typed when it is the
         // load the field sent (its address, or the first finish after that
@@ -389,8 +463,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     window.addEventListener("pagehide", detach);
     window.addEventListener("pageshow", onShow);
     // A new tab on a page (or an adopted popup): the keyboard to the page. A
-    // blank one: to the address field.
-    if (boot.url || boot.adopt) giveKeyboard();
+    // blank one, or a start page (D1740): to the address field.
+    if ((boot.url && !boot.start) || boot.adopt) giveKeyboard();
     else focusAddress();
     return () => {
       window.removeEventListener("pagehide", detach);
@@ -423,10 +497,14 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     if (!api) return;
     const onVisibility = () => {
       if (isTabHidden()) {
+        fieldOnShow.current = wantsField.current && startRef.current;
         wantsField.current = false;
         return;
       }
-      if (shownRef.current) giveKeyboard();
+      if (fieldOnShow.current) {
+        fieldOnShow.current = false;
+        focusAddress();
+      } else if (shownRef.current) giveKeyboard();
       else if (!viewUrl.current && !boot.adopt) focusAddress();
     };
     window.addEventListener(TAB_VISIBILITY_EVENT, onVisibility);
@@ -459,6 +537,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       if (target === "field" && input) {
         input.focus();
         input.select();
+        fieldFocus.current = true;
         omni.wake(atRestRef.current);
       } else if (target === "view") giveKeyboard();
     };
@@ -683,9 +762,49 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
 
   // ---- the bar ---------------------------------------------------------------
 
-  // A press that focuses the field: its mouse-up must not drop a caret in
-  // the selection.
-  const pressFocus = useRef(false);
+  // THE FIELD'S KEYBOARD, tracked (Chrome's rules, D1740): the window losing
+  // the keyboard (to the web view, another app) takes it from the field; the
+  // window's return hands the field its focus back first, before the press
+  // that brought it — that focus is no press on a focused field. A press's
+  // release anywhere (a drag may end off the field) settles its selection.
+  useEffect(() => {
+    let refocusTimer = 0;
+    const onWinBlur = () => {
+      fieldFocus.current = false;
+    };
+    const onWinFocus = () => {
+      refocus.current = true;
+      window.clearTimeout(refocusTimer);
+      refocusTimer = window.setTimeout(() => {
+        refocus.current = false;
+      }, 0);
+    };
+    const onRelease = () => {
+      fieldPress.current = false;
+      const input = inputRef.current;
+      if (!selectOnRelease.current || !input) return;
+      selectOnRelease.current = false;
+      // A drag that selected something keeps it.
+      if (document.activeElement === input && input.selectionStart === input.selectionEnd) input.select();
+    };
+    window.addEventListener("blur", onWinBlur);
+    window.addEventListener("focus", onWinFocus);
+    document.addEventListener("mouseup", onRelease, true);
+    return () => {
+      window.clearTimeout(refocusTimer);
+      window.removeEventListener("blur", onWinBlur);
+      window.removeEventListener("focus", onWinFocus);
+      document.removeEventListener("mouseup", onRelease, true);
+    };
+  }, []);
+  // Esc's revert selects the page's address whole once React has written it.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!selectAllNext.current || !input) return;
+    selectAllNext.current = false;
+    if (document.activeElement === input) input.select();
+  });
+
   const atRest = fieldAddress(shownAddress, !!url);
   atRestRef.current = atRest;
 
@@ -714,29 +833,47 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       send({ op: "focus" });
       return;
     }
-    // A blank tab BECOMES the page: a hop that asks to stay in its tab
-    // (router `stay`, the host's `takeHop` → `hopInTab`) — or, when another
-    // tab is already on it, that tab is shown (D1585) and this one stays.
+    // A blank tab (or an untouched start page, D1740) BECOMES the page: a hop
+    // that asks to stay in its tab (router `stay`, the host's `takeHop` →
+    // `hopInTab`) — or, when another tab is already on it, that tab is shown
+    // (D1585) and this one stays.
     if (how.newTab && host) host.openPage(row.href, { newTab: true });
-    else if (!url || !host) void navigateUrl(row.href, { stay: true });
+    else if (!url || startRef.current || !host) void navigateUrl(row.href, { stay: true });
     else host.openPage(row.href);
     input?.blur();
   };
-  const omni = useOmnibox({ enabled: !!api, blank: !url, home, canvasesOn, inputRef, onPick: pickRow });
+  const omni = useOmnibox({ enabled: !!api, blank: !url || startPage, home, canvasesOn, inputRef, onPick: pickRow });
 
+  // THE FIELD TAKES THE KEYBOARD. From a press on it: the press's release
+  // decides the selection. Handed back by the window's return: its text and
+  // selection as they were. Any other way (Tab, the page's own focus): all
+  // of it selected.
   const onFieldFocus = (e: FocusEvent<HTMLInputElement>) => {
     if (api) omni.focus(atRest);
     else setDraft(atRest);
-    e.currentTarget.select();
+    if (refocus.current && !fieldPress.current) return;
+    fieldFocus.current = true;
+    if (!fieldPress.current) e.currentTarget.select();
+  };
+  // A PRESS ON THE FIELD (Chrome's OnMousePressed): left or right, while it
+  // does not have the keyboard, selects it all on release.
+  const onFieldPress = (e: ReactMouseEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const had = fieldFocus.current && document.activeElement === input && document.hasFocus();
+    fieldPress.current = true;
+    selectOnRelease.current = (e.button === 0 || e.button === 2) && !had;
+    fieldFocus.current = true;
   };
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {
     // An input method's own Enter / Escape (confirming a composition) is
     // not the reader submitting the address.
     if (e.nativeEvent.isComposing) return;
-    // The reader is at the field: it no longer needs holding there.
+    // The reader is at the field: it no longer needs holding there, and it
+    // has the keyboard (typing after the window's return).
     wantsField.current = false;
+    fieldFocus.current = true;
     // The list's own keys first: Enter on its selected row, the arrows, Tab,
-    // the first Esc, Shift+Delete.
+    // Esc on a row's text or the open list, Shift+Delete.
     if (api && omni.key(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -745,10 +882,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       setDraft(null);
       if (!api) {
         // Not here: the address still changes, for "Open in browser".
+        endStart();
         viewUrl.current = next;
         setUrl(next);
         setShownAddress(next);
-        history.replaceState(history.state, "", browserPageUrl(next, keptOf(location.href)));
+        history.replaceState(history.state, "", browserPageUrl(next, { ...keptOf(location.href), start: false }));
         e.currentTarget.blur();
         return;
       }
@@ -758,10 +896,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       e.currentTarget.blur();
       send({ op: "focus" });
     } else if (e.key === "Escape") {
+      // THE REST OF CHROME'S ESC LADDER (D1740), the list's own steps done:
+      // edited text goes back to the page's address, all selected, the
+      // keyboard staying; nothing edited, the keyboard goes to the page.
       e.preventDefault();
-      setDraft(null);
-      // The second Esc: the page's own address again.
-      if (api) omni.restore(atRest);
+      if (e.currentTarget.value !== atRest) {
+        setDraft(null);
+        if (api) omni.restore(atRest);
+        selectAllNext.current = true;
+        return;
+      }
       if (shownRef.current) {
         e.currentTarget.blur();
         send({ op: "focus" });
@@ -791,7 +935,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     note = {
       title: "Can't open this page",
       line: [hostOf(failed), failReason(status.code, status.text)].filter(Boolean).join(" — "),
-      action: { label: "Try again", run: () => (isWebUrl(failed) ? load(failed) : (setStatus(OK), send({ op: "nav", do: "reload" }))) },
+      // Again on the same address: a start page's failed load stays a start page.
+      action: { label: "Try again", run: () => (isWebUrl(failed) ? load(failed, true) : (setStatus(OK), send({ op: "nav", do: "reload" }))) },
     };
   } else if (status.kind === "crash") {
     note = {
@@ -840,22 +985,26 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           value={api ? (omni.editing ? omni.value : atRest) : (draft ?? atRest)}
           onChange={(e) => (api ? omni.change(e) : setDraft(e.currentTarget.value))}
           onFocus={onFieldFocus}
-          // A click that focuses the field keeps it all selected (the mouse-up
-          // would otherwise drop a caret where it landed).
-          onMouseDown={(e) => {
-            pressFocus.current = document.activeElement !== e.currentTarget;
+          onMouseDown={onFieldPress}
+          // A right-click's menu comes on the press (macOS): the selection
+          // is settled before it, not on a release the menu takes.
+          onContextMenu={(e) => {
+            if (!selectOnRelease.current) return;
+            selectOnRelease.current = false;
+            e.currentTarget.select();
           }}
-          onMouseUp={(e) => {
-            if (!pressFocus.current) return;
-            pressFocus.current = false;
-            e.preventDefault();
+          onBlur={() => {
+            fieldFocus.current = false;
+            if (api) omni.blur();
+            else setDraft(null);
           }}
-          onBlur={() => (api ? omni.blur() : setDraft(null))}
           onKeyDown={onFieldKey}
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
-        <ProfileButton api={api} profile={tab.profile} on={tab.on} url={url} />
+        {/* An untouched start page is a blank tab to the circle: another
+            profile switches it in place. */}
+        <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
       <div id="content" className="browser-content">

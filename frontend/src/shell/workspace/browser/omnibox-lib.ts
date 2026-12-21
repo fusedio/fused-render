@@ -1025,8 +1025,13 @@ export type OmniAction =
   | { type: "arrow"; dir: 1 | -1; rows: RowKeys }
   /** Rows arrived (a merge): the selection follows its row's key. */
   | { type: "rows"; rows: RowKeys; open?: boolean }
-  /** Esc with the list up: it closes and the field is what was typed. */
+  /** Esc with the list up (Chrome's ladder, D1740): a row's text the arrows
+   *  put in the field goes back to what was typed (its fill too) and the
+   *  list stays; else the list closes and the field is what was typed. */
   | { type: "escape" }
+  /** The field lost the keyboard: the list goes, and the field keeps what
+   *  the reader typed — no fill, no row's text. */
+  | { type: "blur" }
   /** The list goes (a pick, a blur, the tab hidden, ⌘L), the text stays. */
   | { type: "close" }
   /** A row was forgotten: the list stays up, the selection on its index
@@ -1054,7 +1059,10 @@ export function omniReducer(s: OmniState, a: OmniAction): OmniState {
       return { ...s, open, sel: at === -1 ? Math.min(s.sel, n - 1) : at };
     }
     case "escape":
+      if (s.temp !== null) return { ...s, temp: null, sel: s.typed === "" ? -1 : 0, selKey: null };
       return s.open ? { ...s, open: false, fill: null, temp: null, sel: 0, selKey: null } : s;
+    case "blur":
+      return s.open || s.fill !== null || s.temp !== null ? { ...s, open: false, fill: null, temp: null, sel: 0, selKey: null } : s;
     case "close":
       return s.open ? { ...s, open: false, temp: null, selKey: null } : s;
     case "removed": {
