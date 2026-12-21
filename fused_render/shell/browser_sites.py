@@ -12,6 +12,25 @@ The chat side lives in one private store beside the other per-session stores
 ORIGIN domain file, and the last page it was on, so the Tasks row can name
 the site and reopening the chat can open its tab on the last page.
 
+WHAT IS STORED, never what is navigated:
+- A site file's `title` is the SITE's name: the title of a visit to its front
+  page (path `/`, no query), else the site key. A deeper page never sets it.
+  `title_root` says which: true = `title` came from the front page; false =
+  it is the site key. A file written before the marker existed is repaired
+  on read (so on its next write): its title is kept only when a front-page
+  visit in `visits` carries that same title, else it becomes the site key.
+- SIGN-IN PAGES ARE PASS-THROUGH (`is_signin`: a short list of hosts that
+  exist only to sign in, `SIGNIN_HOSTS`). Such a page never settles a chat's
+  provisional origin, never joins a chat's trail and never becomes its last
+  page; its own site file is still written, and the browser history keeps it
+  (the true record) while the address-bar suggestions leave it out
+  (`browser_history.get_history`).
+- SEARCH RESULTS ARE STORED TRIMMED (`trim_search`): a results page keeps
+  only the parameters that make the query, so one query met twice is one
+  visit with a count. Applied by `clean_url`, so every stored address —
+  visits, `last_url`, a chat's `origin_url` / `last_url` / `trail`, and the
+  browser history (`browser_history.clean_url`) — goes through it.
+
 Everything here is pure file work on paths it is handed; the profile registry
 (which folder is which profile) is `browser_profiles`.
 """
@@ -27,7 +46,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from fused_render import tasks_store
 
@@ -50,6 +69,17 @@ RECENT_S = 30 * 24 * 3600
 
 _KEY_RE = re.compile(r"^[a-z0-9._-]{1,200}$")
 _GOOGLE_RE = re.compile(r"^google\.[a-z]{2,3}(\.[a-z]{2})?$")
+#: Hosts that exist only to sign in (never a path on a real site): a page on
+#: one is pass-through for a chat (module docstring).
+SIGNIN_HOSTS = frozenset({
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "login.microsoftonline.com",
+    "login.live.com",
+    "appleid.apple.com",
+    "idmsa.apple.com",
+    "login.yahoo.com",
+})
 _BIDI = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 
 # Every domain-file write in this process: a visit is a read-modify-write of
@@ -108,8 +138,9 @@ def clean_url(url) -> str:
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
         return ""
     netloc = parts.netloc.rsplit("@", 1)[-1]
-    return urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query,
-                       parts.fragment))[:MAX_URL]
+    out = urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query,
+                      parts.fragment))
+    return trim_search(out)[:MAX_URL]
 
 
 # ---- the site key -------------------------------------------------------------
@@ -163,19 +194,27 @@ def site_key(url) -> str | None:
     return key
 
 
-def is_search(url) -> bool:
-    """The default search engine's pages (and the other big ones): a chat
-    started there has not picked a site yet (contract §5)."""
+def _host_path(url) -> tuple[str, str]:
+    """`(host, path)` of a URL: host lowercased, no trailing dot, one leading
+    `www.` off; `("", "")` when it has none."""
     try:
         parts = urlsplit(url.strip()) if isinstance(url, str) else None
         host = (parts.hostname or "").lower().rstrip(".") if parts else ""
     except ValueError:
-        return False
+        return "", ""
     if not host:
-        return False
+        return "", ""
     if host.startswith("www."):
         host = host[4:]
-    path = parts.path or "/"
+    return host, parts.path or "/"
+
+
+def is_search(url) -> bool:
+    """The default search engine's pages (and the other big ones): a chat
+    started there has not picked a site yet (contract §5)."""
+    host, path = _host_path(url)
+    if not host:
+        return False
     if _GOOGLE_RE.match(host):
         return path in ("/", "/search", "/webhp", "/url")
     if host == "bing.com":
@@ -185,6 +224,57 @@ def is_search(url) -> bool:
     if host == "search.yahoo.com":
         return path == "/search"
     return False
+
+
+def is_signin(url) -> bool:
+    """A page on a host that exists only to sign in (`SIGNIN_HOSTS`): a chat
+    passes through it (module docstring)."""
+    host, _ = _host_path(url)
+    return host in SIGNIN_HOSTS
+
+
+def _query_params(host: str, path: str) -> frozenset[str] | None:
+    """The parameters that make a search results page's query, or None for
+    a page that is no results page."""
+    if _GOOGLE_RE.match(host) and path == "/search":
+        return frozenset({"q", "tbm", "udm"})
+    if host == "bing.com" and path == "/search":
+        return frozenset({"q"})
+    if host == "duckduckgo.com" and path == "/":
+        return frozenset({"q", "ia"})
+    if host == "search.yahoo.com" and path == "/search":
+        return frozenset({"p"})
+    return None
+
+
+def trim_search(url: str) -> str:
+    """A search results page's address with only the parameters that make
+    its query (`_query_params`), in their order and spelling, and no
+    fragment: the tracking ones (`sca_esv`, `ei`, `ved`, …) are never
+    stored. Any other address comes back as given."""
+    if not isinstance(url, str):
+        return url
+    host, path = _host_path(url)
+    keep = _query_params(host, path) if host else None
+    if keep is None:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    kept = [pair for pair in parts.query.split("&")
+            if pair and unquote_plus(pair.split("=", 1)[0]) in keep]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "&".join(kept), ""))
+
+
+def is_root_page(url) -> bool:
+    """A site's front page: path `/` (or none) and no query — the page whose
+    title names the site (module docstring)."""
+    try:
+        parts = urlsplit(url) if isinstance(url, str) else None
+    except ValueError:
+        return False
+    return bool(parts) and parts.path in ("", "/") and not parts.query
 
 
 def is_blank(url) -> bool:
@@ -241,18 +331,28 @@ def normalize(data, site: str, now: int | None = None) -> dict:
     if isinstance(inner, str) and _KEY_RE.match(inner):
         site = inner
     visits = []
-    seen = set()
+    seen: dict[str, dict] = {}
     for v in data.get("visits") if isinstance(data.get("visits"), list) else []:
         if not isinstance(v, dict):
             continue
         url = clean_url(v.get("url"))
-        if not url or url in seen:
+        if not url:
             continue
-        seen.add(url)
-        visits.append({"url": url, "title": clean_text(v.get("title"), MAX_TITLE),
-                       "count": max(0, _int(v.get("count"), 1)),
-                       "typed": max(0, _int(v.get("typed"))),
-                       "last": _int(v.get("last"))})
+        item = {"url": url, "title": clean_text(v.get("title"), MAX_TITLE),
+                "count": max(0, _int(v.get("count"), 1)),
+                "typed": max(0, _int(v.get("typed"))),
+                "last": _int(v.get("last"))}
+        hit = seen.get(url)
+        if hit is None:
+            seen[url] = item
+            visits.append(item)
+            continue
+        # Two stored addresses that are one now (a search page stored before
+        # it was trimmed): one visit, the counts added, the newest title.
+        newer = item["last"] > hit["last"]
+        hit.update(count=hit["count"] + item["count"], typed=hit["typed"] + item["typed"],
+                   last=max(hit["last"], item["last"]),
+                   title=(item["title"] or hit["title"]) if newer else (hit["title"] or item["title"]))
     chats = {}
     raw_chats = data.get("chats") if isinstance(data.get("chats"), dict) else {}
     for sid, chat in raw_chats.items():
@@ -265,13 +365,33 @@ def normalize(data, site: str, now: int | None = None) -> dict:
     if len(chats) > MAX_CHATS:
         keep = sorted(chats, key=lambda s: _chat_at(chats[s]), reverse=True)[:MAX_CHATS]
         chats = {s: chats[s] for s in chats if s in keep}
+    title = clean_text(data.get("title"), MAX_TITLE)
+    root = data.get("title_root")
+    if not isinstance(root, bool):
+        # Written before the marker: the title stays only when a front-page
+        # visit carries it (a deep page's title becomes the site key).
+        root = bool(title) and any(v["title"] == title and is_root_page(v["url"])
+                                   for v in visits)
+    if not (root and title):
+        title, root = site, False
     return {"v": 1, "site": site,
-            "title": clean_text(data.get("title"), MAX_TITLE),
+            "title": title,
+            "title_root": root,
             "first": _int(data.get("first")),
             "last": _int(data.get("last")),
             "last_url": clean_url(data.get("last_url")),
             "visits": _cap_visits(visits, now),
             "chats": chats}
+
+
+def front_title(data: dict) -> tuple[str, bool]:
+    """`(title, title_root)` of a domain file from its visits alone: the
+    newest front-page visit's title, else the site key (a file whose visits
+    were forgotten or cleared, D1743)."""
+    roots = [v for v in data.get("visits") or [] if v.get("title") and is_root_page(v.get("url"))]
+    if roots:
+        return max(roots, key=lambda v: v.get("last") or 0)["title"], True
+    return data.get("site") or "", False
 
 
 def _stem(path: str) -> str:
@@ -441,8 +561,10 @@ def _add_visit(data: dict, url: str, title: str, typed: bool, bump: bool, now: i
     data["first"] = data["first"] or now
     data["last"] = now
     data["last_url"] = url
-    if title:
+    # The site's name: only its front page's title names it.
+    if title and is_root_page(url):
         data["title"] = title
+        data["title_root"] = True
 
 
 def _add_step(data: dict, sid: str, url: str, title: str, now: int,
@@ -474,6 +596,7 @@ def record_visit(profile: dict, url, title=None, typed: bool = False, bump: bool
     chat's trail in its ORIGIN file and its last page in `web.json` — the
     origin first flipping from the search page to this site when the chat was
     started on a search page and this is the first real site (contract §5).
+    A sign-in page (`is_signin`) gains its own site file's visit only.
 
     Answers `{"site": {"key", "path"}, "origin"?: {"path", "provisional"}}`,
     or None for a page with no site (blank, file:, data:, a failed parse) or
@@ -506,6 +629,9 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
         return None
     origin = str(rec.get("origin") or "")
     provisional = bool(rec.get("provisional"))
+    if is_signin(url):
+        # Pass-through: no trail step, no last page, the origin as it is.
+        return {"path": origin, "provisional": provisional, "changed": False}
     changed = False
     if provisional and not is_search(url) and origin != site_file:
         # The FIRST real site after a blank or search start: the origin moves
@@ -574,8 +700,9 @@ def web_record(session_id) -> dict | None:
 
 def attach(session_id: str, profile: dict, url, now: float | None = None) -> dict | None:
     """Tie chat `session_id` to its web tab in `profile` and fix its ORIGIN:
-    the site the tab is on, or — on a blank or search page — the profile's
-    `google.com` file, provisional until the first real site (contract §5).
+    the site the tab is on, or — on a blank, search or sign-in page — the
+    profile's `google.com` file, provisional until the first real site
+    (contract §5).
     A chat already attached keeps the origin it has (it never changes after);
     only a provisional one can still move, and that is the visit's job.
     Answers `{"origin": {"path", "provisional"}}`, None when the profile
@@ -591,7 +718,11 @@ def attach(session_id: str, profile: dict, url, now: float | None = None) -> dic
                            "provisional": bool(existing.get("provisional"))}}
     key = site_key(url)
     clean = clean_url(url)
-    provisional = not key or is_search(url)
+    provisional = not key or is_search(url) or is_signin(url)
+    if is_signin(url):
+        # Started on a sign-in page: provisional as on a search page, and the
+        # page itself is no step of the chat (module docstring).
+        key, clean = None, ""
     with _LOCK:
         origin = ensure_file(folder, SEARCH_SITE if provisional else key, now)
         if origin is None:

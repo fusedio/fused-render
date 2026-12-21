@@ -15246,18 +15246,31 @@ links go to the default browser (§12), and nothing of this section is drawn.
   `file:` or `data:`. It keeps the site's pages (at most 200) and the chats
   started on it; the `site` inside is its identity, so a renamed file still
   works, and an unreadable one counts as empty. Page titles are data, never
-  markup. A chat started while a browser tab is shown works in the profile
+  markup. The file's `title` names the site: the title of a visit to its
+  front page (path `/`, no query), else the site key; a deeper page never
+  sets it, and `title_root` says which. A file written before that marker
+  keeps its title only when a front-page visit carries the same title,
+  else it reads (and is next written) with the site key. A search results
+  page (Google `/search`, Bing `/search`, DuckDuckGo `/`, Yahoo `/search`)
+  is stored with only the parameters that make its query (`q`, `tbm`,
+  `udm`; `q`; `q`, `ia`; `p`), in the site file and the chat's record
+  alike, so one query met twice is one visit with a count.
+  A chat started while a browser tab is shown works in the profile
   folder and points at its origin site file: the tab's site, or, from a
   blank tab or a search page, `google.com` until the first real site, once.
   The tab's later pages join the chat's trail (at most 100) and its last
-  page; the tab URL gains `chat=<session>`. A web chat opens as every chat
+  page; the tab URL gains `chat=<session>`. A page on a host that exists
+  only to sign in (accounts.google.com, accounts.youtube.com,
+  login.microsoftonline.com, login.live.com, appleid.apple.com,
+  idmsa.apple.com, login.yahoo.com) passes through: it never settles a
+  chat's origin, never joins its trail or becomes its last page; its own
+  site file still keeps the visit (BT-17). A web chat opens as every chat
   does: one click on its row (Tasks, Recents, a search pick, a
   notification, a site card's chat) shows it in the right panel only and
   leaves the tabs as they are; a Tasks row's double-click or Open, and its
   ring on the left rail, also show its tab: the tab carrying it, else a new
   tab on its last page in its profile, never another tab taken over. A web
-  chat stands on
-  any browser tab of its profile; elsewhere the place-switch row names the
+  chat stands on any browser tab of its profile; elsewhere the place-switch row names the
   profile. A chat whose target is a site file in a profile folder is a web
   chat even with no record of a tab (started from "New task here" on the
   file, or the task form): its profile is the folder's, its site the file's,
@@ -15276,7 +15289,11 @@ links go to the default browser (§12), and nothing of this section is drawn.
   follows every write and the folder on disk: a site file deleted in Finder
   leaves the suggestions. A tab's suggestions and its "Switch to tab" rows
   come only from its own profile; apps, files and canvases are shared.
-  ⇧Delete forgets the page in its site file (and the file when nothing else
+  They never offer a sign-in page (BT-16) from any store (the site files,
+  the picks, the shared file, the tab's own fresh visits), while the
+  History page lists those visits. A search results page is one row per
+  query there too: its address is stored trimmed (BT-16), and rows stored
+  before that read as one. ⇧Delete forgets the page in its site file (and the file when nothing else
   is in it). Each profile has a History page, `/browser-history?profile=<id>`
   (an app page, never a web tab), opened by its menu's History row or ⌘Y on
   its tab: pages grouped by day (time, title, address, site), newest first,
@@ -15284,7 +15301,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   delete; a row opens in a tab of that profile. Its Clear browsing data
   clears history for the last hour, 24 hours, 7 days, 4 weeks or all time (a
   site file left with no pages and no chats goes; one with chats keeps
-  them), and separately signs the profile out everywhere: its tabs close,
+  them, its title then the site's name from the pages left, BT-16), and
+  separately signs the profile out everywhere: its tabs close,
   then its engine store is removed through the delete's release path (else
   at the next start); the folder, site files and chats stay. The first
   per-profile read moves the old shared history into the default profile

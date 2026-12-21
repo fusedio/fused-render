@@ -37,9 +37,12 @@ def _shortcut(client, **body):
 
 
 def _get(client):
+    """GET's two lists (its `signin_hosts` checked and set aside)."""
     r = client.get("/api/browser/history")
     assert r.status_code == 200
-    return r.json()
+    data = r.json()
+    assert "accounts.google.com" in data.pop("signin_hosts")
+    return data
 
 
 def test_a_visit_is_created_then_bumped_and_counts_typed(client):
@@ -245,3 +248,43 @@ def test_a_stalled_path_check_keeps_its_shortcut(client, home, monkeypatch):
         assert [s["text"] for s in _get(client)["shortcuts"]] == ["s"]  # fail open; the gone one hides
     finally:
         release.set()
+
+
+# ---- what is stored, what is offered (D1742) -------------------------------------
+
+
+def test_a_search_results_url_is_stored_trimmed_and_counted_once(client):
+    tracked = ("https://www.google.com/search?q=fused+render&sca_esv=abc&sxsrf=AE3"
+               "&ei=XYZ&ved=0ahUKE&gs_lp=Egdnd3M&uact=5&oq=fused&udm=2#ip=1")
+    _visit(client, url=tracked, title="fused render - Google Search")
+    _visit(client, url="https://www.google.com/search?q=fused+render&ei=OTHER&udm=2", typed=True)
+    [v] = _get(client)["visits"]
+    assert v["url"] == "https://www.google.com/search?q=fused+render&udm=2"
+    assert (v["count"], v["typed"]) == (2, 1)
+    stored = json.loads(open(_file()).read())["visits"]
+    assert [x["url"] for x in stored] == ["https://www.google.com/search?q=fused+render&udm=2"]
+
+
+def test_untrimmed_rows_on_disk_merge_into_one(home):
+    os.makedirs(os.path.dirname(_file()), exist_ok=True)
+    with open(_file(), "w") as fh:
+        json.dump({"visits": [
+            {"url": "https://www.bing.com/search?q=cats&form=QBLH", "title": "old", "count": 2, "typed": 0, "last": 1.0},
+            {"url": "https://www.bing.com/search?q=cats&cvid=9", "title": "new", "count": 1, "typed": 1, "last": 2.0},
+        ]}, fh)
+    [v] = bh.history()["visits"]
+    assert v == {"url": "https://www.bing.com/search?q=cats", "title": "new", "count": 3, "typed": 1, "last": 2.0}
+
+
+def test_sign_in_pages_are_kept_but_never_offered(client):
+    signin = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fmail.google.com"
+    _visit(client, url=signin, title="Sign in - Google Accounts")
+    _visit(client, url="https://login.microsoftonline.com/common/oauth2", title="Sign in")
+    _visit(client, url="https://mail.google.com/mail/u/0/", title="Inbox")
+    _shortcut(client, text="acc", kind="url", href=signin, name="Sign in", sub="accounts.google.com")
+    got = _get(client)
+    assert [v["url"] for v in got["visits"]] == ["https://mail.google.com/mail/u/0/"]
+    assert got["shortcuts"] == []
+    # The file is the true record: the visits are still there.
+    stored = {v["url"] for v in bh.history()["visits"]}
+    assert signin in stored and "https://login.microsoftonline.com/common/oauth2" in stored

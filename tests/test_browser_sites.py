@@ -124,7 +124,8 @@ def test_first_visit_makes_the_file_with_the_visit(profile):
     assert out == {"site": {"key": "en.wikipedia.org", "path": path}}
     data = json.loads(open(path).read())
     assert data["v"] == 1 and data["site"] == "en.wikipedia.org"
-    assert data["title"] == "Cat - Wikipedia"
+    assert data["title"] == "en.wikipedia.org", "a deep page never names the site"
+    assert data["title_root"] is False
     assert data["first"] == 1000 and data["last"] == 1000
     assert data["last_url"] == "https://en.wikipedia.org/wiki/Cat"
     assert data["visits"] == [{"url": "https://en.wikipedia.org/wiki/Cat",
@@ -210,7 +211,8 @@ def test_an_empty_site_file_is_not_a_site_yet(profile):
 def test_strings_from_the_file_are_cleaned_on_read(profile):
     path = os.path.join(profile["path"], "x.com.fusedsite")
     with open(path, "w") as fh:
-        json.dump({"site": "x.com", "title": "Evil\u202eeman", "last_url": "javascript:1",
+        json.dump({"site": "x.com", "title": "Evil\u202eeman", "title_root": True,
+                   "last_url": "javascript:1",
                    "visits": [{"url": "https://a:b@x.com/", "title": "\x07t", "count": "3"},
                               "junk", {"url": "ftp://x.com/"}],
                    "chats": {"s1": {"trail": "nope"}, "": {}, "s2": "junk"}}, fh)
@@ -385,3 +387,170 @@ def test_reassign_profile(profile):
     sites.attach("sess-c", profile, "https://a.com/", now=0)
     sites.reassign_profile(profile["id"], "bp_aaaaaaaaaaaa")
     assert sites.web_record("sess-c")["profile"] == "bp_aaaaaaaaaaaa"
+
+
+# ---- what is stored (D1742): site titles, search trims, sign-in pass-through ---------
+
+
+def test_the_site_title_comes_from_its_front_page_only(profile):
+    sites.record_visit(profile, "https://www.reddit.com/r/x/comments/1/a_post/", "One post's headline", now=1)
+    data = _file(profile, "reddit.com")
+    assert (data["title"], data["title_root"]) == ("reddit.com", False)
+    sites.record_visit(profile, "https://www.reddit.com/", "Reddit - The heart of the internet", now=2)
+    sites.record_visit(profile, "https://www.reddit.com/r/y/", "r/y", now=3)
+    data = _file(profile, "reddit.com")
+    assert (data["title"], data["title_root"]) == ("Reddit - The heart of the internet", True)
+    # A front page with a query is no name for the site.
+    sites.record_visit(profile, "https://www.reddit.com/?feed=home", "Feed", now=4)
+    assert _file(profile, "reddit.com")["title"] == "Reddit - The heart of the internet"
+    # Per-visit titles are kept as they were.
+    assert {v["title"] for v in data["visits"]} >= {"One post's headline", "r/y"}
+
+
+def test_an_inbox_title_never_names_the_site(profile):
+    sites.record_visit(profile, "https://mail.google.com/mail/u/0/#inbox",
+                       "Inbox (3) - someone@example.com - Gmail", now=1)
+    data = _file(profile, "mail.google.com")
+    assert data["title"] == "mail.google.com"
+    assert "someone@example.com" not in json.dumps({k: data[k] for k in ("title", "site")})
+
+
+def test_an_old_file_with_a_deep_page_title_is_repaired(profile):
+    path = os.path.join(profile["path"], "reddit.com.fusedsite")
+    with open(path, "w") as fh:
+        json.dump({"v": 1, "site": "reddit.com", "title": "One post's headline",
+                   "visits": [{"url": "https://www.reddit.com/r/x/comments/1/", "title": "One post's headline",
+                               "count": 1, "last": 5}]}, fh)
+    assert (sites.read_file(path)["title"], sites.read_file(path)["title_root"]) == ("reddit.com", False)
+    sites.record_visit(profile, "https://www.reddit.com/r/z/", "Z", now=6)
+    on_disk = json.loads(open(path).read())
+    assert (on_disk["title"], on_disk["title_root"]) == ("reddit.com", False), "the next write repairs it"
+
+
+def test_an_old_file_with_a_front_page_title_keeps_it(profile):
+    path = os.path.join(profile["path"], "github.com.fusedsite")
+    with open(path, "w") as fh:
+        json.dump({"v": 1, "site": "github.com", "title": "GitHub",
+                   "visits": [{"url": "https://github.com/", "title": "GitHub", "count": 1, "last": 5},
+                              {"url": "https://github.com/a/b", "title": "a/b", "count": 1, "last": 4}]}, fh)
+    data = sites.read_file(path)
+    assert (data["title"], data["title_root"]) == ("GitHub", True)
+
+
+def test_an_empty_site_file_is_titled_with_its_key(profile):
+    path = sites.ensure_file(profile["path"], "google.com")
+    assert sites.read_file(path)["title"] == "google.com"
+
+
+@pytest.mark.parametrize("url, stored", [
+    ("https://www.google.com/search?q=cats&sca_esv=1&sxsrf=AE&ei=x&ved=0a&gs_lp=Eg&uact=5&oq=ca#ip=1",
+     "https://www.google.com/search?q=cats"),
+    ("https://www.google.co.uk/search?tbm=isch&q=cats&ved=1", "https://www.google.co.uk/search?tbm=isch&q=cats"),
+    ("https://www.google.com/search?q=a%26b&udm=14&client=safari", "https://www.google.com/search?q=a%26b&udm=14"),
+    ("https://www.bing.com/search?q=x&form=QBLH&sp=-1&cvid=abc", "https://www.bing.com/search?q=x"),
+    ("https://duckduckgo.com/?q=x&t=h_&ia=web", "https://duckduckgo.com/?q=x&ia=web"),
+    ("https://search.yahoo.com/search?p=x&fr=yfp-t&ei=UTF-8", "https://search.yahoo.com/search?p=x"),
+    # Not a results page: kept as given.
+    ("https://www.google.com/maps?q=x&ved=1", "https://www.google.com/maps?q=x&ved=1"),
+    ("https://www.google.com/webhp?hl=en&ei=1", "https://www.google.com/webhp?hl=en&ei=1"),
+    ("https://example.com/search?q=x&ei=1", "https://example.com/search?q=x&ei=1"),
+])
+def test_search_results_are_stored_trimmed(url, stored):
+    assert sites.clean_url(url) == stored
+
+
+def test_one_query_met_twice_is_one_visit_with_a_count(profile):
+    sites.record_visit(profile, "https://www.google.com/search?q=cats&ei=1&ved=a", "cats - Google Search", now=1)
+    sites.record_visit(profile, "https://www.google.com/search?q=cats&ei=2&ved=b", "cats - Google Search",
+                       now=1 + sites.THROTTLE_S)
+    data = _file(profile, "google.com")
+    assert [(v["url"], v["count"]) for v in data["visits"]] == [("https://www.google.com/search?q=cats", 2)]
+    assert data["last_url"] == "https://www.google.com/search?q=cats"
+
+
+def test_old_untrimmed_visits_merge_on_read(profile):
+    path = os.path.join(profile["path"], "google.com.fusedsite")
+    with open(path, "w") as fh:
+        json.dump({"site": "google.com", "visits": [
+            {"url": "https://www.google.com/search?q=cats&ei=1", "title": "a", "count": 2, "typed": 1, "last": 1},
+            {"url": "https://www.google.com/search?q=cats&ei=2", "title": "b", "count": 1, "typed": 0, "last": 3}]}, fh)
+    [v] = sites.read_file(path)["visits"]
+    assert v == {"url": "https://www.google.com/search?q=cats", "title": "b", "count": 3, "typed": 1, "last": 3}
+
+
+@pytest.mark.parametrize("url, signin", [
+    ("https://accounts.google.com/v3/signin/identifier?continue=x", True),
+    ("https://ACCOUNTS.google.com./ServiceLogin", True),
+    ("https://accounts.youtube.com/accounts/SetSID", True),
+    ("https://login.microsoftonline.com/common/oauth2/v2.0/authorize", True),
+    ("https://login.live.com/", True),
+    ("https://appleid.apple.com/auth/authorize", True),
+    ("https://idmsa.apple.com/appleauth/auth/signin", True),
+    ("https://login.yahoo.com/", True),
+    ("https://mail.google.com/mail/u/0/", False),
+    ("https://myaccount.google.com/", False),
+    ("https://www.google.com/accounts", False),
+    ("https://github.com/login", False),
+    ("about:blank", False),
+])
+def test_sign_in_pages(url, signin):
+    assert sites.is_signin(url) is signin
+
+
+def test_a_sign_in_detour_never_settles_the_origin(profile):
+    """The owner's real case: a chat started on google.com, the reader signed
+    in, and the origin became accounts.google.com with a trail of sign-in
+    URLs. Now the sign-in pages pass through and Gmail is the origin."""
+    google = os.path.join(profile["path"], "google.com.fusedsite")
+    sites.attach("sess-g", profile, "https://www.google.com/", now=1)
+    sites.record_visit(profile, "https://www.google.com/", "Google", chat="sess-g", now=2)
+    out = sites.record_visit(profile, "https://www.google.com/search?q=gmail&sca_esv=1&ei=2&ved=3",
+                             "gmail - Google Search", chat="sess-g", now=3)
+    assert out["origin"] == {"path": google, "provisional": True, "changed": False}
+    for i, url in enumerate([
+            "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fmail.google.com&flowName=x",
+            "https://accounts.google.com/v3/signin/challenge/pwd?TL=abc",
+            "https://accounts.youtube.com/accounts/SetSID?ssdc=1",
+            "https://accounts.google.com/CheckCookie?continue=x"]):
+        out = sites.record_visit(profile, url, "Sign in - Google Accounts", chat="sess-g", now=4 + i)
+        assert out["origin"] == {"path": google, "provisional": True, "changed": False}
+        assert sites.web_record("sess-g")["last_url"] != url
+    out = sites.record_visit(profile, "https://mail.google.com/mail/u/0/#inbox",
+                             "Inbox (3) - someone@example.com - Gmail", chat="sess-g", now=10)
+    mail = os.path.join(profile["path"], "mail.google.com.fusedsite")
+    assert out["origin"] == {"path": mail, "provisional": False, "changed": True}
+    rec = sites.web_record("sess-g")
+    assert rec["origin"] == mail and rec["last_url"] == "https://mail.google.com/mail/u/0/#inbox"
+    assert rec["sites"] == ["google.com", "mail.google.com"]
+    chat = _file(profile, "mail.google.com")["chats"]["sess-g"]
+    assert [s["url"] for s in chat["trail"]] == ["https://www.google.com/",
+                                                 "https://www.google.com/search?q=gmail",
+                                                 "https://mail.google.com/mail/u/0/#inbox"]
+    assert chat["origin_url"] == "https://www.google.com/", "where the chat started"
+    # The sign-in host's own file is still written (its visits), with no chat.
+    acc = _file(profile, "accounts.google.com")
+    assert len(acc["visits"]) == 3 and acc["chats"] == {}
+    assert acc["title"] == "accounts.google.com"
+    assert _file(profile, "mail.google.com")["title"] == "mail.google.com"
+
+
+def test_a_sign_in_page_after_the_origin_settled_joins_nothing(profile):
+    sites.attach("sess-s", profile, "https://github.com/", now=1)
+    sites.record_visit(profile, "https://login.microsoftonline.com/common/oauth2", "Sign in", chat="sess-s", now=2)
+    rec = sites.web_record("sess-s")
+    assert rec["last_url"] == "https://github.com/"
+    trail = _file(profile, "github.com")["chats"]["sess-s"]["trail"]
+    assert [s["url"] for s in trail] == ["https://github.com/"]
+
+
+def test_a_chat_started_on_a_sign_in_page_is_provisional(profile):
+    out = sites.attach("sess-a", profile, "https://accounts.google.com/ServiceLogin?x=1", now=1)
+    google = os.path.join(profile["path"], "google.com.fusedsite")
+    assert out == {"origin": {"path": google, "provisional": True}}
+    rec = sites.web_record("sess-a")
+    assert rec["last_url"] == "" and rec["sites"] == []
+    chat = _file(profile, "google.com")["chats"]["sess-a"]
+    assert chat["trail"] == [] and chat["origin_url"] == ""
+    out = sites.record_visit(profile, "https://drive.google.com/drive/my-drive", "My Drive", chat="sess-a", now=2)
+    assert out["origin"]["provisional"] is False
+    assert out["origin"]["path"] == os.path.join(profile["path"], "drive.google.com.fusedsite")
