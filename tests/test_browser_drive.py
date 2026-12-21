@@ -61,11 +61,38 @@ def test_run_validates_before_touching_the_app():
         assert exc.value.status == status, body
 
 
-def test_run_without_a_tab_on_screen_says_to_open_one():
+@pytest.mark.parametrize("body", [{"op": "read"}, {"op": "back"}, {"op": "click", "ref": "sb1"},
+                                  {"op": "type", "ref": "sb1", "text": "x"}])
+def test_without_a_page_the_model_is_told_to_open_one(body):
     with pytest.raises(drive.Refused) as exc:
-        drive.run({"op": "read"}, main=lambda fn: None, own_origin=OWN)
-    assert exc.value.status == 409
-    assert "open a browser tab" in str(exc.value)
+        drive.run(body, main=lambda fn: None, own_origin=OWN)
+    assert exc.value.status == 409 and str(exc.value) == drive.NO_PAGE
+
+
+class _FakeOwner:
+    def __init__(self, url):
+        self.url = url
+
+    def view_state(self, vid):
+        return {"url": self.url, "loading": False, "back": False}
+
+
+@pytest.mark.parametrize("url", [None, "about:blank"])
+def test_a_blank_tab_is_no_page_for_read(url):
+    owner = _FakeOwner(url)
+
+    def main(fn):
+        return (owner, "w1") if fn is drive._on_screen else fn()
+
+    with pytest.raises(drive.Refused) as exc:
+        drive.run({"op": "read"}, main=main, own_origin=OWN)
+    assert str(exc.value) == drive.NO_PAGE
+
+
+def test_open_with_no_window_says_so():
+    with pytest.raises(drive.Refused) as exc:
+        drive.run({"op": "open", "url": "https://example.com/"}, main=lambda fn: None, own_origin=OWN)
+    assert exc.value.status == 409 and str(exc.value) == drive.NO_WINDOW
 
 
 # ---- the snapshot ---------------------------------------------------------------------
@@ -209,11 +236,11 @@ def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
 
 
 def test_browser_tool_refusal_is_a_tool_error(tmp_path):
-    stub = _Stub(409, {"error": drive.NO_TAB})
+    stub = _Stub(409, {"error": drive.NO_PAGE})
     s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin})
     try:
         payload, is_error = _call(s, "browser_read")
-        assert is_error and "open a browser tab" in payload["error"]
+        assert is_error and "browser_open" in payload["error"]
     finally:
         s.close()
         stub.close()
@@ -247,11 +274,90 @@ def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
     run_dir.mkdir()
     for kw, offered in [({}, expected), ({"handoff_dir": str(tmp_path / "h")}, False),
                         ({"approve": False}, False)]:
-        path = agent._write_mcp_config(str(run_dir), pane=False, **kw)
+        path = agent._write_mcp_config(str(run_dir), pane=False, chat_id="sess-1", **kw)
         env = json.load(open(path))["mcpServers"][agent.PERMISSION_SERVER]["env"]
         assert ("FUSED_RENDER_BROWSER_ORIGIN" in env) is offered, kw
+        assert env.get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if offered else None), kw
 
 
 def test_browser_tools_are_never_pre_allowed():
     src = open(os.path.join(os.path.dirname(drive.__file__), "claude_agent", "agent.py")).read()
     assert "browser_read" not in src and "browser_open" not in src
+
+
+# ---- the "being driven" mark ---------------------------------------------------------------
+
+
+def test_marks_one_stretch_for_a_run_of_calls():
+    m = drive.Marks()
+    assert m.start("t") is True          # the mark goes on
+    g1 = m.end("t")
+    assert m.start("t") is False         # a call within the tail: still on
+    assert m.expire("t", g1) is False    # the first call's tail: a call is running
+    g2 = m.end("t")
+    assert m.expire("t", g1) is False    # stale tail
+    assert m.expire("t", g2) is True     # the last call's tail: off
+    assert m.expire("t", g2) is False    # once
+    assert m.start("t") is True          # a new stretch
+
+
+def test_marks_are_per_tab():
+    m = drive.Marks()
+    m.start("a")
+    ga = m.end("a")
+    assert m.start("b") is True
+    assert m.expire("a", ga) is True
+    gb = m.end("b")
+    assert m.expire("b", gb) is True
+
+
+# ---- a chat is bound to its tab ------------------------------------------------------------
+
+
+class _Owner:
+    def __init__(self, views):
+        self.views = set(views)
+
+    def has_view(self, vid):
+        return vid in self.views
+
+
+def _main(fn):
+    return fn()
+
+
+def test_a_bound_chat_goes_to_its_tab_until_it_closes():
+    drive._BOUND.clear()
+    owner = _Owner({"w1"})
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    tab = drive._bound_tab(_main, "s1", "read")
+    assert tab is not None and tab.vid == "w1" and tab.owner is owner
+    assert drive._bound_tab(_main, "s2", "read") is None       # another chat: not bound
+    owner.views.clear()                                          # the tab closed
+    with pytest.raises(drive.Refused) as exc:
+        drive._bound_tab(_main, "s1", "click")
+    assert exc.value.status == 409 and str(exc.value) == drive.GONE
+    assert "s1" not in drive._BOUND                              # the next open binds anew
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    owner.views.clear()
+    assert drive._bound_tab(_main, "s1", "open") is None
+
+
+def test_bindings_are_capped_oldest_first():
+    drive._BOUND.clear()
+    owner = _Owner(set())
+    for i in range(drive.MAX_BOUND + 3):
+        drive._bind("s%d" % i, drive._Tab(owner, "w%d" % i, _main))
+    assert len(drive._BOUND) == drive.MAX_BOUND and "s0" not in drive._BOUND
+    drive._BOUND.clear()
+
+
+def test_the_tool_server_names_its_chat(tmp_path):
+    stub = _Stub()
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_BROWSER_CHAT": "sess-1"})
+    try:
+        _call(s, "browser_read")
+        assert stub.requests[-1][2] == {"op": "read", "chat": "sess-1"}
+    finally:
+        s.close()
+        stub.close()

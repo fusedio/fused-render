@@ -2466,6 +2466,8 @@ export default function WorkspaceHost({
           appendTab: (url) => live.current.appendTab(url),
           closeTab: (id) => live.current.close(id),
           openPage: (url) => live.current.open(url, { newTab: true }),
+          // The strip redraws a driven tab's mark (D1745).
+          driveChanged: () => rerender(),
         })
       : null;
     browserCtl.current = browser;
@@ -2654,6 +2656,7 @@ export default function WorkspaceHost({
     deskApps ??= currentApps(readDesk());
     return deskAppOfEntryUrl(t.url, deskApps);
   };
+  const drivenTabs = browserCtl.current?.drivenTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2672,6 +2675,7 @@ export default function WorkspaceHost({
       // other tab has one.
       closable: !t.pinned,
       ...(notes ? { notes } : {}),
+      ...(drivenTabs?.has(id) ? { driven: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host

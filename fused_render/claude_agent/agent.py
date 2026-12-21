@@ -3253,6 +3253,8 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         # same shape as the terminal one. Only where the approval card asks
         # (they are never pre-allowed), and never in a read-only breakout.
         server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
+        # Which chat calls: its calls stay on the tab it drives (D1745).
+        server_env["FUSED_RENDER_BROWSER_CHAT"] = chat_id or ""
     if s3:
         # The switch for the S3 tools (permission_server.S3_*), same
         # shape as the terminal one, plus where this run's saved ranges go.

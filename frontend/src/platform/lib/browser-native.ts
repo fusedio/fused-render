@@ -64,7 +64,9 @@ export type BrowserNavStep = "back" | "forward" | "reload" | "stop" | "zoom_in" 
 export type BrowserNativeMessage =
   | { op: "hello"; v: number; keys: string[] }
   | { op: "bye" }
-  | { op: "sync"; dpr: number; views: BrowserSyncView[] }
+  /** `front`: the view of the browser tab the window shows, even while a
+   *  picture or the host's UI stands in for it (D1745); null when none. */
+  | { op: "sync"; dpr: number; views: BrowserSyncView[]; front?: string | null }
   | { op: "nav"; id: string; do: "load"; url: string }
   | { op: "nav"; id: string; do: BrowserNavStep }
   | { op: "focus"; id: string | null }
@@ -101,7 +103,9 @@ export type BrowserNativeEvent =
   | { type: "close"; id: string }
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
-  | { type: "key"; n: number; combo: string };
+  | { type: "key"; n: number; combo: string }
+  /** The chat's browser tools are driving this view (`on`), or let go (D1745). */
+  | { type: "drive"; id: string; on: boolean };
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -142,6 +146,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    case "drive":
+      return isViewId(d.id) ? { type: "drive", id: d.id, on: bool(d.on) } : null;
     default:
       return null;
   }

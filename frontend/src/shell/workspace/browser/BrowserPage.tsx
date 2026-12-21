@@ -58,6 +58,7 @@ import {
   annRoundOn,
   browserPageUrl,
   chatOf,
+  DRIVEN_PHRASE,
   failReason,
   fieldAddress,
   frameFocusTarget,
@@ -148,6 +149,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(false);
+  // The chat's browser tools are driving this tab (D1745): the bar says so.
+  const [driven, setDriven] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [status, setStatus] = useState<Status>(OK);
@@ -374,6 +377,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "shot":
         onShot.current(e);
+        return;
+      case "drive":
+        setDriven(e.on);
         return;
       default:
         // `close`: the host closes this tab.
@@ -1020,6 +1026,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
+      {driven && (
+        <div className="browser-drive-bar" role="status">
+          {DRIVEN_PHRASE}
+        </div>
+      )}
       <div id="content" className="browser-content">
         <div
           ref={slotRef}

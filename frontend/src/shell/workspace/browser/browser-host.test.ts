@@ -493,3 +493,42 @@ describe("the sync loop", () => {
     h.done();
   });
 });
+
+describe("the drive mark (D1745)", () => {
+  test("a driven view marks its tab until native lets go, its page hears both", () => {
+    let changed = 0;
+    const { ctl, port, frameWin, events } = harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
+    (ctl as unknown as { host: { driveChanged?: () => void } }).host.driveChanged = () => changed++;
+    ctl.attach(frameWin, port);
+    expect(ctl.drivenTabs().size).toBe(0);
+    ctl.onNative({ type: "drive", id: "w1", on: true });
+    ctl.onNative({ type: "drive", id: "w1", on: true });
+    expect([...ctl.drivenTabs()]).toEqual(["t2"]);
+    ctl.onNative({ type: "drive", id: "w1", on: false });
+    expect(ctl.drivenTabs().size).toBe(0);
+    expect(changed).toBe(2);
+    expect(events.filter((e) => e.type === "drive").map((e) => (e as { on: boolean }).on)).toEqual([true, true, false]);
+    ctl.dispose();
+  });
+
+  test("a closed or detached view leaves no mark behind", () => {
+    const { ctl, port, frameWin } = harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
+    ctl.attach(frameWin, port);
+    ctl.onNative({ type: "drive", id: "w1", on: true });
+    ctl.detach(frameWin, "w1");
+    expect(ctl.drivenTabs().size).toBe(0);
+    ctl.attach(frameWin, port);
+    ctl.onNative({ type: "drive", id: "w1", on: true });
+    ctl.onNative({ type: "close", id: "w1" });
+    expect(ctl.drivenTabs().size).toBe(0);
+    ctl.dispose();
+  });
+
+  test("a page that attaches while its view is driven wears the mark at once", () => {
+    const { ctl, port, frameWin, events } = harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
+    ctl.onNative({ type: "drive", id: "w1", on: true });
+    ctl.attach(frameWin, port);
+    expect(events).toEqual([{ type: "drive", id: "w1", on: true }]);
+    ctl.dispose();
+  });
+});

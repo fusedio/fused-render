@@ -520,3 +520,7 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
     return false;
   }
 }
+
+/** What a tab the chat's browser tools drive says of it: its strip dot's
+ *  caption and its page's bar (D1745). */
+export const DRIVEN_PHRASE = "Claude is using this tab";

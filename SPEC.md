@@ -15349,9 +15349,20 @@ links go to the default browser (§12), and nothing of this section is drawn.
   `browser_read`, `browser_open` (http(s) only, never the app's own address),
   `browser_click` and `browser_type` (by an element ref from the last
   snapshot; never a password field) and `browser_back`. "On screen" is the
-  shown tab of the key window, else the main, else the frontmost; with none,
-  the tool says to ask the person to open one. Each call answers a snapshot
+  shown tab of the key window, else the main, else the frontmost, counted
+  while its picture or the host's UI stands in for it. `browser_open` loads
+  in that tab, a blank one included; with no browser tab on screen it shows
+  the address as a tab (the one already on it, else a new one). The others
+  need a page: on a blank tab or none they tell the model to call
+  `browser_open` first. Each call answers a snapshot
   (address, title, visible text up to 12,000 characters, up to 80 elements
   with refs); `fused_render/browser_drive.py` documents its shape. Page text
   reaches the model only through such a call, and is untrusted data; the
-  chat's first note still names only the profile and site (BT-16) (D1745).
+  chat's first note still names only the profile and site (BT-16). While
+  a call runs, and for 4 s after the last one, the driven tab wears a dot on
+  its icon's lower corner in the strip (shown or not) and its page a line
+  under the bar, "Claude is using this tab". A chat is bound to the tab
+  its first successful call acted on: its later calls go there even while
+  the person is on another tab (a background view: pages load and calls
+  answer, its timers throttled); when that tab is closed the call says so
+  and `browser_open` binds a new one (D1745).
