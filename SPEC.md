@@ -15466,3 +15466,17 @@ links go to the default browser (§12), and nothing of this section is drawn.
   "Compare what I opened"; the Browser expert's most confirmed note for the
   site offers "Use what worked before". A tap sends the chip's prompt as a
   message; while a turn runs they are disabled (D1748).
+- **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
+  while this run's engine started without profiles (`restart` in
+  `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
+  finish turning on Browser tabs?" — "Profiles and sign-ins start working
+  after a restart. Your tabs and chats come back as they were." (plus "N
+  chats are still working; they continue after the restart." when some
+  are) — Restart now / Later. Restart now relaunches the same version
+  through `<scheme>://relaunch?reason=browser` (`app.begin_relaunch`, which
+  a process with profiles live ignores); windows come back from the quit's
+  snapshot and session hosts outlive the quit. Later keeps today's state:
+  the settings row shows "Restart the app to use profiles." with a Restart
+  now button, and a browser tab's bar shows "Restart Fused Render to use
+  profiles" with the same action where the profile circle would be. Nothing
+  restarts without the click; turning Browser tabs off asks nothing (D1749).

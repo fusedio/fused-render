@@ -6354,3 +6354,7 @@ Amended by D1748.
 Amends D1745.
 - **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
 - **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
+
+## D1749: Turning Browser tabs on mid-run asks to restart for profiles (2026-12-21)
+- **Decision.** Switching Browser tabs on while this run's engine started without profiles asks at once: "Restart to finish turning on Browser tabs?", Restart now / Later. Restart now is the existing same-version relaunch (`relaunch?reason=browser`, ignored by a process with profiles live): windows come back from the snapshot, running chats continue in their hosts. Later keeps today's state; the settings row and every browser tab's bar then carry the line and a Restart now. Never without the click; turning it off asks nothing.
+- **Why.** Owner, 2026-12-21, after a teammate opened a tab with no profile circle: "when we turn the flag on i think we should restart it as well".

@@ -5,6 +5,7 @@
 // in a split, an open composer) and reads the flag from its own module cache,
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
+import { useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
@@ -38,7 +39,27 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@platform/shadcn/ui/button";
-import { profilesNeedRestart, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import {
+  profilesNeedRestart,
+  profilesOn,
+  profilesState,
+  refreshProfiles,
+  restartForProfiles,
+  runningChatsLine,
+  shouldAskRestart,
+  useBrowserProfilesWhile,
+} from "@platform/lib/browser-profiles";
+import { readTasksRows } from "@shell/tasksPulse";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@platform/shadcn/ui/alert-dialog";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
@@ -268,31 +289,75 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   // switch is on: off, Settings never asks the server about profiles.
   const on = prefs.browser_tabs?.enabled === true;
   const profiles = useBrowserProfilesWhile(on);
+  // Switched on after this run's engine started without profiles (D1749):
+  // ask to restart at once; "Later" reloads into tabs without profiles.
+  const [ask, setAsk] = useState<string | null>(null);
+  const reloadTop = () => {
+    try {
+      (window.top ?? window).location.reload();
+    } catch {
+      window.location.reload();
+    }
+  };
+  const restartNeeded = !!profiles && profilesNeedRestart(profiles);
   return (
-    <PrefToggleRow
-      id="browser-tabs"
-      checked={on}
-      // Turned on after this run's engine started: profiles wait for the
-      // next start (the one-time sign-in copy runs before the engine, D1741).
-      status={profiles && profilesNeedRestart(profiles) ? "Restart the app to use profiles." : undefined}
-      controlLead={
-        profiles &&
-        profilesOn(profiles) && (
-          <Button variant="outline" size="sm" onClick={() => openProfileDialog({ kind: "manage" })}>
-            Profiles
-          </Button>
-        )
-      }
-      put={putBrowserTabsEnabled}
-      after={() => {
-        try {
-          (window.top ?? window).location.reload();
-        } catch {
-          window.location.reload();
+    <>
+      <PrefToggleRow
+        id="browser-tabs"
+        checked={on}
+        // Turned on after this run's engine started: profiles wait for the
+        // next start (the one-time sign-in copy runs before the engine, D1741).
+        status={restartNeeded ? "Restart the app to use profiles." : undefined}
+        controlLead={
+          restartNeeded ? (
+            <Button variant="outline" size="sm" onClick={() => restartForProfiles()}>
+              Restart now
+            </Button>
+          ) : (
+            profiles &&
+            profilesOn(profiles) && (
+              <Button variant="outline" size="sm" onClick={() => openProfileDialog({ kind: "manage" })}>
+                Profiles
+              </Button>
+            )
+          )
         }
-      }}
-      onChange={onChange}
-    />
+        put={putBrowserTabsEnabled}
+        after={async (next) => {
+          const now = next.browser_tabs?.enabled === true;
+          if (now && !on) {
+            await refreshProfiles().catch(() => {});
+            if (shouldAskRestart(on, now, profilesState())) {
+              const running = readTasksRows().filter((r) => r.status === "in_progress").length;
+              setAsk("Profiles and sign-ins start working after a restart. Your tabs and chats come back as they were." + runningChatsLine(running));
+              return;
+            }
+          }
+          reloadTop();
+        }}
+        onChange={onChange}
+      />
+      <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o && ask !== null) { setAsk(null); reloadTop(); } }}>
+        <AlertDialogContent data-browser-restart="1">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Restart to finish turning on Browser tabs?</AlertDialogTitle>
+            <AlertDialogDescription>{ask}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Later</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                setAsk(null);
+                restartForProfiles();
+              }}
+            >
+              Restart now
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

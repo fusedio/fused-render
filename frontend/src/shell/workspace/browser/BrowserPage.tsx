@@ -50,7 +50,8 @@ import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hid
 import { navigateUrl } from "@platform/lib/router";
 import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { getBrowserSite } from "@platform/lib/api";
-import { profileById, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { displayName } from "@platform/lib/flavor";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
@@ -1031,6 +1032,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
         {/* An untouched start page is a blank tab to the circle: another
             profile switches it in place. */}
+        {/* Browser tabs switched on after this run's engine started (D1749):
+            one quiet line where the profile circle would be. */}
+        {profilesNeedRestart(profiles) && (
+          <span className="browser-restart-line" role="status">
+            <span className="browser-restart-text">Restart {displayName()} to use profiles</span>
+            <button type="button" className="btn btn-secondary browser-restart-btn" onClick={() => restartForProfiles()}>
+              Restart now
+            </button>
+          </span>
+        )}
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
