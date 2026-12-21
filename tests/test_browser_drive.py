@@ -15,7 +15,8 @@ from fused_render import browser_drive as drive
 from test_claude_terminal_tools import _call, _server
 
 BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
-                                              "scroll", "hover", "back", "forward", "wait")]
+                                              "scroll", "hover", "back", "forward", "wait",
+                                              "highlight")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -452,3 +453,14 @@ def test_sensitive_fields_cover_passwords_and_cards():
     js = drive._SENSITIVE_FN
     for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code"):
         assert hint in js
+
+
+def test_highlight_args_and_overlay_rules():
+    assert drive.check_args("highlight", {"ref": "sb3", "label": "  Type your password here  "}) == {
+        "ref": "sb3", "label": "Type your password here"}
+    assert drive.check_args("highlight", {"text": "Pay now"}) == {"text": "Pay now", "label": ""}
+    with pytest.raises(drive.Refused):
+        drive.check_args("highlight", {})
+    js = drive._HIGHLIGHT_FN
+    assert "'pointer-events', 'none'" in js and "aria-hidden" in js and "attachShadow({mode: 'closed'})" in js
+    assert "<style" not in js and str(drive.MARK_LINGER_MS) in js and "pointerdown" in js
