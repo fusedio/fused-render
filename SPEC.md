@@ -15421,8 +15421,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
-  answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  answer, its timers throttled); when that tab is closed every call says
+  so until `browser_open` makes a new one, never the tab the person has in front. `browser_screenshot` answers the tab
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
   one-time-code or PIN field that holds anything (in shadow roots and

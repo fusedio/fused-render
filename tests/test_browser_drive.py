@@ -350,10 +350,77 @@ def test_a_bound_chat_goes_to_its_tab_until_it_closes():
     with pytest.raises(drive.Refused) as exc:
         drive._bound_tab(_main, "s1", "click")
     assert exc.value.status == 409 and str(exc.value) == drive.GONE
-    assert "s1" not in drive._BOUND                              # the next open binds anew
+    assert drive._bound_tab(_main, "s1", "open") is None         # the next open binds anew
     drive._bind("s1", drive._Tab(owner, "w1", _main))
     owner.views.clear()
     assert drive._bound_tab(_main, "s1", "open") is None
+
+
+class _Reached(Exception):
+    """`run` settled on a tab."""
+
+
+def _landing(monkeypatch, owner, on_screen, chat_tabs=None):
+    """`run` up to the tab it settles on -> that tab's view id."""
+    chat_tabs = chat_tabs or {}
+    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(owner, on_screen, main))
+    monkeypatch.setattr(drive, "_chat_tab", lambda main, chat: (
+        drive._Tab(owner, chat_tabs[chat], main) if chat in chat_tabs else None))
+    monkeypatch.setattr(drive, "_open_new", lambda main, url: drive._Tab(owner, "new", main))
+    monkeypatch.setattr(drive, "_with_page", lambda tab: tab)
+    monkeypatch.setattr(drive, "_another_chats", lambda tab, chat: False)
+
+    def land(op, **args):
+        def reached(self, chat=""):
+            raise _Reached(self.vid)
+        monkeypatch.setattr(drive._Tab, "mark", reached)
+        with pytest.raises(_Reached) as exc:
+            drive.run({"op": op, "chat": "s1", **args}, main=_main, own_origin="")
+        return str(exc.value)
+    owner.take_person_log = lambda vid: []
+    return land
+
+
+def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
+    drive._BOUND.clear()
+    owner = _Owner({"w1", "mail"})
+    land = _landing(monkeypatch, owner, "mail")
+    assert land("read") == "mail"                                # never bound: the tab on screen
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    owner.views.discard("w1")
+    for op in ("read", "read", "back"):                          # a retry is refused as the first was
+        with pytest.raises(drive.Refused) as exc:
+            drive.run({"op": op, "chat": "s1"}, main=_main, own_origin="")
+        assert str(exc.value) == drive.GONE
+    assert land("open", url="https://a.test/") == "new"          # not loaded over the tab on screen
+    with pytest.raises(drive.Refused):                           # that open never finished: still no tab
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+    owner.views.add("new")
+    drive._bind("s1", drive._Tab(owner, "new", _main))
+    assert land("read") == "new"
+    drive._BOUND.clear()
+
+
+def test_a_chat_whose_tab_closed_may_return_to_the_tab_it_started_on(monkeypatch):
+    drive._BOUND.clear()
+    owner = _Owner({"home", "mail"})
+    land = _landing(monkeypatch, owner, "mail", {"s1": "home"})
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    with pytest.raises(drive.Refused):
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+    assert land("read") == "home"
+    drive._BOUND.clear()
+
+
+def test_a_new_tab_is_never_the_one_already_on_screen(monkeypatch):
+    owner = _Owner({"mail"})
+    owner.view_ids = lambda: list(owner.views)
+    owner.open_shown = lambda url: True
+    shown = iter(["mail", "mail", "new"])                        # the host takes a moment to show it
+    monkeypatch.setattr(drive, "_front_window", lambda: owner)
+    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(owner, next(shown), main))
+    monkeypatch.setattr(drive.time, "sleep", lambda s: None)
+    assert drive._open_new(_main, "https://a.test/").vid == "new"
 
 
 def test_bindings_are_capped_oldest_first():

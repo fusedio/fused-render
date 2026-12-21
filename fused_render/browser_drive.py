@@ -38,8 +38,9 @@ tool server runs for). A chat started on a browser tab acts on that tab
 (the one whose address carries `chat=<session>`, as the host's sync says),
 whatever tab is on screen; a chat with none acts on the tab on screen, else
 a new one. That chat's first successful call binds it to the tab it acted on; its later calls go to that tab even when the person has
-switched to another tab or the view is hidden. When that tab is closed, the
-next call says so (GONE) and `open` binds a new one.
+switched to another tab or the view is hidden. When that tab is closed,
+every call says so (GONE) until `open` makes the chat a new one: a chat that
+lost its tab never moves to the one the person has in front.
 
 THE PERSON MAY USE THE PAGE AT ANY TIME. What they did in the chat's tab
 since its last call (their own clicks and keys: the app sees real input
@@ -1012,18 +1013,21 @@ def _find_tab(main) -> "_Tab | None":
 
 #: chat -> (weakref to its window's `BrowserViews`, view id), newest last.
 _BOUND: dict = {}
+#: What `_BOUND` holds for a chat whose tab was closed, until it opens another.
+_CLOSED = (lambda: None, "")
 
 
 def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     """The tab ``chat`` is bound to, or None (not bound). Its tab closed:
-    the binding goes, and anything but `open` is refused with GONE."""
+    `_CLOSED` is held in its place (`run` keeps the chat off the tab on
+    screen), and this call, unless an `open`, is refused with GONE."""
     held = _BOUND.get(chat) if chat else None
-    if held is None:
+    if held is None or held is _CLOSED:
         return None
     owner = held[0]()
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
-    _BOUND.pop(chat, None)
+    _BOUND[chat] = _CLOSED
     if op != "open":
         raise Refused(GONE, 409)
     return None
@@ -1229,16 +1233,18 @@ def _with_page(tab: "_Tab | None") -> "_Tab":
 
 
 def _open_new(main, url: str) -> "_Tab":
-    """No browser tab on screen: the window's host shows ``url`` as a tab
-    (as a link from the app does), and the view it makes is the tab."""
+    """A tab of the chat's own: the window's host shows ``url`` as a new tab
+    (as a link from the app does), and the view it makes is the tab, never
+    one that was there before."""
     owner = main(_front_window)
+    before = set(main(owner.view_ids)) if owner is not None else set()
     if owner is None or not main(lambda: owner.open_shown(url)):
         raise Refused(NO_WINDOW, 409)
     deadline = time.monotonic() + NEW_TAB_TIMEOUT_S
     while time.monotonic() < deadline:
         time.sleep(0.2)
         tab = _find_tab(main)
-        if tab is not None:
+        if tab is not None and not (tab.owner is owner and tab.vid in before):
             return tab
     raise Refused("The browser tab did not open in time; try again.", 504)
 
@@ -1283,7 +1289,10 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         chat = body.get("chat")
         chat = chat if isinstance(chat, str) and _CHAT_RE.match(chat) else ""
         tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
-        if tab is None:
+        if tab is None and _BOUND.get(chat) is _CLOSED:
+            if op != "open":
+                raise Refused(GONE, 409)
+        elif tab is None:
             tab = _find_tab(main)
             if tab is not None and op == "open" and _another_chats(tab, chat):
                 tab = None  # never load over another chat's tab: this chat gets its own
