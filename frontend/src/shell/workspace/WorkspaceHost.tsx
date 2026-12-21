@@ -105,8 +105,6 @@ import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { browserPageUrl, chatOf, keptOf, profileOf, webUrlOf } from "./browser/browser-lib";
-import { webChatHref } from "@shell/claude-rail/claude-rail-lib";
-import { railOnLeft } from "@platform/lib/rail-side";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
@@ -1766,11 +1764,9 @@ export default function WorkspaceHost({
     }
   };
 
-  // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
-  // null: no chat there, or one that is no web chat.
-  // A CHAT OPENED FOR A SITE (default D8): every door to a web chat's tab
-  // (`/browser?…&chat=<session>`: the rail, a Tasks row, Recents, a door in
-  // the panel) puts its origin site file in Recents.
+  // A CHAT OPENED FOR A SITE (default D8): every open of a web chat's tab
+  // (`/browser?…&chat=<session>`: a left rail ring, a Tasks row's double-click
+  // or Open, a place tag) puts its origin site file in Recents.
   const noteWebChatSite = (url: string) => {
     if (!isBrowserUrl(url)) return;
     const sid = chatOf(url);
@@ -1779,28 +1775,14 @@ export default function WorkspaceHost({
     if (row?.web && isSiteFile(row.target)) noteSiteOpened(row.target);
   };
 
+  // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
+  // null: no chat there, or one that is no web chat.
   const panelWebProfile = (): string | null => {
     const v = parseRight(st.right);
     const sid = v?.kind === "chat" ? new URLSearchParams(v.query).get("session_id") : null;
     if (!sid) return null;
     const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
     return row?.web?.profile ?? null;
-  };
-
-  // A WEB CHAT OPENED BY ITS DOOR (D1742, BT-16; contract §5): the tab
-  // attached to it is shown, else one opens on its last page in its profile
-  // (workspace-lib `planWebChatOpen`). Not over the Tasks page beside a rail
-  // on the right (it stays put, as `showPlaceTab` keeps it), and not for a
-  // row the pulse does not know as a web chat.
-  const openWebChatTab = (view: RightView | null) => {
-    if (!view || view.kind !== "chat" || !browserCtl.current) return;
-    const sid = new URLSearchParams(view.query).get("session_id");
-    if (!sid) return;
-    const active = st.tabs.get(st.active)?.url ?? "";
-    if (isTasksUrl(active) && !railOnLeft()) return;
-    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
-    const href = row ? webChatHref(row) : null;
-    if (href) open(href, { newTab: true });
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
@@ -1838,10 +1820,11 @@ export default function WorkspaceHost({
       // it (a favourite that is a chat door) has nothing to ride
       // on: it goes here, as `open` takes it — or the next page opened at that
       // address would read as following the bookmark (WS-38).
+      // A WEB CHAT'S DOOR is a chat door like any other (D1742): the panel
+      // only; its tab comes with the doors that bring a chat's place
+      // (claude-rail `showPlaceTab`, `openPlaceAndChat`).
       if (place.side === "right") {
         takeArmedHandoff();
-        // A WEB CHAT'S DOOR (a Recent row, the search; D1742): its tab too.
-        openWebChatTab(place.view);
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {

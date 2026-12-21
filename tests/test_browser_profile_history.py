@@ -367,3 +367,77 @@ def test_reset_store_refusals(client):
     assert client.post("/api/browser/profiles/bp_0123456789ab/reset-store").status_code == 403
     assert client.post("/api/browser/profiles/bp_0123456789ab/reset-store", headers=H).status_code == 404
     assert client.post("/api/browser/profiles/nope/reset-store", headers=H).status_code == 404
+
+
+# ---- what is offered, what is listed (D1742 / D1743) ---------------------------------
+
+
+def test_sign_in_pages_are_listed_but_never_offered(client):
+    personal, _ = _two_profiles()
+    signin = "https://accounts.google.com/v3/signin/identifier?continue=x"
+    _visit(personal, "https://mail.google.com/mail/u/0/", "Inbox", now=NOW - 2)
+    _visit(personal, signin, "Sign in - Google Accounts", now=NOW - 1)
+    client.post("/api/browser/history/shortcut", headers=H, json={
+        "profile": personal["id"], "text": "acc", "kind": "url", "href": signin, "name": "Sign in"})
+    body = client.get("/api/browser/history", params={"profile": personal["id"]}).json()
+    assert [v["url"] for v in body["visits"]] == ["https://mail.google.com/mail/u/0/"]
+    assert body["shortcuts"] == []
+    assert "accounts.google.com" in body["signin_hosts"]
+    page = client.get("/api/browser/history", params={"profile": personal["id"], "limit": 50}).json()
+    assert [v["url"] for v in page["visits"]] == [signin, "https://mail.google.com/mail/u/0/"]
+
+
+def test_one_search_is_one_history_row_and_old_rows_merge(client):
+    personal, _ = _two_profiles()
+    _visit(personal, "https://www.google.com/search?q=cats&sca_esv=1&ei=a&ved=b", "cats", now=NOW - 5000)
+    _visit(personal, "https://www.google.com/search?q=cats&ei=c&gs_lp=d", "cats", now=NOW)
+    # A row written before the trim, by hand.
+    path = _file(personal, "google.com")
+    data = json.loads(open(path).read())
+    data["visits"].append({"url": "https://www.google.com/search?q=cats&sxsrf=old", "title": "cats",
+                           "count": 4, "typed": 0, "last": NOW - 9000})
+    with open(path, "w") as fh:
+        json.dump(data, fh)
+    page = client.get("/api/browser/history", params={"profile": personal["id"], "limit": 50}).json()
+    assert [(v["url"], v["count"]) for v in page["visits"]] == [("https://www.google.com/search?q=cats", 6)]
+    body = client.get("/api/browser/history", params={"profile": personal["id"]}).json()
+    assert [v["url"] for v in body["visits"]] == ["https://www.google.com/search?q=cats"]
+    # Forget from the History page takes the one row.
+    client.post("/api/browser/history/forget", headers=H,
+                json={"profile": personal["id"], "url": "https://www.google.com/search?q=cats"})
+    assert bph.index(personal["path"]) == []
+
+
+def test_forget_and_clear_keep_the_site_title_rule(client):
+    personal, _ = _two_profiles()
+    _visit(personal, "https://www.reddit.com/", "Reddit", now=NOW - 7200)
+    _visit(personal, "https://www.reddit.com/r/x/comments/1/", "One post's headline", now=NOW - 10)
+    path = _file(personal, "reddit.com")
+    data = sites.read_file(path)
+    data["chats"]["s1"] = {"started": NOW, "origin_url": "https://www.reddit.com/",
+                           "last_url": "https://www.reddit.com/", "trail": []}
+    sites.write_file(path, data)
+    # Forgetting a deep page keeps the front page's title.
+    client.post("/api/browser/history/forget", headers=H,
+                json={"profile": personal["id"], "url": "https://www.reddit.com/r/x/comments/1/"})
+    assert (sites.read_file(path)["title"], sites.read_file(path)["title_root"]) == ("Reddit", True)
+    _visit(personal, "https://www.reddit.com/r/y/", "Y", now=NOW - 5)
+    # Clearing the hour that held the front page leaves the site key.
+    client.post("/api/browser/history/clear", headers=H,
+                json={"profile": personal["id"], "since": NOW - 7300})
+    kept = json.loads(open(path).read())
+    assert (kept["title"], kept["title_root"]) == ("reddit.com", False) and "s1" in kept["chats"]
+
+
+def test_an_old_file_is_repaired_for_the_history_page_and_site_count(client):
+    personal, _ = _two_profiles()
+    path = os.path.join(personal["path"], "reddit.com.fusedsite")
+    with open(path, "w") as fh:
+        json.dump({"v": 1, "site": "reddit.com", "title": "One post's headline",
+                   "visits": [{"url": "https://www.reddit.com/r/x/", "title": "One post's headline",
+                               "count": 1, "last": NOW}]}, fh)
+    page = client.get("/api/browser/history", params={"profile": personal["id"], "limit": 50}).json()
+    assert [(v["url"], v["title"], v["site"]) for v in page["visits"]] == [
+        ("https://www.reddit.com/r/x/", "One post's headline", "reddit.com")]
+    assert sites.site_count(personal["path"]) == 1
+    assert sites.read_file(path)["title"] == "reddit.com"

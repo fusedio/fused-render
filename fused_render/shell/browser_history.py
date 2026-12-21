@@ -12,7 +12,11 @@ File shape::
                     "n": 2, "last": 1733400000.0}]}
 
 A visit is one http(s) url, never its ``user:password@`` (stripped before it
-is stored or matched). A visit counts once per THROTTLE_S unless typed: a
+is stored or matched); a search results page is stored with only the
+parameters that make its query (``browser_sites.trim_search``), so one query
+met twice is one visit with a count. Visits to a sign-in page
+(``browser_sites.is_signin``) are kept — this file is the true record — but GET
+leaves them out: the address-bar suggestions never offer one. A visit counts once per THROTTLE_S unless typed: a
 reload, a restored tab, a back/forward hop or a page's own url flip inside
 that window only refreshes ``last`` (and the title). A shortcut is what the user picked after typing
 ``text``: a web url (kind ``url``) or a same-origin page of this app (an app,
@@ -43,6 +47,7 @@ from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
 from fused_render.shell import storage
+from fused_render.shell.browser_sites import SIGNIN_HOSTS, is_signin, trim_search
 from fused_render.shell.recently_closed import plain_path
 
 router = APIRouter()
@@ -108,7 +113,7 @@ def clean_url(value) -> str | None:
     netloc = parts.netloc.rpartition("@")[2]
     if not netloc:
         return None
-    return url[:head] + netloc + url[head + len(parts.netloc):]
+    return trim_search(url[:head] + netloc + url[head + len(parts.netloc):])
 
 
 def clean_text(value, limit: int) -> str:
@@ -213,8 +218,17 @@ def _read(now: float | None = None) -> dict:
     raw_v, raw_s = data.get("visits"), data.get("shortcuts")
     visits: dict[str, dict] = {}
     for v in (clean_visit(r) for r in (raw_v if isinstance(raw_v, list) else [])):
-        if v is not None and (v["url"] not in visits or visits[v["url"]]["last"] < v["last"]):
+        if v is None:
+            continue
+        hit = visits.get(v["url"])
+        if hit is None:
             visits[v["url"]] = v
+            continue
+        # Two stored urls that are one now (a search page stored before it
+        # was trimmed): one visit, the counts added, the newest title.
+        newer = v if v["last"] > hit["last"] else hit
+        visits[v["url"]] = {**newer, "count": hit["count"] + v["count"],
+                            "typed": hit["typed"] + v["typed"]}
     shortcuts: dict[tuple, dict] = {}
     for s in (clean_shortcut(r) for r in (raw_s if isinstance(raw_s, list) else [])):
         key = (s["text"], s["href"]) if s is not None else None
@@ -319,6 +333,18 @@ def _saved(fn, *args) -> Any:
     return {"ok": True}
 
 
+def offered(data: dict) -> dict:
+    """What the address-bar suggestions may rank on: `data`'s visits and url
+    shortcuts minus every sign-in page (`browser_sites.is_signin`; D1742),
+    whichever store they came from, plus `signin_hosts` so the page leaves
+    its own fresh visits to them out too (omnibox-data)."""
+    return {**data,
+            "visits": [v for v in data["visits"] if not is_signin(v["url"])],
+            "shortcuts": [s for s in data["shortcuts"]
+                          if not (s["kind"] == "url" and is_signin(s["href"]))],
+            "signin_hosts": sorted(SIGNIN_HOSTS)}
+
+
 def _profile_folder(value) -> tuple[str | None, JSONResponse | None]:
     """A request's `profile` (D1743): its folder while browser profiles are
     live — an unknown id is the default profile's (contract §2). None (and
@@ -348,12 +374,15 @@ def _profile_folder(value) -> tuple[str | None, JSONResponse | None]:
 @router.get("/api/browser/history")
 def get_history(profile: str = "", q: str = "", before: float | None = None,
                 limit: int | None = None):
-    """Both lists, newest first; a shortcut whose path is gone is hidden.
+    """Both lists, newest first, as the address-bar suggestions rank them: a
+    shortcut whose path is gone is hidden, and so is every visit and url
+    shortcut on a sign-in page (`offered`).
 
     With `profile` while profiles are live (D1743, SPEC BT-17): that
     profile's own — from its domain files and its own picks. Asked with
     `q`, `before` or `limit` it is the History page's read instead: one page
-    of `{visits, next}`, newest first, searched by url and title."""
+    of `{visits, next}`, newest first, searched by url and title — the true
+    record, sign-in pages listed."""
     folder, err = _profile_folder(profile)
     if err is not None:
         return err
@@ -362,12 +391,12 @@ def get_history(profile: str = "", q: str = "", before: float | None = None,
 
         if q or before is not None or limit is not None:
             return bph.page(folder, q, before, limit)
-        return bph.omnibox(folder)
+        return offered(bph.omnibox(folder))
     data = history()
     paths = {s["path"] for s in data["shortcuts"] if s["path"]}
     gone = _gone(paths) if paths else set()
     data["shortcuts"] = [s for s in data["shortcuts"] if s["path"] not in gone]
-    return data
+    return offered(data)
 
 
 @router.post("/api/browser/history/visit")

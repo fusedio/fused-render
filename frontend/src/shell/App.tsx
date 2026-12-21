@@ -120,7 +120,7 @@ import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
 import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
-import { browserPageUrl } from "@shell/workspace/browser/browser-lib";
+import { browserPageUrl, startPageUrl } from "@shell/workspace/browser/browser-lib";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -348,6 +348,7 @@ function LoadingScaffold({
 provideBrowserProfileUi({
   dialog: (req) => openProfileDialog(req),
   pageUrl: (web, profile) => browserPageUrl(web, profile ? { profile } : undefined),
+  startUrl: (profile) => startPageUrl(profile),
 });
 
 // Suspense fallback for the lazy-loaded routes above. Brief on a local

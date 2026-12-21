@@ -24,7 +24,7 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
+import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
 import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
 
@@ -571,9 +571,11 @@ export function planOpen(urls: readonly string[], url: string, active = -1): Ope
 
 /** A `/browser` open (D1741, D1742). One naming a CHAT (a web chat's door,
  *  claude-rail `webChatHref`): the tab attached to that chat is shown; else
- *  the active tab when it is a BLANK browser tab of the same profile, not
- *  attached to any chat, is moved there; else a new tab. Never another tab
- *  taken over. Any other `/browser` open: a new tab, as before. */
+ *  the active tab when it is a BLANK browser tab of the same profile (an
+ *  untouched start page counts, D1740), not attached to any chat, is moved
+ *  there; else a new tab. Never another tab taken over. Any other `/browser`
+ *  open — the + menu's Browser, whose start pages all read alike — a new tab,
+ *  as before. */
 function planWebChatOpen(urls: readonly string[], url: string, active: number): OpenPlan {
   const chat = chatOf(url);
   if (!chat) return { kind: "append" };
@@ -581,7 +583,7 @@ function planWebChatOpen(urls: readonly string[], url: string, active: number): 
   if (hit !== -1) return { kind: "activate", index: hit, navigate: false };
   const cur = active >= 0 && active < urls.length ? urls[active] : null;
   const def = defaultProfileId();
-  if (cur && isBrowserUrl(cur) && webUrlOf(cur) === null && !chatOf(cur) && tabProfile(cur, def) === tabProfile(url, def)) {
+  if (cur && isBrowserUrl(cur) && blankLike(cur) && !chatOf(cur) && tabProfile(cur, def) === tabProfile(url, def)) {
     return { kind: "activate", index: active, navigate: true };
   }
   return { kind: "append" };

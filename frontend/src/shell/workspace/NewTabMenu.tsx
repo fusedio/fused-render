@@ -131,8 +131,7 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
-import { BROWSER_URL } from "./workspace-lib";
-import { browserPageUrl } from "./browser/browser-lib";
+import { startPageUrl } from "./browser/browser-lib";
 import { ProfileAvatar } from "./browser/ProfileAvatar";
 import { openProfileDialog } from "./browser/ProfileDialogs";
 import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
@@ -987,7 +986,8 @@ export default function NewTabMenu({
     </>
   );
   // BROWSER PROFILES (D1741): the + menu's Browser opens the last-used one;
-  // off (no route, an engine without them), a plain blank tab as before.
+  // off (no route, an engine without them), the default store as before.
+  // Either way on the start page (D1740).
   // Read only with the tabs on (`browser`): off, the menu never asks.
   const webStore = useBrowserProfilesWhile(browser);
   const webOn = !!webStore && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
@@ -996,7 +996,7 @@ export default function NewTabMenu({
   const openBrowserIn = (profile: string | null) => {
     picked.current = "page";
     noteProfileUsed(profile);
-    onOpenPage(profile ? browserPageUrl(null, { profile }) : BROWSER_URL);
+    onOpenPage(startPageUrl(profile));
   };
 
   /** One page row of a nested list: its glyph, its name, its place. */

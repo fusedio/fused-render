@@ -3,9 +3,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   adoptIdOf,
+  blankLike,
   browserPageUrl,
   chatOf,
+  isStartPage,
   keptOf,
+  START_PAGE_URL,
+  startPageUrl,
   profileOf,
   sameBrowserPage,
   displayUrl,
@@ -71,7 +75,7 @@ describe("the page's profile and chat (D1741, D1742)", () => {
     expect(chatOf(page)).toBe("sess-1");
     expect(adoptIdOf(page)).toBe("p4");
     expect(webUrlOf(page)).toBe("https://a.com/");
-    expect(keptOf(page)).toEqual({ profile: P, chat: "sess-1" });
+    expect(keptOf(page)).toEqual({ profile: P, chat: "sess-1", start: false });
     expect(browserPageUrl(null, { profile: P })).toBe("/browser?profile=" + P);
   });
 
@@ -95,6 +99,51 @@ describe("the page's profile and chat (D1741, D1742)", () => {
     // Profiles unknown (off): the web page alone, as before.
     expect(sameBrowserPage(browserPageUrl("https://a.com/x"), browserPageUrl("https://a.com/x", { chat: "s" }), null)).toBe(true);
     expect(sameBrowserPage("/home", "/home", null)).toBe(false);
+  });
+});
+
+describe("the start page (D1740)", () => {
+  const P = "bp_0123456789ab";
+  test("every new tab is Google, marked, in the profile asked for (none: the default)", () => {
+    expect(START_PAGE_URL).toBe("https://www.google.com/");
+    expect(startPageUrl(P)).toBe("/browser?url=" + encodeURIComponent(START_PAGE_URL) + "&profile=" + P + "&start=1");
+    expect(startPageUrl(null)).toBe("/browser?url=" + encodeURIComponent(START_PAGE_URL) + "&start=1");
+    expect(startPageUrl()).toBe(startPageUrl(null));
+    expect(webUrlOf(startPageUrl(P))).toBe(START_PAGE_URL);
+    expect(profileOf(startPageUrl(P))).toBe(P);
+  });
+
+  test("read back only as `start=1` on a web page; a blank tab is never one", () => {
+    expect(isStartPage(startPageUrl(P))).toBe(true);
+    expect(isStartPage("http://127.0.0.1:1/browser?url=" + encodeURIComponent(START_PAGE_URL) + "&start=1")).toBe(true);
+    expect(isStartPage(browserPageUrl(START_PAGE_URL, { profile: P }))).toBe(false);
+    expect(isStartPage("/browser?url=" + encodeURIComponent(START_PAGE_URL) + "&start=0")).toBe(false);
+    expect(isStartPage("/browser?start=1")).toBe(false);
+    expect(browserPageUrl(null, { start: true })).toBe("/browser");
+    expect(isStartPage("/home?url=" + encodeURIComponent(START_PAGE_URL) + "&start=1")).toBe(false);
+  });
+
+  test("kept across a reload, a reopen and a profile switch; the page drops it itself", () => {
+    const page = startPageUrl(P);
+    expect(keptOf(page)).toEqual({ profile: P, chat: null, start: true });
+    const attached = browserPageUrl(webUrlOf(page), { ...keptOf(page), chat: "s1" });
+    expect(isStartPage(attached)).toBe(true);
+    expect(chatOf(attached)).toBe("s1");
+    expect(isStartPage(browserPageUrl("https://a.com/", { ...keptOf(page), start: false }))).toBe(false);
+  });
+
+  test("never part of which page a tab is on", () => {
+    expect(sameBrowserPage(startPageUrl(P), browserPageUrl(START_PAGE_URL, { profile: P }), P)).toBe(true);
+    expect(sameBrowserPage(startPageUrl(null), browserPageUrl(START_PAGE_URL), null)).toBe(true);
+    expect(sameBrowserPage(startPageUrl(P), startPageUrl("bp_ba9876543210"), P)).toBe(false);
+  });
+
+  test("an untouched start page is blank for what replaces a blank tab; any other page is not", () => {
+    expect(blankLike("/browser")).toBe(true);
+    expect(blankLike(browserPageUrl(null, { profile: P }))).toBe(true);
+    expect(blankLike(startPageUrl(P))).toBe(true);
+    expect(blankLike(browserPageUrl(START_PAGE_URL, { profile: P }))).toBe(false);
+    expect(blankLike(browserPageUrl("https://a.com/"))).toBe(false);
   });
 });
 

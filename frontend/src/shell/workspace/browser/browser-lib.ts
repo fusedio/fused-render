@@ -22,6 +22,15 @@ export const CHAT_PARAM = "chat";
 /** …and the one naming a view native already made for it (a popup with a
  *  live opener): the page adopts that id instead of making one. */
 export const ADOPT_PARAM = "_v";
+/** …the one marking a START PAGE (BT-14, D1740): a new tab's automatic first
+ *  load, never a visit. The page drops it at the first navigation the reader
+ *  makes; a reload or a restore of a tab still carrying it is a start page. */
+export const START_PARAM = "start";
+
+/** WHERE A NEW BROWSER TAB OPENS (BT-14, D1740; owner: "by default we should
+ *  open in google.com"): every door that makes a new tab by hand opens this,
+ *  through `startPageUrl`. */
+export const START_PAGE_URL = "https://www.google.com/";
 
 const VIEW_ID = /^[A-Za-z0-9_-]{1,40}$/;
 /** A chat's session id as a tab url carries it. */
@@ -46,11 +55,13 @@ export interface BrowserPageOpts {
   chat?: string | null;
   /** A view native already made, for the page to adopt. */
   adopt?: string | null;
+  /** The tab is a start page (`START_PARAM`); only with a web page. */
+  start?: boolean;
 }
 
 /** The `/browser` page on `webUrl` (null: a blank browser tab), in `profile`,
- *  attached to `chat`, adopting native's view `adopt` — each only when given
- *  and well formed. */
+ *  attached to `chat`, adopting native's view `adopt`, marked a start page —
+ *  each only when given and well formed. */
 export function browserPageUrl(webUrl: string | null, opts?: BrowserPageOpts): string {
   const q: string[] = [];
   if (webUrl) q.push(WEB_URL_PARAM + "=" + encodeURIComponent(webUrl));
@@ -58,6 +69,7 @@ export function browserPageUrl(webUrl: string | null, opts?: BrowserPageOpts): s
   if (isProfileId(profile)) q.push(PROFILE_PARAM + "=" + profile);
   if (opts?.chat && CHAT_ID.test(opts.chat)) q.push(CHAT_PARAM + "=" + encodeURIComponent(opts.chat));
   if (opts?.adopt && VIEW_ID.test(opts.adopt)) q.push(ADOPT_PARAM + "=" + encodeURIComponent(opts.adopt));
+  if (opts?.start && webUrl) q.push(START_PARAM + "=1");
   return BROWSER_PAGE + (q.length ? "?" + q.join("&") : "");
 }
 
@@ -148,11 +160,32 @@ export function chatOf(tabUrl: string): string | null {
   return id && CHAT_ID.test(id) ? id : null;
 }
 
+/** Is `tabUrl` a START PAGE (`START_PARAM`, D1740): a `/browser` tab on a
+ *  web page whose automatic first load the reader has not moved on from? */
+export function isStartPage(tabUrl: string): boolean {
+  const query = browserQuery(tabUrl);
+  return query !== null && rawParam(query, START_PARAM) === "1" && webUrlOf(tabUrl) !== null;
+}
+
+/** A NEW BROWSER TAB, as every door makes one (D1740): the start page in
+ *  `profile` (none: the default one), marked so its first load is no visit. */
+export function startPageUrl(profile?: string | null): string {
+  return browserPageUrl(START_PAGE_URL, { profile, start: true });
+}
+
+/** Does a browser tab on `tabUrl` count as BLANK for what replaces a blank
+ *  tab (a web chat's door, a picked app): no web page, or a start page the
+ *  reader has not moved on from (D1740). */
+export function blankLike(tabUrl: string): boolean {
+  return webUrlOf(tabUrl) === null || isStartPage(tabUrl);
+}
+
 /** What a `/browser` tab url keeps when its page moves on (the page's own
- *  `replaceState`, a reopen, a restore): its profile and its chat — never
- *  the spent `_v`. */
+ *  `replaceState`, a reopen, a restore, a profile switch): its profile, its
+ *  chat and its start mark — never the spent `_v`. The page itself drops the
+ *  start mark when the reader navigates. */
 export function keptOf(tabUrl: string): BrowserPageOpts {
-  return { profile: profileOf(tabUrl), chat: chatOf(tabUrl) };
+  return { profile: profileOf(tabUrl), chat: chatOf(tabUrl), start: isStartPage(tabUrl) };
 }
 
 /** The profile a tab is IN: its own, else `defaultId` (the store's default
@@ -163,7 +196,7 @@ export function tabProfile(tabUrl: string, defaultId: string | null): string | n
 
 /** ARE TWO BROWSER TAB URLS THE SAME PAGE (D1741)? The same web page (both
  *  blank counts) in the same profile — a missing profile is `defaultId`'s.
- *  The attached chat and an adopted view never count. */
+ *  The attached chat, an adopted view and the start mark never count. */
 export function sameBrowserPage(a: string, b: string, defaultId: string | null): boolean {
   if (browserQuery(a) === null || browserQuery(b) === null) return false;
   return webUrlOf(a) === webUrlOf(b) && tabProfile(a, defaultId) === tabProfile(b, defaultId);

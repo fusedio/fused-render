@@ -86,7 +86,7 @@ import {
   holdFrameSize,
   releaseFrameSize,
 } from "./workspace-lib";
-import { browserPageUrl } from "./browser/browser-lib";
+import { browserPageUrl, START_PAGE_URL, startPageUrl } from "./browser/browser-lib";
 import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 
 const FILE = "/explorer/view/Users/me/a.html";
@@ -1721,6 +1721,10 @@ describe("browser tabs (SPEC §58)", () => {
       expect(samePath(BROWSER_URL, browserPageUrl(null, { profile: P2 }))).toBe(false);
       // A pinned browser tab still browses freely, in any profile.
       expect(samePinnedPage(A, inWork)).toBe(true);
+      // The start mark (D1740) is not part of the page.
+      expect(samePath(startPageUrl(P2), browserPageUrl(START_PAGE_URL, { profile: P2 }))).toBe(true);
+      expect(samePath(startPageUrl(null), browserPageUrl(START_PAGE_URL, { profile: P1 }))).toBe(true);
+      expect(samePath(startPageUrl(P1), startPageUrl(P2))).toBe(false);
     } finally {
       setProfilesStateForTests({});
     }
@@ -1744,6 +1748,11 @@ describe("browser tabs (SPEC §58)", () => {
       expect(planOpen(["/home", browserPageUrl(null, { profile: P2, chat: "s9" })], door, 1)).toEqual({ kind: "append" });
       // A blank tab that is not the active one is never taken over.
       expect(planOpen(["/home", browserPageUrl(null, { profile: P2 })], door, 0)).toEqual({ kind: "append" });
+      // An untouched start page (D1740) is blank here; once the reader moved
+      // on (no mark), or in another profile, it is a page like any other.
+      expect(planOpen(["/home", startPageUrl(P2)], door, 1)).toEqual({ kind: "activate", index: 1, navigate: true });
+      expect(planOpen(["/home", browserPageUrl(START_PAGE_URL, { profile: P2 })], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", startPageUrl(P1)], door, 1)).toEqual({ kind: "append" });
     } finally {
       setProfilesStateForTests({});
     }
@@ -1760,6 +1769,10 @@ describe("browser tabs (SPEC §58)", () => {
     expect(planOpen(["/home", A], A, 1)).toEqual({ kind: "append" });
     expect(planOpen(["/home", A], BROWSER_URL, 0)).toEqual({ kind: "append" });
     expect(planOpen(["/home", BROWSER_URL], BROWSER_URL)).toEqual({ kind: "append" });
+    // The + menu's Browser (D1740): every start page reads alike, and each
+    // press is still a new tab.
+    expect(planOpen(["/home", startPageUrl(null)], startPageUrl(null), 1)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", startPageUrl("bp_000000000002")], startPageUrl("bp_000000000002"), 1)).toEqual({ kind: "append" });
   });
 
   test("a tab going where another browser tab is never yields to it", () => {

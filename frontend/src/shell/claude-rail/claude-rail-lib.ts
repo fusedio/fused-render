@@ -49,7 +49,7 @@ import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
 import { railOnLeft } from "@platform/lib/rail-side";
 import { siteLabel } from "@platform/lib/web-chat";
-import { browserPageUrl } from "@shell/workspace/browser/browser-lib";
+import { browserPageUrl, START_PAGE_URL } from "@shell/workspace/browser/browser-lib";
 // The Tasks page test, for an app (the panel chat) that may reach this lib
 // but not the Tasks tab's own (check-boundaries).
 export { isTasksUrl } from "@shell/tasks-tab-lib";
@@ -244,7 +244,10 @@ export interface WebDoorFacts {
 export function webChatHref(t: WebDoorFacts): string | null {
   const web = t.web;
   if (!web || !web.profile || !t.session_id) return null;
-  return browserPageUrl(web.last_url || null, { profile: web.profile, chat: t.session_id });
+  // No last page yet (a chat started on a sign-in page): the start page, as
+  // every new browser tab opens, never a blank one.
+  if (!web.last_url) return browserPageUrl(START_PAGE_URL, { profile: web.profile, chat: t.session_id, start: true });
+  return browserPageUrl(web.last_url, { profile: web.profile, chat: t.session_id });
 }
 
 /** THE PLACE A CARD'S WHERE-CHIP NAMES (RailPeek's head): the rail's own
