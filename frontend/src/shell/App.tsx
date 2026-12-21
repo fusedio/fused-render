@@ -1304,7 +1304,7 @@ export default function App({ config }: { config: Config }) {
     // reload).
     main = (
       <Suspense fallback={<RouteFallback />}>
-        <BrowserPage />
+        <BrowserPage home={config.home} />
       </Suspense>
     );
   } else if (isInstallLink) {

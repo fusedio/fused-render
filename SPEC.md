@@ -15054,9 +15054,13 @@ links go to the default browser (§12), and nothing of this section is drawn.
   field, "Open in default browser". The field shows where the page really is
   — a page moved to `about:blank` or a `blob:` address shows that, never the
   address it had before, and a `user:password@` part is left out; a press
-  selects it all; ↩ goes there (a dotted name gets `https://`; a
-  loopback address, an IP or a bare host with a port `http://`; anything that
-  is no address a web search) and gives the keyboard to the page; Esc puts the address back. ⌘L puts the keyboard in it
+  selects it all. While it is edited its suggestions stand under it (BT-14)
+  and ↩ opens the selected row — row 1 unless the arrows moved — ⌘↩ (Ctrl+↩
+  off a Mac) the same in a new tab. With the list down ↩ goes to the text (a
+  dotted name gets `https://`; a loopback address, an IP or a bare host with a
+  port `http://`; anything that is no address a web search) and gives the
+  keyboard to the page. Esc first closes the list and puts back what was
+  typed; the next Esc puts the address back. ⌘L puts the keyboard in it
   from anywhere in the tab, the web page included. A thin line under the bar
   runs while the page loads (still, under reduced motion).
 - **BT-4 The tab.** Its label is the page's title (the site's host before a
@@ -15130,8 +15134,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only); a web page's messages on that channel are read for one thing, the
   address of its icon, and its title, address and icon are carried into the
   shell as data, never as markup or script.
-- **BT-11 Not built.** Find in page, a history or bookmarks of web
-  pages, passkeys (the engine has no entitlement for them), an element's full
+- **BT-11 Not built.** Find in page, a history page and bookmarks of web
+  pages (the history of web pages feeds the field's suggestions only, BT-14),
+  passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a WebKit window.
 - **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
   and the engine keeps the level per site. With the web page holding the
@@ -15156,3 +15161,56 @@ links go to the default browser (§12), and nothing of this section is drawn.
   without DevTools, one too big, none within 1.5 s): the view hides all the
   same over a plain page in the app's colours that says "Couldn't capture
   this page", so the bar and the notes still work (D1708).
+- **BT-14 Address suggestions.** While the reader edits the address field
+  (only where the tab has its native half), a list of at most 8 rows stands
+  4px under the bar, its edges on the field's. ITS ROWS ARE ⌘K'S ROWS, drawn
+  by ⌘K's own classes and colours: the icon tile (an app's image or letter
+  tile, a canvas's initials, a file's or folder's glyph; a globe for a site, a
+  glass for the search), the name and a dim folder or address with the typed
+  words marked, and the type at the right end (App, Canvas, File, Folder,
+  Site; "Switch to tab" on a tab; none on the typed address or the search);
+  one line each, the type dropped first when narrow; the selected row in ⌘K's
+  fill, the pointer's fainter. Rows: the
+  pages browser tabs have shown (by how often and how lately, more for those
+  typed or picked in the field; a page counts once per 30 minutes unless it
+  was typed), the window's other tabs ("Switch to tab": a tab on a page or an
+  app replaces every other row to it, row 1 included), every app and canvas
+  as ⌘K names and draws it (found by its folder's name too; ordered by the
+  desk's recency), and ⌘K's files and folders, which arrive a moment later;
+  one row per place. Below row 1 rows go by how well the text names them,
+  whatever their kind — the whole name, its start, a word's start, anywhere —
+  then visits and recency (the server's order among its own rows on a tie):
+  `downloads` lists the Downloads folder above an app with the word deep in
+  its title. Rows arriving re-rank so while the reader is not in the list; once
+  an arrow was pressed or the pointer is over it, they only join below and
+  the selection stays on its row. On each key row 1 follows the text at once
+  and, while that text's answer is pending, every other row on screen stays
+  (the matching ones first): the list never shrinks between keys. Rows that
+  no longer match leave when the answer lands or fails, or after 400 ms. A row picked
+  twice for the same letters ranks first; picked once, just above the history
+  matches, never row 1. ROW 1 IS WHAT ↩ DOES: the inline fill when there is
+  one, else a typed path that exists, else a visited page the text spells
+  exactly (its address without the scheme, or its host) on that page's own
+  scheme — an http-only host stays http —, else the typed address itself,
+  else a row picked twice for exactly that text, else "Search Google for …" — plain
+  words search as before, and a file is never row 1 by a name match (a typed
+  path that exists is); otherwise the search row is last. THE INLINE FILL: the best page,
+  app or canvas whose address or name starts with the typed letters fills in
+  after the caret, selected (`gi` → `github.com`; an app its display name, a
+  row picked twice its own address), a page to its site's host
+  (to its stored address once a `/` is typed); not after a deletion or a
+  paste, during an input method's composition, or with the caret not at the
+  end. Keys: ↑ / ↓ move, wrapping, the field showing the row's text; Tab or →
+  at the end takes the fill (Tab with none moves down, ⇧Tab up); ↩ opens the
+  row, ⌘↩ in a new tab; ⇧Delete forgets a history row. A web page loads in
+  this tab; an open tab is shown; an app, canvas or file replaces a blank
+  tab's page in the same tab (or shows the tab already on it), and from a tab
+  on a page opens by the open rules (a new tab, or the tab already on it). A
+  blank tab's empty field lists the most used pages and the recent apps,
+  canvases and files, by itself, nothing selected; a tab on a page lists
+  nothing until its address is edited. Nothing typed goes to the search
+  engine before ↩. The list goes on a pick, Esc, the field or the window
+  losing the keyboard, the tab hidden, ⌘L with text in the field; it comes
+  back only on a key or a focus. The history is the server's
+  (`~/.fused-render/browser-history.json`): at most 2000 pages and 500 picks
+  (D1740).

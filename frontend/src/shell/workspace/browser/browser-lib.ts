@@ -98,7 +98,9 @@ export function adoptIdOf(tabUrl: string): string | null {
   return id && VIEW_ID.test(id) ? id : null;
 }
 
-const SEARCH = "https://www.google.com/search?q=";
+/** What the field loads for text that is no address (the omnibox's search row
+ *  too): the query follows, encoded. */
+export const WEB_SEARCH_PREFIX = "https://www.google.com/search?q=";
 // A scheme the field must never hand a web view (anything but http/https).
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d{1,5})?([/?#].*)?$/;
@@ -129,7 +131,7 @@ function asWeb(candidate: string): string | null {
 export function normalizeAddress(input: string): string | null {
   const text = input.trim();
   if (!text) return null;
-  const search = SEARCH + encodeURIComponent(text);
+  const search = WEB_SEARCH_PREFIX + encodeURIComponent(text);
   if (/^https?:\/\//i.test(text)) return asWeb(text) ?? search;
   if (/\s/.test(text)) return search;
   const lower = text.toLowerCase();
