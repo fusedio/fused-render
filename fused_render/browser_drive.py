@@ -282,6 +282,13 @@ def _page_ops():
 #: CURSOR_LINGER_MS after the last action, and goes with the document on a
 #: navigation. Any failure is no cursor, never a failed action.
 CURSOR_ID = "__fused_agent_cursor"
+#: The overlays' one colour: the app's accent, `--accent` in
+#: frontend/src/styles/tokens.css (the default dark theme's value). The page
+#: script cannot read the app's tokens, so it is spelled here once and a test
+#: (test_browser_drive) fails the moment the token moves without it.
+ACCENT = "#E5FF44"
+#: Their edge: solid black, so the accent reads on light and dark pages.
+EDGE = "#000"
 CURSOR_LINGER_MS = 3000
 _CURSOR_FN = r"""function() {
   const ID = '""" + CURSOR_ID + r"""', LINGER = """ + str(CURSOR_LINGER_MS) + r""";
@@ -307,20 +314,21 @@ _CURSOR_FN = r"""function() {
     const sh = host.attachShadow({mode: 'closed'});
     const NS = 'http://www.w3.org/2000/svg';
     const svg = doc.createElementNS(NS, 'svg');
-    svg.setAttribute('width', '22'); svg.setAttribute('height', '22'); svg.setAttribute('viewBox', '0 0 22 22');
+    svg.setAttribute('width', '36'); svg.setAttribute('height', '36'); svg.setAttribute('viewBox', '0 0 22 22');
     const path = doc.createElementNS(NS, 'path');
     path.setAttribute('d', 'M3 2 L3 18 L7.5 13.8 L10.6 20 L13.4 18.7 L10.4 12.6 L16.5 12.6 Z');
-    path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff');
-    path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
+    path.setAttribute('fill', '""" + ACCENT + r"""'); path.setAttribute('stroke', '""" + EDGE + r"""');
+    path.setAttribute('stroke-width', '1.1'); path.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(path);
     const ring = doc.createElement('div');
     const rs = ring.style;
-    rs.position = 'absolute'; rs.left = '-11px'; rs.top = '-11px'; rs.width = '22px'; rs.height = '22px';
-    rs.borderRadius = '50%'; rs.border = '2px solid rgba(64, 120, 255, 0.9)'; rs.boxSizing = 'border-box';
+    rs.position = 'absolute'; rs.left = '-14px'; rs.top = '-14px'; rs.width = '28px'; rs.height = '28px';
+    rs.borderRadius = '50%'; rs.border = '3px solid """ + ACCENT + r"""'; rs.boxSizing = 'border-box';
+    rs.boxShadow = '0 0 0 1.5px """ + EDGE + r""", inset 0 0 0 1.5px """ + EDGE + r"""';
     rs.opacity = '0';
     const svs = svg.style;
-    svs.position = 'absolute'; svs.left = '-3px'; svs.top = '-2px';
-    svs.filter = 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))';
+    svs.position = 'absolute'; svs.left = '-4px'; svs.top = '-3px';
+    svs.filter = 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45))';
     sh.appendChild(ring); sh.appendChild(svg);
     host.__ring = ring;
     root.appendChild(host);
@@ -479,11 +487,12 @@ _HIGHLIGHT_FN = r"""function(label) {
   const n = ++host.__n;
   const box = doc.createElement('div'), bs = box.style;
   bs.position = 'fixed'; bs.boxSizing = 'border-box'; bs.borderRadius = '8px';
-  bs.border = '3px solid rgba(255, 140, 0, 0.95)';
-  bs.boxShadow = '0 0 0 4px rgba(255, 140, 0, 0.25), 0 2px 10px rgba(0, 0, 0, 0.25)';
+  bs.border = '3px solid """ + ACCENT + r"""';
+  bs.boxShadow = '0 0 0 1.5px """ + EDGE + r""", inset 0 0 0 1.5px """ + EDGE + r""", 0 3px 12px rgba(0, 0, 0, 0.35)';
   const tag = doc.createElement('div'), ts = tag.style;
   ts.position = 'absolute'; ts.left = '-3px'; ts.bottom = '100%'; ts.marginBottom = '4px';
-  ts.background = 'rgba(255, 140, 0, 0.97)'; ts.color = '#111'; ts.font = '600 12px/18px -apple-system, system-ui, sans-serif';
+  ts.background = '""" + ACCENT + r"""'; ts.color = '""" + EDGE + r"""'; ts.border = '1.5px solid """ + EDGE + r"""';
+  ts.font = '600 12px/18px -apple-system, system-ui, sans-serif';
   ts.padding = '0 7px'; ts.borderRadius = '9px'; ts.whiteSpace = 'nowrap';
   tag.textContent = label ? n + '  ' + String(label).slice(0, """ + str(MAX_LABEL) + r""") : String(n);
   box.appendChild(tag);

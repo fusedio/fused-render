@@ -15396,8 +15396,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   accent outline in the strip (shown or not), its caption "Claude is using
   this tab"; after the last call it stays while that chat's turn runs. The
   page itself shows no bar and no border: it never changes size. Before a click
-  or a type on a tab the person can see, a small pointer glides to the
-  element and pulses; it takes no input, is in neither the snapshot's text
+  or a type on a tab the person can see, a pointer in the app's accent with a
+  black edge (larger than the system's) glides to the element and pulses; it takes no input, is in neither the snapshot's text
   nor its elements, and goes 3 s after the last action. A real click or
   key press of the person's in the chat's tab since its last call (not the
   tools' own input, not scrolling, not switching tabs) never stops it: the

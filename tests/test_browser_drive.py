@@ -516,3 +516,13 @@ def test_one_tab_script_only_redirects_a_tools_featureless_open():
     assert "window.__fusedToolAct && !f" in js and "orig.apply(this, arguments)" in js
     assert "setAttribute('target', '_self')" in js and "_(self|top|parent)" in js
     assert "__fusedToolAct = 0" in drive._SAME_TAB_OFF_JS
+
+
+def test_the_overlays_accent_is_the_apps_accent_token():
+    import re
+
+    tokens = open(os.path.join(os.path.dirname(drive.__file__), "..", "frontend", "src", "styles", "tokens.css")).read()
+    first = re.search(r"--accent:\s*(#[0-9A-Fa-f]{3,8})\s*;", tokens).group(1)
+    assert drive.ACCENT.lower() == first.lower()
+    for js in (drive._CURSOR_FN, drive._HIGHLIGHT_FN):
+        assert drive.ACCENT in js and drive.EDGE in js
