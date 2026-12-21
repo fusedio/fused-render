@@ -2482,6 +2482,7 @@ export default function WorkspaceHost({
           showTab: (id) => live.current.activate(id, "push"),
           appendTab: (url) => live.current.appendTab(url),
           closeTab: (id) => live.current.close(id),
+          openPage: (url) => live.current.open(url, { newTab: true }),
         })
       : null;
     browserCtl.current = browser;

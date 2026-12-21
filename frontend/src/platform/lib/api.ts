@@ -7758,12 +7758,53 @@ export interface BrowserHistory {
 }
 
 /** Both lists, newest first (at most 2000 visits, 500 shortcuts). Never
- *  from the HTTP cache: another tab's visit must show on the next read. */
-export async function getBrowserHistory(opts?: { signal?: AbortSignal }): Promise<BrowserHistory> {
-  const res = await fetch("/api/browser/history", { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
+ *  from the HTTP cache: another tab's visit must show on the next read.
+ *  `profile` (D1743, BT-17): that browser profile's own, while profiles are
+ *  live; the server answers the shared list otherwise. */
+export async function getBrowserHistory(opts?: { signal?: AbortSignal; profile?: string | null }): Promise<BrowserHistory> {
+  const q = opts?.profile ? "?profile=" + encodeURIComponent(opts.profile) : "";
+  const res = await fetch("/api/browser/history" + q, { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
   const data = await res.json();
   if (!res.ok) throw httpError(data, res.status);
   return data as BrowserHistory;
+}
+
+/** A page a profile's History page lists: a visit and its site's key. */
+export interface BrowserHistoryRow extends BrowserVisit {
+  site: string;
+}
+
+export interface BrowserHistoryPage {
+  visits: BrowserHistoryRow[];
+  /** The `before` of the next page; null at the end. */
+  next: number | null;
+}
+
+/** One page of a profile's History page (D1743, BT-17), newest first:
+ *  `q` searches addresses and titles, `before` (unix seconds) pages. */
+export async function getBrowserHistoryPage(
+  profile: string,
+  opts: { q?: string; before?: number | null; limit?: number; signal?: AbortSignal } = {},
+): Promise<BrowserHistoryPage> {
+  const p = new URLSearchParams({ profile, limit: String(opts.limit ?? 100) });
+  if (opts.q) p.set("q", opts.q);
+  if (opts.before != null) p.set("before", String(opts.before));
+  const res = await fetch("/api/browser/history?" + p.toString(), { cache: "no-store", headers: ambientSourceHeaders(), signal: opts.signal });
+  const data = await res.json();
+  if (!res.ok) throw httpError(data, res.status);
+  return data as BrowserHistoryPage;
+}
+
+/** Clear a profile's browsing history since `since` (unix seconds; all
+ *  time when null): its visits and its learned picks. */
+export function clearBrowserHistory(profile: string, since: number | null): Promise<{ ok: boolean; removed: number }> {
+  return postJson<{ ok: boolean; removed: number }>("/api/browser/history/clear", since == null ? { profile } : { profile, since });
+}
+
+/** Sign a profile out everywhere: its engine store goes, the profile stays
+ *  (the page closed its tabs first). `store` "pending": the next start. */
+export function resetBrowserProfileStore(id: string): Promise<{ reset: string; store: "removed" | "pending" }> {
+  return postJson<{ reset: string; store: "removed" | "pending" }>("/api/browser/profiles/" + encodeURIComponent(id) + "/reset-store", {});
 }
 
 /** A page finished loading in a browser tab (`typed`: the reader sent it
@@ -7772,9 +7813,9 @@ export function postBrowserVisit(visit: { url: string; title?: string; typed?: b
   return postJson<{ ok: boolean }>("/api/browser/history/visit", visit);
 }
 
-/** Forget a page, and every shortcut to it. */
-export function forgetBrowserVisit(url: string): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/browser/history/forget", { url });
+/** Forget a page, and every shortcut to it (in `profile`, when given). */
+export function forgetBrowserVisit(url: string, profile?: string | null): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/forget", profile ? { url, profile } : { url });
 }
 
 /** The reader picked a row after typing `text`. */
@@ -7785,6 +7826,8 @@ export function postBrowserShortcut(entry: {
   name: string;
   sub?: string;
   path?: string;
+  /** The browser profile it is learned in (D1743); none: the shared list. */
+  profile?: string;
 }): Promise<{ ok: boolean }> {
   return postJson<{ ok: boolean }>("/api/browser/history/shortcut", entry);
 }

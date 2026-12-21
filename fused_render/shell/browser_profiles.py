@@ -665,6 +665,68 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         return out, None, 200
 
 
+def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
+    """Clear browsing data's "Sign out everywhere and clear site data"
+    (D1743, SPEC BT-17): the profile's ENGINE STORE goes — every sign-in,
+    cookie and bit of site data at once (the engine has no call to clear
+    them by date) — through the same release path a delete uses; the
+    profile itself (folder, domain files, chats, id) stays, so its next tab
+    starts signed out. The page closes the profile's tabs first. When the
+    engine cannot let go of the store now, the registry says `reset` and the
+    next start removes it before the engine starts. `(result, error,
+    status)`."""
+    with _LOCK:
+        row = get(profile_id)
+        if row is None:
+            return None, "No such profile.", 404
+        path = store_dir(row["id"])
+        status = "pending"
+        release = _STORE_RELEASE
+        if release is not None:
+            try:
+                freed = bool(release(path))
+            except Exception:  # noqa: BLE001
+                logger.warning("browser: store release failed for %s", row["id"], exc_info=True)
+                freed = False
+            if freed:
+                try:
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    status = "removed"
+                except OSError:
+                    logger.warning("browser: could not remove the store %s", path, exc_info=True)
+        reg = _read_registry()
+        entry = reg["profiles"].setdefault(row["id"], {"root": fused_dir(), "path": row["path"],
+                                                      "name": row["name"]})
+        if status == "pending":
+            entry["reset"] = int(time.time())
+        else:
+            entry.pop("reset", None)
+        _write_registry(reg)
+        return {"reset": row["id"], "store": status}, None, 200
+
+
+def _sweep_reset_stores(root_cache_path: str) -> None:
+    """Before the engine starts: the stores a reset could not remove while
+    the app ran (`reset_store`'s `reset` mark) go now; the profile stays."""
+    reg = _read_registry()
+    changed = False
+    for pid, entry in reg["profiles"].items():
+        if not entry.get("reset") or entry.get("deleted"):
+            continue
+        path = store_dir(pid, root_cache_path)
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+        except OSError:
+            logger.warning("browser: could not remove the reset store %s", path, exc_info=True)
+            continue
+        entry.pop("reset", None)
+        changed = True
+    if changed:
+        _write_registry(reg)
+
+
 # ---- last used ------------------------------------------------------------------
 
 
@@ -954,6 +1016,7 @@ def before_engine_start(root_cache_path: str) -> None:
         for pid, entry in list(_read_registry()["profiles"].items()):
             if entry.get("deleted"):
                 purge_store(pid, root_cache_path)
+        _sweep_reset_stores(root_cache_path)
     except Exception:  # noqa: BLE001
         logger.warning("browser: profile setup before the engine failed", exc_info=True)
     finally:

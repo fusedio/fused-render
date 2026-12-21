@@ -176,6 +176,26 @@ def api_browser_profile_delete(profile_id: str, x_fused: str | None = Header(def
     return result
 
 
+@router.post("/api/browser/profiles/{profile_id}/reset-store")
+def api_browser_profile_reset_store(profile_id: str, x_fused: str | None = Header(default=None)):
+    """Clear browsing data's "Sign out everywhere and clear site data"
+    (D1743, SPEC BT-17): the page has closed the profile's tabs; its engine
+    store goes, the profile stays. `store`: "removed", or "pending" (the
+    next start removes it)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    off = _off_guard()
+    if off is not None:
+        return off
+    if not profiles.valid_id(profile_id):
+        return _error("No such profile.", 404)
+    result, error, status = profiles.reset_store(profile_id)
+    if error:
+        return _error(error, status)
+    return result
+
+
 @router.get("/api/browser/site")
 def api_browser_site(profile: str = "", url: str = ""):
     row, err = _profile_arg(profile)

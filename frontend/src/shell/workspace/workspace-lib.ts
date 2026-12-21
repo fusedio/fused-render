@@ -25,6 +25,7 @@ import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/ta
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
 import { browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
+import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
@@ -126,6 +127,7 @@ const SHELL_ROUTES = new Set([
   "/install",
   "/new-tab",
   "/browser",
+  "/browser-history",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -233,6 +235,8 @@ export function samePath(a: string, b: string): boolean {
   // naming none is the default's) — never the chat it is attached to, nor
   // a view it adopted.
   if (pa.path === BROWSER_URL) return sameBrowserPage(a, b, defaultProfileId());
+  // …and a profile's History page: one tab per profile (D1743).
+  if (pa.path === HISTORY_PAGE) return historyProfileOf(a) === historyProfileOf(b);
   if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
 }
@@ -1119,6 +1123,9 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/bots/", "Bots", "bots"],
   [NEW_TAB_URL, "New tab", "newtab"],
   [BROWSER_URL, "Browser", "web"],
+  // A browser profile's History page (D1743): the app's own page, never a
+  // web tab (`isBrowserUrl`); it titles itself "History · <profile>".
+  [HISTORY_PAGE, "History", "page"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {

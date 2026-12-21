@@ -134,13 +134,25 @@ def test_first_visit_makes_the_file_with_the_visit(profile):
 
 def test_visit_counts_and_a_retitle_does_not_count(profile):
     url = "https://example.com/a"
+    later = 1 + sites.THROTTLE_S
     sites.record_visit(profile, url, "A", now=1)
-    sites.record_visit(profile, url, "A", now=2)
-    sites.record_visit(profile, url, "A (new title)", bump=False, now=3)
+    sites.record_visit(profile, url, "A", now=later)
+    sites.record_visit(profile, url, "A (new title)", bump=False, now=later + 1)
     data = sites.read_file(os.path.join(profile["path"], "example.com.fusedsite"))
     assert data["visits"][0]["count"] == 2
     assert data["visits"][0]["title"] == "A (new title)"
-    assert data["first"] == 1 and data["last"] == 3
+    assert data["first"] == 1 and data["last"] == later + 1
+
+
+def test_a_visit_counts_once_per_30_minutes_unless_typed(profile):
+    # D1740's rule, kept for the domain files (D1743): a reload or a hop back
+    # inside the window only moves `last`; a typed visit always counts.
+    url = "https://example.com/a"
+    sites.record_visit(profile, url, "A", now=100)
+    sites.record_visit(profile, url, "A", now=200)
+    sites.record_visit(profile, url, "A", typed=True, now=300)
+    [v] = sites.read_file(os.path.join(profile["path"], "example.com.fusedsite"))["visits"]
+    assert (v["count"], v["typed"], v["last"]) == (2, 1, 300)
 
 
 def test_no_file_for_a_page_with_no_site(profile):

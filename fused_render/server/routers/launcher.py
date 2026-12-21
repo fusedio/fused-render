@@ -227,6 +227,15 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
     return reply
 
 
+def _no_site_files(rows: list) -> list:
+    """The address field never lists a browser profile's site file (D1743,
+    SPEC BT-17): a site is offered by its profile's own history rows, and a
+    site file of another profile would break "a Work tab never suggests a
+    Personal page"."""
+    return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "file"
+                                    and str(r.get("path") or "").lower().endswith(".fusedsite"))]
+
+
 def _address_reply(q: str) -> dict:
     """``view=address``: the browser tab's address field (SPEC §58 BT-14,
     D1740), asked per keystroke, so only the cheap local searches run: apps
@@ -237,16 +246,21 @@ def _address_reply(q: str) -> dict:
     ranks them on each key with no wait and the same name as Cmd+K."""
     if not q.strip():
         apps = [r for r in launcher.registry(_running()) if r.get("kind") in ("app", "appfile", "canvas")]
-        return {"query": q, "apps": apps, "files": [], "recents": launcher.palette_recents(tasks=[])}
+        recents = launcher.palette_recents(tasks=[])
+        if isinstance(recents.get("files"), list):
+            recents["files"] = _no_site_files(recents["files"])
+        return {"query": q, "apps": apps, "files": [], "recents": recents}
     pasted = launcher.path_row(q)
     if pasted is not None:
-        return {"query": q, "apps": [], "files": [pasted], "files_reason": "", "mixed": [pasted]}
+        rows = _no_site_files([pasted])
+        return {"query": q, "apps": [], "files": rows, "files_reason": "", "mixed": rows}
     apps = _no_shell_row(launcher.results(q, _running()))
     files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
-    launcher.stamp_file_recency(files["files"])
-    mixed = launcher.mixed_rank(q, {"apps": apps, "bots": [], "tasks": [], "files": files["files"],
+    found = _no_site_files(files["files"])
+    launcher.stamp_file_recency(found)
+    mixed = launcher.mixed_rank(q, {"apps": apps, "bots": [], "tasks": [], "files": found,
                                     "remote": [], "pages": []})
-    return {"query": q, "apps": apps, "files": files["files"], "files_reason": files["reason"],
+    return {"query": q, "apps": apps, "files": found, "files_reason": files["reason"],
             "mixed": mixed}
 
 

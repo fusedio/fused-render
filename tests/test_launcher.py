@@ -1164,3 +1164,29 @@ def test_a_site_file_row_prints_its_site_key(tmp_path):
     assert row["path"].endswith("en.wikipedia.org.fusedsite")
     folder = launcher._file_row(str(tmp_path / "x.fusedsite"), True)  # noqa: SLF001
     assert folder["name"] == "x.fusedsite"
+
+
+def test_address_view_never_lists_a_site_file(home, tmp_path, monkeypatch):
+    """D1743 / BT-17: a profile's site file is never an address-field row —
+    not in the recents, not by name, not pasted (a site is its profile's
+    history rows; another profile's file would leak across profiles)."""
+    _no_slow_groups(monkeypatch)
+    site = tmp_path / "github.com.fusedsite"
+    site.write_text("{}")
+    plain = tmp_path / "github-notes.md"
+    plain.write_text("x")
+    site_row = launcher._file_row(str(site), False)  # noqa: SLF001
+    plain_row = launcher._file_row(str(plain), False)  # noqa: SLF001
+    monkeypatch.setattr(launcher, "palette_recents",
+                        lambda *a, **k: {"apps": [], "canvases": [], "files": [site_row, plain_row],
+                                            "tasks": []})
+    monkeypatch.setattr(launcher, "file_results",
+                        lambda q, *a, **k: {"files": [site_row, plain_row], "reason": ""})
+    client = _client(tmp_path)
+    empty = client.get("/api/launcher?view=address").json()
+    assert [r["path"] for r in empty["recents"]["files"]] == [str(plain)]
+    typed = client.get("/api/launcher?q=github&view=address").json()
+    assert [r["path"] for r in typed["files"]] == [str(plain)]
+    assert str(site) not in [r.get("path") for r in typed["mixed"]]
+    pasted = client.get("/api/launcher", params={"q": str(site), "view": "address"}).json()
+    assert pasted["files"] == [] and pasted["mixed"] == []

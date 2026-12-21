@@ -159,6 +159,7 @@ const ClaudeConfig = lazy(() => import("@shell/ClaudeConfig"));
 const SkillsPage = lazy(() => import("@shell/Skills"));
 const MonitorPage = lazy(() => import("@shell/monitor/MonitorPage"));
 const BrowserPage = lazy(() => import("@shell/workspace/browser/BrowserPage"));
+const BrowserHistoryPage = lazy(() => import("@shell/workspace/browser/HistoryPage"));
 const MarketplacePage = lazy(() =>
   import("@apps/marketplace").then((m) => ({ default: m.MarketplacePage })),
 );
@@ -940,6 +941,8 @@ export default function App({ config }: { config: Config }) {
   // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
   // native view over its slot; outside a window that has them, a notice.
   const isBrowser = pathname === "/browser";
+  // A browser profile's History page (D1743, SPEC BT-17): names itself.
+  const isBrowserHistory = pathname === "/browser-history";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // Canvases: the listing plus the parameterized workspace route. The name is
@@ -988,6 +991,7 @@ export default function App({ config }: { config: Config }) {
     isExplorerHome ||
     isNewTab ||
     isBrowser ||
+    isBrowserHistory ||
     isHome ||
     isCanvases ||
     isBots ||
@@ -1051,7 +1055,7 @@ export default function App({ config }: { config: Config }) {
                           ? "File Explorer"
                           : isNewTab
                           ? "New tab"
-                          : isBrowser
+                          : isBrowser || isBrowserHistory
                           ? // The page names itself after the web page (else
                             // its site, else "Browser"): it follows the view.
                             undefined
@@ -1318,6 +1322,14 @@ export default function App({ config }: { config: Config }) {
       <Suspense fallback={<RouteFallback />}>
         <BrowserPage home={config.home} />
       </Suspense>
+    );
+  } else if (isBrowserHistory) {
+    main = (
+      <div id="content" key={epoch}>
+        <Suspense fallback={<RouteFallback />}>
+          <BrowserHistoryPage key={epoch} />
+        </Suspense>
+      </div>
     );
   } else if (isInstallLink) {
     // A deep link's download page — keyed on epoch so a re-navigation with
