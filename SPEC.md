@@ -15363,7 +15363,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   its icon's lower corner in the strip (shown or not) and its page a line
   under the bar, "Claude is using this tab", with Stop (the Tasks Stop:
   it ends the chat's turn); after the last call both stay while that
-  chat's turn runs and go when it ends or Stop is pressed. A chat is bound to the tab
+  chat's turn runs and go when it ends or Stop is pressed. Before a click
+  or a type on a tab the person can see, a small pointer glides to the
+  element and pulses; it takes no input, is in neither the snapshot's text
+  nor its elements, and goes 3 s after the last action. A chat is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
