@@ -122,6 +122,9 @@ export interface WorkspaceBrowserApi {
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
   closeProfileTabs?(profile: string, defaultId: string | null): void;
+  /** Close those tabs, then delete `profile` on the server, from the
+   *  window's own document (the asking page may be one of the tabs). */
+  deleteProfile?(profile: string, defaultId: string | null): Promise<void>;
 }
 
 /** Fired on a `/browser` page's window when native's hello said whether it
@@ -334,6 +337,8 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             external: (url: string) => impl?.browser?.external(url),
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
+            deleteProfile: (profile: string, defaultId: string | null) =>
+              impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
           },
         }
       : {}),

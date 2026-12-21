@@ -122,6 +122,25 @@ describe("profiles (D1741)", () => {
     ctl.dispose();
   });
 
+  test("deleting a profile closes its tabs before the server is asked", async () => {
+    const { ctl, calls } = harness([
+      { id: "t1", url: browserPageUrl("https://a.com/", { profile: P2 }) },
+      { id: "t2", url: browserPageUrl("https://a.com/", { profile: P1 }) },
+    ]);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+      return new Response(JSON.stringify({ deleted: P2, store: "removed", profiles: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      await ctl.deleteProfile(P2, P1).catch(() => {});
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(calls.slice(0, 2)).toEqual(["close t1", "DELETE /api/browser/profiles/" + P2]);
+    ctl.dispose();
+  });
+
   test("native's hello says whether it keeps profiles apart", () => {
     const { ctl } = harness([]);
     expect(ctl.profilesNative()).toBeNull();

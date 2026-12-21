@@ -68,7 +68,7 @@ export function profileTabCount(profile: string, defaultId: string | null): numb
   }).length;
 }
 
-/** A deleted profile's tabs close in this window (after the server said yes). */
+/** A deleted profile's tabs close in this window (before the server deletes it). */
 export function closeProfileTabs(profile: string, defaultId: string | null): void {
   profileHost()?.browser?.closeProfileTabs?.(profile, defaultId);
 }
