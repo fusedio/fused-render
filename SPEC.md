@@ -15284,3 +15284,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   at the next start); the folder, site files and chats stay. The first
   per-profile read moves the old shared history into the default profile
   once, renaming it `browser-history.json.migrated` (D1743).
+- **BT-18 Copy sign-ins.** Each card in Manage profiles has "Copy sign-ins
+  from": one of the user's Chrome profiles ("Chrome · name · email") or a
+  bot's browser ("Bot browser · name"). After a confirm it copies that
+  source's cookies into the profile and says how many came; the card's
+  "Signed in to" shows the new sites and open tabs of the profile see them
+  on their next load. It adds, never removes: a cookie of the same name,
+  domain and path is replaced. Read through Chrome itself (a bot browser
+  under its lock, refused while one of its bots works or is handed to the
+  user; a Chrome profile from a private temp copy of its cookie jar, the
+  live profile only read), written through the app's engine; only in the
+  desktop app with profiles live. Cookie values are never logged or sent to
+  the page. Accounts tied to one device may sign out again (D1744).

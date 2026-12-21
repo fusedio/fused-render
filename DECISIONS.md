@@ -6332,3 +6332,7 @@ Amends D1578.
 Amends D1740.
 - **Decision.** While profiles are live, a profile's history is the pages its site files already hold, and its learned picks are in `.fused/shortcuts.json` in its folder. A tab's suggestions and its "Switch to tab" rows come only from its own profile; apps, files and canvases stay shared. Each profile has a History page (⌘Y, or History in its menu) to search and delete pages, and Clear browsing data: history by time range, or sign-ins and site data all at once, which closes its tabs and empties its engine store. The old shared history moves into Personal once.
 - **Why.** Owner, 2026-12-20: profiles as in Chrome, each with its own history. The engine cannot clear cookies by date.
+
+## D1744: A profile can copy the sign-ins of a Chrome profile or a bot browser (2026-12-21)
+- **Decision.** Manage profiles offers "Copy sign-ins from" on each profile: one of the user's Chrome profiles or a bot's browser. Cookies are read through Chrome over DevTools (a bot browser under its own lock, refused while a bot on it works; a Chrome profile from a private temp copy of only its cookie jar) and written through a hidden engine view on the profile's store. It adds sign-ins and never removes any. Cookie values never leave the two stores: not logged, not sent to the page.
+- **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
