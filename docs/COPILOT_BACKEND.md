@@ -106,8 +106,6 @@ claude_enabled(), copilot_enabled(), default_backend() -> "claude" unless stored
   `permission_server.py` stays for pane tools only (`app_state`, `terminal_*`),
   launched with `--additional-mcp-config @run_dir/mcp.json` and a new
   `--no-approve` argv flag that drops the `approve` tool. **No hooks.**
-  The browser tools' card is that server's own, in every mode: the host answers
-  Copilot's request for one `allow_once` with no card (`server_asks`, D1750).
 - **D5** Modes: `prompt` → ACP mode `agent` + `allow_all=off`; `acceptEdits` →
   agent + spawn `--allow-tool write`; `auto` → agent + `allow_all=on`; `plan` →
   not offered for Copilot. Live: `allow_all` via `session/set_config_option

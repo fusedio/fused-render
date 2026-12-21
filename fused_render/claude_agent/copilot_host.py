@@ -121,10 +121,6 @@ _INTERRUPT_MARK = "[Request interrupted by user]"
 _KIND_TO_TOOL = {"execute": "Bash", "read": "Read", "fetch": "WebFetch",
                  "search": "Grep"}
 _MCP_PREFIX = "fused_render-"
-#: permission_server.BROWSER_OPS (a test pins the two equal).
-_BROWSER_OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll",
-                "hover", "back", "forward", "wait", "highlight", "screenshot",
-                "click_at")
 _EDIT_TOOLS = frozenset({"Edit", "Write"})
 #: `<run_dir>/allow_all.json` `{"on": bool}`: whether Copilot's `allow_all` is
 #: on for this session (`_Host._set_allow_all`). permission_server and
@@ -619,18 +615,6 @@ def _permission_outcome(options, decision: dict) -> dict:
     return {"outcome": {"outcome": "selected", "optionId": oid}}
 
 
-
-def _browser_asks(run_dir: str) -> list:
-    """The browser tools' names when this run was offered them (its mcp.json
-    carries the switch agent.py stamps): the permission server raises their
-    card itself in every mode (`_browser_refusal`, D1750), so the agent's own
-    request for one is answered allow here. By full name, server included:
-    another server's `browser_click` (Playwright's, say) still asks."""
-    servers = (_read_json(os.path.join(run_dir, "mcp.json")) or {}).get("mcpServers") or {}
-    env = (servers.get("fused_render") or {}).get("env") or {}
-    return ["mcp__fused_render__browser_" + op for op in _BROWSER_OPS] \
-        if env.get("FUSED_RENDER_BROWSER_ORIGIN") else []
-
 # ------------------------------------------------------------------- the host
 
 class _Host:
@@ -672,8 +656,6 @@ class _Host:
         # names (`_map_tool`'s `servers`), as the pane tool already is.
         spec = _read_json(os.path.join(self.run_dir, "expert.json")) or {}
         self.unattended = bool((spec.get("policy_env") or {}).get("FUSED_EXPERT_UNATTENDED"))
-        # Tools whose card the permission server raises itself, in every mode.
-        self.server_asks = frozenset(_browser_asks(self.run_dir))
         self.mcp_servers = tuple(sorted(
             ((_read_json(os.path.join(self.run_dir, "mcp.json")) or {}).get("mcpServers") or {}),
             key=len, reverse=True))
@@ -1314,16 +1296,6 @@ class _Host:
                                   call.get("rawInput"), call.get("locations"),
                                   self.cwd, call.get("content"), self.mcp_servers)
         options = entry["options"]
-        # BY TITLE, never by `name` alone: `_map_tool` also takes a name out of
-        # `rawInput`, which on another server's tool is its arguments, and a
-        # call that names itself ours there would skip its card.
-        acp = inp.get("_acp") if isinstance(inp.get("_acp"), dict) else {}
-        ours = "mcp__fused_render__" + str(acp.get("title") or "")[len(_MCP_PREFIX):]
-        if name in self.server_asks and name == ours \
-                and str(acp.get("title")).startswith(_MCP_PREFIX):
-            # The server's card is the one ask (`_browser_asks`).
-            self._answer_perm(rid, _permission_outcome(options, {"decision": "allow", "scope": "once"}))
-            return
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)
         # The card goes up UNDER THE LOCK, and only if nothing answered this

@@ -244,7 +244,7 @@ def _ask(n):
                                  "newText": "one\n2\nthree\n"}]}
         if PERM_MCP:
             call = {"toolCallId": "call-perm", "title": PERM_MCP, "kind": "other",
-                    "rawInput": json.loads(_flag("--perm-mcp-input", '{"ref": "sb1"}'))}
+                    "rawInput": {"ref": "sb1"}}
         _send({"jsonrpc": "2.0", "id": pid, "method": "session/request_permission",
                "params": {"sessionId": SESSION_ID,
                           "toolCall": call,

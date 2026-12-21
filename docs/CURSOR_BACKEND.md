@@ -149,8 +149,7 @@ agent.py:      _HOST_FILES["cursor"] = cursor_host.py; _SELF_MINTED_ID_BACKENDS 
   `session/new`'s `mcpServers: [{name, command, args, env:[{name, value}]}]`
   (Cursor parses this shape, and the legacy ones, in `session-resources.ts`),
   from the same `mcp.json` `_write_mcp_config` writes, only when a pane,
-  terminal origin or canvas exists. The browser tools ride there too; their
-  card is the server's own in every mode (`server_asks`, D1750).
+  terminal origin or canvas exists.
 - **D9** Readable directories: Cursor's tools are workspace-scoped and a read
   outside the workspace goes through `requestReadApproval` (a card), so
   `extra_read_dirs`, SHOTS and the reference canvases are NAMED in the prompt,

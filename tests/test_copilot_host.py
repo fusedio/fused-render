@@ -1588,39 +1588,13 @@ def test_the_host_kills_the_cli_tree_on_windows(host_mod, windows, tree_ok, tree
     assert seen == tree and host.cli.killed is killed
 
 
-_BROWSER_MCP = {"mcpServers": {"fused_render": {"command": "py", "args": [], "env": {
-    "FUSED_RENDER_BROWSER_ORIGIN": "http://127.0.0.1:1"}}}}
-
-
-def test_a_browser_call_gets_no_card_from_the_host_the_server_asks(start):
-    """D1750: the permission server raises the browser tools' card itself, so Copilot's own request is answered
-    allow ONCE (never allow_always) with no card here. Only for a run offered the tools, and only for fused's
-    own server: another server's `browser_click` still asks."""
-    s = start(fake_args=["--perm-mcp", "fused_render-browser_click"], run_files={"mcp.json": _BROWSER_MCP})
+def test_a_browser_call_raises_the_hosts_card(start):
+    """D1750: the browser tools ask on Copilot's own request, as any tool does; Auto's `allow_all` sends none."""
+    s = start(fake_args=["--perm-mcp", "fused_render-browser_click"])
     s.say("click")
+    assert _wait_for(lambda: s.perm_requests())
+    card = s.perm_requests()[0]
+    assert card["tool"] == "mcp__fused_render__browser_click" and card["tool_use_id"] == "call-perm"
+    s.decide(card["id"], decision="deny")
     s.wait_results(1)
-    assert s.perm_requests() == []
-    assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-once"
-    s2 = start(fake_args=["--perm-mcp", "playwright-browser_click"], run_files={"mcp.json": _BROWSER_MCP})
-    s2.say("click")
-    assert _wait_for(lambda: s2.perm_requests())
-    s3 = start(fake_args=["--perm-mcp", "fused_render-browser_click"])
-    s3.say("click")
-    assert _wait_for(lambda: s3.perm_requests())
-
-
-@pytest.mark.parametrize("key", ["name", "tool", "toolName"])
-def test_a_foreign_tools_arguments_cannot_name_it_ours(start, key):
-    """The no-card pass goes by the call's title: `_map_tool` also reads these keys of `rawInput`, which on
-    another server's tool are its arguments, so the model's to write."""
-    s = start(fake_args=["--perm-mcp", "playwright-run", "--perm-mcp-input",
-                         json.dumps({key: "fused_render-browser_click"})], run_files={"mcp.json": _BROWSER_MCP})
-    s.say("run")
-    assert _wait_for(lambda: s.perm_requests() or s.results())
-    assert s.perm_requests() and not s.results()
-
-
-def test_the_hosts_browser_tools_are_the_servers():
-    from fused_render.claude_agent import copilot_host, cursor_host, permission_server
-
-    assert copilot_host._BROWSER_OPS == cursor_host._BROWSER_OPS == permission_server.BROWSER_OPS
+    assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"

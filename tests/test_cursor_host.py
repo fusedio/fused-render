@@ -523,26 +523,19 @@ def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start)
     assert _card(s4)["tool"] == "Bash"
 
 
-@pytest.mark.parametrize("cli_mode", [None, "auto"])
-def test_a_browser_call_gets_no_card_from_the_host_the_server_asks(start, cli_mode):
-    """D1750: the permission server raises the browser tools' card itself in every mode. Another server's
-    `browser_click`, or a run not offered the tools, still asks here."""
-    offered = {"mcpServers": {"fused_render": {"command": "py", "args": [], "env": {
-        "FUSED_RENDER_BROWSER_ORIGIN": "http://127.0.0.1:1"}}}}
-    kw = {"cli_mode": cli_mode} if cli_mode else {}
-    s = start(fake_args=["--perm-mcp", "fused_render:browser_click"], run_files={"mcp.json": offered}, **kw)
+def test_a_browser_call_asks_as_any_tool_does_and_not_in_auto(start):
+    """D1750: the browser tools follow the mode, like a shell command or `terminal_send`."""
+    s = start(fake_args=["--perm-mcp", "fused_render:browser_click"])
     s.say("click")
+    card = _card(s)
+    assert card["tool"] == "mcp__fused_render__browser_click" and card["tool_use_id"]
+    s.decide(card["id"], decision="deny")
     s.wait_results(1)
-    assert s.perm_requests() == []
-    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "allow-once"}]
-    if cli_mode:
-        return
-    s2 = start(fake_args=["--perm-mcp", "playwright:browser_click"], run_files={"mcp.json": offered})
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "reject-once"}]
+    s2 = start(fake_args=["--perm-mcp", "fused_render:browser_click"], cli_mode="auto")
     s2.say("click")
-    assert _card(s2)["tool"] == "playwright-browser_click"
-    s3 = start(fake_args=["--perm-mcp", "fused_render:browser_click"])
-    s3.say("click")
-    assert _card(s3)["tool"] == "mcp__fused_render__browser_click"
+    s2.wait_results(1)
+    assert s2.perm_requests() == []
 
 
 def test_an_unattended_learning_run_denies_a_card_it_would_park(start):

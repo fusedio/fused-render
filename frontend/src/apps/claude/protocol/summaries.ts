@@ -278,9 +278,6 @@ export interface PermChoice {
   secondary?: boolean;
 }
 
-/** The chat's browser tools (D1745), as a card names them. */
-const BROWSER_TOOL_PREFIX = "mcp__fused_render__browser_";
-
 /** The buttons a card offers: Approve, Always approve, Deny, then (when it makes
  *  sense) the quiet "let Claude decide from here" link. "Always approve" is the
  *  whole-tool session grant for the file tools and "this exact command, this
@@ -319,10 +316,7 @@ export function permChoices(
   // Never mid-plan: this button's whole job is to loosen a strict mode, and
   // doing that from a side-door tool card would leave plan mode through a door
   // that is not the plan card.
-  // Nor on a browser tool's card outside Claude: it asks in every mode there
-  // (D1750), so "decide from here" would promise what does not happen.
-  const alwaysAsks = agent !== "Claude" && row.tool.startsWith(BROWSER_TOOL_PREFIX);
-  if ((liveMode || DEFAULT_PERMISSION) !== "auto" && liveMode !== "plan" && !alwaysAsks) {
+  if ((liveMode || DEFAULT_PERMISSION) !== "auto" && liveMode !== "plan") {
     choices.push({
       text: `Allow, and let ${agent} decide from here`,
       decision: "allow",

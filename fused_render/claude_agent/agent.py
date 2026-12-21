@@ -2937,11 +2937,6 @@ BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_c
                       "browser_type", "browser_screenshot", "browser_highlight")
 
 
-#: The browser tools as a card names them. Outside Claude their card is always
-#: the permission server's (`_browser_refusal`, D1750).
-_BROWSER_CARD_PREFIX = "mcp__%s__browser_" % PERMISSION_SERVER
-
-
 def _browser_note(backend: str = "") -> str:
     """The appended prompt's browser paragraph (D1745): the chat drives a real
     browser tab for anything on the web, and does the steps itself. Only for a
@@ -3208,10 +3203,8 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
     behind the shim at the top of this file that covers both engines.
 
     `browser` offers the browser tools to an `approve=False` run (Copilot,
-    Cursor: the caller's `_browser_tools_supported`): the server then raises
-    their card itself, and the host must pass the agent's own request for them
-    through (`server_asks`, D1750). An agent whose host does not is not
-    offered them.
+    Cursor: the caller's `_browser_tools_supported`). Their host's own card
+    asks for each call in the modes that ask, and Auto asks nothing (D1750).
 
     `strict` (a lean session, `--strict-mcp-config`) also writes the enabled
     plugins' MCP servers (`_plugin_mcp_servers`) next to ours, since strict mode
@@ -3287,8 +3280,8 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         server_env["FUSED_RENDER_TERMINAL_ORIGIN"] = _origin()
     if not handoff_dir and (_browser_tools_supported() if approve else browser):
         # The switch for the browser tools (permission_server.BROWSER_*, D1745),
-        # same shape as the terminal one. Only where an approval card asks
-        # (they are never pre-allowed), and never in a read-only breakout.
+        # same shape as the terminal one. Never pre-allowed, and never in a
+        # read-only breakout.
         server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
         # Which chat calls: its calls stay on the tab it drives (D1745).
         server_env["FUSED_RENDER_BROWSER_CHAT"] = chat_id or ""
@@ -4330,11 +4323,6 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     # fail closed, never grant.
     verdict = "allow" if decision == "allow" else "deny"
     tool, asked = _request_asks(req_path)
-    if tool.startswith(_BROWSER_CARD_PREFIX) and _non_claude(_run_backend(run_dir)):
-        # The permission server's own card (D1750): it asks in every mode and
-        # no host reads this answer, so it can move no mode either. Recording
-        # one would leave host.json naming a mode the session is not in.
-        mode = ""
     if tool == SECRET_TOOL:
         return _decide_secret(run_dir, perm_dir, request_id, decision, secret)
     if _alive(run_dir):

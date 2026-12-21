@@ -15350,8 +15350,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
   desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
   screen and act in it through tools the person approves on the card (none is
-  pre-allowed; on Copilot and Cursor the card is the tool server's own, asks
-  in every mode, Auto included, and so offers no "decide from here", D1750):
+  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  that ask, and Auto asks nothing, as for their shell commands, D1750):
   `browser_read` (with an offset for more elements), `browser_open` (http(s)
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,

@@ -658,14 +658,11 @@ def test_a_point_click_asks_devtools_what_is_there():
     assert "warped(el)" in js and "covered whole" in js and "PAY" not in js
 
 
-# ---- under --no-approve the server raises the card itself (Copilot, Cursor: D1750) ----------
+# ---- Copilot and Cursor (`--no-approve`: their host's card asks, D1750) ---------------------
 
 
-def _asked(tmp_path, stub, decision, env=None, during=None):
-    """One browser_click through a real `--no-approve` server, its card answered with ``decision``:
-    (the card, the tool result). ``during`` runs while the card is still up."""
+def _no_approve_call(tmp_path, stub, env=None):
     import sys
-    import time
 
     from test_claude_terminal_tools import SERVER, MCPServer
 
@@ -674,56 +671,33 @@ def _asked(tmp_path, stub, decision, env=None, during=None):
     s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
                   env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
                        "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
-    out = []
     try:
         s.initialize()
-        t = threading.Thread(target=lambda: out.append(s.call(
-            "tools/call", {"name": "browser_click", "arguments": {"ref": "sb1"}})["result"]), daemon=True)
-        t.start()
-        deadline = time.monotonic() + 30
-        reqs = []
-        while decision and not reqs and time.monotonic() < deadline:
-            reqs = [p for p in perm.iterdir() if p.name.endswith(".req.json")]
-            time.sleep(0.02)
-        card = json.loads(reqs[0].read_text()) if reqs else None
-        if during:
-            during()
-        if card:
-            tmp = tmp_path / "answer.tmp"
-            tmp.write_text(json.dumps(decision))
-            os.replace(tmp, perm / (card["id"] + ".res.json"))
-        t.join(30)
-        assert out, "the call never answered"
-        return card, out[0]
+        res = s.call("tools/call", {"name": "browser_click", "arguments": {"ref": "sb1"}})["result"]
+        assert list(perm.iterdir()) == []     # the server raises no card of its own
+        return res
     finally:
         s.close()
 
 
-@pytest.mark.parametrize("allow_all", [False, True])
-def test_under_no_approve_a_browser_call_waits_for_the_servers_card(tmp_path, allow_all):
-    """Every mode, Copilot's allow-everything switch included: nothing reaches the tab before the click."""
-    (tmp_path / "allow_all.json").write_text(json.dumps({"on": allow_all}))
-    # A fresh chat: its session id is the agent's own, announced on the host's init row.
+def test_under_no_approve_a_call_runs_and_names_the_minted_chat(tmp_path):
+    """The host asked already, or its mode asks nothing. A fresh chat's session id is the agent's own,
+    announced on the host's init row."""
     (tmp_path / "out.jsonl").write_text(json.dumps(
         {"type": "system", "subtype": "init", "session_id": "minted-1"}) + "\n")
     stub = _Stub()
     try:
-        card, res = _asked(tmp_path, stub, {"decision": "allow", "scope": "once"},
-                           during=lambda: stub.requests and pytest.fail("ran before the answer"))
-        assert card["tool"] == "mcp__fused_render__browser_click" and card["input"] == {"ref": "sb1"}
-        assert not res.get("isError")
+        assert not _no_approve_call(tmp_path, stub).get("isError")
         assert [r[2] for r in stub.requests] == [{"op": "click", "ref": "sb1", "chat": "minted-1"}]
     finally:
         stub.close()
 
 
-def test_under_no_approve_a_denied_or_unattended_browser_call_never_runs(tmp_path):
+def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path):
     stub = _Stub()
     try:
-        _, res = _asked(tmp_path, stub, {"decision": "deny"})
-        assert res["isError"] and "denied" in res["content"][0]["text"]
-        card, res = _asked(tmp_path, stub, None, env={"FUSED_EXPERT_UNATTENDED": "1"})
-        assert card is None and res["isError"] and "Nobody" in res["content"][0]["text"]
+        res = _no_approve_call(tmp_path, stub, env={"FUSED_EXPERT_UNATTENDED": "1"})
+        assert res["isError"] and "Nobody" in res["content"][0]["text"]
         assert stub.requests == []
     finally:
         stub.close()
@@ -751,18 +725,3 @@ def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, mon
     }[backend]
     text = prompt.read_text()
     assert (name in text) is on and "mcp__fused_render__browser" not in text
-
-
-@pytest.mark.parametrize("backend,mode", [("copilot", ""), ("cursor", ""), ("claude", "auto")])
-def test_a_browser_card_moves_no_mode_outside_claude(tmp_path, monkeypatch, backend, mode):
-    """The server's card asks in every mode and no host reads its answer: a mode on it would only be recorded."""
-    agent = _agent()
-    monkeypatch.setattr(agent, "RUNS", str(tmp_path))
-    monkeypatch.setattr(agent, "_alive", lambda run_dir: True)
-    monkeypatch.setattr(agent, "_run_backend", lambda run_dir: backend)
-    perm = tmp_path / "run-1" / "perm"
-    perm.mkdir(parents=True)
-    (perm / "100000-001-abcdef.req.json").write_text(json.dumps(
-        {"id": "100000-001-abcdef", "tool": "mcp__fused_render__browser_click", "input": {"ref": "sb1"}}))
-    out = agent._decide("run-1", "100000-001-abcdef", "allow", "once", mode="auto")
-    assert out["decision"] == "allow" and out["mode"] == mode
