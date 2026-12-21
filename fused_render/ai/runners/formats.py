@@ -1172,7 +1172,10 @@ GGUF_EXTENSION = ".gguf"
 #: GGUF's metadata) that denote a CAUSAL TEXT model — read directly off
 #: `LLM_ARCH_NAMES` in llama.cpp's `src/llama-arch.cpp` at the commit this
 #: runner vendors (SPEC AI-11, D411: llama-cpp-python 0.3.29 -> llama.cpp
-#: `f05cf467`, 2026-06-13), MINUS the entries in that same table that are not
+#: `f05cf467`, 2026-06-13; re-read 2026-12-20 at 0.3.38 -> `f5e6915c`,
+#: 2026-11-23, which added `lfm3` and `muse-glimmer` here — the two this app
+#: curates — plus ~60 other names left OUT on purpose: encoders, audio/vision
+#: towers and architectures no curated row serves), MINUS the entries in that same table that are not
 #: causal text generation: the BERT/T5 families (encoders and
 #: encoder-decoders), `wavtokenizer-dec` (an audio codec), the embedding
 #: variants (`gemma-embedding`, `llama-embed`, `pangu-embedded`), `clip`
@@ -1203,10 +1206,10 @@ GGUF_TEXT_ARCHITECTURES = frozenset({
     "rwkv6", "rwkv6qwen2", "rwkv7", "arwkv7", "granite", "granitemoe",
     "granitehybrid", "chameleon", "plm", "bailingmoe", "bailingmoe2",
     "dots1", "arcee", "afmoe", "ernie4_5", "ernie4_5-moe", "hunyuan-moe",
-    "hunyuan-dense", "smollm3", "gpt-oss", "lfm2", "lfm2moe", "dream",
+    "hunyuan-dense", "smollm3", "gpt-oss", "lfm2", "lfm2moe", "lfm3", "dream",
     "smallthinker", "llada", "llada-moe", "seed_oss", "grovemoe", "apertus",
     "minimax-m2", "rnd1", "mistral3", "eagle3", "mistral4", "mimo2",
-    "step35", "maincoder", "kimi-linear", "talkie", "mellum",
+    "step35", "maincoder", "kimi-linear", "talkie", "mellum", "muse-glimmer",
 })
 
 #: GGUF value-type codes this app can read directly (fixed-width scalars),
@@ -1347,7 +1350,7 @@ def gguf_block_count(path: str) -> int | None:
     """The model's own transformer layer count out of its GGUF header, or None.
 
     **Why `llama_text.py` needs this at all.** Neither `llama-cpp-python`
-    0.3.29's ctypes surface nor any vendor SDK this app is willing to shell
+    0.3.38's ctypes surface (0.3.29's too) nor any vendor SDK this app is willing to shell
     out to exposes available GPU memory — the bindings wrap `llama.h`, not
     the lower-level `ggml-backend.h` functions (`ggml_backend_dev_memory`)
     that would answer it, confirmed by reading the installed package's own
@@ -1419,9 +1422,9 @@ def gguf_expert_count(path: str) -> int | None:
 #: owner, and a curated `(repo, file)` pair is as loadable from one namespace
 #: as another.
 GGUF_RECIPES = {
-    "LFM2.5-1.2B-Instruct-Q4_K_M.gguf": {
-        "repo": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF",
-        "file": "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+    "LFM3-1.7B-Q4_K_M.gguf": {
+        "repo": "LiquidAI/LFM3-1.7B-GGUF",
+        "file": "LFM3-1.7B-Q4_K_M.gguf",
     },
     "Qwen3.5-4B-Q4_K_M.gguf": {
         "repo": "unsloth/Qwen3.5-4B-GGUF",
@@ -1431,9 +1434,17 @@ GGUF_RECIPES = {
         "repo": "unsloth/gemma-4-E4B-it-GGUF",
         "file": "gemma-4-E4B-it-Q4_K_M.gguf",
     },
+    "gemma-4-12b-it-Q5_K_M.gguf": {
+        "repo": "unsloth/gemma-4-12B-it-GGUF",
+        "file": "gemma-4-12b-it-Q5_K_M.gguf",
+    },
     "Qwen3.8-27B-UD-Q3_K_XL.gguf": {
         "repo": "unsloth/Qwen3.8-27B-GGUF",
         "file": "Qwen3.8-27B-UD-Q3_K_XL.gguf",
+    },
+    "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf": {
+        "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+        "file": "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf",
     },
     "LFM2.5-24B-A2B-Q4_K_M.gguf": {
         "repo": "LiquidAI/LFM2.5-24B-A2B-GGUF",
