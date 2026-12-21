@@ -39,7 +39,9 @@ elsewhere. Every method runs on the main thread.
 """
 from __future__ import annotations
 
+import json
 import logging
+import threading
 import time
 import weakref
 
@@ -98,6 +100,68 @@ def _sig(signature: bytes):
 
 def _url_string(url) -> str | None:
     return str(url.absoluteString()) if url is not None else None
+
+
+def _devtools_error(error) -> str:
+    """The sentence in an engine DevTools failure (a JSON `{code, message}`
+    or plain text)."""
+    text = str(error)
+    try:
+        msg = json.loads(text).get("message")
+    except (ValueError, AttributeError):
+        msg = None
+    return str(msg) if msg else text
+
+
+def run_on_main(fn, timeout: float = 5.0):
+    """``fn()`` on the AppKit main thread, its value; its exception is raised
+    here, TimeoutError when the main thread does not get to it in time.
+    Server thread only."""
+    if threading.current_thread() is threading.main_thread():
+        raise RuntimeError("run_on_main waits for the main thread: never call it there")
+    from PyObjCTools import AppHelper
+
+    box: dict = {}
+    done = threading.Event()
+
+    def call():
+        try:
+            box["value"] = fn()
+        except Exception as exc:  # noqa: BLE001 — raised on the caller's thread
+            box["error"] = exc
+        finally:
+            done.set()
+
+    AppHelper.callAfter(call)
+    if not done.wait(timeout):
+        raise TimeoutError("the app did not answer in %.0f s" % timeout)
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def on_screen_tab():
+    """``(owner, view id)`` of the browser tab on screen, or None. With
+    several windows showing one: the key window's, else the main window's,
+    else the frontmost. A minimized or hidden window shows nothing. Main
+    thread."""
+    shown = []
+    for owner in list(_owners):
+        window = owner.window
+        ns = window.ns if window is not None else None
+        if not owner.enabled or ns is None or not ns.isVisible() or ns.isMiniaturized():
+            continue
+        vid = owner.shown_id()
+        if vid is not None:
+            shown.append((owner, vid, ns))
+    if not shown:
+        return None
+    for test in (lambda ns: ns.isKeyWindow(), lambda ns: ns.isMainWindow()):
+        hit = next((s for s in shown if test(s[2])), None)
+        if hit is not None:
+            return hit[0], hit[1]
+    owner, vid, _ns = min(shown, key=lambda s: s[2].orderedIndex())
+    return owner, vid
 
 
 class _BrowserClip(NSView):
@@ -1327,6 +1391,108 @@ class BrowserViews:
             if entry.deadline is None and not entry.clip.isHidden():
                 return entry.asked
         return None
+
+    # ---- for the chat's browser tools (`browser_drive`, D1745) ---------------------------
+
+    def shown_id(self) -> str | None:
+        """The id of the view on screen (the shown tab's), or None. Main thread."""
+        for entry in self._views.values():
+            if entry.deadline is None and not entry.clip.isHidden():
+                return entry.id
+        return None
+
+    def view_state(self, vid: str) -> dict | None:
+        """``{url, loading, back}`` of view ``vid``, None when it is gone. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return None
+        view = entry.view
+        return {"url": self._url_of(view) or entry.asked,
+                "loading": bool(view.isLoading()), "back": bool(view.canGoBack())}
+
+    def load(self, vid: str, url: str) -> bool:
+        """Load ``url`` (already checked by the caller) in view ``vid``; False
+        when it is gone. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return False
+        self._load(entry, url)
+        return True
+
+    def go_back(self, vid: str) -> bool:
+        """One step back in view ``vid``; False when it has none. Main thread."""
+        entry = self._views.get(vid)
+        if entry is None or not entry.view.canGoBack():
+            return False
+        entry.view.goBack()
+        return True
+
+    def devtools_batch(self, vid: str, calls: list, timeout: float = 10.0) -> list:
+        """Send every ``(method, params)`` of ``calls`` to view ``vid``'s
+        DevTools in one main-thread turn; one item per call, the result dict
+        or a RuntimeError. Server thread only (it waits for the main thread);
+        raises RuntimeError when the view is gone or the engine has no
+        DevTools, TimeoutError when the answers do not all come in time."""
+        if threading.current_thread() is threading.main_thread():
+            raise RuntimeError("devtools_batch waits for the main thread: never call it there")
+        calls = list(calls)
+        out: list = [None] * len(calls)
+        left = [len(calls)]
+        done = threading.Event()
+        failed: list = []
+        if not calls:
+            return out
+
+        def answer(i, value):
+            out[i] = value
+            left[0] -= 1
+            if left[0] <= 0:
+                done.set()
+
+        def start():
+            from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
+
+            entry = self._views.get(vid)
+            view = entry.view if entry is not None else None
+            if view is None or not view.respondsToSelector_(DEVTOOLS_SEL):
+                failed.append("the browser tab is gone" if view is None
+                              else "this engine cannot be driven (no DevTools)")
+                done.set()
+                return
+            _register_metadata()
+            for i, (method, params) in enumerate(calls):
+                def answered(result_json, error, i=i, method=method):
+                    # Inside the engine's callback: never raise here.
+                    try:
+                        if error is not None:
+                            answer(i, RuntimeError("%s: %s" % (method, _devtools_error(error))))
+                        else:
+                            answer(i, json.loads(result_json or "{}"))
+                    except Exception as exc:  # noqa: BLE001
+                        answer(i, RuntimeError("%s: %s" % (method, exc)))
+                try:
+                    view.callDevToolsMethod_paramsJSON_completionHandler_(
+                        method, json.dumps(params or {}), answered)
+                except Exception as exc:  # noqa: BLE001 — the page stays live
+                    answer(i, RuntimeError("%s: %s" % (method, exc)))
+
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(start)
+        if not done.wait(timeout):
+            raise TimeoutError("the browser tab did not answer in %.0f s" % timeout)
+        if failed:
+            raise RuntimeError(failed[0])
+        return out
+
+    def devtools(self, vid: str, method: str, params: dict | None = None,
+                 timeout: float = 10.0) -> dict:
+        """One DevTools call on view ``vid``: its result, or RuntimeError /
+        TimeoutError (`devtools_batch`). Server thread only."""
+        res = self.devtools_batch(vid, [(method, params or {})], timeout)[0]
+        if isinstance(res, Exception):
+            raise res
+        return res
 
     # ---- closing ------------------------------------------------------------------------
 

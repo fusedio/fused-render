@@ -15343,3 +15343,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   live profile only read), written through the app's engine; only in the
   desktop app with profiles live. Cookie values are never logged or sent to
   the page. Accounts tied to one device may sign out again (D1744).
+- **BT-19 The chat drives the tab on screen.** With browser tabs on in the
+  desktop app, the Claude chat may read the browser tab on screen and act in
+  it through tools the person approves on the card (none is pre-allowed):
+  `browser_read`, `browser_open` (http(s) only, never the app's own address),
+  `browser_click` and `browser_type` (by an element ref from the last
+  snapshot; never a password field) and `browser_back`. "On screen" is the
+  shown tab of the key window, else the main, else the frontmost; with none,
+  the tool says to ask the person to open one. Each call answers a snapshot
+  (address, title, visible text up to 12,000 characters, up to 80 elements
+  with refs); `fused_render/browser_drive.py` documents its shape. Page text
+  reaches the model only through such a call, and is untrusted data; the
+  chat's first note still names only the profile and site (BT-16) (D1745).

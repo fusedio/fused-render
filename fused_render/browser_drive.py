@@ -1,0 +1,355 @@
+"""The chat drives the browser tab on screen (SPEC §58 BT-19, D1745).
+
+One module for every page tool the chat has on a browser tab: the server's
+`POST /api/browser/drive` calls `run`, and the chat's `browser_*` tools
+(claude_agent/permission_server.py) call that route. New page tools go here
+as new ops, beside these.
+
+OPS (stable names; the tool is `browser_<op>`):
+  read                     the snapshot of the tab on screen
+  open   {url}             load an http(s) address in it, wait, snapshot
+  click  {ref}             click that element, wait, snapshot
+  type   {ref, text, submit?}  focus that field, insert the text, Enter when
+                           `submit`, wait, snapshot (never a password field)
+  back                     one step back in its history, wait, snapshot
+
+THE SNAPSHOT (every op answers one):
+  {url, title,
+   text,                   the page's visible text, at most MAX_TEXT chars
+   text_truncated?,        true when it was cut
+   elements: [str],        one line per interactive element, on-screen first:
+                           `<ref> <tag> [role=…] [type=…] [name=…] "<text>" …`
+                           (the bots' `element_lines` format), at most
+                           MAX_ELEMENTS
+   elements_total,         how many the page has
+   loading?}               true when the page had not finished loading in time
+  A ref is valid until the next snapshot of the same tab; a stale one is
+  refused with "call browser_read again".
+
+The page is reached through the engine's DevTools (`BrowserViews.devtools_batch`)
+and read with the bots' own snapshot code (`bots/browser.py`: SNAPSHOT_JS,
+the AX pass, `merge_elements`, the click / type element functions), run
+unchanged over `EngineSession`, a `call` / `call_many` adapter. Page text
+reaches the model only through these ops, each approved by the person on its
+card (D1745); nothing here reads cookies or sign-in data.
+"""
+from __future__ import annotations
+
+import os
+import re
+import threading
+import time
+from urllib.parse import urlsplit
+
+from fused_render import browser_policy as bp
+
+OPS = ("read", "open", "click", "type", "back")
+MAX_TEXT = 12000
+MAX_ELEMENTS = 80
+MAX_TYPE = 2000
+LOAD_TIMEOUT_S = 20.0
+ACTION_SETTLE_S = 8.0
+CALL_TIMEOUT_S = 10.0
+#: How long a fresh load may look finished before it has started (the old
+#: document is still `complete` for a moment after the request).
+_START_GRACE_S = 1.5
+_REF_RE = re.compile(r"^sb\d{1,6}$")
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+NO_TAB = ("No browser tab is on screen in Fused Render. Ask the person to open a "
+          "browser tab (or switch to one) and try again.")
+STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
+
+
+class Refused(Exception):
+    """A drive that did not happen: the sentence for the model, an HTTP status."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+# ---- pure parts ---------------------------------------------------------------------------
+
+
+def check_open_url(url, own_origin: str = "") -> str:
+    """``url`` when the chat may open it: an http(s) address with a host (the
+    tabs' own `is_web_url` rule), never the app's own origin. Raises Refused."""
+    if not isinstance(url, str) or not url.strip():
+        raise Refused("browser_open needs a url, e.g. https://www.google.com/search?q=…")
+    url = url.strip()
+    if not bp.is_web_url(url):
+        raise Refused("Only http(s) web addresses can be opened (not file:, data:, "
+                      "javascript: or an app address).")
+    if _is_own_origin(url, own_origin):
+        raise Refused("That address is Fused Render itself; only web pages can be opened.")
+    return url
+
+
+def _is_own_origin(url: str, own_origin: str) -> bool:
+    if not own_origin:
+        return False
+    try:
+        page, own = urlsplit(url), urlsplit(own_origin)
+        page_port = page.port or (443 if page.scheme == "https" else 80)
+        own_port = own.port or (443 if own.scheme == "https" else 80)
+    except ValueError:
+        return True
+    hosts = {(own.hostname or "").lower()}
+    if hosts & set(_LOOPBACK):
+        hosts |= set(_LOOPBACK)
+    return (page.hostname or "").lower() in hosts and page_port == own_port
+
+
+def check_ref(ref) -> str:
+    if not isinstance(ref, str) or not _REF_RE.match(ref.strip()):
+        raise Refused("Pass a ref from the last snapshot (like \"sb12\"); call "
+                      "browser_read to get one.")
+    return ref.strip()
+
+
+def shape_snapshot(where: dict, elements: list, text: str, loading: bool = False) -> dict:
+    """The snapshot (module docstring) from the page's url/title, the merged
+    element records and its visible text."""
+    from fused_render.bots.tools import element_lines
+
+    text = text if isinstance(text, str) else ""
+    els = [e for e in (elements or []) if isinstance(e, dict) and e.get("ref")]
+    out = {"url": (where or {}).get("url") or "", "title": (where or {}).get("title") or "",
+           "text": text[:MAX_TEXT], "elements": element_lines(els[:MAX_ELEMENTS]),
+           "elements_total": len(els)}
+    if len(text) > MAX_TEXT:
+        out["text_truncated"] = True
+    if loading:
+        out["loading"] = True
+    return out
+
+
+class EngineSession:
+    """The bots' `ws` (`call`, `call_many`) over a batch transport:
+    ``transport(calls, timeout) -> [result dict | Exception]``."""
+
+    def __init__(self, transport, timeout: float = CALL_TIMEOUT_S):
+        self._transport = transport
+        self.timeout = timeout
+
+    def call(self, method, _timeout=None, **params):
+        res = self._transport([(method, params)], _timeout or self.timeout)[0]
+        if isinstance(res, Exception):
+            raise res if isinstance(res, RuntimeError) else RuntimeError(str(res))
+        return res
+
+    def call_many(self, calls, chunk=100):
+        out = []
+        for i in range(0, len(calls), chunk):
+            out += self._transport(list(calls[i:i + chunk]), self.timeout)
+        return out
+
+
+def _page_ops():
+    """The bots' page functions, borrowed off `Browser` so they run here
+    unchanged with an `EngineSession` as their `ws`."""
+    from fused_render.bots import browser as bb
+
+    class _PageOps:
+        _eval = staticmethod(bb.Browser._eval)
+        _ax_elements = bb.Browser._ax_elements
+        _snapshot = bb.Browser._snapshot
+        _on_node = bb.Browser._on_node
+        _js_on = bb.Browser._js_on
+        _on_element = bb.Browser._on_element
+        _where = bb.Browser._where
+        _ax_warned = True  # a page without an AX tree uses the DOM scan, quietly
+
+    return _PageOps()
+
+
+_PASSWORD_FN = r"""function() {
+  const t = (this.type || '').toLowerCase(), ac = (this.autocomplete || '').toLowerCase();
+  return this.tagName === 'INPUT' && (t === 'password' || ac.indexOf('password') >= 0);
+}"""
+
+_SET_VALUE_FN = r"""function(text) {
+  const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), 'value');
+  if (d && d.set) d.set.call(this, text); else if (this.isContentEditable) this.textContent = text; else return false;
+  this.dispatchEvent(new Event('input', {bubbles: true}));
+  this.dispatchEvent(new Event('change', {bubbles: true}));
+  return true;
+}"""
+
+
+# ---- one drive against the tab on screen ----------------------------------------------------
+
+_LOCK = threading.Lock()
+#: Per tab, the AX backend node of each ref of its last snapshot (refs the DOM
+#: scan cannot reach: shadow roots, frames).
+_BACKENDS: dict = {}
+
+
+class _Tab:
+    """The tab on screen: its owner (`BrowserViews`), view id, session."""
+
+    def __init__(self, owner, vid, main):
+        self.owner, self.vid, self._main = owner, vid, main
+        self.key = (id(owner), vid)
+        self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
+        self.ops = _page_ops()
+
+    def state(self) -> dict:
+        st = self._main(lambda: self.owner.view_state(self.vid))
+        if st is None:
+            raise Refused("The browser tab closed.", 409)
+        return st
+
+    def eval(self, expr):
+        return self.ops._eval(self.ws, expr)
+
+    def settle(self, timeout: float, before_url: str | None = None) -> bool:
+        """Wait until the page has loaded: the view is not loading and the
+        document is `complete` (and, after a new request, it has started or
+        the grace is over). False at the timeout."""
+        start = time.monotonic()
+        seen_loading = False
+        time.sleep(0.2)
+        while time.monotonic() - start < timeout:
+            st = self.state()
+            seen_loading = seen_loading or st["loading"]
+            started = (before_url is None or seen_loading or st["url"] != before_url
+                       or time.monotonic() - start > _START_GRACE_S)
+            if started and not st["loading"]:
+                try:
+                    if self.eval("document.readyState") == "complete":
+                        return True
+                except (RuntimeError, TimeoutError):
+                    pass  # a context torn down by the navigation: ask again
+            time.sleep(0.2)
+        return False
+
+    def snapshot(self, loading: bool = False) -> dict:
+        elements = self.ops._snapshot(self.ws)
+        _BACKENDS[self.key] = {e["ref"]: e["backend"] for e in elements
+                               if e.get("ref") and e.get("backend") is not None}
+        text = self.eval(_text_js()) or ""
+        where = self.ops._where(self.ws) or {}
+        return shape_snapshot(where, elements, text, loading)
+
+    def on_ref(self, ref: str, fn: str, args=()):
+        backend = _BACKENDS.get(self.key, {}).get(ref)
+        try:
+            return self.ops._on_element(self.ws, fn, args, "", ref, "", None, None, backend)
+        except RuntimeError as exc:
+            if "Element not found" in str(exc):
+                raise Refused(STALE_REF.format(ref=ref), 404) from None
+            raise
+
+
+def _text_js() -> str:
+    from fused_render.bots.browser import TEXT_JS
+
+    return TEXT_JS
+
+
+def _on_screen():
+    from fused_render import browser_views
+
+    return browser_views.on_screen_tab()
+
+
+def _find_tab(main):
+    found = main(_on_screen)
+    if found is None:
+        raise Refused(NO_TAB, 409)
+    return _Tab(found[0], found[1], main)
+
+
+def _engine_main():
+    from fused_render import browser_views
+
+    return lambda fn: browser_views.run_on_main(fn, CALL_TIMEOUT_S)
+
+
+def available() -> str | None:
+    """Why the browser tools cannot run in this process, or None when they can."""
+    import sys
+
+    if sys.platform != "darwin" or not os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
+        return "Browser tabs exist only in the macOS desktop app."
+    from fused_render.shell import browser_profiles
+
+    if not browser_profiles.enabled():
+        return "Browser tabs are off (Settings → Browser tabs)."
+    return None
+
+
+def run(body: dict, main=None, own_origin: str | None = None) -> dict:
+    """One op of the module docstring against the tab on screen. Server
+    thread. Raises Refused."""
+    body = body if isinstance(body, dict) else {}
+    op = body.get("op")
+    if op not in OPS:
+        raise Refused("op must be one of: %s" % ", ".join(OPS))
+    url = ref = None
+    if op == "open":
+        url = check_open_url(body.get("url"), os.environ.get("FUSED_RENDER_ORIGIN", "")
+                             if own_origin is None else own_origin)
+    if op in ("click", "type"):
+        ref = check_ref(body.get("ref"))
+    text = body.get("text")
+    if op == "type" and (not isinstance(text, str) or len(text) > MAX_TYPE):
+        raise Refused("browser_type needs a text of at most %d characters." % MAX_TYPE)
+    if main is None:
+        why = available()
+        if why:
+            raise Refused(why, 503)
+        main = _engine_main()
+    if not _LOCK.acquire(timeout=LOAD_TIMEOUT_S + 10):
+        raise Refused("Another browser action is still running; try again.", 409)
+    try:
+        return _run(op, _find_tab(main), url, ref, text, bool(body.get("submit")))
+    except TimeoutError as exc:
+        raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
+    except RuntimeError as exc:
+        raise Refused("The browser tab could not be driven: %s" % exc, 502) from None
+    finally:
+        _LOCK.release()
+
+
+def _run(op: str, tab: _Tab, url, ref, text, submit: bool) -> dict:
+    if op == "read":
+        return tab.snapshot()
+    if op == "open":
+        before = tab.state()["url"]
+        if not tab._main(lambda: tab.owner.load(tab.vid, url)):
+            raise Refused("The browser tab closed.", 409)
+        return tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, before))
+    if op == "back":
+        before = tab.state()["url"]
+        if not tab._main(lambda: tab.owner.go_back(tab.vid)):
+            raise Refused("This tab has no earlier page to go back to.", 409)
+        return tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, before))
+    if op == "click":
+        from fused_render.bots.browser import _CLICK_FN
+
+        before = tab.state()["url"]
+        box = tab.on_ref(ref, _CLICK_FN)
+        if isinstance(box, dict) and not box.get("clicked") and "x" in box:
+            for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+                tab.ws.call("Input.dispatchMouseEvent", type=kind, x=box["x"], y=box["y"],
+                            button="left", clickCount=1)
+        return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+    # type
+    from fused_render.bots.browser import _READ_FN, _TYPE_FN
+
+    if tab.on_ref(ref, _PASSWORD_FN):
+        raise Refused("That is a password field: the person types passwords themselves.", 403)
+    tab.on_ref(ref, _TYPE_FN)
+    tab.ws.call("Input.insertText", text=text)
+    if text and text not in (tab.on_ref(ref, _READ_FN) or ""):
+        tab.on_ref(ref, _SET_VALUE_FN, (text,))
+    before = tab.state()["url"]
+    if submit:
+        for kind in ("keyDown", "keyUp"):
+            tab.ws.call("Input.dispatchKeyEvent", type=kind, key="Enter", code="Enter",
+                        windowsVirtualKeyCode=13, text="\r" if kind == "keyDown" else "")
+    settled = tab.settle(ACTION_SETTLE_S, before) if submit else tab.settle(1.0)
+    return tab.snapshot(loading=not settled)
