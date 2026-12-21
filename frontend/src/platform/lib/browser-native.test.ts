@@ -110,13 +110,16 @@ describe("combos", () => {
     expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
     // Never twice.
     expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"]);
+    // Off a Mac the shell's combos are Control's.
+    expect(helloKeys(null, false)).toEqual(["ctrl+t", "ctrl+w", "ctrl+l", "ctrl+shift+m", "ctrl+y", "ctrl+k"]);
   });
 });
 
 describe("parseBrowserNativeEvent", () => {
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null });
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, watch: null });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true, watch: null });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, watch: false })).toEqual({ type: "hello", v: 1, profiles: true, watch: false });
     expect(parseBrowserNativeEvent({ type: "state", id: "w3", url: "https://a.b/", title: "A", loading: true, back: false, forward: true })).toEqual({
       type: "state",
       id: "w3",
@@ -198,6 +201,6 @@ describe("the boot decision", () => {
     await Promise.resolve();
     expect(browserHelloSent()).toBe(true);
     expect(ran).toBe(1);
-    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", expect.any(String)] }]);
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: [...helloKeys(null).slice(0, 5), expect.any(String)] }]);
   });
 });

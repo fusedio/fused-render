@@ -96,8 +96,10 @@ export type BrowserCommand =
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
   /** `profiles`: native can make a view in a profile's own store (D1741);
-   *  null when an older native does not say. */
-  | { type: "hello"; v: number; profiles: boolean | null }
+   *  null when an older native does not say. `watch`: native can record the
+   *  person's actions for "Watch me"; false where it cannot (Linux), null
+   *  when it does not say. */
+  | { type: "hello"; v: number; profiles: boolean | null; watch: boolean | null }
   | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
   | { type: "icon"; id: string; href: string }
   /** `url` null only with `view`: a popup opened blank that sets its own
@@ -139,7 +141,12 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   const d = detail as Record<string, unknown>;
   switch (d.type) {
     case "hello":
-      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null };
+      return {
+        type: "hello",
+        v: num(d.v),
+        profiles: typeof d.profiles === "boolean" ? d.profiles : null,
+        watch: typeof d.watch === "boolean" ? d.watch : null,
+      };
     case "state":
       if (!isViewId(d.id)) return null;
       return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };
@@ -318,7 +325,9 @@ export function comboOfSearchSpec(spec: string, mac: boolean = isMac): string | 
  *  new tab, close tab, the address field, the profile menu (⌘⇧M, D1741),
  *  the profile's History page (⌘Y, D1743), and the search's shortcut. */
 export function helloKeys(searchSpec: string | null | undefined, mac: boolean = isMac): string[] {
-  const keys = ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"];
+  // The shell's own combos use the platform's command key: ⌘ on a Mac, Control elsewhere.
+  const mod = mac ? "meta" : "ctrl";
+  const keys = [`${mod}+t`, `${mod}+w`, `${mod}+l`, `${mod}+shift+m`, `${mod}+y`];
   const search = comboOfSearchSpec(searchSpec || DEFAULT_SEARCH_HOTKEY, mac) ?? comboOfSearchSpec(DEFAULT_SEARCH_HOTKEY, mac);
   if (search && !keys.includes(search)) keys.push(search);
   return keys;

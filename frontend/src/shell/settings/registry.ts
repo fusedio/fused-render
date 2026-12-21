@@ -522,11 +522,12 @@ const ENTRIES = [
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
   },
   // BROWSER TABS (SPEC §58, D1578): web links as tabs of the window, each
-  // drawn by a second Chromium view. It lives in the desktop app's Chromium
-  // windows only, so the row exists where that engine does and is drawn
-  // while its switch reads on (the preference on AND the engine loadable,
-  // as `ChromiumWindowsControl` checks it). Off by default; read once per
-  // window load, so the switch reloads the window.
+  // drawn by a second web view. It lives in the macOS app's Chromium windows
+  // and the Linux app's native windows, so the row exists where either does
+  // and is drawn while its switch reads on (macOS: the preference on AND the
+  // engine loadable, as `ChromiumWindowsControl` checks it; Linux: native
+  // windows in use). Off by default; read once per window load, so the
+  // switch reloads the window.
   {
     id: "browser-tabs",
     group: "features",
@@ -534,12 +535,13 @@ const ENTRIES = [
     label: "Browser tabs",
     description: "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. The window reloads when you switch it.",
     keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser_tabs?.linux === true,
     child: true,
     parent: {
       id: "chromium-windows",
-      on: (prefs) => prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready",
+      on: (prefs) =>
+        prefs.browser_tabs?.linux === true ||
+        (prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready"),
     },
   },
   {

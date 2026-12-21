@@ -188,6 +188,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // Native's hello said whether it keeps profiles apart (D1741); null until
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
+  // …and whether it can record for "Watch me" (false on Linux).
+  private nativeWatch: boolean | null = null;
 
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
@@ -393,6 +395,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return this.nativeProfiles;
   }
 
+  watchNative(): boolean | null {
+    return this.nativeWatch;
+  }
+
   /** A profile was deleted (D1741): its tabs in this window close. */
   closeProfileTabs(profile: string, defaultId: string | null): void {
     if (this.disposed || !isProfileId(profile)) return;
@@ -444,6 +450,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.closedEarly.clear();
         // …and says whether it keeps profiles apart: every page hears it.
         this.nativeProfiles = e.profiles;
+        this.nativeWatch = e.watch;
         for (const at of this.ports.values()) {
           try {
             at.win.dispatchEvent(new (at.win as Window & typeof globalThis).Event(BROWSER_PROFILES_NATIVE_EVENT));

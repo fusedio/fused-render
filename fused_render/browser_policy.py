@@ -349,11 +349,16 @@ def state_event(vid: str, url, title, loading, back, forward) -> dict:
             "back": bool(back), "forward": bool(forward)}
 
 
-def hello_event(profiles: bool) -> dict:
+def hello_event(profiles: bool, watch: bool = True) -> dict:
     """The answer to the host's `hello`. ``profiles``: this engine keeps each
     browser profile's cookies apart (D1741 / SPEC BT-15); False = every tab
-    shares the global store whatever profile it names."""
-    return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles)}
+    shares the global store whatever profile it names. ``watch``: it can
+    record the person's actions for "Watch me" (D1747); only a False is
+    said, and the page then does not offer the button."""
+    out = {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles)}
+    if not watch:
+        out["watch"] = False
+    return out
 
 
 def open_event(url, view: str | None, source: str | None, profile: str | None = None,

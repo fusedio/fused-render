@@ -519,8 +519,9 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 def browser_tabs_enabled() -> bool:
     """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
     instead of the default browser — default off (opt-in). It only does
-    anything in the macOS app's Chromium windows; everywhere else links open
-    as before. Only a stored ``true`` turns it on."""
+    anything in the macOS app's Chromium windows and the Linux app's native
+    windows; everywhere else links open as before. Only a stored ``true``
+    turns it on."""
     return read_prefs().get("browser_tabs_enabled") is True
 
 
@@ -1329,7 +1330,9 @@ def _prefs_response() -> dict:
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Web links as browser tabs (`browser_tabs_enabled`; off by default).
-        "browser_tabs": {"enabled": browser_tabs_enabled()},
+        # `linux`: this Linux app shows native windows, which draw the tabs'
+        # pages as web views of their own (no Chromium engine to wait for).
+        "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1427,6 +1430,17 @@ def _chromium_windows_state() -> dict:
     stale = count(target) if count is not None else 0
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _browser_tabs_on_linux() -> bool:
+    """Whether Browser tabs can run here as the Linux window host's web
+    views: a Linux app whose native windows are in use."""
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return False
+    state = _native_windows_state()
+    return bool(state["available"] and state["enabled"])
 
 
 def _native_windows_state() -> dict:

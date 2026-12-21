@@ -1722,7 +1722,7 @@ export interface Prefs {
   canvas_shot?: { slow_fallback: boolean };
   // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
   // default). Optional: absent (older server) reads as off.
-  browser_tabs?: { enabled: boolean };
+  browser_tabs?: { enabled: boolean; linux?: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };

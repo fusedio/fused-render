@@ -80,7 +80,7 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
-import { useTabProfile } from "./use-tab-profile";
+import { useNativeWatch, useTabProfile } from "./use-tab-profile";
 
 type Status =
   | { kind: "ok" }
@@ -133,6 +133,7 @@ function iconLink(): HTMLLinkElement | null {
 
 export default function BrowserPage({ home = null }: { home?: string | null }) {
   const api = useMemo(browserApi, []);
+  const canWatch = useNativeWatch(api) !== false;
   const canvasesOn = useCanvasesFeature();
   // Fixed at mount: the view this page shows, and the url it is made on. A
   // BLANK TAB THE READER LANDS ON (BT-2, D1740: one saved before the start
@@ -1099,7 +1100,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             )}
           </div>
         ) : null}
-        {api && (
+        {api && canWatch && (
           <button
             type="button"
             className={"bar-ctl bar-ctl-icon" + (watching ? " is-on" : "")}

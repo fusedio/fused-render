@@ -53,6 +53,26 @@ export function useNativeProfiles(api: WorkspaceBrowserApi | null): boolean | nu
   return v;
 }
 
+/** Can native record for "Watch me" (false: it cannot)? Followed live. */
+export function useNativeWatch(api: WorkspaceBrowserApi | null): boolean | null {
+  const read = () => {
+    try {
+      return api?.watchNative?.() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const [v, setV] = useState(read);
+  useEffect(() => {
+    if (!api) return;
+    const on = () => setV(read());
+    window.addEventListener(BROWSER_PROFILES_NATIVE_EVENT, on);
+    on();
+    return () => window.removeEventListener(BROWSER_PROFILES_NATIVE_EVENT, on);
+  }, [api]);
+  return v;
+}
+
 export function useTabProfile(api: WorkspaceBrowserApi | null): TabProfile {
   const store = useBrowserProfiles();
   const native = useNativeProfiles(api);

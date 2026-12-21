@@ -433,6 +433,8 @@ def test_a_view_names_its_profile_by_id_and_a_bad_one_drops_the_view():
 def test_hello_says_whether_the_engine_keeps_profiles_apart():
     assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}
     assert bp.hello_event(0)["profiles"] is False
+    assert "watch" not in bp.hello_event(True)
+    assert bp.hello_event(True, watch=False)["watch"] is False
 
 
 def test_an_open_event_carries_only_a_profile_id():
