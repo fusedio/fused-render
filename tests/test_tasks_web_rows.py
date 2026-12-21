@@ -157,6 +157,53 @@ def test_a_profile_renamed_in_finder_keeps_its_chats(client, env, tmp_path, monk
     assert row["web"]["profile_name"] == "Home"
 
 
+def test_a_deleted_profiles_chat_keeps_its_last_known_name(client, env):
+    import shutil
+
+    profile = _web_chat(env)
+    bp.create("Work")
+    shutil.rmtree(profile["path"])
+    reg = bp._read_registry()
+    reg["profiles"][profile["id"]]["deleted"] = 1
+    bp._write_registry(reg)
+    bp._RECONCILED["at"] = None
+    tasks_mod.reset_cache()
+    row = _rows(client)["sess-w"]
+    assert row["web"]["profile_name"] == "Personal"
+
+
+@pytest.mark.parametrize("how", ["app", "finder"])
+def test_a_running_chat_left_behind_by_a_rename_stays_the_profiles(client, env, tmp_path,
+                                                                    monkeypatch, how):
+    """Renamed while its CLI runs: the transcript stays under the old path
+    (relocate's pending); the row is the profile's meanwhile — never missing,
+    never filed — and the reconcile carries it once the session stops."""
+    monkeypatch.setattr(tasks_mod, "ARCHIVE_MISSING_FOLDERS", True)
+    profile = _web_chat(env)
+    running = {"sess-w"}
+    monkeypatch.setattr(claude_session_move, "_live_session_ids", lambda d: set(running))
+    new = str(tmp_path / "Fused" / "browser" / "Home")
+    if how == "app":
+        assert bp.rename(profile["id"], "Home")[1] is None
+    else:
+        os.rename(profile["path"], new)
+    bp._RECONCILED["at"] = None
+    tasks_mod.reset_cache()
+    old_file = env / claude_session_move.munge(profile["path"]) / "sess-w.jsonl"
+    row = _rows(client)["sess-w"]
+    assert old_file.exists(), "a running chat's transcript is not moved"
+    assert row["status"] != "archived" and row["folder_missing"] is False
+    assert row["project"] == new
+    assert row["web"]["profile_name"] == "Home"
+    running.clear()
+    bp._RECONCILED["at"] = None
+    tasks_mod.reset_cache()
+    row = _rows(client)["sess-w"]
+    assert not old_file.exists()
+    assert (env / claude_session_move.munge(new) / "sess-w.jsonl").exists()
+    assert row["project"] == new and row["status"] != "archived"
+
+
 def test_a_chat_on_a_site_file_without_a_web_record_is_a_web_chat(client, env, tmp_path):
     """Started from "New task here" on a site file (or the task form): no
     `web.json` record, its target the file — the row's `web` is derived

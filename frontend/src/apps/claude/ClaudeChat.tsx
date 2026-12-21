@@ -5877,6 +5877,9 @@ function ChatBody(props: ChatBodyProps) {
   );
 
   const name = file ? file.split(/[\\/]/).filter(Boolean).pop() || file : agentLabel(chatBackend);
+  // The web tab a new chat here would start on (D1742): the home names its
+  // site, not the profile folder's path.
+  const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
   // Worktrees are Claude's (§7 `worktrees`): no menu for an agent without them.
@@ -8526,8 +8529,11 @@ function ChatBody(props: ChatBodyProps) {
             snapInvalidation={snapNonce}
             {...card}
             name={name}
-            {...(file ? { path: file } : {})}
-            placeholder={homePlaceholderFor(pane.noun, agentLabel(chatBackend))}
+            // ON A WEB TAB (D1742): the site under the profile's name, not
+            // its folder's path, and the plain placeholder — Claude is told
+            // the profile and the site, it does not see the page.
+            {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file ? { path: file } : {})}
+            placeholder={homePlaceholderFor(homeWeb ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
             {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
             onOpenSession={onOpenSession}

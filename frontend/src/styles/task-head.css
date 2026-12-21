@@ -1176,6 +1176,31 @@
 .task-head .task-head-crumb .place-tags {
   flex: 0 1 auto;
 }
+/* THE JOINED PILL GIVES WIDTH IN ORDER (D1742): each half at least its
+   least width (a long name cut in its middle, a short one whole), the
+   room left shared up to each one's whole width — so the pill is exactly
+   as wide as its words. When both cannot stand even cut, the second half
+   wraps out of the one-line pill and TaskHead drops it with its slash
+   (`data-cut`): the place stays, the site goes first. */
+.task-head .task-head-crumb.is-joined {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.task-head .task-head-crumb.is-joined > .task-head-place,
+.task-head .task-head-crumb.is-joined > .task-head-where {
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: max-content;
+}
+/* A site that is not long takes its whole width first: the place gives
+   down to its least before the site is dropped. A long one (cut in its
+   middle, `.mid-name-tail`) shares the room evenly with the place. */
+.task-head .task-head-crumb.is-joined > .task-head-where:not(:has(.mid-name-tail)) {
+  flex-grow: 1000;
+}
+.task-head .task-head-crumb.is-joined[data-cut] > :is(.task-head-crumb-slash, .task-head-where) {
+  display: none;
+}
 .task-head .task-head-crumb > .task-head-place {
   max-width: none;
 }
@@ -1363,16 +1388,21 @@
   flex: 0 0 auto;
   max-width: 180px;
 }
-/* …UNTIL THE LAST RUNG (7), where the one-row head caps its place: the crumb's
-   tags are cut to the same 96px, and the crumb itself may give, so a pane at
-   its narrowest (a small window's canvas pane, a long node name) clips the
-   tag rather than pushing the ⋮ past the edge. */
+/* …UNTIL THE LAST RUNG (7), where the crumb itself gives, so a pane at its
+   narrowest (a small window's canvas pane, a long node name) cuts its tags
+   rather than pushing the ⋮ past the edge. The tags share what is left the
+   joined pill's way (above, D1742): each at least its least width — a long
+   name cut in its middle, never to a bare "…" — and the second half dropped
+   when both cannot stand. */
 .task-head.is-two-line:not(.is-window)[data-fit="7"] .task-head-crumb {
   flex: 0 1 auto;
 }
 .task-head.is-two-line:not(.is-window)[data-fit="7"] .task-head-crumb > :is(.task-head-place, .task-head-where) {
-  flex: 0 1 auto;
-  max-width: 96px;
+  flex: 1 1 0;
+  max-width: max-content;
+}
+.task-head.is-two-line:not(.is-window)[data-fit="7"] .task-head-crumb > .task-head-where:not(:has(.mid-name-tail)) {
+  flex-grow: 1000;
 }
 
 /* A RAIL WINDOW'S CRUMB HOLDS ITS WIDTH WHILE THE BRANCH TAG STANDS (Akshil,

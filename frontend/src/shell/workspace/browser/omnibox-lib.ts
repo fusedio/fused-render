@@ -54,6 +54,9 @@ export interface OmniRow {
   alias?: string;
   /** A second name it is found by (an app's folder). */
   alt?: string;
+  /** The names of the row an open tab the text does not name took: the tab
+   *  is found by them too (D1740). */
+  also?: string[];
   /** Picked before for letters that start this text (a learned shortcut):
    *  above every other match below row 1. */
   learned?: boolean;
@@ -314,6 +317,8 @@ function visitFill(typed: string, v: OmniVisit): { text: string; href: string } 
     const pathTyped = typed.length > f.hostStart && typed.indexOf("/", f.hostStart) !== -1;
     // A typed `?` or `#` is past the host too: the stored url completes it.
     const pastHost = pathTyped || typed.length > f.hostEnd;
+    // The path and query only as typed, the host in any case (D1740).
+    if (pastHost && f.form.slice(f.hostEnd, typed.length) !== typed.slice(f.hostEnd)) continue;
     if (pastHost) return { text: typed + f.form.slice(typed.length), href: v.url };
     return { text: typed + f.form.slice(typed.length, f.hostEnd), href: originRoot(v.url) };
   }
@@ -537,11 +542,11 @@ export function looksLikePath(typed: string): boolean {
 
 /** Does `row` still answer `typed` (an async row kept while the next answer
  *  is on its way): every word in its name or dim part. */
-export function rowMatches(row: Pick<OmniRow, "name" | "sub" | "alt" | "href" | "kind">, typed: string): boolean {
+export function rowMatches(row: Pick<OmniRow, "name" | "sub" | "alt" | "also" | "href" | "kind">, typed: string): boolean {
   const tokens = matchTokens(typed);
   if (!tokens.length) return false;
   const web = (row.kind === "url" || row.kind === "tab") && isWebUrl(row.href) ? " " + stripUrl(row.href) : "";
-  const hay = (row.name + " " + (row.alt ?? "") + " " + row.sub + web).toLowerCase();
+  const hay = (row.name + " " + (row.alt ?? "") + " " + (row.also ?? []).join(" ") + " " + row.sub + web).toLowerCase();
   return tokens.every((t) => hay.includes(t));
 }
 
@@ -658,6 +663,7 @@ export function rankLocal(
     if (!had || had.score < r.score) byDest.set(r.dest, r);
   }
   const intoTab = (tab: OmniRow, r: OmniRow) => {
+    if (tab.score < 0) tab.also = r.alt ? [r.name, r.alt] : [r.name];
     tab.score = Math.max(tab.score, r.score);
     if (r.learned) tab.learned = true;
   };
@@ -864,13 +870,14 @@ export function zeroRows(src: Pick<OmniSources, "visits" | "places">, now: numbe
  *  (case aside), 3 its start, 2 a word's start, 1 anywhere, 0 no name of it
  *  holds the first word; 5 a row picked before for these letters. A page is
  *  named by its title, its address and its host; an app by its folder too. */
-export function quality(r: Pick<OmniRow, "kind" | "name" | "href" | "alt" | "learned">, typed: string): number {
+export function quality(r: Pick<OmniRow, "kind" | "name" | "href" | "alt" | "also" | "learned">, typed: string): number {
   if (r.learned) return 5;
   const t = typed.trim().toLowerCase();
   if (!t) return 0;
   const first = t.split(/\s+/)[0];
   const names = [r.name];
   if (r.alt) names.push(r.alt);
+  if (r.also) names.push(...r.also);
   if ((r.kind === "url" || r.kind === "tab") && isWebUrl(r.href)) names.push(stripUrl(r.href), partsOf(r.href).host);
   let best = 0;
   for (const raw of names) {

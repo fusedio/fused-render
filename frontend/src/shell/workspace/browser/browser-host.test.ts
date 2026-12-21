@@ -9,6 +9,7 @@ installDomShim();
 const { BrowserHostController, hostKeyboardFree, stepKeyReturn, typingIn, KEY_RETURN_FRAMES } = await import("./browser-host");
 const { BROWSER_NATIVE_HANDLER, resetBrowserTabsForTests, startBrowserTabs } = await import("@platform/lib/browser-native");
 const { browserPageUrl } = await import("./browser-lib");
+const { historyPageUrl } = await import("./history-lib");
 const { setProfilesStateForTests } = await import("@platform/lib/browser-profiles");
 type BrowserPort = import("@platform/lib/workspace-bridge").BrowserPort;
 type BrowserNativeEvent = import("@platform/lib/browser-native").BrowserNativeEvent;
@@ -120,6 +121,28 @@ describe("profiles (D1741)", () => {
     ctl.closeProfileTabs(P2, P1);
     ctl.closeProfileTabs(P1, P1);
     expect(calls).toEqual(["close t1", "close t2", "close t3"]);
+    ctl.dispose();
+  });
+
+  test("deleting a profile closes its tabs before the server is asked", async () => {
+    const { ctl, calls } = harness([
+      { id: "t1", url: browserPageUrl("https://a.com/", { profile: P2 }) },
+      { id: "t2", url: browserPageUrl("https://a.com/", { profile: P1 }) },
+      { id: "t3", url: historyPageUrl(P2) },
+      { id: "t4", url: historyPageUrl(P1) },
+    ]);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+      return new Response(JSON.stringify({ deleted: P2, store: "removed", profiles: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      await ctl.deleteProfile(P2, P1).catch(() => {});
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    // Its web tabs and its History tab, then the server.
+    expect(calls.slice(0, 3)).toEqual(["close t1", "close t3", "DELETE /api/browser/profiles/" + P2]);
     ctl.dispose();
   });
 

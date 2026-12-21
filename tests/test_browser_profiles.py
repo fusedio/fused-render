@@ -271,6 +271,83 @@ def test_renamed_in_finder_is_found_again_and_its_chats_follow(tmp_path, env):
     assert _registry()[row["id"]]["path"] == new
 
 
+def _held_while(monkeypatch, running):
+    """relocate leaves the move pending while `running[0]` is true."""
+    calls = []
+
+    def relocate(a, b, **k):
+        calls.append((a, b))
+        done = not running[0]
+        return {"moved": ["s"] if done else [], "pending": [] if done else ["s"],
+                "complete": done}
+
+    monkeypatch.setattr(claude_session_move, "relocate", relocate)
+    return calls
+
+
+def _moves():
+    return json.loads(open(bp.registry_path()).read()).get("moves")
+
+
+@pytest.mark.parametrize("how", ["app", "finder"])
+def test_a_rename_that_left_a_running_chat_behind_is_retried(tmp_path, monkeypatch, how):
+    _on()
+    row = bp.ensure_default()
+    old = row["path"]
+    running = [True]
+    calls = _held_while(monkeypatch, running)
+    new = str(_browser(tmp_path) / "Home")
+    if how == "app":
+        assert bp.rename(row["id"], "Home")[1] is None
+    else:
+        os.rename(old, new)
+    bp.reconcile(force=True)
+    assert calls[0] == (old, new) and _moves() == {old: row["id"]}
+    # Meanwhile the old path IS the profile's folder: never "missing".
+    assert bp.current_path(old) == new
+    assert (bp.current_path(os.path.join(old, "a.com.fusedsite"))
+            == os.path.join(new, "a.com.fusedsite"))
+    n = len(calls)
+    bp.reconcile(force=True)
+    assert len(calls) == n + 1 and calls[-1] == (old, new), "tried again while it runs"
+    running[0] = False
+    bp.reconcile(force=True)
+    assert _moves() == {}
+    n = len(calls)
+    bp.reconcile(force=True)
+    assert len(calls) == n, "done: not tried again"
+    assert bp.current_path(old) == old
+
+
+def test_a_pending_move_follows_a_second_rename_and_drops_with_the_profile(tmp_path, monkeypatch):
+    _on()
+    row = bp.ensure_default()
+    bp.create("Work")
+    old = row["path"]
+    calls = _held_while(monkeypatch, [True])
+    bp.rename(row["id"], "Home")
+    bp.rename(row["id"], "Away")
+    away = str(_browser(tmp_path) / "Away")
+    bp.reconcile(force=True)
+    assert (old, away) in calls[2:] and bp.current_path(old) == away
+    _fake_trash(monkeypatch, tmp_path)
+    bp.delete(row["id"])
+    bp.reconcile(force=True)
+    assert _moves() == {}
+
+
+def test_an_ordinary_folder_move_is_never_noted(tmp_path, monkeypatch):
+    _on()
+    bp.ensure_default()
+    _held_while(monkeypatch, [True])
+    src, dst = tmp_path / "Fused" / "notes", tmp_path / "Fused" / "notes2"
+    src.mkdir()
+    os.rename(src, dst)
+    fs_mutate.settle_folder_move(str(src), str(dst))
+    assert _moves() is None
+    assert bp.current_path(str(src)) == str(src)
+
+
 def test_a_finder_copy_gets_a_fresh_id(tmp_path):
     _on()
     row = bp.ensure_default()

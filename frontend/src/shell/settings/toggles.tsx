@@ -36,6 +36,7 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
 import { ArrowRight } from "lucide-react";
+import { Button } from "@platform/shadcn/ui/button";
 import { profilesNeedRestart, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
@@ -276,9 +277,9 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
       controlLead={
         profiles &&
         profilesOn(profiles) && (
-          <button type="button" className="wb-open" onClick={() => openProfileDialog({ kind: "manage" })}>
+          <Button variant="outline" size="sm" onClick={() => openProfileDialog({ kind: "manage" })}>
             Profiles
-          </button>
+          </Button>
         )
       }
       put={putBrowserTabsEnabled}

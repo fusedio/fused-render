@@ -1115,7 +1115,9 @@ def settle_folder_move(src: str, dst: str) -> None:
     """After a FOLDER moved from `src` to `dst`: its chats and the app's
     stores follow. `_fs_rename`'s own settle, and the one a browser profile
     renamed in Finder runs when it is found again (browser_profiles.reconcile,
-    D1741). Never raises."""
+    D1741). A profile's chat still running keeps its transcript where it was;
+    the profile notes the move and retries it (`note_unfinished_move`).
+    Never raises."""
     try:
         from fused_render import (app_fused_dir, app_state_move,
                                   claude_session_move)
@@ -1127,7 +1129,14 @@ def settle_folder_move(src: str, dst: str) -> None:
             app_fused_dir.ensure(d0)
         else:
             app_state_move.rewrite_stores(s0, d0)
-            claude_session_move.relocate(s0, d0)
+            carried = claude_session_move.relocate(s0, d0)
+            if not carried.get("complete", True):
+                # A RUNNING chat's transcript stays put (relocate leaves it
+                # pending). A browser profile remembers the move and its
+                # reconcile tries again until it is done (D1741).
+                from fused_render.shell import browser_profiles
+
+                browser_profiles.note_unfinished_move(s0, d0)
         # AND SAY SO (Akshil, 2026-09-21: "cut and paste a folder — do I
         # get the chats instantly, or do I need to reload?"). The relocate
         # rewrote transcripts on disk, but nothing the tasks watcher ticks

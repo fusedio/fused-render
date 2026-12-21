@@ -267,6 +267,7 @@ import {
   ringPress,
   placeName,
   placeLabel,
+  webPlaceName,
   placeRoot,
   heldThroughTab,
   capList,
@@ -4209,7 +4210,9 @@ export function ClaudeRail({
                   data-hint-title={line.hint || label}
                   // The row's own folder or canvas, said before its title
                   // (owner, 2026-11-30; hints.ts `renderRowHint`).
-                  data-hint-place={placeLabel(t)}
+                  data-hint-place={t.web?.profile ? webPlaceName(t) : placeLabel(t)}
+                  // A web chat's site, its own part of the pill (D1742).
+                  data-hint-site={t.web?.profile ? (t.web.site ?? "") : ""}
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.

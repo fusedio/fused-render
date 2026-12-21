@@ -39,6 +39,7 @@ import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
 import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
 import { useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
 import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
+import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
 export interface PlaceTagsProps {
   scope: RailScope;
@@ -105,28 +106,12 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
-/** WHERE A LONG NAME IS CUT (D1689; Akshil, 2026-12-15: "if it has long
- *  names i can't make them out"): in the MIDDLE — names that differ, differ at
- *  the end (`_satellite`, `_v2.html`), so the end stays whole and the start
- *  gives width. The tail starts at a word break (`_ - . space`) 4–12 letters
- *  from the end, the longest such; else it is the last six. A short name is
- *  not split. */
-export function midSplit(name: string): [string, string] {
-  if (name.length <= 14) return [name, ""];
-  let cut = -1;
-  for (let i = name.length - 12; i <= name.length - 4; i += 1) {
-    if (i > 0 && /[_\-.\s]/.test(name[i]!)) {
-      cut = i;
-      break;
-    }
-  }
-  if (cut === -1) cut = name.length - 6;
-  return [name.slice(0, cut), name.slice(cut)];
-}
+export { midSplit, SITE_CUT_FROM };
 
-/** A name that, short of room, ellipsises in its middle (`midSplit`). */
-export function MidName({ name }: { name: string }) {
-  const [head, tail] = midSplit(name);
+/** A name that, short of room, ellipsises in its middle (`midSplit`; not
+ *  split at all up to `cutFrom` letters). */
+export function MidName({ name, cutFrom }: { name: string; cutFrom?: number }) {
+  const [head, tail] = midSplit(name, cutFrom);
   if (!tail) return <span className="mid-name">{name}</span>;
   return (
     <span className="mid-name">
@@ -229,7 +214,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
             </span>
             {icon}
             <span className={`place-tag-leaf is-${leaf.kind}`}>
-              <MidName name={leaf.label} />
+              <MidName name={leaf.label} {...(web ? { cutFrom: SITE_CUT_FROM } : {})} />
             </span>
           </>
         ) : null}
@@ -274,7 +259,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
             <MidName name={tag.label} />
           </>
         ) : (
-          <MidName name={tag.label} />
+          <MidName name={tag.label} {...(web && tag.kind !== "place" ? { cutFrom: SITE_CUT_FROM } : {})} />
         );
         return (
           <span key={tag.kind} className="place-tags-seat">

@@ -341,7 +341,7 @@ def empty_file(site: str, now: int | None = None) -> dict:
 
 # Per folder: file name -> (mtime_ns, inner site), so finding a renamed file
 # does not re-read every file in the profile on every visit.
-_INNER_SITES: dict[str, dict[str, tuple[int, str]]] = {}
+_INNER_SITES: dict[str, dict[str, tuple[int, str, bool]]] = {}
 
 
 def _site_files(folder: str) -> list[tuple[str, str]]:
@@ -364,7 +364,8 @@ def _site_files(folder: str) -> list[tuple[str, str]]:
             continue
         hit = memo.get(name)
         if hit is None or hit[0] != mtime:
-            hit = (mtime, read_file(path)["site"])
+            data = read_file(path)
+            hit = (mtime, data["site"], bool(data["visits"] or data["chats"]))
             memo[name] = hit
         out.append((path, hit[1]))
     for name in list(memo):
@@ -401,7 +402,11 @@ def list_sites(folder: str) -> list[dict]:
 
 
 def site_count(folder: str) -> int:
-    return len(list_sites(folder))
+    """The sites the profile has USED: a file holding at least one visit or
+    one chat (the empty `google.com` a profile starts with is not one yet)."""
+    _site_files(folder)
+    memo = _INNER_SITES.get(folder, {})
+    return len({hit[1] for hit in memo.values() if hit[2]})
 
 
 def ensure_file(folder: str, key: str, now: int | None = None) -> str | None:
