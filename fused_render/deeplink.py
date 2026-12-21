@@ -103,6 +103,18 @@ _RELAUNCH_FDA_FORMS = frozenset(
 )
 
 
+# `reason=browser` (D1749): Browser tabs were switched on while this run's
+# engine started without profiles, which only a fresh process can give it —
+# the same-version respawn, asked for from Preferences or a browser tab.
+_RELAUNCH_BROWSER_FORMS = frozenset(
+    {
+        f"{_SCHEME}://relaunch?reason=browser",
+        f"{_SCHEME}://relaunch/?reason=browser",
+        f"{_SCHEME}:relaunch?reason=browser",
+    }
+)
+
+
 class DeeplinkError(Exception):
     """User-reportable failure in a link's payload."""
 
@@ -124,6 +136,12 @@ def is_fda_relaunch_url(src: str) -> bool:
     """True for `fused-render://relaunch?reason=fda`: quit-and-respawn the SAME
     bundle so a freshly granted Full Disk Access takes effect."""
     return (src or "").strip().lower() in _RELAUNCH_FDA_FORMS
+
+
+def is_browser_relaunch_url(src: str) -> bool:
+    """True for `fused-render://relaunch?reason=browser`: quit-and-respawn the
+    SAME bundle so browser profiles go live (D1749)."""
+    return (src or "").strip().lower() in _RELAUNCH_BROWSER_FORMS
 
 
 def _payload(src: str, prefixes: tuple[str, ...]) -> str | None:

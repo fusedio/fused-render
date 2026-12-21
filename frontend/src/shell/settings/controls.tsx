@@ -25,6 +25,7 @@ import {
 } from "./ai";
 import {
   CanvasesControl,
+  BrowserLearnControl,
   BrowserTabsControl,
   GitSyncControl,
   LivePreviewsControl,
@@ -113,6 +114,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "rebuild-index": RebuildIndexControl,
   canvases: CanvasesControl,
   "browser-tabs": BrowserTabsControl,
+  "browser-learn": BrowserLearnControl,
   monitor: MonitorControl,
   reader: ReaderControl,
   "chromium-windows": ChromiumWindowsControl,

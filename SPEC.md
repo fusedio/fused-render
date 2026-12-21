@@ -15409,34 +15409,81 @@ links go to the default browser (§12), and nothing of this section is drawn.
   is there on the same page; after the person moved the page it answers
   the fresh snapshot with "choose again". The log is kept in memory for
   that tab and cleared once told. A private field's value is never in a
-  snapshot. The panel's home
-  over a web tab with a page lists Quick actions under the composer
-  ("Summarise this page", "What can I do on this page?", "List the main
-  links"): one tap starts a Claude chat on the tab with that prompt. The
-  chat is told up front that it can browse (the tool server's instructions,
-  the tools' descriptions, and on a web tab its first note). A chat started
+  snapshot. A web tab's quick actions are chips (BT-21). The
+  chat is told up front that it can browse and should, for anything on the
+  web: its appended system prompt names the browser tools, and the tool
+  server's instructions, every tool's first sentence and, on a web tab,
+  its first note say the same. A chat started
   on a browser tab (its address carries `chat=`, which the host's sync
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one (D1745).
-- **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
-  profile circle (tooltip "Watch me: learn how I use this site"), off by
-  default, per tab, never on by itself and off after the tab closes or the
-  app restarts; only the person can switch it on. While on, the toggle is
-  lit and the strip outlines the tab ("Watching how you use this site"),
-  and the person's own actions on that tab are recorded in the app's memory
-  as steps with their time from the start and their page (site, title,
-  path; a query keeps its parameter names, never their values): what they
-  clicked, which field they typed in (its label, never the text; a password,
-  card or one-time-code field as "a private field") and where they went; a
-  page on a sign-in host is one step, "signed in on <host>". Never page
-  text, cookies or another tab. Pressing the toggle again asks "What were
-  you doing?" (Save, Skip); then, or at 300 steps, 30 minutes or the tab
-  closing, one note "Watched: <sites> — <their line or "no description">"
-  with the steps numbered and grouped by page goes into the Browser expert's
-  inbox, the recording is dropped, and the bar says "Saved N steps for the
-  Browser expert. It learns from them at its next update." with "Open
-  Browser expert" for a few seconds (D1747).
+  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  (its visible part, one element or the whole page) as a JPEG of at most
+  1,400 pixels on its longest side, with every password, card,
+  one-time-code or PIN field that holds anything (in shadow roots and
+  same-origin frames too; every cross-origin frame, and a scaled frame
+  holding one, whole) covered by an opaque box first (refused when one
+  cannot be covered, as inside a modal dialog or a closed shadow root, or
+  when the page changes during the capture), and says how its pixels map
+  to the page; `browser_click_at` clicks at a point of it (never on such a
+  field nor inside another site's frame; refused once the tab is on another
+  address, or a picture of the visible part has been scrolled away from).
+  `browser_press` types no character into such a field, nor into a focused
+  field it cannot check. A click, type or point that fails or is refused ends with a line
+  pointing the model at `browser_highlight`, which can pulse (D1745).
+- **BT-20 Learn from my browsing.** Preferences → Experimental, under the
+  Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
+  how you use sites from what you click and where you go in browser tabs.
+  Never what you type."), on by default, drawn and in force only while
+  Browser tabs is on; nothing in a browser tab's own UI. While it is on,
+  every browser tab records the person's own actions as steps of a site
+  visit, in the app's memory only: what they clicked (its role and text),
+  which field they typed in (its label, never the text; a password, card
+  or one-time-code field as "a private field") and the pages they went to
+  (site, title less any query value it repeats, path; a query keeps its
+  parameter names, never their values); a page on a sign-in host is one step, "signed in on <host>".
+  Never page text, cookies or the chat's tools' own actions. A visit ends
+  when the tab leaves the site, closes (the app quitting included), has
+  been idle 5 minutes or reached 60 steps; it then becomes one note
+  "Watched: <site> — <first page title>" with its steps numbered and grouped
+  by page in the Browser expert's inbox, unless it holds fewer than 3 of the
+  person's clicks or field entries (Tab and Escape are neither). At most 6
+  such notes filed per site a day (those already learned from count);
+  at most 40 waiting, the oldest dropped first. Turning it off drops what
+  was not yet filed (D1747).
+- **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
+  a Claude chat's panel home and a chat on that tab show up to four chips in
+  one row above the composer (the home composer's sample chips; the row
+  scrolls when they overflow, each with an icon and its label as caption),
+  best first, recomputed as the page or the person's last action changes,
+  none when nothing fits. They are inferred in the app with no model call:
+  a probe in the page yields only its kind's signals (schema.org and
+  og:type, forms, prices, result lists, an article, a video, cart and
+  travel words, a sign-in field), never its text, and nothing of it is
+  logged or stored. An article offers "Summarise this page" and "Key
+  points"; a product "Compare prices" and "Find reviews"; results "Open and
+  compare the top 3"; travel results "Find the cheapest"; a form "Help me
+  fill this"; a video "Summarise this video"; a sign-in page none. From the
+  person's last actions on that tab (clicks, an Enter in a field and the
+  moves they made, never what they typed): a search offers "Refine this
+  search", an add to cart "Check total and delivery", several pages opened
+  "Compare what I opened"; the Browser expert's most confirmed note for the
+  site offers "Use what worked before". A tap sends the chip's prompt as a
+  message; while a turn runs they are disabled (D1748).
+- **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
+  while this run's engine started without profiles (`restart` in
+  `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
+  finish turning on Browser tabs?" — "Profiles and sign-ins start working
+  after a restart. Your tabs and chats come back as they were." (plus "N
+  chats are still working; they continue after the restart." when some
+  are) — Restart now / Later. Restart now relaunches the same version
+  through `<scheme>://relaunch?reason=browser` (`app.begin_relaunch`, which
+  a process with profiles live ignores); windows come back from the quit's
+  snapshot and session hosts outlive the quit. Later keeps today's state:
+  the settings row shows "Restart the app to use profiles." with a Restart
+  now button, and a browser tab's bar shows "Restart Fused Render to use
+  profiles" with the same action where the profile circle would be. Nothing
+  restarts without the click; turning Browser tabs off asks nothing (D1749).

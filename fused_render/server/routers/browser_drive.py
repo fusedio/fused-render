@@ -27,3 +27,15 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
     except drive.Refused as exc:
         return _error(str(exc), exc.status)
 
+
+
+@router.get("/api/browser/actions")
+def api_browser_actions():
+    """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:
+    the panel's quick actions, inferred in the app (`browser_actions`, D1748)."""
+    from fused_render import browser_actions
+
+    try:
+        return browser_actions.for_tab_on_screen()
+    except Exception:  # noqa: BLE001 — no actions is a fine answer
+        return {"kind": "", "actions": []}

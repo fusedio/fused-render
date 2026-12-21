@@ -20,7 +20,7 @@ A site with many lines may get a skill of its own, `site-<site key>` (dots as da
 
 ### Notes titled "Watched:"
 
-They are the person's own way of doing a task, recorded while they browsed with "Watch me" on: the strongest evidence of how a site should be used and of what the person prefers. Turn them into per-site steps ("to find X on <site>: open …, use the filter …"), and let them correct a line the chats' runs left. The rule below holds for them too: keep how the site works, never what the person typed or who they are.
+They are passive observations of the person's own use of one site, recorded while "Learn from my browsing" is on: what they clicked, which fields they filled (never what they typed) and where they went. Look for REPEATED patterns across them — the route they take to a thing, the filters they always set, the sites they prefer for a kind of task — and keep those as per-site lines and as `general:` preferences. One note alone is weak evidence; the same pattern in several is strong, and stronger than a chat's run. The rule below holds for them too: keep how the site works and what the person prefers, never what they typed or who they are.
 
 ### What you never keep
 

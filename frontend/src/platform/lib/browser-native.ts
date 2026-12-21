@@ -76,8 +76,6 @@ export type BrowserNativeMessage =
   | { op: "external"; url: string }
   | { op: "devtools"; id: string }
   | { op: "shot"; id: string; n: number }
-  /** "Watch me" on / off for this view (D1747); `note`: what the person was doing. */
-  | { op: "watch"; id: string; on: boolean; note?: string }
   | { op: "key"; n: number; handled: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
@@ -89,9 +87,7 @@ export type BrowserCommand =
   | { op: "devtools" }
   /** A picture of the view as it is now, answered by a `shot` event with
    *  the same `n` (D1708). */
-  | { op: "shot"; n: number }
-  /** The person's "Watch me" toggle (D1747). */
-  | { op: "watch"; on: boolean; note?: string };
+  | { op: "shot"; n: number };
 
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
@@ -114,12 +110,7 @@ export type BrowserNativeEvent =
   | { type: "key"; n: number; combo: string }
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
-  | { type: "drive"; id: string; on: boolean; chat: string | null }
-  /** "Watch me" is on / off for this view (D1747). */
-  | { type: "watch"; id: string; on: boolean }
-  /** The recording was filed for the Browser expert (`saved` steps, its id),
-   *  or not (`error`); `reason`: why it stopped by itself ("time", "steps"). */
-  | { type: "watched"; id: string; saved: number; expert: string | null; error: string | null; reason: string };
+  | { type: "drive"; id: string; on: boolean; chat: string | null };
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -164,12 +155,6 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
-    case "watch":
-      return isViewId(d.id) ? { type: "watch", id: d.id, on: bool(d.on) } : null;
-    case "watched":
-      return isViewId(d.id)
-        ? { type: "watched", id: d.id, saved: num(d.saved), expert: str(d.expert) || null, error: str(d.error) || null, reason: str(d.reason) }
-        : null;
     case "drive":
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }

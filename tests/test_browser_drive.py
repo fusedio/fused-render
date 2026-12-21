@@ -16,7 +16,7 @@ from test_claude_terminal_tools import _call, _server
 
 BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
                                               "scroll", "hover", "back", "forward", "wait",
-                                              "highlight")]
+                                              "highlight", "screenshot", "click_at")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -286,9 +286,16 @@ def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
         assert env.get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if offered else None), kw
 
 
-def test_browser_tools_are_never_pre_allowed():
-    src = open(os.path.join(os.path.dirname(drive.__file__), "claude_agent", "agent.py")).read()
-    assert "browser_read" not in src and "browser_open" not in src
+def test_browser_tools_are_never_pre_allowed(monkeypatch, tmp_path):
+    from test_claude_app_state import _spawn
+
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: True)
+    target = tmp_path / "notes"
+    target.mkdir()
+    argv, _ = _spawn(agent, monkeypatch, target)
+    allowed = argv[argv.index("--allowed-tools") + 1] if "--allowed-tools" in argv else ""
+    assert "browser_" not in allowed
 
 
 # ---- the "being driven" mark ---------------------------------------------------------------
@@ -460,16 +467,17 @@ def test_snapshot_pages_its_elements():
     assert rest["elements"][0].startswith("sb%d " % (drive.MAX_ELEMENTS + 1))
 
 
-def test_sensitive_fields_cover_passwords_and_cards():
+def test_sensitive_fields_cover_passwords_cards_and_codes():
     js = drive._SENSITIVE_FN
-    for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code"):
+    for hint in ("password", "cc-(number", "cvc", "card.?number", "security.?code", "data-testid",
+                 "one-time-code", "\\botp\\b", "\\bpin\\b", "return 'code'"):
         assert hint in js
 
 
 def test_highlight_args_and_overlay_rules():
     assert drive.check_args("highlight", {"ref": "sb3", "label": "  Type your password here  "}) == {
-        "ref": "sb3", "label": "Type your password here"}
-    assert drive.check_args("highlight", {"text": "Pay now"}) == {"text": "Pay now", "label": ""}
+        "ref": "sb3", "label": "Type your password here", "pulse": False}
+    assert drive.check_args("highlight", {"text": "Pay now"}) == {"text": "Pay now", "label": "", "pulse": False}
     with pytest.raises(drive.Refused):
         drive.check_args("highlight", {})
     js = drive._HIGHLIGHT_FN
@@ -526,3 +534,125 @@ def test_the_overlays_accent_is_the_apps_accent_token():
     assert drive.ACCENT.lower() == first.lower()
     for js in (drive._CURSOR_FN, drive._HIGHLIGHT_FN):
         assert drive.ACCENT in js and drive.EDGE in js
+
+
+# ---- see, click at a point, and point when stuck ---------------------------------------------
+
+
+def test_screenshot_and_click_at_args():
+    assert drive.check_args("screenshot", {}) == {"full_page": False}
+    assert drive.check_args("screenshot", {"ref": "sb2", "full_page": True}) == {"ref": "sb2", "full_page": True}
+    assert drive.check_args("click_at", {"x": 10, "y": 20.5}) == {"x": 10.0, "y": 20.5, "accept": False}
+    for bad in ({}, {"x": -1, "y": 2}, {"x": "3", "y": 4}, {"x": True, "y": 1}):
+        with pytest.raises(drive.Refused):
+            drive.check_args("click_at", bad)
+    assert drive.check_args("highlight", {"ref": "sb1", "pulse": True})["pulse"] is True
+
+
+def test_points_map_from_the_last_screenshot():
+    assert drive.point_on_page(None, 50, 60) == (50, 60, False)
+    assert drive.point_on_page({"scale": 0.5, "x0": 0, "y0": 0, "page": False}, 100, 40) == (200.0, 80.0, False)
+    assert drive.point_on_page({"scale": 2.0, "x0": 10, "y0": 300, "page": True}, 40, 20) == (30.0, 310.0, True)
+
+
+def test_points_of_a_stale_screenshot_are_refused():
+    view = {"scale": 1.0, "x0": 0, "y0": 0, "page": False, "url": "https://a.test/", "sx": 0, "sy": 600}
+    assert drive.shot_stale(None, "https://a.test/", 0, 0) == ""
+    assert drive.shot_stale(view, "https://a.test/", 0, 600.4) == ""
+    assert "scrolled" in drive.shot_stale(view, "https://a.test/", 0, 0)
+    assert "changed" in drive.shot_stale(view, "https://a.test/next", 0, 600)
+    page = dict(view, page=True)
+    assert drive.shot_stale(page, "https://a.test/", 0, 0) == ""  # page coordinates: a scroll is fine
+
+
+def test_masks_cover_private_fields_and_never_style_the_page():
+    js = drive._MASK_JS
+    assert "attachShadow({mode: 'closed'})" in js and "'pointer-events', 'none'" in js
+    assert "password" in js and "cc-" in js and "one-time-code" in js
+    assert "held" in js and "covered" in js
+    # The same field rules as a click, into shadow roots and frames, and a
+    # box counts only when it is on top and outside the top layer.
+    assert drive._SENSITIVE_FN in js and "data-testid" in js
+    assert "el.shadowRoot" in js and "contentDocument" in js
+    assert "elementsFromPoint(cx, cy)" in js and "':modal'" in js and "':popover-open'" in js
+    hl = drive._HIGHLIGHT_FN
+    assert "iterations: Infinity" in hl and "this.style" not in hl and "el.style" not in hl
+
+
+def test_stuck_line_points_at_highlight():
+    assert "browser_highlight" in drive.STUCK
+    assert set(drive.ACT_OPS) >= {"click", "type", "click_at"}
+    # A point click may open a tab (followed) and drops the one-tab flag after.
+    assert "click_at" in drive.PRESS_OPS and set(drive.PRESS_OPS) <= set(drive.ACT_OPS)
+
+
+def _argv_prompt(monkeypatch, tmp_path, offered):
+    from test_claude_app_state import _spawn
+
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: offered)
+    target = tmp_path / "notes"
+    target.mkdir(exist_ok=True)
+    argv, _run_dir = _spawn(agent, monkeypatch, target)
+    return agent, argv[argv.index("--append-system-prompt") + 1]
+
+
+def test_the_system_prompt_says_to_use_the_browser_exactly_when_offered(monkeypatch, tmp_path):
+    agent, prompt = _argv_prompt(monkeypatch, tmp_path, True)
+    assert "BROWSER:" in prompt and "USE THE BROWSER" in prompt
+    for name in agent.BROWSER_TOOL_NAMES:
+        assert "mcp__fused_render__" + name in prompt
+    _agent2, prompt = _argv_prompt(monkeypatch, tmp_path, False)
+    assert "BROWSER:" not in prompt and "browser_open" not in prompt
+
+
+def test_every_browser_tool_says_whose_tab_in_its_first_sentence(tmp_path):
+    stub = _Stub()
+    s = _server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin})
+    try:
+        tools = [t for t in s.call("tools/list")["result"]["tools"] if t["name"].startswith("browser_")]
+        assert tools and all("real browser tab in this app" in t["description"].split(". ")[0] for t in tools)
+    finally:
+        s.close()
+        stub.close()
+
+
+def test_the_settle_round_trip_is_throttled_like_the_pages_own_timers():
+    # A zero-delay timer is not throttled in a hidden page (measured); a
+    # delayed one is, so the page's due timers run before it.
+    assert "setTimeout(() => r(true), 50)" in drive._TIMERS_RAN_JS
+    assert drive._THROTTLED_S > 0.05 and drive._NAV_SHOW_S > 0
+    assert "this.click()" in drive._DOM_CLICK_FN
+
+
+def test_a_closed_shadow_roots_private_inputs_are_found():
+    pw = {"nodeName": "INPUT", "backendNodeId": 7, "attributes": ["type", "password"]}
+    otp = {"nodeName": "INPUT", "backendNodeId": 8, "attributes": ["autocomplete", "one-time-code"]}
+    plain = {"nodeName": "INPUT", "backendNodeId": 9, "attributes": ["name", "q"]}
+    tree = {"nodeName": "#document", "children": [
+        {"nodeName": "HTML", "children": [
+            {"nodeName": "INPUT", "backendNodeId": 1, "attributes": ["type", "password"]},   # light DOM: the masks see it
+            {"nodeName": "X-LOGIN", "shadowRoots": [{"shadowRootType": "closed", "children": [pw, plain]}]},
+            {"nodeName": "X-OPEN", "shadowRoots": [{"shadowRootType": "open", "children": [
+                {"nodeName": "INPUT", "backendNodeId": 2, "attributes": ["type", "password"]}]}]},
+            {"nodeName": "IFRAME", "contentDocument": {"nodeName": "#document", "children": [
+                {"nodeName": "X-CODE", "shadowRoots": [{"shadowRootType": "closed", "children": [
+                    {"nodeName": "DIV", "children": [otp]}]}]}]}},
+        ]}]}
+    assert sorted(drive.closed_private_fields(tree)) == [7, 8]
+    assert drive.private_attrs(["data-testid", "card-number"]) and drive.private_attrs(["autocomplete", "cc-exp"])
+    assert not drive.private_attrs(["type", "search", "name", "q"])
+
+
+def test_only_keys_that_type_are_checked_against_the_focused_field():
+    assert drive.press_types(drive.key_strokes("7")) and drive.press_types(("insert", "12"))
+    for key in ("Enter", "Tab", "Escape", "ArrowDown", "Backspace"):
+        assert not drive.press_types(drive.key_strokes(key)), key
+    js = drive._FOCUS_KIND_JS
+    assert drive._SENSITIVE_FN in js and "shadowRoot.activeElement" in js and "return 'frame'" in js
+
+
+def test_a_point_click_asks_devtools_what_is_there():
+    assert "{frame: true}" in drive._POINT_KIND_FN and drive._SENSITIVE_FN in drive._POINT_KIND_FN
+    js = drive._MASK_JS
+    assert "warped(el)" in js and "covered whole" in js and "PAY" not in js

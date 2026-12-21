@@ -1154,3 +1154,94 @@ def test_a_permission_answer_belongs_to_one_profile(env):
     env.flush()
     assert allow("camera", site, "w2") is False and len(env.alerts.shown) == 2
     assert allow("camera", site, "w1") is True
+
+
+# ---- quick actions and "Learn from my browsing" (D1748, D1747) -------------------
+
+def _learning(env, on=True):
+    """Learning in force (or not) and every filed visit caught."""
+    from fused_render import browser_watch as bw
+
+    filed = []
+    env.monkeypatch.setattr(env.bv, "learning_on", lambda fresh=False: on() if callable(on) else on)
+    env.monkeypatch.setattr(bw, "save_visit", lambda site, steps, first="": filed.append((site, steps, first)) or {})
+    env.monkeypatch.setattr(bw, "is_signin", lambda url: False)
+    return filed
+
+
+def test_the_quick_actions_read_the_persons_recent_actions(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://shop.test/"})
+    env.views._views["w1"].recent.append({"how": "click", "role": "button", "text": "Add to cart"})
+    assert env.views.recent_actions("w1") == [{"how": "click", "role": "button", "text": "Add to cart"}]
+    assert env.views.recent_actions("gone") == []
+
+
+def test_a_click_on_another_site_never_joins_the_held_visit(env):
+    filed = _learning(env)
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.test/"})
+    entry, web = env.views._views["w1"], env.made[0]
+    web.url, web.title_ = "https://a.test/", "A"
+    env.views._visit_page(entry, web.url, "A")
+    # The chat's tools moved the tab to b.test (no step while they held it).
+    web.url, web.title_ = "https://b.test/", "B"
+    env.views._visit_step(entry, {"how": "click", "role": "button", "text": "Accept"})
+    assert filed[0][0] == "a.test" and all(s["how"] == "nav" for s in filed[0][1])
+    assert entry.visit["site"] == "b.test" and entry.visit["steps"][-1]["text"] == "Accept"
+
+
+def test_a_visit_is_filed_only_while_learning_is_on_now(env):
+    state = {"on": True}
+    filed = _learning(env, lambda: state["on"])
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.test/"})
+    entry, web = env.views._views["w1"], env.made[0]
+    web.url = "https://a.test/"
+    env.views._visit_page(entry, web.url, "A")
+    state["on"] = False  # switched off; the tab closes before the drop reaches it
+    env.views._close("w1")
+    assert filed == []
+
+
+def test_a_visit_keeps_no_searched_words_in_its_titles(env):
+    filed = _learning(env)
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.test/"})
+    entry, web = env.views._views["w1"], env.made[0]
+    web.url, web.title_ = "https://a.test/search?q=red+boots", "red boots - A"
+    env.views._visit_page(entry, web.url, web.title_)
+    env.views._visit_step(entry, {"how": "click", "role": "link", "text": "Boots"})
+    env.views._end_visit(entry)
+    (_site, steps, first), = filed
+    assert first == "… - A" and {s["page"]["title"] for s in steps} == {"… - A"}
+
+
+def test_the_actions_route_offers_a_chip_from_the_persons_last_click(env):
+    import fused_render
+    from fused_render import browser_drive as drive
+    from fused_render.server.routers import browser_drive as route
+
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://shop.test/cart"})
+    env.views._views["w1"].recent.append({"how": "click", "role": "button", "text": "Add to cart"})
+
+    class _FakeTab:
+        def __init__(self, owner, vid, main):
+            pass
+
+        def state(self):
+            return {"url": "https://shop.test/cart"}
+
+        def eval(self, _js):
+            return {}  # the page probe: no kind of its own
+
+    mp = env.monkeypatch
+    mp.setattr(fused_render, "browser_views", env.bv, raising=False)
+    mp.setattr(env.bv, "on_screen_tab", lambda: (env.views, "w1"))
+    mp.setattr(drive, "available", lambda: "")
+    mp.setattr(drive, "_engine_main", lambda: (lambda fn: fn()))
+    mp.setattr(drive, "_Tab", _FakeTab)
+    mp.setattr(drive, "_expert_notes", lambda site: "")
+    out = route.api_browser_actions()
+    assert [a["label"] for a in out["actions"]] == ["Check total and delivery"]
