@@ -15410,8 +15410,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   the fresh snapshot with "choose again". The log is kept in memory for
   that tab and cleared once told. A private field's value is never in a
   snapshot. A web tab's quick actions are chips (BT-21). The
-  chat is told up front that it can browse (the tool server's instructions,
-  the tools' descriptions, and on a web tab its first note). A chat started
+  chat is told up front that it can browse and should, for anything on the
+  web: its appended system prompt names the browser tools, and the tool
+  server's instructions, every tool's first sentence and, on a web tab,
+  its first note say the same. A chat started
   on a browser tab (its address carries `chat=`, which the host's sync
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
@@ -15426,24 +15428,25 @@ links go to the default browser (§12), and nothing of this section is drawn.
   to the page; `browser_click_at` clicks at a point of it (never on such a
   field). A click, type or point that fails or is refused ends with a line
   pointing the model at `browser_highlight`, which can pulse (D1745).
-- **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
-  profile circle (tooltip "Watch me: learn how I use this site"), off by
-  default, per tab, never on by itself and off after the tab closes or the
-  app restarts; only the person can switch it on. While on, the toggle is
-  lit and the strip outlines the tab ("Watching how you use this site"),
-  and the person's own actions on that tab are recorded in the app's memory
-  as steps with their time from the start and their page (site, title,
-  path; a query keeps its parameter names, never their values): what they
-  clicked, which field they typed in (its label, never the text; a password,
-  card or one-time-code field as "a private field") and where they went; a
-  page on a sign-in host is one step, "signed in on <host>". Never page
-  text, cookies or another tab. Pressing the toggle again asks "What were
-  you doing?" (Save, Skip); then, or at 300 steps, 30 minutes or the tab
-  closing, one note "Watched: <sites> — <their line or "no description">"
-  with the steps numbered and grouped by page goes into the Browser expert's
-  inbox, the recording is dropped, and the bar says "Saved N steps for the
-  Browser expert. It learns from them at its next update." with "Open
-  Browser expert" for a few seconds (D1747).
+- **BT-20 Learn from my browsing.** Preferences → Experimental, under the
+  Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
+  how you use sites from what you click and where you go in browser tabs.
+  Never what you type."), on by default, drawn and in force only while
+  Browser tabs is on; nothing in a browser tab's own UI. While it is on,
+  every browser tab records the person's own actions as steps of a site
+  visit, in the app's memory only: what they clicked (its role and text),
+  which field they typed in (its label, never the text; a password, card
+  or one-time-code field as "a private field") and the pages they went to
+  (site, title, path; a query keeps its parameter names, never their
+  values); a page on a sign-in host is one step, "signed in on <host>".
+  Never page text, cookies or the chat's tools' own actions. A visit ends
+  when the tab leaves the site, closes (the app quitting included), has
+  been idle 5 minutes or reached 60 steps; it then becomes one note
+  "Watched: <site> — <first page title>" with its steps numbered and grouped
+  by page in the Browser expert's inbox, unless it holds fewer than 3 of the
+  person's clicks or field entries. At most 6 such notes per site a day;
+  at most 40 waiting, the oldest dropped first. Turning it off drops what
+  was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
   a Claude chat's panel home and a chat on that tab show up to four chips in
   one row above the composer (the home composer's sample chips; the row

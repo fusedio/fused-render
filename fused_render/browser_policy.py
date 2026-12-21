@@ -269,14 +269,6 @@ def parse_message(body) -> dict | None:
         if vid is not None and (not isinstance(vid, str) or not _ID.match(vid)):
             return None
         return {"op": "focus", "id": vid}
-    if op == "watch":
-        # "Watch me" on / off for one tab (D1747): the person's toggle; `note`,
-        # what they say they were doing, with the off.
-        vid, on, note = msg.get("id"), msg.get("on"), msg.get("note")
-        if not isinstance(vid, str) or not _ID.match(vid) or not isinstance(on, bool):
-            return None
-        return {"op": "watch", "id": vid, "on": on,
-                "note": _text(note, 200) if isinstance(note, str) else ""}
     if op == "external":
         url = msg.get("url")
         return {"op": "external", "url": url} if is_web_url(url) else None

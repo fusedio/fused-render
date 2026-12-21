@@ -6346,9 +6346,9 @@ Amended by D1748.
 - **Decision.** With browser tabs on, the app ships a Browser expert (beside Canvas and Data, seeded by the same path). Its memory keeps one fact per line led by a site key: where things are, what worked, where the tools got stuck and the way round, what needs the person. Before a chat's first browser step on a site, and on each move to another, the tool answer starts with that site's lines as the expert's own notes, at most 1,500 characters. Every chat that drives a tab points the expert's inbox at its conversation; the chat is also asked to send a short note. Its charter forbids keeping passwords, card data, codes or anything personal.
 - **Why.** Owner, 2026-12-21: a self-improving experience from earlier visits, built on the expert loop, not a new system.
 
-## D1747: "Watch me": the person records how they use a site, and the Browser expert learns from it (2026-12-21)
-- **Decision.** A browser tab's bar has a "Watch me" toggle, off by default, per tab, only the person's (the chat cannot switch it on). While on, the person's own actions on that tab are recorded as steps with their page (site, title, path with query names but no values): what they clicked, which field they typed in (never the text; a private field as such), where it took them; a sign-in host is one step. It stops at the toggle, 300 steps, 30 minutes or the tab closing, and files one "Watched:" note into the Browser expert's inbox; the recording is dropped.
-- **Why.** Owner, 2026-12-21: "bigger focus is on the watch me and learn from me".
+## D1747: "Learn from my browsing": the Browser expert learns from the person's own browsing, passively (2026-12-21)
+- **Decision.** A preference under Browser tabs, "Learn from my browsing", on by default and in force only with Browser tabs on. Every browser tab records the person's own actions per site visit, in memory: what they clicked, which field they typed in (never the text; a private field as such), where they went (path and query names, no values); a sign-in host is one step; the chat's tools are not recorded. A visit ends on leaving the site, closing, 5 idle minutes or 60 steps, and becomes one "Watched:" note unless it has fewer than 3 clicks or fields; at most 6 per site a day and 40 waiting. Off drops what is unfiled.
+- **Why.** Owner, 2026-12-21: "this should be passive watch me, not active": no control to click; the expert finds the patterns.
 
 ## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
 Amends D1745.

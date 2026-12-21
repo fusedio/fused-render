@@ -192,8 +192,6 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
-  /** Views the person is recording with "Watch me" (native's `watch`, D1747). */
-  private readonly watching = new Set<string>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -294,18 +292,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // A page that comes while its view is driven wears the mark at once.
     const mark = this.driven.get(port.id);
     if (mark) this.deliver(port.id, { type: "drive", id: port.id, ...mark });
-    if (this.watching.has(port.id)) this.deliver(port.id, { type: "watch", id: port.id, on: true });
     this.schedule();
-  }
-
-  /** The tabs being recorded with "Watch me" (D1747). */
-  watchedTabs(): Set<string> {
-    const out = new Set<string>();
-    for (const id of this.watching) {
-      const tab = this.tabOf(id);
-      if (tab) out.add(tab);
-    }
-    return out;
   }
 
   /** The tabs that wear the drive mark (D1745), given the chats in their
@@ -363,9 +350,6 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "shot":
         if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
-        return;
-      case "watch":
-        postBrowserNative({ op: "watch", id, on: cmd.on === true, ...(typeof cmd.note === "string" && cmd.note ? { note: cmd.note.slice(0, 200) } : {}) });
         return;
     }
   }
@@ -473,15 +457,6 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
-      case "watch":
-        // The strip marks a watched tab as it does a driven one (D1747).
-        if (e.on !== this.watching.has(e.id)) {
-          if (e.on) this.watching.add(e.id);
-          else this.watching.delete(e.id);
-          this.host.driveChanged?.();
-        }
-        this.deliver(e.id, e);
-        return;
       case "close": {
         this.setDriven(e.id, null);
         // No page holds the view yet (a popup that closed itself within
@@ -577,7 +552,6 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   private drop(id: string): void {
     if (!this.ports.delete(id)) return;
     this.setDriven(id, null);
-    if (this.watching.delete(id)) this.host.driveChanged?.();
     // The next frame tells native the view is gone.
     this.schedule();
   }

@@ -555,6 +555,3 @@ export function driveShown(mark: DriveMark | undefined, running: ReadonlySet<str
 export function runningChats(rows: readonly { key: string; status: string }[]): Set<string> {
   return new Set(rows.filter((r) => r.status === "in_progress").map((r) => r.key));
 }
-
-/** A tab the person records with "Watch me" says so (D1747). */
-export const WATCHED_PHRASE = "Watching how you use this site";

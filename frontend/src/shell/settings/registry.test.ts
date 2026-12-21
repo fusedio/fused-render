@@ -232,6 +232,9 @@ describe("visibility", () => {
     expect(drawn(engine(true, "missing"))).toEqual(["chromium-windows"]);
     expect(drawn(engine(false, "ready"))).toEqual(["chromium-windows"]);
     expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
+    // "Learn from my browsing" (D1747) stands under Browser tabs, drawn only while it is on.
+    const tabsOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
+    expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn"]);
     // Without a capability its row is simply missing, and so is the group.
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
     const ids = SETTINGS.map((s) => s.id as string);

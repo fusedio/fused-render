@@ -542,6 +542,24 @@ const ENTRIES = [
       on: (prefs) => prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // LEARN FROM MY BROWSING (D1747, BT-20): the Browser expert learns how the
+  // person uses sites from their own browsing in browser tabs, passively. On
+  // by default; drawn and in force only while Browser tabs is on.
+  {
+    id: "browser-learn",
+    group: "features",
+    section: "Other",
+    label: "Learn from my browsing",
+    description: "The Browser expert learns how you use sites from what you click and where you go in browser tabs. Never what you type.",
+    keywords: "browser learn watch expert patterns habits sites memory",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) => prefs.browser_tabs?.enabled === true,
+    },
+  },
   {
     id: "spotlight-apps",
     group: "features",
