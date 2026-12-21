@@ -15350,9 +15350,14 @@ links go to the default browser (§12), and nothing of this section is drawn.
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
   desktop app, the Claude chat may read the browser tab on screen and act in
   it through tools the person approves on the card (none is pre-allowed):
-  `browser_read`, `browser_open` (http(s) only, never the app's own address),
-  `browser_click` and `browser_type` (by an element ref from the last
-  snapshot; never a password field) and `browser_back`. "On screen" is the
+  `browser_read` (with an offset for more elements), `browser_open` (http(s)
+  only, never the app's own address), `browser_find` (elements holding a
+  text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
+  a real click at the element's centre, so boxes with click handlers work),
+  `browser_type` (never a password or payment card field), `browser_select`,
+  `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
+  `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
+  The snapshot also lists boxes a pointer cursor marks as clickable. "On screen" is the
   shown tab of the key window, else the main, else the frontmost, counted
   while its picture or the host's UI stands in for it. `browser_open` loads
   in that tab, a blank one included; with no browser tab on screen it shows
