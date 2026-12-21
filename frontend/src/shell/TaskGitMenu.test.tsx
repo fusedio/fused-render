@@ -279,7 +279,7 @@ describe("TaskGitMenu — the icon", () => {
   test("PRs while the gate is still asking: the icon's seat is held before the PR button, so it never shifts", async () => {
     (globalThis as { fetch: unknown }).fetch = () => new Promise(() => {});
     const r = await mount({ task: task({ prs: [{ repo: "a/b", number: 12, url: "u" }] }), dir: "/g/asking-prs" });
-    const btns = r.root.findAllByType("button");
+    const btns = r.root.findAll((n) => n.type === "button" || (n.type === "a" && /task-git-prbtn/.test(String(n.props.className))));
     expect(btns.map((b) => String(b.props.className).split(" ").pop())).toEqual(["task-git-btn", "task-git-prbtn"]);
     expect(btns[0]!.props.style).toEqual({ visibility: "hidden" });
   });
@@ -289,9 +289,19 @@ describe("TaskGitMenu — the icon", () => {
     rail["/g/repo"] = repo();
     const r = await mount({ task: task({ prs: [{ repo: "a/b", number: 12, url: "u" }] }), dir: "/g/repo" });
     const btns = r.root.findAllByType("button").map((b) => String(b.props.className));
-    expect(btns).toHaveLength(2);
+    expect(btns).toHaveLength(1);
     expect(btns[0]).toContain("task-git-btn");
-    expect(btns[1]).toContain("task-git-prbtn");
+    expect(r.root.findAll((n) => n.type === "a" && /task-git-prbtn/.test(String(n.props.className)))).toHaveLength(1);
+  });
+
+  test("ONE PR is a link straight to GitHub: no count pill, no menu (Akshil, 2026-12-11)", async () => {
+    const r = await mount({ task: task({ prs: [{ repo: "a/b", number: 12, url: "https://github.com/a/b/pull/12" }] }), dir: "/g/one-pr" });
+    expect(r.root.findAll((n) => n.type === "button" && /task-git-prbtn/.test(String(n.props.className)))).toHaveLength(0);
+    const link = r.root.find((n) => n.type === "a" && /task-git-prbtn/.test(String(n.props.className)));
+    expect(link.props.href).toBe("https://github.com/a/b/pull/12");
+    expect(link.props.target).toBe("_blank");
+    expect(words(link)).toBe("#12");
+    expect(link.findAll((n) => n.props.className === "task-git-prmore")).toHaveLength(0);
   });
 
   test("with the worktree switcher: the chevron beside the icon opens it", async () => {
