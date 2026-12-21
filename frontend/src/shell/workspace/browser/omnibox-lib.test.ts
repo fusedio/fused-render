@@ -274,6 +274,11 @@ describe("row 1 is what Enter does", () => {
     const report = visit("https://site.test/report", { title: "Report" });
     expect(rankLocal("Site.Test/report", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "url", href: report.url });
     expect(rankLocal("site.test/Report", src({ visits: [report] }), NOW, { inline: false }).rows[0]).toMatchObject({ kind: "go", href: "https://site.test/Report" });
+    // The fill too: a path typed in another case fills nothing.
+    const other = rankLocal("site.test/Re", src({ visits: [report] }), NOW, { inline: true });
+    expect(other.fill).toBeNull();
+    expect(other.rows[0]).toMatchObject({ kind: "go", href: "https://site.test/Re" });
+    expect(rankLocal("Site.Test/re", src({ visits: [report] }), NOW, { inline: true }).fill).toBe("Site.Test/report");
   });
 
   test("(c') never over a scheme the reader typed, nor for plain words", () => {
@@ -391,6 +396,16 @@ describe("one row per place: the open tab wins", () => {
     // A tab the text names nothing of, and no row to its place: not listed.
     const other: OmniTab = { id: "t6", label: "Gizmo", url: "/apps/gizmo", kind: "app", icon: null, home: false };
     expect(rankLocal("standup-r", src({ places: [app], tabs: [onApp, other] }), NOW, { inline: false }).rows.some((x) => x.tabId === "t6")).toBe(false);
+  });
+
+  test("a tab the text does not name, taking a visit's place, still matches when the answer lands (D1740)", () => {
+    const doc = visit("https://site.test/doc", { title: "Quarterly" });
+    const r = rankLocal("quarterly", src({ visits: [doc], tabs: [webTab("t8", doc.url, "Dashboard")] }), NOW, { inline: false });
+    expect(r.rows.map((x) => [x.kind, x.tabId ?? null])).toEqual([
+      ["search", null],
+      ["tab", "t8"],
+    ]);
+    expect(dropStale(r.rows, "quarterly", null).map((x) => x.kind)).toEqual(["search", "tab"]);
   });
 
   test("a tab taking a learned row keeps its learned rank above history (D1740)", () => {
