@@ -48,6 +48,7 @@ def load(model_id, path):
     if traits is None:
         raise RuntimeError(
             f"{model_id} is not a Kokoro sherpa-onnx export: it needs "
+            f"{' or '.join(formats.KOKORO_WEIGHTS)}, "
             f"{', '.join(formats.KOKORO_FILES)}, a lexicon-*.txt and the "
             f"{formats.KOKORO_DATA_DIR}/ and "
             f"{formats.KOKORO_DICT_DIR}/ folders beside them")
@@ -59,7 +60,7 @@ def load(model_id, path):
     if not lexicon:
         raise RuntimeError(f"{model_id} is not a Kokoro sherpa-onnx export: it has no lexicon-*.txt")
     kokoro = sherpa_onnx.OfflineTtsKokoroModelConfig(
-        model=os.path.join(path, "model.onnx"),
+        model=os.path.join(path, formats.kokoro_weights(names)),
         voices=os.path.join(path, "voices.bin"),
         tokens=os.path.join(path, "tokens.txt"),
         data_dir=os.path.join(path, formats.KOKORO_DATA_DIR),

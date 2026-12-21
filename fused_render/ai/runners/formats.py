@@ -607,6 +607,12 @@ DIFFUSERS_INDEX = "model_index.json"
 #: docstring for the MiniMax H3 repo this constant was added for).
 DIFFUSERS_MODULAR_INDEX = "modular_model_index.json"
 
+#: The modular-only repos `torch_image._load_modular` has been render-gated on.
+#: An ALLOW-list by repo id, not "any modular index": the same layout is
+#: MiniMax H3's, whose blocks nothing here can drive, and a block graph's
+#: inputs are per-pipeline, so each repo is admitted by a real render (D1731).
+MODULAR_LOADABLE = frozenset({"OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit"})
+
 #: The `model_type`s of the DUAL ENCODERS the embedding runners read — one
 #: checkpoint holding a text tower and a vision tower that project into one
 #: space, which is what `get_text_features` / `get_image_features` are.
@@ -2258,12 +2264,15 @@ def speech_traits(config: dict) -> dict | None:
     }
 
 
-#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`).
-#: A snapshot is this when the three engine files are at the root and the
+#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`,
+#: and the int8 re-export `csukuangfj/kokoro-int8-multi-lang-v1_1`, whose only
+#: difference is `model.int8.onnx` in place of `model.onnx`).
+#: A snapshot is this when the engine files are at the root and the
 #: espeak-ng phonemizer data sits beside them; `loaders()` hands it to
 #: `sherpa-tts` and to nothing else, because a `model.onnx` at the root is
 #: otherwise an `onnx-embed` graph question and this one is not an embedder.
-KOKORO_FILES = ("model.onnx", "voices.bin", "tokens.txt")
+KOKORO_WEIGHTS = ("model.onnx", "model.int8.onnx")
+KOKORO_FILES = ("voices.bin", "tokens.txt")
 KOKORO_DATA_DIR = "espeak-ng-data"
 #: The Chinese front end's folder; `sherpa_tts.worker.load` always passes it, so
 #: the claim requires it too rather than letting sherpa-onnx's constructor fail.
@@ -2298,8 +2307,15 @@ def kokoro_lexicons(names) -> list[str]:
                   if name.startswith("lexicon-") and name.endswith(".txt"))
 
 
+def kokoro_weights(names) -> str | None:
+    """The graph a Kokoro snapshot carries (`model.onnx` or `model.int8.onnx`),
+    or None when it has neither."""
+    return next((name for name in KOKORO_WEIGHTS if name in names), None)
+
+
 def is_kokoro_snapshot(names, dirnames) -> bool:
-    return (all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
+    return (kokoro_weights(names) is not None
+            and all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
             and KOKORO_DATA_DIR in dirnames and KOKORO_DICT_DIR in dirnames)
 
 
@@ -2568,7 +2584,8 @@ def loaders(*, repo_id: str, names, dirnames, config: dict, torch_weights: bool,
     # the two must not disagree about which repos are mflux's.
     if mflux_native_mode(repo_id) and has_mflux_components(dirnames):
         found.append("mflux-image")
-    if is_diffusers_snapshot(names):
+    if is_diffusers_snapshot(names) or (
+            DIFFUSERS_MODULAR_INDEX in names and repo_id in MODULAR_LOADABLE):
         found.extend(DIFFUSERS_RUNNERS)
     if is_parakeet_checkpoint(config) and PARAKEET_WEIGHTS in names:
         # D406 withdrew the `parakeet-mlx` runner (maintenance cost not
