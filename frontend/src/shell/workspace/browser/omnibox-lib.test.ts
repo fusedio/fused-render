@@ -22,6 +22,7 @@ import {
   omniReducer,
   rankLocal,
   recencyBucket,
+  rowMatches,
   searchRow,
   shownText,
   stripUrl,
@@ -279,6 +280,12 @@ describe("row 1 is what Enter does", () => {
     expect(other.fill).toBeNull();
     expect(other.rows[0]).toMatchObject({ kind: "go", href: "https://site.test/Re" });
     expect(rankLocal("Site.Test/re", src({ visits: [report] }), NOW, { inline: true }).fill).toBe("Site.Test/report");
+    // And a learned pick's fill.
+    const sc: OmniShortcut = { text: "site.test/re", kind: "url", href: report.url, name: "Report", n: 2, last: NOW };
+    const learned = rankLocal("site.test/Re", src({ visits: [report], shortcuts: [sc] }), NOW, { inline: true });
+    expect(learned.fill).toBeNull();
+    expect(learned.rows[0]).toMatchObject({ kind: "go", href: "https://site.test/Re" });
+    expect(rankLocal("site.test/re", src({ visits: [report], shortcuts: [sc] }), NOW, { inline: true }).fill).toBe("site.test/report");
   });
 
   test("(c') never over a scheme the reader typed, nor for plain words", () => {
@@ -406,6 +413,12 @@ describe("one row per place: the open tab wins", () => {
       ["tab", "t8"],
     ]);
     expect(dropStale(r.rows, "quarterly", null).map((x) => x.kind)).toEqual(["search", "tab"]);
+    // Matched as fresh ranking matches: the tab, or the visit it took, each alone.
+    const tab = r.rows[1];
+    expect(rankLocal("quarterly dashboard", src({ visits: [doc], tabs: [webTab("t8", doc.url, "Dashboard")] }), NOW, { inline: false }).rows.map((x) => x.kind)).toEqual(["search"]);
+    expect(rowMatches(tab, "quarterly dashboard")).toBe(false);
+    expect(rowMatches(tab, "dashboard site.test")).toBe(true);
+    expect(rowMatches(tab, "quarterly site.test")).toBe(true);
   });
 
   test("a tab taking a learned row keeps its learned rank above history (D1740)", () => {

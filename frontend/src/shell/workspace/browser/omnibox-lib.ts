@@ -307,18 +307,21 @@ function originRoot(url: string): string {
   }
 }
 
+/** Does `typed` start the url form `f`: the host in any case, the path and
+ *  query only as typed (D1740)? Every fill and the exact visit go by it. */
+function startsForm(typed: string, f: { form: string; hostEnd: number }): boolean {
+  return f.form.toLowerCase().startsWith(typed.toLowerCase()) && f.form.slice(f.hostEnd, typed.length) === typed.slice(f.hostEnd);
+}
+
 /** A typed text's one fill candidate from a visit: to the HOST, Chrome style
  *  (the typed path completed to the stored url once the text has a `/` past
  *  the host), or null when the visit does not start with the text. */
 function visitFill(typed: string, v: OmniVisit): { text: string; href: string } | null {
-  const t = typed.toLowerCase();
   for (const f of urlForms(v.url)) {
-    if (!f.form.toLowerCase().startsWith(t)) continue;
+    if (!startsForm(typed, f)) continue;
     const pathTyped = typed.length > f.hostStart && typed.indexOf("/", f.hostStart) !== -1;
     // A typed `?` or `#` is past the host too: the stored url completes it.
     const pastHost = pathTyped || typed.length > f.hostEnd;
-    // The path and query only as typed, the host in any case (D1740).
-    if (pastHost && f.form.slice(f.hostEnd, typed.length) !== typed.slice(f.hostEnd)) continue;
     if (pastHost) return { text: typed + f.form.slice(typed.length), href: v.url };
     return { text: typed + f.form.slice(typed.length, f.hostEnd), href: originRoot(v.url) };
   }
@@ -333,7 +336,7 @@ function shortcutFill(typed: string, s: OmniShortcut, row: OmniRow): string | nu
   // What it fills is the LIVE row's (`resolveShortcut`): a page's address,
   // an app's or canvas's name as it reads now.
   if (row.kind === "url" || (row.kind === "tab" && isWebUrl(row.href))) {
-    for (const f of urlForms(row.href)) if (f.form.toLowerCase().startsWith(t)) return typed + f.form.slice(typed.length);
+    for (const f of urlForms(row.href)) if (startsForm(typed, f)) return typed + f.form.slice(typed.length);
     return null;
   }
   if (row.kind === "app" || row.kind === "canvas") return row.name.toLowerCase().startsWith(t) ? typed + row.name.slice(typed.length) : null;
@@ -546,8 +549,9 @@ export function rowMatches(row: Pick<OmniRow, "name" | "sub" | "alt" | "also" | 
   const tokens = matchTokens(typed);
   if (!tokens.length) return false;
   const web = (row.kind === "url" || row.kind === "tab") && isWebUrl(row.href) ? " " + stripUrl(row.href) : "";
-  const hay = (row.name + " " + (row.alt ?? "") + " " + (row.also ?? []).join(" ") + " " + row.sub + web).toLowerCase();
-  return tokens.every((t) => hay.includes(t));
+  const has = (s: string) => tokens.every((t) => s.toLowerCase().includes(t));
+  // Its own names together; the row a tab took, as that row alone (D1740).
+  return has(row.name + " " + (row.alt ?? "") + " " + row.sub + web) || (!!row.also && has(row.also.join(" ") + web));
 }
 
 /**
@@ -748,8 +752,6 @@ function strippedTyped(typed: string): string | null {
 export function typedVisit(typed: string, visits: readonly OmniVisit[], now: number, next: string | null): OmniRow | null {
   const t = strippedTyped(typed);
   if (!t) return null;
-  // The host in any case; the path and query only as typed (D1740).
-  const at = t.search(/[/?#]/);
   const kept = typed.trim().replace(/^www\./i, "").replace(/(.)\/$/, "$1");
   let exact: { v: OmniVisit; f: number } | null = null;
   let onHost: { v: OmniVisit; f: number } | null = null;
@@ -758,7 +760,7 @@ export function typedVisit(typed: string, visits: readonly OmniVisit[], now: num
     const p: UrlParts = partsOf(v.url);
     const f: number = frecency(v, now);
     if (p.lowStripped === t) {
-      if (at !== -1 && p.stripped.slice(at) !== kept.slice(at)) continue;
+      if (!startsForm(kept, urlForms(v.url)[0])) continue;
       if (!exact || f > exact.f) exact = { v, f };
       continue;
     }
