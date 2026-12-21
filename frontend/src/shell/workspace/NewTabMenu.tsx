@@ -135,7 +135,7 @@ import { BROWSER_URL } from "./workspace-lib";
 import { browserPageUrl } from "./browser/browser-lib";
 import { ProfileAvatar } from "./browser/ProfileAvatar";
 import { openProfileDialog } from "./browser/ProfileDialogs";
-import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import {
   filterNewTabRows,
@@ -988,10 +988,11 @@ export default function NewTabMenu({
   );
   // BROWSER PROFILES (D1741): the + menu's Browser opens the last-used one;
   // off (no route, an engine without them), a plain blank tab as before.
-  const webStore = useBrowserProfiles();
-  const webOn = browser && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
-  const webProfiles = webOn ? profileList(webStore) : [];
-  const lastWeb = webOn ? profileById(lastUsedProfileId(webStore), webStore) : null;
+  // Read only with the tabs on (`browser`): off, the menu never asks.
+  const webStore = useBrowserProfilesWhile(browser);
+  const webOn = !!webStore && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
+  const webProfiles = webStore && webOn ? profileList(webStore) : [];
+  const lastWeb = webStore && webOn ? profileById(lastUsedProfileId(webStore), webStore) : null;
   const openBrowserIn = (profile: string | null) => {
     picked.current = "page";
     noteProfileUsed(profile);
