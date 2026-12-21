@@ -7,16 +7,22 @@ values with Chrome's own Keychain key. The app's engine (CEF) encrypts its
 stores with a different (mock) key, so a cookie file copied across reads as
 garbage. Each side is therefore asked through its own browser:
 
-* READ through Chrome over DevTools, `Storage.getCookies`:
-  - a bot's browser: its own process object and lock (`browsers.get`),
+* READ:
+  - a bot's browser: through its own Chrome over DevTools,
+    `Storage.getCookies` — its own process object and lock (`browsers.get`),
     started headless when it is not running (and stopped again after),
     refused while a bot on it is mid-task or the user drives it;
-  - a Chrome profile: only what Chrome needs to open the cookie jar (the
-    profile's `Network/Cookies*` or older `Cookies*`, its `Preferences`, and
-    the `os_crypt` part of `Local State`) is copied into a private temp
-    user-data-dir (0700); a headless Chrome is started on THAT the way the
-    bots start theirs, read, stopped, and the folder removed in a `finally`.
-    The live Chrome profile is only ever read (Chrome holds a lock on it).
+  - a Chrome profile: in process, without a second Chrome. A headless Chrome
+    on a copied jar cannot answer the macOS Keychain prompt that unlocks the
+    key, so it reads nothing and purges the rows it cannot decrypt. Instead
+    the encrypted jar (`Network/Cookies` or older `Cookies`) is copied to a
+    private 0600 temp file (Chrome holds a lock on the live one), read with
+    sqlite, and each value decrypted with Chrome's own key: `v10` is
+    AES-128-CBC with a key derived (PBKDF2-HMAC-SHA1, `saltysalt`, 1003) from
+    the login Keychain's "Chrome Safe Storage" password, read through the
+    same `security` helper the bots use (`bots.browser._sec`). The key lives
+    only in memory — never an argv, an env var, a log or any file; the temp
+    copy is removed in a `finally`. `v20` (app-bound) cannot be read here.
 * WRITE through the engine over DevTools, `Network.setCookies`: on AppKit's
   main thread a hidden engine view on the profile's store (a window far off
   every screen, never ordered front or made key), `about:blank`, the cookies
@@ -32,10 +38,12 @@ device it was made on may sign out again later.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -237,68 +245,34 @@ def read_bot(bid: str) -> list[dict]:
         proc.lock.release()
 
 
-def temp_copy(src_profile: str, chrome_root: str, user_data_dir: str) -> list[str]:
-    """Lay out a private user-data-dir with ONLY what Chrome needs to open
-    `src_profile`'s cookie jar, as `Default`: the jar (`Network/Cookies*`, or
-    the older `Cookies*`), `Preferences`, and `Local State` cut to its
-    `os_crypt` part (with `Default` as the profile to open). Returns the
-    paths written, relative to `user_data_dir`."""
-    os.makedirs(user_data_dir, mode=0o700, exist_ok=True)
-    os.chmod(user_data_dir, 0o700)
-    dst_profile = os.path.join(user_data_dir, "Default")
-    written: list[str] = []
-    for sub in (("Network",), ()):
-        src_dir = os.path.join(src_profile, *sub)
-        try:
-            names = sorted(os.listdir(src_dir))
-        except OSError:
-            continue
-        for n in names:
-            src = os.path.join(src_dir, n)
-            if not n.startswith("Cookies") or not os.path.isfile(src) or os.path.islink(src):
-                continue
-            dst_dir = os.path.join(dst_profile, *sub)
-            os.makedirs(dst_dir, mode=0o700, exist_ok=True)
-            shutil.copyfile(src, os.path.join(dst_dir, n))  # Chrome holds the live file; a copy reads fine
-            written.append(os.path.join("Default", *sub, n))
-    if not written:
-        return written
-    prefs_src = os.path.join(src_profile, "Preferences")
-    if os.path.isfile(prefs_src):
-        shutil.copyfile(prefs_src, os.path.join(dst_profile, "Preferences"))
-        written.append(os.path.join("Default", "Preferences"))
-    state: dict = {}
-    try:
-        with open(os.path.join(chrome_root, "Local State"), encoding="utf-8") as f:
-            src_state = json.load(f)
-        if isinstance(src_state, dict) and isinstance(src_state.get("os_crypt"), dict):
-            state["os_crypt"] = src_state["os_crypt"]
-    except (OSError, ValueError):
-        pass
-    state["profile"] = {"last_used": "Default"}
-    with open(os.path.join(user_data_dir, "Local State"), "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    written.append("Local State")
-    return written
+# Chrome's own cookie encryption on macOS. A value is `v10` + AES-128-CBC
+# ciphertext; the key is PBKDF2-HMAC-SHA1 of the login Keychain's "Chrome Safe
+# Storage" password with a fixed salt and iteration count, and the IV is 16
+# spaces. Chrome 127+ prepends the 32-byte SHA-256 of the cookie's host to the
+# plaintext (a tamper check), stripped here. `v20` is app-bound encryption and
+# cannot be read without being Chrome itself.
+_V10 = b"v10"
+_V20 = b"v20"
+_SALT = b"saltysalt"
+_ITER = 1003
+_IV = b" " * 16
+#: Seconds between the Windows epoch (1601-01-01) Chrome counts from and Unix.
+_CHROME_EPOCH = 11644473600
+KEY_SERVICE_CHROME = "Chrome Safe Storage"
+KEY_ACCOUNT_CHROME = "Chrome"
 
-
-def _chrome_is_google() -> bool:
-    """On a Mac, a Chrome profile's jar is keyed for Google Chrome: Edge,
-    Brave or Chromium cannot open it."""
-    from fused_render.bots.browser import found_chrome
-
-    path = found_chrome() or ""
-    return sys.platform != "darwin" or "Google Chrome" in path
-
+_SAME_SITE_DB = {0: "None", 1: "Lax", 2: "Strict"}  # -1 is unspecified: left off
+_PRIORITY_DB = {0: "Low", 1: "Medium", 2: "High"}
+_SCHEME_DB = {0: "Unset", 1: "NonSecure", 2: "Secure"}
 
 TEMP_PREFIX = "fr-signins-"
-#: A temp copy older than this is a copy whose process died mid-way.
+#: A temp jar copy older than this is one a killed process left behind.
 TEMP_STALE_S = 600.0
 
 
 def sweep_stale_temp(now: float | None = None) -> int:
-    """Remove temp copies a killed process left behind (an encrypted jar,
-    but still the user's): `fr-signins-*` in the temp folder older than
+    """Remove temp jar copies a killed process left behind (encrypted, but
+    still the user's): `fr-signins-*` in the temp folder older than
     TEMP_STALE_S. Returns how many went."""
     root = tempfile.gettempdir()
     now = time.time() if now is None else now
@@ -310,43 +284,162 @@ def sweep_stale_temp(now: float | None = None) -> int:
     for n in names:
         p = os.path.join(root, n)
         try:
-            if n.startswith(TEMP_PREFIX) and os.path.isdir(p) and not os.path.islink(p) \
-                    and now - os.path.getmtime(p) > TEMP_STALE_S:
+            if not n.startswith(TEMP_PREFIX) or os.path.islink(p) or now - os.path.getmtime(p) <= TEMP_STALE_S:
+                continue
+            if os.path.isdir(p):
                 shutil.rmtree(p, ignore_errors=True)
-                gone += 1
+            else:
+                os.remove(p)
+            gone += 1
         except OSError:
             continue
     return gone
 
 
-def read_chrome(dir_name: str) -> list[dict]:
-    """The cookies of the user's Chrome profile `dir_name`, read through a
-    headless Chrome on a private temp copy of its cookie jar."""
-    from fused_render.bots.browser import BrowserProcess
+def _chrome_key() -> bytes:
+    """The AES key for a Chrome profile's `v10` cookies, derived from the login
+    Keychain's "Chrome Safe Storage" password (read through the bots' own
+    `security` helper). The password and key are never logged. macOS only."""
+    from fused_render.bots.browser import _sec
 
+    r = _sec("find-generic-password", "-s", KEY_SERVICE_CHROME, "-a", KEY_ACCOUNT_CHROME, "-w")
+    password = r.stdout.strip() if r.returncode == 0 else ""
+    if not password:
+        raise Refused("macOS would not let the app read Chrome's key from the Keychain. "
+                      "Open the profile in Chrome once, then try again.")
+    return hashlib.pbkdf2_hmac("sha1", password.encode("utf-8"), _SALT, _ITER, 16)
+
+
+def _decrypt_v10(blob: bytes, key: bytes, host: str) -> str | None:
+    """The plaintext of a `v10` cookie value, or None when it cannot be read
+    (a `v20`/app-bound value, an empty blob, or bytes that are not UTF-8)."""
+    if not blob or blob[:3] != _V10:
+        return None
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    dec = Cipher(algorithms.AES(key), modes.CBC(_IV)).decryptor()
+    plain = dec.update(blob[3:]) + dec.finalize()
+    if not plain:
+        return None
+    pad = plain[-1]
+    if 1 <= pad <= 16 and len(plain) >= pad:
+        plain = plain[:-pad]
+    if len(plain) >= 32 and plain[:32] == hashlib.sha256(host.encode("utf-8")).digest():
+        plain = plain[32:]  # Chrome 127+ domain-hash prefix
+    try:
+        return plain.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _cookie_rows(db_path: str):
+    """Each row of a Chrome `Cookies` SQLite jar as a dict of the columns that
+    exist in it (schema differs across Chrome versions)."""
+    con = sqlite3.connect(db_path)  # a throwaway copy; RW lets SQLite read committed WAL frames
+    try:
+        have = {r[1] for r in con.execute("PRAGMA table_info(cookies)")}
+        want = ["host_key", "name", "value", "encrypted_value", "path", "expires_utc",
+                "is_secure", "is_httponly", "samesite", "is_persistent", "priority",
+                "source_scheme", "source_port", "top_frame_site_key"]
+        cols = [c for c in want if c in have]
+        if not {"host_key", "name"} <= set(cols):
+            return
+        for row in con.execute(f"SELECT {', '.join(cols)} FROM cookies"):  # noqa: S608 — cols are a fixed allow-list
+            yield dict(zip(cols, row))
+    finally:
+        con.close()
+
+
+def _row_to_devtools(row: dict, key: bytes) -> dict | None:
+    """A jar row as a DevTools-shaped cookie dict (what `to_param` consumes),
+    or None when its value cannot be read."""
+    host = row.get("host_key") or ""
+    blob = row.get("encrypted_value") or b""
+    if isinstance(blob, str):
+        blob = blob.encode("latin-1", "ignore")
+    value = _decrypt_v10(blob, key, host) if blob else (row.get("value") or "")
+    if value is None or not host:
+        return None
+    out: dict = {"name": row.get("name") or "", "value": value, "domain": host,
+                 "path": row.get("path") or "/",
+                 "secure": bool(row.get("is_secure")), "httpOnly": bool(row.get("is_httponly"))}
+    if row.get("samesite") in _SAME_SITE_DB:
+        out["sameSite"] = _SAME_SITE_DB[row["samesite"]]
+    exp = row.get("expires_utc")
+    if row.get("is_persistent", 1) and isinstance(exp, (int, float)) and exp > 0:
+        out["expires"] = exp / 1_000_000 - _CHROME_EPOCH
+    else:
+        out["session"] = True
+    if row.get("priority") in _PRIORITY_DB:
+        out["priority"] = _PRIORITY_DB[row["priority"]]
+    if row.get("source_scheme") in _SCHEME_DB:
+        out["sourceScheme"] = _SCHEME_DB[row["source_scheme"]]
+    port = row.get("source_port")
+    if isinstance(port, int) and not isinstance(port, bool) and 0 < port <= 65535:
+        out["sourcePort"] = port
+    tfs = row.get("top_frame_site_key")
+    if isinstance(tfs, str) and tfs:
+        out["partitionKey"] = tfs
+    return out
+
+
+def _jar_path(src_profile: str) -> str | None:
+    """The cookie jar of a Chrome profile folder: `Network/Cookies` on current
+    Chrome, the older `Cookies` otherwise. None when neither is there."""
+    for cand in (os.path.join(src_profile, "Network", "Cookies"), os.path.join(src_profile, "Cookies")):
+        if os.path.isfile(cand) and not os.path.islink(cand):
+            return cand
+    return None
+
+
+def read_chrome(dir_name: str) -> list[dict]:
+    """The cookies of the user's Chrome profile `dir_name`, read in process by
+    decrypting its jar with Chrome's own Keychain key. The jar is copied to a
+    private temp file first (Chrome locks the live one) and removed after; no
+    plaintext value is ever written to disk."""
     bot = _botmod()
     root = bot.chrome_dir()
     name = os.path.basename(dir_name or "")
     src = os.path.join(root, name)
     if not name or name in (".", "..") or not os.path.isfile(os.path.join(src, "Preferences")):
         raise Refused("That Chrome profile was not found.", 404)
-    if not _chrome_is_google():
-        raise Refused("Reading a Chrome profile needs Google Chrome installed.")
+    if sys.platform != "darwin":
+        raise Refused("Copying sign-ins from a Chrome profile works only on a Mac.")
+    jar = _jar_path(src)
+    if jar is None:
+        return []
+    key = _chrome_key()
     sweep_stale_temp()
-    tmp = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=".db")
+    os.close(fd)
+    sidecars = [tmp + s for s in ("-wal", "-shm")]
     try:
-        os.chmod(tmp, 0o700)
-        if not temp_copy(src, root, os.path.join(tmp, "profile")):
-            return []
-        proc = BrowserProcess(tmp, os.path.join(tmp, "cache"))
-        proc.start()
-        try:
-            sess = proc.session() or {}
-            return _storage_cookies(int(sess["port"]))
-        finally:
-            proc.stop(seal=False)
+        os.chmod(tmp, 0o600)
+        shutil.copyfile(jar, tmp)
+        # Chrome's jar is WAL-mode: recent cookies may sit in the -wal sidecar.
+        for suffix, dst in zip(("-wal", "-shm"), sidecars):
+            if os.path.isfile(jar + suffix):
+                shutil.copyfile(jar + suffix, dst)
+                os.chmod(dst, 0o600)
+        out: list[dict] = []
+        app_bound = 0
+        for row in _cookie_rows(tmp):
+            blob = row.get("encrypted_value") or b""
+            if isinstance(blob, (bytes, bytearray)) and blob[:3] == _V20:
+                app_bound += 1
+            cookie = _row_to_devtools(row, key)
+            if cookie is not None:
+                out.append(cookie)
+        if not out and app_bound:
+            raise Refused("These sign-ins use Chrome's newer app-bound encryption, "
+                          "which can't be read here.")
+        return out
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        for p in (tmp, *sidecars):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 # ---- writing through the engine ---------------------------------------------------
