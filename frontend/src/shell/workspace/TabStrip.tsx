@@ -198,8 +198,8 @@ export interface StripTab {
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
    *  §56 WS-55): drawn as a small count on the icon's corner. */
   notes?: number;
-  /** The chat's browser tools are driving this tab's page (D1745): a dot on
-   *  the icon's lower corner, on whichever tab it is, shown or not. */
+  /** The chat's browser tools are driving this tab's page (D1745): the tab
+   *  wears a full outline, whichever tab it is, shown or not. */
   driven?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
@@ -826,6 +826,7 @@ function TabStrip({
                   (t.home ? " is-home" : "") +
                   (t.pinned ? " is-pinned" : "") +
                   (t.closable ? " is-closable" : "") +
+                  (t.driven ? " is-driven" : "") +
                   (lift?.id === t.id ? " is-dragged" : "")
                 }
                 onClick={() => {
@@ -869,7 +870,6 @@ function TabStrip({
                     {t.notes > 9 ? "9+" : t.notes}
                   </span>
                 ) : null}
-                {t.driven ? <span className="ws-tab-drive" aria-hidden="true" /> : null}
                 <span className="ws-tab-label">{t.label}</span>
                 {t.closable && !t.home && (
                   <button

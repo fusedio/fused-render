@@ -765,8 +765,7 @@
   position: relative;
   left: calc(50% - 7px);
 }
-.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-notes,
-.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-drive {
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-notes {
   /* On the centred icon's corner, as `.ws-tab-notes` sets it on the icon at
      the left: 4px past its right edge. */
   left: calc(50% + 11px);
@@ -888,23 +887,11 @@
   box-shadow: 0 0 0 1.5px var(--bg);
 }
 
-/* The chat's browser tools drive this tab (D1745): a dot on the icon's LOWER
-   corner (the notes count keeps the upper), out of flow like it, on the tab
-   whether it is shown or not, with a ring of the tab's own fill. */
-.ws-tab-drive {
-  position: absolute;
-  top: calc(50% + 3px - 0.5px);
-  left: 28px;
-  transform: translateX(-100%);
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1.5px var(--bg-alt);
-  pointer-events: none;
-}
-.ws-tab.is-active .ws-tab-drive {
-  box-shadow: 0 0 0 1.5px var(--bg);
+/* The chat's browser tools drive this tab (D1745): a full outline in the
+   accent, inside the tab's own box so it never changes the tab's size or
+   overlaps its neighbours, on the tab whether it is shown or not. */
+.ws-tab.is-driven {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 .ws-tab-label {
