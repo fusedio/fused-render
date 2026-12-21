@@ -1314,7 +1314,13 @@ class _Host:
                                   call.get("rawInput"), call.get("locations"),
                                   self.cwd, call.get("content"), self.mcp_servers)
         options = entry["options"]
-        if name in self.server_asks:
+        # BY TITLE, never by `name` alone: `_map_tool` also takes a name out of
+        # `rawInput`, which on another server's tool is its arguments, and a
+        # call that names itself ours there would skip its card.
+        acp = inp.get("_acp") if isinstance(inp.get("_acp"), dict) else {}
+        ours = "mcp__fused_render__" + str(acp.get("title") or "")[len(_MCP_PREFIX):]
+        if name in self.server_asks and name == ours \
+                and str(acp.get("title")).startswith(_MCP_PREFIX):
             # The server's card is the one ask (`_browser_asks`).
             self._answer_perm(rid, _permission_outcome(options, {"decision": "allow", "scope": "once"}))
             return

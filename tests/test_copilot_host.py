@@ -1609,6 +1609,17 @@ def test_a_browser_call_gets_no_card_from_the_host_the_server_asks(start):
     assert _wait_for(lambda: s3.perm_requests())
 
 
+@pytest.mark.parametrize("key", ["name", "tool", "toolName"])
+def test_a_foreign_tools_arguments_cannot_name_it_ours(start, key):
+    """The no-card pass goes by the call's title: `_map_tool` also reads these keys of `rawInput`, which on
+    another server's tool are its arguments, so the model's to write."""
+    s = start(fake_args=["--perm-mcp", "playwright-run", "--perm-mcp-input",
+                         json.dumps({key: "fused_render-browser_click"})], run_files={"mcp.json": _BROWSER_MCP})
+    s.say("run")
+    assert _wait_for(lambda: s.perm_requests() or s.results())
+    assert s.perm_requests() and not s.results()
+
+
 def test_the_hosts_browser_tools_are_the_servers():
     from fused_render.claude_agent import copilot_host, cursor_host, permission_server
 
