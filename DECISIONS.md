@@ -6404,7 +6404,7 @@ Amended by D1814.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1786, D1782, D1783, D1792.
+Amended by D1786, D1782, D1783, D1792, D1811.
 Amended by D1801.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
@@ -6517,3 +6517,7 @@ Amends D1578, D1762.
 Amends D1765.
 - **Decision.** Codex, Gemini and OpenCode chats get what Copilot's and Cursor's have. Outside Auto each browser or call tool asks on a card (these alone: Codex's other app tools stay declined); Auto asks nothing. `browser_listen` starts only on a card just allowed for that call. Pills and call triage run on Claude while it is on, else on the person's default agent and no other. A call lookup stays a Claude breakout; without Claude the question goes to the tab's chat.
 - **Why.** Owner, 2026-12-23: these "should work across harnesses"; hearing a call needs a person's yes (D1781). Rejected: approving Codex's whole server (frees the terminal), another agent when the default cannot answer (a call's words would go where the person did not send them), and a breakout on another CLI (its look-only rules are Claude's).
+## D1811: Listen gets a second, on-device speech engine for machines Apple's cannot run on (2026-12-23)
+Amends D1781.
+- **Decision.** Apple's recogniser where it runs, else sherpa-onnx with Kroko's 71 MB streaming models (en, de, es, fr), CPU, one worker per channel, in its own on-demand runner environment (`ai/runners/sherpa_listen`); nothing in the base install. Streaming, not voice-cut utterances. Model commits are pinned. It runs on Intel Macs although other local AI is off there: these wheels exist. No setting; `FUSED_RENDER_LISTEN_ENGINE=local` is for tests.
+- **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". Parakeet v3 (runner-up: 25 languages, CC BY 4.0) made as many errors on the test speech but is 671 MB, up to 1.9 GB of memory per process, and answers only after a pause.

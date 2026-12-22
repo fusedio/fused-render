@@ -15621,7 +15621,8 @@ nothing of this section is drawn.
   while the person is muted in the call), the two independent: either
   failing leaves the other, by Apple's on-device speech
   model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
-  once, from Apple, through the OS). While on, the bar shows a pill
+  once, from Apple, through the OS), or by a second engine everywhere else
+  (BT-37). While on, the bar shows a pill
   ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
   why and the fix: not supported here, the model still downloading, macOS
   refusing a permission; a narrow bar shows its dot alone, the words in its
@@ -16024,3 +16025,24 @@ nothing of this section is drawn.
   Claude off nothing runs by itself, its buttons hand the question to the
   tab's chat, "Call lookups" is not in Settings, and "Codex, …" wakes it as
   "Claude, …" does (D1814).
+- **BT-37 A second speech engine.** Where Apple's recogniser cannot run
+  (macOS 12 to 25, Intel Macs, Linux, Windows) a tab is transcribed on the
+  computer by a small streaming model on the CPU (sherpa-onnx, Kroko's
+  community models), one process per channel, under BT-26's privacy rules.
+  Words show within about a second, two at most; a line is final when its
+  sentence ends or after a pause. English, German, Spanish and French, by the
+  system's language; any other gets English. The first Listen installs the
+  engine (about 35 MB to download, 85 MB on disk) and the model (71 MB,
+  Spanish 156 MB): the pill's "Starting…" line says which, with a percentage
+  for the model, and turning Listen off stops either at once. Speech
+  meanwhile is kept 30 s at most, in memory. Offline, a full disk or a failed
+  install is one plain "Can't listen" line, for the whole tab: a channel that
+  fails to start ends the other too, and nothing is painted over it. Turned
+  off, the engine has 5 s to give the last words it heard, then it is killed;
+  no line is taken after that, and the Browser switch going off meanwhile
+  ends it at once. One function says whether a
+  machine can transcribe, and why not (`FACTORIES["recognizer"].problem()`),
+  from platform facts and file checks alone. A Mac Apple's engine runs on but
+  whose copy lacks its helper uses this engine and says so once.
+  No setting chooses the engine. The microphone ("You") is still macOS only
+  (D1811).

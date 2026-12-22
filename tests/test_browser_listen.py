@@ -154,21 +154,27 @@ def test_tab_and_microphone_lines_reach_the_transcript_and_the_file(listen):
         unsubscribe()
 
 
-def test_stopping_closes_the_sources_and_recognisers_and_late_finals_still_land(listen):
+def test_stopping_closes_the_sources_and_recognisers_and_their_last_lines_land(listen):
     owner = _Owner()
     bl.start(owner, "w1")
     tab_rec = _Rec.made[0]
-    assert bl.stop(owner, "w1") is True
-    assert all(s.stopped for s in _Src.made) and all(r.closed for r in _Rec.made)
-    session_file = []
+
     # The recogniser finalizes after its input closed: the line goes to the
     # person's file, never to the model (the switch is off).
-    tab_rec.on_segment(0.0, 1.0, "last words", True)
-    tab_rec.on_segment(0.0, 1.0, "half a wor", False)
+    def last(timeout):
+        assert tab_rec.closed and bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
+        tab_rec.on_segment(0.0, 1.0, "last words", True)
+        tab_rec.on_segment(0.0, 1.0, "half a wor", False)
+
+    tab_rec.wait = last
+    assert bl.stop(owner, "w1") is True
+    assert all(s.stopped for s in _Src.made) and all(r.closed for r in _Rec.made)
+    tab_rec.on_segment(1.0, 2.0, "after the end", True)   # the end is complete: too late (D1811)
     assert bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
     files = list((listen / "calls").glob("*.md"))
     assert files and "last words" in files[0].read_text() and "half a wor" not in files[0].read_text()
-    assert bl.stop(owner, "w1") is False and not session_file
+    assert "after the end" not in files[0].read_text()
+    assert bl.stop(owner, "w1") is False
 
 
 def test_closing_the_tab_turns_listening_off(listen):

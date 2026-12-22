@@ -1,0 +1,36 @@
+# The live speech engine's environment: "Claude listens" where Apple's
+# recogniser cannot run (D1811, SPEC §58 BT-37).
+#
+# NOT a row in `../../registry.py`: nobody loads this model or picks this
+# engine. `browser_listen_local.py` builds this environment the first time a
+# tab listens and starts `worker.py` on it. Same mechanism as every runner
+# (`envinstall`, wheels only), so nothing is added to the app's own install.
+#
+# Kept apart from `../faster_whisper/`, which carries the same sherpa-onnx,
+# because that one also pulls in CTranslate2 and PyAV: a call would wait for
+# a download several times the size to use none of it. (~83 MB on disk here.)
+#
+# sherpa-onnx has CPU wheels for macOS (Apple silicon from 11, Intel from
+# 10.15), Linux (glibc 2.17+) and Windows. `sherpa-onnx-core` is NOT
+# redundant: see `../faster_whisper/pyproject.toml`.
+#
+#   sherpa-onnx       the engine: `OnlineRecognizer`, a streaming transducer
+#   sherpa-onnx-core  its onnxruntime
+#   numpy             16-bit PCM -> float samples
+#   huggingface_hub   downloads
+#   psutil            `worker_base`'s download helpers read memory with it
+[project]
+name = "fused-render-runner-sherpa-listen"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "sherpa-onnx>=2.0.4,<3",
+    "sherpa-onnx-core",
+    "numpy>=1.26,<3",
+    "huggingface_hub",
+    "psutil",
+]
+
+# Not a distribution — a folder of scripts, not something to build and install.
+[tool.uv]
+package = false
