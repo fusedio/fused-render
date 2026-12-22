@@ -192,7 +192,7 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.app == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
 
@@ -244,7 +244,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.detect-changes.outputs.install_os) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
 
@@ -396,3 +396,22 @@ jobs:
   # wheel could still boot by accidentally resolving fused_render off this
   # checkout instead of the installed wheel, and the smoke test would prove
   # nothing.
+
+      - name: PROBE the same with Edge, in a folder with a space and an accent
+        if: always() && runner.os == 'Windows'
+        env:
+          FUSED_RENDER_LIVE_CHROME: "1"
+          FUSED_RENDER_BOTS_CHROME: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+        shell: bash
+        run: |
+          python -c "from fused_render.bots.browser import find_chrome; print(find_chrome())"
+          mkdir -p "$RUNNER_TEMP/Zoë Ünal"
+          python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs --basetemp="$RUNNER_TEMP/Zoë Ünal/t"
+
+      - name: PROBE open and close 60 times
+        if: always()
+        env:
+          FUSED_RENDER_LIVE_CHROME: "1"
+          PYTHONIOENCODING: utf-8
+        shell: bash
+        run: python -W ignore .github/probe_stress.py 60
