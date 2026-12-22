@@ -15537,8 +15537,8 @@ nothing of this section is drawn.
   now button, and a browser tab's bar shows "Restart Fused Render to use
   profiles" with the same action where the profile circle would be. Nothing
   restarts without the click; turning Browser tabs off asks nothing (D1749).
-- **BT-23 Site permissions.** A web page's camera, microphone, screen
-  sharing, location or clipboard request waits while the reader is asked,
+- **BT-23 Site permissions.** A web page's camera, microphone, location or
+  clipboard request waits while the reader is asked,
   in a sheet on the window: one question per request ("meet.google.com
   wants to use your camera and microphone", Allow / Don’t Allow; "macOS may
   ask you too, once." under a camera or microphone question). The page's
@@ -15550,7 +15550,7 @@ nothing of this section is drawn.
   macOS once, for itself, when macOS has not decided; when macOS refuses,
   the page gets "Permission denied" and the window says once "Fused Render
   can’t use your camera" with Open System Settings / Not Now. A screen
-  share is asked the same way; the engine has no source picker (D1750).
+  share is asked every time instead (BT-30) (D1750).
 - **BT-24 The user-agent.** A browser tab's user-agent names a current
   Chrome major, counted from Chrome's four-week release train by date (two
   behind it) and never below the engine's own, then `FusedRender/<version>`;
@@ -15601,3 +15601,16 @@ nothing of this section is drawn.
   panel's row, and either going off ends every tab's listening at once
   (capture and recogniser stopped, nothing more kept, the transcript
   refused) (D1781).
+
+- **BT-30 Screen sharing.** A page's "share screen" (getDisplayMedia, e.g.
+  Meet's Present) asks every time, never remembered, in a sheet on the
+  window: "meet.google.com wants to share your screen", a menu of the
+  screens and the other apps' windows (icon each; the first screen chosen),
+  Share / Don’t Allow. Only the tab on screen asks, one question at a time;
+  the page gets exactly what was chosen, video only (no tab or system
+  audio). When macOS has not let Fused Render record the screen, the sheet
+  is Allow / Don’t Allow with "macOS will ask you too."; after Allow macOS
+  asks (its own dialog, the first time); later refusals say "Fused Render
+  can’t share your screen" with Open System Settings / Not Now. A grant
+  counts from the next launch. While a share is live the tab wears a red
+  outline, "Sharing your screen"; the page's own Stop ends it (D1785).

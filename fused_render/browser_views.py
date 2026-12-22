@@ -637,6 +637,32 @@ class _BrowserDelegate(NSObject):
             logger.exception("browser permission request failed")
             done(False)
 
+    @_sig(b"v@:@@@?")
+    def chromiumView_pickScreenSourceForOrigin_completion_(self, view, origin, completion):
+        # A page's getDisplayMedia (D1785): the reader is asked and picks;
+        # `completion(source, error)` runs exactly once, whatever happens.
+        def done(source: str | None, error: str | None = None) -> None:
+            try:
+                completion(source or None, None if source else (error or "NotAllowedError"))
+            except Exception:  # noqa: BLE001
+                logger.exception("browser screen share answer failed")
+        try:
+            owner = self._owner
+            if owner is None:
+                done(None)
+                return
+            owner.pick_screen(_url_string(origin), self._id, done)
+        except Exception:  # noqa: BLE001
+            logger.exception("browser screen share request failed")
+            done(None)
+
+    @_sig(b"v@:@Z")
+    @_guarded(None)
+    def chromiumView_screenSharingDidChange_(self, view, sharing):
+        owner = self._owner
+        if owner is not None:
+            owner.screen_sharing(self._id, bool(sharing))
+
     # ---- the right-click menu ---------------------------------------------------------
 
     @_sig(b"@@:@@@@@@")
@@ -735,6 +761,8 @@ class BrowserViews:
         self._asking: dict[tuple, list] = {}
         # The macOS refusals already explained in this window, by kind.
         self._explained: set[str] = set()
+        # A screen-share question is up (D1785): one at a time per window.
+        self._screen_asking = False
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
         self._focus_pending: str | None = None
@@ -1873,6 +1901,11 @@ class BrowserViews:
         return None
 
     def _record(self, profile: str | None, origin: str, kinds, answer: bool) -> None:
+        # A screen share is never remembered, either way (D1785): an older
+        # engine still asks it here.
+        kinds = [k for k in kinds if k != "screen"]
+        if not kinds:
+            return
         for kind in kinds:
             self._permissions[(profile, origin, kind)] = answer
         if answer:
@@ -2001,6 +2034,121 @@ class BrowserViews:
 
                 _open_external(bma.SETTINGS_URLS[kind])
         self._present(alert, answered)
+
+    # ---- screen sharing (D1785 / SPEC BT-30) --------------------------------------------
+
+    def pick_screen(self, origin: str | None, vid: str | None, done) -> None:
+        """A web page's getDisplayMedia from view ``vid``: ask the reader —
+        every time, never remembered — and let them choose a screen or a
+        window; ``done(source)`` with the chosen source
+        (`browser_screen_share`), or ``done(None, error name)``. Only the
+        tab on screen may ask (the sheet names the site the reader sees),
+        one question at a time. macOS's own gate (Screen Recording) is read
+        first: granted → one sheet with the choice; not → Allow / Don't
+        Allow, and only after Allow is macOS asked."""
+        question = bp.permission_question(["screen"], origin)
+        entry = self._views.get(vid) if vid else None
+        if question is None or entry is None or self._front != vid or self._screen_asking:
+            logger.info("screen share request from %s -> deny (%s)", bp.host_of(origin) or "?",
+                        "no site" if question is None else "not the shown tab" if self._front != vid
+                        else "a question is up" if self._screen_asking else "no view")
+            done(None, "NotAllowedError")
+            return
+        self._screen_asking = True
+
+        def finish(source: str | None, error: str | None = None) -> None:
+            self._screen_asking = False
+            logger.info("screen share for %s -> %s", bp.host_of(origin), source or error or "deny")
+            done(source, error)
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(self._ask_screen, question, finish)
+
+    def _ask_screen(self, question: str, finish, macos_said_yes: bool = False) -> None:
+        from fused_render import browser_screen_share as bss
+
+        try:
+            if not macos_said_yes and not bss.granted():
+                self._ask_screen_first(question, finish)
+                return
+            rows = bss.sources()
+            if not rows:
+                finish(None, "NotFoundError")
+                return
+            alert = NSAlert.alloc().init()
+            alert.setMessageText_(question)
+            alert.setInformativeText_("Choose what to share. You are asked each time.")
+            popup = bss.menu(rows)
+            alert.setAccessoryView_(popup)
+            alert.addButtonWithTitle_("Share")
+            alert.addButtonWithTitle_("Don’t Allow")
+
+            def answered(response: int) -> None:
+                finish(bss.chosen(popup, rows) if response == NSAlertFirstButtonReturn else None)
+            self._present(alert, answered)
+        except Exception:  # noqa: BLE001 — never strands the page's request
+            logger.exception("browser screen share panel failed")
+            finish(None)
+
+    def _ask_screen_first(self, question: str, finish) -> None:
+        """macOS has not let the app record the screen: the reader's yes
+        first, then macOS's own question (its dialog the first time; after
+        that, the app says where to turn it on)."""
+        from fused_render import browser_screen_share as bss
+
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(question)
+        alert.setInformativeText_("macOS will ask you too.")
+        alert.addButtonWithTitle_("Allow")
+        alert.addButtonWithTitle_("Don’t Allow")
+
+        def answered(response: int) -> None:
+            if response != NSAlertFirstButtonReturn:
+                finish(None)
+                return
+            asked = bss.asked_before()
+            bss.mark_asked()
+            try:
+                ok = bss.request()
+            except Exception:  # noqa: BLE001
+                logger.warning("browser: could not ask macOS for Screen Recording", exc_info=True)
+                ok = False
+            if ok:
+                # Granted already (in System Settings meanwhile): the choice.
+                self._ask_screen(question, finish, macos_said_yes=True)
+                return
+            finish(None, "NotAllowedError")
+            if asked:
+                self._explain_screen()
+        self._present(alert, answered)
+
+    def _explain_screen(self) -> None:
+        """macOS does not let the app record the screen: where to turn it on.
+        Every refused share says it (each one is the reader's own click)."""
+        from fused_render import browser_screen_share as bss
+
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("Fused Render can’t share your screen")
+        alert.setInformativeText_(
+            "Turn on Fused Render in System Settings → Privacy & Security → "
+            "Screen & System Audio Recording, then quit and reopen Fused Render.")
+        alert.addButtonWithTitle_("Open System Settings")
+        alert.addButtonWithTitle_("Not Now")
+
+        def answered(response: int) -> None:
+            if response == NSAlertFirstButtonReturn:
+                from fused_render.mac_window import _open_external
+
+                _open_external(bss.SETTINGS_URL)
+        self._present(alert, answered)
+
+    def screen_sharing(self, vid: str, on: bool) -> None:
+        """A page of view ``vid`` shares the screen (``on``) or stopped:
+        the tab wears the sharing mark meanwhile (D1785)."""
+        if vid not in self._views:
+            return
+        logger.info("browser view %s: screen sharing %s", vid, "on" if on else "off")
+        self._emit(bp.share_event(vid, on))
 
     # ---- keys --------------------------------------------------------------------------
 

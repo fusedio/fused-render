@@ -137,6 +137,8 @@ export type BrowserNativeEvent =
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
   | { type: "drive"; id: string; on: boolean; chat: string | null }
+  /** A page of this view shares the screen (`on`), or stopped (D1785). */
+  | { type: "share"; id: string; on: boolean }
   /** Show the tab of this view: the chat's browser_show (D1745). */
   | { type: "show"; id: string }
   /** A video or audio element of this view's page failed on a format the
@@ -272,6 +274,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }
         : null;
+    case "share":
+      return isViewId(d.id) ? { type: "share", id: d.id, on: bool(d.on) } : null;
     default:
       return null;
   }

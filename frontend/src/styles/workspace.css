@@ -1087,6 +1087,20 @@
   color: var(--fg);
 }
 
+/* A page of this tab shares the screen (D1785): the same outline, in the
+   recording red, for as long as the share is live. It wins over the drive
+   mark: what leaves the Mac is the louder fact. */
+.ws-tab.is-sharing {
+  box-shadow: inset 0 0 0 1.5px var(--rec-bg);
+}
+
+/* Listening AND sharing (D1781 + D1785): the dashed listen outline and the red
+   share line sit on the same band, so the red wins the line; listening keeps
+   its caption ("Claude is listening to this tab" in the tab's hint). */
+.ws-tab.is-sharing.is-listening {
+  outline: none;
+}
+
 .ws-tab-label {
   /* Shrinks (cut: at the cap, or when the bar is full), never grows: the tab
      is the label. THE CAP: a 235px tab (D1625), less its icon, the gap, its

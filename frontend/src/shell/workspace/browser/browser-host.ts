@@ -60,8 +60,9 @@ export interface BrowserHostAccess {
   /** Open an app page as the host opens any (the tab already on it, else a
    *  new one; one history step). */
   openPage(url: string): void;
-  /** The tabs the chat drives changed (`drivenTabs`, D1745) — or a tab's
-   *  Listen switch (`listeningTabs`, D1781). */
+  /** The tabs the chat drives changed (`drivenTabs`, D1745), a tab's Listen
+   *  switch (`listeningTabs`, D1781), or the tabs that share the screen
+   *  (`sharingTabs`, D1785). */
   driveChanged?(): void;
 }
 
@@ -198,6 +199,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views whose Listen switch is not off, by view id (D1781): native's
    *  `listen` events; gone with an `off` or the view's close. */
   private readonly listening = new Map<string, ListenMark>();
+  /** Views whose page shares the screen now (native's `share`, D1785). */
+  private readonly sharing = new Set<string>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -329,6 +332,16 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return out;
   }
 
+  /** The tabs whose page shares the screen (D1785). */
+  sharingTabs(): Set<string> {
+    const out = new Set<string>();
+    for (const id of Array.from(this.sharing)) {
+      const tab = this.tabOf(id);
+      if (tab) out.add(tab);
+    }
+    return out;
+  }
+
   /** Turn off the Listen switch of tab `tab` (the panel's row, D1781). */
   stopListening(tab: string): void {
     for (const id of Array.from(this.listening.keys())) {
@@ -341,6 +354,13 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     if (!mark && !this.listening.has(id)) return;
     if (mark) this.listening.set(id, mark);
     else this.listening.delete(id);
+    this.host.driveChanged?.();
+  }
+
+  private setSharing(id: string, on: boolean): void {
+    if (this.sharing.has(id) === on) return;
+    if (on) this.sharing.add(id);
+    else this.sharing.delete(id);
     this.host.driveChanged?.();
   }
 
@@ -504,6 +524,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
+      case "share":
+        this.setSharing(e.id, e.on);
+        return;
       case "show": {
         const tab = this.tabOf(e.id);
         if (tab) this.host.showTab(tab);
@@ -524,6 +547,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "close": {
         this.setDriven(e.id, null);
         this.setListening(e.id, null);
+        this.setSharing(e.id, false);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.

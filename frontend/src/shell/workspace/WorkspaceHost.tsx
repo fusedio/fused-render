@@ -2477,7 +2477,8 @@ export default function WorkspaceHost({
           appendTab: (url) => live.current.appendTab(url),
           closeTab: (id) => live.current.close(id),
           openPage: (url) => live.current.open(url, { newTab: true }),
-          // The strip redraws a driven tab's mark (D1745).
+          // The strip redraws a driven tab's mark (D1745), a listening
+          // tab's (D1781) and a sharing tab's (D1785).
           driveChanged: () => rerender(),
         })
       : null;
@@ -2673,6 +2674,7 @@ export default function WorkspaceHost({
   // every mark here at once, before native's own off events land.
   const listenOn = useListenOffered();
   const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
+  const sharingTabs = browserCtl.current?.sharingTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2693,6 +2695,7 @@ export default function WorkspaceHost({
       ...(notes ? { notes } : {}),
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
       ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
+      ...(sharingTabs?.has(id) ? { sharing: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host
