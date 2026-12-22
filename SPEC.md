@@ -15817,11 +15817,15 @@ nothing of this section is drawn.
   earlier Q&A and the tab's address. It can only LOOK, pre-approved, so no
   card ever shows; anything else is refused, never asked (`dontAsk`, no
   settings sources so the person's own allow rules and hooks do not apply,
-  hooks off). THE ALLOW-LIST: Read / Grep / Glob and the CLI's own
-  path-checked read-only commands (ls, cat, head, tail, wc, rg, find, jq,
-  date) inside the workspace, the past chats folder and the folders of the
-  person's 8 most recent chats (never `/`, the home folder or its private
-  corners; never the browser profiles' data, only their `calls/` folders);
+  hooks off). THE ALLOW-LIST: Read / Grep / Glob inside the workspace,
+  the past chats folder and the folders of the person's 8 most recent
+  chats (never `/`, the home folder or its private corners; never the
+  browser profiles' data, only their `calls/` folders; never a profile's
+  `calls/voices.json` voice signatures, denied by pattern and by path);
+  the shell commands that read file contents (cat, head, tail, grep, rg,
+  find, jq, awk, sed, xargs and the like) are REFUSED, because the CLI
+  checks them only by their literal arguments (a directory search or a
+  glob reached denied files, measured); `ls` and `date` stay;
   `gh pr|issue|release|run|repo|workflow list/view/status/checks/diff`,
   `gh search prs|issues|commits|repos|code`, `gh api` (GET only: `-X`,
   `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` refused);

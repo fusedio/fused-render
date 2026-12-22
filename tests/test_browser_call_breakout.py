@@ -271,3 +271,23 @@ def test_a_warm_process_started_after_its_tab_ended_is_stopped():
     pool.drop("v1")
     run()
     assert len(made) == 1 and stopped == [made[0][1]] and pool.count() == 0
+
+
+def test_voice_signatures_are_never_readable(tmp_path):
+    """`<profile>/calls/voices.json` (biometric) is denied to every reading
+    tool, by pattern and by path, and the shell's content readers are
+    refused outright: the CLI path-checks them only by their literal
+    arguments, so `rg x <dir>` and `cat dir/*.json` reached it (measured)."""
+    argv, ws, _repo = _argv(tmp_path)
+    denied = _between(argv, "--disallowedTools", "--permission-mode")
+    voices = os.path.realpath(ws / "browser" / "Work" / "calls" / "voices.json")
+    for t in ("Read", "Grep", "Glob"):
+        assert f"{t}(**/calls/voices.json)" in denied and f"{t}(/{voices})" in denied
+    for c in ("cat", "head", "tail", "rg", "grep", "find", "jq", "awk", "sed", "xargs"):
+        assert f"Bash({c}:*)" in denied
+    allowed = _between(argv, "--allowedTools", "--disallowedTools")
+    assert not any(r.startswith(tuple(f"Bash({c} " for c in bk.SHELL_READERS)) for r in allowed)
+    assert not any(f"{c}:" in r for r in allowed for c in ("Bash(cat", "Bash(rg", "Bash(grep"))
+    assert bk.is_voices_file(str(ws / "browser" / "Work" / "calls" / "voices.json"))
+    assert not bk.is_voices_file(str(ws / "browser" / "Work" / "calls" / "t.md"))
+    assert "never cat/grep/rg in the shell" in bk.BREAKOUT_NOTE
