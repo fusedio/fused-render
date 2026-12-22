@@ -815,7 +815,7 @@ class Page:
             # The blank page a tab may start on is no page to go back to.
             first = 1 if entries and entries[0].get("url") in ("", "about:blank") else 0
             self.back, self.forward = at > first, at + 1 < len(entries)
-            if at < len(entries) and not self.failed:
+            if at < len(entries) and not self.failed and not self.crashed:  # (a reload goes where it was)
                 self.title = str(entries[at].get("title") or "")
                 if not self.loading:  # a load that was stopped left the page where it was
                     self.url = str(entries[at].get("url") or self.url)
@@ -1051,7 +1051,7 @@ class ProfileChrome:
             names = {t.get("targetId"): t.get("title") for t in (result or {}).get("targetInfos") or []}
             for page in list(self.pages):
                 title = names.get(page.target)
-                if title and title != page.title and not page.failed and not page.loading:
+                if title and title != page.title and not (page.failed or page.loading or page.crashed):
                     page.title = str(title)
                     page.tabs.view_changed(page.vid)
             self.host.loop.after(TITLES_S, self._titles)

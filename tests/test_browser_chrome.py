@@ -343,3 +343,14 @@ def test_chrome_going_away_is_a_crash_its_tabs_can_reload_from(rig):
     assert len(rig.chrome.cdp.of("Target.createTarget")) == 1
     rig.came("T1")
     assert rig.chrome.cdp.of("Page.navigate") == [{"url": WEB}]
+
+
+def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
+    rig.event("T1", "Inspector.targetCrashed")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    assert rig.events[-1]["url"] == WEB
+    rig.send(op="nav", id="w1", do="reload")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}, {"url": WEB}]
