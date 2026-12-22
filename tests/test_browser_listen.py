@@ -1332,3 +1332,12 @@ def test_the_voices_switch_alone_is_saved_default_off_and_its_routes(monkeypatch
     assert client.post("/api/browser/listen/voices/forget", json={"profile": "bp_a", "name": "Ada"},
                        headers=H).json() == {"forgotten": 1}
     assert client.post("/api/browser/listen/voices/forget", json={"profile": "bp_a"}, headers=H).status_code == 400
+
+
+def test_after_the_call_closes_no_voices_are_made_and_no_audio_is_kept(voices):
+    state, path = voices
+    owner, s, tab = _named_call(["Ada"])
+    bl.stop(owner, "w1")
+    s._keep(b"\x01\x00" * 1600)                                     # a feed already under way
+    assert not s._ring and s._voices_of() is None and s._voices is None
+    assert s._by_voice(0.0, 1.0, "Ada") == "Ada"

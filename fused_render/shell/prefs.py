@@ -2303,6 +2303,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
+    if body.get("browser_listen_voices_enabled") is False:
+        # Remembering voices off: a voices write in flight finishes before
+        # this returns, and none starts after it (D1798).
+        from fused_render import browser_voices
+
+        browser_voices.opted_out()
     browser_off = body.get(BROWSER_KEY) is False
     if browser_off:
         # Browser off (D1801): what the tabs were recording is dropped now (D1747).

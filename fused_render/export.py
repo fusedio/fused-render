@@ -716,10 +716,13 @@ def plan_export(
         plan.assets = kept_assets
 
     # Remembered voices (`<Profile>/calls/voices.json`, D1798) are other people's
-    # biometric data: never in a bundle, whoever asked for them.
-    voices = [a for a in plan.assets if _is_voices_file(os.path.join(page_dir, a.path))]
-    if voices:
-        plan.assets = [a for a in plan.assets if a not in voices]
+    # biometric data: never in a bundle in any role (a runPython target too), by
+    # name or through a link, whoever asked for them.
+    n_ep, n_as = len(plan.entrypoints), len(plan.assets)
+    plan.entrypoints = [e for e in plan.entrypoints
+                        if not _is_voices_file(os.path.join(page_dir, e.path))]
+    plan.assets = [a for a in plan.assets if not _is_voices_file(os.path.join(page_dir, a.path))]
+    if len(plan.entrypoints) != n_ep or len(plan.assets) != n_as:
         plan.warnings.append("remembered voices (calls/voices.json) are never exported")
 
     # A computed rawUrl/readFile path can't be resolved from the HTML — advisory, never
@@ -750,6 +753,8 @@ def plan_export(
     plan.resources, module_warnings = _discover_modules(
         page_dir, plan.entrypoints, {a.name for a in plan.assets}, exclude
     )
+    plan.resources = [r for r in plan.resources
+                      if not _is_voices_file(os.path.join(page_dir, r.key))]   # D1798
     plan.warnings += module_warnings
 
     return plan

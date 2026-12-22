@@ -15778,9 +15778,10 @@ nothing of this section is drawn.
   further 20 s refreshes it. A line the page names no one for (other
   sites, captions off, nobody marked) takes the closest known voice when
   it is close enough and clearly closer than the next, shown "Name (by
-  voice)"; else "Speaker 1", "Speaker 2"… for this call only. When page
-  and voice disagree, the page's name stays and nothing is learnt from
-  that line. The live view's Details say "voices known: N".
+  voice)"; else "Speaker 1", "Speaker 2"… for this call only. When the
+  voice is surely another known person's (a stricter bar than naming by
+  voice; just under it the page's word is trusted and teaches), the page's
+  name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
   GUARDRAILS (other people's biometric data):
   * Preferences → "Remember voices across calls" (under Browser tabs; OFF
     by default; its sentence says on this Mac only, never the audio, never

@@ -647,8 +647,10 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         if len(list_profiles()) <= 1:
             return None, "The last profile cannot be deleted.", 400
         # Remembered voices are removed for good, not moved to the Trash
-        # with the folder (D1798).
-        _forget_voices(row["path"])
+        # with the folder (D1798); if they cannot be, nothing moves.
+        err = _forget_voices(row["path"])
+        if err is not None:
+            return None, err, 500
         result = fs_mutate.api_fs_delete(body={"path": row["path"], "trash": True},
                                          x_fused="1")
         if isinstance(result, JSONResponse):
@@ -683,6 +685,11 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
         row = get(profile_id)
         if row is None:
             return None, "No such profile.", 404
+        # The voices remembered from its calls go first: if they cannot be
+        # removed, nothing is reported cleared (D1798).
+        err = _forget_voices(row["path"])
+        if err is not None:
+            return None, err, 500
         path = store_dir(row["id"])
         status = "pending"
         release = _STORE_RELEASE
@@ -708,7 +715,6 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
             entry.pop("reset", None)
         _write_registry(reg)
         _forget_permissions(row["id"])
-        _forget_voices(row["path"])
         return {"reset": row["id"], "store": status}, None, 200
 
 
@@ -723,15 +729,19 @@ def _forget_permissions(profile_id: str) -> None:
         logger.warning("browser: could not forget site permissions of %s", profile_id, exc_info=True)
 
 
-def _forget_voices(folder: str) -> None:
+def _forget_voices(folder: str) -> str | None:
     """The voices remembered from this profile's calls go with the profile
-    and with Clear browsing data (D1798)."""
+    and with Clear browsing data (D1798). None when they are gone (or there
+    were none); else the error to report: the caller does not go on as if
+    they were removed."""
     try:
         from fused_render import browser_voices
 
         browser_voices.forget_profile(folder)
-    except Exception:  # noqa: BLE001 — never fails the delete or the reset
-        logger.warning("browser: could not forget the voices in %s", folder, exc_info=True)
+    except Exception:  # noqa: BLE001 — reported, never claimed done
+        logger.warning("browser: could not forget the remembered voices of a profile", exc_info=True)
+        return "Could not remove the voices remembered from this profile's calls."
+    return None
 
 
 def _sweep_reset_stores(root_cache_path: str) -> None:

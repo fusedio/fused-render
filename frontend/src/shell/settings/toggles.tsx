@@ -5,7 +5,7 @@
 // in a split, an open composer) and reads the flag from its own module cache,
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
@@ -384,23 +384,34 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
   const [voices, setVoices] = useState<ListenVoice[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Only the latest list request may set the list: a slow earlier answer
+  // never brings back names a Forget (or switching off) just removed.
+  const seq = useRef(0);
   const load = useCallback(() => {
+    const n = ++seq.current;
     fetchListenVoices().then(
-      (r) => setVoices(r.voices),
-      () => setVoices([]),
+      (r) => { if (n === seq.current) setVoices(r.voices); },
+      () => { if (n === seq.current) setVoices([]); },
     );
   }, []);
   useEffect(() => {
     if (on) load();
-    else setVoices([]);
+    else {
+      seq.current++;
+      setVoices([]);
+    }
   }, [on, load]);
   const forget = (one?: { profile: string; name: string }) => {
     setBusy(true);
     setNote(null);
+    seq.current++;
     forgetListenVoices(one)
       .then(
         () => {
-          if (!one) setNote("Every remembered voice is forgotten.");
+          if (!one) {
+            setVoices([]);
+            setNote("Every remembered voice is forgotten.");
+          }
           if (on) load();
         },
         () => setNote("The voices could not be forgotten. Try again."),
