@@ -15351,8 +15351,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   desktop app with profiles live. Cookie values are never logged or sent to
   the page. Accounts tied to one device may sign out again (D1744).
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
-  desktop app, the Claude chat may read the browser tab on screen and act in
-  it through tools the person approves on the card (none is pre-allowed):
+  desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
+  screen and act in it through tools the person approves on the card (none is
+  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  that ask, and Auto asks nothing, as for their shell commands, D1765):
   `browser_read` (with an offset for more elements), `browser_open` (http(s)
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
@@ -15397,7 +15399,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
   a call runs, and for 4 s after the last one, the driven tab wears a full
-  accent outline in the strip (shown or not), its caption "Claude is using
+  accent outline in the strip (shown or not), its caption "A chat is using
   this tab"; after the last call it stays while that chat's turn runs. The
   page itself shows no bar and no border: it never changes size. Before a click
   or a type on a tab the person can see, a pointer in the app's accent with a
@@ -15429,8 +15431,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   costs outside those calls. A background tab that still does not answer a
   first ping within 3 s fails at once: "The tab is in the background and
   not responding; call browser_show to bring it to the front, or try
-  again." When that tab is closed the call says so and `browser_open`
-  binds a new one. `browser_tabs` lists the window's tabs (index, title,
+  again." When that tab is closed every call says so until
+  `browser_open` makes a new one, never the tab the person has in front
+  (D1765). `browser_tabs` lists the window's tabs (index, title,
   site, profile name, on screen, this chat's, another chat's; never a full
   address). `browser_use_tab` moves the chat to one (`on_screen`, or an
   index) only when the person asks ("this tab", "the tab I'm looking at",
@@ -15484,7 +15487,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   at most 40 waiting, the oldest dropped first. Turning it off drops what
   was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
-  a Claude chat's panel home and a chat on that tab show up to four chips in
+  the panel home and a chat on that tab (Claude, Copilot or Cursor) show up to four chips in
   one row above the composer (the home composer's sample chips; the row
   scrolls when they overflow, each with an icon and its label as caption),
   best first, recomputed as the page or the person's last action changes,

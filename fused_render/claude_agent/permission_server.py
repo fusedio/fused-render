@@ -1610,7 +1610,8 @@ _TERMINAL_HANDLERS = {
 # Tools over fused-render's `POST /api/browser/drive` (fused_render/
 # browser_drive.py, which documents the ops and the snapshot): the chat reads
 # and drives the browser tab on screen in the app, with the person watching.
-# None is pre-allowed: each goes through the approval card (D1745). The roster
+# None is pre-allowed: each goes through the approval card (D1745), which on
+# Copilot and Cursor their host raises, in the modes that ask (D1765). The roster
 # follows ONE signal: `FUSED_RENDER_BROWSER_ORIGIN`, which agent.py stamps only
 # when the Browser tabs switch is on in the macOS desktop app.
 
@@ -1660,11 +1661,42 @@ def _browser_origin() -> str:
     return (os.environ.get("FUSED_RENDER_BROWSER_ORIGIN") or "").rstrip("/")
 
 
-def _handle_browser(name: str, args: dict) -> dict:
-    body = {"op": name[len("browser_"):]}
+def _browser_chat() -> str:
+    """The chat these calls belong to: named by agent.py at the spawn or, for a
+    fresh chat of an agent that mints its own session id (Copilot, Cursor),
+    read off the head of the run's out.jsonl, where the host announces it
+    before the first prompt goes. "" when neither says."""
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
+    if chat or not PERM_DIR:
+        return chat
+    try:
+        with open(os.path.join(os.path.dirname(PERM_DIR), "out.jsonl"),
+                  encoding="utf-8", errors="replace") as fh:
+            for _ in range(5):
+                try:
+                    row = json.loads(fh.readline() or "null")
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and row.get("session_id"):
+                    return str(row["session_id"])
+    except OSError:
+        pass
+    return ""
+
+
+def _handle_browser(name: str, args: dict) -> dict:
+    if NO_APPROVE and os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        # An expert's learning run is in Auto, where Copilot and Cursor ask
+        # nothing: with nobody there, a signed-in tab is not theirs to drive.
+        return _error_result(EXPERT_UNATTENDED)
+    body = {"op": name[len("browser_"):]}
+    chat = _browser_chat()
     if chat:
         body["chat"] = chat
+    elif NO_APPROVE:
+        # Without its name the call would act on whatever tab is on screen,
+        # maybe another chat's, and in Auto no card shows it.
+        return _error_result("This chat could not be matched to its browser tab, so nothing was done.")
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
                 "accept", "pulse", "full_page", "x", "y", "which", "user_asked"):
         if key in args:

@@ -47,8 +47,10 @@ tool server runs for). A chat started on a browser tab acts on that tab
 (the one whose address carries `chat=<session>`, as the host's sync says),
 whatever tab is on screen; a chat with none acts on the tab on screen, else
 a new one. That chat's first successful call binds it to the tab it acted on; its later calls go to that tab even when the person has
-switched to another tab or the view is hidden. When that tab is closed, the
-next call says so (GONE) and `open` binds a new one. `use_tab` moves the
+switched to another tab or the view is hidden. When that tab is closed
+(or another chat took it), every call says so until `open` makes the chat a
+new one: a chat that lost its tab never moves by itself to the one the person
+has in front (D1765). `use_tab` moves the
 binding to another tab of the window, in any profile, on the person's word
 only: the chat cannot make or switch profiles, only use a tab already open
 in one; its own home (folder) never changes. Another chat drives a tab when
@@ -167,7 +169,7 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 #: How long a driven tab keeps its mark after the last call: a run of calls
 #: reads as one stretch.
 MARK_TAIL_S = 4.0
-GONE = ("The browser tab this chat was using was closed. Call browser_open to "
+GONE = ("The browser tab this chat was using is gone. Call browser_open to "
         "open a page in a new one.")
 PERSON_HEAD = "Since your last action the person:"
 PERSON_TAIL = "The snapshot below is the page as it is now."
@@ -1108,6 +1110,9 @@ def _find_tab(main) -> "_Tab | None":
 
 #: chat -> (weakref to its window's `BrowserViews`, view id), newest last.
 _BOUND: dict = {}
+#: chats whose tab was closed or taken, until they have another. Never
+#: evicted: a forgotten one would act on the tab on screen.
+_LOST: set = set()
 #: chat -> when its last call ended (monotonic).
 _LAST_CALL: dict = {}
 #: chats whose tab another chat took with `use_tab`.
@@ -1116,11 +1121,13 @@ _TAKEN: set = set()
 
 def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     """The tab ``chat`` is bound to, or None (not bound). Its tab closed:
-    the binding goes, and anything but `open` is refused with GONE."""
+    the binding goes, the chat is `_LOST` (`run` keeps it off the tab on
+    screen), and this call, unless an `open`, is refused with GONE."""
     held = _BOUND.get(chat) if chat else None
     if held is None:
         if chat in _TAKEN:
             _TAKEN.discard(chat)
+            _LOST.add(chat)
             if op != "open":
                 raise Refused(TAKEN, 409)
         return None
@@ -1128,6 +1135,7 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
     _BOUND.pop(chat, None)
+    _LOST.add(chat)
     if op != "open":
         raise Refused(GONE, 409)
     return None
@@ -1161,6 +1169,7 @@ def _bind(chat: str, tab: "_Tab") -> None:
     _BOUND.pop(chat, None)
     _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
     _TAKEN.discard(chat)
+    _LOST.discard(chat)
     while len(_BOUND) > MAX_BOUND:
         gone = next(iter(_BOUND))
         _BOUND.pop(gone)
@@ -1435,8 +1444,6 @@ def _use_tab(main, chat: str, which) -> tuple[str, bool]:
     for c, held in list(_BOUND.items()):
         if c != chat and held[0]() is owner and held[1] == pick["_vid"]:
             _BOUND.pop(c, None)
-            if len(_TAKEN) >= MAX_BOUND:
-                _TAKEN.clear()
             _TAKEN.add(c)
     _bind(chat, tab)
     note = "Now using the tab in profile %s: %s" % (pick["profile"], pick["title"] or pick["site"] or "a blank page")
@@ -1495,17 +1502,20 @@ def _with_page(tab: "_Tab | None") -> "_Tab":
 
 
 def _open_new(main, url: str) -> "_Tab":
-    """No browser tab on screen: the window's host shows ``url`` as a tab
-    (as a link from the app does), and the view it makes is the tab."""
+    """A tab of the chat's own: the window's host shows ``url`` as a new tab
+    (as a link from the app does), and the view it makes is the tab, never
+    one that was there before."""
     owner = main(_front_window)
+    before = set(main(owner.view_ids)) if owner is not None else set()
     if owner is None or not main(lambda: owner.open_shown(url)):
         raise Refused(NO_WINDOW, 409)
     deadline = time.monotonic() + NEW_TAB_TIMEOUT_S
     while time.monotonic() < deadline:
         time.sleep(0.2)
-        tab = _find_tab(main)
-        if tab is not None:
-            return tab
+        # Of the window that was asked: the person may be in another by now.
+        fresh = [v for v in main(owner.view_ids) if v not in before]
+        if fresh:
+            return _Tab(owner, fresh[-1], main)
     raise Refused("The browser tab did not open in time; try again.", 504)
 
 
@@ -1561,7 +1571,10 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             note = _show(main, chat)
             op = "read"
         tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
-        if tab is None:
+        if tab is None and chat in _LOST:
+            if op != "open":
+                raise Refused(GONE, 409)
+        elif tab is None:
             tab = _find_tab(main)
             if tab is not None and op == "open" and _another_chats(tab, chat):
                 tab = None  # never load over another chat's tab: this chat gets its own
