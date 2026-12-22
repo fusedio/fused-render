@@ -53,6 +53,14 @@ hang off `subscribe` (live segments: the call's suggestion pills,
 `browser_live_pills`, D1782) and `tell_others_on_call` (the notice to the
 others on the call: NOT BUILT).
 
+VOICE SIGNATURES (D1799, SPEC BT-33, `browser_voices`): the "Others" audio
+the recogniser got is kept RING_S in memory by its place in the
+recogniser's clock, so a final line's own audio is at hand: a line the page
+marks one person speaking throughout teaches that person's signature, a
+line it names no one for is named by voice ("Ada (by voice)") or gets this
+call's "Speaker N". Remembering across calls is its own preference, off by
+default; the person's microphone is never used for it.
+
 THE SHARED SCREEN CHANGING (D1783, `browser_screen`): apart from the audio
 hook, a small script in an isolated world of the page (the page cannot see
 it) samples the largest playing <video> (the shared screen or the main
@@ -98,6 +106,8 @@ ECHO_RATIO = 0.8
 #: speaker only; a caption's speaker this recent names the audio's line; the
 #: live view says "Using the call's captions" this long after the last one.
 CAPTIONS_YIELD_S = 20.0
+#: "Others" audio kept in memory for voice signatures (D1799), seconds.
+RING_S = 60.0
 SPEAKER_S = 6.0
 CAPTIONS_USED_S = 30.0
 WHO_TAB, WHO_MIC = "Others", "You"
@@ -1560,6 +1570,13 @@ class Session:
         self._speaking: list = []
         self._me = ""
         self._has_speakers = speaker_js(self.site) is not None
+        #: Voice signatures (D1799): the last RING_S of the "Others" audio
+        #: the recogniser got, as (sample offset, arrival time, pcm), and
+        #: this call's voices (browser_voices.Voices, made at first use).
+        self._ring: deque = deque()
+        self._ring_n = 0
+        self._ring_bytes = 0
+        self._voices = None
         self.you_muted = False
         self._live_sent = None
         #: The call ending on its own page (D1792), and the chat bound to the
@@ -1642,7 +1659,94 @@ class Session:
                 self._voiced_at[who] = time.time()
         rec = self._recs.get(who)
         if rec is not None:
+            if who == WHO_TAB:
+                self._keep(pcm)
             rec.write(pcm)
+
+    def _keep(self, pcm: bytes) -> None:
+        """The "Others" audio the recogniser is given, kept RING_S in memory
+        by its place in the recogniser's clock (D1799); never written."""
+        with self._lock:
+            self._ring.append((self._ring_n, time.time(), pcm))
+            self._ring_n += len(pcm) // 2
+            self._ring_bytes += len(pcm)
+            while self._ring_bytes > RING_S * 2 * RATE and len(self._ring) > 1:
+                self._ring_bytes -= len(self._ring.popleft()[2])
+
+    def _audio_of(self, start_s: float, end_s: float) -> tuple:
+        """(pcm, wall start, wall end) of the "Others" audio the recogniser
+        heard over [start_s, end_s] of its clock; (b"", 0, 0) when gone."""
+        a, b = int(max(0.0, start_s) * RATE), int(max(start_s, end_s) * RATE)
+        parts, wa, wb = [], None, 0.0
+        with self._lock:
+            for off, at, pcm in self._ring:
+                n = len(pcm) // 2
+                if off + n <= a or off >= b:
+                    continue
+                lo, hi = max(a, off) - off, min(b, off + n) - off
+                parts.append(pcm[2 * lo:2 * hi])
+                # pieces are stamped when they arrive, i.e. at their end
+                if wa is None:
+                    wa = at - (n - lo) / RATE
+                wb = at - (n - hi) / RATE
+        return b"".join(parts), wa or 0.0, wb
+
+    def _voices_path(self) -> str | None:
+        """`<Profile>/calls/voices.json`, or None (no profile: memory only)."""
+        from fused_render import browser_voices
+        from fused_render.shell import browser_profiles
+
+        row = browser_profiles.resolve(self.profile) if browser_profiles.enabled() else None
+        return browser_voices.voices_path(row["path"]) if row and row.get("path") else None
+
+    def _voices_of(self):
+        if self._voices is None:
+            from fused_render import browser_voices
+
+            try:
+                path = self._voices_path()
+            except Exception:  # noqa: BLE001 — no profile folder: memory only
+                path = None
+            self._voices = browser_voices.Voices(path, self.site, me=lambda: self._me)
+        return self._voices
+
+    def _single(self, a: float, b: float) -> str | None:
+        """The one name the page marked speaking over all of [a, b] (wall
+        time), or None: nobody, several (overlap is never learnt from), or
+        marked for less than 80% of it."""
+        if b <= a:
+            return None
+        with self._lock:
+            items = list(self._timeline)
+        names, covered = set(), 0.0
+        for i, (t, ns) in enumerate(items):
+            end = items[i + 1][0] if i + 1 < len(items) else max(b, t)
+            lo, hi = max(a, t), min(b, end)
+            if hi > lo and ns:
+                names.update(ns)
+                covered += hi - lo
+        return next(iter(names)) if len(names) == 1 and covered >= 0.8 * (b - a) else None
+
+    def _by_voice(self, start_s: float, end_s: float, name: str | None) -> str | None:
+        """Voice signatures on a final "Others" line (D1799): the page names
+        ONE person throughout -> their voice is learnt (unless it is surely
+        someone else's: the page's name stays, nothing learnt); the page
+        names no one -> the closest known voice, "Name (by voice)", else
+        this call's "Speaker N"; else the page's word as it was."""
+        from fused_render import browser_voices
+
+        pcm, wa, wb = self._audio_of(start_s, end_s)
+        if not pcm:
+            return name
+        voices = self._voices_of()
+        if name and name != SOMEONE:
+            if self._single(wa, wb) == name:
+                voices.hear(name, pcm)
+            return name
+        got, how = voices.name_for(pcm)
+        if how == "voice":
+            return got + browser_voices.BY_VOICE
+        return got or name
 
     def _on_tab_info(self, info: dict) -> None:
         """What the page's capture holds (counts only), each pull."""
@@ -1766,7 +1870,8 @@ class Session:
                 "heard_others": heard[WHO_TAB], "heard_you": heard[WHO_MIC],
                 "you_muted": muted, "you_on": WHO_MIC in self._recs, "sources": info.get("taps") or 0,
                 "since": self.started, "lines": lines, "captions": "used" if used else cap, "speaking": speaking,
-                "diag": info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""}}
+                "diag": dict(info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""},
+                             voices=self._voices.known() if self._voices is not None else 0)}
 
     def _live_loop(self) -> None:
         while not self._closed:
@@ -1889,6 +1994,11 @@ class Session:
                 self._audio_text_at = time.time()
                 self.partial.pop("captions", None)
             name = self._who_spoke(t, self._clock0.get(who, self.started) + max(start_s, end_s))
+            if final:
+                try:
+                    name = self._by_voice(start_s, end_s, name)
+                except Exception:  # noqa: BLE001 — a voice is a nicety; the line stays
+                    logger.debug("listen: the voice step failed", exc_info=True)
             if name:
                 seg["speaker"] = name   # the page named who speaks (D1787)
         self._add(seg, who)
@@ -2012,6 +2122,10 @@ class Session:
             self.state, self.detail = OFF, None
             if hard:
                 self.partial.clear()
+            self._ring.clear()
+            self._ring_bytes = 0
+        if self._voices is not None:
+            self._voices.close()   # this call's voices leave memory (D1799)
         # The tab's chat NOW, while a closing tab still has its view (after
         # the capture stopped: this may wait for the main thread).
         try:
@@ -2084,7 +2198,12 @@ class Session:
                 name = s.get("speaker")
                 if s.get("who") == WHO_MIC or (s.get("who") == WHO_CALL and s.get("event") != "joined"):
                     continue
-                if name and not is_control_label(name) and name not in ("Someone", me) and name not in speakers:
+                # Names only (D1799): "Ada (by voice)" is Ada; a call's
+                # "Speaker 2" names no one.
+                if name and name.endswith(" (by voice)"):
+                    name = name[: -len(" (by voice)")]
+                if (name and not is_control_label(name) and name not in ("Someone", me)
+                        and name not in speakers and not re.match(r"Speaker \d+$", name)):
                     speakers.append(name)
         return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
                 "ended": getattr(self, "ended_at", None) or time.time(), "chat": getattr(self, "chat", ""),

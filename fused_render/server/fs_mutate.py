@@ -20,6 +20,7 @@ from fastapi.responses import (
 from fused_render._platform import is_within
 from fused_render import calls as shell_calls
 from fused_render import tasks_watch
+from fused_render.browser_voices import is_voices_file
 from fused_render.server.common import _error, _require_fused
 from fused_render.server.gitignore import _is_repo_root
 from fused_render.server.index_touch import note_index_mutation
@@ -373,7 +374,8 @@ def _zip_tree(src: str, tmp: str, dest: str) -> None:
                 zf.writestr(zipfile.ZipInfo(arc_root + "/"), b"")  # empty dir
             for name in files:
                 full = os.path.join(root, name)
-                if os.path.abspath(full) in skip:
+                # Remembered voices never leave in a zip (D1799).
+                if os.path.abspath(full) in skip or is_voices_file(full):
                     continue
                 arc = arcname(arc_root, name)
                 if os.path.islink(full):

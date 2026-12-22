@@ -15769,6 +15769,37 @@ nothing of this section is drawn.
   outside the slot, so the host's occlusion walk cuts a hole for each pill
   (BT-6); nothing is ever put into the web page (D1784).
 
+- **BT-33 Listen remembers voices.** While a tab listens (BT-26), a final
+  "Others" line the page marks ONE person speaking throughout (overlap and
+  the person themself never count) adds to that person's voice signature:
+  a short vector of how they sound (pooled MFCC and delta statistics of
+  their voiced frames, numpy on this Mac, no model or download, never
+  audio). The first signature needs 20 s of their voiced speech; each
+  further 20 s refreshes it. A line the page names no one for (other
+  sites, captions off, nobody marked) takes the closest known voice when
+  it is close enough and clearly closer than the next, shown "Name (by
+  voice)"; else "Speaker 1", "Speaker 2"… for this call only. When page
+  and voice disagree, the page's name stays and nothing is learnt from
+  that line. The live view's Details say "voices known: N".
+  GUARDRAILS (other people's biometric data):
+  * Preferences → "Remember voices across calls" (under Browser tabs; OFF
+    by default; its sentence says on this Mac only, never the audio, never
+    sent anywhere, and that remembering someone's voice may need their
+    consent). Off: nothing is read or written; this call's signatures live
+    in memory and go when it ends. On: `<Profile>/calls/voices.json`
+    (owner-only) keeps per name {vector, seconds, first, last, site}.
+  * The row's "Forget all voices" deletes every profile's file at once (on
+    or off); the row lists each remembered name with when last heard and
+    its Forget. Open calls forget too.
+  * Deleting the profile removes the file for good (not to the Trash);
+    Clear browsing data's "Sign out everywhere and clear site data" and
+    all-time history clear remove it.
+  * A voice not heard for 180 days is dropped when the file is next read.
+  * Never shared, exported (.fused, a page's bundle), zipped or served on
+    the LAN door; never in a transcript, notes, event, log, chat or model
+    input: names only leave the module. A notice to the others on the call
+    stays the `tell_others_on_call` hook, not built (D1799).
+
 - **BT-34 Answers on calls.** With Preferences → "Answer questions on
   calls" on (under Browser tabs; on by default, in force only with
   Suggestion pills, Listen to calls and Suggestions from calls on):

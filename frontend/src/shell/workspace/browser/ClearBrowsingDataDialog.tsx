@@ -88,7 +88,7 @@ export function ClearBrowsingDataDialog({ profile, onClose }: { profile: Browser
           <section className="flex flex-col gap-2 border-t border-foreground/10 pt-4" aria-label="Sign-ins and site data">
             <span className="text-sm font-medium text-foreground">Sign-ins and site data</span>
             <p className="m-0 text-[13px] text-muted-foreground">
-              Signs you out of every site in {profile.name} and clears their site data, for all time.
+              Signs you out of every site in {profile.name} and clears their site data and any voices remembered from calls, for all time.
               {tabs > 0 ? ` Closes ${plural(tabs, "tab")} of ${profile.name} first.` : ""}
             </p>
             <div className="flex flex-wrap items-center gap-2">

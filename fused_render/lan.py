@@ -188,7 +188,9 @@ def _inside_root(path: str, roots: list[str] | None = None) -> bool:
     # `browser/` folder of the user's own stays reachable).
     from fused_render.shell import browser_profiles
 
-    if browser_profiles.is_private(path):
+    from fused_render.browser_voices import is_voices_file
+
+    if browser_profiles.is_private(path) or is_voices_file(path):   # voices: D1799
         return False
     try:
         real = os.path.realpath(os.path.abspath(os.path.expanduser(path)))

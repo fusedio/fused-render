@@ -165,13 +165,14 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
           {hint && <p className="listen-live-hint">{hint}</p>}
           {extras && mentionLine(extras.live) ? <p className="listen-live-hint is-quiet listen-live-mention">{mentionLine(extras.live)}</p> : null}
           {extras?.live.screen ? <p className="listen-live-hint is-quiet listen-live-screen">On screen: {extras.live.screen.title}</p> : null}
-          {(hint && pic) || extras ? (
+          {(pic && (hint || pic.diag.voices > 0)) || extras ? (
             // The capture's few facts, folded (D1787): what to tell support;
-            // and how eager this call's answers are (D1798).
+            // how eager this call's answers are (D1798); how many voices
+            // this call can name (D1799).
             <details className="listen-live-details">
               <summary>Details</summary>
               {extras ? <Sensitivity site={extras.site} level={extras.live.sensitivity} /> : null}
-              {hint && pic ? <p>{detailsLine(pic)}</p> : null}
+              {pic && (hint || pic.diag.voices > 0) ? <p>{detailsLine(pic)}</p> : null}
             </details>
           ) : null}
           {usingCaptions && !hint && <p className="listen-live-hint is-quiet">{usingCaptions}</p>}

@@ -5,13 +5,17 @@
 // in a split, an open composer) and reads the flag from its own module cache,
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
   putBrowserLearnEnabled,
   putBrowserPillsEnabled,
   putBrowserListenEnabled,
+  putBrowserListenVoicesEnabled,
+  fetchListenVoices,
+  forgetListenVoices,
+  type ListenVoice,
   putBrowserLivePillsEnabled,
   putBrowserCallAnswersEnabled,
   putBrowserCallLookupModel,
@@ -46,6 +50,7 @@ import {
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
+import { timeAgo } from "@platform/lib/format";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@platform/shadcn/ui/button";
 import {
@@ -383,6 +388,68 @@ export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
 /** "Listen to calls in browser tabs" (D1781): off unless switched on. */
 export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
+}
+
+/** "Remember voices across calls" (D1799, BT-33): off unless switched on.
+ *  "Forget all voices" beside the switch, on or off (deleting reads
+ *  nothing); while on, the people remembered, each with its Forget. Names
+ *  and times only: a signature never reaches the page. */
+export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps) {
+  const on = prefs.browser_listen_voices?.enabled === true;
+  const [voices, setVoices] = useState<ListenVoice[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const load = useCallback(() => {
+    fetchListenVoices().then(
+      (r) => setVoices(r.voices),
+      () => setVoices([]),
+    );
+  }, []);
+  useEffect(() => {
+    if (on) load();
+    else setVoices([]);
+  }, [on, load]);
+  const forget = (one?: { profile: string; name: string }) => {
+    setBusy(true);
+    setNote(null);
+    forgetListenVoices(one)
+      .then(
+        () => {
+          if (!one) setNote("Every remembered voice is forgotten.");
+          if (on) load();
+        },
+        () => setNote("The voices could not be forgotten. Try again."),
+      )
+      .finally(() => setBusy(false));
+  };
+  const profiles = new Set(voices.map((v) => v.profile)).size;
+  return (
+    <PrefToggleRow
+      id="browser-listen-voices"
+      checked={on}
+      put={putBrowserListenVoicesEnabled}
+      onChange={onChange}
+      status={note ?? undefined}
+      controlLead={
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => forget()}>
+          Forget all voices
+        </Button>
+      }
+    >
+      {on &&
+        voices.map((v) => (
+          <div className="settings-subrow" key={`${v.profile}\n${v.name}`}>
+            <span className="settings-subrow-main">
+              <b>{v.name}</b> · heard {timeAgo(v.last) ?? "before"}
+              {profiles > 1 ? ` · ${v.profile_name}` : ""}
+            </span>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => forget({ profile: v.profile, name: v.name })}>
+              Forget
+            </Button>
+          </div>
+        ))}
+    </PrefToggleRow>
+  );
 }
 
 /** "Suggestions from calls" (D1782): on unless switched off. */

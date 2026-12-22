@@ -212,6 +212,12 @@ class ExportPlan:
     warnings: list[str] = field(default_factory=list)
 
 
+def _is_voices_file(path: str) -> bool:
+    from fused_render.browser_voices import is_voices_file
+
+    return is_voices_file(path)
+
+
 def _slugify(stem: str) -> str:
     """Lowercase, mapping runs of non-``[a-z0-9]`` to single hyphens: ``My_File`` → ``my-file``."""
     return re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
@@ -708,6 +714,13 @@ def plan_export(
             else:
                 kept_assets.append(a)
         plan.assets = kept_assets
+
+    # Remembered voices (`<Profile>/calls/voices.json`, D1799) are other people's
+    # biometric data: never in a bundle, whoever asked for them.
+    voices = [a for a in plan.assets if _is_voices_file(os.path.join(page_dir, a.path))]
+    if voices:
+        plan.assets = [a for a in plan.assets if a not in voices]
+        plan.warnings.append("remembered voices (calls/voices.json) are never exported")
 
     # A computed rawUrl/readFile path can't be resolved from the HTML — advisory, never
     # blocking. Emitted HERE, after dedup and exclude, so it reflects the FINAL bundle:

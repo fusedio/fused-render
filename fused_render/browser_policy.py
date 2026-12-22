@@ -542,7 +542,8 @@ def listen_live_event(vid: str, pic: dict) -> dict:
     diag = {"streams": count(d.get("streams")),
             "arriving": d.get("arriving") if isinstance(d.get("arriving"), bool) else None,
             "captured": d.get("captured") is True,
-            "way": _text(d.get("way"), 40) if isinstance(d.get("way"), str) else ""}
+            "way": _text(d.get("way"), 40) if isinstance(d.get("way"), str) else "",
+            "voices": count(d.get("voices"))}   # voices known: a count only (D1799)
     return {"type": "listen-live", "id": vid, "others": level(pic.get("others")), "you": level(pic.get("you")),
             "heard_others": pic.get("heard_others") is True, "heard_you": pic.get("heard_you") is True,
             "you_muted": pic.get("you_muted") is True, "you_on": pic.get("you_on") is not False,

@@ -851,7 +851,8 @@ def test_the_tab_info_feeds_the_live_views_details(listen):
     s = bl.session_of(owner, "w1")
     _Src.made[0].info({"taps": 2, "cap": "off", "tl": [{"way": "clone", "rms": 0, "pps": 40}]})
     pic = s.live()
-    assert pic["captions"] == "off" and pic["diag"] == {"streams": 2, "arriving": True, "captured": False, "way": "clone"}
+    assert pic["captions"] == "off" and pic["diag"] == {"streams": 2, "arriving": True, "captured": False, "way": "clone",
+                                                        "voices": 0}
     e = bp.listen_live_event("w1", pic)
     assert e["captions"] == "off" and e["diag"]["arriving"] is True
 
@@ -859,7 +860,8 @@ def test_the_tab_info_feeds_the_live_views_details(listen):
 def test_the_live_event_checks_captions_diag_and_speaker():
     e = bp.listen_live_event("w1", {"captions": "loud", "diag": {"streams": -3, "arriving": "yes", "captured": 1, "way": 5},
                                      "lines": [{"who": "Others", "text": "hi", "speaker": "x" * 99}]})
-    assert e["captions"] == "none" and e["diag"] == {"streams": 0, "arriving": None, "captured": False, "way": ""}
+    assert e["captions"] == "none" and e["diag"] == {"streams": 0, "arriving": None, "captured": False, "way": "",
+                                                     "voices": 0}
     assert len(e["lines"][0]["speaker"]) == 60
 
 
@@ -1156,3 +1158,155 @@ def test_page_scripts_carry_the_filter():
 
 
 # No DOM harness exists in tests/ for SPEAKER_TEMPLATE, so the tile-with-a-Mute-button case is unproven here.
+
+
+# ---- voice signatures in a call (D1799, SPEC BT-33) ----------------------------------------
+
+
+def _voice(*args):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_browser_voices import voice
+
+    return voice(*args)
+
+
+ADA = [(700, 90), (1200, 110), (2600, 160)]
+BO = [(320, 60), (2300, 120), (3100, 170)]
+
+
+@pytest.fixture
+def voices(listen, monkeypatch):
+    from fused_render import browser_voices as bv
+
+    state = {"on": True}
+    monkeypatch.setattr(bv, "enabled", lambda: state["on"])
+    path = str(listen / "calls" / bv.FILE)
+    monkeypatch.setattr(bl.Session, "_voices_path", lambda self: path)
+    yield state, path
+    bv._HOOKS.clear()
+
+
+def _say(s, tab_src, pcm, text):
+    """Feed one line of the others' audio and have the recogniser hear it."""
+    start = s._ring_n / bl.RATE
+    for i in range(0, len(pcm), 8000):
+        tab_src.feed(pcm[i:i + 8000])
+    _Rec.made[0].on_segment(start, s._ring_n / bl.RATE, text, True)
+
+
+def _named_call(names, url="https://meet.google.com/abc-defg-hij"):
+    owner, s, tab_src = _spk_session(url)
+    if names is not None:
+        tab_src.info({"spk": {"tl": [[time.time() - 60, names, ["ring"]]], "now": names, "me": "Akshil"}})
+    return owner, s, tab_src
+
+
+def test_a_named_speaker_is_learnt_and_names_them_later_on_a_page_with_no_names(voices):
+    state, path = voices
+    owner, s, tab = _named_call(["Ada"])
+    _say(s, tab, _voice(110, ADA, 24, 1), "a long answer from Ada")
+    assert json.load(open(path))["voices"]["Ada"]["seconds"] >= 20
+    assert s.live()["diag"]["voices"] == 1
+    assert bp.listen_live_event("w1", s.live())["diag"]["voices"] == 1
+    bl.stop(owner, "w1")
+    _Rec.made.clear()
+    _Src.made.clear()
+    owner2, s2, tab2 = _named_call(None, "https://example.com/room")    # no speaker adapter here
+    _say(s2, tab2, _voice(116, ADA, 3, 7), "a line")
+    _say(s2, tab2, _voice(210, BO, 3, 8), "another line")
+    _say(s2, tab2, _voice(214, BO, 3, 9), "more")
+    lines = bl.transcript(owner2, "w1")["lines"]
+    assert [l.get("speaker") for l in lines] == ["Ada (by voice)", "Speaker 1", "Speaker 1"]
+    assert "**Ada (by voice):** a line" in open(s2.file, encoding="utf-8").read()
+    assert s2.ended_facts("off", False)["speakers"] == ["Ada"]      # names only, no "Speaker N"
+
+
+def test_page_and_voice_disagree_the_page_wins_and_teaches_nothing(voices):
+    state, path = voices
+    owner, s, tab = _named_call(["Ada"])
+    _say(s, tab, _voice(110, ADA, 24, 1), "Ada speaks")
+    tab.info({"spk": {"tl": [[time.time() - 30, ["Bo"], ["ring"]]], "now": ["Bo"]}})
+    _say(s, tab, _voice(114, ADA, 24, 5), "the page says Bo")
+    assert bl.transcript(owner, "w1")["lines"][-1]["speaker"] == "Bo"
+    assert set(json.load(open(path))["voices"]) == {"Ada"}
+
+
+def test_overlap_and_the_person_are_never_learnt(voices):
+    state, path = voices
+    owner, s, tab = _named_call(["Ada", "Bo"])                      # two marked at once: overlap
+    _say(s, tab, _voice(110, ADA, 24, 1), "both talk")
+    tab.info({"spk": {"tl": [[time.time() - 30, ["Akshil"], ["ring"]]], "now": ["Akshil"], "me": "Akshil"}})
+    _say(s, tab, _voice(110, ADA, 24, 2), "the page names the person")
+    _Src.made[1].feed(_voice(110, ADA, 24, 3))                      # the microphone: "You"
+    assert not os.path.exists(path) and s._voices.known() == 0
+    assert all(len(pcm) != 0 for _, _, pcm in s._ring) and s._ring_n == 48 * bl.RATE   # only the others' audio
+
+
+def test_with_remembering_off_nothing_is_written_and_the_call_forgets_at_its_end(voices):
+    state, path = voices
+    state["on"] = False
+    owner, s, tab = _named_call(["Ada"])
+    _say(s, tab, _voice(110, ADA, 24, 1), "Ada speaks")
+    assert s.live()["diag"]["voices"] == 1                          # known in this call's memory
+    tab.info({"spk": {"tl": [[time.time() - 30, [], []]], "now": []}})
+    _say(s, tab, _voice(116, ADA, 3, 7), "unmarked")
+    assert bl.transcript(owner, "w1")["lines"][-1]["speaker"] == "Ada (by voice)"
+    assert not os.path.exists(path)
+    v = s._voices
+    bl.stop(owner, "w1")
+    assert v.known() == 0 and not s._ring
+
+
+def test_signatures_never_reach_the_transcript_notes_events_or_logs(voices, caplog):
+    from fused_render import browser_voices as bv
+
+    state, path = voices
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        with caplog.at_level("DEBUG"):
+            owner, s, tab = _named_call(["Ada"])
+            _say(s, tab, _voice(110, ADA, 24, 1), "Ada speaks")
+            tab.info({"spk": {"tl": [[time.time() - 30, [], []]], "now": []}})
+            _say(s, tab, _voice(116, ADA, 3, 7), "unmarked")
+            pic = s.live()
+            facts = s.ended_facts("off", False)
+            out = bl.transcript(owner, "w1")
+            bl.stop(owner, "w1")
+    finally:
+        unsubscribe()
+    vec = json.load(open(path))["voices"]["Ada"]["vector"]
+    needles = ["vector"] + [repr(x) for x in vec[:6] if abs(x) > 1e-3]
+    blobs = {"transcript file": open(s.file, encoding="utf-8").read(), "transcript": json.dumps(out),
+             "live": json.dumps(pic), "event": json.dumps(bp.listen_live_event("w1", pic)),
+             "published": json.dumps(seen, default=str), "facts": json.dumps(facts), "logs": caplog.text,
+             "settings list": json.dumps(bv.listing())}
+    for where, text in blobs.items():
+        assert not [n for n in needles if n in text], where
+
+
+def test_the_voices_switch_alone_is_saved_default_off_and_its_routes(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from fused_render import browser_voices as bv
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    H = {"X-Fused": "1"}
+    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False}
+    for value in (True, False, True):
+        assert client.put("/api/prefs", json={"browser_listen_voices_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_listen_voices_enabled") is value
+        assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": value}
+    assert client.put("/api/prefs", json={"browser_listen_voices_enabled": "yes"}, headers=H).status_code == 400
+    monkeypatch.setattr(bv, "listing", lambda: [{"profile": "bp_a", "profile_name": "P", "name": "Ada", "last": 1, "site": "x"}])
+    assert client.get("/api/browser/listen/voices").json() == {"voices": bv.listing()}
+    monkeypatch.setattr(bv, "forget_all", lambda: 2)
+    monkeypatch.setattr(bv, "forget", lambda p, n: (p, n) == ("bp_a", "Ada"))
+    assert client.post("/api/browser/listen/voices/forget", json={}).status_code == 403
+    assert client.post("/api/browser/listen/voices/forget", json={}, headers=H).json() == {"forgotten": 2}
+    assert client.post("/api/browser/listen/voices/forget", json={"profile": "bp_a", "name": "Ada"},
+                       headers=H).json() == {"forgotten": 1}
+    assert client.post("/api/browser/listen/voices/forget", json={"profile": "bp_a"}, headers=H).status_code == 400

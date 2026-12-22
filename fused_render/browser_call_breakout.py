@@ -59,6 +59,8 @@ import threading
 import time
 import uuid
 
+from fused_render import browser_voices
+
 logger = logging.getLogger(__name__)
 
 #: The built-in tools a breakout has. Everything that changes anything is
@@ -97,10 +99,9 @@ SHELL_READERS = ("cat", "head", "tail", "less", "more", "rg", "grep", "egrep", "
                  "pr", "iconv", "split", "tee", "xargs", "plutil", "textutil", "mdls", "mdfind", "zcat", "gzcat",
                  "bzcat", "xzcat", "unzip", "tar")
 #: Voice signatures (biometric: names + vectors) beside a profile's calls:
-#: never readable by a breakout. TODO: use the voices module's
-#: `is_voices_file(path)` once it lands on this branch.
-VOICES_NAME = "voices.json"
-VOICES_RULES = tuple(f"{t}(**/calls/{VOICES_NAME})" for t in ("Read", "Grep", "Glob"))
+#: never readable by a breakout (D1799): the voices module's own names.
+VOICES_NAME = browser_voices.FILE
+VOICES_RULES = tuple(f"{t}(**/{browser_voices.CALLS_DIR}/{VOICES_NAME})" for t in ("Read", "Grep", "Glob"))
 #: The app's own server and its read tools (never click, type, open, listen
 #: or anything that writes).
 APP_SERVER = "fused_render"
@@ -296,15 +297,13 @@ def voices_denies(workspace: str) -> tuple:
     except OSError:
         profiles = []
     for p in profiles:
-        r = "/" + _real(os.path.join(p, "calls", VOICES_NAME))
+        r = "/" + _real(browser_voices.voices_path(p))
         rules += [f"{t}({r})" for t in ("Read", "Grep", "Glob")]
     return tuple(rules)
 
 
-def is_voices_file(path: str) -> bool:
-    """A voice-signature file (TODO: the voices module's helper)."""
-    p = os.path.normpath(str(path or ""))
-    return os.path.basename(p) == VOICES_NAME and os.path.basename(os.path.dirname(p)) == "calls"
+#: A voice-signature file (D1799): the voices module's own test.
+is_voices_file = browser_voices.is_voices_file
 
 
 def deny_rules(workspace: str) -> tuple:
