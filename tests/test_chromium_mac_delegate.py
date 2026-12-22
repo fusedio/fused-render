@@ -467,3 +467,24 @@ def test_the_user_agent_names_a_current_chrome_when_the_engine_lets_it(mac, monk
     old = types.SimpleNamespace(respondsToSelector_=lambda sel: False)
     assert mac._user_agent_product(old, "FusedRender/1") == "FusedRender/1"
     assert mac._user_agent_product(types.SimpleNamespace(), "FusedRender/1") == "FusedRender/1"
+
+
+def test_the_sandbox_is_on_only_when_the_hosts_own_bundle_holds_the_engine():
+    """D1761: a sandboxed helper may read only the BROWSER PROCESS's own
+    bundle (`[NSBundle mainBundle]`), whatever `main_bundle_path` says. A
+    non-.app host (a dev venv's python) whose engine sits in some other .app
+    borrows that .app as `main_bundle_path`; checking the engine against the
+    borrowed path turned the sandbox on, the helpers could not open the
+    framework and the GPU process failing took the whole process down
+    (engine-by-os layout L4, 2026-12-22). The containment check must use the
+    host's real bundle — pinned here against the source."""
+    import inspect
+    import pathlib
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumEngine.mm").read_text()
+    at = src.index("if (!settings.no_sandbox) {")
+    end = src.index("settings.no_sandbox = 1;", at)
+    check = src[at:end]
+    assert "FRRealPath([[NSBundle mainBundle] bundlePath])" in check
+    assert "FRRealPath(mainBundle)" not in check
