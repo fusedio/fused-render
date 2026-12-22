@@ -403,6 +403,7 @@ class Page:
         self.session: str | None = None
         self.creating = False               # its target is being made
         self.fresh = False                  # made, and on the blank page it was made on
+        self.again = False                  # its first page was asked for a second time
         self.children: set[str] = set()     # sessions of its other-site frames
         self.url = ""
         self.title = ""
@@ -464,6 +465,7 @@ class Page:
             return
         self.crashed = False
         self.creating = self.fresh = True
+        self.again = False
         self.chrome.create(self)
 
     def adopt(self, target: str, session: str) -> None:
@@ -848,7 +850,14 @@ class Page:
         self.opening = p.get("url")
 
     def _crash(self, _p: dict, session: str) -> None:
-        if session == self.session:
+        if session == self.session and self.fresh and not self.again and bp.is_web_url(self.url):
+            # Its renderer died before its first page came (seen on macOS, a
+            # tab opened as others close): nothing is lost, it goes once more.
+            logger.info("browser view %s: web process died before its page, once more", self.vid)
+            self.again, self.casting = True, False
+            self._navigate(self.url)
+            self._cast()
+        elif session == self.session:
             self.crashed, self.loading, self.casting = True, False, False
             self.asks.clear()
             self.tabs.view_crashed(self.vid)

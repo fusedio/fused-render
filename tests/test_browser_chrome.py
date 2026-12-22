@@ -350,7 +350,9 @@ def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
     rig.came("T1")
     rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
     rig.event("T1", "Inspector.targetCrashed")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 2 and not any(e["type"] == "crash" for e in rig.events)
+    rig.event("T1", "Inspector.targetCrashed")  # and again: told
     rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
-    assert rig.events[-1]["url"] == WEB
+    assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.cdp.of("Page.navigate") == [{"url": WEB}, {"url": WEB}]
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3
