@@ -1296,6 +1296,10 @@ class TabSource:
 
 
 def _main(fn):
+    """`fn()` on the AppKit main thread (directly when already there: Stop in
+    the bar closes on the main thread, where `run_on_main` refuses)."""
+    if threading.current_thread() is threading.main_thread():
+        return fn()
     from fused_render import browser_views
 
     return browser_views.run_on_main(fn, 5.0)
@@ -1549,6 +1553,9 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        #: The channels whose unfinished words the end wrote (`_flush_partial`):
+        #: their recogniser's final arriving later would repeat those words.
+        self._sealed: set = set()
         self._screen = ScreenWatch()
         self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
         #: The call's layout from the page's adapter (D1800): how many
@@ -2008,6 +2015,8 @@ class Session:
         promote = False
         with self._lock:
             promote = self.state == STARTING
+            if key in self._sealed:
+                return   # the end already wrote this channel's words: never a second copy
             if not final:
                 self.partial[key] = seg
             else:
@@ -2170,8 +2179,10 @@ class Session:
 
     def _flush_partial(self) -> None:
         """Words still being heard when listening ended (the recogniser never
-        made them final): written as the call's last lines."""
+        made them final): written as the call's last lines. Their channels
+        take no later line (`_sealed`): a late final would repeat them."""
         with self._lock:
+            self._sealed = set(self.partial)
             left = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
             self.partial.clear()
         for seg in left:
@@ -2179,6 +2190,8 @@ class Session:
             with self._lock:
                 if self._hard:
                     return
+                if seg.get("who") == WHO_MIC and self._echo(seg):
+                    continue   # the call's own words heard through the speakers
                 seg["id"] = self.next_id
                 self.next_id += 1
                 self.segments.append(seg)
@@ -2208,7 +2221,10 @@ class Session:
         return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
                 "ended": getattr(self, "ended_at", None) or time.time(), "chat": getattr(self, "chat", ""),
                 "profile": self.profile, "lines": len(spoken),
-                "first_t": spoken[0]["t"] if spoken else None, "last_t": spoken[-1]["t"] if spoken else None,
+                # Earliest and latest, not first and last appended: the
+                # channels' lines (and the end's flushed ones) arrive out of order.
+                "first_t": min(s["t"] for s in spoken) if spoken else None,
+                "last_t": max(s["t"] for s in spoken) if spoken else None,
                 "speakers": speakers[:20]}
 
     def snapshot(self) -> dict:
@@ -2261,9 +2277,8 @@ def live_calls() -> list:
     for s in sessions:
         if s._closed or not s.file:
             continue
-        with browser_call_chat._OWNERS_LOCK:
-            chat = browser_call_chat._CHATS.get(s.vid, "")
-        out.append({"file": s.file, "tab": s.vid, "site": s.site, "chat": chat})
+        # The tab's binding now (a sync may have moved it), else the last seen.
+        out.append({"file": s.file, "tab": s.vid, "site": s.site, "chat": browser_call_chat.tab_chat(s.vid)})
     return out
 
 

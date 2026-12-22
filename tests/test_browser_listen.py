@@ -1029,6 +1029,28 @@ def test_stopping_writes_the_words_still_being_heard_before_the_end(listen):
     assert ev["lines"] == 2
 
 
+def test_after_the_ends_last_lines_no_late_final_or_echo_is_kept(listen):
+    owner = _Owner()
+    ends = []
+    unsubscribe = bl.subscribe(lambda e: ends.append(e) if e.get("state") == "off" and e.get("type") == "state" else None)
+    try:
+        bl.start(owner, "w1")
+        tab_rec, mic_rec = _Rec.made
+        tab_rec.on_segment(5.0, 6.0, "The quarterly numbers look good.", True)
+        mic_rec.on_segment(5.2, 6.2, "the quarterly numbers look good", False)   # an echo, never final
+        tab_rec.on_segment(7.0, 8.0, "and one more thin", False)
+        mic_rec.on_segment(1.0, 2.0, "an early word of min", False)              # began before the others' line
+        bl.stop(owner, "w1")
+        tab_rec.on_segment(7.0, 8.5, "and one more thing", True)                 # too late: already written
+    finally:
+        unsubscribe()
+    text = list((listen / "calls").glob("*.md"))[0].read_text()
+    assert text.count("**You:**") == 1 and "the quarterly numbers look good" not in text
+    assert "and one more thin" in text and "and one more thing" not in text
+    (ev,) = ends
+    assert ev["first_t"] < ev["last_t"] and ev["last_t"] - ev["first_t"] >= 6.0       # earliest to latest
+
+
 def test_the_end_waits_for_the_recognisers_last_lines(listen):
     owner = _Owner()
     bl.start(owner, "w1")

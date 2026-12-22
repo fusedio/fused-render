@@ -72,6 +72,7 @@ def test_every_chat_gets_the_paragraph_the_tool_and_the_read_rules(monkeypatch, 
     agent, ws = _setup(monkeypatch, tmp_path)
     d, _ = _calls(ws)
     monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:9")
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))     # never the app's real run tree
     target = tmp_path / "proj"
     target.mkdir()
     argv, _ = _spawn(agent, monkeypatch, target)
