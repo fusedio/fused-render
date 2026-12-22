@@ -829,6 +829,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
           tool: () => toolRef.current,
           pointOnly: () => targetRef.current?.pointOnly() ?? false,
           pick: () => targetRef.current?.pick() ?? null,
+          epoch: () => machineRef.current?.epoch() ?? 0,
           composerOpen: () => isOpen(popRef.current),
           hl: () => layerRef.current.hl,
           onEscape: (e) => onEscapeRef.current(e),

@@ -337,10 +337,12 @@ class BrowserTabs:
         """The element of view ``msg['id']`` at a point, answered with a `pick`
         event (`bp.pick_event`) that has ``el`` None when there is none. Always
         answered: the page asks while a comment round is on a tab's picture
-        (BT-13) and falls back to a spot on any answer without an element."""
+        (BT-13), when the view itself is hidden behind that picture and its
+        document still answers, and falls back to a spot on any answer
+        without an element."""
         vid, n = msg["id"], msg["n"]
         entry = self._views.get(vid)
-        if entry is None or not entry.shown or not getattr(self.backend, "can_pick", False):
+        if entry is None or not getattr(self.backend, "can_pick", False):
             self._emit(bp.pick_event(vid, n, None))
             return
 
@@ -616,6 +618,21 @@ class BrowserTabs:
                 cb(bool(answer))
 
         self.backend.ask_permission(question, answered)
+
+    def decide_permissions(self, kinds, origin: str | None, vid: str | None, done) -> None:
+        """A request for several kinds at once (camera and microphone): each
+        kind is decided on its own, the reader is asked for every one they
+        have not answered, and ``done(True)`` is called only when all are
+        granted. The first refusal ends it."""
+        remaining = list(kinds)
+
+        def next_kind(allowed: bool = True) -> None:
+            if not allowed or not remaining:
+                done(bool(allowed) and not remaining)
+                return
+            self.decide_permission(remaining.pop(0), origin, vid, next_kind)
+
+        next_kind()
 
     # ---- keys --------------------------------------------------------------------------
 

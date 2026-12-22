@@ -58,6 +58,9 @@ export interface WireTargetDeps {
    *  instead of reading the picture's own document. Null elsewhere. A
    *  click it has no element for (none there, no answer) is a spot. */
   pick?(): AnnPicker | null;
+  /** The annotation round's number: it changes each time the mode is armed. A
+   *  pick that settles in a later round than the one that asked is dropped. */
+  epoch?(): number;
   composerOpen(): boolean;
   /** The ring, in whichever layer is current. Re-read per event: hosted it lives
    *  in the target's document and that document may have been replaced. */
@@ -297,13 +300,18 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     placeHl(deps.hl(), el);
   };
 
+  // Counts every click this wiring takes. A composer belongs to the latest
+  // click, so an earlier pick that settles after a later click is dropped; a
+  // walkthrough's clicks are each their own mark and are never dropped for it.
   let clickSeq = 0;
   const pickClick = (picker: AnnPicker, x: number, y: number, asPoint: (nearPath?: string) => void) => {
-    const seq = ++clickSeq;
+    const seq = clickSeq;
+    const round = deps.epoch?.();
     dropHover();
     const found = hoverFound && Math.abs(hoverFound.x - x) <= 1 && Math.abs(hoverFound.y - y) <= 1 ? hoverFound.el : null;
     (found ? Promise.resolve(found) : picker(x, y).catch(() => null)).then((el) => {
-      if (seq !== clickSeq || !live()) return;
+      if (!live() || deps.epoch?.() !== round) return;
+      if (seq !== clickSeq && !deps.recording()) return;
       if (!el) {
         asPoint();
         return;
@@ -330,6 +338,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     if (ownNode(me.target)) return;
     me.preventDefault();
     me.stopPropagation();
+    clickSeq++;
     const el = elementOf(me.target);
     const win = doc.defaultView;
     // The click's OTHER meaning: an exact spot, in PAGE coordinates. Built for

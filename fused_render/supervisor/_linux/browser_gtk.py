@@ -197,8 +197,7 @@ class GtkBrowserBackend:
         self._overlay.add_overlay(view)
         view.hide()
         self._overlay.set_overlay_pass_through(view, False)
-        view.connect("draw", lambda w, cr: self._pre_draw(bview, cr))
-        view.connect_after("draw", lambda w, cr: self._post_draw(bview, cr))
+        view.connect("draw", lambda w, cr: self._draw(bview, cr))
         view.connect("size-allocate", lambda w, _a: self._reshape(bview))
         view.connect("realize", lambda w: self._reshape(bview))
         view.connect("notify::uri", lambda *_a: self._changed(vid))
@@ -352,31 +351,46 @@ class GtkBrowserBackend:
         handle.frame = None
         handle.view.hide()
 
-    def _pre_draw(self, handle, cr) -> bool:
+    def _draw(self, handle, cr) -> bool:
+        """The view's own paint, with the page cut away under the holes and
+        the modal scrim laid over the rest. GTK restores the cairo state after
+        each draw handler, so the cut-out cannot be set up in one handler and
+        used by WebKit's own: this handler paints the page itself (the class
+        draw) inside the cut-out and stops the emission."""
         if self._cairo is None or (not handle.holes and handle.dim is None):
             return False
-        cairo = self._cairo
         alloc = handle.view.get_allocation()
+        webview = self.tk.WebKit2.WebView
+        self._paint_cut(handle, cr, lambda c: webview.do_draw(handle.view, c),
+                        alloc.width, alloc.height)
+        return True
+
+    def _paint_cut(self, handle, cr, paint, width: int, height: int) -> None:
+        """``paint(cr)`` and the scrim, shown everywhere except the union of
+        the holes (overlapping holes cut away once, not twice)."""
+        cairo = self._cairo
         cr.save()
         if handle.holes:
-            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
-            cr.rectangle(0, 0, alloc.width, alloc.height)
+            cr.push_group()
+            cr.set_source_rgba(0, 0, 0, 1)
+            cr.rectangle(0, 0, width, height)
+            cr.fill()
+            cr.set_operator(cairo.OPERATOR_CLEAR)
             for x, y, w, h, r in handle.holes:
                 _round_rect(cr, x, y, w, h, r)
-            cr.clip()
-        return False
-
-    def _post_draw(self, handle, cr) -> bool:
-        if self._cairo is None or (not handle.holes and handle.dim is None):
-            return False
+                cr.fill()
+            visible = cr.pop_group()
+            cr.push_group()
+        paint(cr)
         if handle.dim is not None:
             r, g, b, a = handle.dim
-            alloc = handle.view.get_allocation()
             cr.set_source_rgba(r / 255, g / 255, b / 255, a)
-            cr.rectangle(0, 0, alloc.width, alloc.height)
+            cr.rectangle(0, 0, width, height)
             cr.fill()
+        if handle.holes:
+            cr.pop_group_to_source()
+            cr.mask(visible)
         cr.restore()
-        return False
 
     def _reshape(self, handle) -> None:
         """The view's pointer: its box minus the holes' rectangles."""
@@ -459,6 +473,12 @@ class GtkBrowserBackend:
             ctrl = bool(action.get_modifiers() & self.tk.Gdk.ModifierType.CONTROL_MASK)
             popup = kind == T.NEW_WINDOW_ACTION
             modifier = ctrl or action.get_mouse_button() == 2
+            if popup and not modifier and not bp.is_web_url(url) \
+                    and bp.popup_action(url) == "tab":
+                # `window.open()` with no address yet: `create` follows, and
+                # the page sets the popup's location afterwards.
+                decision.use()
+                return True
             verdict = bp.nav_action(
                 url, is_main_frame=True, has_target_frame=not popup,
                 wants_download=False, new_tab_modifier=modifier,
@@ -530,8 +550,8 @@ class GtkBrowserBackend:
         dialog.show()
 
     def _on_permission(self, vid: str, request) -> bool:
-        kind = _permission_kind(request)
-        if kind is None:
+        kinds = _permission_kinds(request)
+        if not kinds:
             request.deny()
             return True
 
@@ -542,7 +562,7 @@ class GtkBrowserBackend:
                 request.deny()
 
         # True keeps the request open: it is answered when the reader does.
-        self.tabs.decide_permission(kind, self._origin_of(vid), vid, done)
+        self.tabs.decide_permissions(kinds, self._origin_of(vid), vid, done)
         return True
 
     def _origin_of(self, vid: str):
@@ -558,7 +578,7 @@ class GtkBrowserBackend:
         if kind not in (T.ALERT, T.CONFIRM, T.PROMPT):
             return False  # before-unload: WebKit's own
         if not self.tabs.dialog_allowed(vid):
-            if kind != T.ALERT:
+            if kind == T.CONFIRM:
                 dialog.confirm_set_confirmed(False)
             return True
         host = bp.host_of(self._origin_of(vid))
@@ -588,9 +608,9 @@ class GtkBrowserBackend:
             self.tabs.mute_dialogs(vid)
         if kind == T.CONFIRM:
             dialog.confirm_set_confirmed(ok)
-        elif kind == T.PROMPT:
+        elif kind == T.PROMPT and ok:
+            # Cancel leaves the text unset: the page's prompt() returns null.
             dialog.prompt_set_text(entry.get_text())
-            dialog.confirm_set_confirmed(ok)
         box.destroy()
         return True
 
@@ -615,17 +635,28 @@ class GtkBrowserBackend:
             self.tabs.close_all()
 
 
-def _permission_kind(request) -> str | None:
+def _permission_kinds(request) -> list[str]:
+    """What a web page's permission request asks for, one kind each (a
+    camera-and-microphone request is two); empty for a request that is
+    refused outright."""
     name = type(request).__name__
     if "UserMedia" in name:
-        video = getattr(request, "is_for_video_device", lambda: False)()
-        display = getattr(request, "is_for_display_device", lambda: False)()
-        return "camera" if video or display else "microphone"
+        def asks(method: str) -> bool:
+            return bool(getattr(request, method, lambda: False)())
+
+        kinds = []
+        if asks("is_for_display_device"):
+            kinds.append("screen")
+        elif asks("is_for_video_device"):
+            kinds.append("camera")
+        if asks("is_for_audio_device"):
+            kinds.append("microphone")
+        return kinds
     if "Geolocation" in name:
-        return "geolocation"
+        return ["geolocation"]
     if "Clipboard" in name:
-        return "clipboard"
-    return None  # notifications and anything unknown: refused
+        return ["clipboard"]
+    return []  # notifications and anything unknown: refused
 
 
 def _round_rect(cr, x: float, y: float, w: float, h: float, r: float) -> None:

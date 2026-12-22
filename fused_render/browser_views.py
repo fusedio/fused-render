@@ -1153,13 +1153,14 @@ class BrowserViews:
         `pick` event (`bp.pick_event`; ``el`` None when there is none): the
         comment round on the view's picture (BT-13) makes an element note of
         it, or a spot when there is no answer. Runs the pick script through
-        DevTools' `Runtime.evaluate` in the page's top frame."""
+        DevTools' `Runtime.evaluate` in the page's top frame; the view is
+        hidden behind that picture meanwhile, and its document still answers."""
         vid, n = msg["id"], msg["n"]
         entry = self._views.get(vid)
         from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
 
         view = entry.view if entry is not None else None
-        if view is None or not entry.on_screen() or not view.respondsToSelector_(DEVTOOLS_SEL):
+        if view is None or not view.respondsToSelector_(DEVTOOLS_SEL):
             self._emit(bp.pick_event(vid, n, None))
             return
 

@@ -859,3 +859,46 @@ def test_new_window_marks_the_page_only_under_gpu_rendering(tmp_path, gpu_render
     win = _fake_gtk_backend(tmp_path, gpu_rendering).new_window("http://x/", "frame")
     marks = [x for x in win.view.content.scripts if x[0] == wh._GPU_RENDERING_MARK]
     assert marks == ([(wh._GPU_RENDERING_MARK, "top", "start")] if gpu_rendering else [])
+
+
+class _Tabs:
+    def __init__(self, opens=True):
+        self.messages, self.opened, self._opens = [], [], opens
+
+    def message(self, body):
+        self.messages.append(body)
+
+    def open_tab(self, url, source=None):
+        self.opened.append(url)
+        return self._opens
+
+
+def _gtk_backend():
+    backend = object.__new__(wh.GtkBackend)
+    backend._host = lambda: SimpleNamespace(port=PORT)
+    return backend
+
+
+def _shell_win(uri, tabs):
+    return SimpleNamespace(view=SimpleNamespace(get_uri=lambda: uri), tabs=tabs)
+
+
+def test_host_message_is_taken_only_from_the_apps_own_document():
+    backend, tabs = _gtk_backend(), _Tabs()
+    msg = SimpleNamespace(to_string=lambda: "nonce{}")
+    backend._on_host_message(_shell_win(BASE + "/", tabs), "nonce", msg)
+    assert tabs.messages == ["{}"]
+    backend._on_host_message(_shell_win("https://evil.example/", tabs), "nonce", msg)
+    backend._on_host_message(_shell_win(None, tabs), "nonce", msg)
+    assert tabs.messages == ["{}"]
+
+
+def test_external_links_open_a_browser_tab_when_tabs_are_on():
+    tabs = _Tabs()
+    win = _shell_win(BASE + "/", tabs)
+    assert wh.GtkBackend._open_in_tab(win, "https://example.com/", "open_external")
+    assert tabs.opened == ["https://example.com/"]
+    assert not wh.GtkBackend._open_in_tab(win, "https://example.com/", "new_window")
+    assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, _Tabs(opens=False)),
+                                          "mailto:a@b.c", "open_external")
+    assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, None), "https://e.com/", "open_external")

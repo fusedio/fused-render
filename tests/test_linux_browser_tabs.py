@@ -395,11 +395,22 @@ def test_pick_runs_the_script_at_the_point_and_answers_the_element():
         "rect": [5.0, 6.0, 70.0, 20.0]}}
 
 
+def test_pick_reaches_a_view_hidden_behind_its_picture():
+    tabs, be, _ = make()
+    hello(tabs)
+    send(tabs, op="sync", dpr=1, views=[spec()])
+    send(tabs, op="sync", dpr=1, views=[spec(rect=None)])  # frozen: no slot rect
+    assert not be.views["b1"]["shown"]
+    be.pick_answer = _PICKED
+    send(tabs, op="pick", id="b1", n=8, x=30, y=40, w=300)
+    assert be.events[-1]["n"] == 8 and be.events[-1]["el"]["tag"] == "a"
+
+
 def test_pick_is_always_answered_with_no_element_when_there_is_none():
     tabs, be, _ = make()
     hello(tabs)
     send(tabs, op="sync", dpr=1, views=[spec(), spec("b2", rect=None)])
-    for vid, answer in (("b1", None), ("b1", "null"), ("b1", "{not json"), ("b2", _PICKED), ("zz", _PICKED)):
+    for vid, answer in (("b1", None), ("b1", "null"), ("b1", "{not json"), ("zz", _PICKED)):
         be.pick_answer = answer
         send(tabs, op="pick", id=vid, n=1, x=1, y=1, w=300)
         assert be.events[-1] == {"type": "pick", "id": vid, "n": 1, "el": None}
@@ -566,3 +577,57 @@ def test_gtk_view_keeps_a_size_request_so_webkit_paints():
     backend.place(bview, (47, 91, 320, 1277), [], False, None)
     assert ("set_size_request", (320, 1277)) in view.calls
     assert not any(name.startswith("set_margin") for name, _ in view.calls)
+
+
+def test_combined_permission_asks_each_kind_and_needs_every_grant():
+    tabs, be, _ = make()
+    hello(tabs)
+    send(tabs, op="sync", dpr=1, views=[spec()])
+    origin = "https://example.com"
+    camera = []
+    tabs.decide_permissions(["camera"], origin, "b1", camera.append)
+    be.asked(True)
+    assert camera == [True]
+    both = []
+    tabs.decide_permissions(["camera", "microphone"], origin, "b1", both.append)
+    assert both == [] and "microphone" in be.calls[-1][1]  # the camera grant is reused
+    be.asked(True)
+    assert both == [True]
+    denied = []
+    tabs.decide_permissions(["screen", "microphone"], origin, "b1", denied.append)
+    be.asked(False)
+    assert denied == [False]
+    nothing = []
+    tabs.decide_permissions([], origin, "b1", nothing.append)
+    assert nothing == [True]
+
+
+def test_cut_away_holes_are_a_union_not_a_parity():
+    import types
+
+    import pytest
+
+    cairo = pytest.importorskip("cairo")
+    from fused_render.supervisor._linux import browser_gtk
+
+    backend = object.__new__(browser_gtk.GtkBrowserBackend)
+    backend._cairo = cairo
+    handle = types.SimpleNamespace(
+        holes=[(10, 10, 40, 40, 0), (30, 30, 40, 40, 0)], dim=(0, 0, 255, 0.5))
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 100, 100)
+    cr = cairo.Context(surface)
+
+    def page(c):
+        c.set_source_rgba(1, 0, 0, 1)
+        c.paint()
+
+    backend._paint_cut(handle, cr, page, 100, 100)
+    pixels = surface.get_data()
+
+    def alpha(x, y):
+        return pixels[y * surface.get_stride() + x * 4 + 3]
+
+    assert alpha(5, 5) == 255       # the page, under the scrim
+    assert alpha(20, 20) == 0       # inside the first hole
+    assert alpha(40, 40) == 0       # inside both holes: still cut away
+    assert alpha(60, 60) == 0       # inside the second hole

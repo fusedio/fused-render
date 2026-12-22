@@ -560,8 +560,8 @@ class GtkBackend:
         self._browsers.append(browser)
         ucm.connect("script-message-received::" + bp.HANDLER_NAME,
                     lambda _m, result: self._on_host_message(win, nonce, result))
-        view.connect("decide-policy", self._on_decide_policy)
-        view.connect("create", self._on_create)
+        view.connect("decide-policy", lambda v, d, t: self._on_decide_policy(win, v, d, t))
+        view.connect("create", lambda v, a: self._on_create(win, v, a))
         view.connect("close", lambda _v: window.destroy())
         view.connect("notify::title", lambda v, _p: window.set_title(v.get_title() or "Fused Render"))
         view.connect("permission-request", self._on_permission)
@@ -674,8 +674,21 @@ class GtkBackend:
             body = browser_gtk.strip_nonce(browser_gtk.message_text(result), nonce)
         except Exception:  # noqa: BLE001 - not a string: dropped like any malformed message
             return
-        if body is not None and win.tabs is not None:
-            win.tabs.message(body)
+        if body is None or win.tabs is None:
+            return
+        # Only the app's own document is the controller: a page the shell
+        # navigated to also runs the nonce script and can read the nonce.
+        if not self._is_own_uri(win.view.get_uri()):
+            return
+        win.tabs.message(body)
+
+    def _is_own_uri(self, uri) -> bool:
+        parts = urlsplit(uri or "")
+        try:
+            port = parts.port
+        except ValueError:
+            return False
+        return window_policy.is_own_origin(parts.hostname, port, self._host().port)
 
     def _on_host_load(self, win: _Win, event) -> None:
         if event == self.tk.WebKit2.LoadEvent.COMMITTED and win.tabs is not None:
@@ -707,7 +720,7 @@ class GtkBackend:
             return False
         return True
 
-    def _on_decide_policy(self, view, decision, decision_type) -> bool:
+    def _on_decide_policy(self, win: _Win, view, decision, decision_type) -> bool:
         wk = self.tk.WebKit2
         host = self._host()
         T = wk.PolicyDecisionType
@@ -726,7 +739,8 @@ class GtkBackend:
                 decision.use()
             else:
                 decision.ignore()
-                host.popup(url, verdict)
+                if not self._open_in_tab(win, url, verdict):
+                    host.popup(url, verdict)
             return True
         if decision_type == T.RESPONSE:
             if not decision.is_main_frame_main_resource():
@@ -742,13 +756,20 @@ class GtkBackend:
             return True
         return False
 
-    def _on_create(self, view, navigation_action):
+    @staticmethod
+    def _open_in_tab(win: _Win, url: str, verdict: str) -> bool:
+        """An external web link goes to a browser tab of this window when
+        browser tabs are on; False leaves it to the system browser."""
+        return (verdict == "open_external" and win.tabs is not None
+                and win.tabs.open_tab(url))
+
+    def _on_create(self, win: _Win, view, navigation_action):
         # window.open() / target=_blank that did not pass through decide-policy:
         # route it by the same rule, never hand WebKit a second web view.
         url = navigation_action.get_request().get_uri()
         host = self._host()
         verdict = map_new_window(url, host.port)
-        if verdict != "ignore":
+        if verdict != "ignore" and not self._open_in_tab(win, url, verdict):
             host.popup(url, verdict)
         return None
 

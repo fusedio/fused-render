@@ -58,6 +58,7 @@ interface Rig {
   tool: AnnTool;
   pointOnly?: boolean;
   picker?: AnnPicker | null;
+  epoch?: number;
   open: boolean;
   opened: Array<{ x: number; y: number; anchor: AnnAnchor }>;
   marked: AnnAnchor[];
@@ -79,6 +80,7 @@ function deps(state: Rig) {
       tool: () => state.tool,
       pointOnly: () => !!state.pointOnly,
       pick: () => state.picker ?? null,
+      epoch: () => state.epoch ?? 0,
       composerOpen: () => state.open,
       hl: () => hl,
       onDoneChord: () => {},
@@ -562,6 +564,41 @@ describe("what a click pins (T:8616-8698)", () => {
       expect(r.state.marked).toHaveLength(1);
       expect(r.state.marked[0].anchorPath).toBe(found.path);
       expect(r.state.opened).toHaveLength(0);
+    });
+
+    test("a later point click outdates a pick still pending", async () => {
+      let answer: (el: AnnPicked | null) => void = () => {};
+      const r = rig({ picker: () => new Promise((res) => (answer = res)) });
+      click(r);
+      click(r, { altKey: true, clientX: 90, clientY: 99 });
+      expect(r.state.opened).toHaveLength(1);
+      answer(found);
+      await settle();
+      expect(r.state.opened).toHaveLength(1);
+      expect(r.state.opened[0].anchor).toEqual({ kind: "point", x: 90, y: 99 });
+    });
+
+    test("an answer from an earlier round (disarmed and armed again) makes no note", async () => {
+      let answer: (el: AnnPicked | null) => void = () => {};
+      const r = rig({ epoch: 1, picker: () => new Promise((res) => (answer = res)) });
+      click(r);
+      r.state.epoch = 2;
+      answer(null);
+      await settle();
+      expect(r.state.opened).toHaveLength(0);
+      expect(r.state.markedPoints).toHaveLength(0);
+    });
+
+    test("a walkthrough keeps every click while an earlier pick is pending", async () => {
+      const answers: Array<(el: AnnPicked | null) => void> = [];
+      const r = rig({ recording: true, picker: () => new Promise((res) => answers.push(res)) });
+      click(r);
+      click(r, { clientX: 50 });
+      answers[0](null);
+      answers[1](found);
+      await settle();
+      expect(r.state.markedPoints).toHaveLength(1);
+      expect(r.state.marked).toHaveLength(1);
     });
 
     test("an answer that arrives after the round ended makes no note", async () => {
