@@ -295,6 +295,9 @@ def test_listen_tools_are_offered_only_with_their_stamp(tmp_path):
         tools = {t["name"]: t for t in s.call("tools/list")["result"]["tools"]}
         assert "browser_listen" in tools and "browser_transcript" in tools
         assert "never speak" in tools["browser_listen"]["description"]
+        # Part of "sit in on this call" (D1769): one short line, the live view, words over screenshots.
+        assert "join" in tools["browser_listen"]["description"] and "one short line" in tools["browser_listen"]["description"]
+        assert "not from screenshots" in tools["browser_transcript"]["description"]
         _call(s, "browser_transcript", {"since": 3})
         assert stub.requests[-1][0] == "/api/browser/listen"
         assert stub.requests[-1][2] == {"op": "transcript", "since": 3, "chat": "sess-1"}
@@ -321,6 +324,7 @@ def test_only_the_transcript_is_pre_allowed_and_only_with_the_preference(monkeyp
         assert "browser_listen" not in allowed
         prompt = argv[argv.index("--append-system-prompt") + 1]
         assert ("browser_listen" in prompt) is on
+        assert ("one short line" in prompt and "screenshot only when they ask" in prompt) is on
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="AVFoundation")

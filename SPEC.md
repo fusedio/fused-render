@@ -15583,10 +15583,12 @@ nothing of this section is drawn.
   try. It folds to one line (dot · Listening · time · last words); each new
   listen opens unfolded. It also says "Starting to listen…" with what it
   waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
-  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` turns it on only through the
-  approval card; `browser_transcript` (final lines `{id, time, who, text}`
+  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on
+  or listen to a call) turns it on only through the approval card, the live
+  view opens by itself and the chat answers in one short line; `browser_transcript` (final lines `{id, time, who, text}`
   after `since`, plus the words being heard now) needs no card and is refused
-  while the switch is off. Claude only listens and shows things: it never
+  while the switch is off; while listening the chat answers questions about
+  the call from it and takes a screenshot only when asked about the screen. Claude only listens and shows things: it never
   speaks into the call or posts in its chat; telling the others is not built
   (one hook, `tell_others_on_call`). Final lines are appended to
   `<workspace>/browser/<Profile>/calls/<date>-<site>.md`. Privacy: audio

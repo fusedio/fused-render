@@ -2977,9 +2977,11 @@ def _browser_note(backend: str = "") -> str:
             % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
                else "WebSearch and WebFetch are")
             # D1764: one sentence, only where the listen tools are offered.
-            + (" When the person asks you to sit in on a call in a browser tab, turn on "
-               "browser_listen and follow it with browser_transcript; only listen and show "
-               "them things, never speak or post in the call." if _listen_tools_supported() else ""))
+            + (" When the person asks you to join, sit in on or listen to a call in a browser "
+               "tab, call browser_listen and reply in one short line; then answer questions about "
+               "the call from browser_transcript, with a screenshot only when they ask about what "
+               "is on screen. Only listen and show them things, never speak or post in the call."
+               if _listen_tools_supported() else ""))
 
 
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.

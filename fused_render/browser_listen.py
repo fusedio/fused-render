@@ -1244,5 +1244,6 @@ def tool(body: dict, main=None) -> dict:
         raise Refused(out["error"], 409)
     drive._bind(chat, tab)
     return {"listening": out["state"] == LISTENING, **out,
-            "note": ("The person sees that you are listening. Read what is said with "
-                     "browser_transcript (pass next_since back as since).")}
+            "note": ("The person sees a live view of what you hear. Tell them in one short line "
+                     "that you are listening; answer questions about the call from browser_transcript "
+                     "(pass next_since back as since), not from screenshots.")}
