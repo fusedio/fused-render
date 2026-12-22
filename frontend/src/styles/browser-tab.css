@@ -380,9 +380,10 @@
    listen" with the error line beside it — and a press turns it off. Its dot
    is shared with the panel's row (workspace.css `.ws-panel-listen`). */
 .browser-listen-line {
-  /* Gives way before the address field does. */
+  /* Its line gives way before the address field does; the pill never does
+     (min-content = the pill alone: the line's text may shrink to nothing). */
   flex: 0 4 auto;
-  min-width: 0;
+  min-width: min-content;
   display: flex;
   align-items: center;
   gap: 6px;
