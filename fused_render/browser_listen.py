@@ -16,7 +16,11 @@ PRIVACY (hard rules; SPEC BT-26 repeats them):
   * the switch is per tab, held in memory: it never persists across
     restarts, and goes off when the tab closes, leaves the site it was turned
     on for, or the person turns it off;
-  * nothing records while the `browser_listen_enabled` preference is off.
+  * nothing records while the `browser_listen_enabled` preference (or
+    Browser tabs) is off: either going off ends every tab's listening at
+    once (`stop_if_disabled`, called by the preference write and by a
+    watchdog that re-reads the preferences every second), the recogniser
+    killed rather than finalized, and the transcript refused.
 The person owns the transcript: final lines are appended to
 `<workspace>/browser/<Profile>/calls/<date>-<site>.md`.
 
@@ -83,8 +87,8 @@ _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
 def enabled() -> bool:
     """The preference (`browser_listen_enabled`, default off) with Browser
-    tabs on. Read each time: switching it off stops nothing by itself, but
-    nothing new starts."""
+    tabs on. Read each time; switching either off ends every session
+    (`stop_if_disabled`)."""
     try:
         from fused_render.shell import prefs
 
@@ -418,6 +422,17 @@ class AppleRecognizer:
 
         threading.Thread(target=reap, name="listen-stt-reap", daemon=True).start()
 
+    def kill(self) -> None:
+        """Stop now, finalizing nothing (the preference went off)."""
+        with self._lock:
+            proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
 
 #: Swapped by tests (a stub recogniser, a wav-fed microphone).
 FACTORIES = {"recognizer": AppleRecognizer, "tab": TabSource, "mic": MicSource}
@@ -445,6 +460,9 @@ class Session:
         self._recs: dict = {}
         self._clock0: dict = {}
         self._closed = False
+        #: Closed because listening is no longer allowed: not a word more
+        #: is kept, not even the recognisers' last lines.
+        self._hard = False
 
     # -- running
     def start(self) -> None:
@@ -532,7 +550,7 @@ class Session:
     # -- segments
     def _segment(self, who: str, start_s: float, end_s: float, text: str, final: bool) -> None:
         text = _clean(text)
-        if not text or self._closed and not final:
+        if not text or self._hard or self._closed and not final:
             return
         t = self._clock0.get(who, self.started) + max(0.0, start_s)
         seg = {"t": round(t, 2), "who": who, "text": text, "final": final}
@@ -611,11 +629,15 @@ class Session:
         except Exception:  # noqa: BLE001 — no AppKit (tests): nothing to tell
             pass
 
-    def close(self, reason: str) -> None:
+    def close(self, reason: str, hard: bool = False) -> None:
+        """Off: the sources stop; the recognisers finalize their last lines
+        into the file, or with ``hard`` (the preference went off) are killed
+        and nothing more is kept."""
         with self._lock:
             if self._closed:
                 return
             self._closed = True
+            self._hard = hard
         for src in self._sources:
             try:
                 src.stop()
@@ -625,7 +647,7 @@ class Session:
         # still land in the file (the session is closed for everything else).
         for rec in self._recs.values():
             try:
-                rec.close()
+                ((hard and getattr(rec, "kill", None)) or rec.close)()
             except Exception:  # noqa: BLE001
                 logger.debug("listen: a recogniser did not close", exc_info=True)
         with self._lock:
@@ -691,6 +713,7 @@ def start(owner, vid: str, by: str = "person") -> dict:
         entry = owner._views.get(vid)
         session = Session(owner, vid, url, getattr(entry, "profile", None), by)
         _SESSIONS[(id(owner), vid)] = session
+    _ensure_watch()
     session._set(STARTING, None)
     try:
         session.start()
@@ -711,6 +734,56 @@ def stop(owner, vid: str, reason: str = "off") -> bool:
     return True
 
 
+def stop_all(reason: str = "off", hard: bool = False) -> int:
+    """Every tab's switch off, in every window. Any thread. Returns how many."""
+    with _LOCK:
+        sessions = list(_SESSIONS.values())
+        _SESSIONS.clear()
+    for session in sessions:
+        try:
+            session.close(reason, hard=hard)
+        except Exception:  # noqa: BLE001 — the others still stop
+            logger.debug("listen: a session did not close", exc_info=True)
+    return len(sessions)
+
+
+def stop_if_disabled() -> int:
+    """The preference or Browser tabs is off: every session ends now, hard
+    (SPEC BT-26: nothing records while it is off). Any thread."""
+    if enabled():
+        return 0
+    return stop_all("preference off", hard=True)
+
+
+#: How often the watchdog re-reads the preferences while a tab listens (a
+#: write from another process, or one that missed the direct call).
+WATCH_S = 1.0
+_WATCH: dict = {"thread": None}
+
+
+def _watch() -> None:
+    while True:
+        time.sleep(WATCH_S)
+        with _LOCK:
+            if not _SESSIONS:
+                _WATCH["thread"] = None
+                return
+        try:
+            stop_if_disabled()
+        except Exception:  # noqa: BLE001 — the watchdog never dies on one bad read
+            logger.debug("listen: watchdog step failed", exc_info=True)
+
+
+def _ensure_watch() -> None:
+    with _LOCK:
+        t = _WATCH["thread"]
+        if t is not None and t.is_alive():
+            return
+        t = threading.Thread(target=_watch, name="listen-watch", daemon=True)
+        _WATCH["thread"] = t
+    t.start()
+
+
 def view_closed(owner, vid: str) -> None:
     """The tab is closing (or its window): its switch goes off for good."""
     stop(owner, vid, "closed")
@@ -719,7 +792,10 @@ def view_closed(owner, vid: str) -> None:
 def transcript(owner, vid: str, since: int = 0) -> dict:
     """What the chat reads (`browser_transcript`): the final lines after id
     ``since`` and the words being heard now, while the switch is on. Off is a
-    refusal: no text reaches the model then."""
+    refusal: no text reaches the model then, nor while the preference or
+    Browser tabs is off (which ends the session too)."""
+    if stop_if_disabled() or not enabled():
+        return {"error": NOT_ENABLED}
     session = session_of(owner, vid)
     if session is None or session.state == OFF:
         return {"error": OFF_NOTE}

@@ -2178,6 +2178,15 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 AppHelper.callAfter(mod.stop_learning)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
+    if body.get("browser_listen_enabled") is False or body.get("browser_tabs_enabled") is False:
+        # Listening off (SPEC BT-26: nothing records while it is off): every
+        # tab's switch goes off now, capture and recogniser with it (D1764).
+        mod = sys.modules.get("fused_render.browser_listen")
+        if mod is not None:
+            try:
+                mod.stop_if_disabled()
+            except Exception:  # noqa: BLE001 — its watchdog stops them within a second anyway
+                pass
     if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
         # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.
         _start_canvases_on_for_experts()

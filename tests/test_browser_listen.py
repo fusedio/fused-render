@@ -41,6 +41,9 @@ class _Rec:
     def close(self):
         self.closed = True
 
+    def kill(self):
+        self.killed = self.closed = True
+
 
 class _Src:
     made: list = []
@@ -421,3 +424,88 @@ def test_a_helper_that_dies_without_a_word_is_an_error(tmp_path, monkeypatch):
     rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append(st), got.set()))
     rec.start()
     assert got.wait(10) and states == ["error"]
+
+
+# ---- turning the preference (or Browser tabs) off mid-call (SPEC BT-26) -------
+
+
+def test_the_preference_going_off_ends_every_session_at_once(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    a, b = _Owner(), _Owner("https://zoom.us/j/1")
+    bl.start(a, "w1")
+    bl.start(b, "w1")
+    tab_rec = _Rec.made[0]
+    tab_rec.on_segment(0.0, 1.0, "before", True)
+    assert bl.stop_if_disabled() == 0 and len(bl._SESSIONS) == 2
+    on["v"] = False
+    assert bl.stop_if_disabled() == 2
+    assert not bl._SESSIONS
+    assert all(s.stopped for s in _Src.made)
+    assert all(getattr(r, "killed", False) for r in _Rec.made)   # ended, not finalized
+    # Nothing more is kept: a last word the helper still prints goes nowhere.
+    tab_rec.on_segment(0.0, 2.0, "after the switch", True)
+    text = "".join(f.read_text() for f in (listen / "calls").glob("*.md"))
+    assert "before" in text and "after the switch" not in text
+    assert bl.transcript(a, "w1") == {"error": bl.NOT_ENABLED}
+
+
+def test_the_transcript_is_refused_and_the_session_ended_when_the_preference_is_off(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    owner = _Owner()
+    bl.start(owner, "w1")
+    _Rec.made[0].on_segment(0.0, 1.0, "said while on", True)
+    assert bl.transcript(owner, "w1")["lines"]
+    on["v"] = False
+    assert bl.transcript(owner, "w1") == {"error": bl.NOT_ENABLED}
+    assert bl.session_of(owner, "w1") is None
+
+
+def test_the_watchdog_ends_listening_when_the_preferences_change_elsewhere(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    monkeypatch.setattr(bl, "WATCH_S", 0.05)
+    owner = _Owner()
+    bl.start(owner, "w1")
+    on["v"] = False
+    end = time.time() + 3
+    while bl._SESSIONS and time.time() < end:
+        time.sleep(0.02)
+    assert not bl._SESSIONS and _Rec.made[0].killed
+
+
+@pytest.mark.parametrize("key", ["browser_listen_enabled", "browser_tabs_enabled"])
+def test_a_preference_write_turning_either_off_stops_listening(listen, monkeypatch, tmp_path, key):
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(bl, "enabled", lambda: prefs.browser_tabs_enabled() and prefs.browser_listen_enabled())
+    monkeypatch.setattr(bl, "WATCH_S", 3600)   # the write itself must stop it
+    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_listen_enabled", True)
+    owner = _Owner()
+    bl.start(owner, "w1")
+    assert bl.session_of(owner, "w1") is not None
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    r = client.put("/api/prefs", headers={"X-Fused": "1"}, json={key: False})
+    assert r.status_code == 200
+    assert bl.session_of(owner, "w1") is None and _Rec.made[0].killed
+
+
+def test_the_listen_switch_alone_is_saved(monkeypatch, tmp_path):
+    # A PUT carrying only this key reaches the disk (its block sets `changed`).
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    for value in (True, False, True):
+        assert client.put("/api/prefs", json={"browser_listen_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_listen_enabled") is value
+        assert client.get("/api/prefs").json()["browser_listen"] == {"enabled": value}
