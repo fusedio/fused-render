@@ -248,3 +248,12 @@ describe("spotsFor / badgesFromSpots — the kept picture's two halves (WS-56)",
     expect(badgesFor(list, ctx)).toEqual(badgesFromSpots(list, spotsFor(list, ctx)));
   });
 });
+
+describe("a web page's element seen on a tab's picture (BT-13)", () => {
+  test("its badge is the centre of the box native found", () => {
+    const c = note({ anchorPath: "div:nth-of-type(1)", pickRect: { left: 100, top: 50, width: 40, height: 20 } });
+    const spots = spotsFor([c], { doc, xo: false, stage, resolve: () => null });
+    expect(spots.n).toMatchObject({ x: 120, y: 60 });
+    expect(spotsFor([{ ...c, pickRect: undefined }], { doc, xo: false, stage, resolve: () => null }).n).toBe(ANN_OFFSCREEN_DETACHED);
+  });
+});

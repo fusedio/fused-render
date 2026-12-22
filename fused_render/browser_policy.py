@@ -55,6 +55,12 @@ MAX_KEYS = 32
 MAX_SHOT = 32 * 1024 * 1024
 #: The `n` of a `shot`: a counter the page keeps.
 MAX_SEQ = 2 ** 31 - 1
+#: What a `pick` may say of one element (BT-13): the page being picked from is
+#: untrusted, so the answer is cut to these before it leaves native.
+MAX_PICK_ID = 256
+MAX_PICK_PATH = 2048
+MAX_PICK_TEXT = 80
+MAX_PICK_COORD = 1_000_000
 _PNG = b"\x89PNG\r\n\x1a\n"
 #: Standard base64 (with whole quads, checked apart): the charset is checked
 #: over the whole picture, but only its head is decoded (the PNG signature).
@@ -222,8 +228,9 @@ def parse_message(body) -> dict | None:
     ``hello`` (this document is a workspace host with browser tabs on, with
     the key combos it wants back, `combo_of`), ``bye`` (it is not), ``sync``
     (every view it wants and where), ``nav``, ``focus``, ``external``,
-    ``devtools``, ``shot`` (a picture of one view, `shot_event`) and ``key``
-    (its answer to a forwarded key press)."""
+    ``devtools``, ``shot`` (a picture of one view, `shot_event`), ``pick`` (the
+    element of one view at a point, `pick_event`) and ``key`` (its answer to a
+    forwarded key press)."""
     if not isinstance(body, str) or len(body) > MAX_BODY:
         return None
     try:
@@ -285,6 +292,18 @@ def parse_message(body) -> dict | None:
         if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_SEQ:
             return None
         return {"op": "shot", "id": vid, "n": n}
+    if op == "pick":
+        vid, n = msg.get("id"), msg.get("n")
+        if not isinstance(vid, str) or not _ID.match(vid):
+            return None
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_SEQ:
+            return None
+        x, y, w = _num(msg.get("x")), _num(msg.get("y")), _num(msg.get("w"))
+        if x is None or y is None or w is None:
+            return None
+        if not (0 <= x <= MAX_PICK_COORD and 0 <= y <= MAX_PICK_COORD and 0 < w <= MAX_PICK_COORD):
+            return None
+        return {"op": "pick", "id": vid, "n": n, "x": x, "y": y, "w": w}
     if op == "listen":
         # The tab bar's Listen switch (D1764 / SPEC BT-26).
         vid = msg.get("id")
@@ -329,6 +348,96 @@ def shot_event(vid: str, n: int, result_json, error) -> dict:
     return out
 
 
+#: The script a `pick` runs in the page's top frame: the element under the
+#: point (``x``, ``y`` in the view's own pixels, ``w`` the view's width in
+#: them, so a zoomed page maps back to CSS pixels) as a JSON string, or the
+#: string "null" when the point is on the page itself. ``path`` is the
+#: `tag:nth-of-type(n)` chain from <body> the annotation code writes
+#: (frontend ann/geometry `pathOf`); ``rect`` is the box in the view's pixels.
+_PICK_JS = r"""(function (x, y, w) {
+  try {
+    var k = w > 0 && window.innerWidth > 0 ? window.innerWidth / w : 1;
+    var el = document.elementFromPoint(x * k, y * k);
+    if (!el || el === document.body || el === document.documentElement) return "null";
+    var segs = [], node = el;
+    while (node && node !== document.body && node.nodeType === 1) {
+      var n = 1, sib = node.previousElementSibling;
+      while (sib) { if (sib.tagName === node.tagName) n++; sib = sib.previousElementSibling; }
+      segs.unshift(node.tagName.toLowerCase() + ":nth-of-type(" + n + ")");
+      node = node.parentElement;
+    }
+    var r = el.getBoundingClientRect();
+    return JSON.stringify({
+      id: el.id || "",
+      path: node === document.body ? segs.join(">") : "",
+      tag: el.tagName.toLowerCase(),
+      text: (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80),
+      rect: [r.left / k, r.top / k, r.width / k, r.height / k]
+    });
+  } catch (e) { return "null"; }
+})(%s, %s, %s)"""
+
+
+# The pick answers Element mode over a tab's picture (D1763).
+def pick_script(x: float, y: float, w: float) -> str:
+    """The JavaScript of a `pick` (`_PICK_JS`) for these numbers."""
+    return _PICK_JS % (json.dumps(float(x)), json.dumps(float(y)), json.dumps(float(w)))
+
+
+def devtools_value(result_json) -> str | None:
+    """The string a DevTools `Runtime.evaluate` (``returnByValue``) answered
+    with, or None for an error, an exception or anything but a string."""
+    if not isinstance(result_json, str) or len(result_json) > 64 * 1024:
+        return None
+    try:
+        out = json.loads(result_json)
+        result = out.get("result")
+        if out.get("exceptionDetails") is not None or not isinstance(result, dict):
+            return None
+        value = result.get("value")
+    except (ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _pick_str(value, limit: int) -> str | None:
+    return value[:limit] if isinstance(value, str) else None
+
+
+def pick_event(vid: str, n: int, value) -> dict:
+    """The answer to a `pick`: ``el`` is the element at the point
+    (``id`` and ``path`` as `pathOf` writes them — one of them non-empty —
+    ``tag``, ``text`` and ``rect`` [left, top, width, height] in the view's
+    pixels), or None when there is none (the point is on the page itself, the
+    call failed, or the answer is not what `_PICK_JS` writes). ``value`` is
+    the script's string. The page it came from is untrusted: every field is
+    checked and cut to length here."""
+    out = {"type": "pick", "id": vid, "n": n, "el": None}
+    if not isinstance(value, str) or len(value) > 16 * 1024:
+        return out
+    try:
+        raw = json.loads(value)
+    except ValueError:
+        return out
+    if not isinstance(raw, dict):
+        return out
+    ident = _pick_str(raw.get("id"), MAX_PICK_ID)
+    path = _pick_str(raw.get("path"), MAX_PICK_PATH)
+    tag = _pick_str(raw.get("tag"), 32)
+    text = _pick_str(raw.get("text"), MAX_PICK_TEXT)
+    rect = raw.get("rect")
+    if not (ident or path) or not tag or text is None:
+        return out
+    if not (isinstance(rect, list) and len(rect) == 4):
+        return out
+    nums = [_num(v) for v in rect]
+    if any(v is None or abs(v) > MAX_PICK_COORD for v in nums):
+        return out
+    out["el"] = {"id": ident or "", "path": path or "", "tag": tag, "text": text,
+                 "rect": nums}
+    return out
+
+
 def event_script(detail: dict) -> str:
     """The JavaScript that hands ``detail`` to the host's top document as a
     `NATIVE_EVENT`. ``json.dumps`` escapes every non-ASCII character and
@@ -348,11 +457,14 @@ def state_event(vid: str, url, title, loading, back, forward) -> dict:
             "back": bool(back), "forward": bool(forward)}
 
 
-def hello_event(profiles: bool) -> dict:
+def hello_event(profiles: bool, pick: bool = False) -> dict:
     """The answer to the host's `hello`. ``profiles``: this engine keeps each
     browser profile's cookies apart (D1741 / SPEC BT-15); False = every tab
-    shares the global store whatever profile it names."""
-    return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles)}
+    shares the global store whatever profile it names. ``pick``: this engine
+    answers a `pick` (SPEC BT-13); False = a comment round on a tab's picture
+    makes only spots."""
+    return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles),
+            "pick": bool(pick)}
 
 
 def open_event(url, view: str | None, source: str | None, profile: str | None = None,

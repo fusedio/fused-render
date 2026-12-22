@@ -1722,7 +1722,7 @@ export interface Prefs {
   canvas_shot?: { slow_fallback: boolean };
   // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
   // default). Optional: absent (older server) reads as off.
-  browser_tabs?: { enabled: boolean };
+  browser_tabs?: { enabled: boolean; linux?: boolean };
   // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
   browser_learn?: { enabled: boolean };
   // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1764; off by default).

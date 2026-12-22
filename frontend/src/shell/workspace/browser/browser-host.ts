@@ -189,6 +189,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // Native's hello said whether it keeps profiles apart (D1741); null until
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
+  private nativePick = false;
 
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
@@ -382,6 +383,11 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "shot":
         if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
         return;
+      case "pick":
+        if (Number.isInteger(cmd.n) && cmd.n >= 0 && [cmd.x, cmd.y, cmd.w].every(Number.isFinite) && cmd.w > 0) {
+          postBrowserNative({ op: "pick", id, n: cmd.n, x: cmd.x, y: cmd.y, w: cmd.w });
+        }
+        return;
       case "listen":
         postBrowserNative({ op: "listen", id, on: cmd.on === true });
         return;
@@ -409,6 +415,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   profilesNative(): boolean | null {
     return this.nativeProfiles;
+  }
+
+  pickNative(): boolean {
+    return this.nativePick;
   }
 
   /** A profile was deleted (D1741): its tabs in this window close. */
@@ -462,6 +472,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.closedEarly.clear();
         // …and says whether it keeps profiles apart: every page hears it.
         this.nativeProfiles = e.profiles;
+        this.nativePick = e.pick;
         for (const at of this.ports.values()) {
           try {
             at.win.dispatchEvent(new (at.win as Window & typeof globalThis).Event(BROWSER_PROFILES_NATIVE_EVENT));

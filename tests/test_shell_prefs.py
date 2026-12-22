@@ -1565,11 +1565,28 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
 
 
+def test_browser_tabs_linux_flag_follows_native_windows(tmp_path, monkeypatch):
+    """The Settings row on Linux: offered while the app's native windows are
+    in use, and only on Linux."""
+    client, _home = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(prefs_mod, "_native_windows_state",
+                        lambda: {"enabled": True, "available": True})
+    monkeypatch.setattr("sys.platform", "linux")
+    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is True
+    monkeypatch.setattr(prefs_mod, "_native_windows_state",
+                        lambda: {"enabled": False, "available": True})
+    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is False
+    monkeypatch.setattr(prefs_mod, "_native_windows_state",
+                        lambda: {"enabled": True, "available": True})
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is False
+
+
 def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
     """Web links as browser tabs: same opt-in idiom — only a
     stored `true` is on — and /api/config carries it."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["browser_tabs"] == {"enabled": False}
+    assert client.get("/api/prefs").json()["browser_tabs"] == {"enabled": False, "linux": False}
     body = client.put("/api/prefs", json={"browser_tabs_enabled": True},
                       headers=FUSED).json()
     assert body["browser_tabs"]["enabled"] is True
