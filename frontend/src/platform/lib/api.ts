@@ -4137,6 +4137,8 @@ export interface ClaudeSessionLiveness {
   mtime: number;
   size: number;
   running: boolean;
+  /** Revision of the session's ended-call lines; absent = 0. */
+  calls?: number;
 }
 
 export function getClaudeSessionLiveness(

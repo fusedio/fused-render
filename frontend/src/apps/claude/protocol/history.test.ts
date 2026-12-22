@@ -78,6 +78,19 @@ describe("historyToTurns", () => {
     expect(turns[1]).toEqual({ role: "compact", key: "h:1", text: "bare" });
   });
 
+  test("a call row becomes a markdown ☎ note, never an assistant turn", () => {
+    const line = "Call on meet.google.com · 12 min · [Transcript](/Users/a/call%201.md) · [Notes](/Users/a/call%201-notes.md)";
+    const turns = historyToTurns({
+      turns: [
+        { role: "call", text: line, at: 1700000000, uuid: "call:abc" },
+        { role: "call", text: "Call on zoom.us · 1 min" },
+      ],
+      transcript: stat,
+    });
+    expect(turns[0]).toEqual({ role: "note", key: "call:abc", text: line, glyph: "\u260e", md: true });
+    expect(turns[1]).toEqual({ role: "note", key: "h:1", text: "Call on zoom.us · 1 min", glyph: "\u260e", md: true });
+  });
+
   test("segments ride along only when the turn had any (agent.py:5041)", () => {
     const turns = historyToTurns({
       turns: [

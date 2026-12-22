@@ -87,6 +87,7 @@ def listen(monkeypatch, tmp_path):
     _Src.made.clear()
     monkeypatch.setattr(bl, "FACTORIES", {"recognizer": _Rec, "tab": _Src, "mic": _Src})
     monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl, "END_SPAWN", lambda fn: fn())
     monkeypatch.setattr(bl.Session, "_file_path", lambda self: str(tmp_path / "calls" / ("call-%s.md" % self.site)))
     bl._SESSIONS.clear()
     yield tmp_path
@@ -964,3 +965,168 @@ def test_the_speaker_adapter_runs_in_an_isolated_world_and_is_made_again(monkeyp
     assert bl.TabSource(owner, "w1", "example.com", lambda pcm: None, lambda why: None)._speakers() is None
     for part in ("MutationObserver", "getComputedStyle", "joined", "(you|du"):
         assert part in bl.speaker_js("meet.google.com"), part
+
+
+# ---- the one end path (D1792/D1794) -------------------------------------------------------------
+
+
+def _offs(seen):
+    return [e for e in seen if e.get("type") == "state" and e.get("state") == "off"]
+
+
+@pytest.mark.parametrize("end, reason, hard", [
+    (lambda o: bl.stop(o, "w1", "off"), "off", False),                                  # Stop / the chat's tool
+    (lambda o: bl.view_closed(o, "w1"), "closed", False),                               # the tab closed
+    (lambda o: bl.session_of(o, "w1")._left("closed"), "closed", False),                # the page went away
+    (lambda o: bl.session_of(o, "w1")._left("moved"), "left the page", False),          # another site
+    (lambda o: bl.session_of(o, "w1")._left("call"), "left the call", False),           # not the call page
+    (lambda o: bl.session_of(o, "w1")._left("ended"), "call ended", False),             # the call ended on its page
+    (lambda o: bl.stop_all("preference off", hard=True), "preference off", True),       # a preference went off
+])
+def test_every_way_listening_ends_goes_through_one_end_with_the_calls_facts(listen, monkeypatch, end, reason, hard):
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+    owner = _Owner()
+    owner.view_state = lambda vid: {"url": owner.url, "chat": "s42"} if vid in owner._views else None
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        bl.start(owner, "w1")
+        _Rec.made[0].on_segment(0.0, 1.0, "Hello there", True)
+        end(owner)
+        offs = _offs(seen)
+        assert len(offs) == 1 and offs[0]["reason"] == reason and offs[0]["hard"] is hard
+        assert offs[0]["chat"] == "s42" and offs[0]["lines"] == 1 and offs[0]["file"].endswith(".md")
+        assert isinstance(offs[0]["ended"], float)
+        assert bl.session_of(owner, "w1") is None
+        end_again = bl.stop(owner, "w1")
+        assert end_again is False and len(_offs(seen)) == 1                     # once
+    finally:
+        unsubscribe()
+
+
+def test_stopping_writes_the_words_still_being_heard_before_the_end(listen):
+    owner = _Owner()
+    at_end = []
+
+    def on_event(e):
+        if e.get("type") == "state" and e.get("state") == "off":
+            at_end.append((e, open(e["file"], encoding="utf-8").read()))
+
+    unsubscribe = bl.subscribe(on_event)
+    try:
+        bl.start(owner, "w1")
+        tab_rec, mic_rec = _Rec.made
+        tab_rec.on_segment(0.0, 1.0, "First line.", True)
+        mic_rec.on_segment(2.0, 3.0, "and the last thing I was say", False)
+        bl.stop(owner, "w1")
+    finally:
+        unsubscribe()
+    (ev, text), = at_end
+    # The file is complete BEFORE the end is told (the notes read it then).
+    assert "**Others:** First line." in text and "**You:** and the last thing I was say" in text
+    assert ev["lines"] == 2
+
+
+def test_the_end_waits_for_the_recognisers_last_lines(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec = _Rec.made[0]
+    waited = []
+
+    def wait(timeout):
+        waited.append(timeout)
+        tab_rec.on_segment(0.0, 1.0, "final words from the helper", True)
+
+    tab_rec.wait = wait
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        bl.stop(owner, "w1")
+    finally:
+        unsubscribe()
+    assert waited and 0 < waited[0] <= bl.FLUSH_S
+    assert _offs(seen)[0]["lines"] == 1
+    assert "final words from the helper" in list((listen / "calls").glob("*.md"))[0].read_text()
+
+
+def test_a_preference_off_drops_the_words_being_heard(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    _Rec.made[0].on_segment(0.0, 1.0, "kept", True)
+    _Rec.made[1].on_segment(0.0, 1.0, "half a sentence", False)
+    bl.stop_all("preference off", hard=True)
+    text = list((listen / "calls").glob("*.md"))[0].read_text()
+    assert "kept" in text and "half a sentence" not in text
+
+
+def test_a_preference_going_off_during_the_flush_is_hard(listen, monkeypatch):
+    owner = _Owner()
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        bl.start(owner, "w1")
+        _Rec.made[0].on_segment(0.0, 1.0, "kept", True)
+        _Rec.made[1].on_segment(0.0, 1.0, "half", False)
+        _Rec.made[0].wait = lambda t: monkeypatch.setattr(bl, "enabled", lambda: False)
+        bl.stop(owner, "w1")
+    finally:
+        unsubscribe()
+    assert _offs(seen)[0]["hard"] is True
+    assert "half" not in list((listen / "calls").glob("*.md"))[0].read_text()
+
+
+def test_page_left_names_why_the_tab_is_not_the_call_any_more():
+    meet = "https://meet.google.com/abc-defg-hij"
+    assert bl.page_left(meet, None, "meet.google.com") == "closed"
+    assert bl.page_left(meet, "https://example.com/", "meet.google.com") == "moved"
+    assert bl.page_left(meet, "about:blank", "meet.google.com") == "moved"
+    assert bl.page_left(meet, "https://meet.google.com/", "meet.google.com") == "call"
+    assert bl.page_left(meet, "https://meet.google.com/xyz-abcd-efg", "meet.google.com") == "call"
+    assert bl.page_left(meet, meet + "?authuser=0", "meet.google.com") is None
+    # Not started on a call page, or a site with no call pages: only the site counts.
+    assert bl.page_left("https://meet.google.com/", "https://meet.google.com/landing", "meet.google.com") is None
+    assert bl.page_left("https://zoom.us/j/1", "https://zoom.us/other", "zoom.us") is None
+
+
+def test_the_call_ends_on_its_page_only_after_people_were_there_and_audio_stopped():
+    p = bl.CallPresence(gone_s=8)
+    assert not p.step(0, 0, 0, 0)                     # never saw anyone: a changed layout never ends it
+    assert not p.step(1, 3, 1, 1)
+    assert not p.step(2, 0, 1, 0)                     # tiles gone but audio still arriving
+    assert not p.step(3, 0, 0, 0) and not p.step(10, 0, 0, 0)
+    assert p.step(11.5, 0, 0, 0)                      # 8 s empty and silent
+    assert not p.step(12, "x", 0, 0)
+    assert not p.step(13, 2, 0, 0) and not p.step(14, 0, 0, 0)   # back in a call: the clock restarts
+
+
+def test_the_adapters_word_that_the_call_ended_stops_listening(listen, monkeypatch):
+    owner = _Owner()
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        bl.start(owner, "w1")
+        s = bl.session_of(owner, "w1")
+        s._presence = bl.CallPresence(gone_s=0)
+        s._on_tab_info({"spk": {"tiles": 2}, "remote": 1, "sending": 1})
+        assert bl.session_of(owner, "w1") is s
+        s._on_tab_info({"spk": {"tiles": 0}, "remote": 0, "sending": 0})
+        assert bl.session_of(owner, "w1") is None and _offs(seen)[0]["reason"] == "call ended"
+    finally:
+        unsubscribe()
+
+
+def test_the_speaker_adapter_reports_its_tile_count():
+    js = bl.speaker_js("meet.google.com")
+    assert "tiles: nTiles" in js and "nTiles = ts.length" in js
+
+
+def test_the_tab_source_ends_when_the_page_leaves_the_call(monkeypatch):
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+    owner = _DevOwner(url="https://meet.google.com/abc-defg-hij")
+    left = []
+    src = bl.TabSource(owner, "w1", "meet.google.com", lambda pcm: None, left.append)
+    src._start_url = "https://meet.google.com/abc-defg-hij"
+    assert src._page_check() is True
+    owner.url = "https://meet.google.com/"
+    src._page_next = 0
+    assert src._page_check() is False and left == ["call"]

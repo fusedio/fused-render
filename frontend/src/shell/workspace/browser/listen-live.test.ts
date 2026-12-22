@@ -60,5 +60,7 @@ describe("the ended call's line (D1792)", () => {
     expect(callNotesLine("summarising")).toBe("Writing notes…");
     expect(callNotesLine("saved")).toBe("Notes saved");
     expect(callNotesLine("pending")).toBe("Summary pending");
+    expect(callNotesLine("short")).toBe("Too short to summarise");
+    expect(callNotesLine("off")).toBe("Not summarised");
   });
 });

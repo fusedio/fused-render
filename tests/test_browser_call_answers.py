@@ -404,4 +404,4 @@ def test_call_chat_and_notes_events_check_their_fields():
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
     ev = bp.call_notes_event("v1", "weird", "meet.google.com", "/x-notes.md", "s1", 1)
     assert ev == {"type": "call-notes", "id": "v1", "state": "pending", "site": "meet.google.com",
-                  "path": "/x-notes.md", "chat": "s1", "shown": True}
+                  "path": "/x-notes.md", "transcript": "", "chat": "s1", "shown": True}

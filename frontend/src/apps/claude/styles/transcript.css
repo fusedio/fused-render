@@ -836,6 +836,18 @@
 .chat-root .turn.note .eye {
   color: var(--c-dim);
 }
+/* A markdown note (an ended call's line): one compact row, no block margins. */
+.chat-root .turn.note.is-md {
+  align-items: center;
+}
+.chat-root .turn.note.is-md .eye {
+  display: inline-flex;
+}
+.chat-root .turn.note .note-md,
+.chat-root .turn.note .note-md p {
+  margin: 0;
+  min-width: 0;
+}
 
 /* ── compaction divider ─────────────────────────────────────────────────── */
 .chat-root .turn.compact {

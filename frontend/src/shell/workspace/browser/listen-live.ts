@@ -124,17 +124,20 @@ export function lastLine(pic: ListenLive | null): ListenLine | null {
 // ---- the ended call's notes (D1792 / SPEC BT-35) -----------------------------------------
 // After a call ends the live view keeps one line: "Call ended · Writing
 // notes…", then "Call ended · Notes saved" with Open notes, or "Call ended ·
-// Summary pending" with Summarise now. The newest ended call only; the view
+// Summary pending" with Summarise now ("Too short to summarise" / "Not
+// summarised" when no notes are written). The newest ended call only; the view
 // hears it from `call-notes` events, kept here (outside React state, as the
 // live picture).
 
-export type CallNotesState = "summarising" | "saved" | "pending";
+export type CallNotesState = "summarising" | "saved" | "pending" | "short" | "off";
 export interface CallNotes {
   view: string;
   site: string;
   state: CallNotesState;
-  /** The notes file. */
+  /** The notes file ("" for short/off). */
   path: string;
+  /** The call's transcript file ("" if none). */
+  transcript: string;
   chat: string;
 }
 
@@ -164,5 +167,16 @@ export function useCallNotes(): CallNotes | null {
 
 /** The ended line's words, by state. */
 export function callNotesLine(state: CallNotesState): string {
-  return state === "summarising" ? "Writing notes…" : state === "saved" ? "Notes saved" : "Summary pending";
+  switch (state) {
+    case "summarising":
+      return "Writing notes…";
+    case "saved":
+      return "Notes saved";
+    case "short":
+      return "Too short to summarise";
+    case "off":
+      return "Not summarised";
+    default:
+      return "Summary pending";
+  }
 }

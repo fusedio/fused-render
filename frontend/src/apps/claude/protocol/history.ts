@@ -108,6 +108,16 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         ...(typeof t.post_tokens === "number" ? { postTokens: t.post_tokens } : {}),
       };
     }
+    // An ended call's line — a note, never the model's prose.
+    if (t.role === "call") {
+      return {
+        role: "note" as const,
+        key: t.uuid || "h:" + i,
+        text: t.text || "",
+        glyph: "\u260e" as const,
+        md: true as const,
+      };
+    }
     if (t.stopped && i !== last && typeof console !== "undefined") {
       console.warn(
         "[chat] history carried `stopped` on turn " + i + " of " + last + "; only the last " +
