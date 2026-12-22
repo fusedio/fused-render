@@ -2105,11 +2105,15 @@ def main() -> None:
                 # tab's "Restart now", D1749): profiles go live only in a fresh
                 # process; windows come back from the snapshot, session hosts
                 # (running chats) outlive the quit.
+                from fused_render.chromium import engine_fetch
                 from fused_render.shell import browser_profiles
 
+                # …or the engine fetched into the store (D1762) waits for
+                # a process that starts on it.
                 logger.info("browser relaunch deep link: quitting to respawn with profiles")
                 begin_relaunch(quit_action=_do_quit, same_version=True,
-                               stale=browser_profiles.waiting_for_restart)
+                               stale=lambda: (browser_profiles.waiting_for_restart()
+                                              or engine_fetch.waiting_for_restart()))
                 continue
             if is_fda_relaunch_url(raw):
                 # <scheme>://relaunch?reason=fda (FdaStrip / FdaStep's
@@ -2503,6 +2507,15 @@ def main() -> None:
             mac_update.start()
         except Exception:
             logger.exception("update manager failed to start")
+        # The Chromium engine that suits this Mac, fetched once into the
+        # engine store when the app carries none (D1762; off unless its
+        # preference is on). A thread of its own; startup never waits.
+        try:
+            from fused_render.chromium import engine_fetch
+
+            engine_fetch.start_if_needed()
+        except Exception:
+            logger.exception("chromium engine fetch failed to start")
         if state["dock"] is not None:
             # AppKit is main-thread-only; this bootstrap runs on a worker. The
             # Dock loads its page off the live server now.

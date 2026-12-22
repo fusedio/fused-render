@@ -525,6 +525,14 @@ def browser_tabs_enabled() -> bool:
     return read_prefs().get("browser_tabs_enabled") is True
 
 
+def browser_engine_download_enabled() -> bool:
+    """Whether the app may fetch the Chromium engine that suits this Mac into
+    the engine store outside the app (D1762, `chromium.engines`) when the app
+    carries none that suits it. Default off: the groundwork lands dark; only
+    a stored ``true`` turns it on (no Settings row yet)."""
+    return read_prefs().get("browser_engine_download_enabled") is True
+
+
 def browser_learn_enabled() -> bool:
     """Whether the Browser expert learns from the person's own browsing in
     browser tabs (D1747, "Learn from my browsing"): default on; only a stored
@@ -1435,8 +1443,29 @@ def _chromium_windows_state() -> dict:
     target = "chromium" if enabled and engine["state"] == chromium.READY else "webkit"
     count = hooks.get("windows_not_on")
     stale = count(target) if count is not None else 0
+    download = _engine_download_state()
+    if download is not None:
+        engine = {**engine, "download": download}
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _engine_download_state() -> dict | None:
+    """The background engine fetch (D1762), only with its preference on:
+    ``{"state": idle|downloading|verifying|ready|failed, "percent",
+    "error", "offline", "restart"}`` (`restart`: the engine is ready but
+    this run's windows are not on it). None while the preference is off."""
+    from fused_render.chromium import engine_fetch, engines
+
+    if not engines.enabled():
+        return None
+    st = engine_fetch.state()
+    out = {"state": st.get("state", "idle"), "percent": st.get("percent"),
+           "error": st.get("error"), "offline": bool(st.get("offline"))}
+    out["restart"] = engine_fetch.waiting_for_restart()
+    if out["restart"]:
+        out["state"] = "ready"
+    return out
 
 
 def _native_windows_state() -> dict:
@@ -1750,6 +1779,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'browser_tabs_enabled' must be a boolean"},
                                     status_code=400)
             prefs["browser_tabs_enabled"] = value
+            changed = True
+        if "browser_engine_download_enabled" in body:
+            value = body.get("browser_engine_download_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_engine_download_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_engine_download_enabled"] = value
             changed = True
         if "browser_learn_enabled" in body:
             value = body.get("browser_learn_enabled")
@@ -2123,6 +2159,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'browser_tabs_enabled', 'browser_learn_enabled', "
+                          "'browser_engine_download_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2295,6 +2332,21 @@ def post_chromium_reopen_windows(x_fused: str | None = Header(default=None)):
     reopen = window_policy.native_hooks.get("reopen_windows")
     if reopen is None or not reopen():
         return JSONResponse({"error": "no window host in this process"}, status_code=409)
+    return _chromium_windows_state()
+
+
+@router.post("/api/prefs/chromium/engine/retry")
+def post_chromium_engine_retry(x_fused: str | None = Header(default=None)):
+    """Try the background engine fetch again (D1762): after a failure, or
+    when the person is back online. Answers the `chromium_windows` slice."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render.chromium import engine_fetch, engines
+
+    if not engines.enabled():
+        return JSONResponse({"error": "engine download is off"}, status_code=409)
+    engine_fetch.retry()
     return _chromium_windows_state()
 
 

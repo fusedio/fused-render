@@ -51,6 +51,7 @@ import { navigateUrl } from "@platform/lib/router";
 import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { engineNote, useEngineStatus } from "@platform/lib/browser-engine";
 import { displayName } from "@platform/lib/flavor";
 import type { BrowserNativeEvent } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
@@ -218,6 +219,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   iconHostRef.current = icon?.host ?? null;
 
   useDocumentTitle(title.trim() || hostOf(url) || "Browser");
+  // Without a view, the engine may still be on its way (D1762).
+  const engineStatus = useEngineStatus(!api);
 
   const send = (cmd: Parameters<WorkspaceBrowserApi["send"]>[1]) => {
     try {
@@ -951,7 +954,20 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   };
 
   let note: { title: string; line?: string; action?: { label: string; run: () => void } } | null = null;
-  if (!api) {
+  // No view here because the engine is still coming (D1762): say so, with
+  // Try again / Restart now (the D1749 relaunch) where they help.
+  const fetching = !api ? engineNote(engineStatus.engine, displayName()) : null;
+  if (fetching) {
+    note = {
+      title: fetching.title,
+      line: fetching.line,
+      ...(fetching.action === "retry"
+        ? { action: { label: "Try again", run: engineStatus.retry } }
+        : fetching.action === "restart"
+          ? { action: { label: "Restart now", run: () => restartForProfiles() } }
+          : {}),
+    };
+  } else if (!api) {
     note = {
       // True wherever the page can land without its view: a plain browser,
       // the desktop app with browser tabs switched off, a WebKit window.

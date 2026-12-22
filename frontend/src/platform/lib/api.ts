@@ -1869,6 +1869,21 @@ export interface ChromiumEngineStatus {
   state: ChromiumEngineState;
   cef_version: string | null;
   path: string | null;
+  /** "store": the engine fetched into the engine store (D1762). */
+  source?: "store";
+  /** Why the app's engine cannot be used on this Mac ("needs macOS 13.0"). */
+  reason?: string;
+  /** The background engine fetch (D1762), only with its preference on. */
+  download?: EngineDownload;
+}
+
+export interface EngineDownload {
+  state: "idle" | "downloading" | "verifying" | "ready" | "failed";
+  percent: number | null;
+  error: string | null;
+  offline: boolean;
+  /** The engine is ready, this run's windows are not on it. */
+  restart: boolean;
 }
 
 export interface ChromiumWindowsState {
@@ -2258,6 +2273,15 @@ export function putChromiumWindowsEnabled(enabled: boolean): Promise<Prefs> {
 /** Close every app window and open one Home window on the current engine. */
 export function reopenChromiumWindows(): Promise<ChromiumWindowsState> {
   return postJson<ChromiumWindowsState>("/api/prefs/chromium/reopen-windows", {});
+}
+
+export function getChromiumWindows(): Promise<ChromiumWindowsState> {
+  return getJson<ChromiumWindowsState>("/api/prefs/chromium");
+}
+
+/** Try the background engine fetch again (D1762). */
+export function retryEngineDownload(): Promise<ChromiumWindowsState> {
+  return postJson<ChromiumWindowsState>("/api/prefs/chromium/engine/retry", {});
 }
 
 export function putAppSharingEnabled(enabled: boolean): Promise<Prefs> {

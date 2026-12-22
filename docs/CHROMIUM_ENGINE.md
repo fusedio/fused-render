@@ -26,7 +26,9 @@ binary distribution `manifest.json` names), seats the output at
 `Contents/Resources/chromium-engine.json` (only bundles may sit in a Frameworks
 subdirectory: strict sealing refuses plain files there). Step 5 signs the
 engine as bundles, inside out, with Chromium's helper entitlements. Nothing is
-downloaded, pinned or published separately; the engine's version is the app's.
+downloaded, pinned or published separately; the engine's version is the app's
+(the off-by-default engine store, "Engines by macOS version" below, is the
+one exception).
 The Intel DMG ships none (the manifest pins no x86_64 CEF) and its windows stay
 WebKit; the row there reads off and disabled.
 
@@ -140,6 +142,85 @@ window): a cookie and localStorage set in profile A are absent in B and in
 the global store; a second view and a popup of A see them; they survive
 closing every A view; once A's last view closed nothing under its store is
 open and the folder deletes cleanly, a new A starting signed out.
+
+## Engines by macOS version (D1762, groundwork, off by default)
+
+The manifest's `engines` lists OUR packaged engine builds; one rule
+(`chromium.engines.choose_engine`) picks the entry whose macOS range holds the
+Mac, the highest `min_macos` first:
+
+| macOS | Engine |
+|---|---|
+| 11 and older | none: WebKit windows, no browser tabs |
+| 12, 13, 14, 15, 26 | `cef150-codecs` (its own floor, `min_macos: "12.0"`, from the built CEF) |
+
+`cef139` (`max_macos: "12"`) is chosen for 12.x only when the newest entry
+needs 13 (e.g. a CEF 158 build): setting a build's `min_macos` is the whole
+switch, no code.
+
+Where the engine comes from (`chromium.current`):
+
+1. `FUSED_RENDER_CHROMIUM_ENGINE_DIR` (dev), always;
+2. the engine inside the app, when it suits the Mac (the manifest's top-level
+   `min_macos`) and its engine.json matches: it wins;
+3. the **engine store** `<base home>/chromium/engines/<id>-<cef_version>/`,
+   only with `browser_engine_download_enabled` on and only when its
+   `record.json` names the chosen entry's exact sha256.
+
+`chromium.engine_fetch.start_if_needed()` runs after the server is up. With
+the preference on, nothing suitable on disk and the chosen entry published
+(`url`, `sha256`, `size` set; all are null today, so nothing is fetched), one
+daemon thread downloads the archive to `.partial/` (resumes with an HTTP
+Range of the same url + sha256), checks size and sha256, unpacks it with the
+tar `data` filter into `.tmp-…`, checks engine.json names the entry's CEF and
+arch, checks every bundle is validly signed with the running app's Team ID
+(when the app has one), writes `record.json`, and renames the folder into
+place. Offline it retries every minute; any failure leaves no engine folder.
+The store outlives app updates. After an engine from the store starts, other
+engines nobody used for 3 days and stale temp folders are removed (branch
+installs share the store).
+
+What the person sees (`chromium_windows.engine.download` in
+`GET /api/prefs/chromium`, `frontend/src/platform/lib/browser-engine.ts`): a
+browser tab with no view and the "Chromium engine for windows" row say
+"Getting the browser engine… N%" (Browser tabs work once it's ready.
+Everything else works now.), "You're offline" or "Couldn't get the browser
+engine" with Try again (`POST /api/prefs/chromium/engine/retry`). When it is
+ready, new windows use it at once; open windows are WebKit, so a browser tab
+says "The browser engine is ready" with Restart now (the D1749 relaunch,
+`relaunch?reason=browser`, now also taken when `engine_fetch.waiting_for_restart`)
+and the row shows its usual "Reopen windows" line.
+
+**Sandbox: an engine outside the app bundle runs unsandboxed.** Tested
+2026-12-23 on a CEF 158 build (off-screen probe, stand-in host app): a
+sandboxed helper may read only the host process's own bundle
+(`[NSBundle mainBundle]`); CEF's `main_bundle_path` does not change that. With
+the sandbox forced, every store layout failed the same way
+(`dlopen … file system sandbox blocked open()`, then
+`GPU process isn't usable. Goodbye.`): the engine flat in the store, inside an
+`.app`-style wrapper with `main_bundle_path` pointed at it, a symlink from the
+host app into the store, and loading the framework before entering the
+sandbox. A per-file read pass (`sandbox_extension_*`, private) reached the
+renderer but not the GPU or network processes. So a fetched engine is
+unsandboxed (#3113's check turns it off and logs why); sandboxed browsing
+needs the engine inside the app bundle, or the browser process moved into an
+app of its own. The same test found a bug in #3113: a non-`.app` host whose
+engine sits inside some `.app` turns the sandbox on and crashes; the check
+must compare against `[NSBundle mainBundle]` (patch handed over, not in this
+branch).
+
+**Release pipeline (described, not run).** `scripts/package_engine.sh
+ENGINE_DIR ID OUT_DIR [--url URL]` turns a signed `build.sh` output into
+`<id>-<cef>.tar.xz` (no AppleDouble files or xattrs, so the seals hold) and
+the manifest entry (sha256, size, `min_macos` from the engine's own
+Info.plist). Before upload the engine needs: every Mach-O and bundle signed
+inside out with the app's Developer ID, hardened runtime, timestamp, and the
+helper entitlements `build_dmg.sh` step 5 uses; a notarization submission of
+a zip of `FusedChromium/` (`notarytool submit --wait`). Tickets cannot be
+stapled to a tar and the download carries no quarantine flag, so Gatekeeper
+does not assess it: the app's own Team ID check is what guards it. Then
+upload the archive as a release asset, put url / sha256 / size into the
+manifest, and release the app.
 
 ## Building the engine
 
