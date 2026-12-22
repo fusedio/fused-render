@@ -228,15 +228,19 @@ def test_the_upload_refuses_the_same_people(home):
 
 # ---- the controller over DevTools ----------------------------------------------------------
 
-def test_a_tab_is_made_on_its_address_guarded_before_it_runs(rig):
+def test_a_tab_is_guarded_before_it_goes_to_its_address(rig):
     rig.sync("w1")
-    assert rig.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    # Never made on it: that request would go out before the guard stands.
+    assert rig.cdp.of("Target.createTarget") == [{"url": "about:blank", "newWindow": True}]
     rig.came("T1")
     order = [m for m, _p, s in rig.cdp.sent if s == "ST1"]
-    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger")
+    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger") < order.index("Page.navigate")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}]
     assert rig.cdp.of("Emulation.setDeviceMetricsOverride") == [
         {"width": 800, "height": 600, "deviceScaleFactor": 2.0, "mobile": False}]
-    assert not rig.cdp.of("Page.navigate")
+    for _ in range(2):
+        rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    assert len(rig.cdp.of("Page.resetNavigationHistory")) == 1  # once: no blank page behind the first
     rig.sync()  # its tab closed
     assert rig.cdp.of("Target.closeTarget") == [{"targetId": "T1"}]
 
@@ -364,7 +368,9 @@ def test_chrome_going_away_is_a_crash_its_tabs_can_reload_from(rig):
     assert rig.events[-1] == {"type": "crash", "id": "w1"}
     rig.chrome.cdp = FakeCdp()
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.chrome.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    assert len(rig.chrome.cdp.of("Target.createTarget")) == 1
+    rig.came("T1")
+    assert rig.chrome.cdp.of("Page.navigate") == [{"url": WEB}]
 
 
 def test_a_refused_leave_puts_the_bar_back(rig):
@@ -746,11 +752,17 @@ def test_a_large_selection_in_any_script_is_delivered(rig):
     assert got[-1]["r"]["value"]["t"] == text
 
 
-def test_a_tab_made_on_its_address_says_it_though_no_commit_was_told(rig):
+def test_the_blank_page_a_tab_starts_on_never_speaks_for_it(rig):
+    """The bar keeps the address asked for while it loads, and is only ever
+    put on it for good by a commit."""
     rig.sync("w1")
     rig.came("T1")
     rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
-    assert (rig.events[-1]["url"], rig.events[-1]["loading"]) == (WEB, False)
+    page = rig.host.page_of("w1")
+    assert page.loading and page.url == WEB and page.at == ""
+    rig.event("T1", "Page.frameStartedNavigating", frameId="T1", navigationType="differentDocument")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")  # stopped before it came: a blank tab
+    assert not page.loading and rig.events[-1]["url"] == "about:blank"
 
 
 def test_a_history_too_big_is_asked_once_and_moves_are_still_told(rig):
@@ -783,3 +795,16 @@ def test_a_refusal_is_never_kept_as_the_persons_own(rig):
     asked = cdp.of("Browser.setPermission")
     assert {p["permission"]["name"] for p in asked} >= {"camera", "microphone", "geolocation"}
     assert all(p["setting"] == "prompt" and "origin" not in p for p in asked)
+
+
+def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
+    rig.event("T1", "Inspector.targetCrashed")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 2 and not any(e["type"] == "crash" for e in rig.events)
+    rig.event("T1", "Inspector.targetCrashed")  # and again: told
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
+    rig.send(op="nav", id="w1", do="reload")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3

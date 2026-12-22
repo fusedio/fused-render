@@ -776,6 +776,17 @@ jobs:
             exit 1
           fi
 
+      - name: Browser tabs over a real Chrome (D1812)
+        # The one place the headless Chrome behind the tabs is run on Windows
+        # and Linux: every runner image carries one, and the first line fails
+        # the leg if that ever stops being so (the test itself would skip).
+        env:
+          FUSED_RENDER_LIVE_CHROME: "1"
+        shell: bash
+        run: |
+          python -c "from fused_render.bots.browser import find_chrome; print(find_chrome())"
+          python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs --durations=5
+
   # Does the actual wheel that ships to users install and serve? (LEAN_WHEEL_SPEC.md
   # item 4, modeled on the sibling openfused repo's `wheel` job, ci.yml:228.)
   # The artifact-presence check catches a hatch_build.py regression that

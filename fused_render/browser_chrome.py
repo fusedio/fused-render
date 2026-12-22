@@ -625,7 +625,10 @@ class Page:
         self.host, self.tabs, self.vid, self.chrome = host, tabs, vid, chrome
         self.target: str | None = None
         self.session: str | None = None
-        self.creating: str | None = None    # the address its target is being made on
+        self.creating = False               # its target is being made
+        self.fresh = False                  # made, and on the blank page it was made on
+        self.begun = False                  # a load of ours has begun in this target
+        self.again = False                  # its first page was asked for a second time
         self.children: set[str] = set()     # sessions of its other-site frames
         self.url = ""
         self.at = ""                        # the address last COMMITTED: what the tab truly shows
@@ -716,18 +719,19 @@ class Page:
         self.chrome.run(self._create)
 
     def _create(self) -> None:
-        if self.gone or self.session is not None or self.creating is not None:
+        if self.gone or self.session is not None or self.creating:
             return
         self.crashed = False
-        self.creating = self.want or "about:blank"
-        self.chrome.create(self, self.creating)
+        self.creating = self.fresh = True
+        self.again = False
+        self.chrome.create(self)
 
     def adopt(self, target: str, session: str) -> None:
-        """This page's target is attached, paused before its first request:
-        everything it must stand under is set, then it runs."""
+        """This page's target is attached and on a blank page: everything it
+        must stand under is set, then it goes to its address."""
         self.target, self.session = target, session
         self.chrome.sessions[session] = self
-        made, self.creating = self.creating, None
+        self.creating = self.begun = False
         self.applied = self.world = None
         self.looking = self.deep = False
         self.call("Page.enable")
@@ -738,9 +742,8 @@ class Page:
         self._fit()
         self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
         self.call("Runtime.runIfWaitingForDebugger")
-        want, self.want = self.want, None
-        if want and want != made:  # another address was asked for meanwhile
-            self._navigate(want)
+        if self.want:
+            self._navigate(self.want)
         if self.shown:
             self._cast()
 
@@ -1054,7 +1057,7 @@ class Page:
 
     def _nav_start(self, p: dict, session: str) -> None:
         if self._main(p, session) and not str(p.get("navigationType") or "").lower().endswith("samedocument"):
-            self.loading = True
+            self.loading = self.begun = True
             self.tabs.view_changed(self.vid)
 
     def _navigated(self, p: dict, session: str) -> None:
@@ -1065,6 +1068,9 @@ class Page:
         self.docs += 1
         self.world = None
         self.looking = self.deep = False
+        if self.fresh:
+            self.fresh = False
+            self.call("Page.resetNavigationHistory")  # no blank page behind the first one
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
         was, self.at = self.url, dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
@@ -1091,6 +1097,8 @@ class Page:
     def _stopped(self, p: dict, session: str) -> None:
         if not self._main(p, session):
             return
+        if self.fresh and not self.begun and not self.crashed:
+            return  # the blank page it was made on: its own first page is still to come
         failed, own, self.error = self.failed, self.error, ""
 
         def over(code: int = 0, text: str = "") -> None:
@@ -1099,10 +1107,8 @@ class Page:
             if failed is not None:
                 self.tabs.view_failed(self.vid, code, failed, text)
             self.loading = False
-            # A tab made on its address tells no commit of it (measured); the
-            # history below says whether that is where it got.
-            self.at = self.at or self.url
-            self.url = self.at  # a load that was stopped left the page where it was
+            if not self.crashed:  # (a reload goes where it was going)
+                self.url = self.at  # a load that was stopped left the page where it was
             self._moved()
 
         if failed is None or own:
@@ -1130,7 +1136,7 @@ class Page:
             # The blank page a tab may start on is no page to go back to.
             first = 1 if entries and entries[0].get("url") in ("", "about:blank") else 0
             self.back, self.forward = at > first, at + 1 < len(entries)
-            if at < len(entries) and not self.failed:
+            if at < len(entries) and not self.failed and not self.crashed:  # (a reload goes where it was)
                 self.title = str(entries[at].get("title") or "")
                 self.at = str(entries[at].get("url") or self.at)
                 if not self.loading:
@@ -1171,7 +1177,14 @@ class Page:
         self.opening = p.get("url")
 
     def _crash(self, _p: dict, session: str) -> None:
-        if session == self.session:
+        if session == self.session and self.fresh and not self.again and bp.is_web_url(self.url):
+            # Its renderer died before its first page came (seen on macOS, a
+            # tab opened as others close): nothing is lost, it goes once more.
+            logger.info("browser view %s: web process died before its page, once more", self.vid)
+            self.again, self.casting = True, False
+            self._navigate(self.url)
+            self._cast()
+        elif session == self.session:
             self.crashed, self.loading, self.casting = True, False, False
             self.asks.clear()
             self.tabs.view_crashed(self.vid)
@@ -1321,7 +1334,7 @@ class ProfileChrome:
         self._starting = False
         self._queue = []
         for page in list(self.pages):
-            page.loading, page.creating = False, None
+            page.loading = page.creating = False
             page.crashed = True
             page.tabs.view_crashed(page.vid)
 
@@ -1335,16 +1348,16 @@ class ProfileChrome:
         if self.stopped:
             return
         for page in list(self.pages):
-            page.target = page.session = page.creating = None
-            page.loading = page.casting = False
+            page.target = page.session = None
+            page.loading = page.casting = page.creating = False
             page.crashed = True
             page.tabs.view_crashed(page.vid)
 
-    def create(self, page: Page, url: str) -> None:
+    def create(self, page: Page) -> None:
         def made(result, error) -> None:
             tid = (result or {}).get("targetId")
             if error or not tid:
-                page.creating = None
+                page.creating = False
                 page.crashed = True
                 page.tabs.view_crashed(page.vid)
                 return
@@ -1358,7 +1371,10 @@ class ProfileChrome:
             else:
                 self._creating[tid] = page
 
-        self.cdp.call("Target.createTarget", {"url": url, "newWindow": True}, None, made)
+        # Never made on its address: Chrome sends a new target's first request
+        # before the session's `Fetch.enable` counts (measured, Chrome 159: 15
+        # of 15), so the app's own port would load and a sign-in go unasked.
+        self.cdp.call("Target.createTarget", {"url": "about:blank", "newWindow": True}, None, made)
 
     def _settle(self, page: Page, tid: str, sid: str) -> None:
         page.adopt(tid, sid)
@@ -1416,7 +1432,7 @@ class ProfileChrome:
             names = {t.get("targetId"): t.get("title") for t in (result or {}).get("targetInfos") or []}
             for page in list(self.pages):
                 title = names.get(page.target)
-                if title and title != page.title and not page.failed and not page.loading:
+                if title and title != page.title and not (page.failed or page.loading or page.crashed):
                     page.title = str(title)
                     page.tabs.view_changed(page.vid)
             self.host.loop.after(TITLES_S, self._titles)
@@ -1584,8 +1600,7 @@ class ChromeBackend:
             page.loading = True
             page.adopt(tid, sid)
         else:
-            # After the address `load` gives it in this same turn: a tab made on
-            # its page has no blank one behind it.
+            # After the address `load` gives it in this same turn.
             self.host.loop.after(0, lambda: page.gone or page.creating or page.session or page.open(None))
         return page
 
