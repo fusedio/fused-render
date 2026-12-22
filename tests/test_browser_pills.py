@@ -262,6 +262,15 @@ def test_off_with_browser_tabs_off_or_the_switch_off(client):
     assert client.put("/api/prefs", json={"browser_pills_enabled": True}, headers=H).json()["browser_pills"] == {"enabled": True}
 
 
+def test_the_pills_switch_alone_is_saved(client):
+    # A PUT carrying only this key must reach the disk (its block sets
+    # `changed`), both ways, and read back from a fresh GET.
+    for value in (False, True, False):
+        assert client.put("/api/prefs", json={"browser_pills_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_pills_enabled") is value
+        assert client.get("/api/prefs").json()["browser_pills"] == {"enabled": value}
+
+
 def test_the_local_answer_is_fast_with_many_sites():
     p = _profile()
     for i in range(300):
