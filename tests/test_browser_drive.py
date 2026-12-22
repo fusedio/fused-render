@@ -386,6 +386,7 @@ def _landing(monkeypatch, owner, on_screen, chat_tabs=None):
 
 def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
     drive._BOUND.clear()
+    drive._LOST.clear()
     owner = _Owner({"w1", "mail"})
     land = _landing(monkeypatch, owner, "mail")
     assert land("read") == "mail"                                # never bound: the tab on screen
@@ -399,6 +400,10 @@ def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
     with pytest.raises(drive.Refused):                           # that open never finished: still no tab
         drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
     owner.views.add("new")
+    for i in range(drive.MAX_BOUND + 1):                         # however many chats came since
+        drive._bind("n%d" % i, drive._Tab(owner, "new", _main))
+    with pytest.raises(drive.Refused):
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
     drive._bind("s1", drive._Tab(owner, "new", _main))
     assert land("read") == "new"
     drive._BOUND.pop("s1")                                       # another chat took it (`use_tab`)
@@ -409,10 +414,12 @@ def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
         assert str(exc.value) == said
     assert land("open", url="https://a.test/") == "new"
     drive._BOUND.clear()
+    drive._LOST.clear()
 
 
 def test_a_chat_whose_tab_closed_may_return_to_the_tab_it_started_on(monkeypatch):
     drive._BOUND.clear()
+    drive._LOST.clear()
     owner = _Owner({"home", "mail"})
     land = _landing(monkeypatch, owner, "mail", {"s1": "home"})
     drive._bind("s1", drive._Tab(owner, "w1", _main))
@@ -420,17 +427,20 @@ def test_a_chat_whose_tab_closed_may_return_to_the_tab_it_started_on(monkeypatch
         drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
     assert land("read") == "home"
     drive._BOUND.clear()
+    drive._LOST.clear()
 
 
 def test_a_new_tab_is_never_the_one_already_on_screen(monkeypatch):
-    owner = _Owner({"mail"})
-    owner.view_ids = lambda: list(owner.views)
+    owner, other = _Owner({"mail"}), _Owner({"bank"})
+    ids = iter([["mail"], ["mail"], ["mail"], ["mail", "new"]])   # the host takes a moment to make it
+    owner.view_ids = lambda: next(ids)
     owner.open_shown = lambda url: True
-    shown = iter(["mail", "mail", "new"])                        # the host takes a moment to show it
     monkeypatch.setattr(drive, "_front_window", lambda: owner)
-    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(owner, next(shown), main))
+    # The person went to another window meanwhile.
+    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(other, "bank", main))
     monkeypatch.setattr(drive.time, "sleep", lambda s: None)
-    assert drive._open_new(_main, "https://a.test/").vid == "new"
+    tab = drive._open_new(_main, "https://a.test/")
+    assert tab.owner is owner and tab.vid == "new"
 
 
 def test_bindings_are_capped_oldest_first():

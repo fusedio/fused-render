@@ -1110,8 +1110,9 @@ def _find_tab(main) -> "_Tab | None":
 
 #: chat -> (weakref to its window's `BrowserViews`, view id), newest last.
 _BOUND: dict = {}
-#: What `_BOUND` holds for a chat whose tab was closed or taken, until it has another.
-_CLOSED = (lambda: None, "")
+#: chats whose tab was closed or taken, until they have another. Never
+#: evicted: a forgotten one would act on the tab on screen.
+_LOST: set = set()
 #: chat -> when its last call ended (monotonic).
 _LAST_CALL: dict = {}
 #: chats whose tab another chat took with `use_tab`.
@@ -1120,20 +1121,21 @@ _TAKEN: set = set()
 
 def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     """The tab ``chat`` is bound to, or None (not bound). Its tab closed:
-    `_CLOSED` is held in its place (`run` keeps the chat off the tab on
+    the binding goes, the chat is `_LOST` (`run` keeps it off the tab on
     screen), and this call, unless an `open`, is refused with GONE."""
     held = _BOUND.get(chat) if chat else None
-    if held is None or held is _CLOSED:
+    if held is None:
         if chat in _TAKEN:
             _TAKEN.discard(chat)
-            _BOUND[chat] = _CLOSED  # it lost its tab: never on to the one on screen
+            _LOST.add(chat)
             if op != "open":
                 raise Refused(TAKEN, 409)
         return None
     owner = held[0]()
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
-    _BOUND[chat] = _CLOSED
+    _BOUND.pop(chat, None)
+    _LOST.add(chat)
     if op != "open":
         raise Refused(GONE, 409)
     return None
@@ -1167,6 +1169,7 @@ def _bind(chat: str, tab: "_Tab") -> None:
     _BOUND.pop(chat, None)
     _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
     _TAKEN.discard(chat)
+    _LOST.discard(chat)
     while len(_BOUND) > MAX_BOUND:
         gone = next(iter(_BOUND))
         _BOUND.pop(gone)
@@ -1441,8 +1444,6 @@ def _use_tab(main, chat: str, which) -> tuple[str, bool]:
     for c, held in list(_BOUND.items()):
         if c != chat and held[0]() is owner and held[1] == pick["_vid"]:
             _BOUND.pop(c, None)
-            if len(_TAKEN) >= MAX_BOUND:
-                _TAKEN.clear()
             _TAKEN.add(c)
     _bind(chat, tab)
     note = "Now using the tab in profile %s: %s" % (pick["profile"], pick["title"] or pick["site"] or "a blank page")
@@ -1511,9 +1512,10 @@ def _open_new(main, url: str) -> "_Tab":
     deadline = time.monotonic() + NEW_TAB_TIMEOUT_S
     while time.monotonic() < deadline:
         time.sleep(0.2)
-        tab = _find_tab(main)
-        if tab is not None and not (tab.owner is owner and tab.vid in before):
-            return tab
+        # Of the window that was asked: the person may be in another by now.
+        fresh = [v for v in main(owner.view_ids) if v not in before]
+        if fresh:
+            return _Tab(owner, fresh[-1], main)
     raise Refused("The browser tab did not open in time; try again.", 504)
 
 
@@ -1569,7 +1571,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             note = _show(main, chat)
             op = "read"
         tab = _bound_tab(main, chat, op) or _chat_tab(main, chat)
-        if tab is None and _BOUND.get(chat) is _CLOSED:
+        if tab is None and chat in _LOST:
             if op != "open":
                 raise Refused(GONE, 409)
         elif tab is None:
