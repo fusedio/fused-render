@@ -1836,6 +1836,21 @@ export default function WorkspaceHost({
       // (claude-rail `showPlaceTab`, `openPlaceAndChat`).
       if (place.side === "right") {
         takeArmedHandoff();
+        // A DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
+        // the file on the left AND the chat in the panel, the way a fresh
+        // arrival on the same URL splits (`splitArrival`) and the way the rail
+        // opens a chat by hand (`showPlaceTab` + `openChat`). Without this an
+        // in-app open of a chat door only ever swapped the panel, so a Recent
+        // chats press moved the right side and left the main pane where it was
+        // (Akshil 2026-12-22). `keep` is the file's own URL, the marker spent;
+        // `right` is the same chat view `place.view` names.
+        if (place.both) {
+          const split = splitArrival(n.url);
+          if (split.right) {
+            open(split.keep);
+            return thenLeave(openRightView(split.right));
+          }
+        }
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {

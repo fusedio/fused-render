@@ -387,20 +387,28 @@ export function Lists({
     }
     if (!task.session_id) return { href: null };
     const pane = taskPane(task, file);
-    // OPEN A RECENT CHAT AS A TAB — the LEFT pane on its file and the RIGHT
-    // Claude side on its session, the same navigation the left rail makes
-    // (Akshil, 2026-12-22). This used to open a chat about THIS pane's own file
-    // in place (a param write, no reload), which left the main pane where it was
-    // — so a recent chat from the panel changed only the right side, unlike the
-    // rail. Navigating from both arms makes "open a chat" mean the same thing
-    // everywhere. `pane || file` is the chat's own file: `taskPane` answers ""
-    // for a chat about the current file, whose path is `file`. A host with no
-    // navigator (a bare panel, no main pane to drive) still opens in place.
+    // OPEN A RECENT CHAT AS A TAB — the LEFT pane on its place and the RIGHT
+    // Claude side on its session, the same two steps the left rail takes
+    // (`showPlaceTab` + `openChat`; Akshil, 2026-12-22). This used to navigate a
+    // plain chat door, which an in-app host opens as the PANEL ONLY
+    // (`classifyNav` → `side:"right"`), so the press moved the right side and
+    // left the main pane where it was — exactly unlike the rail. `_pane=both`
+    // asks the host to split the door like a fresh arrival (WorkspaceHost
+    // openHref `both`): the place as a tab, the chat beside it.
+    //
+    // THE PLACE is the file the chat is about, or — for a chat whose target IS
+    // its folder, where `taskPane` answers "" — that project folder, so a folder
+    // chat opens its folder and not nothing. `|| file` keeps a chat about the
+    // current pane on it. A place-less chat (neither) keeps the old in-panel
+    // open, and a host with no navigator (a bare panel) opens in place too.
     //
     // THE HOP IS SEEDED so the header on the page that opens does not wait out a
     // whole `/api/tasks` round trip (800+ rows) before the top line stops saying
     // `✻ Claude`; the row IS that answer and the reader just pointed at it.
-    const href = paneChatUrl(pane || file || "", task.session_id);
+    const place = pane || task.target || task.project || file || "";
+    const href = place
+      ? paneChatUrl(place, task.session_id) + "&_pane=both"
+      : paneChatUrl(pane || file || "", task.session_id);
     if (onNavigate) {
       return {
         href,
