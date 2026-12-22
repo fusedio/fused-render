@@ -15783,7 +15783,7 @@ nothing of this section is drawn.
   voice; just under it the page's word is trusted and teaches), the page's
   name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
   GUARDRAILS (other people's biometric data):
-  * Preferences → "Remember voices across calls" (under Browser tabs; OFF
+  * Preferences → "Remember voices across calls" (under Browser, D1801; OFF
     by default; its sentence says on this Mac only, never the audio, never
     sent anywhere, and that remembering someone's voice may need their
     consent). Off: nothing is read or written; this call's signatures live
