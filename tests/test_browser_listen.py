@@ -1130,3 +1130,29 @@ def test_the_tab_source_ends_when_the_page_leaves_the_call(monkeypatch):
     owner.url = "https://meet.google.com/"
     src._page_next = 0
     assert src._page_check() is False and left == ["call"]
+
+
+# ---- control labels are never names (D1793) ----
+
+@pytest.mark.parametrize("label", ["Mute", "mute", "Unmute", "More options", "mic_off", "more_vert", "Presentation",
+                                   "MacBook Pro Microphone (Built-in)", "You", "You (You)", "Pin", "Raise hand",
+                                   "Turn off camera", "Default - AirPods", "Leave call", "keep"])
+def test_control_labels_are_not_names(label):
+    assert bl.is_control_label(label)
+    assert bl.clean_speaker_name(label) == ""
+
+
+@pytest.mark.parametrize("name", ["Surya", "Akshil Thumar", "Dr. Ana López", "Jo", "Surya (You)", "Muted Mike"])
+def test_real_names_are_kept(name):
+    assert not bl.is_control_label(name)
+    assert bl.clean_speaker_name(name) == name
+
+
+def test_page_scripts_carry_the_filter():
+    assert bl.CONTROL_LABEL in json.loads(json.dumps(bl.CONTROL_LABEL))
+    js = bl.speaker_js("meet.google.com")
+    assert js and "%CTRL%" not in js and "isCtrl" in js
+    assert "%CTRL%" not in bl.HOOK_JS
+
+
+# No DOM harness exists in tests/ for SPEAKER_TEMPLATE, so the tile-with-a-Mute-button case is unproven here.
