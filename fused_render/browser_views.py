@@ -673,6 +673,24 @@ class _BrowserDelegate(NSObject):
         if owner is not None:
             owner.screen_sharing(self._id, bool(sharing))
 
+    @_sig(b"v@:@Z")
+    @_guarded(None)
+    def chromiumView_cameraTracksDidChange_(self, view, live):
+        # A page's camera tracks (the engine's shim): the camera told apart
+        # from a screen share, both video to the engine (D1788).
+        owner = self._owner
+        if owner is not None:
+            owner.camera_tracks(self._id, bool(live))
+
+    @_sig(b"v@:@ZZ")
+    @_guarded(None)
+    def chromiumView_mediaAccessDidChangeVideo_audio_(self, view, video, audio):
+        # The engine's own capture state (CefDisplayHandler::OnMediaAccessChange):
+        # the tab's in-use marks (D1788).
+        owner = self._owner
+        if owner is not None:
+            owner.media_access(self._id, bool(video), bool(audio))
+
     # ---- the right-click menu ---------------------------------------------------------
 
     @_sig(b"@@:@@@@@@")
@@ -714,6 +732,9 @@ class _BrowserDelegate(NSObject):
 
 _monitor = None
 _owners: "weakref.WeakSet[BrowserViews]" = weakref.WeakSet()
+#: (profile, origin) whose remembered Allow the bar already pointed out this
+#: run (D1788): the hint shows once per site and profile per launch.
+_HINTED: set = set()
 
 
 def _install_key_monitor() -> None:
@@ -763,14 +784,18 @@ class BrowserViews:
         self._popup_seq = 0
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
-        # A site's answers, by browser profile, origin and kind. A no lasts
-        # as long as the window; a yes is remembered for good
-        # (`browser_site_permissions`, D1750). The questions on screen, by
+        # A site's answers, by browser profile, origin and kind, as this
+        # window heard them; both are also kept for good
+        # (`browser_site_permissions`, D1750, D1788). The questions on screen, by
         # profile, origin and kinds, with every request waiting on each.
         self._permissions: dict[tuple[str | None, str, str], bool] = {}
         self._asking: dict[tuple, list] = {}
         # The macOS refusals already explained in this window, by kind.
         self._explained: set[str] = set()
+        # What each view's page captures, by view id (D1788): the engine's
+        # video / audio access, its screen share, and whether a camera was
+        # granted since its video last went off (a share is video too).
+        self._capture: dict[str, dict] = {}
         # A screen-share question is up (D1785): one at a time per window.
         self._screen_asking = False
         # A `focus` the host asked for that could not be given yet: the
@@ -834,6 +859,8 @@ class BrowserViews:
             self._key_answer(msg["n"], msg["handled"])
         elif op == "listen":
             self._listen(msg["id"], msg["on"])
+        elif op == "perm":
+            self._perm(msg)
 
     def _listen(self, vid: str, on: bool) -> None:
         """The tab bar's Listen switch (D1781 / SPEC BT-26): the person turns
@@ -1904,8 +1931,9 @@ class BrowserViews:
         try:
             from fused_render.shell import browser_site_permissions
 
-            if browser_site_permissions.allowed(profile, origin, kind):
-                return True
+            kept = browser_site_permissions.state(profile, origin, kind)
+            if kept != "ask":
+                return kept == "allow"
         except Exception:  # noqa: BLE001 — unreadable: ask again
             logger.warning("browser: site permissions unreadable", exc_info=True)
         return None
@@ -1918,13 +1946,14 @@ class BrowserViews:
             return
         for kind in kinds:
             self._permissions[(profile, origin, kind)] = answer
-        if answer:
-            try:
-                from fused_render.shell import browser_site_permissions
+        # Either answer is kept (D1788): the bar's site permissions control
+        # takes a no back as easily as a yes.
+        try:
+            from fused_render.shell import browser_site_permissions
 
-                browser_site_permissions.allow(profile, origin, kinds)
-            except Exception:  # noqa: BLE001 — still allowed for this window
-                logger.warning("browser: could not remember site permissions", exc_info=True)
+            browser_site_permissions.set_state(profile, origin, kinds, "allow" if answer else "block")
+        except Exception:  # noqa: BLE001 — still answered for this window
+            logger.warning("browser: could not remember site permissions", exc_info=True)
 
     def request_permissions(self, kinds, origin: str | None, vid: str | None, done) -> None:
         """A web page's permission request (from web view ``vid``) — one
@@ -1932,8 +1961,8 @@ class BrowserViews:
         ``done(allowed)`` once the reader and macOS have (D1750). The engine
         holds the page's request meanwhile, so the page's first try works:
         no "try again". Asked once per site (origin) and browser profile
-        (D1741); a yes is remembered across windows and launches, a no for
-        this window. A kind macOS gates (camera, microphone) is then asked
+        (D1741); either answer is remembered across windows and launches
+        (a no as Blocked, D1788; the bar's control changes it). A kind macOS gates (camera, microphone) is then asked
         of macOS once (`browser_media_access`); one macOS refused is
         explained, with the way to System Settings."""
         ks = bp.permission_kinds(kinds)
@@ -1948,6 +1977,7 @@ class BrowserViews:
             done(False)
             return
         if all(a is True for a in said):
+            self._hint_remembered(vid, profile, okey, origin, ks)
             self._system_gate(ks, done)
             return
         key = (profile, okey, tuple(sorted(ks)))
@@ -1994,8 +2024,13 @@ class BrowserViews:
 
         def answered(response: int) -> None:
             answer = response == NSAlertFirstButtonReturn
-            self._record(profile, origin, kinds, answer)
-            logger.info("%s permission for %s -> %s", "+".join(kinds), origin, "grant" if answer else "deny")
+            # Only the two buttons are answers (D1788): a sheet that went
+            # without one (its window closed, the run aborted) refuses this
+            # request and keeps nothing, so the next one asks again.
+            if answer or response == NSAlertFirstButtonReturn + 1:
+                self._record(profile, origin, kinds, answer)
+            logger.info("%s permission for %s -> %s", "+".join(kinds), origin,
+                        "grant" if answer else "deny" if response == NSAlertFirstButtonReturn + 1 else "no answer")
             for done in self._asking.pop(key, []):
                 if answer:
                     self._system_gate(kinds, done)
@@ -2045,6 +2080,113 @@ class BrowserViews:
                 _open_external(bma.SETTINGS_URLS[kind])
         self._present(alert, answered)
 
+    # ---- in use, and the bar's site permissions (D1788 / SPEC BT-31) -------------------
+
+    def _hint_remembered(self, vid, profile, okey: str, origin, kinds) -> None:
+        """A request answered from a remembered Allow, unasked: the bar says
+        so once per site and profile per run, without a sheet (D1788)."""
+        key = (profile, okey)
+        if vid is None or key in _HINTED:
+            return
+        shown = [k for k in kinds if k in bp.SITE_PERMISSION_KINDS]
+        if not shown:
+            return
+        _HINTED.add(key)
+        self._emit(bp.perm_hint_event(vid, bp.host_of(origin), shown))
+
+    def media_access(self, vid: str, video: bool, audio: bool) -> None:
+        """The engine says what view ``vid``'s page may capture now: the tab
+        and its bar show camera / microphone marks meanwhile (D1788)."""
+        if vid not in self._views:
+            return
+        cap = self._capture.setdefault(vid, {})
+        cap["video"], cap["audio"] = bool(video), bool(audio)
+        if not video:
+            cap["camera"] = False   # every video capture ended: no camera either
+        self._tell_capture(vid)
+
+    def camera_tracks(self, vid: str, live: bool) -> None:
+        """A page of view ``vid`` holds a live camera track (``live``), or its
+        last one ended (D1788)."""
+        if vid not in self._views:
+            return
+        self._capture.setdefault(vid, {})["camera"] = bool(live)
+        self._tell_capture(vid)
+
+    def _in_use(self, vid: str) -> dict:
+        cap = self._capture.get(vid) or {}
+        video = cap.get("video") is True
+        sharing = cap.get("sharing") is True or time.monotonic() < cap.get("picked_until", 0.0)
+        # Video access is the camera or a screen share: while one shares (or
+        # is about to), only a live camera track of the page counts.
+        camera = video and (cap.get("camera") is True if sharing else True)
+        return {"camera": camera, "microphone": cap.get("audio") is True}
+
+    def _tell_capture_later(self, vid: str) -> None:
+        if vid in self._views:
+            self._tell_capture(vid)
+
+    def _tell_capture(self, vid: str) -> None:
+        cap = self._capture.setdefault(vid, {})
+        now = self._in_use(vid)
+        told = (now["camera"], now["microphone"])
+        if cap.get("told", (False, False)) == told:
+            return
+        cap["told"] = told
+        logger.info("browser view %s: camera %s, microphone %s", vid,
+                    "on" if told[0] else "off", "on" if told[1] else "off")
+        self._emit(bp.capture_event(vid, *told))
+
+    def _site_of(self, vid: str) -> tuple[str | None, str, str]:
+        """(profile, origin key, host) of the page view ``vid`` shows."""
+        state = self.view_state(vid) or {}
+        url = state.get("url") or ""
+        return self._profile_of(vid), bp.origin_key(url), bp.host_of(url)
+
+    def _perm(self, msg: dict) -> None:
+        """The bar's site permissions control (D1788 / SPEC BT-31): the tab's
+        site's answers, a change to one kind, or all forgotten — kept for
+        every window and launch, and in force for the next request at once.
+        A kind blocked while the page uses it asks for a reload: the engine
+        cannot take back a device a page already holds."""
+        vid = msg["id"]
+        if vid not in self._views:
+            return
+        profile, okey, host = self._site_of(vid)
+        if not okey:
+            # No web page (a file, about:blank): nothing to keep, an empty
+            # answer so the popover never waits.
+            self._emit(bp.site_perms_event(vid, "", {}, self._in_use(vid)))
+            return
+        from fused_render.shell import browser_site_permissions as sp
+
+        reload = False
+        try:
+            if msg["do"] == "set":
+                sp.set_state(profile, okey, [msg["kind"]], msg["state"])
+                changed = [msg["kind"]]
+                reload = msg["state"] == "block" and self._in_use(vid).get(msg["kind"], False)
+            elif msg["do"] == "reset":
+                changed = list(bp.SITE_PERMISSION_KINDS)
+                reload = any(self._in_use(vid).values())
+                sp.reset_site(profile, okey)
+            else:
+                changed = []
+            perms = sp.site(profile, okey)
+        except Exception:  # noqa: BLE001 — unreadable: nothing kept
+            logger.warning("browser: site permissions unreadable", exc_info=True)
+            perms, changed = {}, []
+        # What this run already said for the site goes too, in every window:
+        # the next request reads the kept answer.
+        for owner in list(_owners):
+            for k in changed:
+                owner._permissions.pop((profile, okey, k), None)
+        if changed:
+            _HINTED.discard((profile, okey))
+            logger.info("browser view %s: site permissions of %s %s", vid, host,
+                        msg["do"] if msg["do"] == "reset" else f"{msg['kind']} -> {msg['state']}")
+        self._emit(bp.site_perms_event(vid, host, perms, self._in_use(vid), reload))
+
     # ---- screen sharing (D1785 / SPEC BT-30) --------------------------------------------
 
     def pick_screen(self, origin: str | None, vid: str | None, done) -> None:
@@ -2069,6 +2211,15 @@ class BrowserViews:
         def finish(source: str | None, error: str | None = None) -> None:
             self._screen_asking = False
             logger.info("screen share for %s -> %s", bp.host_of(origin), source or error or "deny")
+            if source and vid is not None:
+                # The engine's video access may come before the page's share
+                # says it is on: no camera mark meanwhile (D1788).
+                self._capture.setdefault(vid, {})["picked_until"] = time.monotonic() + 15.0
+                # The grace ends on its own: the marks are worked out again
+                # then, whatever else happened meanwhile.
+                from PyObjCTools import AppHelper as _AH
+
+                _AH.callLater(15.1, self._tell_capture_later, vid)
             done(source, error)
         from PyObjCTools import AppHelper
 
@@ -2158,7 +2309,11 @@ class BrowserViews:
         if vid not in self._views:
             return
         logger.info("browser view %s: screen sharing %s", vid, "on" if on else "off")
+        cap = self._capture.setdefault(vid, {})
+        cap["sharing"] = bool(on)
+        cap.pop("picked_until", None)
         self._emit(bp.share_event(vid, on))
+        self._tell_capture(vid)
 
     # ---- keys --------------------------------------------------------------------------
 
@@ -2381,6 +2536,7 @@ class BrowserViews:
         if entry is not None and entry.visit is not None:
             self._end_visit(entry)  # closed mid-visit (a tab, the window, the app quitting)
         entry = self._views.pop(vid, None)
+        self._capture.pop(vid, None)
         if entry is None:
             return
         view, delegate = entry.view, entry.delegate

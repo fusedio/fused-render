@@ -81,7 +81,16 @@ export type BrowserNativeMessage =
   | { op: "pick"; id: string; n: number; x: number; y: number; w: number }
   | { op: "key"; n: number; handled: boolean }
   /** The tab bar's Listen switch (D1781 / SPEC BT-26). */
-  | { op: "listen"; id: string; on: boolean };
+  | { op: "listen"; id: string; on: boolean }
+  /** The bar's site permissions control (D1788 / SPEC BT-31). */
+  | { op: "perm"; id: string; do: "get" | "reset" }
+  | { op: "perm"; id: string; do: "set"; kind: SitePermissionKind; state: SitePermissionState };
+
+/** A kind the bar's site permissions control lists (D1788). */
+export type SitePermissionKind = "camera" | "microphone" | "geolocation" | "clipboard";
+export const SITE_PERMISSION_KINDS: readonly SitePermissionKind[] = ["camera", "microphone", "geolocation", "clipboard"];
+/** A site's answer for one kind: kept yes, not answered, kept no. */
+export type SitePermissionState = "allow" | "ask" | "block";
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
  *  the id). */
@@ -97,7 +106,11 @@ export type BrowserCommand =
    *  with the same `n`. */
   | { op: "pick"; n: number; x: number; y: number; w: number }
   /** Claude listens to this tab's call, or stops (D1781). */
-  | { op: "listen"; on: boolean };
+  | { op: "listen"; on: boolean }
+  /** This tab's site's permissions (D1788): read them (a `site-perms`
+   *  event answers), change one kind, or forget them all. */
+  | { op: "perm"; do: "get" | "reset" }
+  | { op: "perm"; do: "set"; kind: SitePermissionKind; state: SitePermissionState };
 
 /** One element of a web page, as a `pick` describes it: its `id` and/or
  *  its `tag:nth-of-type(n)` path from <body> (ann/geometry `pathOf`), its
@@ -141,6 +154,21 @@ export type BrowserNativeEvent =
   | { type: "share"; id: string; on: boolean }
   /** Show the tab of this view: the chat's browser_show (D1745). */
   | { type: "show"; id: string }
+  /** What this view's page captures now, as the engine counts it (D1788). */
+  | { type: "capture"; id: string; camera: boolean; microphone: boolean }
+  /** A request answered from a remembered Allow, the first time this run
+   *  for the site (D1788): the bar says so for a moment. */
+  | { type: "perm-hint"; id: string; site: string; kinds: SitePermissionKind[] }
+  /** This view's site's permissions, for the bar's popover (D1788);
+   *  `reload`: a kind just blocked is still in use until the page reloads. */
+  | {
+      type: "site-perms";
+      id: string;
+      site: string;
+      perms: Record<SitePermissionKind, SitePermissionState>;
+      inUse: { camera: boolean; microphone: boolean };
+      reload: boolean;
+    }
   /** A video or audio element of this view's page failed on a format the
    *  engine cannot play. */
   | { type: "media"; id: string }
@@ -360,6 +388,20 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "share":
       return isViewId(d.id) ? { type: "share", id: d.id, on: bool(d.on) } : null;
+    case "capture":
+      return isViewId(d.id) ? { type: "capture", id: d.id, camera: bool(d.camera), microphone: bool(d.microphone) } : null;
+    case "perm-hint":
+      return isViewId(d.id)
+        ? { type: "perm-hint", id: d.id, site: str(d.site).slice(0, 253), kinds: Array.isArray(d.kinds) ? SITE_PERMISSION_KINDS.filter((k) => (d.kinds as unknown[]).includes(k)) : [] }
+        : null;
+    case "site-perms": {
+      if (!isViewId(d.id)) return null;
+      const raw = d.perms && typeof d.perms === "object" ? (d.perms as Record<string, unknown>) : {};
+      const perms = {} as Record<SitePermissionKind, SitePermissionState>;
+      for (const k of SITE_PERMISSION_KINDS) perms[k] = raw[k] === "allow" || raw[k] === "block" ? raw[k] : "ask";
+      const use = d.in_use && typeof d.in_use === "object" ? (d.in_use as Record<string, unknown>) : {};
+      return { type: "site-perms", id: d.id, site: str(d.site).slice(0, 253), perms, inUse: { camera: bool(use.camera), microphone: bool(use.microphone) }, reload: bool(d.reload) };
+    }
     case "call-cards":
       return isViewId(d.id) ? { type: "call-cards", id: d.id, cards: callCardsOf(d.cards) } : null;
     case "call-chat":

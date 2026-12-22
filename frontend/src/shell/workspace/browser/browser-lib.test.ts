@@ -2,6 +2,10 @@
 // field loads, what it shows, and the holes' geometry.
 import { describe, expect, test } from "bun:test";
 import {
+  capturePhrase,
+  originOf,
+  rawHostOf,
+  permHintText,
   listenOffered,
   adoptIdOf,
   blankLike,
@@ -408,5 +412,31 @@ describe("Listen is offered (D1781 / SPEC BT-26)", () => {
     expect(listenOffered({ browser_tabs: { enabled: true }, browser_listen: { enabled: false } })).toBe(false);
     expect(listenOffered({ browser_listen: { enabled: true } })).toBe(false);
     expect(listenOffered(null)).toBe(false);
+  });
+});
+
+describe("the in-use marks' words (D1788)", () => {
+  test("captions and the remembered-Allow line", () => {
+    expect(capturePhrase(null)).toBe("");
+    expect(capturePhrase({ camera: true, microphone: false })).toBe("Using your camera");
+    expect(capturePhrase({ camera: false, microphone: true })).toBe("Using your microphone");
+    expect(capturePhrase({ camera: true, microphone: true })).toBe("Using your camera and microphone");
+    expect(permHintText("meet.google.com", ["camera", "microphone"])).toBe("Camera and microphone allowed for meet.google.com");
+    expect(permHintText("x.test", ["microphone"])).toBe("Microphone allowed for x.test");
+    expect(permHintText("x.test", ["camera", "microphone", "geolocation"])).toBe("Camera, microphone and location allowed for x.test");
+    expect(permHintText("", ["camera"])).toBe("");
+  });
+});
+
+describe("a site's identity for the bar's permissions (D1788)", () => {
+  test("origin = scheme, host and port; host as native names it", () => {
+    expect(originOf("https://meet.google.com/abc")).toBe("https://meet.google.com");
+    expect(originOf("http://meet.google.com/abc")).not.toBe(originOf("https://meet.google.com/abc"));
+    expect(originOf("http://localhost:3000/x")).not.toBe(originOf("http://localhost:5173/x"));
+    expect(originOf("about:blank")).toBe("");
+    expect(originOf(null)).toBe("");
+    expect(rawHostOf("https://www.Example.com/x")).toBe("www.example.com");
+    expect(rawHostOf("https://bücher.example/")).toBe("xn--bcher-kva.example");
+    expect(rawHostOf("nope")).toBe("");
   });
 });

@@ -460,6 +460,97 @@
   }
 }
 
+/* SITE PERMISSIONS (D1788 / SPEC BT-31): Chrome's tune square before the
+   address field. While the page uses the camera or microphone the glyph is
+   that device's, in the recording red (the tab's corner mark's twin). The
+   remembered-Allow line beside it gives way before the address field does,
+   and goes first on a narrow bar (its words stay in its tooltip). */
+.browser-perm-wrap {
+  flex: 0 4 auto;
+  min-width: min-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bar-ctl.browser-perm-btn.is-in-use,
+.bar-ctl.browser-perm-btn.is-in-use:hover:not(:disabled) {
+  color: var(--rec-bg);
+}
+.browser-perm-hint {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.browser-perm-hint-text {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.browser-perm-hint-btn {
+  flex: 0 0 auto;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.browser-perm-hint-btn:hover {
+  text-decoration: underline;
+}
+@media (max-width: 560px) {
+  .browser-perm-hint {
+    display: none;
+  }
+}
+.browser-perm-pop {
+  font-size: 13px;
+}
+.browser-perm-site {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.browser-perm-using {
+  margin-top: -6px;
+  font-size: 12px;
+  color: var(--rec-bg);
+}
+.browser-perm-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.browser-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+.browser-perm-fixed {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.browser-perm-reload {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg);
+}
+.browser-perm-reset {
+  align-self: flex-start;
 /* SUGGESTION PILLS ON THE PAGE (D1784, SPEC BT-29): a small stack at the
    slot's right edge while the panel is closed, the row's own pills
    (`.c-sugg-pill`). A child of <body>, so the host cuts
@@ -546,7 +637,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 4px 16px color-mix(in srgb, #000 12%, transparent);
+  box-shadow: 0 4px 16px var(--shadow-md);
   animation: call-card-in 160ms ease-out both;
 }
 

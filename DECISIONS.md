@@ -6367,7 +6367,7 @@ Amends D1745.
 - **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
 - **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.
 ## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
-Amended by D1785.
+Amended by D1785, D1788.
 - **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
 - **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
 
@@ -6417,6 +6417,13 @@ Amends D1748.
 Amended by D1782, D1784.
 - **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
 - **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
+## D1788: Site permissions in the bar, a remembered Block, and in-use marks from the engine (2026-12-23)
+Amends D1750.
+- **Decision.** A web tab's bar has Chrome's tune square before the address: its popover lists this site's Camera, Microphone (and Location, Clipboard once answered) in this profile as Allowed / Ask / Blocked, each changeable at once for every window and launch, Screen sharing "Ask every time", and Reset. The Don't Allow button is now kept as Blocked; a sheet closed without an answer keeps nothing. Blocking a device in use says "Reload to apply". While a page captures, the tab's icon wears a red corner mark and the square shows the device, from the engine's `OnMediaAccessChange` (while a share is live, the camera counts only with a live camera track, which the engine's shim reports). An unasked yes shows a quiet line once per site per run.
+- **Why.** Owner, 2026-12-23: "permission popups are not shown; I can't see what tab uses which permission": a remembered yes left nothing to see or undo.
+## D1789: Never a second session of a call on one Mac; the listen capture opens no speaker (2026-12-23)
+- **Decision.** The chat's browser paragraph and `browser_listen` say: never join a video call itself (no Join now, Ask to join, "Join here too", no second tab); joining means listening to the tab the person is in. The listen hook's AudioContext uses `sinkId: {type: "none"}`. Screen shares stay video only.
+- **Why.** Owner, 2026-12-23: on a screen share "the client echoes other people's voices to them". The share and the page's getUserMedia were found clean (video only, constraints passed through); the chat had used Meet's "Join here too", and two sessions on one Mac play the call twice, each microphone hearing the other's speaker. The hook's context opened the default output for nothing.
 
 ## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
 Amends D1780, D1781.

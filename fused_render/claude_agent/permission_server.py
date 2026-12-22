@@ -1970,7 +1970,8 @@ LISTEN_SCHEMAS = [
         "description": (
             "Start (on: true) or stop (on: false) listening to the call in the person's real browser tab in this app "
             "(this chat's tab: a Google Meet or any page playing audio). Call it when the person asks you to join, "
-            "sit in on or listen to a call. They approve it on a card; then a small live view of what you hear opens "
+            "sit in on or listen to a call: the tab they are already in the call on (never join a call yourself, a "
+            "second session echoes the call, D1789). They approve it on a card; then a small live view of what you hear opens "
             "in their panel, so reply in one short line (that you are listening), never a description of tools. The "
             "other people (\"Others\") and the person's microphone (\"You\") are transcribed on this Mac. You only "
             "listen and show things: never speak into the call or post in its chat. Read what is said with "

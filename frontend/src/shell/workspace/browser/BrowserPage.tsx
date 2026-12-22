@@ -42,7 +42,7 @@
 // plain text field. "Has the keyboard" is tracked from the field's and the
 // window's focus and blur: once the web view took the keyboard the field is
 // still the document's active element, so that is no answer.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from "lucide-react";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
@@ -82,13 +82,14 @@ import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
+import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
+import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
 // Suggestion pills on the page while the panel is closed (D1784, BT-29).
 import { PagePills, usePagePillsOn } from "./PagePills";
 // Questions from the call and their answers over the page (D1791, BT-34).
 import { CallCards } from "./CallCards";
 import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
 import { notePillClick, type PillTarget } from "@apps/claude/ui/SuggestionPills";
-import type { ListenMark } from "./browser-lib";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -186,6 +187,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [title, setTitle] = useState("");
   // This tab's Listen switch as native last said (D1781); null = off.
   const [heard, setHeard] = useState<ListenMark | null>(null);
+  // What the page captures now (the engine's count), its site's permissions
+  // as native last said, and the remembered-Allow line (D1788).
+  const [capture, setCapture] = useState<CaptureMark | null>(null);
+  const [sitePerms, setSitePerms] = useState<SitePerms | null>(null);
+  const [permHint, setPermHint] = useState<string | null>(null);
+  const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
   // THE PILLS ON THE PAGE (D1784): the panel's state, the page's own full
   // screen, the preference, and this session's dismissed sites.
@@ -385,6 +392,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           else endStart();
         }
         if (e.url !== viewUrl.current) setMediaAt(null);
+        // Another site (scheme, host or port): the popover asks again and
+        // the remembered-Allow line goes (D1788).
+        if (originOf(e.url) !== originOf(viewUrl.current)) {
+          setSitePerms(null);
+          setPermHint(null);
+        }
         viewUrl.current = e.url;
         setUrl(e.url);
         follow(e.url);
@@ -447,6 +460,18 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "listen":
         setHeard(e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
+        return;
+      case "capture":
+        setCapture(e.camera || e.microphone ? { camera: e.camera, microphone: e.microphone } : null);
+        return;
+      case "perm-hint":
+        if (e.site !== rawHostOf(viewUrl.current)) return;
+        setPermHint(permHintText(e.site, e.kinds) || null);
+        return;
+      case "site-perms":
+        // A late answer for the page before this one is dropped.
+        if (e.site !== rawHostOf(viewUrl.current)) return;
+        setSitePerms({ site: e.site, perms: e.perms, reload: e.reload });
         return;
       case "fullscreen":
         setFullscreen(e.on);
@@ -1109,6 +1134,25 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             ? navButton("Stop", <X {...ICON} />, !api, () => nav("stop"))
             : navButton("Reload", <RotateCw {...ICON} />, !api || !url, () => nav("reload"))}
         </div>
+        {/* Chrome's tune icon: the site's permissions, and what the page
+            uses now (D1788). On a web page only, never a start page. */}
+        {canOpenOutside && !startPage && (
+          <SitePermissionsControl
+            site={hostOf(shownAddress) ?? ""}
+            capture={capture}
+            info={sitePerms}
+            hint={permHint}
+            disabled={!api}
+            onAsk={() => send({ op: "perm", do: "get" })}
+            onSet={(kind, state) => send({ op: "perm", do: "set", kind, state })}
+            onReset={() => send({ op: "perm", do: "reset" })}
+            onReload={() => {
+              setSitePerms((p) => (p ? { ...p, reload: false } : p));
+              nav("reload");
+            }}
+            onHintDone={endPermHint}
+          />
+        )}
         <input
           ref={inputRef}
           className="browser-address"

@@ -310,6 +310,18 @@ def parse_message(body) -> dict | None:
         if not isinstance(vid, str) or not _ID.match(vid):
             return None
         return {"op": "listen", "id": vid, "on": msg.get("on") is True}
+    if op == "perm":
+        # The bar's site permissions control (D1788 / SPEC BT-31): read the
+        # tab's site's answers, change one kind, or forget them all.
+        vid, do = msg.get("id"), msg.get("do")
+        if not isinstance(vid, str) or not _ID.match(vid) or do not in ("get", "set", "reset"):
+            return None
+        if do == "set":
+            kind, state = msg.get("kind"), msg.get("state")
+            if kind not in SITE_PERMISSION_KINDS or state not in ("allow", "ask", "block"):
+                return None
+            return {"op": "perm", "id": vid, "do": "set", "kind": kind, "state": state}
+        return {"op": "perm", "id": vid, "do": do}
     if op == "key":
         n = msg.get("n")
         if isinstance(n, bool) or not isinstance(n, int):
@@ -547,6 +559,27 @@ def share_event(vid: str, on: bool) -> dict:
     return {"type": "share", "id": vid, "on": bool(on)}
 
 
+def capture_event(vid: str, camera: bool, microphone: bool) -> dict:
+    """What a page of view ``vid`` is capturing now, as the engine reports
+    it: the tab's and the bar's in-use marks (D1788)."""
+    return {"type": "capture", "id": vid, "camera": bool(camera), "microphone": bool(microphone)}
+
+
+def perm_hint_event(vid: str, host: str, kinds) -> dict:
+    """A request was answered from a remembered Allow, the first time this
+    run for that site: the bar says so for a moment (D1788)."""
+    return {"type": "perm-hint", "id": vid, "site": _text(host, 253),
+            "kinds": [k for k in kinds if k in SITE_PERMISSION_KINDS]}
+
+
+def site_perms_event(vid: str, host: str, perms: dict, in_use: dict, reload: bool = False) -> dict:
+    """The tab's site's answers for the bar's popover (D1788): each kind
+    "allow" / "ask" / "block"; ``reload`` when a kind just blocked is still
+    in use (the page keeps what it opened until it reloads)."""
+    return {"type": "site-perms", "id": vid, "site": _text(host, 253),
+            "perms": {k: perms.get(k) if perms.get(k) in ("allow", "block") else "ask" for k in SITE_PERMISSION_KINDS},
+            "in_use": {k: bool(in_use.get(k)) for k in ("camera", "microphone")},
+            "reload": bool(reload)}
 #: A call card's states (D1791, `browser_call_answers`).
 CALL_CARD_STATES = ("asking", "answering", "waiting", "answered", "none", "skipped", "failed")
 MAX_CALL_CARDS = 4
@@ -704,6 +737,10 @@ _PERMISSION_WORDS = {
 #: The kinds macOS gates too (TCC): after the reader's yes, the system is
 #: asked once for these before the page gets the device (D1750).
 SYSTEM_GATED_KINDS = ("camera", "microphone")
+
+#: The kinds the bar's site permissions control lists and changes (D1788),
+#: in its order. A screen share is not one: it asks every time (D1785).
+SITE_PERMISSION_KINDS = ("camera", "microphone", "geolocation", "clipboard")
 
 
 def permission_kinds(kinds) -> list[str]:

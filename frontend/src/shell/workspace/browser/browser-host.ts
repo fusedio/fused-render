@@ -22,11 +22,12 @@ import {
   type BrowserCommand,
   type BrowserNativeEvent,
   type BrowserSyncView,
+  SITE_PERMISSION_KINDS,
 } from "@platform/lib/browser-native";
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type CaptureMark, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { clearListenLive, setCallNotes, setListenLive } from "./listen-live";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
@@ -207,6 +208,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   private readonly summaryOpened = new Set<string>();
   /** Views whose page shares the screen now (native's `share`, D1785). */
   private readonly sharing = new Set<string>();
+  /** Views whose page uses the camera or microphone now (native's
+   *  `capture`, D1788); a view using neither is not here. */
+  private readonly capturing = new Map<string, CaptureMark>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -309,6 +313,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     if (mark) this.deliver(port.id, { type: "drive", id: port.id, ...mark });
     const heard = this.listening.get(port.id);
     if (heard) this.deliver(port.id, { type: "listen", id: port.id, ...heard });
+    const using = this.capturing.get(port.id);
+    if (using) this.deliver(port.id, { type: "capture", id: port.id, ...using });
     this.schedule();
   }
 
@@ -346,6 +352,26 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       if (tab) out.add(tab);
     }
     return out;
+  }
+
+  /** The tabs whose page uses the camera and/or microphone now (D1788). */
+  capturingTabs(): Map<string, CaptureMark> {
+    const out = new Map<string, CaptureMark>();
+    for (const [id, mark] of Array.from(this.capturing)) {
+      const tab = this.tabOf(id);
+      if (tab) out.set(tab, mark);
+    }
+    return out;
+  }
+
+  private setCapturing(id: string, mark: CaptureMark | null): void {
+    const was = this.capturing.get(id);
+    const on = !!mark && (mark.camera || mark.microphone);
+    if (!on && !was) return;
+    if (on && was && was.camera === mark.camera && was.microphone === mark.microphone) return;
+    if (on) this.capturing.set(id, { camera: mark.camera, microphone: mark.microphone });
+    else this.capturing.delete(id);
+    this.host.driveChanged?.();
   }
 
   /** Turn off the Listen switch of tab `tab` (the panel's row, D1781). */
@@ -418,6 +444,15 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "listen":
         postBrowserNative({ op: "listen", id, on: cmd.on === true });
+        return;
+      case "perm":
+        if (cmd.do === "set") {
+          if (SITE_PERMISSION_KINDS.includes(cmd.kind) && ["allow", "ask", "block"].includes(cmd.state)) {
+            postBrowserNative({ op: "perm", id, do: "set", kind: cmd.kind, state: cmd.state });
+          }
+        } else if (cmd.do === "get" || cmd.do === "reset") {
+          postBrowserNative({ op: "perm", id, do: cmd.do });
+        }
         return;
     }
   }
@@ -533,6 +568,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "share":
         this.setSharing(e.id, e.on);
         return;
+      case "capture":
+        this.setCapturing(e.id, { camera: e.camera, microphone: e.microphone });
+        this.deliver(e.id, e);
+        return;
       case "show": {
         const tab = this.tabOf(e.id);
         if (tab) this.host.showTab(tab);
@@ -562,6 +601,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, null);
         this.setListening(e.id, null);
         this.setSharing(e.id, false);
+        this.setCapturing(e.id, null);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.

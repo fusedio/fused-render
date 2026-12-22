@@ -211,6 +211,13 @@ class FRClient : public CefClient,
       if (frame) PickScreenSource(frame, a->GetInt(0), a->GetInt(1));
       return true;
     }
+    if (message->GetName() == fused::kCameraState) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) {
+        NoteCamera(frame->GetIdentifier().ToString() + "#" + std::to_string(a->GetInt(1)), a->GetBool(0));
+      }
+      return true;
+    }
     if (message->GetName() == fused::kScreenState) {
       CefRefPtr<CefListValue> a = message->GetArgumentList();
       if (frame) {
@@ -719,6 +726,24 @@ class FRClient : public CefClient,
     ReportSharing(was);
   }
 
+  // A context's camera tracks (D1788): the in-use marks tell the camera from
+  // a share by this while the engine reports video access for either.
+  void NoteCamera(const std::string &key, bool on) {
+    const bool was = !camera_frames_.empty();
+    if (on) camera_frames_.insert(key);
+    else camera_frames_.erase(key);
+    ReportCamera(was);
+  }
+
+  void ReportCamera(bool was) {
+    const bool now = !camera_frames_.empty();
+    if (was == now) return;
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:cameraTracksDidChange:)]) {
+      [d chromiumView:view_ cameraTracksDidChange:now];
+    }
+  }
+
   void ReportSharing(bool was) {
     const bool now = !sharing_frames_.empty();
     if (was == now) return;
@@ -730,13 +755,22 @@ class FRClient : public CefClient,
 
   // Every capture of the browser ended (camera, microphone, screen): no
   // share is left, whatever a shim last said.
+  // Also what the tab's in-use marks show (D1788): the engine's own count
+  // of live captures, never a page's word.
   void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
                            bool has_video_access,
                            bool has_audio_access) override {
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:mediaAccessDidChangeVideo:audio:)]) {
+      [d chromiumView:view_ mediaAccessDidChangeVideo:has_video_access audio:has_audio_access];
+    }
     if (has_video_access) return;
     const bool was = !sharing_frames_.empty();
     sharing_frames_.clear();
     ReportSharing(was);
+    const bool camWas = !camera_frames_.empty();
+    camera_frames_.clear();
+    ReportCamera(camWas);
   }
 
   bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,
@@ -992,6 +1026,7 @@ class FRClient : public CefClient,
   std::string screen_grant_frame_;
   CFAbsoluteTime screen_grant_until_ = 0;
   std::set<std::string> sharing_frames_;
+  std::set<std::string> camera_frames_;
 
   IMPLEMENT_REFCOUNTING(FRClient);
   DISALLOW_COPY_AND_ASSIGN(FRClient);

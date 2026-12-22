@@ -344,7 +344,10 @@ HOOK_TEMPLATE = r"""(() => {
   // The tracks' mix: a context of our own whose sink opens no device.
   function ensure() {
     if (ctx) return;
-    ctx = new AC();
+    // No output device at all (D1789): an AudioContext opens the default
+    // speaker even with nothing wired to it, a second playout stream beside
+    // the call's own, which the call's echo cancelling does not expect.
+    try { ctx = new AC({sinkId: {type: "none"}}); } catch (_) { ctx = new AC(); }
     trackSrc = source("tracks");
     proc = ctx.createScriptProcessor(4096, 1, 1);
     proc.onaudioprocess = (e) => { if (active) trackSrc.push(e.inputBuffer.getChannelData(0), ctx.sampleRate); };

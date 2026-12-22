@@ -15546,12 +15546,12 @@ nothing of this section is drawn.
   first try gets the answer; nothing says "try again". Asked once per site
   (scheme, host and port), kind and profile: a yes is remembered for every
   window and launch (`<app home>/browser_profiles/permissions.json`), and
-  goes with the profile's deletion or its cleared site data; a no lasts as
-  long as the window. After a yes to the camera or microphone the app asks
+  goes with the profile's deletion or its cleared site data; so is a no,
+  as Blocked (BT-31 changes either). After a yes to the camera or microphone the app asks
   macOS once, for itself, when macOS has not decided; when macOS refuses,
   the page gets "Permission denied" and the window says once "Fused Render
   can’t use your camera" with Open System Settings / Not Now. A screen
-  share is asked every time instead (BT-30) (D1750).
+  share is asked every time instead (BT-30) (D1750, D1788).
 - **BT-24 The user-agent.** A browser tab's user-agent names a current
   Chrome major, counted from Chrome's four-week release train by date (two
   behind it) and never below the engine's own, then `FusedRender/<version>`;
@@ -15671,6 +15671,31 @@ nothing of this section is drawn.
   counts from the next launch. While a share is live the tab wears a red
   outline, "Sharing your screen"; the page's own Stop ends it (D1785).
 
+- **BT-31 Site permissions and in-use marks.** A browser tab on a web page
+  has a square before its address field (Chrome's tune icon), "Site
+  permissions". Its popover names the site and lists, for this site in this
+  profile, Camera and Microphone (Location and Clipboard once answered), each
+  Allowed / Ask / Blocked with a menu that changes it at once for every
+  window and launch (the next request reads it: Ask shows BT-23's sheet
+  again), Screen sharing "Ask every time" (not changeable, BT-30), and
+  "Reset permissions for this site". Blocking a device the page is using
+  says "Reload to apply" with Reload. While a page captures, as the engine
+  counts it (not the page's word): its tab's icon wears a small red corner
+  mark (camera, else microphone; out of flow, so it stays on a narrow,
+  icon-only or pinned tab and costs the label nothing), the caption adds
+  "Using your camera" / "Using your microphone", and the bar's square shows
+  that device in red; within about a second of the capture starting or
+  ending, background tabs too. While a share is live the camera counts only
+  with a live camera track. A request answered from a kept Allow (no sheet)
+  shows once per site per run a quiet line beside the square for 6 s,
+  "Camera and microphone allowed for meet.google.com · Change"; a narrow
+  bar drops the line, never the square (D1788).
+- **BT-32 One session of a call.** The chat never joins a video call itself
+  (no Join now, Ask to join or "Join here too", never from a second tab):
+  "join this call" means listening to the tab the person is already in
+  (BT-26). Two sessions of one call on one Mac each hear the other's
+  speaker and send everyone's voices back. Listening's capture opens no
+  output device (D1789).
 - **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
   calls" on (under Browser tabs; on by default, in force only with
   Suggestion pills and Listen to calls on), while a tab's Listen switch is
