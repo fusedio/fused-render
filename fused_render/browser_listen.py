@@ -43,8 +43,11 @@ THE PIECES:
     in a frame, nor the peer connections: on a real Meet it heard nothing.)
   * Microphone (`MicSource`): AVAudioEngine in this process; macOS's own
     microphone permission (the app already asks it for pages, D1750).
-  * Recogniser (`AppleRecognizer`): Apple's on-device SpeechAnalyzer through
-    the app's `fused-apple-ai listen` helper (stdin = PCM, stdout = text).
+  * Recogniser (`recognizer`): Apple's on-device SpeechAnalyzer through the
+    app's `fused-apple-ai listen` helper (`AppleRecognizer`; stdin = PCM,
+    stdout = text) where it can run, else a small streaming model on the CPU
+    (`browser_listen_local.LocalRecognizer`, D1811): older and Intel Macs,
+    Linux, Windows.
   Each is a factory in `FACTORIES`, so tests swap in stubs.
 
 The panel's live view gets both channels' levels and the last lines
@@ -1416,14 +1419,13 @@ class AppleRecognizer:
 
     @staticmethod
     def problem() -> str | None:
-        """Why Apple's recogniser cannot run here, or None."""
+        """Why Apple's recogniser cannot run here as it is, or None. Pure."""
         from fused_render.ai.apple import host
 
         why = host.platform_problem()
         if why:
             return "Transcribing on this Mac needs macOS 26 on Apple silicon."
-        problems: list = []
-        if host.helper_path(problems) is None:
+        if host.helper_on_disk() is None:   # looked for, never built, here
             return "The speech engine is missing from this copy of the app."
         return None
 
@@ -1516,8 +1518,109 @@ class AppleRecognizer:
             pass
 
 
+#: Tests only, not a setting: "local" uses the second engine on a machine
+#: that could run Apple's.
+ENGINE_ENV = "FUSED_RENDER_LISTEN_ENGINE"
+
+
+#: The status line, once per app run, on a Mac that should have Apple's engine
+#: but has no helper for it.
+FALLBACK_LINE = "Using the app's own speech engine"
+#: ``missing``: this Mac's helper is not there and could not be built, known
+#: for the rest of the run (a build is up to 10 minutes: tried once).
+_HELPER: dict = {"missing": False}
+_HELPER_LOCK = threading.Lock()
+
+
+class _AppleOrLocal:
+    """A Mac Apple's engine runs on, without its helper on disk: `start`
+    builds it (a source checkout with Xcode, as ever) and, when there is
+    none to be had, uses the local engine and says so once."""
+
+    def __init__(self, on_segment, on_state, locale: str | None = None):
+        self._args = (on_segment, on_state, locale)
+        self._rec = None
+        self._killed = False
+
+    def start(self) -> None:
+        from fused_render.ai.apple import host
+        from fused_render.browser_listen_local import LocalRecognizer
+
+        with _HELPER_LOCK:
+            tell = False
+            if not _HELPER["missing"] and host.helper_path() is None:
+                _HELPER["missing"] = tell = True
+        if self._killed:
+            return
+        if _HELPER["missing"] and LocalRecognizer.problem():
+            self._args[1]("error", LocalRecognizer.problem())
+            return
+        if tell:
+            logger.warning("listen: no Apple speech helper here; using the local engine")
+            self._args[1]("installing", FALLBACK_LINE)
+        self._rec = (LocalRecognizer if _HELPER["missing"] else AppleRecognizer)(*self._args)
+        self._rec.start()
+        if self._killed:
+            self._rec.kill()
+
+    def write(self, pcm: bytes) -> None:
+        if self._rec is not None:
+            self._rec.write(pcm)
+
+    def wait(self, timeout: float) -> None:
+        if self._rec is not None:
+            self._rec.wait(timeout)
+
+    def close(self) -> None:
+        if self._rec is not None:
+            self._rec.close()
+        else:
+            self._killed = True
+
+    def kill(self) -> None:
+        self._killed = True
+        if self._rec is not None:
+            self._rec.kill()
+
+
+def _recognizer_class():
+    """Apple's recogniser where it can run, else the local one (D1811). Pure."""
+    from fused_render.ai.apple import host
+    from fused_render.browser_listen_local import LocalRecognizer
+
+    if os.environ.get(ENGINE_ENV) == "local" or host.platform_problem():
+        return LocalRecognizer
+    if AppleRecognizer.problem() is None:
+        return AppleRecognizer
+    return LocalRecognizer if _HELPER["missing"] else _AppleOrLocal
+
+
+def recognizer(on_segment, on_state, locale: str | None = None):
+    """The recogniser for this machine."""
+    return _recognizer_class()(on_segment, on_state, locale)
+
+
+def recognizer_problem() -> str | None:
+    """CAN A RECOGNISER RUN ON THIS MACHINE: None, or why not in one line. The
+    one answer (a tab host's `listen` capability asks it on every hello), so
+    PURE: platform facts and file checks, no process, build, install, network
+    or write, any thread. What is missing is fetched or built by `start`."""
+    from fused_render import browser_listen_local
+    from fused_render.ai.apple import host
+
+    cls = _recognizer_class()
+    if cls is AppleRecognizer:
+        return None
+    if cls is _AppleOrLocal and host.helper_buildable():
+        return None
+    return browser_listen_local.problem()
+
+
+recognizer.problem = recognizer_problem
+
+
 #: Swapped by tests (a stub recogniser, a wav-fed microphone).
-FACTORIES = {"recognizer": AppleRecognizer, "tab": TabSource, "mic": MicSource}
+FACTORIES = {"recognizer": recognizer, "tab": TabSource, "mic": MicSource}
 
 
 def _spawn_end(fn) -> None:
@@ -1526,6 +1629,16 @@ def _spawn_end(fn) -> None:
 
 #: Runs the end's second half (`Session._finish`); tests make it synchronous.
 END_SPAWN = _spawn_end
+
+
+def _end_recognizer(rec) -> None:
+    """Now, finalizing nothing."""
+    if rec is None:
+        return
+    try:
+        (getattr(rec, "kill", None) or rec.close)()
+    except Exception:  # noqa: BLE001
+        logger.debug("listen: a recogniser did not close", exc_info=True)
 
 
 # ---- one tab's listening ----------------------------------------------------------------
@@ -1546,6 +1659,9 @@ class Session:
         self.next_id = 1
         self.file: str | None = None
         self._lock = threading.RLock()
+        #: Held while a line is taken AND written, and (before `_lock`) when
+        #: the end shuts the door: no write is left under way behind it.
+        self._file_lock = threading.RLock()
         self._sources: list = []
         self._recs: dict = {}
         self._clock0: dict = {}
@@ -1553,6 +1669,8 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        #: The end is complete (`_finish`): no line is taken after it.
+        self._over = False
         #: The channels whose unfinished words the end wrote (`_flush_partial`):
         #: their recogniser's final arriving later would repeat those words.
         self._sealed: set = set()
@@ -1609,13 +1727,25 @@ class Session:
         self._start_mic()
         threading.Thread(target=self._live_loop, name="listen-live", daemon=True).start()
 
-    def _open(self, who: str) -> None:
+    def _open(self, who: str) -> bool:
+        """Start ``who``'s recogniser; False when the session is no longer
+        for it (closed, or failed on the other channel)."""
         rec = FACTORIES["recognizer"](
             lambda s, e, text, final: self._segment(who, s, e, text, final),
             lambda st, detail: self._rec_state(who, st, detail))
-        self._recs[who] = rec
+        with self._lock:
+            if self._dead():
+                return False
+            self._recs[who] = rec
         self._clock0[who] = time.time()
         rec.start()
+        if self._dead():   # it ended while the recogniser started
+            _end_recognizer(rec)
+            return False
+        return True
+
+    def _dead(self) -> bool:
+        return self._closed or self.state == ERROR
 
     def _start_mic(self) -> None:
         """The person's microphone, after macOS's own yes (asked once, by the
@@ -1623,13 +1753,16 @@ class Session:
         from fused_render import browser_media_access as media
 
         def go() -> None:
-            if self._closed:
+            if self._dead():
                 return
             try:
-                self._open(WHO_MIC)
+                if not self._open(WHO_MIC):
+                    return
                 mic = FACTORIES["mic"](lambda pcm: self._feed(WHO_MIC, pcm))
                 mic.start()
                 self._sources.append(mic)
+                if self._dead() or WHO_MIC not in self._recs:
+                    self._stop_mic()   # it ended, or its recogniser did, meanwhile
             except Exception:  # noqa: BLE001 — the tab's side still listens
                 logger.info("listen: the microphone did not start")
                 rec = self._recs.pop(WHO_MIC, None)
@@ -1840,7 +1973,7 @@ class Session:
         """Lines from the call's own captions (D1787): while the audio gives
         "Others" words they only name the speaker; while it is silent they
         ARE the transcript ("Others", the speaker's name, source captions)."""
-        if self._closed or self._hard:
+        if self._dead() or self._hard:
             return
         for ev in events[:100]:
             if not isinstance(ev, dict):
@@ -1927,23 +2060,51 @@ class Session:
         if self._closed:
             return
         if st == "ready" and self.state == STARTING:
-            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
+            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None, starting=True)
         elif st == "installing" and self.state != LISTENING:
             # (one side already listening stays so while the other gets ready)
-            self._set(STARTING, "Getting Apple's speech model for this Mac (once)…")
+            line = detail or "Getting Apple's speech model for this Mac (once)…"
+            if (self.state, self.detail) != (STARTING, line):   # both channels say it
+                self._set(STARTING, line, starting=True)
         elif st == "error":
             logger.info("listen: the recogniser failed for %s", who)
             if who == WHO_MIC and self.state == LISTENING:
                 # The call's side still works: only your voice goes unheard.
-                self._recs.pop(WHO_MIC, None)
-                self._note("Your voice is not transcribed: %s" % (_clean(detail)[:160] if detail else
-                                                                    "the speech engine stopped for the microphone."))
+                # The microphone is let go: never open with nothing transcribing it.
+                _end_recognizer(self._recs.pop(WHO_MIC, None))
+                self._stop_mic()
+                self._note("Your microphone is off: %s" % (_clean(detail)[:160] if detail else
+                                                           "its speech engine stopped."))
             else:
                 why = _clean(detail)[:200] if detail else "The speech engine failed."
-                self._set(ERROR, "%s Turn Listen off and on to retry." % why)
+                self._fail("%s Turn Listen off and on to retry." % why)
+
+    def _fail(self, line: str) -> None:
+        """Can't listen: the whole session, not one channel, and for good (the
+        first reason stays, `_set`). The words being heard are written, then
+        nothing more is, and the microphone is let go; the tab's source stays,
+        for it is what sees the tab leave the call and takes the line down."""
+        self._set(ERROR, line)
+        self._flush_partial()
+        with self._lock:
+            recs, self._recs = list(self._recs.values()), {}
+            self._ring.clear()
+            self._ring_bytes = 0
+        for rec in recs:
+            _end_recognizer(rec)
+        self._stop_mic()
+
+    def _stop_mic(self) -> None:
+        for src in self._sources[1:]:   # the first is the tab's
+            try:
+                src.stop()
+            except Exception:  # noqa: BLE001
+                logger.debug("listen: a source did not stop", exc_info=True)
 
     def _note(self, line: str) -> None:
         with self._lock:
+            if self.state == ERROR:
+                return
             self.detail = line
         self._tell()
 
@@ -1963,20 +2124,28 @@ class Session:
         if at is not None:
             self.screen_changed(at)
 
+    def _put(self, seg: dict) -> bool:
+        """Take and write one line of the app's own (the shared screen), as
+        one step like the spoken ones; False once the session is over for it."""
+        with self._file_lock:
+            with self._lock:
+                if self._dead() or self._hard:
+                    return False
+                seg["id"] = self.next_id
+                self.next_id += 1
+                self.segments.append(seg)
+            self._write(seg)
+        return True
+
     def screen_changed(self, t: float) -> None:
         """One "[screen changed HH:MM:SS]" line in the transcript."""
         stamp = time.strftime("%H:%M:%S", time.localtime(t))
         seg = {"t": round(t, 2), "who": "Screen", "text": "[screen changed %s]" % stamp,
                "final": True, "kind": "screen"}
+        if not self._put(seg):
+            return
         with self._lock:
-            if self._closed:
-                return
-            seg["id"] = self.next_id
-            self.next_id += 1
-            self.segments.append(seg)
             self.screen["markers"] += 1
-        self._write(seg)
-        with self._lock:
             layout = dict(self.layout)
         _publish({"type": "screen", "tab": self.key(), "site": self.site, "segment": dict(seg), "layout": layout})
 
@@ -1989,13 +2158,8 @@ class Session:
             return None
         seg = {"t": round(t if t is not None else time.time(), 2), "who": "Screen", "text": text,
                "final": True, "kind": "screen-read"}
-        with self._lock:
-            if self._closed or self._hard:
-                return None
-            seg["id"] = self.next_id
-            self.next_id += 1
-            self.segments.append(seg)
-        self._write(seg)
+        if not self._put(seg):
+            return None
         _publish({"type": "screen-read", "tab": self.key(), "site": self.site, "segment": dict(seg)})
         return seg
 
@@ -2022,28 +2186,40 @@ class Session:
         self._add(seg, who)
 
     def _add(self, seg: dict, key: str) -> None:
+        if seg["final"]:
+            with self._file_lock:
+                taken, promote = self._take(seg, key)
+                if taken:
+                    self._write(seg)
+        else:
+            taken, promote = self._take(seg, key)
+        if not taken:
+            return
+        if promote:
+            # Words before the recogniser said ready: it is listening, and
+            # the bar and the live view are told so (never a silent switch).
+            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None, starting=True)
+        _publish({"type": "segment", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+
+    def _take(self, seg: dict, key: str) -> tuple:
+        """(is this line taken, does it show that the tab is listening)."""
         who, final = seg["who"], seg["final"]
-        promote = False
         with self._lock:
             promote = self.state == STARTING
-            if key in self._sealed:
-                return   # the end already wrote this channel's words: never a second copy
+            if self._over or self._hard or key in self._sealed:
+                return False, False   # ended, or the end already wrote this channel's words
+            if self.state == ERROR:
+                return False, False   # "Can't listen" is final: captions too
             if not final:
                 self.partial[key] = seg
             else:
                 self.partial.pop(key, None)
                 if who == WHO_MIC and self._echo(seg):
-                    return
+                    return False, False
                 seg["id"] = self.next_id
                 self.next_id += 1
                 self.segments.append(seg)
-        if promote:
-            # Words before the recogniser said ready: it is listening, and
-            # the bar and the live view are told so (never a silent switch).
-            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
-        if final:
-            self._write(seg)
-        _publish({"type": "segment", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+        return True, promote
 
     def _echo(self, seg: dict) -> bool:
         for other in reversed(self.segments):
@@ -2088,10 +2264,16 @@ class Session:
     def key(self) -> str:
         return self.vid
 
-    def _set(self, state: str, detail) -> None:
+    def _set(self, state: str, detail, starting: bool = False) -> None:
+        """``starting``: only while the state still is STARTING, checked here
+        as one step (the two channels report from threads of their own)."""
         with self._lock:
+            if starting and self.state != STARTING:
+                return
             if self._closed and state != OFF:
                 return
+            if self.state == ERROR and state != OFF:
+                return   # a failure is never painted over, nor its reason
             self.state, self.detail = state, detail
         logger.info("listen: tab %s %s", self.vid, state)
         self._tell()
@@ -2120,7 +2302,7 @@ class Session:
         the ended call's facts (`ended_facts`) for the call's chat line and
         notes. With ``hard`` the recognisers are killed and nothing more is
         kept, not even the words being heard."""
-        with self._lock:
+        with self._file_lock, self._lock:
             if self._closed:
                 return
             self._closed = True
@@ -2159,10 +2341,37 @@ class Session:
         if hard:
             self._finish(reason)
         else:
+            with _LOCK:
+                if self not in _ENDING:
+                    _ENDING.append(self)   # still reachable while its last lines come in
             END_SPAWN(lambda: self._finish(reason))
 
+    def cut(self) -> None:
+        """Listening is no longer allowed while this one was still ending: its
+        recognisers are killed and nothing more is kept."""
+        with self._file_lock, self._lock:
+            self._hard = True
+            self.partial.clear()
+        for rec in list(self._recs.values()):
+            _end_recognizer(rec)
+
     def _finish(self, reason: str) -> None:
-        """The end's second half: the file complete, then the OFF event."""
+        """The end's second half: the file complete, then the OFF event. The
+        last lines are of sound heard before the end; once this is through no
+        line is taken, whatever a recogniser still says."""
+        try:
+            self._complete()
+        finally:
+            with self._file_lock, self._lock:
+                self._over = True
+                self.partial.clear()
+            with _LOCK:
+                if self in _ENDING:
+                    _ENDING.remove(self)
+        _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},
+                      **self.ended_facts(reason, self._hard)))
+
+    def _complete(self) -> None:
         if not self._hard:
             deadline = time.time() + FLUSH_S
             for rec in list(self._recs.values()):
@@ -2184,10 +2393,6 @@ class Session:
                         pass
             else:
                 self._flush_partial()
-        with self._lock:
-            self.partial.clear()
-        _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},
-                      **self.ended_facts(reason, self._hard)))
 
     def _flush_partial(self) -> None:
         """Words still being heard when listening ended (the recogniser never
@@ -2199,15 +2404,16 @@ class Session:
             self.partial.clear()
         for seg in left:
             seg["final"] = True
-            with self._lock:
-                if self._hard:
-                    return
-                if seg.get("who") == WHO_MIC and self._echo(seg):
-                    continue   # the call's own words heard through the speakers
-                seg["id"] = self.next_id
-                self.next_id += 1
-                self.segments.append(seg)
-            self._write(seg)
+            with self._file_lock:
+                with self._lock:
+                    if self._hard:
+                        return
+                    if seg.get("who") == WHO_MIC and self._echo(seg):
+                        continue   # the call's own words heard through the speakers
+                    seg["id"] = self.next_id
+                    self.next_id += 1
+                    self.segments.append(seg)
+                self._write(seg)
 
     def ended_facts(self, reason: str, hard: bool) -> dict:
         """What the OFF event carries for the meeting notes (D1792): why it
@@ -2249,6 +2455,9 @@ class Session:
 # ---- the module's API -------------------------------------------------------------------
 
 _SESSIONS: dict = {}  # (id(owner), vid) -> Session
+#: Sessions switched off whose last lines still come in (`Session._finish`):
+#: the preference going off reaches these too.
+_ENDING: list = []
 _LOCK = threading.Lock()
 _SUBSCRIBERS: list = []
 
@@ -2300,7 +2509,9 @@ def note_line(vid: str, text: str) -> None:
     with _LOCK:
         sessions = [s for (_oid, v), s in _SESSIONS.items() if v == vid]
     for s in sessions:
-        if not s._closed:
+        with s._file_lock:
+            if s._dead() or s._hard:
+                continue
             s._write({"t": time.time(), "event": True, "text": " ".join(str(text or "").split())[:600]})
 
 
@@ -2388,8 +2599,9 @@ def stop(owner, vid: str, reason: str = "off") -> bool:
     its site). Any thread."""
     with _LOCK:
         session = _SESSIONS.pop((id(owner), vid), None)
-    if session is None:
-        return False
+        if session is None:
+            return False
+        _ENDING.append(session)   # never out of reach of the switch going off
     session.close(reason)
     return True
 
@@ -2399,6 +2611,11 @@ def stop_all(reason: str = "off", hard: bool = False) -> int:
     with _LOCK:
         sessions = list(_SESSIONS.values())
         _SESSIONS.clear()
+        ending = list(_ENDING) if hard else []
+        if not hard:
+            _ENDING.extend(sessions)
+    for session in ending:
+        session.cut()
     for session in sessions:
         try:
             session.close(reason, hard=hard)
@@ -2425,7 +2642,7 @@ def _watch() -> None:
     while True:
         time.sleep(WATCH_S)
         with _LOCK:
-            if not _SESSIONS:
+            if not _SESSIONS and not _ENDING:
                 _WATCH["thread"] = None
                 return
         try:

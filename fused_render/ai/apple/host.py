@@ -135,6 +135,10 @@ def _source_digest() -> str:
         return "nosource"
 
 
+def _dev_target() -> str:
+    return os.path.join(_dev_build_dir(), f"{HELPER_NAME}-{_source_digest()}")
+
+
 def _dev_build(problems: list[str]) -> str | None:
     """Compile the helper into the user dir, once per source revision.
 
@@ -147,7 +151,7 @@ def _dev_build(problems: list[str]) -> str | None:
     if not swiftc:
         problems.append("no `swiftc` on PATH — install Xcode 26 to build the helper")
         return None
-    target = os.path.join(_dev_build_dir(), f"{HELPER_NAME}-{_source_digest()}")
+    target = _dev_target()
     if os.path.isfile(target) and os.access(target, os.X_OK):
         return target
     os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -168,6 +172,28 @@ def _dev_build(problems: list[str]) -> str | None:
                         + " / ".join(tail))
         return None
     return target
+
+
+def helper_on_disk() -> str | None:
+    """The binary `helper_path` would answer without building it, or None.
+    File checks only: no process, no write, any thread (D1811)."""
+    explicit = os.environ.get(HELPER_ENV)
+    if explicit:
+        found = explicit
+    elif getattr(sys, "frozen", None) == "macosx_app":
+        found = os.path.join(os.path.dirname(sys.executable), HELPER_NAME)
+    elif os.path.isfile(CHECKOUT_BIN):
+        found = CHECKOUT_BIN
+    else:
+        found = _dev_target()
+    return found if os.path.isfile(found) and os.access(found, os.X_OK) else None
+
+
+def helper_buildable() -> bool:
+    """Would `helper_path` try to build a missing helper (a source checkout
+    with a `swiftc` on PATH)? Looked up only, as `helper_on_disk` does."""
+    return (not os.environ.get(HELPER_ENV) and getattr(sys, "frozen", None) != "macosx_app"
+            and os.path.isfile(SOURCE) and shutil.which("swiftc") is not None)
 
 
 def helper_path(problems: list[str] | None = None) -> str | None:
