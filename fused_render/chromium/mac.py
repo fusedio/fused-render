@@ -110,6 +110,12 @@ def load_error() -> str | None:
     return _loaded.get("error")
 
 
+def started() -> bool:
+    """Has this process started the engine (any window or tab on it)?"""
+    with _lock:
+        return "engine" in _loaded
+
+
 def _load() -> None:
     if not chromium.is_ready():
         raise RuntimeError("engine not on disk")
@@ -142,6 +148,19 @@ def _load() -> None:
         _loaded["engine"] = engine
     logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
     _register_store_release()
+    # An engine from the store (D1762) loaded: the ones it replaces may go
+    # (off the main thread: removing an engine is hundreds of MB).
+    threading.Thread(target=_note_loaded, args=(engine_dir,), daemon=True,
+                     name="chromium-engine-prune").start()
+
+
+def _note_loaded(engine_dir: str) -> None:
+    try:
+        from fused_render.chromium import engines
+
+        engines.note_loaded(engine_dir)
+    except Exception:  # noqa: BLE001 — housekeeping only
+        logger.warning("engine store: could not note the load", exc_info=True)
 
 
 def _user_agent_product(engine_cls, marker: str) -> str:

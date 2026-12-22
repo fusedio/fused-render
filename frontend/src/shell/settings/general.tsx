@@ -14,6 +14,7 @@ import {
   putSearchHotkey,
   onPrefsWrittenElsewhere,
   prefsSuperseded,
+  getChromiumWindows,
   reopenChromiumWindows,
   type ChromiumEngineStatus,
   type ChromiumWindowsState,
@@ -34,6 +35,8 @@ import { Button } from "@platform/shadcn/ui/button";
 import { Modal } from "@platform/ui/modal/Modal";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { isMac } from "@platform/lib/platform";
+import { engineNote, useEngineStatus } from "@platform/lib/browser-engine";
+import { displayName } from "@platform/lib/flavor";
 import {
   DEFAULT_SEARCH_HOTKEY,
   publishSearchHotkey,
@@ -181,7 +184,10 @@ function chromiumStatusLine(engine: ChromiumEngineStatus | undefined, enabled: b
 
 export function ChromiumWindowsControl({ prefs, onChange }: PrefControlProps) {
   const cw = prefs.chromium_windows;
-  const engine = cw?.engine;
+  // While the engine is fetched in the background (D1762) its status is
+  // polled here; the row reads the newest of the two.
+  const engineFetch = useEngineStatus(!!cw?.engine?.download);
+  const engine = engineFetch.engine ?? cw?.engine;
   const state = engine?.state;
   const enabled = !!cw?.enabled;
 
@@ -193,6 +199,12 @@ export function ChromiumWindowsControl({ prefs, onChange }: PrefControlProps) {
     const { prefs: p, onChange: publish } = latest.current;
     publish({ ...p, chromium_windows: next });
   }, []);
+  // The fetched engine arrived: the whole slice again, so the open windows
+  // on WebKit count as stale and the row offers Reopen windows.
+  const arrived = engineFetch.engine?.state === "ready" && cw?.engine?.state !== "ready";
+  useEffect(() => {
+    if (arrived) getChromiumWindows().then(merge).catch(() => undefined);
+  }, [arrived, merge]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -225,7 +237,10 @@ export function ChromiumWindowsControl({ prefs, onChange }: PrefControlProps) {
   const staleLine =
     (stale === 1 ? "1 open window still uses" : `${stale} open windows still use`) +
     " the previous engine. Reopen them for the change to take effect.";
-  const line = chromiumStatusLine(engine, enabled);
+  // Getting the engine (D1762): its own words, and Try again where it helps.
+  // Once it is here the stale-windows line takes over (no restart line).
+  const note = state === "ready" ? null : engineNote(engine, displayName());
+  const line = note ? [note.title, note.line].filter(Boolean).join(" ") : chromiumStatusLine(engine, enabled);
   const usable = state === "ready";
 
   return (
@@ -240,6 +255,13 @@ export function ChromiumWindowsControl({ prefs, onChange }: PrefControlProps) {
       onChange={onChange}
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}
+      {note?.action === "retry" && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <Button variant="outline" size="xs" onClick={engineFetch.retry}>
+            Try again
+          </Button>
+        </div>
+      )}
       {stale > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>{staleLine}</span>

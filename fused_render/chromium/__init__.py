@@ -9,9 +9,11 @@ and recording pill stay on WebKit regardless.
 The engine ships inside the DMG (D1415): `scripts/build_dmg.sh` builds it
 from `native/` (CMake + the CEF binary distribution the manifest pins) and
 seats it at `<App>.app/Contents/Frameworks/FusedChromium/`, with its
-`engine.json` at `Contents/Resources/chromium-engine.json`. Nothing is
-downloaded, pinned or published separately; there is no engine without the
-app it was built with. A host outside the bundle (a dev checkout) points
+`engine.json` at `Contents/Resources/chromium-engine.json`. The one other
+source is the engine store (D1762, `engines` / `engine_fetch`, off by
+default): the engine the manifest picks for this macOS version, fetched once
+into `<base home>/chromium/engines/` when the app carries none that suits
+the Mac; `current()` says which is in use. A host outside the bundle (a dev checkout) points
 ``FUSED_RENDER_CHROMIUM_ENGINE_DIR`` at a `native/build.sh` output and gets
 the same thing.
 
@@ -87,11 +89,11 @@ def platform_supported(system: str | None = None) -> bool:
     return (system or sys.platform) == "darwin"
 
 
-def engine_dir() -> str | None:
-    """Where this process's engine is: ``FUSED_RENDER_CHROMIUM_ENGINE_DIR``
-    (a dev checkout at a `native/build.sh` output), else the app bundle's
-    `BUNDLED_SUBDIR` (py2app's anatomy, `app.bundle_path`: `sys.executable`
-    is `<App>.app/Contents/MacOS/python`), else None."""
+def bundled_dir() -> str | None:
+    """Where an engine that came WITH this host is: ``FUSED_RENDER_CHROMIUM_
+    ENGINE_DIR`` (a dev checkout at a `native/build.sh` output), else the app
+    bundle's `BUNDLED_SUBDIR` (py2app's anatomy, `app.bundle_path`:
+    `sys.executable` is `<App>.app/Contents/MacOS/python`), else None."""
     override = os.environ.get("FUSED_RENDER_CHROMIUM_ENGINE_DIR")
     if override:
         return override
@@ -99,6 +101,67 @@ def engine_dir() -> str | None:
         return None
     contents = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
     return os.path.join(os.path.dirname(contents), BUNDLED_SUBDIR)
+
+
+def bundled_min_macos() -> str | None:
+    """The oldest macOS the bundled engine loads on (the manifest's
+    ``min_macos``, CEF's deployment target), or None when the manifest says
+    nothing (no gate: the framework's load decides)."""
+    v = _read_manifest().get("min_macos")
+    return str(v) if v else None
+
+
+def _usable(d: str | None, cef: str, arch: str | None) -> str | None:
+    """Why the engine at ``d`` cannot be used for ``cef`` / ``arch``; None
+    when it can."""
+    if not d or not os.path.isdir(os.path.join(d, FRAMEWORK_NAME)):
+        return "engine not on disk"
+    try:
+        check_engine_info(info_path(d), arch, cef)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def current(arch: str | None = None, mac_version: str | None = None) -> dict:
+    """The engine this process would load, and where it comes from (D1762):
+
+    * ``override`` — ``FUSED_RENDER_CHROMIUM_ENGINE_DIR``, always;
+    * ``bundled`` — the app's own copy, when it is there and suits this Mac
+      (the manifest's ``min_macos``); it wins;
+    * ``store`` — the engine store's copy of the manifest entry chosen for
+      this Mac (`engines.choose_engine`), with the download preference on;
+    * otherwise the bundled path as before (`is_ready` then says no), with
+      ``reason`` when the bundled engine is there but too new for this Mac.
+
+    ``{"path", "cef_version", "source"[, "reason"]}``; reads only small files."""
+    from fused_render.chromium import engines
+
+    override = os.environ.get("FUSED_RENDER_CHROMIUM_ENGINE_DIR")
+    if override:
+        return {"path": override, "cef_version": cef_version(), "source": "override"}
+    b = bundled_dir()
+    version = engines.mac_version() if mac_version is None else mac_version
+    floor = bundled_min_macos()
+    os_ok = engines.suits_macos({"min_macos": floor}, version)
+    if b and os_ok and _usable(b, cef_version(), arch) is None:
+        return {"path": b, "cef_version": cef_version(), "source": "bundled"}
+    store = engines.store_engine()
+    if store is not None:
+        d, entry = store
+        if _usable(d, entry["cef_version"], arch) is None:
+            return {"path": d, "cef_version": entry["cef_version"], "source": "store"}
+    out = {"path": b, "cef_version": cef_version(), "source": "bundled" if b else None}
+    if b and not os_ok:
+        out["reason"] = f"needs macOS {floor}"
+    return out
+
+
+def engine_dir() -> str | None:
+    """Where this process's engine is (`current`): the dev override, the app
+    bundle's copy, or the engine store's (D1762); None for a host without
+    any."""
+    return current()["path"]
 
 
 def framework_path() -> str | None:
@@ -184,27 +247,40 @@ def check_engine_info(path: str, arch: str | None = None, cef: str | None = None
 
 
 def is_ready(arch: str | None = None) -> bool:
-    d = engine_dir()
-    if not d or not os.path.isdir(os.path.join(d, FRAMEWORK_NAME)):
+    c = current(arch)
+    if c.get("reason"):
         return False
-    try:
-        check_engine_info(info_path(d), arch)
-    except ValueError as exc:
-        logger.warning("chromium engine at %s unusable: %s", d, exc)
-        return False
-    return True
+    why = _usable(c["path"], c["cef_version"], arch)
+    if why is None:
+        return True
+    if c["path"] and why != "engine not on disk":
+        logger.warning("chromium engine at %s unusable: %s", c["path"], why)
+    return False
 
 
-def status(arch: str | None = None, system: str | None = None) -> dict:
+def status(arch: str | None = None, system: str | None = None,
+           mac_version: str | None = None) -> dict:
     """What the Preferences row shows and what `mac_window` consults. Pure
-    reads."""
+    reads. A bundled engine too new for this Mac, with no engine for it in
+    the store, is `UNSUPPORTED` with a ``reason`` (D1762); an engine from the
+    store says ``source: "store"``."""
     if not platform_supported(system):
         return {"state": UNSUPPORTED, "cef_version": None, "path": None}
-    d = engine_dir()
-    ready = is_ready(arch)
-    return {"state": READY if ready else MISSING,
-            "cef_version": cef_version() if ready else None,
-            "path": d}
+    c = current(arch, mac_version)
+    if c.get("reason"):
+        from fused_render.chromium import engines
+
+        if not (engines.enabled() and engines.downloadable(engines.chosen(mac_version, arch))):
+            return {"state": UNSUPPORTED, "cef_version": None, "path": None, "reason": c["reason"]}
+        return {"state": MISSING, "cef_version": None, "path": None}
+    d = c["path"]
+    ready = _usable(d, c["cef_version"], arch) is None
+    out = {"state": READY if ready else MISSING,
+           "cef_version": c["cef_version"] if ready else None,
+           "path": d}
+    if ready and c["source"] == "store":
+        out["source"] = "store"
+    return out
 
 
 def engine_for_new_window(pref_enabled: bool, state: str, loadable: bool) -> str:
