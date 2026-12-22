@@ -147,7 +147,7 @@ def test_the_native_hosts_come_first(monkeypatch):
 
 
 def test_capabilities_name_the_contracts_keys():
-    assert bc.capabilities() == dict.fromkeys(("drive", "listen", "perm", "media", "share"), False)
+    assert bc.capabilities() == {"drive": True, "listen": False, "perm": False, "media": False, "share": False}
 
 
 def test_the_launch_is_headless_muted_and_closed_to_web_pages(home, monkeypatch):

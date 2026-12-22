@@ -6342,7 +6342,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752, D1765, D1795.
+Amended by D1748, D1752, D1765, D1795, D1813.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6510,6 +6510,7 @@ Amends D1801.
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
 ## D1812: Where no window can draw a web tab, a headless Chrome of the server's is streamed into it (2026-12-23)
 Amends D1578, D1762.
+Amended by D1813.
 - **Decision.** A third tab host, after the CEF and WebKitGTK ones: a stand-in for the native handler sends the same messages to the Linux host's controller over a DevTools backend, one headless, muted Chrome per profile, launched by the bots' own process code. The tab's page draws the frames in its slot and forwards input. Loopback, own origin and a per-window token on every socket; no `--remote-allow-origins`; the app's own port failed inside Chrome. Native hosts always win (`browser_chrome._native_host` is the one line to change).
 - **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". An iframe cannot do it (framing refused, no sign-in cookies), and the bots already ran this machinery.
 
@@ -6521,3 +6522,7 @@ Amends D1765.
 Amends D1781.
 - **Decision.** Apple's recogniser where it runs, else sherpa-onnx with Kroko's 71 MB streaming models (en, de, es, fr), CPU, one worker per channel, in its own on-demand runner environment (`ai/runners/sherpa_listen`); nothing in the base install. Streaming, not voice-cut utterances. Model commits are pinned. It runs on Intel Macs although other local AI is off there: these wheels exist. No setting; `FUSED_RENDER_LISTEN_ENGINE=local` is for tests.
 - **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". Parakeet v3 (runner-up: 25 languages, CC BY 4.0) made as many errors on the test speech but is 671 MB, up to 1.9 GB of memory per process, and answers only after a pause.
+## D1813: Claude's side of Chrome-backed tabs answers as the macOS engine's does (2026-12-23)
+Amends D1745, D1812.
+- **Decision.** The Chrome host's window object has the very methods the macOS one gives the chat's tools (`browser_chrome_claude.ClaudeSide`), and `browser_engine` picks the host, so ops, rules and refusals stay in one place (`browser_drive`). Clicks and keys are DevTools input off screen too: each page is in a Chrome window of its own and never sleeps. The window a chat means is the one the person was in last. Agents learn of the host from `FUSED_RENDER_BROWSER_HOST`, set by the server.
+- **Why.** Owner, 2026-12-23: "why can't we have driving stuff and listening stuff in windows and linux". Rejected: a second set of drive ops for this host, whose rules would drift.

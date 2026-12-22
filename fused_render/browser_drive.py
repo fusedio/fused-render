@@ -846,9 +846,13 @@ _POINT_KIND_FN = r"""function() {
 
 def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT_QUALITY):
     """``(jpeg bytes, width, height)``: the PNG scaled to fit ``max_side``
-    (never up), as JPEG. Quartz's ImageIO, in this thread."""
-    import Quartz
-    from Foundation import NSData, NSMutableData
+    (never up), as JPEG. Quartz's ImageIO, in this thread; Pillow where
+    there is none."""
+    try:
+        import Quartz
+        from Foundation import NSData, NSMutableData
+    except ImportError:
+        return _shrink_pillow(png, max_side, quality)
 
     src = Quartz.CGImageSourceCreateWithData(NSData.dataWithBytes_length_(png, len(png)), None)
     full = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
@@ -866,6 +870,18 @@ def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT
     if not Quartz.CGImageDestinationFinalize(dest):
         raise RuntimeError("the picture could not be encoded")
     return bytes(out), Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
+
+
+def _shrink_pillow(png: bytes, max_side: int, quality: float):
+    import io
+
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    img.thumbnail((max_side, max_side))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=round(quality * 100))
+    return out.getvalue(), img.width, img.height
 
 
 def point_on_page(shot: dict | None, x: float, y: float) -> tuple[float, float, bool]:
@@ -953,7 +969,7 @@ class _Tab:
 
     def __init__(self, owner, vid, main):
         self.owner, self.vid, self._main = owner, vid, main
-        self.key = (id(owner), vid)
+        self.key = (getattr(owner, "token", None) or id(owner), vid)
         self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
         self.ops = _page_ops()
 
@@ -1096,15 +1112,15 @@ def _text_js() -> str:
 
 
 def _on_screen():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.on_screen_tab()
+    return browser_engine.on_screen_tab()
 
 
 def _front_window():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.front_window()
+    return browser_engine.front_window()
 
 
 def _find_tab(main) -> "_Tab | None":
@@ -1153,9 +1169,9 @@ def _chat_tab(main, chat: str) -> "_Tab | None":
     started on it), whatever tab is on screen now."""
     if not chat:
         return None
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    found = main(lambda: browser_views.chat_tab(chat))
+    found = main(lambda: browser_engine.chat_tab(chat))
     if found is None or _GIVEN.get(chat) == found[1]:
         return None  # none, or another chat took it since (`use_tab`)
     return _Tab(found[0], found[1], main)
@@ -1176,7 +1192,8 @@ def _bind(chat: str, tab: "_Tab") -> None:
     import weakref
 
     _BOUND.pop(chat, None)
-    _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
+    ref = getattr(tab.owner, "ref", None)  # a Chrome-backed window outlives its socket (D1813)
+    _BOUND[chat] = (ref() if ref else weakref.ref(tab.owner), tab.vid)
     _TAKEN.discard(chat)
     _LOST.discard(chat)
     while len(_BOUND) > MAX_BOUND:
@@ -1557,21 +1574,29 @@ def _open_new(main, url: str) -> "_Tab":
 
 
 def _engine_main():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return lambda fn: browser_views.run_on_main(fn, CALL_TIMEOUT_S)
+    return lambda fn: browser_engine.run_on_main(fn, CALL_TIMEOUT_S)
 
 
 def available() -> str | None:
     """Why the browser tools cannot run in this process, or None when they can."""
     import sys
 
-    if sys.platform != "darwin" or not os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
-        return "Browser tabs exist only in the macOS desktop app."
+    from fused_render import browser_chrome
     from fused_render.shell import browser_profiles
 
     if not browser_profiles.enabled():
         return "The browser is off (Settings → Experimental flags → Browser)."
+    if sys.platform == "darwin" and os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
+        return None
+    state = browser_chrome.status()  # Chrome-backed tabs (D1813)
+    if not state["host"]:
+        return "This app's browser tabs cannot be driven from a chat."
+    if not state["chrome"]:
+        return "Browser tabs need Chrome, Chromium, Edge or Brave installed on this computer."
+    if state["busy"]:
+        return "Another Fused Render on this computer runs the browser tabs."
     return None
 
 
@@ -1966,13 +1991,20 @@ def _point_kind(tab: "_Tab", cx: float, cy: float) -> dict | None:
     return tab.ops._on_node(tab.ws, backend, _POINT_KIND_FN) or {}
 
 
+def _takes_input(tab: "_Tab") -> bool:
+    """Does its page take real pointer events now: on screen, or on a host
+    whose tabs off screen do too (`view_state`'s `input`, D1813)?"""
+    st = tab.state()
+    return bool(st.get("input") or st.get("shown", True))
+
+
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
     """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
     background) acks no pointer move until the engine's input timeout (5 s),
     so it gets no move."""
     if not (isinstance(box, dict) and "x" in box):
         return
-    if not tab.state().get("shown", True):
+    if not _takes_input(tab):
         kinds = tuple(k for k in kinds if k != "mouseMoved")
     for kind in kinds:
         params = {"type": kind, "x": box["x"], "y": box["y"]}
@@ -2025,7 +2057,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         prep = _same_tab(tab, ref)
-        if tab.state().get("shown", True):
+        if _takes_input(tab):
             box = tab.on_ref(ref, bb._CLICK_FN)
             if isinstance(box, dict) and not box.get("clicked"):
                 _mouse(tab, box)

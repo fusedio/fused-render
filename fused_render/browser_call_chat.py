@@ -164,9 +164,9 @@ def _main(fn):
     """`fn()` on the AppKit main thread (directly when already there)."""
     if threading.current_thread() is threading.main_thread():
         return fn()
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.run_on_main(fn, 5.0)
+    return browser_engine.run_on_main(fn, 5.0)
 
 
 def tab_chat(vid: str) -> str:

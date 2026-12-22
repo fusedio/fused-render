@@ -1006,3 +1006,33 @@ def in_hole(holes, x: float, y: float) -> bool:
     """Is the point (box coordinates) inside one of ``holes``? The corner
     radius is ignored: a press on a card's rounded corner is the card's."""
     return any(hx <= x < hx + w and hy <= y < hy + h for hx, hy, w, h, _r in holes)
+
+
+#: THE PERSON'S ACTIONS (D1745): what the reader's own press or key landed
+#: on, described in the page at that moment — its role and its visible text
+#: or label (at most PERSON_TEXT_MAX characters), never what is typed; a
+#: password, card or one-time-code field is only "private".
+PERSON_LOG_MAX = 10
+PERSON_TEXT_MAX = 60
+DESCRIBE_FN = r"""function(el, how) {
+  if (!el || el.nodeType !== 1) return null;
+  const ACT = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=textbox],[role=combobox],[contenteditable=true],[onclick]';
+  let t = el.closest(ACT);
+  if (!t) { for (let a = el, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) if (getComputedStyle(a).cursor === 'pointer') { t = a; break; } }
+  t = t || el;
+  if (t.tagName === 'LABEL' && t.control) t = t.control;
+  const tag = t.tagName.toLowerCase(), type = (t.type || '').toLowerCase(), r = (t.getAttribute('role') || '').toLowerCase();
+  const field = tag === 'textarea' || t.isContentEditable || r === 'textbox' || r === 'combobox' ||
+    (tag === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'image', 'file', 'range', 'color'].includes(type));
+  const ac = (t.autocomplete || '').toLowerCase();
+  const hint = [ac, t.name, t.id, t.getAttribute('aria-label'), t.placeholder].filter(Boolean).join(' ').toLowerCase();
+  const priv = field && (type === 'password' || /password|one-time-code|^cc-|cc-/.test(ac) ||
+    /(card.?number|cardnum|cc.?num|credit.?card|cvc|cvv|csc|security.?code|otp|one.?time|passcode|pin|ssn)/.test(hint));
+  const clean = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, """ + str(PERSON_TEXT_MAX) + r""");
+  const label = () => clean((t.labels && t.labels[0] && t.labels[0].innerText) || t.getAttribute('aria-label') ||
+    t.placeholder || t.title || t.name || '');
+  const role = field ? 'field' : (r || ({a: 'link', button: 'button', select: 'dropdown', summary: 'button'}[tag]) ||
+    (tag === 'input' ? (type === 'checkbox' || type === 'radio' ? type : 'button') : 'element'));
+  const text = field ? label() : clean(t.getAttribute('aria-label') || t.innerText || (tag === 'input' ? t.value : '') || t.title || t.alt || label());
+  return {how, role, text: priv ? '' : text, private: !!priv};
+}"""

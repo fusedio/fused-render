@@ -19,7 +19,14 @@ router = APIRouter()
 def _browser_tabs_host() -> str | None:
     from fused_render import browser_chrome
 
-    return "chrome" if browser_chrome.available() else None
+    host = "chrome" if browser_chrome.available() else None
+    # Said to the agent processes too: a chat gets the browser tools where a
+    # host can drive its tabs (agent.py `_browser_tools_supported`, D1813).
+    if host:
+        os.environ["FUSED_RENDER_BROWSER_HOST"] = host
+    else:
+        os.environ.pop("FUSED_RENDER_BROWSER_HOST", None)
+    return host
 
 
 @router.get("/api/config")

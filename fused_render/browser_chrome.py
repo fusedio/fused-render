@@ -39,8 +39,10 @@ ever sent to a page. A web page in a tab never reaches this app: requests to
 the app's own port are failed inside Chrome (`Page._paused`), and it has no
 handler to post to.
 
-FOR PART B (the chat driving these tabs, listening): `HOST.page_of(view)` is a
-tab's `Page`; `Page.call(method, params, done)` runs a DevTools command on its
+CLAUDE'S SIDE (the chat driving these tabs, D1813) is `browser_chrome_claude`;
+`front_window`, `on_screen_tab`, `chat_tab` and `run_on_main` below answer for
+this host what `browser_views` answers on macOS (`browser_engine` picks).
+`HOST.page_of(view)` is a tab's `Page`; `Page.call(method, params, done)` runs a DevTools command on its
 session from any thread, `Page.call_sync` waits for the answer, and
 `HOST.add_listener` hears every DevTools event of every page.
 """
@@ -65,6 +67,7 @@ from urllib.parse import urlsplit
 
 from fused_render import _platform
 from fused_render import browser_policy as bp
+from fused_render.browser_chrome_claude import ClaudeSide, Drive
 from fused_render import window_policy
 from fused_render.bots import browser as bots_browser
 from fused_render.shell import browser_profiles as profiles
@@ -139,7 +142,7 @@ def available() -> bool:
 
 def capabilities() -> dict:
     """The capability contract's keys, truthfully, for this host."""
-    return {"drive": False, "listen": False, "perm": False, "media": False, "share": False}
+    return {"drive": True, "listen": False, "perm": False, "media": False, "share": False}
 
 
 def is_local(conn) -> bool:
@@ -422,6 +425,7 @@ class Page:
         self.asks: dict[str, dict] = {}     # what the page waits for an answer to
         self.uploads: list[str] = []
         self.auth_tried: set[str] = set()
+        self.claude = Drive()               # what the chat's tools keep of it
 
     # -- commands
 
@@ -625,6 +629,7 @@ class Page:
             if method not in VIEWER_METHODS or not isinstance(params, dict):
                 return
             self._note_press(method, params)
+            self.tabs.person_did(self.vid, method, params)
             n = msg.get("n")
             done = (lambda r, e: viewer.send({"t": "reply", "n": n, "r": r})) if isinstance(n, int) else None
             self.call(method, params, done)
@@ -824,6 +829,11 @@ class Page:
 
     def _dialog(self, p: dict, _session: str) -> None:
         kind = p.get("type")
+        caught = self.tabs.dialog_caught(self.vid, str(kind), p.get("message") or "")
+        if caught is not None:  # the chat's own call opened it: answered for the chat
+            text = {"promptText": str(p.get("defaultPrompt") or "")} if caught and kind == "prompt" else {}
+            self.call("Page.handleJavaScriptDialog", {"accept": caught, **text})
+            return
         if not self.tabs.dialog_allowed(self.vid):
             self.call("Page.handleJavaScriptDialog", {"accept": kind == "beforeunload"})
             return
@@ -1107,19 +1117,42 @@ def downloads_dir() -> str:
 
 # ---- the controller over it ----------------------------------------------------------------
 
-class ChromeTabs(BrowserTabs):
+class ChromeTabs(ClaudeSide, BrowserTabs):
     """One window's tabs: the Linux host's controller, its events going to
     the window's socket."""
 
     def __init__(self, host: "Host", token: str, send) -> None:
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
-        self.token, self.send, self.dpr = token, send, 1.0
+        self.host, self.token, self.send, self.dpr = host, token, send, 1.0
         self._fresh = False
+        self.doc = ""                       # the shell document, across its reconnections
+
+    def ref(self):
+        """This window for a chat to be bound to: still found when its socket
+        dropped and the same document came back."""
+        doc, token = self.doc, self.token
+        return lambda: next((t for t in list(self.host.windows.values())
+                             if t.token == token or (doc and t.doc == doc)), None)
 
     def message(self, body) -> None:
+        if isinstance(body, str) and '"front"' in body[:16]:
+            self._told_front(body)
+            return
         super().message(body)
         if isinstance(body, str) and '"hello"' in body[:40]:
             self._fresh = self.enabled
+
+    def _told_front(self, body: str) -> None:
+        """The shell document says whether the person is in it: which window
+        a chat's new tab goes to, and which tab is "on screen"."""
+        try:
+            msg = json.loads(body)
+        except ValueError:
+            return
+        doc = msg.get("doc")
+        if isinstance(doc, str) and TOKEN_RE.fullmatch(doc):
+            self.doc = doc
+        self.fronted(msg.get("on") is True, msg.get("visible") is not False)
 
     def _emit(self, detail: dict) -> bool:
         self.send(detail)
@@ -1450,6 +1483,62 @@ class Host:
 
 
 HOST = Host()
+
+
+# ---- the tabs, for Claude's features (`browser_engine`) ----------------------------------------
+
+def run_on_main(fn, timeout: float = 5.0):
+    """``fn()`` on the tabs' thread, its value; its exception is raised here,
+    TimeoutError when the thread does not get to it. At once when already there."""
+    if HOST.loop.on_loop():
+        return fn()
+    box: queue.SimpleQueue = queue.SimpleQueue()
+
+    def call() -> None:
+        try:
+            box.put((fn(), None))
+        except Exception as exc:  # noqa: BLE001 — raised on the caller's thread
+            box.put((None, exc))
+
+    HOST.loop.post(call)
+    try:
+        value, exc = box.get(timeout=timeout)
+    except queue.Empty:
+        raise TimeoutError("the browser tabs did not answer in %.0f s" % timeout) from None
+    if exc is not None:
+        raise exc
+    return value
+
+
+def owners() -> list:
+    """Every window with browser tabs, the one the person was in last first."""
+    return sorted((t for t in list(HOST.windows.values()) if t.enabled), key=lambda t: -t.seen)
+
+
+def front_window():
+    """The window a new browser tab goes to: the one the person was in last,
+    one they can see before one behind another tab of their browser."""
+    return next(iter(sorted(owners(), key=lambda t: not t.visible)), None)
+
+
+def on_screen_tab():
+    """``(owner, view id)`` of the browser tab on screen, or None: a window
+    behind another tab of the person's browser shows nothing."""
+    for tabs in owners():
+        vid = tabs.shown_id() if tabs.visible else None
+        if vid is not None:
+            return tabs, vid
+    return None
+
+
+def chat_tab(chat: str):
+    """``(owner, view id)`` of the tab that carries ``chat``, or None."""
+    if chat:
+        for tabs in owners():
+            for entry in tabs._views.values():
+                if entry.chat == chat and entry.deadline is None:
+                    return tabs, entry.id
+    return None
 
 
 def stop_if_disabled() -> None:

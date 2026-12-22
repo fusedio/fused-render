@@ -2916,12 +2916,13 @@ def _terminal_tools_supported() -> bool:
 
 def _browser_tools_supported() -> bool:
     """Whether this run gets the browser tools (permission_server.BROWSER_*,
-    D1745): a server origin to call, the macOS desktop app (the only place a
-    browser tab exists) and the Browser switch on (`browser_enabled`, D1801,
+    D1745): a server origin to call, a host whose tabs can be driven (the
+    macOS desktop app, or the Chrome-backed tabs the server names in
+    FUSED_RENDER_BROWSER_HOST, D1813) and the Browser switch on (`browser_enabled`, D1801,
     stored True in `<home>/prefs.json`, read with the stdlib like
     `_canvases_pref`). Never pre-allowed: each call asks on its card."""
-    if not _origin() or sys.platform != "darwin" \
-            or not os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
+    native = sys.platform == "darwin" and os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID")
+    if not _origin() or not (native or os.environ.get("FUSED_RENDER_BROWSER_HOST") == "chrome"):
         return False
     try:
         with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:

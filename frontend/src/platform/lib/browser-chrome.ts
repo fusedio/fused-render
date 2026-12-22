@@ -17,6 +17,9 @@ const RETRY_MS = [250, 500, 1000, 2000, 5000];
 
 let installed = false;
 let ws: WebSocket | null = null;
+/** This document, across its connections: a chat bound to one of its tabs
+ *  finds the window again after the socket dropped (D1813). */
+const doc = newToken();
 /** This connection's window token: 128 bits only this document knows. */
 let token = "";
 let tries = 0;
@@ -63,6 +66,17 @@ function dispatch(detail: unknown): void {
   window.dispatchEvent(new CustomEvent(BROWSER_NATIVE_EVENT, { detail }));
 }
 
+/** Is the person in this window: which window a chat's new tab goes to and
+ *  which tab is the one "on screen" (`_told_front`, browser_chrome.py). */
+function front(): string {
+  const visible = document.visibilityState !== "hidden";
+  return JSON.stringify({ op: "front", on: visible && document.hasFocus(), visible, doc });
+}
+
+function tellFront(): void {
+  if (ws?.readyState === 1) ws.send(front());
+}
+
 function connect(): void {
   window.clearTimeout(retry);
   if (ws || !hello) return;
@@ -72,6 +86,7 @@ function connect(): void {
   mine.onopen = () => {
     if (ws !== mine) return;
     tries = 0;
+    mine.send(front());
     if (hello) mine.send(hello);
     if (sync) mine.send(JSON.stringify({ ...sync, views: stateAgain(sync.views, at) }));
   };
@@ -142,6 +157,8 @@ export function installChromeTabs(): void {
   setBrowserStandIn({ postMessage: post });
   // The document going: its tabs go now, not when the server notices.
   window.addEventListener("pagehide", hangUp);
+  window.addEventListener("focus", tellFront);
+  document.addEventListener("visibilitychange", tellFront);
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) connect();
   });
