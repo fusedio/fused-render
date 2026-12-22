@@ -266,6 +266,13 @@ def test_the_off_event_carries_the_calls_facts(monkeypatch):
     facts = s.ended_facts("closed", False)
     assert facts == {"reason": "closed", "hard": False, "file": "/x.md", "since": 5.0, "profile": "p1",
                      "lines": 2, "first_t": 10.0, "last_t": 200.0, "speakers": ["Sina"]}
+    # Who joined counts as there; "Someone", who left and the person do not.
+    s.segments.extend([{"t": 210.0, "who": "Call", "text": "Ana joined", "event": "joined", "speaker": "Ana", "final": True},
+                       {"t": 220.0, "who": "Call", "text": "Bo left", "event": "left", "speaker": "Bo", "final": True},
+                       {"t": 230.0, "who": "Others", "text": "c", "speaker": "Someone", "final": True}])
+    s._me = "Akshil"
+    facts = s.ended_facts("off", False)
+    assert facts["speakers"] == ["Sina", "Ana"] and facts["lines"] == 3 and facts["last_t"] == 230.0
 
 
 def test_summarise_now_route_refuses_unknown_calls(monkeypatch, tmp_path):
