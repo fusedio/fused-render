@@ -214,15 +214,19 @@ def test_the_upload_refuses_the_same_people(home):
 
 # ---- the controller over DevTools ----------------------------------------------------------
 
-def test_a_tab_is_made_on_its_address_guarded_before_it_runs(rig):
+def test_a_tab_is_guarded_before_it_goes_to_its_address(rig):
     rig.sync("w1")
-    assert rig.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    # Never made on it: that request would go out before the guard stands.
+    assert rig.cdp.of("Target.createTarget") == [{"url": "about:blank", "newWindow": True}]
     rig.came("T1")
     order = [m for m, _p, s in rig.cdp.sent if s == "ST1"]
-    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger")
+    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger") < order.index("Page.navigate")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}]
     assert rig.cdp.of("Emulation.setDeviceMetricsOverride") == [
         {"width": 800, "height": 600, "deviceScaleFactor": 2.0, "mobile": False}]
-    assert not rig.cdp.of("Page.navigate")
+    for _ in range(2):
+        rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    assert len(rig.cdp.of("Page.resetNavigationHistory")) == 1  # once: no blank page behind the first
     rig.sync()  # its tab closed
     assert rig.cdp.of("Target.closeTarget") == [{"targetId": "T1"}]
 
@@ -336,4 +340,6 @@ def test_chrome_going_away_is_a_crash_its_tabs_can_reload_from(rig):
     assert rig.events[-1] == {"type": "crash", "id": "w1"}
     rig.chrome.cdp = FakeCdp()
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.chrome.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    assert len(rig.chrome.cdp.of("Target.createTarget")) == 1
+    rig.came("T1")
+    assert rig.chrome.cdp.of("Page.navigate") == [{"url": WEB}]

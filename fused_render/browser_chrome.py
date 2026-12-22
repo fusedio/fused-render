@@ -401,7 +401,8 @@ class Page:
         self.host, self.tabs, self.vid, self.chrome = host, tabs, vid, chrome
         self.target: str | None = None
         self.session: str | None = None
-        self.creating: str | None = None    # the address its target is being made on
+        self.creating = False               # its target is being made
+        self.fresh = False                  # made, and on the blank page it was made on
         self.children: set[str] = set()     # sessions of its other-site frames
         self.url = ""
         self.title = ""
@@ -459,18 +460,18 @@ class Page:
         self.chrome.run(self._create)
 
     def _create(self) -> None:
-        if self.gone or self.session is not None or self.creating is not None:
+        if self.gone or self.session is not None or self.creating:
             return
         self.crashed = False
-        self.creating = self.want or "about:blank"
-        self.chrome.create(self, self.creating)
+        self.creating = self.fresh = True
+        self.chrome.create(self)
 
     def adopt(self, target: str, session: str) -> None:
-        """This page's target is attached, paused before its first request:
-        everything it must stand under is set, then it runs."""
+        """This page's target is attached and on a blank page: everything it
+        must stand under is set, then it goes to its address."""
         self.target, self.session = target, session
         self.chrome.sessions[session] = self
-        made, self.creating = self.creating, None
+        self.creating = False
         self.applied = None
         self.call("Page.enable")
         self.call("Inspector.enable")
@@ -480,9 +481,8 @@ class Page:
         self._fit()
         self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
         self.call("Runtime.runIfWaitingForDebugger")
-        want, self.want = self.want, None
-        if want and want != made:  # another address was asked for meanwhile
-            self._navigate(want)
+        if self.want:
+            self._navigate(self.want)
         if self.shown:
             self._cast()
 
@@ -758,6 +758,9 @@ class Page:
         frame = p.get("frame") or {}
         if session != self.session or frame.get("parentId"):
             return
+        if self.fresh:
+            self.fresh = False
+            self.call("Page.resetNavigationHistory")  # no blank page behind the first one
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
         was, self.url = self.url, dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
@@ -950,7 +953,7 @@ class ProfileChrome:
         self._starting = False
         self._queue = []
         for page in list(self.pages):
-            page.loading, page.creating = False, None
+            page.loading = page.creating = False
             page.crashed = True
             page.tabs.view_crashed(page.vid)
 
@@ -964,16 +967,16 @@ class ProfileChrome:
         if self.stopped:
             return
         for page in list(self.pages):
-            page.target = page.session = page.creating = None
-            page.loading = page.casting = False
+            page.target = page.session = None
+            page.loading = page.casting = page.creating = False
             page.crashed = True
             page.tabs.view_crashed(page.vid)
 
-    def create(self, page: Page, url: str) -> None:
+    def create(self, page: Page) -> None:
         def made(result, error) -> None:
             tid = (result or {}).get("targetId")
             if error or not tid:
-                page.creating = None
+                page.creating = False
                 page.crashed = True
                 page.tabs.view_crashed(page.vid)
                 return
@@ -987,7 +990,10 @@ class ProfileChrome:
             else:
                 self._creating[tid] = page
 
-        self.cdp.call("Target.createTarget", {"url": url, "newWindow": True}, None, made)
+        # Never made on its address: Chrome sends a new target's first request
+        # before the session's `Fetch.enable` counts (measured, Chrome 159: 15
+        # of 15), so the app's own port would load and a sign-in go unasked.
+        self.cdp.call("Target.createTarget", {"url": "about:blank", "newWindow": True}, None, made)
 
     def _settle(self, page: Page, tid: str, sid: str) -> None:
         page.adopt(tid, sid)
@@ -1170,8 +1176,7 @@ class ChromeBackend:
             page.loading = True
             page.adopt(tid, sid)
         else:
-            # After the address `load` gives it in this same turn: a tab made on
-            # its page has no blank one behind it.
+            # After the address `load` gives it in this same turn.
             self.host.loop.after(0, lambda: page.gone or page.creating or page.session or page.open(None))
         return page
 
