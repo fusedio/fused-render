@@ -320,6 +320,20 @@ def test_the_media_probe_counts_format_failures_only_and_reads_no_text():
         assert reads not in js
 
 
+def test_the_media_probe_blames_an_mp4_source_only_on_an_engine_without_h264():
+    """A <source> MP4 that left its element with nothing to play is a format
+    failure only when the engine cannot play H.264 + AAC at all; on the codec
+    engine (D1761) it was a missing file or a network error, and the line
+    "a format the built-in browser can't play" would be wrong (a 404 .mp4
+    said it). The engine is asked by codec, not by container: a bare
+    "video/mp4" is a "maybe" on every engine."""
+    js = bp.MEDIA_SCRIPT
+    assert 'avc1.42E01E, mp4a.40.2' in js
+    assert "mp4&&m.canPlayType(H264)===''" in js
+    # the MP4-family match no longer tells on its own
+    assert ")tell();},0)" in js and "||/\\.(mp4|m4v|m4a|mov)([?#]|$)/i.test(el.src||''))tell()" not in js
+
+
 def test_the_icon_probe_posts_on_the_browser_channel_only():
     assert "messageHandlers.%s.postMessage" % bp.HANDLER_NAME in bp.FAVICON_SCRIPT
     assert bp.FAVICON_SCRIPT.count("messageHandlers") == 1

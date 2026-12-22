@@ -1070,3 +1070,9 @@ def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, mon
     }[backend]
     text = prompt.read_text()
     assert (name in text) is on and "mcp__fused_render__browser" not in text
+
+
+def test_screenshot_description_says_only_when_needed():
+    from fused_render.claude_agent import permission_server as ps
+    d = next(s for s in ps.BROWSER_SCHEMAS if s["name"] == "browser_screenshot")["description"]
+    assert "only when the answer depends on how the page looks" in d and "at most one per step" in d
