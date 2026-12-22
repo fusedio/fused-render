@@ -387,34 +387,34 @@ export function Lists({
     }
     if (!task.session_id) return { href: null };
     const pane = taskPane(task, file);
-    if (!pane) {
+    // OPEN A RECENT CHAT AS A TAB — the LEFT pane on its file and the RIGHT
+    // Claude side on its session, the same navigation the left rail makes
+    // (Akshil, 2026-12-22). This used to open a chat about THIS pane's own file
+    // in place (a param write, no reload), which left the main pane where it was
+    // — so a recent chat from the panel changed only the right side, unlike the
+    // rail. Navigating from both arms makes "open a chat" mean the same thing
+    // everywhere. `pane || file` is the chat's own file: `taskPane` answers ""
+    // for a chat about the current file, whose path is `file`. A host with no
+    // navigator (a bare panel, no main pane to drive) still opens in place.
+    //
+    // THE HOP IS SEEDED so the header on the page that opens does not wait out a
+    // whole `/api/tasks` round trip (800+ rows) before the top line stops saying
+    // `✻ Claude`; the row IS that answer and the reader just pointed at it.
+    const href = paneChatUrl(pane || file || "", task.session_id);
+    if (onNavigate) {
       return {
-        href: null,
+        href,
         onPress: () => {
-          // THE HEADER'S IDENTITY, HANDED OVER AT THE PRESS (Akshil,
-          // 2026-09-14). The chat this is about to become is entered in place,
-          // and `useSessionTask` would otherwise have to wait out a whole
-          // `/api/tasks` round trip — 800+ rows — before the top line could
-          // stop saying `✻ Claude`. The row IS that answer, and the reader just
-          // pointed at it.
           seedSessionTask(task);
-          onOpen(task.session_id);
+          onNavigate(href);
         },
       };
     }
-    const href = paneChatUrl(pane, task.session_id);
     return {
-      href,
+      href: null,
       onPress: () => {
-        // THE HOP IS SEEDED TOO, and on a folder pane it is the ONLY arm that
-        // runs (Akshil QA, 2026-09-14). A folder's chats are all about files
-        // inside it, so `taskPane` answers with a path for every row and every
-        // press is this one — seeding only the in-place arm meant the header on
-        // the page that opens still waited out the whole listing, which is the
-        // bug the seed was written for. `seedSessionTask` stashes it for the
-        // trip; see its note.
         seedSessionTask(task);
-        onNavigate?.(href);
+        onOpen(task.session_id);
       },
     };
   };

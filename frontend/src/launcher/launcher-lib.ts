@@ -7,7 +7,7 @@ import type { DockFace } from "../dock/lib";
 import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
 export interface LauncherRow {
-  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task" | "page";
+  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task" | "page" | "weburl";
   /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
   is_dir?: boolean;
   home?: boolean;
@@ -219,6 +219,26 @@ export const GLYPH_SVG: Record<GlyphKind, string> = {
  *  <modifier>+0 and the footer read the same. Typed query: the server already ranked the bottom rows among the
  *  apps, so its order stands, then the bots, the tasks, the files, then the S3 bucket rows (bots, tasks and S3
  *  rows are only ever sent for a typed query). */
+// A URL typed or pasted into the field (cmd+K): offered as a row that opens a
+// browser tab (the host turns `kind:"weburl"` into a browser page — the view
+// does not know shell URLs). A plain word is not a URL; a host with a dot, or
+// an explicit http(s):// scheme, is. `url` carries the raw address with a
+// scheme ensured; the host builds the browser page from it.
+const WEB_URL_RE = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d+)?([/?#]\S*)?$/i;
+export function webUrlRow(text: string): LauncherRow | null {
+  const t = text.trim();
+  if (!t || /\s/.test(t) || !WEB_URL_RE.test(t)) return null;
+  const url = /^https?:\/\//i.test(t) ? t : "https://" + t;
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  if (!host.includes(".")) return null;
+  return { kind: "weburl", path: "", url, title: t, subtitle: "Open in browser" };
+}
+
 export function orderRows(data: LauncherReply, text: string): {
   apps: LauncherRow[]; files: LauncherRow[]; remote: LauncherRow[]; filesReason: string; rows: LauncherRow[];
 } {
