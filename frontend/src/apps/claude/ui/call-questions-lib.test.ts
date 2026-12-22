@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   addToChatMessage,
+  addToChatText,
   answerLine,
+  askedLine,
+  callLiveOf,
+  cleanAnswerText,
+  confWord,
+  mentionLine,
+  sourceLabel,
+  sourceTarget,
+  taskLine,
   dismissKey,
   flashKey,
   freshKeys,
@@ -14,6 +23,7 @@ import {
   pagerView,
   questionsOf,
   shownAnswer,
+  type AnswerSource,
   type CallAnswer,
   type CallQuestion,
 } from "./call-questions-lib";
@@ -45,7 +55,7 @@ describe("call questions from the pills answer (D1793)", () => {
     ];
     const got = questionsOf({ questions: rows });
     expect(got.map((r) => r.id)).toEqual(["a", "c"]);
-    expect(got[0].approaches).toEqual([{ kind: "files", label: "Look" }]);
+    expect(got[0].approaches).toEqual([{ kind: "files", label: "Look" }, { kind: "web", label: "Web" }]);
     expect(got[0].answers.map((a) => a.kind)).toEqual(["files"]);
     expect(got[1]).toMatchObject({ who: "Someone", state: "pending", forPerson: false });
     expect(questionsOf({ questions: Array.from({ length: 12 }, (_, i) => ({ id: "q" + i, question: "Q?", state: "ready" })) }).length).toBe(8);
@@ -57,13 +67,17 @@ describe("call questions from the pills answer (D1793)", () => {
 
 describe("the answer area (D1793)", () => {
   test("what each answer state says", () => {
-    expect(answerLine(ans("files", "looking"))).toBe("Looking in your files…");
-    expect(answerLine(ans("chats", "queued"))).toBe("Looking in your past chats…");
+    expect(answerLine(ans("files", "looking"))).toBe("Looking…");
+    expect(answerLine({ ...ans("github", "looking"), status: "Searching GitHub…" })).toBe("Searching GitHub…");
+    expect(answerLine(ans("chats", "queued"))).toBe("Looking…");
     expect(answerLine(ans("expand", "looking"))).toBe("Adding detail…");
     expect(answerLine(ans("files", "slow"))).toBe("Still looking…");
     expect(answerLine(ans("instant", "answered"))).toBe("From the call");
     expect(answerLine(ans("chats", "answered"))).toBe("From your past chats");
     expect(answerLine(ans("files", "none"))).toBe("Nothing in your files on this");
+    expect(answerLine(ans("code", "none", "", "Looked in the repo and GitHub: nothing"))).toBe("Looked in the repo and GitHub: nothing");
+    expect(answerLine(ans("quick", "answered", "Probably Tuesday"))).toBe("Quick take");
+    expect(answerLine(ans("code", "answered", "x"))).toBe("From the code");
     expect(answerLine(ans("files", "gaveup", "", "No answer in time"))).toBe("No answer in time");
     expect(answerLine(ans("files", "capped"))).toBe("Hourly limit reached");
   });
@@ -154,5 +168,130 @@ describe("the question pager (D1793)", () => {
     expect(pagerOnList({ view: "b", follow: false }, live, false)).toEqual({ view: "c", follow: true });
     // Asked again (a new time), it is back.
     expect(liveQuestions([A, { ...B, t: 9 }, C], dismissed).map((x) => x.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("trustworthy answers (D1798)", () => {
+  test("the new fields are read; old rows still parse; bad ones are dropped", () => {
+    const [x] = questionsOf({
+      questions: [
+        {
+          id: "t1",
+          question: "Can you send the deck?",
+          state: "ready",
+          kind: "task",
+          mode: "plan",
+          quiet: true,
+          task: { what: "Send the deck", due: "Friday", for_whom: "Sina", artifacts: ["deck.pdf", 3] },
+          resolved: "resolved on the call",
+          task_chat: "e-9",
+          remind: true,
+          breakout: { session: "brk", file: "/w" },
+          approaches: [{ kind: "code", label: "Read the repo" }, { kind: "code", label: "Again" }, { kind: "github", label: "Search GitHub" }],
+          answers: [
+            {
+              kind: "quick",
+              state: "answered",
+              text: "Tuesday",
+              status: "",
+              steps: ["Read a.md", 4],
+              conf: "likely",
+              conf_why: "One note says so",
+              sources: [{ kind: "file", ref: "/w/a.md", read: "a.md", date: "" }, { kind: "evil", ref: "x" }, { kind: "pr", ref: "" }],
+            },
+            { kind: "github", state: "looking", conf: "sure" },
+          ],
+        },
+      ],
+    });
+    expect(x).toMatchObject({ kind: "task", mode: "plan", quiet: true, resolved: "resolved on the call", taskChat: "e-9", remind: true, breakout: { session: "brk", file: "/w" } });
+    expect(x.task).toEqual({ what: "Send the deck", due: "Friday", forWhom: "Sina", artifacts: ["deck.pdf"] });
+    // Each way a different source.
+    expect(x.approaches.map((a) => a.kind)).toEqual(["code", "github"]);
+    expect(x.answers[0]).toMatchObject({ conf: "likely", confWhy: "One note says so", steps: ["Read a.md"] });
+    expect(x.answers[0].sources).toEqual([{ kind: "file", ref: "/w/a.md", read: "a.md", date: "" }]);
+    expect(x.answers[1].conf).toBe("");
+    const [old] = questionsOf({ questions: [{ id: "o", question: "Q?", state: "ready" }] });
+    expect(old).toMatchObject({ kind: "question", quiet: false, task: null, breakout: null, resolved: "" });
+    // An offer raised from the shared screen: a ready question with ways, no answer.
+    const [offer] = questionsOf({ questions: [{ id: "f", who: "On screen", question: "Build failed in X. Want me to check?", state: "ready", mode: "offer", approaches: [{ kind: "code", label: "Check the build" }] }] });
+    expect(offer.mode).toBe("offer");
+    expect(askedLine(offer)).toBe("On screen");
+    expect(askedLine({ who: "Sina", quiet: true })).toBe("You asked");
+  });
+
+  test("NO ANSWER is never shown, as the text or a line of it", () => {
+    const [x] = questionsOf({
+      questions: [
+        {
+          id: "n",
+          question: "Q?",
+          state: "ready",
+          answers: [
+            { kind: "files", state: "none", text: "NO ANSWER", note: "NO ANSWER" },
+            { kind: "code", state: "answered", text: "It ships Tuesday.\nNO_ANSWER\n" },
+            { kind: "web", state: "answered", text: "**No answer.**" },
+          ],
+        },
+      ],
+    });
+    expect(x.answers.map((a) => a.text)).toEqual(["", "It ships Tuesday.", ""]);
+    expect(answerLine(x.answers[0])).toBe("Nothing in your files on this");
+    for (const a of x.answers) expect(answerLine(a).toUpperCase()).not.toContain("NO ANSWER");
+    expect(addToChatMessage(x, ans("files", "answered", "NO ANSWER"))).toContain("Help me answer it.");
+    expect(cleanAnswerText("There is no answer in the docs.")).toBe("There is no answer in the docs.");
+  });
+
+  test("do this instead: only sources other than the answer shown, de-duped; none hides", () => {
+    const base = q("a", {
+      approaches: [
+        { kind: "code", label: "Read the repo" },
+        { kind: "github", label: "Search GitHub" },
+        { kind: "notes", label: "Check my notes" },
+      ],
+    });
+    const shown = ans("code", "none", "", "Looked in the repo: nothing");
+    expect(insteadOptions({ ...base, answers: [shown] }, shown).map((o) => o.label)).toEqual(["Search GitHub instead", "Check my notes instead"]);
+    // Picking an older answer: the way on view is not offered either.
+    const gh = ans("github", "answered", "x");
+    expect(insteadOptions({ ...base, answers: [shown, gh] }, gh).map((o) => o.index)).toEqual([2]);
+    const only = q("b", { approaches: [{ kind: "code", label: "Read the repo" }] });
+    const a = ans("code", "answered", "x");
+    expect(insteadOptions({ ...only, answers: [a] }, a)).toEqual([]);
+  });
+
+  test("confidence words, source names and where they open", () => {
+    expect(confWord("solid")).toBe("Solid");
+    expect(confWord("likely")).toBe("Likely");
+    expect(confWord("research")).toBe("Needs more research");
+    expect(confWord("guess")).toBe("My guess");
+    expect(confWord("")).toBe("");
+    const src = (kind: AnswerSource["kind"], ref: string): AnswerSource => ({ kind, ref, read: "", date: "" });
+    expect(sourceLabel(src("file", "/w/docs/plan.md"))).toBe("plan.md");
+    expect(sourceLabel(src("pr", "https://github.com/o/r/pull/123"))).toBe("#123");
+    expect(sourceLabel(src("issue", "#45"))).toBe("#45");
+    expect(sourceLabel(src("web", "https://www.example.com/a"))).toBe("example.com");
+    expect(sourceTarget(src("file", "/w/a.md"))).toEqual({ path: "/w/a.md" });
+    expect(sourceTarget(src("file", "a.md"))).toBe(null);
+    expect(sourceTarget(src("pr", "o/r#12"))).toEqual({ href: "https://github.com/o/r/pull/12" });
+    expect(sourceTarget(src("issue", "#12"))).toBe(null);
+    expect(sourceTarget(src("web", "https://x.y/z"))).toEqual({ href: "https://x.y/z" });
+    expect(sourceTarget(src("chat", "abc"))).toBe(null);
+  });
+
+  test("Add to chat carries the source and the confidence; a task's line", () => {
+    const a: CallAnswer = { ...ans("code", "answered", "It ships Tuesday."), conf: "solid", sources: [{ kind: "file", ref: "/w/plan.md", read: "", date: "" }] };
+    expect(addToChatMessage(q("a"), a)).toBe("From the call — Sina asked: “What's our Q3 number?”\nAnswer: It ships Tuesday.\nSource: plan.md · Solid");
+    expect(addToChatText({ question: "Q?", answer: "A", conf: "guess" })).toBe("From the call: “Q?”\nAnswer: A\nMy guess");
+    const t = q("t", { kind: "task", task: { what: "Send the deck", due: "Friday", forWhom: "", artifacts: [] } });
+    expect(taskLine(t)).toBe("Send the deck · Sina asked · due Friday");
+  });
+
+  test("the live view's extras", () => {
+    const live = callLiveOf({ call_live: { mentions: [{ who: "Sina", text: "Akshil, can you check?", t: 3 }, { text: "" }], sensitivity: "quiet", screen: { title: "Build log", t: 4 } } });
+    expect(live).toEqual({ mentions: [{ who: "Sina", text: "Akshil, can you check?", t: 3 }], sensitivity: "quiet", screen: { title: "Build log", t: 4 } });
+    expect(mentionLine(live)).toBe("You were mentioned: Sina: Akshil, can you check?");
+    expect(callLiveOf({ call_live: null })).toBe(null);
+    expect(callLiveOf({ call_live: { sensitivity: "loud" } })).toEqual({ mentions: [], sensitivity: "normal", screen: null });
   });
 });

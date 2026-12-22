@@ -652,6 +652,80 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // CALL LOOKUPS (D1798): how a call question's breakout looks things up —
+  // its model, the person's connected tools, the wake word, the shared screen.
+  {
+    id: "browser-call-lookup-model",
+    group: "features",
+    section: "Other",
+    label: "Call lookups use",
+    description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
+    keywords: "browser call meet lookup model haiku sonnet fast smarter answer breakout",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
+  {
+    id: "browser-call-lookup-tools",
+    group: "features",
+    section: "Other",
+    label: "Let call lookups use my connected tools",
+    description: "A call question's breakout may read from your connected tools (their read tools only), besides your files, notes and chats.",
+    keywords: "browser call meet lookup tools mcp connected connectors answer breakout",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
+  {
+    id: "browser-call-wake",
+    group: "features",
+    section: "Other",
+    label: "Answer when I say 'Claude, …' on a call",
+    description: "While Claude listens to a call and your microphone is live in it, what you say after “Claude,” is looked up in its own breakout. Nothing is said on the call.",
+    keywords: "browser call meet wake word claude voice ask answer breakout",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
+  {
+    id: "browser-call-screen",
+    group: "features",
+    section: "Other",
+    label: "Look at what's shared on calls",
+    description: "While Claude listens to a call, a settled change of the shared screen is read once into a short line, so answers can use what is on screen. Nothing is kept as a picture.",
+    keywords: "browser call meet screen share shared screenshot image look answer",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   // MEETING NOTES (D1792, BT-35): when listening ends after a couple of
   // minutes, the tab's chat summarises the call and the notes are saved
   // beside the transcript. On by default; needs Listen on.

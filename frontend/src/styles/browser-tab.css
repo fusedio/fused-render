@@ -1129,6 +1129,136 @@
   background: var(--accent);
 }
 
+/* TRUSTWORTHY ANSWERS (D1798). The confidence chip beside the source line:
+   Solid reads as normal text with a check; Likely is muted; Needs more
+   research takes the warning tone; My guess is muted italic. */
+.cq-conf {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.cq-conf > svg {
+  color: var(--accent-soft);
+}
+
+.cq-conf.is-likely,
+.cq-conf.is-guess {
+  color: var(--fg-muted);
+}
+
+.cq-conf.is-guess {
+  font-style: italic;
+}
+
+.cq-conf.is-research {
+  color: var(--warning, var(--fg-muted));
+  border-color: color-mix(in srgb, var(--warning, var(--fg-muted)) 45%, var(--border));
+}
+
+/* What the answer read: a few small links (a file opens in the app). */
+.cq-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.cq-src {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: inherit;
+  color: var(--fg-muted);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--fg-muted) 40%, transparent);
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.cq-src:hover,
+.cq-src:focus-visible {
+  outline: none;
+  color: var(--fg);
+}
+
+.cq-src.is-plain {
+  text-decoration: none;
+  cursor: default;
+}
+
+/* An ambiguous question: what was unclear, quiet. */
+.cq-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+/* Open: the question's breakout window. */
+.cq-btn.cq-open {
+  flex: 0 0 auto;
+  height: 20px;
+}
+
+/* The person's own question ("You asked"): lower emphasis. */
+.cq-block.is-quiet.is-panel {
+  background: var(--bg-alt);
+  border-color: var(--border);
+  border-left-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.cq-block.is-quiet .cq-glyph {
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.cq-block.is-quiet .cq-who {
+  color: var(--fg-muted);
+}
+
+/* Resolved on the call: the block fades. */
+.cq-block.is-resolved {
+  opacity: 0.6;
+}
+
+/* "Ask more…" once the breakout exists: a door to its window. */
+.cq-ask.is-door {
+  width: 100%;
+  box-sizing: border-box;
+  justify-content: space-between;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.cq-ask.is-door:hover,
+.cq-ask.is-door:focus-visible {
+  outline: none;
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+@container (max-width: 250px) {
+  .cq-btn.cq-open {
+    padding: 0 3px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .call-card,
   .cq-flash.is-on,

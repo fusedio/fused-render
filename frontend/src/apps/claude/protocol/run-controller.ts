@@ -1339,9 +1339,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
    * side chat that starts as a fresh session. `breakoutSpent` flips once its
    * first `start` has landed; that send carries `deps.breakoutContext`, and
    * from then on `session_id` is the breakout's OWN session and every start is
-   * `breakout: "resume"` (same policy).
+   * `breakout: "resume"` (same policy). A breakout that already exists
+   * (`deps.breakoutResume`) starts spent: it resumes its own session.
    */
-  let breakoutSpent = false;
+  let breakoutSpent = !!(deps.breakout && deps.breakoutResume);
   const breakoutMode = (): "" | "1" | "resume" =>
     !deps.breakout ? "" : breakoutSpent ? "resume" : "1";
 

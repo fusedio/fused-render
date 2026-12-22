@@ -23,7 +23,9 @@ import {
   type CallNotes,
   type ListenLive as Live,
 } from "./listen-live";
-import { summariseCallNow } from "@platform/lib/api";
+import { mutateJson, summariseCallNow } from "@platform/lib/api";
+import { useCallLive } from "@apps/claude/ui/call-live-store";
+import { mentionLine, type CallLive } from "@apps/claude/ui/call-questions-lib";
 
 export interface PanelListen {
   view: string;
@@ -83,6 +85,9 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
   }, [mark]);
   const shown = mark ?? (stopped ? last.current : null);
   const pic = useListenLive(mark ? mark.view : null);
+  // The quiet extras (D1798): a mention of the person, what is on screen, how
+  // eager the call's answers are.
+  const extras = useCallLive(mark ? mark.site : null);
   // Every new listen opens unfolded (the chat's "sit in on this call" shows
   // it at once); a fold lasts for that listen only.
   const [folded, setFolded] = useState(false);
@@ -158,18 +163,50 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
           </div>
           <Lines pic={pic} />
           {hint && <p className="listen-live-hint">{hint}</p>}
-          {hint && pic && (
-            // The capture's few facts, folded (D1787): what to tell support.
+          {extras && mentionLine(extras.live) ? <p className="listen-live-hint is-quiet listen-live-mention">{mentionLine(extras.live)}</p> : null}
+          {extras?.live.screen ? <p className="listen-live-hint is-quiet listen-live-screen">On screen: {extras.live.screen.title}</p> : null}
+          {(hint && pic) || extras ? (
+            // The capture's few facts, folded (D1787): what to tell support;
+            // and how eager this call's answers are (D1798).
             <details className="listen-live-details">
               <summary>Details</summary>
-              <p>{detailsLine(pic)}</p>
+              {extras ? <Sensitivity site={extras.site} level={extras.live.sensitivity} /> : null}
+              {hint && pic ? <p>{detailsLine(pic)}</p> : null}
             </details>
-          )}
+          ) : null}
           {usingCaptions && !hint && <p className="listen-live-hint is-quiet">{usingCaptions}</p>}
           {mark?.detail && !hint && !usingCaptions && <p className="listen-live-hint is-quiet">{mark.detail}</p>}
         </div>
       )}
     </section>
+  );
+}
+
+const LEVELS: { key: CallLive["sensitivity"]; label: string; hint: string }[] = [
+  { key: "quiet", label: "Quiet", hint: "Only questions clearly for you" },
+  { key: "normal", label: "Normal", hint: "Questions you could answer" },
+  { key: "everything", label: "Everything", hint: "Every question on the call" },
+];
+
+/** Quiet / Normal / Everything for this call (D1798): which questions get a block. */
+function Sensitivity({ site, level }: { site: string; level: CallLive["sensitivity"] }) {
+  // Pressed here before the next poll says so.
+  const [picked, setPicked] = useState<CallLive["sensitivity"] | null>(null);
+  useEffect(() => setPicked(null), [level]);
+  const on = picked ?? level;
+  const pick = (k: CallLive["sensitivity"]) => {
+    setPicked(k);
+    void mutateJson("POST", "/api/browser/call-questions/sensitivity", { site, level: k }).catch(() => setPicked(null));
+  };
+  return (
+    <div className="listen-live-sens" role="radiogroup" aria-label="Questions to answer on this call">
+      <span className="listen-live-sens-label">Answer</span>
+      {LEVELS.map((l) => (
+        <button key={l.key} type="button" role="radio" aria-checked={on === l.key} className={"listen-live-sens-opt" + (on === l.key ? " is-on" : "")} data-hint={l.hint} onClick={() => pick(l.key)}>
+          {l.label}
+        </button>
+      ))}
+    </div>
   );
 }
 

@@ -174,3 +174,13 @@ test("a link to a canvas comment thread opens in the app, not the file preview o
   expect(html).not.toContain('target="_blank"');
   expect(html).toContain(">the map thread</a>");
 });
+
+test("the call-end line's Open (fused:call-breakouts/<call id>) is an in-app link, never a URL (D1798)", () => {
+  const h = md("Call ended. [Open](fused:call-breakouts/call%2F7) the breakouts");
+  expect(h).toContain('data-call-breakouts="call/7"');
+  expect(h).toContain('href="#"');
+  expect(h).not.toContain("fused:call-breakouts");
+  expect(h).not.toContain('target="_blank"');
+  // Any other fused: href is not one.
+  expect(md("[x](fused:other/1)")).not.toContain("data-call-breakouts");
+});

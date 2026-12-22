@@ -286,6 +286,20 @@ describe("breakout posture", () => {
     expect(posted).toEqual([]);
   });
 
+  test("an existing breakout (resume posture) opens its own session and resumes it, no context", async () => {
+    const r = rig(
+      { history: () => HISTORY, live_run: () => ({ run_id: "" }), ...started, live_host: () => ({ run_id: "" }) },
+      { breakout: true, breakoutResume: true, params: createMemoryParamsStore({ session_id: "brk" }) },
+    );
+    await r.controller.openSession("brk", { backend: "claude" });
+    expect(r.controller.getState().turns.length).toBe(4);
+    await r.controller.sendMessage("and the date?");
+    const f = r.of("start")[0]!.fields;
+    expect(f).toMatchObject({ session_id: "brk", breakout: "resume" });
+    expect(String(f.message)).not.toContain("breakout-context");
+    expect(r.of("send")).toHaveLength(0);
+  });
+
   test("a plain chat sends no breakout field", async () => {
     const r = await opened({
       live_host: () => ({ run_id: "" }),

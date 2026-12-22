@@ -13,14 +13,27 @@
 // question or a landed answer plays a short accent highlight (none under
 // reduced motion). The same block is the panel's (above the pills) and the
 // card's over the page (CallCards): one object, one look.
+//
+// TRUSTWORTHY ANSWERS (D1798): a quick take says so; a confidence chip (Solid
+// / Likely / Needs more research / My guess, its why on the hint) and the
+// sources it read sit with the answer; a running lookup says what it is doing
+// in plain words; nothing found says where it looked. A TASK ("can you send
+// me the deck?") is its own block: Do it in a chat, Remind me after the call.
+// The question's breakout opens as a window (Open; Ask more… once it exists)
+// — "not in your chat" until Add to chat.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronLeft, ChevronRight, Copy, CornerDownLeft, Loader2, MessageSquarePlus, Mic, MoreHorizontal, RotateCcw, Search, X } from "lucide-react";
+import { Bell, Check, ChevronLeft, ChevronRight, Copy, CornerDownLeft, ListTodo, Loader2, MessageSquarePlus, Mic, MoreHorizontal, PanelTopOpen, Play, RotateCcw, Search, ThumbsDown, X } from "lucide-react";
 import { mutateJson } from "@platform/lib/api";
+import { openCallBreakout } from "@platform/lib/call-breakouts";
 import { copyToClipboard } from "@platform/lib/clipboard";
+import { NO_SHELL_CHROME } from "@platform/lib/router";
+import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
+import { paneSrcFor } from "../pane/paneUrl";
 import {
   addToChatMessage,
   answerLine,
   askedLine,
+  confWord,
   dismissKey,
   flashKey,
   insteadOptions,
@@ -31,6 +44,11 @@ import {
   pagerView,
   RUNNING,
   shownAnswer,
+  sourceLabel,
+  sourceTarget,
+  taskLine,
+  type AnswerSource,
+  type CallAnswer,
   type CallQuestion,
   type Pager,
 } from "./call-questions-lib";
@@ -42,7 +60,7 @@ export function viewedKeys(): ReadonlySet<string> {
   return VIEWED;
 }
 
-type Op = "run" | "retry" | "expand" | "shorter" | "ask" | "dismiss" | "added";
+type Op = "run" | "retry" | "expand" | "shorter" | "ask" | "dismiss" | "added" | "not_for_me" | "opened" | "remind" | "do_it";
 
 /** One of the block's buttons, on the server (the question's breakout). A
  *  lookup the server sends back (runs off, the hourly cap) goes to the chat. */
@@ -159,6 +177,11 @@ export function CallQuestions({
           setPager(PAGER0);
           act(q, "dismiss", handoff);
         }}
+        onNotForMe={() => {
+          setDismissed((d) => new Set(d).add(dismissKey(q)));
+          setPager(PAGER0);
+          act(q, "not_for_me", handoff);
+        }}
       />
     </section>
   );
@@ -174,6 +197,72 @@ function CountFlash({ k }: { k: string }) {
   return <span key={k} className={"cq-flash cq-count-flash" + (on ? " is-on" : "")} aria-hidden="true" />;
 }
 
+/** Open the question's breakout window (it already exists: the window resumes
+ *  it); Add to chat there hands the answer to this chat. */
+function openBreakoutOf(q: CallQuestion, answer: CallAnswer | null, handoff: (prompt: string) => void): void {
+  if (!q.breakout) return;
+  const done = answer && answer.state === "answered" ? answer : null;
+  const src = done?.sources?.[0];
+  openCallBreakout({
+    items: [
+      {
+        session: q.breakout.session,
+        file: q.breakout.file,
+        question: q.question,
+        who: q.quiet ? "You" : q.who,
+        qid: q.id,
+        ...(done?.text ? { answer: done.text } : {}),
+        ...(src ? { source: sourceLabel(src) } : {}),
+        ...(done?.conf ? { conf: done.conf } : {}),
+      },
+    ],
+    handoff,
+    onAdded: () => act(q, "added", handoff),
+  });
+  act(q, "opened", handoff);
+}
+
+/** One source of an answer: a file opens in the app, a link in a tab. */
+function SourceLink({ s }: { s: AnswerSource }) {
+  const to = sourceTarget(s);
+  const label = sourceLabel(s);
+  const hint = [s.read, s.date].filter(Boolean).join(" · ") || s.ref;
+  if (to && "href" in to) {
+    return (
+      <a className="cq-src" href={to.href} target="_blank" rel="noopener noreferrer" data-hint={hint}>
+        {label}
+      </a>
+    );
+  }
+  if (to && "path" in to) {
+    const open = () => {
+      if (!openFileInWorkspaceTab(to.path)) window.open(paneSrcFor({ mode: "_render", path: "" }, to.path), "_blank", "noopener");
+    };
+    return (
+      <button type="button" className="cq-src" data-hint={hint} onClick={open}>
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="cq-src is-plain" data-hint={hint}>
+      {label}
+    </span>
+  );
+}
+
+/** The confidence chip: Solid (a check), Likely (muted), Needs more research
+ *  (warning tone), My guess (muted italic); its why on the hint. */
+function ConfChip({ a }: { a: CallAnswer }) {
+  if (!a.conf) return null;
+  return (
+    <span className={`cq-conf is-${a.conf}`} {...(a.confWhy ? { "data-hint": a.confWhy } : {})}>
+      {a.conf === "solid" ? <Check size={11} strokeWidth={2.6} aria-hidden="true" /> : null}
+      {confWord(a.conf)}
+    </span>
+  );
+}
+
 function Block({
   q,
   variant,
@@ -181,6 +270,7 @@ function Block({
   handoff,
   pager,
   onDismiss,
+  onNotForMe,
 }: {
   q: CallQuestion;
   variant: "panel" | "page";
@@ -188,20 +278,32 @@ function Block({
   handoff(prompt: string): void;
   pager: ReactNode;
   onDismiss(): void;
+  onNotForMe(): void;
 }) {
   const [picked, setPicked] = useState<{ i: number; n: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [more, setMore] = useState(false);
   const [ask, setAsk] = useState("");
+  // Pressed here before the next poll says so.
+  const [started, setStarted] = useState(false);
+  const [remind, setRemind] = useState<boolean | null>(null);
   const copyTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   // A new answer arriving shows; a pick holds only while the list is as it was.
   const { answer, index } = shownAnswer(q, picked && picked.n === q.answers.length ? picked.i : undefined);
   const running = !!answer && RUNNING.has(answer.state);
   const text = answer?.text.trim() ?? "";
-  const instead = insteadOptions(q);
+  const instead = insteadOptions(q, answer);
   const done = answer?.state === "answered";
   const failed = answer && (answer.state === "none" || answer.state === "gaveup" || answer.state === "stopped");
+  const isTask = q.kind === "task";
+  const resolved = !!q.resolved;
+  const reminded = remind ?? !!q.remind;
+  const taskStarted = !!q.taskChat || started;
+  // A window to open: the question's breakout exists and the shell draws it.
+  const canOpen = !!q.breakout && !NO_SHELL_CHROME;
+  // The person's own question flashes only for a solid answer.
+  const flash = !q.quiet || (done && answer?.conf === "solid");
   const copy = () => {
     void copyToClipboard(text).then((ok) => {
       if (!ok) return;
@@ -216,24 +318,49 @@ function Block({
     setAsk("");
     act(q, "ask", handoff, { text: t });
   };
+  const open = () => openBreakoutOf(q, answer, handoff);
   const chatHint = chatBusy ? { "data-hint": BUSY_HINT } : {};
+  const steps = answer?.steps?.length ? answer.steps.join(" → ") : "";
+  const sources = done ? (answer?.sources ?? []) : [];
+  const cls =
+    `cq-block is-${variant}` +
+    (q.added ? " is-added" : "") +
+    (q.quiet ? " is-quiet" : "") +
+    (isTask ? " is-task" : "") +
+    (resolved ? " is-resolved" : "");
   return (
-    <article className={`cq-block is-${variant}` + (q.added ? " is-added" : "")} aria-label={`${askedLine(q)}: ${q.question}`}>
-      <Flash key={flashKey(q)} k={flashKey(q)} />
+    <article className={cls} aria-label={`${isTask ? "Task for you" : askedLine(q)}: ${q.question}`}>
+      {flash ? <Flash key={flashKey(q)} k={flashKey(q)} /> : null}
       <header className="cq-head">
         <span className="cq-glyph" aria-hidden="true">
-          <Mic size={12} strokeWidth={2.2} />
+          {isTask ? <ListTodo size={12} strokeWidth={2.2} /> : <Mic size={12} strokeWidth={2.2} />}
         </span>
-        <span className="cq-who">{askedLine(q)}:</span>
+        <span className="cq-who">{isTask ? "Task for you" : `${askedLine(q)}:`}</span>
         {pager}
+        {canOpen ? (
+          <button type="button" className="cq-btn is-text cq-open" aria-label="Open" data-hint="Open this question's breakout (not in your chat)" onClick={open}>
+            <PanelTopOpen size={12} aria-hidden="true" />
+            <span className="cq-wide-only">Open</span>
+          </button>
+        ) : null}
+        {q.quiet ? null : (
+          <button type="button" className="cq-x" aria-label="Not for me" data-hint="Not for me" onClick={onNotForMe}>
+            <ThumbsDown size={12} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
         <button type="button" className="cq-x" aria-label="Dismiss" data-hint="Dismiss" onClick={onDismiss}>
           <X size={12} strokeWidth={2} aria-hidden="true" />
         </button>
       </header>
-      <p className="cq-q" data-hint={q.question}>
-        {q.question}
+      <p className="cq-q" data-hint={isTask ? taskLine(q) : q.question}>
+        {isTask ? taskLine(q) : q.question}
       </p>
-      {q.added ? (
+      {q.ambiguous && !resolved ? <p className="cq-note">{q.ambiguous}</p> : null}
+      {resolved ? (
+        <p className="cq-line">
+          <Check size={12} strokeWidth={2.4} aria-hidden="true" /> Resolved on the call
+        </p>
+      ) : q.added ? (
         <p className="cq-line">
           <Check size={12} strokeWidth={2.4} aria-hidden="true" /> Added to chat
         </p>
@@ -242,7 +369,7 @@ function Block({
           <div className={"cq-answer" + (running ? " is-running" : "") + (answer ? ` is-${answer.state}` : "")}>
             <div className="cq-answer-head">
               {running ? <Loader2 size={11} strokeWidth={2.4} className="cq-spin" aria-hidden="true" /> : null}
-              <span className="cq-line-text">
+              <span className="cq-line-text" {...(steps ? { "data-hint": steps } : {})}>
                 {answer
                   ? answerLine(answer)
                   : q.state === "pending"
@@ -251,6 +378,7 @@ function Block({
                       ? "Not looked up yet"
                       : "Not a question for you"}
               </span>
+              {answer && done ? <ConfChip a={answer} /> : null}
               {q.answers.length > 1 ? (
                 <span className="cq-apager">
                   <button type="button" className="cq-chev is-small" aria-label="Previous answer" data-hint="Previous answer" disabled={index === 0} onClick={() => setPicked({ i: index - 1, n: q.answers.length })}>
@@ -282,9 +410,34 @@ function Block({
                 <span className="cq-skel is-short" />
               </div>
             ) : null}
+            {sources.length ? (
+              <div className="cq-sources" aria-label="Sources">
+                {sources.slice(0, 3).map((s, i) => (
+                  <SourceLink key={`${s.kind}:${s.ref}:${i}`} s={s} />
+                ))}
+              </div>
+            ) : null}
           </div>
+          {isTask && taskStarted ? (
+            <p className="cq-line">
+              <Check size={12} strokeWidth={2.4} aria-hidden="true" /> Started in a chat
+            </p>
+          ) : null}
           <div className="cq-actions">
-            {done && text ? (
+            {isTask && !taskStarted ? (
+              <button
+                type="button"
+                className="cq-btn is-accent"
+                onClick={() => {
+                  setStarted(true);
+                  act(q, "do_it", handoff);
+                }}
+              >
+                <Play size={12} aria-hidden="true" />
+                Do it in a chat
+              </button>
+            ) : null}
+            {done && text && !isTask ? (
               <button type="button" className="cq-btn" onClick={copy}>
                 {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
                 {copied ? "Copied" : "Copy"}
@@ -303,6 +456,20 @@ function Block({
               <MessageSquarePlus size={12} aria-hidden="true" />
               Add to chat
             </button>
+            {isTask ? (
+              <button
+                type="button"
+                className="cq-btn"
+                aria-pressed={reminded}
+                onClick={() => {
+                  setRemind(!reminded);
+                  act(q, "remind", handoff);
+                }}
+              >
+                {reminded ? <Check size={12} aria-hidden="true" /> : <Bell size={12} aria-hidden="true" />}
+                {reminded ? "Reminder set" : "Remind me after the call"}
+              </button>
+            ) : null}
             {failed ? (
               <button type="button" className="cq-btn" onClick={() => act(q, "retry", handoff)}>
                 <RotateCcw size={12} aria-hidden="true" />
@@ -315,7 +482,7 @@ function Block({
                 Tap to look this up
               </button>
             ) : null}
-            {done ? (
+            {done && !isTask ? (
               <>
                 <button type="button" className="cq-btn is-text cq-wide-only" disabled={running} onClick={() => act(q, "expand", handoff)}>
                   Expand
@@ -329,7 +496,7 @@ function Block({
               </>
             ) : null}
           </div>
-          {more && done ? (
+          {more && done && !isTask ? (
             <div className="cq-actions cq-more cq-narrow-only">
               <button type="button" className="cq-btn is-text" onClick={() => act(q, "expand", handoff)}>
                 Expand
@@ -349,7 +516,13 @@ function Block({
               ))}
             </div>
           ) : null}
-          {q.answers.length ? (
+          {q.answers.length && canOpen ? (
+            // The breakout exists: "Ask more…" continues it in its window.
+            <button type="button" className="cq-ask is-door" onClick={open}>
+              <span className="cq-ask-door">Ask more…</span>
+              <PanelTopOpen size={12} aria-hidden="true" />
+            </button>
+          ) : q.answers.length ? (
             <label className="cq-ask">
               <input
                 type="text"
