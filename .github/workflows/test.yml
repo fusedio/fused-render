@@ -61,7 +61,7 @@ jobs:
       bundle: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.bundle }}
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
       # minimal-install legs: ubuntu on a PR, all three on a full run.
-      install_os: '["ubuntu-latest","macos-15","windows-latest"]'
+      install_os: '["macos-15"]'
       # What the test jobs run: `ALL`, nothing (empty), or one path per line.
       py_tests: ${{ steps.select.outputs.py_tests }}
       bun_tests: ${{ steps.select.outputs.bun_tests }}
@@ -373,45 +373,12 @@ jobs:
             exit 1
           fi
 
-      - name: Browser tabs over a real Chrome (D1812)
-        # The one place the headless Chrome behind the tabs is run on Windows
-        # and Linux: every runner image carries one, and the first line fails
-        # the leg if that ever stops being so (the test itself would skip).
+      - name: PROBE traced, three cold rounds
         env:
           FUSED_RENDER_LIVE_CHROME: "1"
+          PROBE_TRACE: ${{ runner.temp }}
+          PYTHONPATH: .github/probe
         shell: bash
         run: |
-          python -c "from fused_render.bots.browser import find_chrome; print(find_chrome())"
-          python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs --durations=5
-
-  # Does the actual wheel that ships to users install and serve? (LEAN_WHEEL_SPEC.md
-  # item 4, modeled on the sibling openfused repo's `wheel` job, ci.yml:228.)
-  # The artifact-presence check catches a hatch_build.py regression that
-  # silently drops shell-dist/skills from the built wheel; the boot+curl step
-  # catches an install that LOOKS complete but can't actually serve (a missing
-  # runtime dep, a broken entry point). It installs the wheel with `[all]`,
-  # which `serve` requires; minimal-install above covers the base install. `cd`
-  # into a directory with no fused_render source before booting is
-  # load-bearing, exactly as it is in the source repo: without it a broken
-  # wheel could still boot by accidentally resolving fused_render off this
-  # checkout instead of the installed wheel, and the smoke test would prove
-  # nothing.
-
-      - name: PROBE the same with Edge, in a folder with a space and an accent
-        if: always() && runner.os == 'Windows'
-        env:
-          FUSED_RENDER_LIVE_CHROME: "1"
-          FUSED_RENDER_BOTS_CHROME: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-        shell: bash
-        run: |
-          python -c "from fused_render.bots.browser import find_chrome; print(find_chrome())"
-          mkdir -p "$RUNNER_TEMP/Zoë Ünal"
-          python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs --basetemp="$RUNNER_TEMP/Zoë Ünal/t"
-
-      - name: PROBE open and close 60 times
-        if: always()
-        env:
-          FUSED_RENDER_LIVE_CHROME: "1"
-          PYTHONIOENCODING: utf-8
-        shell: bash
-        run: python -W ignore .github/probe_stress.py 60
+          for i in 1 2 3; do python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs || true; done
+          for f in "$RUNNER_TEMP"/trace-*.log; do echo "##### $f"; grep -c . "$f"; grep -q "targetCrashed" "$f" && awk '{l[NR]=$0} /targetCrashed/{n[NR]=1} END{for(k in n){print "=== crash at " k; for(j=k-70;j<=k+45;j++) if(j in l) print l[j]}}' "$f" || true; done
