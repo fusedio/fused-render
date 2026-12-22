@@ -17,6 +17,7 @@ const {
   comboOfSearchSpec,
   helloKeys,
   keyEventInitOfCombo,
+  NO_BROWSER_CAPS,
   parseBrowserNativeEvent,
   postBrowserNative,
   resetBrowserTabsForTests,
@@ -144,9 +145,20 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "pick", id: "w3", el })).toBeNull();
   });
 
+  test("a hello's capabilities: each only when plainly true, an unknown one dropped (D1810)", () => {
+    const capsOf = (caps: unknown) => {
+      const e = parseBrowserNativeEvent({ type: "hello", v: 1, caps });
+      return e?.type === "hello" ? e.caps : null;
+    };
+    const all = { drive: true, listen: true, perm: true, media: true, share: true };
+    expect(capsOf(all)).toEqual(all);
+    expect(capsOf({ media: true, share: true, listen: "yes", perm: 1, fly: true })).toEqual({ ...NO_BROWSER_CAPS, media: true, share: true });
+    for (const bad of [undefined, null, "all", 1]) expect(capsOf(bad)).toEqual(NO_BROWSER_CAPS);
+  });
+
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, pick: false });
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, pick: true })).toEqual({ type: "hello", v: 1, profiles: true, pick: true });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, pick: false, caps: NO_BROWSER_CAPS });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, pick: true })).toEqual({ type: "hello", v: 1, profiles: true, pick: true, caps: NO_BROWSER_CAPS });
     expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 4, el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] } })).toEqual({
       type: "pick",
       id: "w3",

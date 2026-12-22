@@ -1324,11 +1324,11 @@ def test_the_voices_switch_alone_is_saved_default_off_and_its_routes(monkeypatch
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
     H = {"X-Fused": "1"}
-    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False}
+    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False, "stored": False}
     for value in (True, False, True):
         assert client.put("/api/prefs", json={"browser_listen_voices_enabled": value}, headers=H).status_code == 200
         assert prefs.read_prefs().get("browser_listen_voices_enabled") is value
-        assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": value}
+        assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": value, "stored": False}
     assert client.put("/api/prefs", json={"browser_listen_voices_enabled": "yes"}, headers=H).status_code == 400
     monkeypatch.setattr(bv, "listing", lambda: [{"profile": "bp_a", "profile_name": "P", "name": "Ada", "last": 1, "site": "x"}])
     assert client.get("/api/browser/listen/voices").json() == {"voices": bv.listing()}

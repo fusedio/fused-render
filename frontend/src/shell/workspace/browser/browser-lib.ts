@@ -542,10 +542,10 @@ export const DRIVEN_PHRASE = "A chat is using this tab";
 export const LISTENING_PHRASE = "Claude is listening to this tab";
 
 /** Listen is offered only while the Browser switch is on (D1801, SPEC
- *  BT-26): the ear, the pill, the strip's mark and the panel's row all
- *  follow this. */
-export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined): boolean {
-  return p?.browser?.enabled === true;
+ *  BT-26) and this window's host can hear and transcribe a tab (D1810): the
+ *  ear, the pill, the strip's mark and the panel's row all follow this. */
+export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined, can: { listen: boolean }): boolean {
+  return p?.browser?.enabled === true && can.listen;
 }
 
 /** One view's Listen switch while it is not off (D1781). */

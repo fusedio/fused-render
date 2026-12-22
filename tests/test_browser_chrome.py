@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from fused_render import browser_caps
 from fused_render import browser_chrome as bc
 from fused_render import browser_policy as bp
 from fused_render.server import create_app
@@ -23,6 +24,7 @@ WEB = "https://example.com/"
 def home(monkeypatch, tmp_path):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FUSED_RENDER_DIR", str(tmp_path / "ws"))
+    monkeypatch.setenv(bc.MUTE_ENV, "1")
     monkeypatch.setattr(bc, "_native_host", lambda: False)
     monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: "/some/chrome")
     prefs.write_pref(prefs.BROWSER_KEY, True)
@@ -135,28 +137,32 @@ def test_available_needs_the_switch_a_chrome_and_no_native_host(home, monkeypatc
 
 
 def test_the_native_hosts_come_first(monkeypatch):
-    ready = {"available": True, "enabled": True, "engine": {"state": "ready"}}
-    monkeypatch.setattr(prefs, "_browser_tabs_on_linux", lambda: True)
-    assert bc._native_host()
-    monkeypatch.setattr(prefs, "_browser_tabs_on_linux", lambda: False)
-    monkeypatch.setattr(prefs, "native_windows_enabled", lambda: True)
-    monkeypatch.setattr(prefs, "_chromium_windows_state", lambda: ready)
-    assert bc._native_host()
-    monkeypatch.setattr(prefs, "_chromium_windows_state", lambda: {**ready, "engine": {"state": "missing"}})
-    assert not bc._native_host()
+    for linux, mac in ((True, False), (False, True), (False, False)):
+        monkeypatch.setattr(prefs, "browser_tabs_on_linux", lambda v=linux: v)
+        monkeypatch.setattr(prefs, "chromium_engine_in_use", lambda v=mac: v)
+        assert bc._native_host() is (linux or mac)
 
 
-def test_capabilities_name_the_contracts_keys():
-    assert bc.capabilities() == {"drive": True, "listen": False, "perm": False, "media": False, "share": False}
+def test_the_server_answers_for_this_host_and_says_what_its_hello_does(home):
+    assert browser_caps.server_host() == browser_caps.CHROME
+    config = _client().get("/api/config").json()
+    assert config["browser_tabs_host"] == "chrome"
+    assert config["browser_caps"] == bc.capabilities() == {**dict.fromkeys(browser_caps.CAPS, False), "drive": True}
+    assert prefs._prefs_response()["browser"]["listen"] is False
+    prefs.write_pref(prefs.BROWSER_KEY, False)
+    assert browser_caps.server_host() is None
 
 
-def test_the_launch_is_headless_muted_and_closed_to_web_pages(home, monkeypatch):
+def test_the_launch_is_headless_with_sound_and_closed_to_web_pages(home, monkeypatch):
+    monkeypatch.delenv(bc.MUTE_ENV)
     monkeypatch.setattr(bc, "user_agent", lambda _c: "UA")
     args = bc.TabsProcess(bc.store_dir(PID)).launch_args("/some/chrome", "http://127.0.0.1:1777", False)
-    assert "--headless=new" in args and "--mute-audio" in args
+    assert "--headless=new" in args and "--mute-audio" not in args
     assert not any(a.startswith(("--remote-allow-origins", "--remote-debugging-address")) for a in args)
     assert f"--user-data-dir={bc.store_dir(PID)}/profile" in args
     assert bc.TabsProcess.GRANTS == ()
+    monkeypatch.setenv(bc.MUTE_ENV, "1")
+    assert "--mute-audio" in bc.TabsProcess(bc.store_dir(PID)).launch_args("/some/chrome", "", False)
     with pytest.raises(ValueError):
         bc.store_dir("../elsewhere")
 
@@ -197,7 +203,7 @@ def test_a_view_needs_its_windows_token(home):
 def test_the_host_socket_speaks_the_native_protocol(home):
     with _client().websocket_connect("/api/browser/chrome/host", headers=dict(ORIGIN), subprotocols=["fused." + TOKEN]) as ws:
         ws.send_text(json.dumps({"op": "hello", "v": 1, "keys": []}))
-        assert ws.receive_json() == bp.hello_event(True, True)
+        assert ws.receive_json() == bp.hello_event(True, True, bc.capabilities())
     assert TOKEN not in bc.HOST.windows
 
 

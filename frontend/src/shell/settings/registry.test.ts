@@ -231,10 +231,10 @@ describe("visibility", () => {
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
     const drawn = (c: ReturnType<typeof ctx>) => sectionsOf(visibleSettings(c), "features")[0].entries.map((e) => e.id);
-    const state = (browser: boolean, engine = "ready") =>
+    const state = (browser: boolean, engine = "ready", listen = true) =>
       ctx({}, {
         chromium_windows: { available: true, enabled: true, engine: { state: engine } },
-        browser: { enabled: browser },
+        browser: { enabled: browser, listen },
       } as unknown as Partial<Prefs>);
     // Browser off: its row alone.
     expect(drawn(state(false))).toEqual(["browser"]);
@@ -243,10 +243,24 @@ describe("visibility", () => {
     // Without Claude there is no lookup to choose a model for (D1814).
     const noClaude = ctx({}, {
       chromium_windows: { available: true, enabled: true, engine: { state: "ready" } },
-      browser: { enabled: true },
+      browser: { enabled: true, listen: true },
       browser_call_lookup: { model: "smarter", available: false },
     } as unknown as Partial<Prefs>);
     expect(drawn(noClaude)).toEqual(["browser", "browser-listen-voices"]);
+    // …but only where a call can be transcribed (D1810): an older Mac has
+    // neither row, nor finds them in search.
+    expect(drawn(state(true, "ready", false))).toEqual(["browser"]);
+    expect(searchSettings(searchableSettings(state(true, "ready", false)), "voices").map((e) => e.id)).not.toContain("browser-listen-voices");
+    // …except "Remember voices" while signatures are kept: it holds the Forget.
+    const kept = (browser: boolean, listen: boolean | null) =>
+      ctx({}, {
+        chromium_windows: { available: true, enabled: true, engine: { state: "ready" } },
+        browser: { enabled: browser, listen },
+        browser_listen_voices: { enabled: false, stored: true },
+      } as unknown as Partial<Prefs>);
+    expect(drawn(kept(true, false))).toEqual(["browser", "browser-listen-voices"]);
+    expect(drawn(kept(true, null))).toEqual(["browser", "browser-listen-voices"]);
+    expect(drawn(kept(false, false))).toEqual(["browser"]);
     // Browser on but no engine on disk: nothing under it.
     expect(drawn(state(true, "missing"))).toEqual(["browser"]);
     // The per-feature switches are gone (D1801).

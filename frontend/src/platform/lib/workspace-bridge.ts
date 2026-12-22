@@ -11,7 +11,7 @@ import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, 
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
-import { parseBrowserNativeEvent, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
+import { parseBrowserNativeEvent, serverBrowserCaps, type BrowserCaps, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
 import type { ChromeStreamAt } from "./browser-chrome";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
@@ -132,6 +132,9 @@ export interface WorkspaceBrowserApi {
    *  tab, D1812), its stream now, null while there is none yet; undefined
    *  where a native view covers the slot instead. */
   stream?(id: string): ChromeStreamAt | null | undefined;
+  /** What the tab host can do (its hello, D1810); the server's word until it
+   *  has said. Read it through `useBrowserGates`. */
+  caps?(): BrowserCaps;
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
   closeProfileTabs?(profile: string, defaultId: string | null): void;
@@ -143,6 +146,10 @@ export interface WorkspaceBrowserApi {
 /** Fired on a `/browser` page's window when native's hello said whether it
  *  keeps profiles apart (`profilesNative`). */
 export const BROWSER_PROFILES_NATIVE_EVENT = "fused:browser-profiles-native";
+
+/** Fired on a window — the host's own and each of its tab frames' — when
+ *  native's hello said what the tab host can do (`caps`, D1810). */
+export const BROWSER_CAPS_EVENT = "fused:browser-caps";
 
 export interface WorkspaceHostApi {
   /** Open a same-origin page by the open rules (shell/workspace
@@ -372,6 +379,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
             pickNative: () => impl?.browser?.pickNative?.() ?? false,
             stream: (id: string) => impl?.browser?.stream?.(id),
+            caps: () => hostCaps ?? serverBrowserCaps(),
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
             deleteProfile: (profile: string, defaultId: string | null) =>
               impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
@@ -953,12 +961,32 @@ export function onNativeWorkspaceOpen(e: Event): void {
   });
 }
 
+// What native's last hello said this window's tab host can do (D1810). Kept
+// here, not in the host's layout: that can come after the hello, or again.
+// Null until it says: the server's word stands in (a window with the handler).
+let hostCaps: BrowserCaps | null = null;
+
+/** The hello's capabilities, told to this document and to every frame in it. */
+function noteBrowserCaps(caps: BrowserCaps): void {
+  hostCaps = caps;
+  window.dispatchEvent(new Event(BROWSER_CAPS_EVENT));
+  for (let i = 0; i < window.length; i++) {
+    try {
+      const w = window[i] as Window & typeof globalThis;
+      w.dispatchEvent(new w.Event(BROWSER_CAPS_EVENT));
+    } catch {
+      /* another origin's frame, or one going away: it reads them itself */
+    }
+  }
+}
+
 /** The host's `BROWSER_NATIVE_EVENT` listener (main.tsx, from boot on, feature
  *  on only): an event that arrives while the layout mounts waits for it, as
  *  a native open does — a `key` event must still be answered. */
 export function onBrowserNativeEvent(e: Event): void {
   const detail = parseBrowserNativeEvent((e as CustomEvent<unknown>).detail);
   if (!detail) return;
+  if (detail.type === "hello") noteBrowserCaps(detail.caps);
   whenHostReady((api) => api.browserEvent?.(detail));
 }
 
@@ -1012,6 +1040,7 @@ export function resetWorkspaceHostForTests(): void {
   hostOn = false;
   impl = null;
   pendingOpens = [];
+  hostCaps = null;
   if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 
