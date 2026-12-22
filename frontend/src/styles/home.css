@@ -2804,8 +2804,8 @@ a.hw-more:hover {
   cursor: not-allowed;
 }
 
-/* A web tab's quick actions (D1748): the sample chips' row above a chat's
-   composer, its height kept while empty so the composer never moves. */
+/* Suggestion pills (D1763; the web tab's quick actions, D1748): the sample
+   chips' row above a chat's composer. With no pills there is no row at all. */
 .home-composer-samples.c-web-actions {
   justify-content: flex-start;
   /* The column's width, never its content's: a long row scrolls inside the
@@ -2813,6 +2813,16 @@ a.hw-more:hover {
   align-self: stretch;
   width: 100%;
   box-sizing: border-box;
-  min-height: 30px;
   margin-bottom: 8px;
+}
+
+/* A long label is cut on its own pill; the others keep their width. */
+.home-composer-sample.c-sugg-pill {
+  max-width: 240px;
+}
+
+.c-sugg-pill-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

@@ -6352,6 +6352,7 @@ Amended by D1748.
 
 ## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
 Amends D1745.
+Amended by D1763.
 - **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
 - **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
 
@@ -6366,3 +6367,8 @@ Amends D1745.
 ## D1751: The user-agent names a current Chrome major, not the engine's (2026-12-22)
 - **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
 - **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.
+
+## D1763: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
+Amends D1748.
+- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values cut), kind, path with query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
+- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).

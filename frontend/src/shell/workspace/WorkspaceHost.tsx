@@ -104,7 +104,7 @@ import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@pla
 import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
-import { browserPageUrl, chatOf, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
+import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
@@ -3014,6 +3014,8 @@ export default function WorkspaceHost({
       profile,
       name: row.name,
       site: siteOfPath(placeNow.file ?? null),
+      url: web,
+      start: isStartPage(href),
       attach: (sid) => attachWebChat(id, sid, profile, web),
     };
   };

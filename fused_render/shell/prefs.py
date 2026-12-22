@@ -532,6 +532,13 @@ def browser_learn_enabled() -> bool:
     return read_prefs().get("browser_learn_enabled") is not False
 
 
+def browser_pills_enabled() -> bool:
+    """Whether the panel chat shows suggestion pills (D1763, "Suggestion
+    pills"): default on; only a stored ``false`` turns it off. Effective only
+    while Browser tabs is on."""
+    return read_prefs().get("browser_pills_enabled") is not False
+
+
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1340,6 +1347,8 @@ def _prefs_response() -> dict:
         "browser_tabs": {"enabled": browser_tabs_enabled()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
+        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1763).
+        "browser_pills": {"enabled": browser_pills_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1758,6 +1767,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_learn_enabled"] = value
             changed = True
+        if "browser_pills_enabled" in body:
+            value = body.get("browser_pills_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_pills_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_pills_enabled"] = value
+            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2122,7 +2138,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_tabs_enabled', 'browser_learn_enabled', "
+                          "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

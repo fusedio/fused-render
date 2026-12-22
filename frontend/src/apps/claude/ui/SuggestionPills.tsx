@@ -1,0 +1,192 @@
+// SUGGESTION PILLS (SPEC §58 BT-25, D1763): one row of short prompts above
+// the panel chat's composer — on a web tab, what fits the page (the old quick
+// actions, D1748, are this row now); on a new chat with no site or on a tab's
+// start page, what this person usually does. A click sends the pill's prompt
+// at once. The row asks `GET /api/browser/pills` the moment the page is known
+// (local sources only, a few ms: shown before the page has loaded), then
+// again on a timer with `live=1` (the page's kind and the person's last
+// actions; a refined set the server cached meanwhile). While the pointer or
+// the keyboard is on the row an answer only appends (`settlePills`). No
+// pills: no row, no gap. The look is the home composer's sample chips.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  ArrowDownWideNarrow,
+  Calendar,
+  Columns3,
+  FileText,
+  Globe,
+  Inbox,
+  ListChecks,
+  Mail,
+  MessageSquare,
+  Newspaper,
+  PenLine,
+  Play,
+  RotateCcw,
+  Search,
+  ShoppingCart,
+  Sparkles,
+  Star,
+  Tag,
+} from "lucide-react";
+import { getJson, mutateJson } from "@platform/lib/api";
+import { onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, type Pill, type PillTarget } from "./pills-lib";
+
+export type { Pill, PillTarget } from "./pills-lib";
+
+const ICONS: Record<string, typeof FileText> = {
+  summary: FileText,
+  points: ListChecks,
+  price: Tag,
+  reviews: Star,
+  compare: Columns3,
+  cheapest: ArrowDownWideNarrow,
+  form: PenLine,
+  video: Play,
+  search: Search,
+  cart: ShoppingCart,
+  expert: Sparkles,
+  spark: Sparkles,
+  message: MessageSquare,
+  mail: Mail,
+  inbox: Inbox,
+  calendar: Calendar,
+  news: Newspaper,
+  site: Globe,
+  again: RotateCcw,
+};
+
+/** The pills for `target` (null: none), and `hold` for the row to say the
+ *  pointer or keyboard is on it. `read` gives the target as it is now (the
+ *  tab's address moves within a site without a render). */
+export function useSuggestionPills(target: PillTarget | null, read: () => PillTarget | null): { pills: Pill[]; hold(on: boolean): void } {
+  const [pills, setPills] = useState<Pill[]>([]);
+  const shown = useRef<Pill[]>([]);
+  const held = useRef(false);
+  const latest = useRef<Pill[] | null>(null);
+  const key = pillsKey(target);
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const readRef = useRef(read);
+  readRef.current = read;
+
+  const show = useCallback((next: Pill[]) => {
+    latest.current = next;
+    const settled = settlePills(shown.current, next, held.current);
+    if (samePills(settled, shown.current)) return;
+    shown.current = settled;
+    setPills(settled);
+  }, []);
+
+  useEffect(() => {
+    // A new page drops the old pills at once: a pill is never another page's.
+    shown.current = [];
+    latest.current = null;
+    setPills([]);
+    const first = targetRef.current;
+    if (!key || !first) return;
+    let live = true;
+    let timer = 0;
+    let refining = false;
+    const ask = async (withLive: boolean) => {
+      const now = readRef.current() ?? targetRef.current;
+      if (!now || pillsKey(now) !== key) return;
+      try {
+        const data = await getJson(pillsUrl(now, withLive));
+        refining = refiningOf(data);
+        if (live) show(pillsOf(data));
+      } catch {
+        refining = false;
+        // Offline or the server gone: no row (never a stale page's pills).
+        if (live && !held.current) show([]);
+      }
+    };
+    const tick = async () => {
+      if (document.visibilityState === "visible") await ask(true);
+      if (live) timer = window.setTimeout(tick, refining ? REFINING_POLL_MS : pillsPollMs(first));
+    };
+    // Instant: local sources only, then the live part right after.
+    void ask(false).then(() => {
+      if (live) timer = window.setTimeout(tick, onSite(first) ? 0 : pillsPollMs(first));
+    });
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [key, show]);
+
+  const hold = useCallback(
+    (on: boolean) => {
+      if (held.current === on) return;
+      held.current = on;
+      // Let go: the newest answer as it is.
+      if (!on && latest.current) show(latest.current);
+    },
+    [show],
+  );
+  return { pills, hold };
+}
+
+/** Count a click (a pill clicked twice comes back first). Fire and forget. */
+export function notePillClick(target: PillTarget | null, pill: Pill): void {
+  if (!target) return;
+  void mutateJson("POST", "/api/browser/pills/click", {
+    url: target.start ? "" : target.url,
+    profile: target.profile ?? "",
+    label: pill.label,
+    icon: pill.icon,
+    prompt: pill.prompt,
+  }).catch(() => undefined);
+}
+
+/** The row. Nothing at all with no pills (no gap above the composer). */
+export function SuggestionPills({
+  pills,
+  disabled,
+  onPick,
+  onHold,
+}: {
+  pills: Pill[];
+  disabled: boolean;
+  onPick(p: Pill): void;
+  onHold?(on: boolean): void;
+}) {
+  // A new set starts at its first (best) pill; appends keep the scroll.
+  const strip = useRef<HTMLDivElement | null>(null);
+  const lead = pills[0]?.label ?? "";
+  useLayoutEffect(() => {
+    if (strip.current) strip.current.scrollLeft = 0;
+  }, [lead]);
+  // The row going away (or emptied) while held must not leave it held.
+  useEffect(() => () => onHold?.(false), [onHold]);
+  useEffect(() => {
+    if (!pills.length) onHold?.(false);
+  }, [pills.length, onHold]);
+  if (!pills.length) return null;
+  return (
+    <div
+      className="home-composer-samples c-web-actions"
+      aria-label="Suggestions"
+      onPointerEnter={() => onHold?.(true)}
+      onPointerLeave={() => onHold?.(false)}
+      onFocus={() => onHold?.(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onHold?.(false);
+      }}
+    >
+      <div className="home-composer-sample-strip" ref={strip}>
+        {pills.map((p) => {
+          const Icon = ICONS[p.icon] ?? Sparkles;
+          return (
+            <button key={p.label} type="button" className="home-composer-sample c-sugg-pill" data-hint={p.label} disabled={disabled} onClick={() => onPick(p)}>
+              <span className="home-composer-sample-glyph" aria-hidden="true">
+                <Icon size={13} strokeWidth={2} />
+              </span>
+              <span className="c-sugg-pill-label">{p.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
