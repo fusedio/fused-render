@@ -43,7 +43,7 @@ def client(tmp_path):
 
 
 def _on():
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
 
 
 def test_switch_off_lists_nothing_and_refuses_writes(client, tmp_path):
@@ -56,7 +56,7 @@ def test_switch_off_lists_nothing_and_refuses_writes(client, tmp_path):
                               ("post", "/api/browser/visit", {"url": "https://a.com/"}),
                               ("post", "/api/browser/chat/attach", {"session": "s", "url": ""})):
         r = getattr(client, method)(url, json=body, headers=H)
-        assert r.status_code == 409 and r.json() == {"error": "Browser tabs are off."}
+        assert r.status_code == 409 and r.json() == {"error": "The browser is off (Settings → Experimental flags → Browser)."}
 
 
 def test_writes_need_the_header(client):
@@ -209,7 +209,7 @@ def test_switched_on_mid_run_waits_for_the_restart(client, tmp_path):
     """The engine started with the switch off: GET says `restart`, lists
     nothing and makes nothing; writes answer 409 with the sentence."""
     bp._ENGINE.update(started=True, live=False)
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     r = client.get("/api/browser/profiles").json()
     assert r["supported"] is False and r["restart"] is True and r["profiles"] == []
     assert not (tmp_path / "Fused" / "browser").exists()
@@ -221,7 +221,7 @@ def test_switched_on_mid_run_waits_for_the_restart(client, tmp_path):
 
 
 def test_last_used_is_set_by_the_used_route(client):
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     first = client.get("/api/browser/profiles").json()
     work = client.post("/api/browser/profiles", json={"name": "Work"}, headers=H).json()
     assert first["last_used"] == first["default"]

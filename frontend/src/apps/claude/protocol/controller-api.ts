@@ -806,6 +806,10 @@ export interface ControllerDeps {
   breakout?: boolean;
   /** With `breakout`: the `<breakout-context>` block the first send carries. */
   breakoutContext?: string;
+  /** With `breakout`: the breakout ALREADY EXISTS (a call question's, opened
+   *  from its block or the call-end line). Its session is the store's
+   *  `session_id`; no context is sent and every start is `breakout: "resume"`. */
+  breakoutResume?: boolean;
   /** Extra fields merged into every `start` / `send` body (an expert
    *  session's `{expert: "<id>:main"}`, docs/experts.md). */
   extraStartParams?: Record<string, string>;

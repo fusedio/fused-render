@@ -45,7 +45,7 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
-  // Do web links open as browser tabs (`browser_tabs_enabled`, SPEC §58)? Here,
+  // Do web links open as browser tabs (the Browser switch, D1801; SPEC §58)? Here,
   // not only in Prefs, because the shell decides before its first render.
   // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
@@ -1720,21 +1720,16 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
-  // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
-  // default). Optional: absent (older server) reads as off.
-  browser_tabs?: { enabled: boolean; linux?: boolean };
-  // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
-  browser_learn?: { enabled: boolean };
-  // Suggestion pills above the panel chat's composer (`browser_pills_enabled`, D1780; on by default).
-  browser_pills?: { enabled: boolean };
-  // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1781; off by default).
-  browser_listen?: { enabled: boolean };
-  // Suggestion pills from a call while listening (`browser_live_pills_enabled`, D1782; on by default).
-  browser_live_pills?: { enabled: boolean };
-  // Answers to questions on calls (`browser_call_answers_enabled`, D1791; on by default).
-  browser_call_answers?: { enabled: boolean };
-  // Meeting notes when a call ends (`browser_call_notes_enabled`, D1792; on by default).
-  browser_call_notes?: { enabled: boolean };
+  // The one Experimental "Browser" switch (`browser_enabled`, D1801,
+  // shell/prefs.py; off by default): browser tabs, the Chromium engine for
+  // windows, learning from browsing, suggestion pills and every call
+  // feature. `linux`: this Linux app's native windows draw the tabs.
+  // Optional: absent (older server) reads as off.
+  browser?: { enabled: boolean; linux?: boolean };
+  // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
+  browser_listen_voices?: { enabled: boolean };
+  // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).
+  browser_call_lookup?: { model: "fast" | "smarter" };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2261,15 +2256,6 @@ export function putSpotlightAppsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { spotlight_apps_enabled: enabled });
 }
 
-export function putChromiumWindowsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { chromium_windows_enabled: enabled });
-}
-
-/** Close every app window and open one Home window on the current engine. */
-export function reopenChromiumWindows(): Promise<ChromiumWindowsState> {
-  return postJson<ChromiumWindowsState>("/api/prefs/chromium/reopen-windows", {});
-}
-
 export function putAppSharingEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { app_sharing_enabled: enabled });
 }
@@ -2330,38 +2316,38 @@ export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Pref
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
 }
 
-export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_tabs_enabled: enabled });
+/** The "Browser" switch (`browser_enabled`, D1801). */
+export function putBrowserEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_enabled: enabled });
 }
 
-/** "Learn from my browsing" (`browser_learn_enabled`, D1747). */
-export function putBrowserLearnEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_learn_enabled: enabled });
+/** "Call lookups: Fast / Smarter" (`browser_call_lookup_model`, D1800). */
+export function putBrowserCallLookupModel(model: "fast" | "smarter"): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_call_lookup_model: model });
 }
 
-/** "Suggestion pills" (`browser_pills_enabled`, D1780). */
-export function putBrowserPillsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_pills_enabled: enabled });
+/** "Remember voices across calls" (`browser_listen_voices_enabled`, D1798). */
+export function putBrowserListenVoicesEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_listen_voices_enabled: enabled });
 }
 
-/** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1781). */
-export function putBrowserListenEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_listen_enabled: enabled });
+/** One remembered voice (D1798): a name and when it was last heard, never the signature. */
+export interface ListenVoice {
+  profile: string;
+  profile_name: string;
+  name: string;
+  last: number;
+  site: string;
 }
 
-/** "Suggestions from calls" (`browser_live_pills_enabled`, D1782). */
-export function putBrowserLivePillsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_live_pills_enabled: enabled });
+/** The remembered voices of every profile; empty while remembering is off. */
+export function fetchListenVoices(): Promise<{ voices: ListenVoice[] }> {
+  return getJson<{ voices: ListenVoice[] }>("/api/browser/listen/voices");
 }
 
-/** "Answer questions on calls" (`browser_call_answers_enabled`, D1791). */
-export function putBrowserCallAnswersEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_call_answers_enabled: enabled });
-}
-
-/** "Meeting notes after calls" (`browser_call_notes_enabled`, D1792). */
-export function putBrowserCallNotesEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_call_notes_enabled: enabled });
+/** "Forget all voices", or one person's (`profile` + `name`), D1798. */
+export function forgetListenVoices(one?: { profile: string; name: string }): Promise<{ forgotten: number }> {
+  return postJson<{ forgotten: number }>("/api/browser/listen/voices/forget", one ?? {});
 }
 
 /** "Summarise now" for an ended call whose summary is pending (D1792). */

@@ -45,6 +45,38 @@ def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Head
         return _error(str(exc), exc.status)
 
 
+@router.get("/api/browser/listen/voices")
+def api_browser_listen_voices():
+    """Settings' list of remembered voices (D1798, SPEC BT-33): `{voices:
+    [{profile, profile_name, name, last, site}]}` — names and times, never a
+    signature; empty while "Remember voices across calls" is off."""
+    from fused_render import browser_voices
+
+    return {"voices": browser_voices.listing()}
+
+
+@router.post("/api/browser/listen/voices/forget")
+def api_browser_listen_voices_forget(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{}`: "Forget all voices" — every profile's file goes at once;
+    `{profile, name}`: that one person. Open calls drop them too (D1798)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_voices
+
+    profile, name = body.get("profile"), body.get("name")
+    if profile is not None or name is not None:
+        if not isinstance(profile, str) or not isinstance(name, str) or not name.strip():
+            return _error("'profile' and 'name' must be strings.")
+    try:
+        if profile is None and name is None:
+            return {"forgotten": browser_voices.forget_all()}
+        return {"forgotten": int(browser_voices.forget(profile, name))}
+    except OSError:
+        # Never reported done while a signature stays on disk.
+        return _error("Some remembered voices could not be removed.", 500)
+
+
 @router.post("/api/browser/listen/notes")
 def api_browser_listen_notes(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{path}`: "Summarise now" for an ended call whose summary is pending
@@ -100,6 +132,75 @@ def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: in
         return browser_pills.answer(url, profile or None, bool(start), bool(live))
     except Exception:  # noqa: BLE001 — no pills is a fine answer
         return {"mode": "", "pills": [], "kind": ""}
+
+
+@router.post("/api/browser/call-questions/act")
+def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{id, op, approach?, text?}`: one button of a call question's block
+    (D1793) — `run` a way to answer (cancels the run going), `retry`,
+    `expand`, `shorter`, `ask` (a typed follow-up), `dismiss`, `added` (Add
+    to chat). `{ok}`, or `{ok: false, handoff: true, prompt}` when the chat
+    should take it, or `{ok: false, error}`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    body = body if isinstance(body, dict) else {}
+    op = str(body.get("op") or "")
+    approach = body.get("approach")
+    if approach is not None and (not isinstance(approach, int) or isinstance(approach, bool)):
+        return {"ok": False, "error": "Not a way to answer this."}
+    if job is None or op not in ("run", "retry", "expand", "shorter", "ask", "dismiss", "added",
+                                 "not_for_me", "opened", "remind", "do_it"):
+        return {"ok": False, "error": "This question is gone."}
+    return job.act(str(body.get("id") or ""), op, approach, str(body.get("text") or "")[:300])
+
+
+@router.post("/api/browser/call-questions/ask")
+def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{site, text}`: the person's own typed question during a call, "Ask
+    as breakout" (D1800): a new question block whose breakout looks it up;
+    nothing enters the tab's chat. `{ok, id}` or `{ok: false, error}`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    body = body if isinstance(body, dict) else {}
+    if job is None:
+        return {"ok": False, "error": "No call is being listened to."}
+    return job.ask_own(str(body.get("site") or ""), str(body.get("text") or "")[:300])
+
+
+@router.get("/api/browser/call-breakouts")
+def api_call_breakouts(call: str = ""):
+    """`{breakouts: [{session, file}]}` of one ended call (the call-end
+    line's Open, D1800): ids and folders only."""
+    from fused_render import browser_call_record
+
+    try:
+        return {"breakouts": browser_call_record.breakouts_of(call) if call else []}
+    except Exception:  # noqa: BLE001
+        return {"breakouts": []}
+
+
+@router.post("/api/browser/call-questions/sensitivity")
+def api_call_question_sensitivity(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{site, level}`: Quiet / Normal / Everything for the tab listening on
+    `site` (D1800), this call only."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    body = body if isinstance(body, dict) else {}
+    if job is None:
+        return {"ok": False}
+    return {"ok": job.set_site_sensitivity(str(body.get("site") or ""), str(body.get("level") or ""))}
 
 
 @router.post("/api/browser/pills/click")

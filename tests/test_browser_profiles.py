@@ -46,7 +46,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _on():
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
 
 
 def _browser(tmp_path):
@@ -503,7 +503,7 @@ def test_before_engine_start_with_the_switch_off_touches_nothing(tmp_path, monke
     (root / ("tab-" + gone["id"])).mkdir(parents=True)
     bp.delete(gone["id"])
     os.rename(work["path"], str(_browser(tmp_path) / "Clients"))
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     before = open(bp.registry_path(), "rb").read()
     marker = (_browser(tmp_path) / "Clients" / ".fused" / "profile.json").read_bytes()
     env.clear()
@@ -623,7 +623,7 @@ def test_engine_ready_needs_the_switch_and_a_profile(tmp_path):
     assert bp.engine_ready() is False, "no profile yet"
     bp.ensure_default()
     assert bp.engine_ready() is True
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     assert bp.engine_ready() is False
 
 

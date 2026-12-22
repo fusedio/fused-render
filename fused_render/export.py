@@ -212,6 +212,12 @@ class ExportPlan:
     warnings: list[str] = field(default_factory=list)
 
 
+def _is_voices_file(path: str) -> bool:
+    from fused_render.browser_voices import is_voices_file
+
+    return is_voices_file(path)
+
+
 def _slugify(stem: str) -> str:
     """Lowercase, mapping runs of non-``[a-z0-9]`` to single hyphens: ``My_File`` → ``my-file``."""
     return re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
@@ -709,6 +715,16 @@ def plan_export(
                 kept_assets.append(a)
         plan.assets = kept_assets
 
+    # Remembered voices (`<Profile>/calls/voices.json`, D1798) are other people's
+    # biometric data: never in a bundle in any role (a runPython target too), by
+    # name or through a link, whoever asked for them.
+    n_ep, n_as = len(plan.entrypoints), len(plan.assets)
+    plan.entrypoints = [e for e in plan.entrypoints
+                        if not _is_voices_file(os.path.join(page_dir, e.path))]
+    plan.assets = [a for a in plan.assets if not _is_voices_file(os.path.join(page_dir, a.path))]
+    if len(plan.entrypoints) != n_ep or len(plan.assets) != n_as:
+        plan.warnings.append("remembered voices (calls/voices.json) are never exported")
+
     # A computed rawUrl/readFile path can't be resolved from the HTML — advisory, never
     # blocking. Emitted HERE, after dedup and exclude, so it reflects the FINAL bundle:
     # suppressed only when a `manifest`-source asset actually SURVIVED — a "bundle" badge in
@@ -737,6 +753,8 @@ def plan_export(
     plan.resources, module_warnings = _discover_modules(
         page_dir, plan.entrypoints, {a.name for a in plan.assets}, exclude
     )
+    plan.resources = [r for r in plan.resources
+                      if not _is_voices_file(os.path.join(page_dir, r.key))]   # D1798
     plan.warnings += module_warnings
 
     return plan

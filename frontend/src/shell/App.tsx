@@ -91,6 +91,7 @@ import UpdatesDock from "@shell/UpdatesDock";
 import { useMonitorFeature } from "@platform/lib/monitor-flag";
 import ActivityDock from "@shell/ActivityDock";
 import BreakoutCards from "@shell/breakout/BreakoutCards";
+import CallBreakoutCards from "@shell/breakout/CallBreakoutCards";
 import RepoUpdatesDock from "@shell/RepoUpdatesDock";
 import NativeAppSyncNotices from "@shell/NativeAppSyncNotices";
 import TerminalDock from "@shell/TerminalDock";
@@ -1467,6 +1468,8 @@ export default function App({ config }: { config: Config }) {
         {/* Breakout cards: research-only side chats, shell-level so they
             outlive the page they were opened from. */}
         {!NO_SHELL_CHROME && <BreakoutCards />}
+        {/* A call question's breakout, opened from its block or the call-end line (D1800). */}
+        {!NO_SHELL_CHROME && <CallBreakoutCards />}
         {!NO_SHELL_CHROME && (
           <StatusBar
             terminalDock={terminalOn && <TerminalDock />}

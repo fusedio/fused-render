@@ -661,7 +661,7 @@ def engine_problem() -> str | None:
 def profiles_problem() -> str | None:
     """None when profiles are live in this run (the routers' own words)."""
     if not profiles.enabled():
-        return "Browser tabs are off."
+        return "The browser is off (Settings → Experimental flags → Browser)."
     if profiles.waiting_for_restart() or not profiles.engine_ready():
         return "Restart the app to use profiles."
     return None
@@ -674,7 +674,7 @@ def copy(profile_id: str, kind: str, source_id: str) -> dict:
     if kind not in ("chrome", "bot") or not isinstance(source_id, str) or not source_id:
         raise Refused("Pick a Chrome profile or a bot browser to copy from.", 400)
     if not profiles.enabled():
-        raise Refused("Browser tabs are off.")
+        raise Refused("The browser is off (Settings → Experimental flags → Browser).")
     problem = engine_problem() or profiles_problem()
     if problem:
         raise Refused(problem)

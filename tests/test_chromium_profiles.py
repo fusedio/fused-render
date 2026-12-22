@@ -307,7 +307,7 @@ def test_a_deleted_profiles_store_goes_through_the_registered_release(
         return {"ok": True}
 
     monkeypatch.setattr(fs_mutate, "api_fs_delete", trash)
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     bp.ensure_default()
     busy, _ = bp.create("Busy")
     free, _ = bp.create("Free")

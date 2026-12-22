@@ -210,45 +210,53 @@ describe("visibility", () => {
     expect(secs).toEqual(["Appearance", "Windows & updates", "Keyboard", "Tools"]);
   });
 
-  test("the Chromium engine row is drawn only where the server says it is available", () => {
+  test("the Browser row is drawn only where the server says browser tabs can run (D1801)", () => {
     const off = ctx({}, { chromium_windows: { available: false, enabled: false } } as unknown as Partial<Prefs>);
-    expect(visibleSettings(off).map((s) => s.id)).not.toContain("chromium-windows");
-    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("chromium-windows");
+    expect(visibleSettings(off).map((s) => s.id)).not.toContain("browser");
+    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("browser");
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
-    expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
+    expect(visibleSettings(on).map((s) => s.id)).toContain("browser");
   });
 
-  test("Browser tabs on Linux: drawn alone, with no Chromium engine row, when native windows are in use", () => {
-    const linux = ctx({}, { browser_tabs: { enabled: false, linux: true } } as unknown as Partial<Prefs>);
+  test("Browser on Linux: drawn when native windows are in use; the call rows are Mac rows", () => {
+    const linux = ctx({ mac: false }, { browser: { enabled: true, linux: true } } as unknown as Partial<Prefs>);
     const rows = sectionsOf(visibleSettings(linux), "features")[0].entries.map((e) => e.id);
-    expect(rows).toEqual(["browser-tabs"]);
-    const none = ctx({}, { browser_tabs: { enabled: false, linux: false } } as unknown as Partial<Prefs>);
-    expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser-tabs");
+    expect(rows).toEqual(["browser"]);
+    const none = ctx({}, { browser: { enabled: false, linux: false } } as unknown as Partial<Prefs>);
+    expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser");
   });
 
-  test("Experimental flags: one card, each row only when available; Tasks on the left and its inbox are not switches (D1686)", () => {
-    const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
+  test("Experimental flags: ONE Browser switch for every browser and call feature (D1801); Tasks on the left and its inbox are not switches (D1686)", () => {
+    const on = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
-    // Browser tabs (SPEC §58) live in Chromium windows: drawn under that row, only while its switch reads on
-    // (the preference on and the engine loadable).
-    const engine = (enabled: boolean, state: string) =>
-      ctx({}, { chromium_windows: { available: true, enabled, engine: { state } } } as unknown as Partial<Prefs>);
     const drawn = (c: ReturnType<typeof ctx>) => sectionsOf(visibleSettings(c), "features")[0].entries.map((e) => e.id);
-    expect(drawn(engine(true, "ready"))).toEqual(["chromium-windows", "browser-tabs"]);
-    expect(drawn(engine(true, "missing"))).toEqual(["chromium-windows"]);
-    expect(drawn(engine(false, "ready"))).toEqual(["chromium-windows"]);
-    expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
-    // "Learn from my browsing" (D1747) and "Suggestion pills" (D1780) stand under Browser tabs, drawn only while it is on.
-    const tabsOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen", "browser-live-pills", "browser-call-answers", "browser-call-notes"]);
-    // Browser tabs on but the engine not ready: neither row is drawn.
-    const tabsOnNoEngine = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "missing" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(drawn(tabsOnNoEngine)).toEqual(["chromium-windows"]);
+    const state = (browser: boolean, engine = "ready") =>
+      ctx({}, {
+        chromium_windows: { available: true, enabled: true, engine: { state: engine } },
+        browser: { enabled: browser },
+      } as unknown as Partial<Prefs>);
+    // Browser off: its row alone.
+    expect(drawn(state(false))).toEqual(["browser"]);
+    // Browser on: the two ordinary call settings under it, nothing else.
+    expect(drawn(state(true))).toEqual(["browser", "browser-listen-voices", "browser-call-lookup-model"]);
+    // Browser on but no engine on disk: nothing under it.
+    expect(drawn(state(true, "missing"))).toEqual(["browser"]);
+    // The per-feature switches are gone (D1801).
+    const ids = SETTINGS.map((s) => s.id as string);
+    for (const gone of ["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen", "browser-calls", "browser-live-pills", "browser-call-answers", "browser-call-lookup-tools", "browser-call-wake", "browser-call-screen", "browser-call-notes"]) {
+      expect(ids).not.toContain(gone);
+    }
+    // Search finds the Browser switch by anything it includes, even while off.
+    const pool = searchableSettings(state(false));
+    const find = (q: string) => searchSettings(pool, q).map((e) => e.id).filter((id) => id.startsWith("browser"));
+    for (const q of ["pills", "learn", "chromium", "tabs", "listen", "calls", "meet", "transcript", "wake", "notes"]) {
+      expect(find(q)[0]).toBe("browser");
+    }
+    expect(find("voices")).toEqual(["browser-listen-voices"]);
+    expect(find("sonnet")).toEqual(["browser-call-lookup-model"]);
     // Without a capability its row is simply missing, and so is the group.
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
-    const ids = SETTINGS.map((s) => s.id as string);
     expect(ids).not.toContain("tasks-left");
     expect(ids).not.toContain("tasks-inbox");
   });

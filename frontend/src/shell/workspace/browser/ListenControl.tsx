@@ -4,8 +4,8 @@
 // still waiting ("Starting…", with what it waits for), or the error line with
 // its fix — and a press on it turns listening off. The strip's dashed outline
 // (`.ws-tab.is-listening`) and the panel's row say the same while it is on.
-// Offered only while the `browser_listen_enabled` preference AND Browser tabs
-// are on (`listenOffered`); either going off clears every mark at once.
+// Offered only while the Browser switch is on (`listenOffered`, D1801);
+// it going off clears every mark at once.
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";

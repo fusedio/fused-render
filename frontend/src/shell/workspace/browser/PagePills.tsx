@@ -15,13 +15,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
-import { pillHint, pillIcon, useSuggestionPills, type Pill, type PillTarget } from "@apps/claude/ui/SuggestionPills";
+import { pillHint, pillIcon, type Pill, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { COLLAPSE_MS, LEAVE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
 
-const pillsPref = (p: Prefs) => p.browser_tabs?.enabled === true && p.browser_pills?.enabled !== false;
+const pillsPref = (p: Prefs) => p.browser?.enabled === true;
 
-/** Is "Suggestion pills" on (with Browser tabs)? One read, then other
+/** Are suggestion pills on (the Browser switch, D1801)? One read, then other
  *  documents' writes; false until known. */
 export function usePagePillsOn(on: boolean): boolean {
   const [yes, setYes] = useState(false);
@@ -43,19 +43,22 @@ export function usePagePillsOn(on: boolean): boolean {
 
 export function PagePills({
   target,
+  pills,
+  hold,
   slotRef,
   onPick,
   onDismiss,
 }: {
-  /** What to ask pills for; null = the stack is off (nothing is asked). */
+  /** The page the stack is for; null = the stack is off. */
   target: PillTarget | null;
+  /** The page's pills and the poll's hold (BrowserPage asks once for the
+   *  stack and a call's questions, `useSuggestionPills`). */
+  pills: Pill[];
+  hold(on: boolean): void;
   slotRef: RefObject<HTMLElement | null>;
   onPick(p: Pill): void;
   onDismiss(): void;
 }) {
-  const targetRef = useRef(target);
-  targetRef.current = target;
-  const { pills, hold } = useSuggestionPills(target, () => targetRef.current, { noSignin: true });
   const [open, setOpen] = useState(true);
   const [anchor, setAnchor] = useState<{ top: number; right: number; narrow: boolean } | null>(null);
   const hovered = useRef(false);

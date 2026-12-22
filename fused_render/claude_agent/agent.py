@@ -2917,7 +2917,7 @@ def _terminal_tools_supported() -> bool:
 def _browser_tools_supported() -> bool:
     """Whether this run gets the browser tools (permission_server.BROWSER_*,
     D1745): a server origin to call, the macOS desktop app (the only place a
-    browser tab exists) and the Browser tabs switch on (`browser_tabs_enabled`
+    browser tab exists) and the Browser switch on (`browser_enabled`, D1801,
     stored True in `<home>/prefs.json`, read with the stdlib like
     `_canvases_pref`). Never pre-allowed: each call asks on its card."""
     if not _origin() or sys.platform != "darwin" \
@@ -2928,13 +2928,19 @@ def _browser_tools_supported() -> bool:
             prefs = json.load(fh)
     except (OSError, ValueError):
         return False
-    return isinstance(prefs, dict) and prefs.get("browser_tabs_enabled") is True
+    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled")
+
+
+def _switch_on(prefs, key: str, legacy: str) -> bool:
+    """A browser switch read raw from prefs.json (D1801): the new key, or the
+    old per-feature key it folds from while the server has not folded it."""
+    return isinstance(prefs, dict) and prefs.get(key, prefs.get(legacy)) is True
 
 
 def _listen_tools_supported() -> bool:
     """Whether a run offered the browser tools also gets `browser_listen` /
-    `browser_transcript` (D1781): the `browser_listen_enabled` preference
-    stored True, read like `_browser_tools_supported`."""
+    `browser_transcript` (D1781): the Browser switch (`browser_enabled`,
+    D1801) stored True, read like `_browser_tools_supported`."""
     if not _browser_tools_supported():
         return False
     try:
@@ -2942,7 +2948,7 @@ def _listen_tools_supported() -> bool:
             prefs = json.load(fh)
     except (OSError, ValueError):
         return False
-    return isinstance(prefs, dict) and prefs.get("browser_listen_enabled") is True
+    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled")
 
 
 #: The tools a model must know by name to start browsing (a model that loads
@@ -3004,7 +3010,7 @@ def _listen_pref() -> bool:
             prefs = json.load(fh)
     except (OSError, ValueError):
         return False
-    return isinstance(prefs, dict) and prefs.get("browser_listen_enabled") is True
+    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled")
 
 
 def _call_folders(workspace: str) -> list:

@@ -236,15 +236,14 @@ def test_a_long_transcript_keeps_start_and_end_and_names_the_file(tmp_path, monk
     assert "line 0" in text and "line 59" in text and p in text and len(text) < 400 + len(p) + 80
 
 
-def test_prefs_notes_default_on_and_need_tabs_and_listen(monkeypatch):
+def test_notes_follow_the_browser_switch(monkeypatch):
+    # One switch carries notes at call end (D1801).
     from fused_render.shell import prefs
 
-    base = {"browser_tabs_enabled": True, "browser_listen_enabled": True}
-    monkeypatch.setattr(prefs, "read_prefs", lambda: dict(base))
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
     assert cn.enabled() is True
-    for k in ("browser_call_notes_enabled", "browser_listen_enabled", "browser_tabs_enabled"):
-        monkeypatch.setattr(prefs, "read_prefs", lambda k=k: {**base, k: False})
-        assert cn.enabled() is False, k
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
+    assert cn.enabled() is False
 
 
 def test_valid_path_accepts_only_notes_files():

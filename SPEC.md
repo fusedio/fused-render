@@ -658,7 +658,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
-- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
+- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out; no row since D1801: the Browser switch forces it on) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
 - **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390) — while the app runs with a tabs host window open, a tab of it instead (§56 WS-52; the `.fused` embed keeps its window). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
 
 ## 12b. Milestones
@@ -15020,10 +15020,16 @@ has both.
 ## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
 
 In the desktop app a web page can be a tab of the window (§56): a dev server,
-a pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
-Experimental › "Browser tabs"; the window reloads on the switch). On macOS it
-exists only in a Chromium window with the switch on, the row drawn only while
-"Chromium engine for windows" is on. On Linux it exists in a native window of
+a pull request, a doc. Off by default (`browser_enabled`; Settings ›
+Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
+(D1801): Browser turns on, together, the tabs, the Chromium engine for new
+windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
+BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+Under it, drawn only while it is on, only "Remember voices across calls"
+(BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
+a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
+it exists only in a Chromium window, the switch disabled where no engine is
+on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
 native windows are usable. A plain browser and a macOS WebKit window are
 exactly as before — their external links go to the default browser (§12), and
@@ -15484,11 +15490,9 @@ nothing of this section is drawn.
   place, no snapshot or `browser_find` shows such a field's value (the page's
   own field rules decide, as for the masks), and screenshots cover it. The
   tools' descriptions and the appended system prompt say the same (D1752).
-- **BT-20 Learn from my browsing.** Preferences → Experimental, under the
-  Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
-  how you use sites from what you click and where you go in browser tabs.
-  Never what you type."), on by default, drawn and in force only while
-  Browser tabs is on; nothing in a browser tab's own UI. While it is on,
+- **BT-20 Learn from my browsing.** Part of the Browser switch (D1801):
+  the Browser expert learns how you use sites from what you click and where
+  you go in browser tabs, never what you type, in force while Browser is on; nothing in a browser tab's own UI. While it is on,
   every browser tab records the person's own actions as steps of a site
   visit, in the app's memory only: what they clicked (its role and text),
   which field they typed in (its label, never the text; a password, card
@@ -15561,9 +15565,7 @@ nothing of this section is drawn.
 - **BT-25 Suggestion pills.** One row of pills above the composer of the
   panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
   D1765), on its home and in a chat, with browser profiles
-  live and Preferences → "Suggestion pills" on (under Browser tabs, beside
-  "Learn from my browsing"; on by default, in force only with Browser tabs
-  on). It replaces BT-21's chips: same look, one line that scrolls, each
+  live and Browser on (pills are part of it, D1801). It replaces BT-21's chips: same look, one line that scrolls, each
   label cut on its own pill; no pills, no row and no gap. A click sends the
   pill's prompt at once (a new chat from the home); while a turn runs, a
   card blocks the composer or a draft holds attachments, they are disabled.
@@ -15596,10 +15598,10 @@ nothing of this section is drawn.
   "In my browser tab on <site>: <label>." While the pointer or the keyboard
   is on the row an answer only appends; it reorders or drops nothing until
   it is let go. A live source can push pills that lead the row for a while
-  (later: a call; nothing listens yet) (D1780).
+  (a call's questions are their own block, BT-27, not pills) (D1780).
 
-- **BT-26 Claude listens to a call.** With "Listen to calls in browser
-  tabs" on (Preferences → Experimental, under Browser tabs; off by default),
+- **BT-26 Claude listens to a call.** With Browser on (D1801; Preferences →
+  Experimental; off by default),
   a browser tab that shows a page has an ear in its bar: "Let Claude listen
   to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
   other people, "Others": every remote WebRTC audio track of the page however
@@ -15696,26 +15698,44 @@ nothing of this section is drawn.
   (BT-26). Two sessions of one call on one Mac each hear the other's
   speaker and send everyone's voices back. Listening's capture opens no
   output device (D1789).
-- **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
-  calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills and Listen to calls on), while a tab's Listen switch is
+- **BT-27 Suggestions from calls.** With Browser on (D1801), while a tab's Listen switch is
   on (BT-26) a final line from "Others" that reads as a question or a
   request (a question mark, an interrogative or request opening, or the
-  person's first name as this Mac's account knows it) asks the small model
-  (haiku, the app's own small-call client, as BT-25's refine) for up to
-  three pills from the last minute of lines. They lead that site's row
-  (BT-25), newest first, never reordering a held row, and go after two
-  minutes or at once when the switch goes off. An action pill ("Find the Q3
-  numbers") runs a prompt with the last minute of transcript attached as
-  untrusted context; an answer pill's label is the short answer itself, its
-  hover shows the question and the full answer, and its click asks the chat
-  to check it and give a short answer to say. At most one model call at a
-  time, at least 8 s apart and 40 an hour. Privacy: transcript text goes to
-  the small model only while that tab's switch is on (the person turned
-  listening on for exactly this) and the preference is on, checked again
-  right before each call; nothing is sent while it is off; audio never is.
-  The model sees only the site key, the person's first name when known and
-  the last minute's lines (who and text) (D1782).
+  person's first name as this Mac's account knows it) puts a QUESTION BLOCK
+  up at once, above the panel's pills and never among them: a mic glyph in
+  the accent, "Sina asked:" (the call's speaker, else "Someone") and the
+  question (two lines at most, the rest in its caption), with a left accent
+  rule and a faint accent wash, in dark and light alike. It comes with ways
+  to answer built from the question's own words ("Look up Q3 numbers in my
+  files", "Search my past chats for Q3 numbers"; "Find this in my files"
+  only when it has none), clickable at once. The small model (haiku, the
+  app's own small-call client, as BT-25's refine) then reads the last
+  minute of lines (timed by when they were heard, never the recogniser's
+  audio clock): it restates the question, says whether it is for the person
+  (small talk, greetings and the call itself — "how are you", "can you hear
+  me" — are not), gives the answer only when the transcript itself states
+  it ("From the call"), and ranks the ways to answer (files, past chats).
+  The answer then writes itself (BT-34). Several questions page with
+  "‹ 2/3 ›" beside ×, one on view, each keeping its own answers; the newest
+  shows unless the person is reading another (pointer or keyboard on the
+  block, or paged back): then a dot on › and a flash on the counter, never a
+  jump; an unseen answer on another question puts a dot on the chevron its
+  way; ←/→ page while the block has focus; a narrow block keeps only the
+  chevrons. A new question or a landed answer plays a short accent highlight
+  (none under reduced motion). × closes the question on view (the next
+  newest shows). A block stays until dismissed, added to the chat, the
+  call's listening ends, or 10 minutes after its last change; never because
+  a model call or a lookup failed. The same question again within 2 minutes
+  is shown and looked up once (it comes back to the top). The question
+  rides the pills answer (`questions`, asked every second while a tab on the
+  site listens), so the panel and the card over the page (BT-34) show the
+  same thing. At most one model call at a time, at least 8 s apart and 40 an
+  hour; a model silent for 3 s does not hold the answer back. Privacy:
+  transcript text goes to the small model only while that tab's switch is on
+  (the person turned listening on for exactly this) and the preference is
+  on, checked again right before each call; nothing is sent while it is
+  off; audio never is. The model sees only the site key, the person's first
+  name when known and the last minute's lines (who and text) (D1782, D1793).
 
 - **BT-28 The shared screen changing.** While a tab's Listen switch is on,
   a small script in an isolated world of the page (apart from BT-26's
@@ -15731,13 +15751,14 @@ nothing of this section is drawn.
   listening is off (D1783).
 
 - **BT-29 Suggestion pills on the page.** While the right panel is closed,
-  a browser tab shows the pills its panel row would (BT-25: the site's; a
-  call's, BT-27; on a new tab's start page, the person's patterns) as a
+  a browser tab shows the pills its panel row would (BT-25: the site's; on
+  a new tab's start page, the person's patterns; a call's questions are
+  BT-34's cards) as a
   small stack at the right edge of the page, vertically centred, the row's
   own pill look. After 4 s without the pointer it folds to one small handle
   (a spark and the count), which unfolds on hover; below a 520 px slot it
-  stays a handle until hovered; a call's new pill leading unfolds it once
-  more. A press opens the panel on the chat bound to the tab (the tab
+  stays a handle until hovered; a live source's new pill leading unfolds it
+  once more. A press opens the panel on the chat bound to the tab (the tab
   address's `chat=`) and sends the pill as that chat's next message once its
   history is in, or, with none bound, starts a web chat on the tab with it
   (BT-16). A small × hides the stack on that site (or on start pages) for the
@@ -15748,34 +15769,175 @@ nothing of this section is drawn.
   outside the slot, so the host's occlusion walk cuts a hole for each pill
   (BT-6); nothing is ever put into the web page (D1784).
 
-- **BT-34 Answers on calls.** With Preferences → "Answer questions on
-  calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills, Listen to calls and Suggestions from calls on), while a
-  tab's Listen switch is on, a line from the others that BT-27's detector
-  takes for a question waits 2 s, then the small model (one call at a time,
-  10 s apart, 30 an hour) says whether it is a real question, restates it in
-  one line, and whether the person's own files, notes, earlier chats or
-  open tabs could answer it (yes / maybe / no). "No" does nothing more. For
-  yes or maybe a card shows at once at the top-right of the tab's page:
-  "<Name> asked" (the call's captions' name, else "Someone") and the
-  question; a turn starts in the chat bound to the tab (with none, a new
-  chat in the tab's profile folder, then bound to the tab), its message
-  tagged "From the call", asking for at most 3 short lines from the
-  workspace, notes and earlier chats with where it came from, or "NO
-  ANSWER", with the last minute of transcript as untrusted context; the
-  chat's normal tools and approvals apply. The reply fills the card (Copy,
-  Open in chat, ×); "NO ANSWER" says "Nothing in your files on this" and
-  fades; waiting on an approval says so. One call turn at a time, at most
-  two waiting (the oldest gives way), one not started within 90 s skipped;
-  a turn the person started is never interrupted (the question waits, then
-  is skipped); the same question within 5 min is asked once; 12 turns an
-  hour. At most two cards open (one on a short slot); an answer folds into
-  a small handle after 40 s unless hovered. Never over the page's full
-  screen; nothing takes the keyboard; the panel open or closed alike (the
-  chat shows the turn itself). Privacy: transcript text reaches the small
-  model and the chat only while that tab's switch and every one of those
-  preferences are on, checked again before each send; any of them going off
-  drops kept lines, waiting questions and cards at once (D1791).
+- **BT-33 Listen remembers voices.** While a tab listens (BT-26), a final
+  "Others" line the page marks ONE person speaking throughout (overlap and
+  the person themself never count) adds to that person's voice signature:
+  a short vector of how they sound (pooled MFCC and delta statistics of
+  their voiced frames, numpy on this Mac, no model or download, never
+  audio). The first signature needs 20 s of their voiced speech; each
+  further 20 s refreshes it. A line the page names no one for (other
+  sites, captions off, nobody marked) takes the closest known voice when
+  it is close enough and clearly closer than the next, shown "Name (by
+  voice)"; else "Speaker 1", "Speaker 2"… for this call only. When the
+  voice is surely another known person's (a stricter bar than naming by
+  voice; just under it the page's word is trusted and teaches), the page's
+  name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
+  GUARDRAILS (other people's biometric data):
+  * Preferences → "Remember voices across calls" (under Browser, D1801; OFF
+    by default; its sentence says on this Mac only, never the audio, never
+    sent anywhere, and that remembering someone's voice may need their
+    consent). Off: nothing is read or written; this call's signatures live
+    in memory and go when it ends. On: `<Profile>/calls/voices.json`
+    (owner-only) keeps per name {vector, seconds, first, last, site}.
+  * The row's "Forget all voices" deletes every profile's file at once (on
+    or off); the row lists each remembered name with when last heard and
+    its Forget. Open calls forget too.
+  * Deleting the profile removes the file for good (not to the Trash);
+    Clear browsing data's "Sign out everywhere and clear site data" and
+    all-time history clear remove it.
+  * A voice not heard for 180 days is dropped when the file is next read.
+  * Never shared, exported (.fused, a page's bundle), zipped or served on
+    the LAN door; never in a transcript, notes, event, log, chat or model
+    input: names only leave the module. A notice to the others on the call
+    stays the `tell_others_on_call` hook, not built (D1798).
+
+- **BT-34 Answers on calls.** With Browser on (D1801):
+  TRIAGE FIRST (D1800). A final line that could matter (a question or
+  request shape, the person's name, a commitment, a task verb, the wake
+  word) is triaged by the small model, one call at a time, newest turn
+  wins, from the last ~60 s with speakers, the person's name, the call's
+  people, what this call already surfaced, the person's work titles (recent
+  chats, open PRs, built on this Mac), their recent "Not for me" texts and
+  the sensitivity. POLICY (`browser_call_triage`): the speaker answering it
+  themselves → nothing (a block already shown fades, "Resolved on the
+  call", within ~8 s); thinking aloud (even time math), questions to a
+  named other person, rhetorical and social lines → nothing; a question to
+  the person (or the group when it matches their work) at or above the
+  sensitivity's threshold (Quiet / Normal / Everything, per call, in the
+  live view's Details) → a QUESTION block; within 0.1 under it → wait one
+  more turn (≤ 4 s); a task for them → a TASK block ("Task for you", who
+  asked, due) whose breakout only PLANS (2–4 steps from what it looked
+  at), with "Do it in a chat" (a NEW normal chat in the right folder,
+  tagged "From the call", normal tools and approval cards, listed in
+  Tasks), Add to chat, "Remind me after the call", Dismiss — nothing is
+  ever executed by itself; their name with nothing asked → a quiet "You
+  were mentioned" line in the live view; their own commitment → an action
+  item. The person's OWN words (only while their mic is live in the call):
+  "Claude, …" (Preferences "Answer when I say 'Claude, …' on a call", on by
+  default) → always a breakout; wondering aloud ("what was our Q3 number
+  again?") → a quiet "You asked" block; a question put to others → shown
+  quietly only if nobody answered within ~8 s and it is a fact; rhetorical
+  → nothing. "Not for me" (thumbs-down) dismisses and keeps the text (on
+  this Mac, capped at 40) as a few-shot example. The model failing or the
+  hourly cap → a conservative local triage (the person named + a question).
+  MODES: an instant fact (time zones, arithmetic, dates, units) is
+  answered inline as "Quick take", no lookup; a lookup runs the source the
+  question is ABOUT — the code in the project folder, GitHub, this call and
+  past calls, the open page, the web; the person's notes and past chats
+  only when the question is about them — with "do this instead" chips that
+  each name a DIFFERENT source; an opinion or decision only the person can
+  make → talking points, never an answer for them.
+  THE BREAKOUT: each question's own background `claude -p` session, never a
+  turn in the tab's chat, resumed for every follow-up. It knows what a
+  normal chat knows: the person's instructions (`~/.claude/CLAUDE.md`), the
+  workspace's and the tab chat's folder's CLAUDE.md / AGENTS.md and memory
+  index, the app's CALLS and BROWSER paragraphs, a breakout paragraph, and
+  per question the time, who they are (name, GitHub login), the call (site,
+  people, who asked), the last ~90 s (untrusted, fenced), this call's
+  earlier Q&A and the tab's address. It can only LOOK, pre-approved, so no
+  card ever shows; anything else is refused, never asked (`dontAsk`, no
+  settings sources so the person's own allow rules and hooks do not apply,
+  hooks off). THE ALLOW-LIST: Read / Grep / Glob inside the workspace,
+  the past chats folder and the folders of the person's 8 most recent
+  chats (never `/`, the home folder or its private corners; never the
+  browser profiles' data, only their `calls/` folders; never a profile's
+  `calls/voices.json` voice signatures, denied by pattern and by path);
+  the shell commands that read file contents (cat, head, tail, grep, rg,
+  find, jq, awk, sed, xargs and the like) are REFUSED, because the CLI
+  checks them only by their literal arguments (a directory search or a
+  glob reached denied files, measured); `ls` and `date` stay;
+  `gh pr|issue|release|run|repo|workflow list/view/status/checks/diff`,
+  `gh search prs|issues|commits|repos|code`, `gh api` (GET only: `-X`,
+  `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` refused);
+  `git log|show|diff|status|blame|shortlog|rev-parse|ls-files|describe`
+  (bare and `git -C <folder>` per folder) and exact `git branch [-a|-r|-v|
+  -vv|--show-current]`, `git remote -v` (`--output`, `--no-index`,
+  `--ext-diff`, `--web` refused); WebSearch, WebFetch; the app's
+  browser_read, browser_find, browser_tabs, browser_transcript, calls_list,
+  terminal_list, terminal_read; with "Let call lookups use my connected
+  tools" (on by default) the person's own MCP servers' tools whose names
+  read as get / list / search / read / fetch / view / describe / find /
+  lookup (never `query`: it can write). Refused by name: Edit, Write,
+  MultiEdit, NotebookEdit, Agent, Task, TodoWrite, Skill and every other
+  tool. `git grep` is left out (`-O` runs a program). Compound commands,
+  pipes into writers, redirects and subshells are refused by the CLI's own
+  command splitter (measured). "Call lookups use: Fast (Haiku) / Smarter
+  (Sonnet)" (default Smarter, low effort, no thinking). FAST: one breakout
+  process per listening tab starts when listening starts (session fixed,
+  waiting on stdin) and is replaced after use, stopped when listening ends
+  or a preference goes off. The block shows what it is doing in plain words
+  naming the source ("Searching GitHub…", "Reading the repo…", "Checking
+  this call's transcript…"), "Still looking…" at 12 s, stops at 60 s
+  keeping any partial answer ("Not sure: …"). Not found says what it tried
+  ("Looked in the repo and GitHub: nothing") with Retry and the
+  alternatives; the raw "NO ANSWER" never renders. CONFIDENCE: every answer
+  carries a chip with a tooltip saying why — Solid (a primary source read
+  in this run, its figures present in what was read), Likely, Needs more
+  research, My guess (no source read; a quick take not from the call) —
+  derived from the run's tool results, not only its own word; low labels
+  lead the words ("Guess: …"); the sources are listed and open the file,
+  URL or PR. THE WINDOW: "Open" on the block shows the breakout as the
+  app's breakout card over the panel ("Breakout · not in your chat"): the
+  question, its steps, the answer and a composer to continue ("Ask more…"
+  moves there; continuing runs the app's read-only breakout posture). Add to
+  chat posts one compact message (question, answer, source, label) into
+  the tab's chat and closes it; Close keeps it openable from the block
+  until the call ends, then from the call-end line ("3 questions answered
+  · Open", "2 things you agreed to") for the chats' normal retention.
+  "Ask as breakout" on the composer while listening sends the typed text
+  to a new breakout instead of the chat. Breakouts run in
+  `<home>/call-breakouts/<tab>`, are recorded as breakouts and are never
+  listed as tasks, on the rail or in recents. CAPS: 3 breakouts at once
+  (one per question), more wait newest first and are dropped after 90 s;
+  20 an hour (past that, "Tap to look this up" hands the question to the
+  chat); a repeat within 2 minutes is shown and looked up once; the triage
+  at most 150 calls an hour, ≥ 1 s apart. With the panel closed the same
+  block stands as a card at the top-right of the tab's page. The app log
+  says ids and reasons only, never transcript text. PRIVACY: transcript
+  text (and screen descriptions) reach the small model and these runs only
+  while that tab's Listen switch and every one of those preferences are on,
+  checked again before each start; nothing enters the tab's chat until Add
+  to chat (or Do it, which starts its own chat); a parent preference off
+  drops every question, stops every run, stops the warm processes and
+  removes every breakout session at once; this one alone off stops the
+  runs (D1791, D1793, D1800).
+
+- **BT-34a The shared screen on calls.** With Preferences → "Look at
+  what's shared on calls" on (on by default; in force only while a tab
+  listens, with the call pills' parents on): when the screen-change watch
+  (D1783) settles on a change of the shared screen / main video and the
+  Meet page says someone is presenting (a gallery of cameras or nobody
+  presenting is skipped), the app takes ONE picture of that video region
+  (the agent screenshot's blackout rules; at most 1280 px wide) and the
+  on-device vision model describes it in a line — title, key points,
+  numbers, names, dates, links, code identifiers, its type (slide, code,
+  dashboard, doc, demo); a camera view is only "camera view" and its
+  picture is never kept. It NEVER describes or identifies people, never
+  matches faces and never records video (a filter drops any line about a
+  person). Caps: one read per settled change, at least 10 s apart, 60 per
+  call, 120 an hour. The line goes into the transcript ("Screen: Slide
+  'Q3 revenue' — $4.2M …"), the triage and every breakout's first message
+  (the last 3, untrusted); a turn about what is shown ("this chart", "on
+  this slide") takes a fresh read first and its breakout is handed the
+  picture's path to Read. The live view shows "On screen: <title>". A read
+  that is clearly for the person raises, by the sensitivity, a block that
+  asks first ("On screen: build failed in uploads — want me to check?";
+  nothing runs until tapped), or a quiet mention for their name. The
+  notes get "What was shown" and "Action items". Pictures live under
+  `<home>/call-breakouts/<tab>/screens` only for the call: deleted when its
+  listening ends or a preference goes off (the text lines stay). No
+  picture is taken and nothing is sent while the tab's Listen switch is
+  off (D1800).
 
 - **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
   closing, leaving the site or the call page, the call ending on its page,
@@ -15785,7 +15947,7 @@ nothing of this section is drawn.
   with the tab's chat: transcript and notes paths, site, start, end, people;
   never text. That chat shows one app-written line, "Call on <site> ·
   <duration> · Transcript · Notes", whose words open the files, plus a
-  local outline when no summary exists. With "Meeting notes after calls" on,
+  local outline when no summary exists. With Browser on (D1801),
   a call of at least 45 s and 3 lines writes `<date>-<site>-notes.md` (outline,
   "Summary pending") and runs a tagged turn in that chat (a new chat when
   none) for Summary, Decisions, Action items (who → what), Open questions

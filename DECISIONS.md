@@ -6217,6 +6217,7 @@ Amends D1689.
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 Amended by D1741.
 Amended by D1762.
+Amended by D1801.
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
 
@@ -6350,6 +6351,7 @@ Amended by D1748, D1752, D1765, D1795.
 - **Why.** Owner, 2026-12-21: a self-improving experience from earlier visits, built on the expert loop, not a new system.
 
 ## D1747: "Learn from my browsing": the Browser expert learns from the person's own browsing, passively (2026-12-21)
+Amended by D1801.
 - **Decision.** A preference under Browser tabs, "Learn from my browsing", on by default and in force only with Browser tabs on. Every browser tab records the person's own actions per site visit, in memory: what they clicked, which field they typed in (never the text; a private field as such), where they went (path and query names, no values; a title loses the query values it repeats); a sign-in host is one step; the chat's tools are not recorded. A visit ends on leaving the site, closing, 5 idle minutes or 60 steps, and becomes one "Watched:" note unless it has fewer than 3 clicks or fields; at most 6 per site a day and 40 waiting. Off drops what is unfiled.
 - **Why.** Owner, 2026-12-21: "this should be passive watch me, not active": no control to click; the expert finds the patterns.
 
@@ -6401,6 +6403,7 @@ Amends D1745.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
 Amended by D1786, D1782, D1783, D1792.
+Amended by D1801.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
@@ -6416,6 +6419,7 @@ Amends D1786.
 ## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
 Amends D1748.
 Amended by D1782, D1784.
+Amended by D1801.
 - **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
 - **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
 ## D1788: Site permissions in the bar, a remembered Block, and in-use marks from the engine (2026-12-23)
@@ -6426,10 +6430,11 @@ Amends D1750.
 - **Decision.** The chat's browser paragraph and `browser_listen` say: never join a video call itself (no Join now, Ask to join, "Join here too", no second tab); joining means listening to the tab the person is in. The listen hook's AudioContext uses `sinkId: {type: "none"}`. Screen shares stay video only.
 - **Why.** Owner, 2026-12-23: on a screen share "the client echoes other people's voices to them". The share and the page's getUserMedia were found clean (video only, constraints passed through); the chat had used Meet's "Join here too", and two sessions on one Mac play the call twice, each microphone hearing the other's speaker. The hook's context opened the default output for nothing.
 
-## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
+## D1782: A call's questions get suggestions while its tab's Listen switch is on (2026-12-23)
 Amends D1780, D1781.
-Amended by D1791.
-- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
+Amended by D1791, D1793, D1800.
+Amended by D1801.
+- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) about the last 60 s of lines. One call at a time, at least 8 s apart, 40 an hour; nothing kept once the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on. Since D1793 the answer is a question block of its own above the pills (restated question, an instant answer only when the transcript states it, up to two lookups), not pills in the row.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
 
 ## D1783: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
@@ -6444,15 +6449,23 @@ Amends D1780.
 
 ## D1791: A question on a call that the person's files could answer is answered by the tab's chat, shown in a card over the page (2026-12-23)
 Amends D1782.
+Amended by D1793.
+Amended by D1801.
 - **Decision.** After BT-27's detector, haiku says whether it is a real question and whether the person's files could answer it. For yes or maybe a card goes up at once and a tagged turn ("From the call") runs in the tab's bound chat (a new one when none) asking for 3 short lines with the source or "NO ANSWER". One call turn at a time; a person's own turn is never interrupted; 90 s stale limit; 12 turns an hour. The backend drives it through /api/tasks, so it works with the panel closed.
 - **Why.** Owner, 2026-12-22, on a live call: questions "I have knowledge of" shown "in another overlay … and in chat". A chat turn reaches the workspace and past chats; a pill alone cannot.
 
 ## D1792: When a call's listening ends, its chat writes meeting notes and the app saves them beside the transcript (2026-12-23)
 Amends D1781.
 Amended by D1794.
+Amended by D1801.
 - **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
 - **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.
 
+## D1793: A call's question is its own block that answers itself in a read-only haiku breakout session, never a turn in the tab's chat (2026-12-23)
+Amends D1782, D1791.
+Amended by D1800.
+- **Decision.** A question heard on a call is one object shown at once (panel block above the pills, the same block as a card over the page, ‹ n/m › pager) with ways to answer built from its own words. One small-model call restates it, marks small talk, gives an answer only the transcript states, and ranks the ways (files, past chats); the best runs by itself in the question's own `claude -p` session on the app's haiku id: Read/Grep/Glob scoped to the workspace (browser folder denied) and the chats folder, no MCP/settings/hooks, `dontAsk`. The session is resumed for "instead", Expand, Shorter, Ask; 3 at once, 12 an hour, 20 s slow, 45 s stop. Only "Add to chat" puts it in the chat. Blocks stay until dismissed, added, the call ends or 10 minutes. Lines are timed on receipt.
+- **Why.** Owner, 2026-12-23, on real calls: pills "blend in", the chat turn "not quick" and "blocks others", the block "goes away quick", only "Find this in my files"; asked for a generated answer, "do this instead", breakouts that don't "pollute" the chat. The audio clock lagged, emptying the model's minute.
 ## D1794: Every end of listening leaves a line with the call's files in its chat, and every chat knows where call files are (2026-12-23)
 Amends D1792.
 - **Decision.** All ends (Stop, tab closed, left the site or call page, the call ending on its page, a preference off) run one end path: capture stops, the transcript is completed (last words included, except after a preference turned off), then the call is recorded with the tab's chat (paths and facts, no text). That chat shows an app-written line "Call on <site> · <duration> · Transcript · Notes" with links that open the files, and a local outline whenever no summary exists. Summaries need 45 s and 3 lines; long calls are summarised in parts, then merged. Every chat's prompt names the calls folders, and a read-only calls_list tool lists the calls.
@@ -6471,3 +6484,16 @@ Amends D1593.
 Amends D1718.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
+
+## D1800: Call questions are triaged by who they are for; each breakout is a warm, look-only session with a normal chat's knowledge, openable as a window (2026-12-23)
+Amends D1782, D1793.
+Amended by D1801.
+- **Decision.** A small-model triage over the last minute decides each turn: question or task for the person, their commitment, a mention, or nothing (thinking aloud, questions to others, rhetorical, self-answered), with sensitivity, a one-turn wait and rules for the person's own words and "Claude, …". It routes to the source the question is about. Breakouts get the person's instructions and memory, no settings sources, `dontAsk` and a fixed look-only allow-list (SPEC BT-34), start warm per tab, run Sonnet by default, and label answers from the evidence read. They open as the breakout card; tasks only plan, and "Do it" starts a normal chat.
+- **Why.** Owner, 2026-12-23, on calls: "not smart enough to use the tools", "a bit slow", "not good second options", a time sum said aloud became a file lookup, "focuses on my notes"; wanted tasks, a window to add to chat, confidence, own questions, the screen.
+## D1798: Listen learns voice signatures on the Mac; remembering them across calls is its own switch, off (2026-12-23)
+- **Decision.** A final "Others" line the page marks one person speaking throughout teaches their signature: pooled MFCC and delta statistics of voiced frames, numpy only, never audio; 20 s to enrol, refreshed every 20 s more. Unnamed lines take the closest known voice ("Name (by voice)", cosine 0.97 and a 0.005 lead), else a per-call "Speaker N". Voice surely someone else's (cosine 0.975, stricter than the naming bar): the page's name, nothing learnt. Saving is `browser_listen_voices_enabled`, default off; off, no file I/O. On: `<Profile>/calls/voices.json`, 180-day retention, Forget all or one, gone with the profile and Clear browsing data, never shared or exported.
+- **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
+## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
+Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
+- **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
+- **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".

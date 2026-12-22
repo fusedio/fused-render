@@ -5,17 +5,16 @@
 // in a split, an open composer) and reads the flag from its own module cache,
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
-  putBrowserLearnEnabled,
-  putBrowserPillsEnabled,
-  putBrowserListenEnabled,
-  putBrowserLivePillsEnabled,
-  putBrowserCallAnswersEnabled,
-  putBrowserCallNotesEnabled,
-  putBrowserTabsEnabled,
+  putBrowserEnabled,
+  putBrowserListenVoicesEnabled,
+  fetchListenVoices,
+  forgetListenVoices,
+  type ListenVoice,
+  putBrowserCallLookupModel,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -42,6 +41,7 @@ import {
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { navigateUrl } from "@platform/lib/router";
+import { timeAgo } from "@platform/lib/format";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@platform/shadcn/ui/button";
 import {
@@ -285,14 +285,16 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-// BROWSER TABS (SPEC §58, D1578): the shell reads it from /api/config once,
-// before its first render — so a saved change reloads the TOP window (this
-// page is itself a tab inside it).
-export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+// BROWSER (D1801; tabs: SPEC §58, D1578): the shell reads it from
+// /api/config once, before its first render — so a saved change reloads the
+// TOP window (this page is itself a tab inside it). On a Mac it needs the
+// Chromium engine on disk: without one the switch is off and disabled.
+export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   // BROWSER PROFILES (D1741, BT-15): the second door to Manage profiles,
-  // while the tabs are on and this server has profiles. Read only while the
-  // switch is on: off, Settings never asks the server about profiles.
-  const on = prefs.browser_tabs?.enabled === true;
+  // while the browser is on and this server has profiles. Read only while
+  // the switch is on: off, Settings never asks the server about profiles.
+  const on = prefs.browser?.enabled === true;
+  const noEngine = prefs.browser?.linux !== true && prefs.chromium_windows?.engine?.state !== "ready";
   const profiles = useBrowserProfilesWhile(on);
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.
@@ -308,11 +310,14 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   return (
     <>
       <PrefToggleRow
-        id="browser-tabs"
-        checked={on}
+        id="browser"
+        checked={on && !noEngine}
+        disabled={noEngine}
         // Turned on after this run's engine started: profiles wait for the
         // next start (the one-time sign-in copy runs before the engine, D1741).
-        status={restartNeeded ? "Restart the app to use profiles." : undefined}
+        status={
+          noEngine ? "This build ships no Chromium engine." : restartNeeded ? "Restart the app to use profiles." : undefined
+        }
         controlLead={
           restartNeeded ? (
             <Button variant="outline" size="sm" onClick={() => restartForProfiles()}>
@@ -327,14 +332,18 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
             )
           )
         }
-        put={putBrowserTabsEnabled}
+        put={putBrowserEnabled}
         after={async (next) => {
-          const now = next.browser_tabs?.enabled === true;
+          const now = next.browser?.enabled === true;
           if (now && !on) {
             await refreshProfiles().catch(() => {});
-            if (shouldAskRestart(on, now, profilesState())) {
+            // Also when the open windows are on WebKit (an old "Chromium
+            // engine" opt-out, D1801): tabs need Chromium windows.
+            const profilesWait = shouldAskRestart(on, now, profilesState());
+            if (profilesWait || (next.chromium_windows?.stale_windows ?? 0) > 0) {
               const running = readTasksRows().filter((r) => r.status === "in_progress").length;
-              setAsk("Profiles and sign-ins start working after a restart. Your tabs and chats come back as they were." + runningChatsLine(running));
+              const first = profilesWait ? "Profiles and sign-ins start working" : "Browser tabs start working";
+              setAsk(first + " after a restart. Your tabs and chats come back as they were." + runningChatsLine(running));
               return;
             }
           }
@@ -345,7 +354,7 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
       <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o && ask !== null) { setAsk(null); reloadTop(); } }}>
         <AlertDialogContent data-browser-restart="1">
           <AlertDialogHeader>
-            <AlertDialogTitle>Restart to finish turning on Browser tabs?</AlertDialogTitle>
+            <AlertDialogTitle>Restart to finish turning on Browser?</AlertDialogTitle>
             <AlertDialogDescription>{ask}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -366,34 +375,101 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-/** "Learn from my browsing" (D1747): on unless switched off. */
-export function BrowserLearnControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-learn" checked={prefs.browser_learn?.enabled !== false} put={putBrowserLearnEnabled} onChange={onChange} />;
+/** "Remember voices across calls" (D1798, BT-33): off unless switched on.
+ *  "Forget all voices" beside the switch, on or off (deleting reads
+ *  nothing); while on, the people remembered, each with its Forget. Names
+ *  and times only: a signature never reaches the page. */
+export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps) {
+  const on = prefs.browser_listen_voices?.enabled === true;
+  const [voices, setVoices] = useState<ListenVoice[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // Only the latest list request may set the list: a slow earlier answer
+  // never brings back names a Forget (or switching off) just removed.
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const n = ++seq.current;
+    fetchListenVoices().then(
+      (r) => { if (n === seq.current) setVoices(r.voices); },
+      () => { if (n === seq.current) setVoices([]); },
+    );
+  }, []);
+  useEffect(() => {
+    if (on) load();
+    else {
+      seq.current++;
+      setVoices([]);
+    }
+  }, [on, load]);
+  const forget = (one?: { profile: string; name: string }) => {
+    setBusy(true);
+    setNote(null);
+    seq.current++;
+    forgetListenVoices(one)
+      .then(
+        () => {
+          if (!one) {
+            setVoices([]);
+            setNote("Every remembered voice is forgotten.");
+          }
+          if (on) load();
+        },
+        () => setNote("The voices could not be forgotten. Try again."),
+      )
+      .finally(() => setBusy(false));
+  };
+  const profiles = new Set(voices.map((v) => v.profile)).size;
+  return (
+    <PrefToggleRow
+      id="browser-listen-voices"
+      checked={on}
+      put={putBrowserListenVoicesEnabled}
+      onChange={onChange}
+      status={note ?? undefined}
+      controlLead={
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => forget()}>
+          Forget all voices
+        </Button>
+      }
+    >
+      {on &&
+        voices.map((v) => (
+          <div className="settings-subrow" key={`${v.profile}\n${v.name}`}>
+            <span className="settings-subrow-main">
+              <b>{v.name}</b> · heard {timeAgo(v.last) ?? "before"}
+              {profiles > 1 ? ` · ${v.profile_name}` : ""}
+            </span>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => forget({ profile: v.profile, name: v.name })}>
+              Forget
+            </Button>
+          </div>
+        ))}
+    </PrefToggleRow>
+  );
 }
 
-/** "Suggestion pills" (D1780): on unless switched off. */
-export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-pills" checked={prefs.browser_pills?.enabled !== false} put={putBrowserPillsEnabled} onChange={onChange} />;
-}
-
-/** "Listen to calls in browser tabs" (D1781): off unless switched on. */
-export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
-}
-
-/** "Suggestions from calls" (D1782): on unless switched off. */
-export function BrowserLivePillsControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-live-pills" checked={prefs.browser_live_pills?.enabled !== false} put={putBrowserLivePillsEnabled} onChange={onChange} />;
-}
-
-/** "Answer questions on calls" (D1791): on unless switched off. */
-export function BrowserCallAnswersControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-answers" checked={prefs.browser_call_answers?.enabled !== false} put={putBrowserCallAnswersEnabled} onChange={onChange} />;
-}
-
-/** "Meeting notes after calls" (D1792): on unless switched off. */
-export function BrowserCallNotesControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-notes" checked={prefs.browser_call_notes?.enabled !== false} put={putBrowserCallNotesEnabled} onChange={onChange} />;
+/** "Call lookups" (D1800): Fast (Haiku) or Smarter (Sonnet, the default). */
+export function BrowserCallLookupModelControl({ prefs, onChange }: PrefControlProps) {
+  const { busy, error, run } = usePrefWrite(onChange);
+  return (
+    <SettingRow
+      id="browser-call-lookup-model"
+      control={
+        <SettingSelect
+          id="browser-call-lookup-model"
+          value={prefs.browser_call_lookup?.model === "fast" ? "fast" : "smarter"}
+          options={[
+            { key: "fast", label: "Fast (Haiku)" },
+            { key: "smarter", label: "Smarter (Sonnet)" },
+          ]}
+          disabled={busy}
+          onChange={(v) => void run(() => putBrowserCallLookupModel(v === "fast" ? "fast" : "smarter"))}
+        />
+      }
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </SettingRow>
+  );
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {

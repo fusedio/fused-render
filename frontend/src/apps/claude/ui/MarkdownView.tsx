@@ -5,9 +5,11 @@
 //
 // The funnel itself lives in protocol/markdown.ts (marked → DOMPurify, never
 // marked alone). This component is the render site and the code-block pass.
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useContext, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
+import { openCallBreakoutsFor } from "@platform/lib/call-breakouts";
+import { notify } from "@platform/lib/notifications";
 import { activateRemoteLink } from "@platform/lib/remote-links";
 import { navigateUrl } from "@platform/lib/router";
 import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
@@ -16,6 +18,7 @@ import { paneSrcFor } from "../pane/paneUrl";
 import { resolveAgainst } from "../protocol/filePaths";
 import { globeHtml, markHostFailed } from "../protocol/link-icons";
 import { enhanceCodeBlocks, renderMd, renderMdInert } from "../protocol/markdown";
+import { CallHandoff } from "./call-handoff";
 import { useFilePreview } from "./filePreview";
 import { linkifyEnabled, linkifyPaths, PATH_LINK_CLASS } from "./linkifyPaths";
 
@@ -69,6 +72,7 @@ export const MarkdownView = memo(function MarkdownView({
   const ref = useRef<HTMLDivElement>(null);
   const openPreview = useFilePreview();
   const home = useHome();
+  const callHandoff = useContext(CallHandoff);
   const html = useMemo(() => (links ? renderMd(text) : renderMdInert(text)), [text, links]);
   useEffect(() => {
     // After paint, once per FINAL render: hljs rewrites the `<code>` it
@@ -110,6 +114,16 @@ export const MarkdownView = memo(function MarkdownView({
     return () => root.removeEventListener("error", onError, true);
   }, []);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
+    // THE CALL-END LINE'S OPEN (D1800): the call's breakouts as windows. A
+    // new-tab gesture does nothing (there is no page to open in a tab).
+    const callId = (target as Element | null)?.closest?.("a[data-call-breakouts]")?.getAttribute("data-call-breakouts");
+    if (callId) {
+      if (newTab) return true;
+      void openCallBreakoutsFor(callId, callHandoff ? { handoff: callHandoff } : {}).then((ok) => {
+        if (!ok) notify({ title: "No breakouts to open for this call", tone: "info" });
+      });
+      return true;
+    }
     // A link to one of the app's own pages (`data-app-route`, a canvas
     // comment thread) goes there in place, as a SPA hop: on the canvas's own
     // page that is the page reading its new `comment=` ask, not a reload. A

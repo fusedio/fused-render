@@ -301,14 +301,16 @@ class Host:
 
 
 def preference_browser_tabs(state_dir) -> bool:
-    """`browser_tabs_enabled` from prefs.json (off unless true), read at each
+    """The Browser switch (`browser_enabled`, D1801; the old
+    `browser_tabs_enabled` while not yet folded) from prefs.json (off unless
+    true), read at each
     `hello` so the Settings switch needs only the window reload it already
     asks for."""
     try:
         data = json.loads((Path(state_dir) / "prefs.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return isinstance(data, dict) and data.get("browser_tabs_enabled") is True
+    return isinstance(data, dict) and data.get("browser_enabled", data.get("browser_tabs_enabled")) is True
 
 
 def _is_blank(url: str | None) -> bool:

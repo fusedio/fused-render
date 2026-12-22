@@ -52,10 +52,14 @@ key — see ``_fold_legacy``),
 background file-index scanning may run — default ON only inside the native
 desktop app, OFF for browser/CLI installs and dev runs; see
 ``indexing_enabled``),
-**chromium_windows_enabled** (whether the macOS app's NEW windows are hosted
-by the Chromium engine the app ships instead of WKWebView — default ON,
-``false`` opts out; see ``chromium_windows_enabled`` and
-`fused_render.chromium`),
+**chromium_windows_enabled** (legacy, no row since D1801: whether the macOS
+app's NEW windows are hosted by the Chromium engine the app ships instead of
+WKWebView — default ON, ``false`` opts out; the Browser switch forces it on;
+see ``chromium_windows_enabled`` and `fused_render.chromium`),
+**browser_enabled** (the one Experimental "Browser" switch, D1801: browser
+tabs, the engine, learning, pills and every call feature on together; the
+old per-feature keys fold into it once — see ``_fold_legacy`` and
+``BROWSER_LEGACY_KEYS``),
 **remote_index_selected** (which S3 bucket indexes are kept on this machine,
 per Workbench environment and account; absent = all; written by the
 remote-index routes, not by this router — see ``REMOTE_INDEX_SELECTED_KEY``),
@@ -190,7 +194,7 @@ def read_prefs() -> dict:
     data = storage.read_json(_path())
     if not isinstance(data, dict):
         return {}
-    if LEGACY_GITHUB_LINK_KEY in data:
+    if LEGACY_GITHUB_LINK_KEY in data or any(k in data for k in BROWSER_LEGACY_KEYS):
         data = _fold_legacy()
     return data
 
@@ -198,23 +202,61 @@ def read_prefs() -> dict:
 #: The old Share-sheet GitHub-link switch (module docstring), folded away.
 LEGACY_GITHUB_LINK_KEY = "github_link_enabled"
 
+#: The one Experimental "Browser" switch (D1801): browser tabs, the Chromium
+#: engine for windows, learning from browsing, suggestion pills AND every
+#: call feature (listening in a tab, the live view, call pills, answers and
+#: breakouts, screen reads, the "Claude, …" wake phrase, notes at the end).
+#: Listening itself still starts per tab, by the person.
+BROWSER_KEY = "browser_enabled"
+#: The per-feature switches it replaces, folded ONCE (`_fold_legacy`):
+#: Browser = the old `browser_tabs_enabled`; every other value (Listen
+#: included) is dropped — they follow Browser now. `chromium_windows_enabled`
+#: is NOT here: it stays a silent legacy value (`chromium_windows_enabled()`).
+BROWSER_LEGACY_KEYS = ("browser_tabs_enabled", "browser_learn_enabled", "browser_pills_enabled",
+                       "browser_listen_enabled", "browser_live_pills_enabled",
+                       "browser_call_answers_enabled", "browser_call_notes_enabled",
+                       "browser_call_lookup_tools_enabled", "browser_call_wake_enabled",
+                       "browser_call_screen_enabled")
+#: The old PUT key still accepted as the switch it became (an older page or
+#: client in flight); written as the new key, never as the old one.
+BROWSER_PUT_ALIASES = {"browser_tabs_enabled": BROWSER_KEY}
+
+
+def fold_browser_legacy(data: dict) -> bool:
+    """The one-time fold of the per-feature browser switches into the one
+    (D1801), in place; True when anything changed. Browser = the old Browser
+    tabs value; every other value (an individual "off" of learning or pills,
+    Listen on or off, each call feature) is not carried over; a new key
+    already stored wins."""
+    if not any(k in data for k in BROWSER_LEGACY_KEYS):
+        return False
+    if BROWSER_KEY not in data and "browser_tabs_enabled" in data:
+        data[BROWSER_KEY] = data["browser_tabs_enabled"] is True
+    for k in BROWSER_LEGACY_KEYS:
+        data.pop(k, None)
+    return True
+
 
 def _fold_legacy() -> dict:
     """Drop `github_link_enabled` ONCE: the key is deleted — no Preferences
     row writes it any more, so a value left behind could never be switched
     off (it used to fold into `contrib_enabled`, which is always on now).
-    Written back at once, so this runs one time per machine. Answers the
-    prefs as written."""
+    And fold the per-feature browser switches into the one (D1801,
+    `fold_browser_legacy`). Written back at once, so this runs one time per
+    machine. Answers the prefs as written."""
     with _PREFS_LOCK:
         data = storage.read_json(_path())
         data = data if isinstance(data, dict) else {}
-        if LEGACY_GITHUB_LINK_KEY not in data:
+        changed = fold_browser_legacy(data)
+        if LEGACY_GITHUB_LINK_KEY in data:
+            data.pop(LEGACY_GITHUB_LINK_KEY)
+            changed = True
+        if not changed:
             return data
-        data.pop(LEGACY_GITHUB_LINK_KEY)
         try:
             storage.write_json(_path(), data)
         except OSError:
-            logger.warning("prefs: could not fold %s", LEGACY_GITHUB_LINK_KEY, exc_info=True)
+            logger.warning("prefs: could not fold legacy keys", exc_info=True)
         return data
 
 
@@ -230,6 +272,7 @@ def write_pref(key: str, value) -> dict:
     owns one switch (`/api/tasks/queue` and `project_queue_enabled`). The
     caller has already checked the value; this only keeps the file whole, and
     `_PREFS_LOCK` keeps it whole against a `put_prefs` in flight."""
+    key = BROWSER_PUT_ALIASES.get(key, key)   # an old browser key: its switch (D1801)
     with _PREFS_LOCK:
         prefs = read_prefs()
         prefs[key] = value
@@ -327,8 +370,13 @@ def chromium_windows_enabled() -> bool:
     a host without one (a dev checkout, an Intel build — the engine is Apple
     silicon only) keeps WebKit. The dock, launcher, pinned popover and
     recording pill are never behind this switch.
+
+    No row since D1801: the Browser switch turns it on (browser tabs live in
+    Chromium windows); with Browser off the legacy stored value is honoured
+    silently, so the shipped default (on) and an old opt-out both hold.
     """
-    return read_prefs().get("chromium_windows_enabled") is not False
+    p = read_prefs()
+    return p.get(BROWSER_KEY) is True or p.get("chromium_windows_enabled") is not False
 
 
 def app_sharing_enabled() -> bool:
@@ -517,60 +565,93 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
 
 
+def browser_enabled() -> bool:
+    """The one Experimental "Browser" switch (D1801): browser tabs (SPEC
+    §58), the Chromium engine for windows, learning from browsing (D1747),
+    suggestion pills (D1780) and every call feature — listening in a tab
+    (D1781, still started per tab by the person), the live view, call pills
+    (D1782), answers and breakouts (D1791, D1793, D1800), screen reads, the
+    "Claude, …" wake phrase and notes at the end (D1792) — all on together.
+    Default off; only a stored ``true`` turns it on. Tabs only do anything in
+    the macOS app's Chromium windows and the Linux app's native windows."""
+    return read_prefs().get(BROWSER_KEY) is True
+
+
 def browser_tabs_enabled() -> bool:
     """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
-    instead of the default browser — default off (opt-in). It only does
-    anything in the macOS app's Chromium windows and the Linux app's native
-    windows; everywhere else links open as before. Only a stored ``true``
-    turns it on."""
-    return read_prefs().get("browser_tabs_enabled") is True
+    instead of the default browser: the Browser switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_learn_enabled() -> bool:
     """Whether the Browser expert learns from the person's own browsing in
-    browser tabs (D1747, "Learn from my browsing"): default on; only a stored
-    ``false`` turns it off. Effective only while Browser tabs is on."""
-    return read_prefs().get("browser_learn_enabled") is not False
+    browser tabs (D1747): the Browser switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_pills_enabled() -> bool:
-    """Whether the panel chat shows suggestion pills (D1780, "Suggestion
-    pills"): default on; only a stored ``false`` turns it off. Effective only
-    while Browser tabs is on."""
-    return read_prefs().get("browser_pills_enabled") is not False
+    """Whether the panel chat shows suggestion pills (D1780): the Browser
+    switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_live_pills_enabled() -> bool:
-    """Whether a call's transcript proposes suggestion pills while a tab's
-    Listen switch is on (D1782, SPEC BT-27). Default on; only a stored
-    ``false`` turns it off. In force only while Browser tabs, suggestion
-    pills and call listening are all on."""
-    return read_prefs().get("browser_live_pills_enabled") is not False
+    """Whether a call's transcript proposes pills while a tab listens
+    (D1782, SPEC BT-27): the Browser switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_call_answers_enabled() -> bool:
-    """Whether a question asked on a call that the person's own files could
-    answer is answered by the tab's chat and shown over the page (D1791,
-    SPEC BT-34). Default on; only a stored ``false`` turns it off. In force
-    only with Browser tabs, suggestion pills, call listening and
-    suggestions from calls on."""
-    return read_prefs().get("browser_call_answers_enabled") is not False
+    """Whether a question on a call is answered in a breakout shown over the
+    page (D1791, SPEC BT-34): the Browser switch (D1801)."""
+    return browser_enabled()
+
+
+def browser_call_lookup_model() -> str:
+    """"Call lookups: Fast / Smarter" (D1800, an ordinary setting under
+    Browser since D1801): "smarter" (the app's sonnet id, the
+    default) or "fast" (its haiku id) for a call question's breakout."""
+    v = read_prefs().get("browser_call_lookup_model")
+    return v if v in ("fast", "smarter") else "smarter"
+
+
+def browser_call_lookup_tools_enabled() -> bool:
+    """Whether call lookups may use the person's connected tools, their read
+    tools only (D1800): the Browser switch (D1801)."""
+    return browser_enabled()
+
+
+def browser_call_wake_enabled() -> bool:
+    """Whether "Claude, …" said on a call becomes a breakout (D1800), while
+    the microphone is live in the call: the Browser switch (D1801)."""
+    return browser_enabled()
+
+
+def browser_call_screen_enabled() -> bool:
+    """Whether a settled change of the shared screen is read into a text
+    line (D1800): the Browser switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_call_notes_enabled() -> bool:
-    """Whether a call's end (listening stopped after a couple of minutes)
-    makes meeting notes: a summary turn in the tab's chat and a notes file
-    beside the transcript (D1792, SPEC BT-35). Default on; in force only with
-    Browser tabs and call listening on."""
-    return read_prefs().get("browser_call_notes_enabled") is not False
+    """Whether a call's end makes meeting notes (D1792, SPEC BT-35): the
+    Browser switch (D1801)."""
+    return browser_enabled()
 
 
 def browser_listen_enabled() -> bool:
-    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): Claude
-    transcribes the tab's call on this Mac while its switch is on. Default
-    off; only a stored ``true`` turns it on. Effective only while Browser
-    tabs is on."""
-    return read_prefs().get("browser_listen_enabled") is True
+    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): the
+    Browser switch (D1801); listening itself starts per tab."""
+    return browser_enabled()
+
+
+def browser_listen_voices_enabled() -> bool:
+    """Whether Listen remembers voices across calls (D1798, SPEC BT-33): a
+    voice signature of the people on a call, saved beside the profile's
+    call transcripts on this Mac only, never audio. Other people's biometric
+    data: default off; only a stored ``true`` turns it on. Off, the voices
+    file is never read or written."""
+    return read_prefs().get("browser_listen_voices_enabled") is True
 
 
 def task_summary_titles_enabled() -> bool:
@@ -1377,22 +1458,15 @@ def _prefs_response() -> dict:
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # Web links as browser tabs (`browser_tabs_enabled`; off by default).
-        # `linux`: this Linux app shows native windows, which draw the tabs'
-        # pages as web views of their own (no Chromium engine to wait for).
-        "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
-        # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
-        "browser_learn": {"enabled": browser_learn_enabled()},
-        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1780).
-        "browser_pills": {"enabled": browser_pills_enabled()},
-        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
-        "browser_listen": {"enabled": browser_listen_enabled()},
-        # Pills from a call while listening (`browser_live_pills_enabled`; on by default, D1782).
-        "browser_live_pills": {"enabled": browser_live_pills_enabled()},
-        # Answers to questions on calls (`browser_call_answers_enabled`; on by default, D1791).
-        "browser_call_answers": {"enabled": browser_call_answers_enabled()},
-        # Meeting notes when a call ends (`browser_call_notes_enabled`; on by default, D1792).
-        "browser_call_notes": {"enabled": browser_call_notes_enabled()},
+        # The one Experimental "Browser" switch (`browser_enabled`, D1801; off
+        # by default). `linux`: this Linux app shows native windows, which
+        # draw the tabs' pages as web views of their own (no Chromium engine
+        # to wait for).
+        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux()},
+        # Under Browser: remember voices (`browser_listen_voices_enabled`;
+        # off by default, D1798) and call lookups' model (D1800).
+        "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
+        "browser_call_lookup": {"model": browser_call_lookup_model()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1654,6 +1728,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
+    # The old Browser tabs / Listen keys mean the switch they became (D1801).
+    if isinstance(body, dict) and any(k in body for k in BROWSER_PUT_ALIASES):
+        body = dict(body)
+        for old, new in BROWSER_PUT_ALIASES.items():
+            if old in body:
+                body.setdefault(new, body.pop(old))
     # Partial update: apply only the keys present, so the page can PUT one
     # setting without echoing the others (the engine radio and the reader
     # toggle are independent controls).
@@ -1808,48 +1888,27 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["canvas_shot_slow_fallback_enabled"] = value
             changed = True
-        if "browser_tabs_enabled" in body:
-            value = body.get("browser_tabs_enabled")
+        if BROWSER_KEY in body:
+            # The one Browser switch (D1801).
+            value = body.get(BROWSER_KEY)
             if not isinstance(value, bool):
-                return JSONResponse({"error": "'browser_tabs_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["browser_tabs_enabled"] = value
+                return JSONResponse({"error": "'%s' must be a boolean" % BROWSER_KEY}, status_code=400)
+            prefs[BROWSER_KEY] = value
             changed = True
-        if "browser_learn_enabled" in body:
-            value = body.get("browser_learn_enabled")
+        if "browser_listen_voices_enabled" in body:
+            value = body.get("browser_listen_voices_enabled")
             if not isinstance(value, bool):
-                return JSONResponse({"error": "'browser_learn_enabled' must be a boolean"},
+                return JSONResponse({"error": "'browser_listen_voices_enabled' must be a boolean"},
                                     status_code=400)
-            prefs["browser_learn_enabled"] = value
+            prefs["browser_listen_voices_enabled"] = value
             changed = True
-        if "browser_pills_enabled" in body:
-            value = body.get("browser_pills_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'browser_pills_enabled' must be a boolean"},
+        if "browser_call_lookup_model" in body:
+            value = body.get("browser_call_lookup_model")
+            if value not in ("fast", "smarter"):
+                return JSONResponse({"error": "'browser_call_lookup_model' must be 'fast' or 'smarter'"},
                                     status_code=400)
-            prefs["browser_pills_enabled"] = value
+            prefs["browser_call_lookup_model"] = value
             changed = True
-        if "browser_listen_enabled" in body:
-            value = body.get("browser_listen_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'browser_listen_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["browser_listen_enabled"] = value
-            changed = True
-        if "browser_live_pills_enabled" in body:
-            value = body.get("browser_live_pills_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'browser_live_pills_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["browser_live_pills_enabled"] = value
-            changed = True
-        for key in ("browser_call_answers_enabled", "browser_call_notes_enabled"):
-            if key in body:
-                value = body.get(key)
-                if not isinstance(value, bool):
-                    return JSONResponse({"error": "'%s' must be a boolean" % key}, status_code=400)
-                prefs[key] = value
-                changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2214,9 +2273,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
-                          "'browser_listen_enabled', 'browser_live_pills_enabled', "
-                          "'browser_call_answers_enabled', 'browser_call_notes_enabled', "
+                          "'browser_enabled', "
+                          "'browser_listen_voices_enabled', 'browser_call_lookup_model', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2245,8 +2303,15 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
-    if body.get("browser_learn_enabled") is False or body.get("browser_tabs_enabled") is False:
-        # Learning off: what the tabs were recording is dropped now (D1747).
+    if body.get("browser_listen_voices_enabled") is False:
+        # Remembering voices off: a voices write in flight finishes before
+        # this returns, and none starts after it (D1798).
+        from fused_render import browser_voices
+
+        browser_voices.opted_out()
+    browser_off = body.get(BROWSER_KEY) is False
+    if browser_off:
+        # Browser off (D1801): what the tabs were recording is dropped now (D1747).
         mod = sys.modules.get("fused_render.browser_views")
         if mod is not None:
             try:
@@ -2255,38 +2320,28 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 AppHelper.callAfter(mod.stop_learning)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
-    if any(body.get(k) is False for k in ("browser_live_pills_enabled", "browser_pills_enabled",
-                                          "browser_listen_enabled", "browser_tabs_enabled")):
-        # Suggestions from calls off (or what they need): the call's kept
-        # lines and its pills go now (D1782).
-        mod = sys.modules.get("fused_render.browser_live_pills")
-        if mod is not None:
-            try:
-                mod.stop_if_disabled()
-            except Exception:  # noqa: BLE001 — they expire within two minutes anyway
-                pass
-    if any(body.get(k) is False for k in ("browser_call_answers_enabled", "browser_live_pills_enabled",
-                                          "browser_pills_enabled", "browser_listen_enabled",
-                                          "browser_tabs_enabled")):
-        # Answers on calls off (or what they need): kept lines, waiting
-        # questions and the cards on the page go now (D1791).
-        mod = sys.modules.get("fused_render.browser_call_answers")
-        if mod is not None:
-            try:
-                mod.stop_if_disabled()
-            except Exception:  # noqa: BLE001 — the watchdog purges within a second anyway
-                pass
-    if body.get("browser_listen_enabled") is False or body.get("browser_tabs_enabled") is False:
-        # Listening off (SPEC BT-26: nothing records while it is off): every
-        # tab's switch goes off now, capture and recogniser with it (D1781).
+    if browser_off:
+        # Browser off (D1801): every call
+        # feature stops and purges at once — call pills (D1782), screen reads
+        # and their pictures (D1800), answers, waiting questions and the
+        # cards on the page (D1791), and every tab's listening, capture and
+        # recogniser with it (D1781, SPEC BT-26). Each module's watchdog
+        # does the same within a second anyway.
+        for name in ("browser_live_pills", "browser_call_screen", "browser_call_answers"):
+            mod = sys.modules.get("fused_render." + name)
+            if mod is not None:
+                try:
+                    mod.stop_if_disabled()
+                except Exception:  # noqa: BLE001
+                    pass
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:
                 mod.stop_if_disabled()
                 mod.unprime_all()
-            except Exception:  # noqa: BLE001 — its watchdog stops them within a second anyway
+            except Exception:  # noqa: BLE001
                 pass
-    if body.get("browser_listen_enabled") is True or body.get("browser_tabs_enabled") is True:
+    if body.get(BROWSER_KEY) is True:
         # Listening offered: open tabs get the call registry at their next
         # load (D1786); dormant until a tab listens.
         mod = sys.modules.get("fused_render.browser_listen")
@@ -2295,8 +2350,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 mod.prime_all()
             except Exception:  # noqa: BLE001 — a tab gets it when it listens anyway
                 pass
-    if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
-        # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.
+    if body.get(BROWSER_KEY) is True and body.get("canvases_enabled") is not True:
+        # The Browser expert waits for Browser (experts/seed.py, D1746): the same seed pass, off the request.
         _start_canvases_on_for_experts()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`, and off the request: the shipped experts wait for Canvases

@@ -3697,7 +3697,7 @@ def _collect_pass() -> dict[str, dict]:
             if _is_task(task) and not _deleted(task, deleted)
             and not _breakout(task, breakouts)
             and not _bot_session(task) and not _merge_session(task)
-            and not _expert_session(task)}
+            and not _expert_session(task) and not _call_breakout_session(task)}
 
 
 def _bot_session(task: dict) -> bool:
@@ -3733,6 +3733,17 @@ def _expert_session(task: dict) -> bool:
                          sp_paths.hidden_from_tasks)
     except Exception:  # noqa: BLE001 — "cannot tell" must not hide a task
         return False
+
+
+def _call_breakout_session(task: dict) -> bool:
+    """A call question's breakout (D1793): a read-only side session run in
+    `<home>/call-breakouts/<tab>`, never a task; the same cwd test as
+    `_merge_session` (`browser_call_answers.is_breakout_workdir`)."""
+    if not task["path"]:
+        return False
+    from fused_render import browser_call_answers  # noqa: PLC0415
+    return _cwd_fact("call-breakout", _head(task["path"])[0],
+                     lambda cwd: browser_call_answers.is_breakout_workdir(cwd, realpath=_realpath))
 
 
 def _merge_session(task: dict) -> bool:

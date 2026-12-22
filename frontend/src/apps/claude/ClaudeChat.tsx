@@ -208,6 +208,7 @@ import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
 import { ComposerTop } from "./ui/composer-top";
+import { CallHandoff } from "./ui/call-handoff";
 import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
@@ -232,6 +233,7 @@ import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
+import { CallQuestions } from "./ui/CallQuestionBlock";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
@@ -296,6 +298,7 @@ import {
 import {
   admitQueueSend,
   cancelScheduledMessage,
+  mutateJson,
   forceStart,
   getClaudeSessionLiveness,
   type Task,
@@ -303,7 +306,7 @@ import {
 } from "@platform/lib/api";
 import { hasAgentPeeks, openAgentPeek, publishPeekTurns, useAgentPeeks } from "./agent-peeks";
 import { GATE_FALLBACK_MS, useFallbackAfter } from "@platform/lib/clock";
-import { X } from "lucide-react";
+import { Split, X } from "lucide-react";
 import "./styles/ann.css";
 import "./styles/chat.css";
 import "./styles/hljs.css";
@@ -466,6 +469,10 @@ export interface ClaudeChatProps {
   /** With `breakout`: the parent messages it was opened from. A chip above the
    *  composer shows them until the first send carries them. */
   breakoutContext?: BreakoutContext;
+  /** With `breakout`: the breakout already exists (a call question's) — its
+   *  session is `initialSessionId`, its transcript shows, and every send
+   *  resumes it (`ControllerDeps.breakoutResume`). */
+  breakoutSession?: string;
   /** With `breakout`: the first message, auto-sent once on mount. */
   breakoutPrompt?: string;
   /** Called once the prompt has gone out, so the card forgets it. */
@@ -2013,6 +2020,7 @@ function ChatBody(props: ChatBodyProps) {
         file: f,
         ...(props.breakout ? { breakout: true } : {}),
         ...(props.breakout && props.breakoutContext ? { breakoutContext: props.breakoutContext.block } : {}),
+        ...(props.breakout && props.breakoutSession ? { breakoutResume: true } : {}),
         ...(props.extraParams ? { extraStartParams: props.extraParams } : {}),
         // The transcript restore takes its own road (owner E2E R1, F5):
         // `/api/claude-sessions/history`. See `fetchHistory`.
@@ -3158,7 +3166,7 @@ function ChatBody(props: ChatBodyProps) {
         if (live) {
           /* the shared loop is streaming it */
         } else if (runId && !shown) await controller.resumeRun(runId, sessionId ? { ownSession: sessionId } : {});
-        else if (sessionId && !props.breakout) {
+        else if (sessionId && (!props.breakout || props.breakoutSession)) {
           // NO `run` ON THE URL and a session that may well be busy: ask the
           // session itself. `openSession` above already started this watch, so
           // this covers the one path that skips it — a boot handed a
@@ -5903,13 +5911,52 @@ function ChatBody(props: ChatBodyProps) {
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
-  const { pills, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  const { pills, questions: callQuestions, listening: callListening, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  // "ASK AS BREAKOUT" (D1800): while a tab on this chat's site listens, a
+  // toggle chip in the composer sends what is typed to its own breakout
+  // (a quiet "You asked" block), never into this chat. Gone with the call.
+  const callSite = pillTarget?.site ?? "";
+  const askBreakoutShown = callListening && !!callSite && !props.breakout;
+  const [askBreakoutOn, setAskBreakoutOn] = useState(false);
+  const askBreakout = askBreakoutOn && askBreakoutShown;
+  useEffect(() => {
+    if (!askBreakoutShown) setAskBreakoutOn(false);
+  }, [askBreakoutShown]);
+  const askAsBreakout = useCallback(
+    (text: string) => {
+      const t = text.trim();
+      if (!t || !callSite) return;
+      void mutateJson<{ ok?: boolean; error?: string }>("POST", "/api/browser/call-questions/ask", { site: callSite, text: t })
+        .then((r) => {
+          if (r && r.ok === false) notify({ title: r.error || "Could not ask that as a breakout", tone: "info" });
+        })
+        .catch(() => notify({ title: "Could not ask that as a breakout", tone: "info" }));
+    },
+    [callSite],
+  );
   const pickPill = (p: Pill) => {
     notePillClick(pillTarget, p);
     card.onSend(p.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
   };
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
+  // A CALL'S QUESTIONS (D1793): their own block above the pills, never mixed
+  // into them, on the home and in a chat. Lookups run apart from this chat;
+  // only what is handed to the chat waits for a running turn.
+  const callBlock = () =>
+    callQuestions.length ? (
+      <CallQuestions
+        questions={callQuestions}
+        variant="panel"
+        chatBusy={running || !!card.blocked || !!ann.locked || attach.items.length > 0}
+        handoff={callHandoff}
+      />
+    ) : null;
+  // What a call's question or breakout window hands to this chat (Add to
+  // chat, a lookup the server sends back): one message, as typed. Stable, so
+  // a window opened from here keeps a working hand-off (`card` is below).
+  const callHandoffRef = useRef<(prompt: string) => void>(() => undefined);
+  const callHandoff = useCallback((prompt: string) => callHandoffRef.current(prompt), []);
   // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1784; platform/lib
   // pill-run): taken once this chat is on screen in the panel with its
   // history in — a fresh turn when idle, else a follow-up into the run.
@@ -7205,6 +7252,12 @@ function ChatBody(props: ChatBodyProps) {
       // worse state than the one this feature prevents.
       // …AND FOR AN AGENT SWITCHED OFF IN PREFERENCES (D17): same closed box,
       // its own sentence, and the link to the switch under it.
+      ...(askBreakout && !picking
+        ? {
+            pickPlaceholder: "Ask as breakout · not in your chat",
+            pickSubmit: { canStart: true, onStart: askAsBreakout },
+          }
+        : {}),
       ...(picking
         ? {
             pickPlaceholder: "Ask the breakout · Enter starts it",
@@ -7248,6 +7301,8 @@ function ChatBody(props: ChatBodyProps) {
     [
       props.extraParams,
       props.settingsFixed,
+      askBreakout,
+      askAsBreakout,
       picking,
       breakoutSel,
       withExpert,
@@ -7668,7 +7723,22 @@ function ChatBody(props: ChatBodyProps) {
           // the node the server resolved, not the target's spelling (D1698)
           inChat ? head.task?.canvas?.file : (homeAt?.canvas?.file ?? null),
         );
-  const placeSwitch =
+  const askBreakoutChip = askBreakoutShown ? (
+    <div className="c-ask-breakout-row">
+      <button
+        type="button"
+        className={"c-ask-breakout" + (askBreakout ? " is-on" : "")}
+        aria-pressed={askBreakout}
+        data-hint={askBreakout ? "Enter asks it in its own breakout, not in this chat" : "Ask what you type as a breakout: answered beside the call, not in this chat"}
+        onClick={() => setAskBreakoutOn((v) => !v)}
+      >
+        <Split size={12} strokeWidth={2} aria-hidden="true" />
+        Ask as breakout
+      </button>
+    </div>
+  ) : null;
+  callHandoffRef.current = (prompt) => card.onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
+  const placeSwitchRow =
     switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
         tone={switchTone}
@@ -7702,6 +7772,13 @@ function ChatBody(props: ChatBodyProps) {
         }}
       />
     ) : null;
+  const placeSwitch =
+    placeSwitchRow && askBreakoutChip ? (
+      <>
+        {placeSwitchRow}
+        {askBreakoutChip}
+      </>
+    ) : (placeSwitchRow ?? askBreakoutChip);
   const homePlace = homeScope && homeOwn ? (
     <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
@@ -8354,6 +8431,7 @@ function ChatBody(props: ChatBodyProps) {
             <TasksContext.Provider value={tasksById}>
             <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
+            <CallHandoff.Provider value={props.breakout ? null : callHandoff}>
             <Transcript
               showLineStop={compact}
               followRef={transcriptFollow}
@@ -8444,6 +8522,7 @@ function ChatBody(props: ChatBodyProps) {
                 </>
               }
             />
+            </CallHandoff.Provider>
             </AllowDeniedContext.Provider>
             </AgentPeekContext.Provider>
             </TasksContext.Provider>
@@ -8540,6 +8619,7 @@ function ChatBody(props: ChatBodyProps) {
               />
             ) : null}
             {!compact ? composerTop : null}
+            {!compact && pillTarget ? callBlock() : null}
             {!compact && pillTarget ? (
               // A running turn, a blocked composer or a draft with attachments
               // holds the pills: they send a new message of their own words.
@@ -8608,6 +8688,7 @@ function ChatBody(props: ChatBodyProps) {
                   actionsRow: (
                     <>
                       {composerTop}
+                      {callBlock()}
                       <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} />
                     </>
                   ),

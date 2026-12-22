@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$")
-_OFF = "Browser tabs are off."
+_OFF = "The browser is off (Settings → Experimental flags → Browser)."
 _RESTART = "Restart the app to use profiles."
 
 

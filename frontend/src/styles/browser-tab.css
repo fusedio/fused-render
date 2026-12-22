@@ -613,16 +613,16 @@
   border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
 }
 
-/* QUESTION CARDS OVER THE PAGE (D1791, SPEC BT-34): the call's questions and
-   their answers at the slot's top-right, the same family as the pill stack
-   (a child of <body>, a hole cut per painted box; nothing in the page). */
+/* THE QUESTION CARD OVER THE PAGE (D1791, D1793, SPEC BT-34): the call's
+   questions at the slot's top-right, the same family as the pill stack (a
+   child of <body>, a hole cut per painted box; nothing in the page). Its
+   content is the panel's question block. */
 .call-cards {
   position: fixed;
   z-index: 41;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
   pointer-events: none;
 }
 
@@ -631,8 +631,9 @@
 }
 
 .call-card {
+  position: relative;
   box-sizing: border-box;
-  padding: 8px 10px 8px 12px;
+  padding: 8px 10px 9px 12px;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--fg);
@@ -643,54 +644,150 @@
   animation: call-card-in 160ms ease-out both;
 }
 
-.call-card.is-none,
-.call-card.is-skipped {
-  animation: call-card-fade 6s ease-in both;
-}
-
 @keyframes call-card-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes call-card-fade {
-  0%, 75% { opacity: 1; }
-  100% { opacity: 0; }
+/* A CALL'S QUESTION BLOCK (D1793; apps/claude/ui/CallQuestionBlock): who
+   asked and the question, then the ANSWER writing itself in a scrollable
+   area (selectable), then a quiet row of actions and the "do this instead"
+   ways. Its own place above the panel's pills (never one of them), set apart
+   by the accent: a left rule and a faint accent wash; the same block inside
+   the card over the page. Palette tokens only: the accent is a bright lime
+   on dark and a dark olive on light, so accent TEXT uses --accent-soft and
+   washes stay thin. */
+.cq-panel {
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 10px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .call-card,
-  .call-card.is-none,
-  .call-card.is-skipped,
-  .call-card-dot {
-    animation: none;
+.cq-panel.is-page {
+  margin: 0;
+}
+
+.c-chat > .cq-panel {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0 20px;
+}
+
+.cq-block {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+  container-type: inline-size;
+}
+
+.cq-block.is-panel {
+  padding: 8px 10px 9px 12px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-alt));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+}
+
+/* In the card over the page the card is the box; the highlight covers it. */
+.cq-block.is-page {
+  position: static;
+}
+
+.cq-flash {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.call-card .cq-flash {
+  border-radius: 12px;
+}
+
+.cq-flash.is-on {
+  animation: cq-flash 1.5s ease-out both;
+}
+
+@keyframes cq-flash {
+  0% {
+    box-shadow: 0 0 0 2px var(--accent), 0 0 14px 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent, 0 0 14px 2px transparent;
+    background: transparent;
   }
 }
 
-.call-card-head {
+.cq-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 18px;
+  min-height: 20px;
 }
 
-.call-card-who {
+.cq-glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.cq-who {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-soft);
+}
+
+/* The question pager, beside ×: ‹ 2/3 ›. */
+.cq-pager {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+}
+
+.cq-count {
+  position: relative;
+  min-width: 26px;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-muted);
 }
 
-.call-card-x {
+.cq-count-flash {
+  inset: -2px;
+  border-radius: 6px;
+}
+
+.cq-chev,
+.cq-x {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   color: var(--fg-muted);
   background: none;
@@ -699,67 +796,175 @@
   cursor: pointer;
 }
 
-.call-card-x:hover {
+.cq-chev.is-small {
+  width: 16px;
+  height: 16px;
+}
+
+.cq-chev:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cq-chev:hover:not(:disabled),
+.cq-chev:focus-visible,
+.cq-x:hover,
+.cq-x:focus-visible {
+  outline: none;
   color: var(--fg);
   background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
 
-.call-card-q {
-  margin: 2px 0 0;
+.cq-chev > .cq-unseen {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+}
+
+/* The question in full: two lines at most, the rest in its caption. */
+.cq-q {
+  margin: 3px 0 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.call-card-a {
-  margin-top: 6px;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+/* THE ANSWER: what it is doing (or where it came from), then the words,
+   scrolling inside at about six lines; never growing the block past that. */
+.cq-answer {
+  margin-top: 7px;
+  padding-left: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.call-card-a p {
-  margin: 0;
-}
-
-.call-card-state {
+.cq-answer-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 6px 0 0;
+  gap: 5px;
+  min-height: 16px;
+  font-size: 11px;
   color: var(--fg-muted);
 }
 
-.call-card.is-failed .call-card-state {
+.cq-answer-head > svg {
+  flex: 0 0 auto;
+  color: var(--accent-soft);
+}
+
+.cq-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cq-answer.is-gaveup .cq-line-text,
+.cq-answer.is-capped .cq-line-text {
   color: var(--warning, var(--fg-muted));
 }
 
-.call-card-dot {
+.cq-apager {
+  display: inline-flex;
   flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: call-card-breathe 1.6s ease-in-out infinite;
+  align-items: center;
+  gap: 1px;
 }
 
-@keyframes call-card-breathe {
+.cq-acount {
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-answer-body {
+  margin-top: 3px;
+  max-height: calc(1.4em * 6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  scrollbar-width: thin;
+}
+
+.cq-block.is-panel .cq-answer-body {
+  max-height: calc(1.4em * 5.5);
+}
+
+.cq-answer-body:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.cq-answer-body p {
+  margin: 0;
+}
+
+/* The first line is the one to say. */
+.cq-answer-body p:first-child {
+  font-weight: 600;
+}
+
+.cq-answer.is-running .cq-answer-body {
+  color: var(--fg-muted);
+}
+
+.cq-answer-body.is-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 3px 0;
+}
+
+.cq-skel {
+  display: block;
+  width: 88%;
+  height: 9px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  animation: cq-skel 1.4s ease-in-out infinite;
+}
+
+.cq-skel.is-short {
+  width: 56%;
+}
+
+@keyframes cq-skel {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+  50% { opacity: 0.45; }
 }
 
-.call-card-actions {
+.cq-spin {
+  animation: cq-spin 900ms linear infinite;
+}
+
+@keyframes cq-spin {
+  to { transform: rotate(360deg); }
+}
+
+.cq-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.cq-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   margin-top: 8px;
 }
 
-.call-card-btn,
-.call-cards-handle {
+.cq-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -774,14 +979,292 @@
   cursor: pointer;
 }
 
-.call-cards-handle {
-  align-self: flex-end;
-  color: var(--fg-muted);
-  background: var(--bg);
+.cq-btn.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
 }
 
-.call-card-btn:hover,
-.call-cards-handle:hover {
+.cq-btn.is-text {
+  padding: 0 5px;
+  color: var(--fg-muted);
+  background: none;
+  border-color: transparent;
+}
+
+.cq-btn:hover:not(:disabled),
+.cq-btn:focus-visible {
+  outline: none;
   color: var(--fg);
   border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
 }
+
+.cq-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cq-narrow-only {
+  display: none;
+}
+
+@container (max-width: 250px) {
+  .cq-wide-only {
+    display: none;
+  }
+
+  .cq-narrow-only {
+    display: inline-flex;
+  }
+
+  .cq-actions.cq-narrow-only {
+    display: flex;
+  }
+
+  .cq-count {
+    display: none;
+  }
+}
+
+/* "Do this instead": the next ways to answer THIS question. */
+.cq-instead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.cq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cq-chip > svg {
+  flex: 0 0 auto;
+  color: var(--accent-soft);
+}
+
+.cq-chip:hover,
+.cq-chip:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+}
+
+.cq-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "Ask more…": one line into the question's own breakout. */
+.cq-ask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  padding: 0 4px 0 8px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.cq-ask:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.cq-ask input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.cq-ask input::placeholder {
+  color: var(--fg-muted);
+}
+
+.cq-ask-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--fg-muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cq-ask-send:hover {
+  color: var(--fg);
+}
+
+/* Something not seen yet the chevron's way: an accent dot. */
+.cq-unseen {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* TRUSTWORTHY ANSWERS (D1800). The confidence chip beside the source line:
+   Solid reads as normal text with a check; Likely is muted; Needs more
+   research takes the warning tone; My guess is muted italic. */
+.cq-conf {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.cq-conf > svg {
+  color: var(--accent-soft);
+}
+
+.cq-conf.is-likely,
+.cq-conf.is-guess {
+  color: var(--fg-muted);
+}
+
+.cq-conf.is-guess {
+  font-style: italic;
+}
+
+.cq-conf.is-research {
+  color: var(--warning, var(--fg-muted));
+  border-color: color-mix(in srgb, var(--warning, var(--fg-muted)) 45%, var(--border));
+}
+
+/* What the answer read: a few small links (a file opens in the app). */
+.cq-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.cq-src {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: inherit;
+  color: var(--fg-muted);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--fg-muted) 40%, transparent);
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.cq-src:hover,
+.cq-src:focus-visible {
+  outline: none;
+  color: var(--fg);
+}
+
+.cq-src.is-plain {
+  text-decoration: none;
+  cursor: default;
+}
+
+/* An ambiguous question: what was unclear, quiet. */
+.cq-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+/* Open: the question's breakout window. */
+.cq-btn.cq-open {
+  flex: 0 0 auto;
+  height: 20px;
+}
+
+/* The person's own question ("You asked"): lower emphasis. */
+.cq-block.is-quiet.is-panel {
+  background: var(--bg-alt);
+  border-color: var(--border);
+  border-left-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.cq-block.is-quiet .cq-glyph {
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.cq-block.is-quiet .cq-who {
+  color: var(--fg-muted);
+}
+
+/* Resolved on the call: the block fades. */
+.cq-block.is-resolved {
+  opacity: 0.6;
+}
+
+/* "Ask more…" once the breakout exists: a door to its window. */
+.cq-ask.is-door {
+  width: 100%;
+  box-sizing: border-box;
+  justify-content: space-between;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.cq-ask.is-door:hover,
+.cq-ask.is-door:focus-visible {
+  outline: none;
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+@container (max-width: 250px) {
+  .cq-btn.cq-open {
+    padding: 0 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-card,
+  .cq-flash.is-on,
+  .cq-skel,
+  .cq-spin {
+    animation: none;
+  }
+}
+

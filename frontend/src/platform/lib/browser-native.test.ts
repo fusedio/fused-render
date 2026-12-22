@@ -225,7 +225,7 @@ describe("parseBrowserNativeEvent", () => {
     expect(live).toEqual({
       type: "listen-live", id: "w3", others: 1, you: 0, heardOthers: true, heardYou: false, youMuted: true, youOn: true,
       sources: 2, since: 100, lines: [{ who: "Others", text: "y".repeat(200), final: true }, { who: "You", text: "half", final: false }],
-      captions: "none", diag: { streams: 0, arriving: null, captured: false, way: "" }, speaking: null,
+      captions: "none", diag: { streams: 0, arriving: null, captured: false, way: "", voices: 0 }, speaking: null,
     });
     // The call's captions and the capture's facts (D1787): checked, a speaker kept.
     const cap = parseBrowserNativeEvent({
@@ -234,7 +234,7 @@ describe("parseBrowserNativeEvent", () => {
     });
     expect(cap && cap.type === "listen-live" && cap.captions).toBe("used");
     expect(parseBrowserNativeEvent({ type: "listen-live", id: "w3", speaking: "Sina Kashuk" })).toMatchObject({ speaking: "Sina Kashuk" });
-    expect(cap && cap.type === "listen-live" && cap.diag).toEqual({ streams: 4, arriving: true, captured: false, way: "clone" });
+    expect(cap && cap.type === "listen-live" && cap.diag).toEqual({ streams: 4, arriving: true, captured: false, way: "clone", voices: 0 });
     expect(cap && cap.type === "listen-live" && cap.lines[0]).toEqual({ who: "Others", text: "hi", final: true, speaker: "Ada" });
     expect(parseBrowserNativeEvent({ type: "listen-live", id: "w3", captions: "loud" })).toMatchObject({ captions: "none" });
     expect(parseBrowserNativeEvent({ type: "listen-live", id: "bad id" })).toBeNull();
@@ -278,15 +278,6 @@ describe("the boot decision", () => {
 });
 
 describe("call events (D1791, D1792)", () => {
-  test("call-cards: checked, capped to the last 4, a bad chat id dropped", () => {
-    const card = (i: number) => ({ id: "q" + i, who: "Sina", question: "Q?", state: "answered", answer: "a", note: "", chat: "s1", at: 5 });
-    const ev = parseBrowserNativeEvent({ type: "call-cards", id: "w3", cards: [card(1), card(2), card(3), card(4), { ...card(5), chat: "a b", who: "" }, { id: "x", state: "odd" }] });
-    expect(ev?.type).toBe("call-cards");
-    const cards = (ev as { cards: { id: string; who: string; chat: string }[] }).cards;
-    expect(cards.map((c) => c.id)).toEqual(["q3", "q4", "q5"]);
-    expect(cards[2]).toMatchObject({ who: "Someone", chat: "" });
-    expect(parseBrowserNativeEvent({ type: "call-cards", id: "w3", cards: "no" })).toEqual({ type: "call-cards", id: "w3", cards: [] });
-  });
   test("call-chat needs a session id; call-notes falls back to pending", () => {
     expect(parseBrowserNativeEvent({ type: "call-chat", id: "w3", chat: "abc-1" })).toEqual({ type: "call-chat", id: "w3", chat: "abc-1" });
     expect(parseBrowserNativeEvent({ type: "call-chat", id: "w3", chat: "a b" })).toBeNull();

@@ -79,7 +79,7 @@ def _pulse(client):
 
 
 def _web_chat(env, sid="sess-w", url="https://en.wikipedia.org/wiki/Cat"):
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     profile = bp.ensure_default()
     sites.attach(sid, profile, url, now=1)
     sites.record_visit(profile, "https://www.yahoo.com/", "Yahoo", chat=sid, now=2)
@@ -116,7 +116,7 @@ def test_other_rows_and_the_switch_off_carry_no_web(client, env, tmp_path):
     _transcript(env, "sess-p", str(plain))
     rows = _rows(client)
     assert rows["sess-p"]["web"] is None
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     tasks_mod.reset_cache()
     row = _rows(client)["sess-w"]
     assert row["web"] is None
@@ -208,7 +208,7 @@ def test_a_chat_on_a_site_file_without_a_web_record_is_a_web_chat(client, env, t
     """Started from "New task here" on a site file (or the task form): no
     `web.json` record, its target the file — the row's `web` is derived
     from the folder's profile and the file (D1742)."""
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     profile = bp.ensure_default()
     path = sites.ensure_file(profile["path"], "en.wikipedia.org")
     data = sites.read_file(path)

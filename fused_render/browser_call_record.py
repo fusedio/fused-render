@@ -67,7 +67,22 @@ def _write(path: str, data: dict) -> None:
 
 #: The facts a record keeps; anything else (transcript text, questions) is dropped.
 FIELDS = ("id", "site", "file", "notes", "started", "ended", "first_t", "last_t", "people", "reason",
-          "state", "questions")
+          "state", "questions", "answered", "breakouts", "todo")
+_SESSION = re.compile(r"^[A-Za-z0-9-]{8,80}$")
+
+
+def _call_summary(rec: dict) -> dict:
+    """The call's answered questions, their breakouts (ids and folders,
+    never text) and the things the person agreed to (D1800)."""
+    if "breakouts" in rec:
+        return {k: rec.get(k) for k in ("answered", "breakouts", "todo")}
+    try:
+        from fused_render import browser_call_answers as ca
+
+        job = ca.current()
+        return job.ended_summary(str(rec.get("vid") or "")) if job is not None and rec.get("vid") else {}
+    except Exception:  # noqa: BLE001 — the line without them
+        return {}
 
 
 def entry(rec: dict) -> dict:
@@ -79,7 +94,21 @@ def entry(rec: dict) -> dict:
     qs = rec.get("questions")
     out["questions"] = len(qs) if isinstance(qs, list) else int(qs or 0)
     out["state"] = rec.get("state") if rec.get("state") in STATES else "pending"
+    got = _call_summary(rec)
+    out["answered"] = int(got.get("answered") or 0)
+    out["todo"] = int(got.get("todo") or 0)
+    out["breakouts"] = [{"session": b["session"], "file": str(b.get("file") or "")[:500]}
+                        for b in (got.get("breakouts") or [])
+                        if isinstance(b, dict) and _SESSION.match(str(b.get("session") or ""))][:MAX_PER_SESSION]
     return out
+
+
+def breakouts_of(call_id: str, path: str | None = None) -> list:
+    """The breakouts of one recorded call (the call-end line's Open)."""
+    for _sid, c in all_records(path):
+        if c.get("id") == call_id:
+            return [b for b in c.get("breakouts") or [] if isinstance(b, dict)]
+    return []
 
 
 def put(sid: str, rec: dict, path: str | None = None) -> bool:
@@ -162,6 +191,15 @@ def head(rec: dict) -> str:
         parts.append(link("Transcript", rec["file"]))
     if rec.get("notes") and rec.get("state") in ("summarising", "saved", "pending"):
         parts.append(link("Notes", rec["notes"]))
+    n = int(rec.get("answered") or 0)
+    if n and rec.get("breakouts"):
+        parts.append("%d question%s answered \u00b7 [Open](fused:call-breakouts/%s)" % (
+            n, "" if n == 1 else "s", quote(str(rec.get("id") or ""), safe="")))
+    todo = int(rec.get("todo") or 0)
+    if todo:
+        what = "%d thing%s you agreed to" % (todo, "" if todo == 1 else "s")
+        parts.append(link(what, rec["notes"]) if rec.get("notes") and rec.get("state") in ("summarising", "saved", "pending")
+                     else what)
     suffix = SUFFIX.get(rec.get("state") or "", "")
     if suffix:
         parts.append(suffix)

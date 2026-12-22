@@ -50,7 +50,7 @@ def client(tmp_path):
 
 def _live():
     """Profiles on and live in this run, as after an engine start with them."""
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     row = bp.ensure_default()
     bp._ENGINE.update(started=True, live=True)
     return row
@@ -393,7 +393,7 @@ def test_route_refusals(client, monkeypatch):
     r = client.post(url, json={"kind": "nope", "id": "x"}, headers=H)
     assert r.status_code == 400 and r.json() == {"error": "Pick a Chrome profile or a bot browser to copy from."}
     r = client.post(url, json={"kind": "chrome", "id": "Default"}, headers=H)
-    assert r.status_code == 409 and r.json() == {"error": "Browser tabs are off."}
+    assert r.status_code == 409 and r.json() == {"error": "The browser is off (Settings → Experimental flags → Browser)."}
     target = _live()
     url = f"/api/browser/profiles/{target['id']}/copy-signins"
     # This test process is no desktop app: the real gate answers.

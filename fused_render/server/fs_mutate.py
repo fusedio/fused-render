@@ -20,6 +20,7 @@ from fastapi.responses import (
 from fused_render._platform import is_within
 from fused_render import calls as shell_calls
 from fused_render import tasks_watch
+from fused_render.browser_voices import is_voices_file
 from fused_render.server.common import _error, _require_fused
 from fused_render.server.gitignore import _is_repo_root
 from fused_render.server.index_touch import note_index_mutation
@@ -373,7 +374,8 @@ def _zip_tree(src: str, tmp: str, dest: str) -> None:
                 zf.writestr(zipfile.ZipInfo(arc_root + "/"), b"")  # empty dir
             for name in files:
                 full = os.path.join(root, name)
-                if os.path.abspath(full) in skip:
+                # Remembered voices never leave in a zip (D1798).
+                if os.path.abspath(full) in skip or is_voices_file(full):
                     continue
                 arc = arcname(arc_root, name)
                 if os.path.islink(full):
@@ -1250,6 +1252,11 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     return _stat_payload(dst, os.path.isdir(dst))
 
 
+def _skip_voices(dirpath: str, names: list[str]) -> list[str]:
+    """copytree's ignore: a profile's remembered voices (D1798)."""
+    return [n for n in names if is_voices_file(os.path.join(dirpath, n))]
+
+
 def _fs_copy(body: dict, x_fused: str | None):
     # Copy src -> dst. File via copy2 (preserves metadata), dir via copytree.
     # Same error contract as rename (400 relative, 404 missing src, 409 dst
@@ -1305,7 +1312,9 @@ def _fs_copy(body: dict, x_fused: str | None):
                     shutil.rmtree(dst)
                 else:
                     os.remove(dst)
-            shutil.copytree(src, dst)
+            # Remembered voices never ride along in a folder copy (D1798):
+            # a copy would escape "Forget", and over LAN be readable.
+            shutil.copytree(src, dst, ignore=_skip_voices)
             _remint_copied_app(dst)
         else:
             # copy2 onto an existing dir would drop the file inside it; a
