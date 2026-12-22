@@ -2308,6 +2308,30 @@ def test_codex_modes_switch_live_and_plan_is_refused(agent, tmp_path, codex_send
     assert codex_send == []
 
 
+def test_codex_with_the_browser_tools_starts_afresh_across_auto(agent, tmp_path, codex_send):
+    """D1814: their approval in Auto is a spawn-time grant. Without the tools a switch stays live (above)."""
+    run_dir = _live_run(agent, tmp_path, backend="codex", mode="default")
+
+    def stamp(**env):
+        with open(os.path.join(run_dir, "mcp.json"), "w") as fh:
+            json.dump({"mcpServers": {agent.PERMISSION_SERVER: {"env": env}}}, fh)
+
+    out = os.path.join(run_dir, "out.jsonl")
+    stamp(FUSED_RENDER_BROWSER_ORIGIN="http://x")
+    open(out, "w").close()                                        # a turn is running: live, the turn is kept
+    assert agent._set_mode("run-1", "auto") == {"ok": True, "mode": "auto"}
+    with open(out, "w") as fh:
+        fh.write(json.dumps({"type": "result", "subtype": "success"}) + "\n")
+    assert agent._set_mode("run-1", "acceptEdits")["ok"] is True   # both sides ask
+    assert codex_send == []
+    assert agent._set_mode("run-1", "auto") == {"respawn": True}
+    stamp(FUSED_RENDER_BROWSER_ORIGIN="http://x", **{agent._CODEX_AUTO_ENV: "1"})
+    assert agent._set_mode("run-1", "auto")["ok"] is True
+    open(out, "w").close()                                        # leaving Auto never waits: the calls must ask
+    assert agent._set_mode("run-1", "prompt") == {"respawn": True}
+    assert codex_send == ["run-1", "run-1"]
+
+
 def test_a_send_into_a_live_codex_host_while_codex_is_off_is_refused(
         agent, tmp_path, home, codex_send):
     run_dir = _live_run(agent, tmp_path, backend="codex", mode="default")

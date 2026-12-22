@@ -167,6 +167,16 @@ _REQUIREMENTS_SECONDS = 10.0
 # card `kind` each is. Every other server request is refused -32601.
 _APPROVAL_KINDS = {"item/commandExecution/requestApproval": "command",
                    "item/fileChange/requestApproval": "file"}
+# An MCP tool call Codex wants approved arrives as an elicitation (0.163.0
+# source: `build_mcp_tool_approval_elicitation_request`), answered with
+# `{action, content, _meta}` instead of a decision word. Only a call of OUR OWN
+# tool server gets a card here (D1814: the browser tools ask as the chat's mode
+# asks); any other elicitation is still refused by the book.
+_ELICITATION = "mcpServer/elicitation/request"
+_MCP_SERVER = "fused_render"
+_MCP_ASKED = re.compile(r'run tool "(?P<tool>[A-Za-z0-9_.-]+)"')
+_ELICITATION_ACTIONS = {"accept": "accept", "acceptForSession": "accept",
+                        "decline": "decline", "cancel": "cancel"}
 # Invariant 14: the ONLY words a permission answer may carry — the v2
 # CommandExecutionApprovalDecision / FileChangeApprovalDecision strings. The
 # v1 `applyPatchApproval` words (`approved`, `denied`, ...) read as a decline
@@ -670,6 +680,17 @@ def _item_result(item: dict, streamed: str = "") -> tuple:
                 lines.append(str(r))
         return "\n".join(lines), False
     return "", False
+
+
+def _own_tool_asked(params: dict) -> str:
+    """The tool of our own server a Codex elicitation asks approval for, or
+    "" when it is anything else (another server's, a form, a login)."""
+    meta = params.get("_meta")
+    if params.get("serverName") != _MCP_SERVER or not isinstance(meta, dict) \
+            or meta.get("codex_approval_kind") != "mcp_tool_call":
+        return ""
+    asked = _MCP_ASKED.search(str(params.get("message") or ""))
+    return asked.group("tool") if asked else ""
 
 
 def _decision(card: dict, kind: str) -> str:
@@ -1541,12 +1562,14 @@ class _Host:
 
     def _on_request(self, rid, method: str, params: dict) -> None:
         kind = _APPROVAL_KINDS.get(method)
+        if method == _ELICITATION and _own_tool_asked(params):
+            kind = "mcp"
         if kind:
             threading.Thread(target=self._serve_permission,
                              args=(rid, kind, params), daemon=True).start()
             return
         # D4: `item/permissions/requestApproval`, `item/tool/requestUserInput`,
-        # `mcpServer/elicitation/request`, `item/tool/call`,
+        # any other `mcpServer/elicitation/request`, `item/tool/call`,
         # `account/chatgptAuthTokens/refresh`, the v1 `applyPatchApproval` /
         # `execCommandApproval` (answering those would need the v1 words —
         # invariant 14) and anything newer: refused by the book, which Codex
@@ -1584,7 +1607,12 @@ class _Host:
             # but never silently.
             sys.stderr.write("codex_host: answering %r, not among the offered %r\n"
                              % (decision, offered))
-        self.peer.respond(rid, {"decision": decision})
+        if entry.get("kind") == "mcp":
+            self.peer.respond(rid, {
+                "action": _ELICITATION_ACTIONS[decision], "content": None,
+                "_meta": {"persist": "session"} if decision == "acceptForSession" else None})
+        else:
+            self.peer.respond(rid, {"decision": decision})
         return True
 
     def _serve_permission(self, rid, kind: str, params: dict) -> None:
@@ -1620,6 +1648,8 @@ class _Host:
         file card's request carries no change at all, only `{itemId, reason,
         grantRoot}`. A request for an item this turn never announced is
         dressed from its own params."""
+        if kind == "mcp":
+            return self._mcp_card(params)
         item_id = str(params.get("itemId") or "")
         with self.lock:
             known = self.tools.get(item_id)
@@ -1639,6 +1669,21 @@ class _Host:
         if isinstance(reason, str) and reason:
             inp["reason"] = reason
         return name, inp, item_id
+
+    def _mcp_card(self, params: dict) -> tuple:
+        """The card of our own server's tool call. The request names no item,
+        so the call is the open one of that tool and input (`item/started`
+        comes first), else only what the request itself says."""
+        meta = params.get("_meta") or {}
+        name = "mcp__%s__%s" % (_MCP_SERVER, _own_tool_asked(params))
+        inp = meta.get("tool_params")
+        inp = dict(inp) if isinstance(inp, dict) else {}
+        with self.lock:
+            for item_id, (known, given) in self.tools.items():
+                if known == name and item_id not in self.tools_done \
+                        and {k: v for k, v in given.items() if k != "_codex"} == inp:
+                    return known, dict(given), item_id
+        return name, inp, ""
 
     def _park_permission(self, rid, kind: str, params: dict, entry: dict) -> None:
         name, inp, item_id = self._card_tool(kind, params)
@@ -1877,6 +1922,8 @@ class _Host:
                 # What the spawn stamped into this run's mcp.json, so the S3
                 # note matches the server's roster (agent._s3_stamped).
                 s3=self.agent._s3_stamped(self.run_dir)) or "")
+            # The browser tools, on the same rule (D1814).
+            prompt += str(self.agent._stamped_browser_note(self.run_dir, BACKEND) or "")
             # Codex has no extra-skills-root option: list them by path.
             return prompt + self.agent._skills_note(target)
         except Exception as exc:  # noqa: BLE001

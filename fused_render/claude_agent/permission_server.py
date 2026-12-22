@@ -1671,7 +1671,7 @@ def _browser_origin() -> str:
 
 def _browser_chat() -> str:
     """The chat these calls belong to: named by agent.py at the spawn or, for a
-    fresh chat of an agent that mints its own session id (Copilot, Cursor),
+    fresh chat of an agent that mints its own session id (every one but Claude),
     read off the head of the run's out.jsonl, where the host announces it
     before the first prompt goes. "" when neither says."""
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
@@ -1692,19 +1692,30 @@ def _browser_chat() -> str:
     return ""
 
 
-def _handle_browser(name: str, args: dict) -> dict:
-    if NO_APPROVE and os.environ.get("FUSED_EXPERT_UNATTENDED"):
-        # An expert's learning run is in Auto, where Copilot and Cursor ask
+def _refuse_no_approve(chat: str) -> "dict | None":
+    """Why a browser or listen call of an agent whose host answers permissions
+    itself (`--no-approve`) is not made, or None (D1765, D1814)."""
+    if not NO_APPROVE:
+        return None
+    if os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        # An expert's learning run is in Auto, where these agents ask
         # nothing: with nobody there, a signed-in tab is not theirs to drive.
         return _error_result(EXPERT_UNATTENDED)
-    body = {"op": name[len("browser_"):]}
-    chat = _browser_chat()
-    if chat:
-        body["chat"] = chat
-    elif NO_APPROVE:
+    if not chat:
         # Without its name the call would act on whatever tab is on screen,
         # maybe another chat's, and in Auto no card shows it.
         return _error_result("This chat could not be matched to its browser tab, so nothing was done.")
+    return None
+
+
+def _handle_browser(name: str, args: dict) -> dict:
+    body = {"op": name[len("browser_"):]}
+    chat = _browser_chat()
+    refused = _refuse_no_approve(chat)
+    if refused:
+        return refused
+    if chat:
+        body["chat"] = chat
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
                 "accept", "pulse", "full_page", "x", "y", "which", "user_asked"):
         if key in args:
@@ -1955,7 +1966,10 @@ def _handle_listen(name: str, args: dict) -> dict:
         body = {"op": "transcript"}
         if isinstance(args.get("since"), int):
             body["since"] = args["since"]
-    chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
+    chat = _browser_chat()
+    refused = _refuse_no_approve(chat)
+    if refused:
+        return refused
     if chat:
         body["chat"] = chat
     try:

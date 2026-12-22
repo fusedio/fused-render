@@ -15380,9 +15380,9 @@ nothing of this section is drawn.
   desktop app with profiles live. Cookie values are never logged or sent to
   the page. Accounts tied to one device may sign out again (D1744).
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
-  desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
+  desktop app, a chat (Claude or any other agent, BT-40) may read the browser tab on
   screen and act in it through tools the person approves on the card (none is
-  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  pre-allowed; on the other agents it is the agent's usual card in the modes
   that ask, and Auto asks nothing, as for their shell commands, D1765):
   `browser_read` (with an offset for more elements), `browser_open` (http(s)
   only, never the app's own address), `browser_find` (elements holding a
@@ -15514,7 +15514,7 @@ nothing of this section is drawn.
   at most 40 waiting, the oldest dropped first. Turning it off drops what
   was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
-  the panel home and a chat on that tab (Claude, Copilot or Cursor) show up to four chips in
+  the panel home and a chat on that tab (any agent, BT-40) show up to four chips in
   one row above the composer (the home composer's sample chips; the row
   scrolls when they overflow, each with an icon and its label as caption),
   best first, recomputed as the page or the person's last action changes,
@@ -15568,8 +15568,8 @@ nothing of this section is drawn.
   an old Chrome by its user-agent (Slack's "your browser is not supported"
   at Chrome 142 and below) open (D1751).
 - **BT-25 Suggestion pills.** One row of pills above the composer of the
-  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
-  D1765), on its home and in a chat, with browser profiles
+  panel's chat whose agent has the browser tools (every agent;
+  D1765, D1814), on its home and in a chat, with browser profiles
   live and Browser on (pills are part of it, D1801). It replaces BT-21's chips: same look, one line that scrolls, each
   label cut on its own pill; no pills, no row and no gap. A click sends the
   pill's prompt at once (a new chat from the home); while a turn runs, a
@@ -15970,3 +15970,14 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-40 Every agent.** Codex, Gemini and OpenCode chats have the browser
+  and call tools as Copilot's and Cursor's do: the same tool server, the same
+  words in their instructions, the same pills and refusals (an expert's
+  unattended run, a chat that cannot be named, a tab closed or taken; for
+  `browser_listen` and `browser_transcript` too). Each asks as that agent asks
+  for `terminal_send`: Gemini on its own card outside Auto; Codex on a card
+  the host raises for its approval request, and unasked in Auto, where only
+  these tools are named as approved at spawn (so switching into or out of Auto
+  starts that session afresh); OpenCode never asks for an MCP tool, in any
+  mode (D1814).

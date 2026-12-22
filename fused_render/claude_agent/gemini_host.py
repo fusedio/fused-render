@@ -123,7 +123,14 @@ _CALL_ARG = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_]*): (?P<val>.*?)(?=, [A-Za
 #: argument-bearing title is matched against, since it names no server.
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
                           "terminal_read", "terminal_send", "s3_search", "s3_read",
-                          "workbench_envs"})
+                          "workbench_envs", "calls_list",
+                          # The browser tab and its call (D1814).
+                          "browser_read", "browser_open", "browser_find", "browser_click",
+                          "browser_type", "browser_select", "browser_press", "browser_scroll",
+                          "browser_hover", "browser_back", "browser_forward", "browser_wait",
+                          "browser_highlight", "browser_screenshot", "browser_click_at",
+                          "browser_tabs", "browser_use_tab", "browser_show",
+                          "browser_listen", "browser_transcript"})
 #: The CLI's own mode notice (D4): on every approval-mode change it sends an
 #: `agent_message_chunk` whose text is `[MODE_UPDATE] <ApprovalMode id>`
 #: (`Session.handleApprovalModeChanged`, verified 0.65.0).

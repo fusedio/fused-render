@@ -1480,3 +1480,45 @@ def test_codex_instructions_list_workbench_skills_on_a_canvas(agent, host_mod, t
 def test_codex_instructions_without_plugin_dirs_have_no_skills_text(agent, host_mod, tmp_path, monkeypatch):
     body, _ = _dev_instructions(agent, host_mod, tmp_path, monkeypatch, True, own=False, wb=False)
     assert " SKILLS:" not in body
+
+
+def _elicited(s):
+    """Every elicitation the fake raised, with the host's answers."""
+    ids = [e["sent"]["id"] for e in s.fake()
+           if (e.get("sent") or {}).get("method") == "mcpServer/elicitation/request"]
+    return [s.answers(i) for i in ids]
+
+
+@pytest.mark.parametrize("card,answer", [
+    ({"decision": "allow"}, {"action": "accept", "content": None, "_meta": None}),
+    ({"decision": "allow", "scope": "session"},
+     {"action": "accept", "content": None, "_meta": {"persist": "session"}}),
+    ({"decision": "deny"}, {"action": "decline", "content": None, "_meta": None})])
+def test_a_browser_call_raises_a_card_and_its_answer_goes_back(start, card, answer):
+    """D1814: Codex asks approval for an MCP call as an elicitation; one for our own server is a card."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"])
+    s.say("click")
+    assert _wait_for(lambda: s.perm_requests()), s.host_err()
+    req = s.perm_requests()[0]
+    assert req["tool"] == "mcp__fused_render__browser_click" and req["input"]["ref"] == "sb1"
+    assert req["tool_use_id"].startswith("mcp-")
+    s.decide(req["id"], **card)
+    s.wait_results(1)
+    assert [[a["result"] for a in rows] for rows in _elicited(s)] == [[answer]]
+
+
+def test_another_servers_elicitation_is_still_refused_unseen(start):
+    s = start(fake_args=["--ask-mcp", "weather:echo"])
+    s.say("click")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert [[a["error"]["code"] for a in rows] for rows in _elicited(s)] == [[-32601]]
+
+
+def test_only_our_servers_tool_approval_is_ours_to_ask(host_mod):
+    ask = {"serverName": "fused_render", "message": 'Allow the fused_render MCP server to run tool "browser_open"?',
+           "_meta": {"codex_approval_kind": "mcp_tool_call"}}
+    assert host_mod._own_tool_asked(ask) == "browser_open"
+    for other in ({"serverName": "x"}, {"_meta": None}, {"_meta": {"codex_approval_kind": "browser_auth"}},
+                  {"message": "Name?"}):
+        assert host_mod._own_tool_asked({**ask, **other}) == ""

@@ -1717,3 +1717,15 @@ def test_the_hosts_mode_table_is_agent_pys(host_mod, agent):
     assert host_mod._GEMINI_MODES == agent._GEMINI_MODES
     assert set(host_mod._GEMINI_MODES) == {"default", "acceptEdits", "auto"}
     assert set(host_mod._GEMINI_MODES.values()) == {"default", "autoEdit", "yolo"}
+
+
+def test_a_browser_call_raises_the_hosts_card(start):
+    """D1814: a browser call asks on Gemini's own request, as `terminal_send` does; `yolo` (Auto) sends none."""
+    s = start(fake_args=["--perm-mcp", "browser_click(ref: sb1)"])
+    s.say("click")
+    assert _wait_for(lambda: s.perm_requests())
+    card = s.perm_requests()[0]
+    assert card["tool"] == "mcp__fused_render__browser_click" and card["input"]["ref"] == "sb1"
+    s.decide(card["id"], decision="deny")
+    s.wait_results(1)
+    assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"

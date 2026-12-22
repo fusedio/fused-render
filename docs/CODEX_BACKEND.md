@@ -87,10 +87,20 @@ agent.py:      _HOST_FILES["codex"] = codex_host.py
     enum; answering `approved` to the v2 request reads as a decline —
     verified the hard way.)
   * `item/permissions/requestApproval`, `item/tool/requestUserInput`,
-    `mcpServer/elicitation/request`, `item/tool/call`, `account/chatgptAuthTokens/refresh`,
+    any other `mcpServer/elicitation/request`, `item/tool/call`, `account/chatgptAuthTokens/refresh`,
     the v1 `applyPatchApproval`/`execCommandApproval` and anything else →
     JSON-RPC error `-32601` (assumed harmless: Codex treats a refused
     request as declined; `ask_user` stays False).
+  * `mcpServer/elicitation/request` for a call of our OWN tool server
+    (`serverName: fused_render`, `_meta.codex_approval_kind: mcp_tool_call`)
+    → a card like any other, answered `{action: accept | decline | cancel}`,
+    `_meta.persist: "session"` for the session scope (D1814; read off the
+    0.163.0 source, not run live). Codex asks for every MCP tool without a
+    read-only annotation, so before this each of ours was declined unseen.
+    Under Auto (`never`) Codex refuses such a call instead of running it, so a
+    run spawned in Auto names the browser and call tools as approved
+    (`-c mcp_servers.fused_render.tools={…approval_mode="approve"}`); crossing
+    into or out of Auto then starts the session afresh (`_set_mode`).
   * The verified command request offered `availableDecisions: ["accept",
     {acceptWithExecpolicyAmendment}, "cancel"]` — neither `decline` nor
     `acceptForSession`. The host sends the contract's words regardless (the

@@ -1052,10 +1052,15 @@ def test_the_code_rule_is_in_the_tools_and_the_system_prompt(monkeypatch, tmp_pa
     assert "one-time code or PIN field" in prompt and "user_asked: true" in prompt
 
 
-# ---- Copilot and Cursor (`--no-approve`: their host's card asks, D1765) ---------------------
+# ---- every other agent (`--no-approve`: their host's card asks, D1765, D1814) ---------------
 
 
-def _no_approve_call(tmp_path, stub, env=None):
+CLICK = ("browser_click", {"ref": "sb1"}, {"op": "click", "ref": "sb1"})
+LISTEN = ("browser_listen", {"on": True}, {"op": "on"})
+TRANSCRIPT = ("browser_transcript", {}, {"op": "transcript"})
+
+
+def _no_approve_call(tmp_path, stub, env=None, tool=CLICK):
     import sys
 
     from test_claude_terminal_tools import SERVER, MCPServer
@@ -1064,46 +1069,49 @@ def _no_approve_call(tmp_path, stub, env=None):
     perm.mkdir(exist_ok=True)
     s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
                   env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
-                       "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
+                       "FUSED_RENDER_BROWSER_LISTEN": "1", "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
     try:
         s.initialize()
-        res = s.call("tools/call", {"name": "browser_click", "arguments": {"ref": "sb1"}})["result"]
+        res = s.call("tools/call", {"name": tool[0], "arguments": tool[1]})["result"]
         assert list(perm.iterdir()) == []     # the server raises no card of its own
         return res
     finally:
         s.close()
 
 
-def test_under_no_approve_a_call_runs_and_names_the_minted_chat(tmp_path):
+@pytest.mark.parametrize("tool", [CLICK, LISTEN, TRANSCRIPT])
+def test_under_no_approve_a_call_runs_and_names_the_minted_chat(tmp_path, tool):
     """The host asked already, or its mode asks nothing. A fresh chat's session id is the agent's own,
     announced on the host's init row."""
     (tmp_path / "out.jsonl").write_text(json.dumps(
         {"type": "system", "subtype": "init", "session_id": "minted-1"}) + "\n")
     stub = _Stub()
     try:
-        assert not _no_approve_call(tmp_path, stub).get("isError")
-        assert [r[2] for r in stub.requests] == [{"op": "click", "ref": "sb1", "chat": "minted-1"}]
+        assert not _no_approve_call(tmp_path, stub, tool=tool).get("isError")
+        assert [r[2] for r in stub.requests] == [{**tool[2], "chat": "minted-1"}]
     finally:
         stub.close()
 
 
 @pytest.mark.parametrize("rows", [None, "", '{"type": "system", "subtype": "init"}\nnot json\n'])
-def test_under_no_approve_a_call_with_no_known_chat_is_refused(tmp_path, rows):
+@pytest.mark.parametrize("tool", [CLICK, LISTEN, TRANSCRIPT])
+def test_under_no_approve_a_call_with_no_known_chat_is_refused(tmp_path, rows, tool):
     if rows is not None:
         (tmp_path / "out.jsonl").write_text(rows)
     stub = _Stub()
     try:
-        res = _no_approve_call(tmp_path, stub)
+        res = _no_approve_call(tmp_path, stub, tool=tool)
         assert res["isError"] and "could not be matched" in res["content"][0]["text"]
         assert stub.requests == []
     finally:
         stub.close()
 
 
-def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path):
+@pytest.mark.parametrize("tool", [CLICK, LISTEN, TRANSCRIPT])
+def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path, tool):
     stub = _Stub()
     try:
-        res = _no_approve_call(tmp_path, stub, env={"FUSED_EXPERT_UNATTENDED": "1"})
+        res = _no_approve_call(tmp_path, stub, env={"FUSED_EXPERT_UNATTENDED": "1"}, tool=tool)
         assert res["isError"] and "Nobody" in res["content"][0]["text"]
         assert stub.requests == []
     finally:
@@ -1111,9 +1119,13 @@ def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path):
 
 
 @pytest.mark.parametrize("on", [True, False])
-@pytest.mark.parametrize("backend", ["copilot", "cursor"])
-def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, monkeypatch, backend, on):
+@pytest.mark.parametrize("backend", ["copilot", "cursor", "codex", "gemini", "opencode"])
+def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monkeypatch, backend, on):
+    from types import SimpleNamespace
+
     agent = _agent()
+    monkeypatch.setattr(agent, "_listen_tools_supported", lambda: on)
+    monkeypatch.setattr(agent, "_s3_tools_supported", lambda: False)
     monkeypatch.setattr(agent, "_browser_tools_supported", lambda: on)
     monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
     monkeypatch.setattr(agent, "_%s_bin" % backend, lambda: "/bin/" + backend)
@@ -1121,17 +1133,75 @@ def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, mon
     target.mkdir()
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    getattr(agent, "_%s_argv" % backend)(str(run_dir), False, None, "sess-1", "", "", [], str(target))
+    argv = getattr(agent, "_%s_argv" % backend)(str(run_dir), False, None, "sess-1", "", "", [], str(target))
     server = json.load(open(run_dir / "mcp.json"))["mcpServers"][agent.PERMISSION_SERVER]
     assert "--no-approve" in server["args"]
     assert server["env"].get("FUSED_RENDER_BROWSER_ORIGIN") == ("http://127.0.0.1:1777" if on else None)
     assert server["env"].get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if on else None)
+    assert server["env"].get("FUSED_RENDER_BROWSER_LISTEN") == ("1" if on else None)
+    if backend == "codex":
+        # Its MCP config is argv, its prompt the host's developer instructions, both off this mcp.json. The
+        # host never asks the switch again (another process, later).
+        from fused_render.claude_agent import codex_host
+
+        assert any("FUSED_RENDER_BROWSER_ORIGIN" in a for a in argv) is on
+        ceiling = [a for a in argv if "tool_timeout_sec" in a]
+        assert ceiling == (["mcp_servers.fused_render.tool_timeout_sec=%.1f" % agent.BROWSER_CALL_CEILING] if on else [])
+        monkeypatch.setattr(agent, "_browser_tools_supported", lambda: not on)
+        monkeypatch.setattr(agent, "_listen_tools_supported", lambda: not on)
+        host = SimpleNamespace(req={"file": str(target), "pane": False}, cwd=str(target), agent=agent,
+                               run_dir=str(run_dir))
+        text = codex_host._Host._developer_instructions(host)
+        assert ("mcp__fused_render__browser_open" in text) is on
+        assert ("call browser_listen there" in text) is on
+        return
     prompt, name = {
+        "gemini": (run_dir / "gemini" / "GEMINI.md", "mcp_fused_render_browser_open"),
+        "opencode": (run_dir / "opencode" / "AGENTS.md", "(fused_render_browser_open,"),
         "copilot": (run_dir / "plugin" / "agents" / "fused.agent.md", "fused_render-browser_open"),
         "cursor": (run_dir / agent._CURSOR_INSTRUCTIONS, "(browser_open,"),
     }[backend]
     text = prompt.read_text()
     assert (name in text) is on and "mcp__fused_render__browser" not in text
+    assert ("call browser_listen there" in text) is on
+
+
+@pytest.mark.parametrize("mode,on,granted", [("auto", True, True), ("auto", False, False),
+                                             ("default", True, False), ("acceptEdits", True, False)])
+def test_codex_in_auto_names_only_the_browser_tools_as_approved(tmp_path, monkeypatch, mode, on, granted):
+    import tomllib
+
+    from fused_render.claude_agent import permission_server as ps
+
+    agent = _agent()
+    assert agent.BROWSER_CALL_CEILING > ps._BROWSER_TIMEOUT
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: on)
+    monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
+    monkeypatch.setattr(agent, "_codex_bin", lambda: "/bin/codex")
+    argv = agent._codex_argv(str(tmp_path), False, mode, "", "", "", [], str(tmp_path))
+    said = [a for a in argv if a.startswith("mcp_servers.fused_render.tools=")]
+    env = json.load(open(tmp_path / "mcp.json"))["mcpServers"]["fused_render"]["env"]
+    assert (env.get(agent._CODEX_AUTO_ENV) == "1") is granted and bool(said) is granted
+    if granted:
+        tools = tomllib.loads("tools = " + said[0].split("=", 1)[1])["tools"]
+        assert set(tools) == set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,))
+        assert {json.dumps(t) for t in tools.values()} == {'{"approval_mode": "approve"}'}
+
+
+@pytest.mark.parametrize("host", ["gemini_host", "opencode_host"])
+def test_hosts_that_read_a_tool_off_its_title_know_every_browser_tool(host):
+    """Their titles name no server, so a name missing here draws its card as a stranger's (D1814)."""
+    import importlib
+
+    from fused_render.claude_agent import permission_server as ps
+
+    mod = importlib.import_module("fused_render.claude_agent." + host)
+    assert set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,)) <= mod._FUSED_TOOLS
+    name, inp = mod._map_tool("other", "browser_type(ref: sb1, text: hi, all)", None, [], "")
+    assert name == "mcp__fused_render__browser_type" and (inp["ref"], inp["text"]) == ("sb1", "hi, all")
+    if host == "opencode_host":
+        name, inp = mod._map_tool("other", "fused_render_browser_click", {"ref": "sb1"}, [], "")
+        assert name == "mcp__fused_render__browser_click" and inp["ref"] == "sb1"
 
 
 def test_screenshot_description_says_only_when_needed():
