@@ -54,8 +54,12 @@ def _transcript(tmp_path, lines=3):
     d = tmp_path / "calls"
     d.mkdir(exist_ok=True)
     p = d / "2026-12-22-meet.google.com.md"
+    import time as _t
+
+    t0 = 1_800_000_000.0     # the calls' first line (`_off`)
     body = "# Call on meet.google.com, 2026-12-22 10:00\n\n" + "".join(
-        "- 10:%02d:00 **Others · Sina:** line %d\n" % (i, i) for i in range(lines))
+        "- %s **Others · Sina:** line %d\n" % (_t.strftime("%H:%M:%S", _t.localtime(t0 + i * 10)), i)
+        for i in range(lines))
     p.write_text(body)
     return str(p)
 
@@ -100,6 +104,27 @@ def test_only_an_off_after_two_minutes_of_transcript_is_a_call(tmp_path):
 
 def test_notes_path_sits_beside_the_transcript():
     assert cn.notes_path("/a/calls/2026-12-22-meet.google.com.md") == "/a/calls/2026-12-22-meet.google.com-notes.md"
+
+
+def test_a_second_call_that_day_never_overwrites_the_first_calls_notes():
+    import time as _t
+
+    started = _t.mktime((2026, 12, 22, 14, 30, 0, 0, 0, -1))
+    taken = {"/a/c/d-s-notes.md"}
+    assert cn.notes_path("/a/c/d-s.md", started, exists=taken.__contains__) == "/a/c/d-s-notes-1430.md"
+    taken.add("/a/c/d-s-notes-1430.md")
+    assert cn.notes_path("/a/c/d-s.md", started, exists=taken.__contains__) == "/a/c/d-s-notes-1430-2.md"
+
+
+def test_only_this_calls_lines_go_into_the_summary(tmp_path):
+    import time as _t
+
+    p = tmp_path / "t.md"
+    p.write_text("# Call\n\n- 09:00:00 **Others:** the morning call\n- 10:00:05 **Others:** this call\n"
+                 "- 10:02:00 **You:** still this call\n")
+    first = _t.mktime((2026, 12, 22, 10, 0, 5, 0, 0, -1))
+    text = cn.read_transcript(str(p), first, first + 115)
+    assert "this call" in text and "still this call" in text and "morning" not in text
 
 
 # ---- the summary --------------------------------------------------------------------------------

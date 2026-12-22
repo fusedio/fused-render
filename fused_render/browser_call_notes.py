@@ -68,10 +68,21 @@ def enabled() -> bool:
         return False
 
 
-def notes_path(transcript: str) -> str:
-    """`…/calls/2026-12-22-meet.google.com.md` -> `…-notes.md` beside it."""
+def notes_path(transcript: str, started: float | None = None, exists=os.path.exists) -> str:
+    """`…/calls/2026-12-22-meet.google.com.md` -> `…-notes.md` beside it. The
+    transcript file is per day and site, so a second call there that day
+    gets its start time added (`…-notes-1430.md`) rather than overwriting
+    the first call's notes."""
     root, ext = os.path.splitext(transcript)
-    return root + "-notes" + (ext or ".md")
+    base = root + "-notes" + (ext or ".md")
+    if started is None or not exists(base):
+        return base
+    stamp = time.strftime("%H%M", time.localtime(started))
+    cand, n = root + "-notes-" + stamp + (ext or ".md"), 2
+    while exists(cand):
+        cand = root + "-notes-%s-%d%s" % (stamp, n, ext or ".md")
+        n += 1
+    return cand
 
 
 def duration_text(seconds: float) -> str:
@@ -96,7 +107,8 @@ def record_of(ev: dict, questions: list | None = None) -> dict:
     people = [p for p in (ev.get("speakers") or []) if isinstance(p, str) and p.strip()][:20]
     return {"vid": str(ev.get("tab") or ""), "site": str(ev.get("site") or "page"),
             "profile": ev.get("profile"), "file": str(ev.get("file") or ""),
-            "notes": notes_path(str(ev.get("file") or "")), "started": float(ev.get("since") or ev["first_t"]),
+            "notes": notes_path(str(ev.get("file") or ""), float(ev.get("since") or ev["first_t"])),
+            "started": float(ev.get("since") or ev["first_t"]),
             "first_t": float(ev["first_t"]), "last_t": float(ev["last_t"]),
             "people": people, "others_named": bool(people), "reason": str(ev.get("reason") or ""),
             "questions": [{"who": q.get("who") or "Someone", "question": q.get("question") or "",
@@ -157,14 +169,35 @@ def write(path: str, text: str) -> bool:
         return False
 
 
-def read_transcript(path: str) -> str:
-    """The transcript file's lines (not its heading), cut to fit."""
+_STAMP = re.compile(r"^- (\d\d):(\d\d):(\d\d) ")
+
+
+def _tod(t: float) -> int:
+    lt = time.localtime(t)
+    return lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
+
+
+def _in_call(line: str, lo: int, hi: int) -> bool:
+    m = _STAMP.match(line)
+    if not m:
+        return False
+    s = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+    return lo <= s <= hi if lo <= hi else (s >= lo or s <= hi)   # a call over midnight
+
+
+def read_transcript(path: str, first_t: float | None = None, last_t: float | None = None) -> str:
+    """This call's lines of the transcript file (the file is per day and site,
+    so an earlier call there that day is left out by time), cut to fit."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
     except OSError:
         return ""
-    text = "\n".join(ln for ln in text.splitlines() if ln.startswith("- "))
+    lines = [ln for ln in text.splitlines() if ln.startswith("- ")]
+    if first_t is not None and last_t is not None:
+        lo, hi = _tod(first_t - 1), _tod(last_t + 60)
+        lines = [ln for ln in lines if _in_call(ln, lo, hi)]
+    text = "\n".join(lines)
     if len(text) <= MAX_TRANSCRIPT_CHARS:
         return text
     tail = MAX_TRANSCRIPT_CHARS - HEAD_CHARS
@@ -274,7 +307,7 @@ class Notes:
 
     def _summarise(self, rec: dict) -> bool:
         write(rec["notes"], outline(rec, "Summary pending: Claude is writing it."))
-        transcript = read_transcript(rec["file"])
+        transcript = read_transcript(rec["file"], rec["first_t"], rec["last_t"])
         if not transcript or not self.on():
             return False
         self._state(rec, SUMMARISING)
