@@ -655,6 +655,10 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         err = _forget_voices(row["path"])
         if err is not None:
             return None, err, 500
+        # …and its Chrome-backed tabs' sign-ins (D1812): a profile is never
+        # reported deleted while a browser signed in as it is left.
+        if not _forget_chrome(row["id"]):
+            return None, "Couldn't end this profile's browser, so it was not deleted. Try again in a moment.", 500
         result = fs_mutate.api_fs_delete(body={"path": row["path"], "trash": True},
                                          x_fused="1")
         if isinstance(result, JSONResponse):
@@ -669,7 +673,6 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         _RECONCILED["at"] = None
         _forget_permissions(row["id"])
         store = purge_store(row["id"])
-        _forget_chrome(row["id"])
         out = {"deleted": row["id"], "store": store}
         if isinstance(result, dict) and result.get("trashed_to"):
             out["trashed_to"] = result["trashed_to"]
@@ -712,7 +715,7 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
                 except OSError:
                     logger.warning("browser: could not remove the store %s", path, exc_info=True)
         if not _forget_chrome(row["id"]):
-            return None, "Couldn't clear the sign-ins. Close this profile's tabs and try again.", 500
+            return None, "Couldn't end this profile's browser, so its sign-ins are still there. Try again in a moment.", 500
         if status == "pending" and _chrome_backed() and not os.path.isdir(path):
             status = "removed"  # every sign-in here was that Chrome's
         reg = _read_registry()

@@ -5,7 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import os
+import signal
+import subprocess
+import sys
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -386,7 +390,7 @@ def test_a_probe_runs_in_a_world_of_the_apps_own(rig):
     rig.tell("w1", viewer, t="eval", n=2, js="1", main=True)
     assert [p.get("contextId") for p in rig.cdp.of("Runtime.evaluate")] == [9, None]
     assert got[-1] == {"t": "reply", "n": 2, "r": {"type": "string", "value": "pointer"}}
-    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "x" * (bc.MAX_TELL + 1)}}
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "x" * bc.MAX_TELL}}
     rig.tell("w1", viewer, t="eval", n=3, js="1")
     assert got[-1] == {"t": "reply", "n": 3, "r": None}
 
@@ -481,10 +485,7 @@ class FakeProc:
     def session(self):
         return {"port": 1} if self.up else None
 
-    def running(self):
-        return self.up
-
-    def quit(self):
+    def quit(self, sure=False):
         self.quits += 1
         self.up = self.up and not self.obeys
         return not self.up
@@ -533,16 +534,97 @@ def test_the_end_of_a_server_removes_the_files_it_was_given(home):
     assert not os.path.exists(folder) and bc._OWNER["fh"] is None
 
 
-def test_a_session_file_that_names_somebody_elses_port_stops_nothing(home, monkeypatch):
-    """A stale pid or port can be another program's by now."""
+@pytest.fixture
+def left(home):
+    """A profile's process object, and a stand-in for the Chrome a killed
+    server left on it: a real process with that command line."""
     proc = bc.TabsProcess(bc.store_dir(PID))
     os.makedirs(proc.cache_dir)
     os.makedirs(proc.profile)
-    open(proc.session_path, "w").write(json.dumps({"port": 5, "pid": 1}))
-    open(proc.profile + "/DevToolsActivePort", "w").write("5\n/devtools/browser/mine")
+    running = []
+
+    def run(profile=proc.profile, *more):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", f"--user-data-dir={profile}",
+                              "--headless=new", *more])
+        running.append(p)
+        threading.Thread(target=p.wait, daemon=True).start()  # reaped at once, as an orphan is
+        return p
+
+    yield proc, run
+    for p in running:
+        p.kill()
+
+
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def test_a_session_file_that_names_somebody_elses_port_or_pid_stops_nobody(left, monkeypatch):
+    proc, run = left
+    other = run(proc.profile + "-other")
+    _write(proc.session_path, json.dumps({"port": 5, "pid": other.pid}))
+    _write(os.path.join(proc.profile, "DevToolsActivePort"), "5\n/devtools/browser/mine")
     monkeypatch.setattr(bc.bots_browser, "_http", lambda *_a: {"webSocketDebuggerUrl": "ws://127.0.0.1:5/devtools/browser/theirs"})
     monkeypatch.setattr(proc, "stop", lambda **_k: pytest.fail("stopped a stranger"))
-    assert proc.running() is False and proc.quit() is True and proc.session() is None
+    assert proc.quit() is True and proc.session() is None and other.poll() is None
+
+
+@pytest.mark.parametrize("frozen", [False, pytest.param(True, marks=pytest.mark.skipif(sys.platform == "win32", reason="no SIGSTOP"))])
+def test_a_chrome_that_does_not_answer_is_still_ended(left, frozen):
+    """N2: busy, or stopped; its helpers are not taken for it."""
+    proc, run = left
+    chrome, helper = run(), run(proc.profile, "--type=renderer")
+    _write(proc.session_path, json.dumps({"port": 1, "pid": chrome.pid}))
+    if frozen:
+        os.kill(chrome.pid, signal.SIGSTOP)
+    assert bc.holders(proc.profile) == [chrome.pid]
+    assert proc.quit() is True and bc.holders(proc.profile) == []
+    assert helper.poll() is None and proc.session() is None
+
+
+def test_a_chrome_no_file_names_is_found_when_it_must_be(left):
+    """N2: the server died between the launch and the session file."""
+    proc, run = left
+    run()
+    proc.launched(12345)
+    assert proc.quit() is True and bc.holders(proc.profile) == []
+    run()
+    assert proc.quit(sure=True) is True and bc.holders(proc.profile) == []
+
+
+def test_not_knowing_is_a_no_and_forgets_nothing(left, monkeypatch):
+    proc, _run = left
+    _write(proc.session_path, json.dumps({"port": 1, "pid": 1}))
+    monkeypatch.setattr(bc, "_command_lines", lambda: None)
+    assert proc.quit() is False and proc.session() is not None
+    host = bc.Host()
+    host._procs[PID] = proc
+    assert host.forget_profile(PID) is False and os.path.isdir(proc.profile)
+
+
+def test_a_profile_is_not_reported_deleted_while_its_browser_stays(home, monkeypatch):
+    browser_profiles.ensure_default()
+    row, _err = browser_profiles.create("Second")
+    monkeypatch.setattr(bc.HOST, "forget_profile", lambda _pid: False)
+    out, error, status = browser_profiles.delete(row["id"])
+    assert out is None and status == 500 and "not deleted" in error
+    assert os.path.isdir(row["path"]) and browser_profiles.get(row["id"]) is not None
+
+
+def test_the_sweep_leaves_a_profile_a_tab_opened_in_meanwhile(home):
+    """N4."""
+    root = home / "home" / "browser_chrome"
+    a, b = "bp_00000000000a", "bp_00000000000b"
+    for pid in (a, b):
+        (root / pid).mkdir(parents=True)
+    host = bc.Host()
+    procs = {pid: FakeProc() for pid in (a, b)}
+    host._procs.update(procs)
+    for pid, other in ((a, b), (b, a)):  # while the first of the two ends, a tab opens in the other
+        procs[pid].quit = lambda sure=False, end=procs[pid].quit, o=other: (host.chromes.update({o: "opened"}), end())[1]
+    host.startup()
+    assert sorted(p.quits for p in procs.values()) == [0, 1]
 
 
 def test_a_chrome_is_not_started_once_the_switch_went_off(home):
@@ -556,11 +638,11 @@ def test_a_chrome_is_not_started_once_the_switch_went_off(home):
     assert proc.started == 0
 
 
-def test_a_message_too_big_is_dropped_and_the_next_one_read(monkeypatch):
-    """L4."""
-    monkeypatch.setattr(bc, "MAX_CDP", 10)
+def _socket(*frames):
     ws = bc._Socket.__new__(bc._Socket)
-    data = bytearray(b"\x81\x0c" + b"x" * 12 + b"\x01\x06" + b"y" * 6 + b"\x80\x06" + b"y" * 6 + b"\x81\x02{}" + b"\x81\x03abc")
+    data = bytearray()
+    for fin, op, body in frames:
+        data += bytes([(0x80 if fin else 0) | op, 126]) + len(body).to_bytes(2, "big") + body
 
     def take(n):
         out = bytes(data[:n])
@@ -568,4 +650,96 @@ def test_a_message_too_big_is_dropped_and_the_next_one_read(monkeypatch):
         return out
 
     ws._recv_exact = take
-    assert [ws.recv() for _ in range(4)] == ["{}", "{}", "{}", "abc"]
+    return ws
+
+
+def test_a_message_too_big_leaves_its_name_and_the_next_is_read(monkeypatch):
+    """L4, N1: an answer becomes an error for its call; an event its name,
+    request and session, taken from Chrome's own words at the two ends."""
+    monkeypatch.setattr(bc, "MAX_CDP", 9000)
+    fill = b"x" * 9000 + b'"sessionId":"FAKE"}'
+    ws = _socket((1, 1, b'{"id":7,"result":{"v":"' + fill + b'"}}'),
+                 (0, 1, b'{"method":"Fetch.requestPaused","params":{"requestId":"r.1","u":"'), (0, 0, fill), (1, 0, b'"},"sessionId":"S1"}'),
+                 (1, 1, b'{"ok":1}'))
+    assert json.loads(ws.recv()) == {"id": 7, "error": {"message": "the answer is too big"}}
+    assert json.loads(ws.recv()) == {"dropped": "Fetch.requestPaused", "request": "r.1", "sessionId": "S1"}
+    assert ws.recv() == '{"ok":1}'
+
+
+def test_no_caller_and_no_request_is_left_waiting_for_a_dropped_message(monkeypatch):
+    """N1."""
+    said = [json.dumps({"id": 1, "error": {"message": "the answer is too big"}}),
+            json.dumps({"dropped": "Fetch.requestPaused", "request": "r.1", "sessionId": "S1"}),
+            json.dumps({"dropped": "Page.javascriptDialogOpening", "request": None, "sessionId": "S1"})]
+    sent, go = [], threading.Event()
+
+    class Ws:
+        class sock:
+            settimeout = setsockopt = shutdown = staticmethod(lambda *_a: None)
+
+        def __init__(self, *_a, **_k): ...
+
+        def recv(self):
+            go.wait(5)
+            if not said:
+                raise RuntimeError("closed")
+            return said.pop(0)
+
+        def send(self, text):
+            sent.append(json.loads(text))
+
+        def close(self): ...
+
+    monkeypatch.setattr(bc, "_Socket", Ws)
+    loop, answers, closed = StepLoop(), [], threading.Event()
+    cdp = bc.Cdp("ws://x", loop, None, None, closed.set)
+    cdp.call("Page.getNavigationHistory", None, "S1", lambda r, e: answers.append((r, e)))
+    go.set()
+    for _ in range(200):
+        loop.run()
+        if closed.is_set():
+            break
+        time.sleep(0.01)
+    assert answers == [(None, "the answer is too big")]
+    assert [(m["method"], m["sessionId"]) for m in sent[1:]] == [("Fetch.failRequest", "S1"), ("Page.handleJavaScriptDialog", "S1")]
+    assert sent[1]["params"]["requestId"] == "r.1"
+
+
+def test_a_refused_leave_puts_the_bar_back_with_no_help_from_chrome(rig):
+    """N1: the history's answer never comes."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=WEB + "deep")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    rig.cdp.answers["Page.navigate"] = {"errorText": "net::ERR_ABORTED"}
+    real, before = rig.cdp.call, len(rig.events)
+
+    def deaf(method, params=None, session=None, done=None):
+        real(method, params, session, None if method == "Page.getNavigationHistory" else done)
+
+    rig.cdp.call = deaf
+    rig.send(op="nav", id="w1", do="load", url="https://bank.example/")
+    states = [e for e in rig.events[before:] if e["type"] == "state"]
+    assert (states[-1]["url"], states[-1]["loading"]) == (WEB + "deep", False)
+
+
+def test_titles_go_on_after_a_failed_answer(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    real = rig.cdp.call
+    rig.cdp.call = lambda m, p=None, s=None, d=None: d(None, "the answer is too big") if m == "Target.getTargets" else real(m, p, s, d)
+    rig.host.loop.later.clear()
+    rig.chrome._titles()
+    assert rig.host.loop.later == [rig.chrome._titles]
+
+
+def test_a_large_selection_in_any_script_is_delivered(rig):
+    """N3: measured as it travels, not as six bytes a character."""
+    rig.sync("w1")
+    rig.came("T1")
+    viewer, got = rig.view("w1")
+    text = "漢" * 1_000_000
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "object", "value": {"long": False, "t": text}}}
+    rig.tell("w1", viewer, t="eval", n=1, js="1")
+    assert got[-1]["r"]["value"]["t"] == text
