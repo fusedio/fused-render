@@ -287,8 +287,22 @@ describe("call events (D1791, D1792)", () => {
       state: "pending",
       site: "meet.google.com",
       path: "/x-notes.md",
+      transcript: "",
       chat: "",
       shown: false,
     });
+    // The two no-notes states and the transcript path pass through.
+    for (const state of ["short", "off"] as const) {
+      expect(parseBrowserNativeEvent({ type: "call-notes", id: "w3", state, site: "meet.google.com", path: "", transcript: "/x.md", chat: "abc-1", shown: true })).toEqual({
+        type: "call-notes",
+        id: "w3",
+        state,
+        site: "meet.google.com",
+        path: "",
+        transcript: "/x.md",
+        chat: "abc-1",
+        shown: true,
+      });
+    }
   });
 });

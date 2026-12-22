@@ -590,15 +590,18 @@ def call_chat_event(vid: str, chat: str) -> dict:
             "chat": chat if isinstance(chat, str) and _CHAT_ID_RE.match(chat) else ""}
 
 
-CALL_NOTES_STATES = ("summarising", "saved", "pending")
+CALL_NOTES_STATES = ("summarising", "saved", "pending", "short", "off")
 
 
-def call_notes_event(vid: str, state: str, site, path, chat, shown: bool) -> dict:
-    """An ended call's notes for view ``vid`` (D1792): being written, saved,
-    or pending (Summarise now); ``path`` the notes file, ``shown`` the tab
+def call_notes_event(vid: str, state: str, site, path, chat, shown: bool, transcript="") -> dict:
+    """An ended call's notes for view ``vid`` (D1792, D1794): being written,
+    saved, pending (Summarise now), short (too short to summarise) or off
+    (not summarised: "notes-off" is told as "off"); ``path`` the notes file
+    ("" without one), ``transcript`` the transcript file, ``shown`` the tab
     still on screen (the panel opens on the summary then)."""
+    state = "off" if state == "notes-off" else state
     return {"type": "call-notes", "id": vid, "state": state if state in CALL_NOTES_STATES else "pending",
-            "site": _text(site, 200), "path": _text(path, 4096),
+            "site": _text(site, 200), "path": _text(path, 4096), "transcript": _text(transcript, 4096),
             "chat": chat if isinstance(chat, str) and _CHAT_ID_RE.match(chat) else "", "shown": bool(shown)}
 
 

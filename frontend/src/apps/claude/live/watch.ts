@@ -49,6 +49,9 @@ export interface LivenessProbe {
   mtime: number;
   size: number;
   running: boolean;
+  /** Revision of the session's ended-call lines (they live outside the
+   *  transcript file, so mtime/size cannot see them); absent = 0. */
+  calls?: number;
 }
 
 export interface FollowVerdict {
@@ -79,7 +82,10 @@ export function followDecision(
     return { refresh: false, running: false };
   }
   return {
-    refresh: probe.mtime !== mark.mtime || probe.size !== mark.size,
+    refresh:
+      probe.mtime !== mark.mtime ||
+      probe.size !== mark.size ||
+      (probe.calls ?? 0) !== (mark.calls ?? 0),
     running: !!probe.running && probe.mtime > (ownEnd || 0),
   };
 }

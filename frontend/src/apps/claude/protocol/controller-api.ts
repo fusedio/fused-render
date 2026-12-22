@@ -147,7 +147,9 @@ export interface NoteTurn {
    *  message, which is PR4's own row: "Your scheduled message is running now."
    *  and its foreign-session twin (T:17427-17434). Added to the union rather
    *  than spelled at the call site so a renderer's glyph switch stays total. */
-  glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7";
+  glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7" | "\u260e";
+  /** `text` is markdown (☎ an ended call's line, from history `role: "call"`). */
+  md?: true;
   /** A NOTE ABOUT THE USAGE LIMIT (`"limit"`): the comeback's wait line, a
    *  Retry now's answer, "Could not retry: …", "Your scheduled message is
    *  running now." for a comeback. A warning, like a failure note ("Could not

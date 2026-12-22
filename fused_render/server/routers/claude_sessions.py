@@ -1276,8 +1276,18 @@ def api_claude_session_liveness(path: str):
         if (tasks_watch.departed_before(session_id, stat.st_mtime)
                 and not tasks_watch.is_marked_running(session_id)):
             running = False
-    return {"exists": True, "mtime": stat.st_mtime, "size": stat.st_size,
-            "running": running}
+    out = {"exists": True, "mtime": stat.st_mtime, "size": stat.st_size,
+           "running": running}
+    # The chat's ended-call lines moved (D1794): the page redraws too.
+    try:
+        from fused_render import browser_call_record
+
+        _calls, rev = browser_call_record.for_session(os.path.splitext(os.path.basename(resolved))[0])
+        if rev:
+            out["calls"] = rev
+    except Exception:  # noqa: BLE001 — never breaks the watch
+        pass
+    return out
 
 
 class TriagePatch(BaseModel):

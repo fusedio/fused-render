@@ -15803,21 +15803,19 @@ nothing of this section is drawn.
   run at once; this one alone off stops the runs (a prompt then goes to the
   chat) (D1791, D1793).
 
-- **BT-35 Meeting notes.** With Preferences → "Meeting notes after calls"
-  on (under Browser tabs; on by default, in force with Listen to calls on),
-  a tab's listening ending after at least 2 minutes of transcript (the
-  person's Stop, the tab closing or leaving the call's page; a preference
-  turned off is no end and sends nothing) writes the notes file at once,
-  `<date>-<site>-notes.md` beside the call's transcript, its first line
-  linking to it: the outline (duration, who was there, the questions asked)
-  and "Summary pending". Then one turn in the tab's chat (a new one in the
-  profile folder when none), tagged "From the call", asks for the notes
-  from the transcript: a title line, Summary (3-6 points), Decisions,
-  Action items (owner → task), Open questions, and the questions answered
-  during the call. Its reply is what the person reads (the panel opens on
-  it when the tab is still on screen and the panel closed); the app, not
-  the model, writes it into the notes file. A turn that fails (offline,
-  the usage limit, no reply in 7 min) leaves the outline marked pending.
-  The panel's live view keeps one line: "Call ended · Writing notes…", then
-  "Notes saved" with Open notes, or "Summary pending" with Summarise now
-  (D1792).
+- **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
+  closing, leaving the site or the call page, the call ending on its page,
+  a preference turned off) goes through one end path: capture stops, the
+  recognisers' last lines and the words still being heard land in the
+  transcript (not after a preference went off), then the call is recorded
+  with the tab's chat: transcript and notes paths, site, start, end, people;
+  never text. That chat shows one app-written line, "Call on <site> ·
+  <duration> · Transcript · Notes", whose words open the files, plus a
+  local outline when no summary exists. With "Meeting notes after calls" on,
+  a call of at least 45 s and 3 lines writes `<date>-<site>-notes.md` (outline,
+  "Summary pending") and runs a tagged turn in that chat (a new chat when
+  none) for Summary, Decisions, Action items (who → what), Open questions
+  and Q&A; long calls go in parts, then merged. The app writes the reply into
+  the file. A failed turn stays pending (Summarise now). Shorter calls get
+  "Too short to summarise". Every chat's prompt names the calls folders; the
+  read-only `calls_list` tool lists them (D1792, D1794).
