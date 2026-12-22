@@ -30,6 +30,9 @@ if os.environ.get("FUSED_RENDER_LIVE_CHROME") != "1":
 if not bots_browser.found_chrome():
     pytest.skip("no Chrome found", allow_module_level=True)
 
+# websockets 17 says so of every `connect()` not used in a `with`.
+pytestmark = pytest.mark.filterwarnings("ignore:connect.. must be used:DeprecationWarning")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # A cold Chrome on a hosted Windows runner has taken over 10 s to come up.
 WAIT_S = 45.0
@@ -317,7 +320,6 @@ def server(tmp_path_factory):
     s = Server(tmp_path_factory.mktemp("live"))
     yield s
     s.clean()
-    print(s.tail())
 
 
 @pytest.fixture
@@ -325,6 +327,7 @@ def window(server):
     w = server.window()
     yield w
     w.close()
+    print(server.tail())  # shown with a test that failed
 
 
 def test_the_server_offers_chrome_tabs(server):
