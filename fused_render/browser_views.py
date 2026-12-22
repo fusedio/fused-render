@@ -663,6 +663,15 @@ class _BrowserDelegate(NSObject):
         if owner is not None:
             owner.screen_sharing(self._id, bool(sharing))
 
+    @_sig(b"v@:@Z")
+    @_guarded(None)
+    def chromiumView_cameraTracksDidChange_(self, view, live):
+        # A page's camera tracks (the engine's shim): the camera told apart
+        # from a screen share, both video to the engine (D1788).
+        owner = self._owner
+        if owner is not None:
+            owner.camera_tracks(self._id, bool(live))
+
     @_sig(b"v@:@ZZ")
     @_guarded(None)
     def chromiumView_mediaAccessDidChangeVideo_audio_(self, view, video, audio):
@@ -1953,8 +1962,6 @@ class BrowserViews:
             done(False)
             return
         profile, okey = self._profile_of(vid), bp.origin_key(origin)
-        if vid is not None and "camera" in ks:
-            done = self._noting_camera(vid, done)
         said = [self._said(profile, okey, k) for k in ks]
         if any(a is False for a in said):
             done(False)
@@ -2007,8 +2014,13 @@ class BrowserViews:
 
         def answered(response: int) -> None:
             answer = response == NSAlertFirstButtonReturn
-            self._record(profile, origin, kinds, answer)
-            logger.info("%s permission for %s -> %s", "+".join(kinds), origin, "grant" if answer else "deny")
+            # Only the two buttons are answers (D1788): a sheet that went
+            # without one (its window closed, the run aborted) refuses this
+            # request and keeps nothing, so the next one asks again.
+            if answer or response == NSAlertFirstButtonReturn + 1:
+                self._record(profile, origin, kinds, answer)
+            logger.info("%s permission for %s -> %s", "+".join(kinds), origin,
+                        "grant" if answer else "deny" if response == NSAlertFirstButtonReturn + 1 else "no answer")
             for done in self._asking.pop(key, []):
                 if answer:
                     self._system_gate(kinds, done)
@@ -2060,17 +2072,6 @@ class BrowserViews:
 
     # ---- in use, and the bar's site permissions (D1788 / SPEC BT-31) -------------------
 
-    def _noting_camera(self, vid: str, done):
-        """``done`` that also notes a granted camera for view ``vid``: while
-        the page shares the screen, the engine's video access alone cannot
-        say whether the camera is on too."""
-        def answer(ok: bool) -> None:
-            if ok:
-                cap = self._capture.setdefault(vid, {})
-                cap["camera"] = True
-            done(ok)
-        return answer
-
     def _hint_remembered(self, vid, profile, okey: str, origin, kinds) -> None:
         """A request answered from a remembered Allow, unasked: the bar says
         so once per site and profile per run, without a sheet (D1788)."""
@@ -2094,14 +2095,26 @@ class BrowserViews:
             cap["camera"] = False   # every video capture ended: no camera either
         self._tell_capture(vid)
 
+    def camera_tracks(self, vid: str, live: bool) -> None:
+        """A page of view ``vid`` holds a live camera track (``live``), or its
+        last one ended (D1788)."""
+        if vid not in self._views:
+            return
+        self._capture.setdefault(vid, {})["camera"] = bool(live)
+        self._tell_capture(vid)
+
     def _in_use(self, vid: str) -> dict:
         cap = self._capture.get(vid) or {}
         video = cap.get("video") is True
         sharing = cap.get("sharing") is True or time.monotonic() < cap.get("picked_until", 0.0)
-        # Video access is the camera or a screen share: while one shares,
-        # only a camera granted since video last went off counts.
+        # Video access is the camera or a screen share: while one shares (or
+        # is about to), only a live camera track of the page counts.
         camera = video and (cap.get("camera") is True if sharing else True)
         return {"camera": camera, "microphone": cap.get("audio") is True}
+
+    def _tell_capture_later(self, vid: str) -> None:
+        if vid in self._views:
+            self._tell_capture(vid)
 
     def _tell_capture(self, vid: str) -> None:
         cap = self._capture.setdefault(vid, {})
@@ -2131,6 +2144,9 @@ class BrowserViews:
             return
         profile, okey, host = self._site_of(vid)
         if not okey:
+            # No web page (a file, about:blank): nothing to keep, an empty
+            # answer so the popover never waits.
+            self._emit(bp.site_perms_event(vid, "", {}, self._in_use(vid)))
             return
         from fused_render.shell import browser_site_permissions as sp
 
@@ -2189,6 +2205,11 @@ class BrowserViews:
                 # The engine's video access may come before the page's share
                 # says it is on: no camera mark meanwhile (D1788).
                 self._capture.setdefault(vid, {})["picked_until"] = time.monotonic() + 15.0
+                # The grace ends on its own: the marks are worked out again
+                # then, whatever else happened meanwhile.
+                from PyObjCTools import AppHelper as _AH
+
+                _AH.callLater(15.1, self._tell_capture_later, vid)
             done(source, error)
         from PyObjCTools import AppHelper
 

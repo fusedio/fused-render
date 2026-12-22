@@ -1,6 +1,9 @@
 #include "FRCefApp.h"
 
+#include <mach-o/dyld.h>
+
 #include <cstdlib>
+#include <cstring>
 #include <map>
 
 #include "include/base/cef_logging.h"
@@ -19,6 +22,7 @@ const char kPointerLockMove[] = "fused.pointerLock.move";
 const char kResizeAck[] = "fused.resize.ack";
 const char kScreenPick[] = "fused.screen.pick";
 const char kScreenPicked[] = "fused.screen.picked";
+const char kCameraState[] = "fused.camera.state";
 const char kScreenState[] = "fused.screen.state";
 
 namespace {
@@ -313,6 +317,9 @@ const char kScreenShareShim[] = R"JS((function (send) {
   'use strict';
   var gum = null, patched = false;
   var seq = 0, waiting = {}, tracks = [], timer = 0, shown = false;
+  // The page's camera tracks (D1788): while a share is live the engine's
+  // video access cannot tell the camera from the share; this can.
+  var cams = [], camTimer = 0, camShown = false;
 
   function desktop(c) {
     function one(v) {
@@ -351,6 +358,21 @@ const char kScreenShareShim[] = R"JS((function (send) {
     track.addEventListener('ended', check);
     check();
   }
+  function checkCam() {
+    cams = cams.filter(function (t) { return t.readyState === 'live'; });
+    var on = cams.length > 0;
+    if (on !== camShown) { camShown = on; send('cam', on); }
+    if (on && !camTimer) camTimer = setInterval(checkCam, 1000);
+    if (!on && camTimer) { clearInterval(camTimer); camTimer = 0; }
+  }
+  function watchCam(track) {
+    cams.push(track);
+    var stop = track.stop, clone = track.clone;
+    track.stop = function () { var r = stop.apply(this, arguments); checkCam(); return r; };
+    track.clone = function () { var t = clone.apply(this, arguments); watchCam(t); return t; };
+    track.addEventListener('ended', checkCam);
+    checkCam();
+  }
   function allowedHere() {
     try {
       var p = document.permissionsPolicy || document.featurePolicy;
@@ -384,7 +406,12 @@ const char kScreenShareShim[] = R"JS((function (send) {
   }
   function getUserMedia(constraints) {
     if (desktop(constraints)) return Promise.reject(refused());
-    return gum.apply(this, arguments);
+    // The page's constraints pass through untouched (D1789); only the
+    // camera tracks it gets are watched.
+    return gum.apply(this, arguments).then(function (stream) {
+      try { stream.getVideoTracks().forEach(watchCam); } catch (e) {}
+      return stream;
+    });
   }
   function define(proto, name, fn) {
     Object.defineProperty(proto, name, { value: fn, writable: true, configurable: true, enumerable: true });
@@ -424,7 +451,8 @@ const char kScreenShareShim[] = R"JS((function (send) {
   };
 }))JS";
 
-// `send(kind, value)` of the screen-share shim: 'pick' (seq) or 'state' (on).
+// `send(kind, value)` of the screen-share shim: 'pick' (seq), 'state' (on), or
+// 'cam' (on: a camera track of this context is live, D1788).
 class ScreenShareHandler : public CefV8Handler {
  public:
   ScreenShareHandler(FRCefApp* app, int ctx) : app_(app), ctx_(ctx) {}
@@ -449,6 +477,11 @@ class ScreenShareHandler : public CefV8Handler {
       msg = CefProcessMessage::Create(kScreenState);
       msg->GetArgumentList()->SetBool(0, on);
       msg->GetArgumentList()->SetInt(1, ctx_);
+    } else if (kind == "cam") {
+      app_->NoteCameraLive(ctx_, arguments[1]->GetBoolValue());
+      msg = CefProcessMessage::Create(kCameraState);
+      msg->GetArgumentList()->SetBool(0, arguments[1]->GetBoolValue());
+      msg->GetArgumentList()->SetInt(1, ctx_);
     } else {
       return false;
     }
@@ -464,6 +497,11 @@ class ScreenShareHandler : public CefV8Handler {
 };
 
 }  // namespace
+
+void FRCefApp::NoteCameraLive(int ctx, bool on) {
+  auto it = screen_share_.find(ctx);
+  if (it != screen_share_.end()) it->second.cam = on;
+}
 
 void FRCefApp::NoteScreenLive(int ctx, bool on) {
   auto it = screen_share_.find(ctx);
@@ -500,9 +538,22 @@ void FRCefApp::OnBeforeCommandLineProcessing(const CefString& process_type,
   // camera and microphone, so an off-screen check of getUserMedia, the
   // permission sheet and the in-use marks touches no real device and raises
   // no macOS prompt (D1788).
+  // Never inside an app bundle: the shipped app ignores it whatever its
+  // environment says, and a dev run that honours it says so once.
   const char* fake = getenv("FR_FAKE_MEDIA");
   if (fake && fake[0] == '1' && !fake[1]) {
-    command_line->AppendSwitch("use-fake-device-for-media-stream");
+    char exe[4096];
+    uint32_t size = sizeof(exe);
+    const bool bundled = _NSGetExecutablePath(exe, &size) != 0 ||
+                         strstr(exe, ".app/Contents/") != nullptr;
+    if (bundled) {
+      LOG(WARNING) << "FusedChromium: FR_FAKE_MEDIA ignored inside an app bundle";
+    } else {
+      LOG(WARNING) << "FusedChromium: FR_FAKE_MEDIA=1: fake camera and microphone, audio muted (test run)";
+      command_line->AppendSwitch("use-fake-device-for-media-stream");
+      // A test run never makes a sound: no output device opens at all.
+      command_line->AppendSwitch("mute-audio");
+    }
   }
 }
 
@@ -640,10 +691,17 @@ void FRCefApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
   for (auto share = screen_share_.begin(); share != screen_share_.end(); ++share) {
     if (!share->second.context->IsSame(context)) continue;
     const bool live = share->second.live;
+    const bool cam = share->second.cam;
     const int ctx = share->first;
     screen_share_.erase(share);
     if (live) {
       CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(kScreenState);
+      msg->GetArgumentList()->SetBool(0, false);
+      msg->GetArgumentList()->SetInt(1, ctx);
+      frame->SendProcessMessage(PID_BROWSER, msg);
+    }
+    if (cam) {  // its camera tracks end with it too
+      CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(kCameraState);
       msg->GetArgumentList()->SetBool(0, false);
       msg->GetArgumentList()->SetInt(1, ctx);
       frame->SendProcessMessage(PID_BROWSER, msg);

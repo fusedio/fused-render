@@ -566,6 +566,28 @@ export interface CaptureMark {
   microphone: boolean;
 }
 
+/** A web address's origin (scheme, host, port), or "" (D1788). */
+export function originOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+/** A web address's host as native names a site in its events (no `www.`
+ *  cut, unlike `hostOf`), or "" (D1788). */
+export function rawHostOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 /** The in-use marks' captions (D1788). */
 export const CAMERA_PHRASE = "Using your camera";
 export const MICROPHONE_PHRASE = "Using your microphone";

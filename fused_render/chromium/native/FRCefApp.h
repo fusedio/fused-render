@@ -45,6 +45,7 @@ extern const char kResizeAck[];
 extern const char kScreenPick[];
 extern const char kScreenPicked[];
 extern const char kScreenState[];
+extern const char kCameraState[];
 
 // The automatic-downloads defaults every request context gets (see the
 // definition): the global one at start-up (OnContextInitialized), each
@@ -107,6 +108,7 @@ class FRCefApp : public CefApp,
   // live share (or no longer does); remembered so a context going away with
   // a share on reports it over (OnContextReleased).
   void NoteScreenLive(int ctx, bool on);
+  void NoteCameraLive(int ctx, bool on);
 
  private:
   ScheduleFn schedule_;
@@ -126,6 +128,7 @@ class FRCefApp : public CefApp,
     CefRefPtr<CefV8Context> context;
     CefRefPtr<CefV8Value> deliver;
     bool live = false;
+    bool cam = false;  // a camera track of this context is live (D1788)
   };
   std::map<int, ScreenShareShim> screen_share_;
   int next_share_ctx_ = 0;

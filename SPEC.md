@@ -15670,8 +15670,8 @@ nothing of this section is drawn.
   icon-only or pinned tab and costs the label nothing), the caption adds
   "Using your camera" / "Using your microphone", and the bar's square shows
   that device in red; within about a second of the capture starting or
-  ending, background tabs too. A share's video counts as the camera only
-  after a camera grant. A request answered from a kept Allow (no sheet)
+  ending, background tabs too. While a share is live the camera counts only
+  with a live camera track. A request answered from a kept Allow (no sheet)
   shows once per site per run a quiet line beside the square for 6 s,
   "Camera and microphone allowed for meet.google.com · Change"; a narrow
   bar drops the line, never the square (D1788).

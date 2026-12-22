@@ -1586,13 +1586,13 @@ def test_a_screen_share_alone_is_no_camera(env):
     v.media_access("w1", True, True)                  # video = the share, before the page says so
     v.screen_sharing("w1", True)
     assert env.events("capture") == [{"type": "capture", "id": "w1", "camera": False, "microphone": True}]
-    # The camera granted while sharing: video now counts as the camera too.
-    cam = _ask(env, ["camera"], "https://meet.example.com/abc", "w1")
-    env.flush()
-    _answer_sheets(env, 1000)
-    assert cam == [True]
-    v.media_access("w1", True, True)
+    # A camera track goes live while sharing: the camera counts too; it
+    # ending while the share goes on clears it (the video stays on).
+    v.camera_tracks("w1", True)
     assert env.events("capture")[-1] == {"type": "capture", "id": "w1", "camera": True, "microphone": True}
+    v.camera_tracks("w1", False)
+    assert env.events("capture")[-1] == {"type": "capture", "id": "w1", "camera": False, "microphone": True}
+    v.camera_tracks("w1", True)
     v.media_access("w1", False, True)                 # every video ended: no camera, no share
     v.screen_sharing("w1", False)
     assert env.events("capture")[-1] == {"type": "capture", "id": "w1", "camera": False, "microphone": True}
@@ -1673,3 +1673,45 @@ def test_closing_a_view_drops_its_capture_state(env):
     env.views.media_access("w1", True, True)
     env.sync()
     assert "w1" not in env.views._capture
+
+
+def test_a_sheet_closed_without_an_answer_keeps_nothing(env):
+    _meet(env)
+    from fused_render.shell import browser_site_permissions as sp
+
+    got = _ask(env, ["camera"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    _answer_sheets(env, -1001)                         # NSModalResponseAbort: its window went
+    assert got == [False] and sp.state(None, "https://meet.example.com:443", "camera") == "ask"
+    again = _ask(env, ["camera"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    assert again == [] and len(env.alerts.sheets) == 1   # asked again
+    _answer_sheets(env, 1001)                          # the Don't Allow button: kept as Blocked
+    assert sp.state(None, "https://meet.example.com:443", "camera") == "block"
+
+
+def test_the_share_grace_is_worked_out_again_when_it_lapses(env):
+    _meet(env)
+    _screen(env)
+    env.post(op="sync", dpr=2, front="w1", views=[{"id": "w1", "url": "https://meet.example.com/abc",
+                                                    "rect": [200, 36, 800, 600], "holes": [],
+                                                    "block": False, "dim": None}])
+    _pick(env, origin="https://meet.example.com/abc")
+    env.flush()
+    _answer_sheets(env, 1000)
+    env.views.media_access("w1", True, False)           # the page's share never said it is on
+    assert env.events("capture") == []                  # within the grace: no camera mark
+    later = [(d, fn, a) for d, fn, a in env.queue.later if getattr(fn, "__name__", "") == "_tell_capture_later"]
+    assert len(later) == 1 and later[0][0] > 15
+    env.views._capture["w1"]["picked_until"] = 0.0      # the grace lapsed
+    later[0][1](*later[0][2])
+    assert env.events("capture") == [{"type": "capture", "id": "w1", "camera": True, "microphone": False}]
+
+
+def test_a_page_with_no_web_origin_gets_an_empty_answer(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://meet.example.com/abc"})
+    env.made[0].url = "about:blank"
+    env.post(op="perm", id="w1", do="get")
+    last = env.events("site-perms")[-1]
+    assert last["site"] == "" and set(last["perms"].values()) == {"ask"}

@@ -82,7 +82,7 @@ import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
-import { permHintText, type CaptureMark, type ListenMark } from "./browser-lib";
+import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
 import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
 import { useTabProfile } from "./use-tab-profile";
 
@@ -373,8 +373,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           else endStart();
         }
         if (e.url !== viewUrl.current) setMediaAt(null);
-        // Another site: the popover asks again (D1788).
-        if (hostOf(e.url) !== hostOf(viewUrl.current)) setSitePerms(null);
+        // Another site (scheme, host or port): the popover asks again and
+        // the remembered-Allow line goes (D1788).
+        if (originOf(e.url) !== originOf(viewUrl.current)) {
+          setSitePerms(null);
+          setPermHint(null);
+        }
         viewUrl.current = e.url;
         setUrl(e.url);
         follow(e.url);
@@ -442,9 +446,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         setCapture(e.camera || e.microphone ? { camera: e.camera, microphone: e.microphone } : null);
         return;
       case "perm-hint":
+        if (e.site !== rawHostOf(viewUrl.current)) return;
         setPermHint(permHintText(e.site, e.kinds) || null);
         return;
       case "site-perms":
+        // A late answer for the page before this one is dropped.
+        if (e.site !== rawHostOf(viewUrl.current)) return;
         setSitePerms({ site: e.site, perms: e.perms, reload: e.reload });
         return;
       default:
