@@ -60,6 +60,16 @@ export interface PageAsk {
   multiple?: boolean;
 }
 
+/** May the shell hand `url` to another app? The server asks only for such a
+ *  link; this document would RUN a script address, so it checks again. */
+export function isExternalLink(url: string | undefined): url is string {
+  try {
+    return !/^(https?|javascript|data|blob|about|file|filesystem|view-source):$/.test(new URL(url ?? "").protocol);
+  } catch {
+    return false;
+  }
+}
+
 export function askTitle(a: PageAsk): string {
   switch (a.kind) {
     case "external":

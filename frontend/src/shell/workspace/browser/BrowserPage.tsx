@@ -3,9 +3,10 @@
 // address field, "Open in default browser") and a SLOT under it, which the
 // native side covers with a real web view. The page never talks to native
 // itself: it hands the host a port (workspace-bridge `BrowserPort`) and asks
-// for everything through `browser`. Where that does not exist — a plain
-// browser, the flag off, a window without the native half — the page says
-// the page cannot be shown in a tab here, and offers the url outside.
+// for everything through `browser`. Where no native view can cover the slot
+// and the server runs a Chrome for it, the page is streamed INTO the slot
+// (ChromeStream, D1812). Where neither exists — the flag off, no Chrome — the
+// page says the page cannot be shown in a tab here, and offers the url outside.
 //
 // The slot's own content shows only while no view covers it: a blank tab's
 // empty page, a failed load, a crashed page, or that notice. In those states

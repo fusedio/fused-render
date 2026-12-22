@@ -572,8 +572,9 @@ def browser_enabled() -> bool:
     (D1781, still started per tab by the person), the live view, call pills
     (D1782), answers and breakouts (D1791, D1793, D1800), screen reads, the
     "Claude, …" wake phrase and notes at the end (D1792) — all on together.
-    Default off; only a stored ``true`` turns it on. Tabs only do anything in
-    the macOS app's Chromium windows and the Linux app's native windows."""
+    Default off; only a stored ``true`` turns it on. Tabs are drawn
+    by the macOS app's Chromium windows, the Linux app's native windows, or
+    where there is neither by a Chrome found here (browser_chrome.py, D1812)."""
     return read_prefs().get(BROWSER_KEY) is True
 
 

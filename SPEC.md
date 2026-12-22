@@ -15036,7 +15036,9 @@ a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
 it exists only in a Chromium window, the switch disabled where no engine is
 on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
-native windows are usable. A plain browser and a macOS WebKit window are
+native windows are usable. Where no window of the app can draw them, a plain
+browser included, a Chrome installed there does (BT-38). A macOS WebKit
+window is
 exactly as before — their external links go to the default browser (§12), and
 nothing of this section is drawn.
 
@@ -15970,3 +15972,30 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-38 Chrome-backed tabs.** Where no window of the app can lay a web view
+  over a tab (the app served to a plain browser on any OS: Windows, a pip
+  install, a Mac whose app ships no engine), a tab's page is a Chrome,
+  Chromium, Edge or Brave found on that computer, run by the server headless
+  and muted and drawn into the tab's slot (D1812). Same page, bar, rules and
+  events as the native hosts, which always come first. *Profiles.* One Chrome
+  per profile, its own store under the app's home, kept across restarts; it
+  starts with the profile's first tab, quits five minutes after the last, with
+  the server, and at once when Browser goes off. Deleting a profile or clearing
+  its sign-ins removes the store. *What works.* Address, search, links, back,
+  forward, reload, stop, title, icon, loading, scroll, typing and input
+  methods, copy and paste, a page's own Copy button, drag, selects and date
+  pickers, dialogs, HTTP sign-in, file fields (the reader's own browser
+  picks; the files are uploaded to the server and dropped with the tab),
+  downloads into ~/Downloads (the native hosts' press rules), popups and `target=_blank` as
+  tabs keeping their opener, page zoom, a right-click menu, comment rounds.
+  A dropped connection makes every tab again on its last address. *Not.*
+  Sound, camera, microphone, screen sharing, site permission questions
+  (refused), passkeys (refused, so a site offers another way), printing, the
+  chat's `browser_*` tools and Listen. *Who may connect.* This computer's own
+  shell only: loopback peer and loopback name, this app's origin, a token the
+  window makes; never the phone or away listener. Chrome's DevTools port
+  answers no web page. Requests to the app's own port are failed inside
+  Chrome, so a page there never reaches the app. *Settings.* The Browser row
+  is drawn there; with no such browser installed it is off and says so; one
+  Fused Render per home runs them at a time.

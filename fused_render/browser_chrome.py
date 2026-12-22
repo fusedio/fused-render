@@ -760,7 +760,9 @@ class Page:
             return
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
-        self.url = dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
+        was, self.url = self.url, dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
+        if self.url != was or dead:
+            self.title = ""  # never the last page's name on this one's address
         for key in list(self.asks):
             self.unask(key)
         # A hop to another site is another renderer: what is told once per
@@ -816,7 +818,8 @@ class Page:
                     self.url = str(entries[at].get("url") or self.url)
             self.tabs.view_changed(self.vid)
 
-        self.tabs.view_changed(self.vid)
+        if self.loading:
+            self.tabs.view_changed(self.vid)  # over: told once, with its name
         self.call("Page.getNavigationHistory", None, got)
 
     def _dialog(self, p: dict, _session: str) -> None:

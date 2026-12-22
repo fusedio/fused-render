@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askTitle, navKey, pagePoint, readFrame } from "./chrome-stream-lib";
+import { askTitle, isExternalLink, navKey, pagePoint, readFrame } from "./chrome-stream-lib";
 
 const frame = (head: string, body: number[]): ArrayBuffer => {
   const h = new TextEncoder().encode(head);
@@ -41,4 +41,9 @@ test("a browser window's own keys move the page, per platform", () => {
 test("a dialog names the site that asks", () => {
   expect(askTitle({ key: "dialog", kind: "alert", host: "example.com" })).toBe("example.com says");
   expect(askTitle({ key: "dialog", kind: "confirm" })).toBe("This page says");
+});
+
+test("only another app's link leaves the shell's document", () => {
+  expect(isExternalLink("mailto:a@example.com")).toBe(true);
+  for (const bad of ["javascript:alert(1)", " JaVaScRiPt:alert(1)", "data:text/html,x", "https://example.com/", "file:///etc/hosts", "nonsense", undefined]) expect(isExternalLink(bad)).toBe(false);
 });

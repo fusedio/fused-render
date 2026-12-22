@@ -7,8 +7,9 @@
 // events on that document. The page inside a tab reaches native only through
 // the host (workspace-bridge `browser`).
 //
-// No handler (a plain browser, the WebKit window, an older app) = the feature
-// does not exist: nothing here posts, and no caller branches on it.
+// No handler (a plain browser, the WebKit window, an older app) = a stand-in
+// where the server can draw tabs itself (browser-chrome.ts, D1812), else the
+// feature does not exist: nothing here posts, and no caller branches on it.
 //
 // Platform layer and DOM-light: the message types, the combo spelling of a
 // key press and the one boot decision. The host's controller is
@@ -402,8 +403,8 @@ export function setBrowserStandIn(port: NativePort | null): void {
   standIn = port;
 }
 
-/** The native handler, or null: only in the window's TOP document of an app
- *  build that has the feature. */
+/** The native handler (or its stand-in, D1812), or null: only in the window's
+ *  TOP document. */
 export function browserNativePort(): NativePort | null {
   if (typeof window === "undefined") return null;
   try {

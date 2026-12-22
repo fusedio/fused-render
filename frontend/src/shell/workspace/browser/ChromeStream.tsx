@@ -32,7 +32,7 @@ import { Input } from "@platform/shadcn/ui/input";
 import { Label } from "@platform/shadcn/ui/label";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
-import { askTitle, navKey, pagePoint, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
+import { askTitle, isExternalLink, navKey, pagePoint, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
 
 /** How often the pointer's shape is asked of the page while it moves. */
 const CURSOR_MS = 80;
@@ -631,7 +631,7 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
   const refuse = () => onAnswer({ ok: ask.kind === "alert", mute });
   const accept = () => {
     if (ask.kind === "files") return onFiles();
-    if (ask.kind === "external" && ask.url) window.location.href = ask.url;
+    if (ask.kind === "external" && isExternalLink(ask.url)) window.location.href = ask.url;
     onAnswer({ ok: true, mute, ...(ask.kind === "prompt" ? { text } : {}), ...(ask.kind === "auth" ? { user, password } : {}) });
   };
   const yes = { alert: "OK", confirm: "OK", prompt: "OK", beforeunload: "Leave", auth: "Sign in", external: "Open", files: "Choose file" }[ask.kind];
