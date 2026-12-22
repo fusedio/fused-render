@@ -6374,7 +6374,7 @@ Amends D1745.
 
 ## D1763: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
 Amends D1748.
-Amended by D1765.
+Amended by D1765, D1767.
 - **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values cut), kind, path with query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
 - **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
 ## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
@@ -6395,3 +6395,8 @@ Amends D1763, D1764.
 Amends D1764.
 - **Decision.** While a tab listens, the capture script in the page's isolated world draws the largest playing <video> into a 32x18 grayscale canvas that never enters the page, every 2 s, and hands the bytes over with the audio. A big change that then settles is one "[screen changed HH:MM:SS]" line from "Screen" in `browser_transcript` and the call file; the chat may then call `browser_screenshot`. No picture goes to the model on its own. Cross-origin (tainted) video is skipped with one log line, not screenshotted. Nothing runs while listening is off.
 - **Why.** Owner, 2026-12-22: Claude should "see the stream video" like an intern. A marker costs about nothing; sending frames would cost tokens and privacy on every slide.
+
+## D1767: Suggestion pills on the browser tab's page while the panel is closed (2026-12-23)
+Amends D1763.
+- **Decision.** With the right panel closed, a browser tab's page shows the pills its row would (the site's, a call's, or a start page's patterns) as a small stack at the slot's right edge, vertically centred, folding to one handle after 4 s without hover. A press opens the panel on the chat bound to the tab (its `chat=`) and sends the pill there as the next message, or starts a web chat on the tab. Never with the panel open, over the page's own full screen, on a sign-in page, or on a site hidden this window session. The stack is a child of the tab document's <body>, so the host cuts a hole for it (occluders.ts); nothing is injected into the web page.
+- **Why.** Owner, 2026-12-22: pills "shown everywhere … as soon as page loads", unobtrusive on the right during a call; the panel is often closed.

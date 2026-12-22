@@ -498,6 +498,16 @@ class _BrowserDelegate(NSObject):
         if owner is not None:
             owner.view_crashed(self._id)
 
+    @_sig(b"v@:@Z")
+    @_guarded(None)
+    def chromiumView_fullscreenDidChange_(self, view, on):
+        # The page's own full screen (a video's) fills its view: the host is
+        # told, so the suggestion pills on the page step aside (D1767). The
+        # window itself is left as it is.
+        owner = self._owner
+        if owner is not None and owner.enabled and owner.has_view(self._id):
+            owner._emit(bp.fullscreen_event(self._id, bool(on)))
+
     # ---- popups ------------------------------------------------------------------
 
     @_sig(b"@@:@@")

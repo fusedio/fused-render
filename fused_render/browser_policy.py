@@ -390,6 +390,12 @@ def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
             "detail": _text(detail, 200) if detail else None, "site": _text(site, 200) if site else None}
 
 
+def fullscreen_event(vid: str, on: bool) -> dict:
+    """View ``vid``'s page entered (or left) its own full screen, a video's
+    (D1767): the pills on the page step aside while it is."""
+    return {"type": "fullscreen", "id": vid, "on": bool(on)}
+
+
 def fail_event(vid: str, url, code, text) -> dict:
     return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
             "code": int(code) if isinstance(code, (int, float)) else 0,

@@ -15633,3 +15633,21 @@ links go to the default browser (§12), and nothing of this section is drawn.
   picture is sent to the model by this. A video whose frames are
   cross-origin is skipped, with one log line. Nothing samples while
   listening is off (D1766).
+
+- **BT-29 Suggestion pills on the page.** While the right panel is closed,
+  a browser tab shows the pills its panel row would (BT-25: the site's; a
+  call's, BT-27; on a new tab's start page, the person's patterns) as a
+  small stack at the right edge of the page, vertically centred, the row's
+  own pill look. After 4 s without the pointer it folds to one small handle
+  (a spark and the count), which unfolds on hover; below a 520 px slot it
+  stays a handle until hovered; a call's new pill leading unfolds it once
+  more. A press opens the panel on the chat bound to the tab (the tab
+  address's `chat=`) and sends the pill as that chat's next message once its
+  history is in, or, with none bound, starts a web chat on the tab with it
+  (BT-16). A small × hides the stack on that site (or on start pages) for the
+  window's session. Never while the panel is open (its row is the one place
+  then), over the page's own full screen (a video; native tells the host),
+  on a sign-in page, with "Suggestion pills" off, or with Browser tabs off.
+  Hidden, it asks for nothing. The stack is drawn by the tab's own document
+  outside the slot, so the host's occlusion walk cuts a hole for each pill
+  (BT-6); nothing is ever put into the web page (D1767).

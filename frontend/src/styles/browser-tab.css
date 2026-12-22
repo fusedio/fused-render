@@ -433,3 +433,56 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* SUGGESTION PILLS ON THE PAGE (D1767, SPEC BT-29): a small stack at the
+   slot's right edge while the panel is closed, the row's own pills
+   (`.home-composer-sample.c-sugg-pill`). A child of <body>, so the host cuts
+   a hole for each painted box (occluders.ts); nothing goes into the page.
+   Folded, it is one small handle. */
+.page-pills {
+  position: fixed;
+  z-index: 40;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 240px;
+}
+
+.page-pills .page-pill {
+  max-width: 240px;
+  background: var(--bg);
+}
+
+.page-pills-hide,
+.page-pills-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: var(--fg-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.page-pills-hide {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+
+.page-pills-handle {
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.page-pills-hide:hover,
+.page-pills-handle:hover {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
+}

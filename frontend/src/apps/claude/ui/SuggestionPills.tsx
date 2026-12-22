@@ -31,7 +31,7 @@ import {
   Tag,
 } from "lucide-react";
 import { getJson, mutateJson } from "@platform/lib/api";
-import { onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, type Pill, type PillTarget } from "./pills-lib";
+import { onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, signinOf, type Pill, type PillTarget } from "./pills-lib";
 
 export type { Pill, PillTarget } from "./pills-lib";
 
@@ -71,7 +71,11 @@ export function pillIcon(p: Pill): typeof FileText {
 /** The pills for `target` (null: none), and `hold` for the row to say the
  *  pointer or keyboard is on it. `read` gives the target as it is now (the
  *  tab's address moves within a site without a render). */
-export function useSuggestionPills(target: PillTarget | null, read: () => PillTarget | null): { pills: Pill[]; hold(on: boolean): void } {
+export function useSuggestionPills(
+  target: PillTarget | null,
+  read: () => PillTarget | null,
+  opts?: { noSignin?: boolean },
+): { pills: Pill[]; hold(on: boolean): void } {
   const [pills, setPills] = useState<Pill[]>([]);
   const shown = useRef<Pill[]>([]);
   const held = useRef(false);
@@ -81,6 +85,8 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
   targetRef.current = target;
   const readRef = useRef(read);
   readRef.current = read;
+  // The page's own stack never shows on a sign-in page (D1767).
+  const noSignin = !!opts?.noSignin;
 
   const show = useCallback((next: Pill[]) => {
     latest.current = next;
@@ -106,7 +112,7 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
       try {
         const data = await getJson(pillsUrl(now, withLive));
         refining = refiningOf(data);
-        if (live) show(pillsOf(data));
+        if (live) show(noSignin && signinOf(data) ? [] : pillsOf(data));
       } catch {
         refining = false;
         // Offline or the server gone: no row (never a stale page's pills).
@@ -125,7 +131,7 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
       live = false;
       window.clearTimeout(timer);
     };
-  }, [key, show]);
+  }, [key, show, noSignin]);
 
   const hold = useCallback(
     (on: boolean) => {

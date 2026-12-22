@@ -48,7 +48,7 @@ import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
-import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
+import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
@@ -82,6 +82,10 @@ import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
+// Suggestion pills on the page while the panel is closed (D1767, BT-29).
+import { PagePills, usePagePillsOn } from "./PagePills";
+import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
+import { notePillClick, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import type { ListenMark } from "./browser-lib";
 import { useTabProfile } from "./use-tab-profile";
 
@@ -167,6 +171,17 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // This tab's Listen switch as native last said (D1764); null = off.
   const [heard, setHeard] = useState<ListenMark | null>(null);
   const listenOffered = useListenOffered();
+  // THE PILLS ON THE PAGE (D1767): the panel's state, the page's own full
+  // screen, the preference, and this session's dismissed sites.
+  const panelOpen = usePanelOpen(!!api);
+  const [fullscreen, setFullscreen] = useState(false);
+  const pagePillsOn = usePagePillsOn(!!api);
+  const [pillsHidden, setPillsHidden] = useState(() => readDismissed(sessionStore()));
+  useEffect(() => {
+    const sync = () => setPillsHidden(readDismissed(sessionStore()));
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -404,6 +419,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "listen":
         setHeard(e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
+        return;
+      case "fullscreen":
+        setFullscreen(e.on);
         return;
       default:
         // `close`: the host closes this tab.
@@ -1081,6 +1099,23 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
+      {(() => {
+        const key = dismissKey(url, startPage);
+        const ask =
+          !!api && tab.on && !tab.gone && !!key && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(key) });
+        const target: PillTarget | null = ask ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
+        return (
+          <PagePills
+            target={target}
+            slotRef={slotRef}
+            onPick={(p) => {
+              notePillClick(target, p);
+              workspaceHost()?.runTabPill?.(window, p.prompt);
+            }}
+            onDismiss={() => setPillsHidden(addDismissed(sessionStore(), key))}
+          />
+        );
+      })()}
       <div id="content" className="browser-content">
         <div
           ref={slotRef}
@@ -1120,4 +1155,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       </div>
     </>
   );
+}
+
+/** The window's session storage (shared by its tab frames), or null. */
+function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
 }

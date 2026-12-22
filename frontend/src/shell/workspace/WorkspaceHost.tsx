@@ -51,6 +51,7 @@ import {
   WS_ARM_BOOKMARK_EVENT,
   WS_BOOKMARKS_EVENT,
   WS_PANEL_CHAT_EVENT,
+  WS_PANEL_OPEN_EVENT,
   WS_SELECT_NODE_EVENT,
   WS_SEAM_DRAG_CLASS,
   type WsPublishedPlace,
@@ -104,6 +105,7 @@ import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@pla
 import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
+import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { stampDeskOpen } from "./newtab-rows";
@@ -1722,6 +1724,33 @@ export default function WorkspaceHost({
     });
   };
 
+  // A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1767): the panel
+  // opens on the chat bound to that tab (its address's `chat=`) and the
+  // pill's prompt goes as its next message (`stagePillFollowUp`, taken by
+  // that chat once it is on screen); no chat bound, a new web chat on the
+  // tab's profile folder takes it as its first message — the staged ask,
+  // which starts it on the tab as the pill row's own click does.
+  const runTabPill = (win: Window, prompt: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !prompt.trim()) return;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href)) return;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    const folder = placeNow && placeNow.kind === "folder" ? placeNow.dir : config.fused_dir;
+    const sid = chatOf(href);
+    if (sid) {
+      const view = viewForSession(sid) ?? (folder ? { kind: "chat" as const, file: folder, query: "session_id=" + encodeURIComponent(sid) } : null);
+      if (view) {
+        stagePillFollowUp(sid, prompt);
+        void openRightView(view);
+        return;
+      }
+    }
+    if (folder) askClaude(folder, prompt);
+  };
+
   // A CANVAS TASK'S DOOR names only its session (classifyNav `session`): the
   // task is found in the shared listing (else the pulse) and its chat opens
   // on the right, with the door's other params (`query`: a `msg`, `run`,
@@ -2318,11 +2347,25 @@ export default function WorkspaceHost({
       }
     }
   }, [panelChatJson]);
+  // …AND WHETHER IT IS OPEN AT ALL (D1767): a browser tab's page draws its
+  // suggestion pills only while the panel is closed.
+  const panelIsOpen = !!parseRight(st.right);
+  useEffect(() => {
+    for (const f of frames.values()) {
+      const win = f.contentWindow;
+      if (!win) continue;
+      try {
+        win.dispatchEvent(new (win as Window & typeof globalThis).Event(WS_PANEL_OPEN_EVENT));
+      } catch {
+        /* frame mid-navigation */
+      }
+    }
+  }, [panelIsOpen]);
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
-  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
   // The active tab as a web tab, read at a panel chat's first send (D1742).
@@ -2513,6 +2556,8 @@ export default function WorkspaceHost({
       openClaudeHome: () => openHomeRef.current(),
       railCardPinned: () => railCardPinned.current,
       panelChat: () => panelChatOf(parseRight(S.current?.right ?? null)),
+      panelOpen: () => !!parseRight(S.current?.right ?? null),
+      runTabPill: (win, prompt) => live.current.runTabPill(win, String(prompt)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
       pageUrl: () => {

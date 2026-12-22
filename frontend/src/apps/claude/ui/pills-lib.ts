@@ -90,6 +90,11 @@ export function refiningOf(data: unknown): boolean {
   return !!data && typeof data === "object" && (data as { refining?: unknown }).refining === true;
 }
 
+/** The server says the page is a sign-in page (D1767). */
+export function signinOf(data: unknown): boolean {
+  return !!data && typeof data === "object" && (data as { signin?: unknown }).signin === true;
+}
+
 export function pillsUrl(t: PillTarget, live: boolean): string {
   const q = new URLSearchParams();
   if (t.url) q.set("url", t.url);

@@ -122,7 +122,10 @@ export type BrowserNativeEvent =
   | { type: "media"; id: string }
   /** The view's Listen switch (D1764 / SPEC BT-26): `detail` one plain line
    *  (a permission to give, an error and its fix), `site` what it listens to. */
-  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null };
+  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null }
+  /** The page entered (`on`) or left its own full screen, a video's
+   *  (D1767): the suggestion pills on the page step aside while it is. */
+  | { type: "fullscreen"; id: string; on: boolean };
 
 export type ListenState = "off" | "starting" | "listening" | "error";
 const LISTEN_STATES: readonly ListenState[] = ["off", "starting", "listening", "error"];
@@ -174,6 +177,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id) ? { type: "show", id: d.id } : null;
     case "media":
       return isViewId(d.id) ? { type: "media", id: d.id } : null;
+    case "fullscreen":
+      return isViewId(d.id) ? { type: "fullscreen", id: d.id, on: bool(d.on) } : null;
     case "listen":
       return isViewId(d.id)
         ? {
