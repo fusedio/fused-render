@@ -101,6 +101,10 @@ CAPTIONS_YIELD_S = 20.0
 SPEAKER_S = 6.0
 CAPTIONS_USED_S = 30.0
 WHO_TAB, WHO_MIC = "Others", "You"
+#: A call's own events (someone joined or left), D1787.
+WHO_CALL = "Call"
+#: An "Others" line on a site whose page names speakers, when it named none.
+SOMEONE = "Someone"
 
 OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
@@ -635,6 +639,174 @@ START_JS = "window[%s] ? window[%s].start() : null" % (json.dumps(NAME), json.du
 TAKE_JS = "window[%s] ? window[%s].take() : null" % (json.dumps(NAME), json.dumps(NAME))
 STOP_JS = "window[%s] ? window[%s].stop() : true" % (json.dumps(NAME), json.dumps(NAME))
 
+
+# ---- who is speaking, from the page (D1787) ----------------------------------------------
+
+#: WHO IS SPEAKING, per site (D1787): read from the page's own DOM in an
+#: ISOLATED world (the page cannot see or change it), never a screenshot or a
+#: model. ASSUMED Meet shape (no real Meet to open; every signal is optional):
+#:  * `tiles`: a participant's tile carries a participant id attribute;
+#:  * `name`: its name is an attribute (`data-self-name` on the person's own
+#:    tile, `data-participant-name`), else the tile's shortest visible text;
+#:  * `speaking`: an explicit speaking mark inside a tile, if the site has one;
+#:    else a tile whose ring (box-shadow / outline) differs from the other
+#:    tiles', else small elements in the tile (the level bars) changing
+#:    class/style within the last 0.6 s;
+#:  * `people`: the People panel's list items (aria-label = the name; "(You)"
+#:    marks the person);
+#:  * the captions region (CAPTION_SITES): a block whose words change names
+#:    its speaker for 1.5 s (the strongest signal).
+SPEAKER_SITES = {
+    "meet.google.com": {
+        "tiles": ["[data-participant-id]", "[data-requested-participant-id]"],
+        "name": ["data-self-name", "data-participant-name"],
+        "self": ["[data-self-name]"],
+        "speaking": ['[data-is-speaking="true"]', '[data-speaking="true"]', '[aria-label*="is speaking" i]'],
+        "people": ['[role="list"][aria-label*="articipant" i] [role="listitem"]',
+                   '[role="list"][aria-label*="eilnehmer" i] [role="listitem"]'],
+    },
+}
+
+SPEAKER_TEMPLATE = r"""(() => {
+  const K = "__frspk", W = window, AD = %ADAPTER%, CAP = %CAPTIONS%;
+  if (W[K]) return W[K].take();
+  const TS = AD.tiles.join(","), now = () => Date.now(), YOU = /\s*\((you|du|vous|tú|tu|você)\)\s*/i;
+  let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map();
+  const act = new WeakMap(), observed = new WeakSet(), capText = new WeakMap(), capAt = new Map();
+  const mo = new MutationObserver((ms) => {
+    const t = now();
+    for (const m of ms) {
+      const el = m.target;
+      if (!el || el.nodeType !== 1 || el.tagName === "VIDEO" || el.tagName === "CANVAS") continue;
+      if (el.offsetWidth > 64 || el.offsetHeight > 64) continue;   // a hover overlay, not the level bars
+      const tile = el.closest(TS);
+      if (tile) act.set(tile, t);
+    }
+  });
+  function words(el) { return (el.textContent || "").replace(/\s+/g, " ").trim(); }
+  function leafName(root) {
+    let best = "";
+    for (const el of root.querySelectorAll("*")) {
+      if (el.children.length || el.closest("button,[role=button]") || el.offsetParent === null) continue;
+      const t = words(el);
+      if (t.length >= 2 && t.length <= 60 && (!best || t.length < best.length)) best = t;
+    }
+    return best;
+  }
+  function nameOf(tile) {
+    for (const a of AD.name) {
+      const host = tile.hasAttribute(a) ? tile : tile.querySelector("[" + a + "]");
+      const v = host && host.getAttribute(a);
+      if (v && v.trim()) return v.trim().slice(0, 60);
+    }
+    return leafName(tile).replace(YOU, "").trim().slice(0, 60);
+  }
+  function tiles() {
+    const out = [];
+    for (const el of document.querySelectorAll(TS)) if (!el.parentElement || !el.parentElement.closest(TS)) out.push(el);
+    return out.slice(0, 64);
+  }
+  function ring(el) { try { const s = getComputedStyle(el); return (s.boxShadow || "") + "|" + (s.outlineStyle !== "none" ? s.outlineColor : ""); } catch (_) { return ""; } }
+  function poll() {
+    const t = now(), speaking = new Map(), names = new Set();
+    for (const sel of AD.self) { const el = document.querySelector(sel); const v = el && el.getAttribute("data-self-name"); if (v && v.trim()) me = v.trim().slice(0, 60); }
+    let panel = false;
+    for (const sel of AD.people) for (const li of document.querySelectorAll(sel)) {
+      panel = true;
+      let n = (li.getAttribute("aria-label") || leafName(li)).trim();
+      if (YOU.test(n) || YOU.test(words(li))) { n = n.replace(YOU, " ").trim(); if (n && !me) me = n.slice(0, 60); }
+      if (n) names.add(n.slice(0, 60));
+    }
+    const ts = tiles(), rings = ts.map((el) => ring(el) + ring(el.firstElementChild || el)), count = new Map();
+    for (const r of rings) count.set(r, (count.get(r) || 0) + 1);
+    let common = null, most = 0;
+    for (const [r, c] of count) if (c > most) { most = c; common = r; }
+    ts.forEach((tile, i) => {
+      if (!observed.has(tile)) { observed.add(tile); mo.observe(tile, {attributes: true, subtree: true, attributeFilter: ["class", "style"]}); }
+      const n = nameOf(tile);
+      if (!n) return;
+      names.add(n);
+      let how = null;
+      if (AD.speaking.some((s) => { try { return tile.matches(s) || !!tile.querySelector(s); } catch (_) { return false; } })) how = "mark";
+      else if (ts.length > 1 && most < ts.length && rings[i] !== common && /rgb|#/.test(rings[i])) how = "ring";
+      else if (t - (act.get(tile) || 0) < 600) how = "bars";
+      if (how && !speaking.has(n)) speaking.set(n, how);
+    });
+    // The captions name whoever's words are changing (the strongest signal).
+    let reg = null;
+    for (const sel of CAP.region || []) { try { reg = document.querySelector(sel); } catch (_) {} if (reg) break; }
+    if (reg) for (const img of reg.querySelectorAll("img")) {
+      let head = img.parentElement;
+      while (head && head !== reg && !words(head)) head = head.parentElement;
+      if (!head || head === reg) continue;
+      const n = words(head).slice(0, 60);
+      let b = head;
+      while (b.parentElement && b.parentElement !== reg && words(b) === words(head)) b = b.parentElement;
+      const w = words(b);
+      if (capText.get(b) !== w) { if (capText.has(b) || w !== n) capAt.set(n, t); capText.set(b, w); }
+    }
+    for (const [n, at] of capAt) { if (t - at < 1500) speaking.set(n, "captions"); else if (t - at > 60000) capAt.delete(n); }
+    const you = new Set([me, "You", "Du", "Vous", "Tú", "Tu", "Você"].concat(CAP.you || []).filter(Boolean));
+    const cur = Array.from(speaking.entries()).filter(([n]) => !you.has(n)).sort((a, b) => (b[1] === "captions") - (a[1] === "captions"));
+    const key = cur.map((x) => x[0]).join("\u0001");
+    if (key !== lastKey) { lastKey = key; tl.push([t / 1000, cur.map((x) => x[0]), cur.map((x) => x[1])]); if (tl.length > 400) tl.shift(); }
+    // Who is in the call: joins after the first 1.5 s; leaves only from the People panel.
+    for (const n of names) {
+      if (you.has(n)) continue;
+      if (!seen.has(n) && base !== null && t - base > 1500) joined.push([t / 1000, n]);
+      seen.set(n, t);
+    }
+    if (base === null) base = t;
+    if (panel) for (const [n, at] of seen) if (at < t) { left.push([t / 1000, n]); seen.delete(n); }
+    if (joined.length > 50) joined.splice(0, joined.length - 50);
+    if (left.length > 50) left.splice(0, left.length - 50);
+  }
+  const timer = setInterval(() => { try { poll(); } catch (_) {} }, 250);
+  const api = {
+    take() {
+      const out = {tl, joined, left, me, people: seen.size, now: lastKey ? lastKey.split("\u0001") : []};
+      tl = []; joined = []; left = [];
+      return out;
+    },
+    stop() { clearInterval(timer); mo.disconnect(); return true; },
+  };
+  Object.defineProperty(W, K, {value: api, enumerable: false, configurable: true});
+  try { poll(); } catch (_) {}
+  return api.take();
+})()"""
+SPEAKER_TAKE_JS = "window.__frspk ? window.__frspk.take() : null"
+SPEAKER_STOP_JS = "window.__frspk ? (window.__frspk.stop(), delete window.__frspk) : true"
+
+
+def _site_row(table: dict, site: str):
+    return next((v for k, v in table.items() if site == k or site.endswith("." + k)), None)
+
+
+def speaker_js(site: str) -> str | None:
+    """The isolated world's script for ``site`` (a site key), or None."""
+    ad = _site_row(SPEAKER_SITES, site)
+    if ad is None:
+        return None
+    cap = _site_row(CAPTION_SITES, site) or {}
+    return SPEAKER_TEMPLATE.replace("%ADAPTER%", json.dumps(ad)).replace("%CAPTIONS%", json.dumps(cap))
+
+
+def dominant(timeline, a: float, b: float, pad: float = 0.5):
+    """The name marked speaking for most of [a, b] (epoch seconds) in
+    ``timeline`` (sorted (t, [names]) changes, each holding until the next),
+    or None when no one was. Overlapping speakers each count their own time;
+    the one heard longest wins (D1787)."""
+    a, b = a - pad, b + pad
+    acc: dict = {}
+    items = list(timeline)
+    for i, (t, names) in enumerate(items):
+        end = items[i + 1][0] if i + 1 < len(items) else max(b, t)
+        lo, hi = max(a, t), min(b, end)
+        if hi > lo:
+            for n in names:
+                acc[n] = acc.get(n, 0.0) + (hi - lo)
+    return max(acc, key=lambda n: (acc[n], n)) if acc else None
+
 #: Below this RMS (16-bit full scale = 1) a stretch is silence (~-50 dBFS).
 VOICED_RMS = 0.003
 #: A tap whose level stays under this (float full scale = 1) captured nothing.
@@ -819,6 +991,10 @@ class TabSource:
         self._feed, self._left, self._info = feed, left, info
         self._stop = threading.Event()
         self._started = False
+        #: Who is speaking (D1787): the site's adapter in an isolated world.
+        self._spk_js = speaker_js(site)
+        self._spk_ctx = None
+        self._spk_next = 0.0
         self._thread = threading.Thread(target=self._run, name="listen-tab", daemon=True)
         #: `on_frame(frame_bytes, info)` for each screen sample (D1783); set
         #: by the session; `_screen` its sampler (`browser_screen`).
@@ -852,6 +1028,41 @@ class TabSource:
         self._eval(START_JS)
         return True
 
+    def _speakers(self) -> dict | None:
+        """The page's own word on who speaks and who is in the call (D1787),
+        from the site's adapter in an ISOLATED world of the top frame (made
+        again after a navigation, at most every 2 s). None: no adapter, or
+        not now. Never breaks the audio."""
+        if not self._spk_js:
+            return None
+        try:
+            expr = SPEAKER_TAKE_JS
+            if self._spk_ctx is None:
+                if time.time() < self._spk_next:
+                    return None
+                self._spk_next = time.time() + 2.0
+                tree = self.owner.devtools(self.vid, "Page.getFrameTree", {}, timeout=5.0)
+                fid = ((tree.get("frameTree") or {}).get("frame") or {}).get("id")
+                if not fid:
+                    return None
+                world = self.owner.devtools(self.vid, "Page.createIsolatedWorld",
+                                            {"frameId": fid, "worldName": "fr-listen-speakers"}, timeout=5.0)
+                self._spk_ctx = world.get("executionContextId")
+                if not isinstance(self._spk_ctx, int):
+                    self._spk_ctx = None
+                    return None
+                expr = self._spk_js
+            got = self.owner.devtools(self.vid, "Runtime.evaluate", {"expression": expr, "returnByValue": True,
+                                                                     "contextId": self._spk_ctx}, timeout=5.0)
+            value = (got.get("result") or {}).get("value")
+            if "exceptionDetails" in got or not isinstance(value, dict):
+                self._spk_ctx = None
+                return None
+            return value
+        except Exception:  # noqa: BLE001 — the world went with a navigation: made again later
+            self._spk_ctx = None
+            return None
+
     def _run(self) -> None:
         misses = 0
         last_log = 0.0
@@ -865,9 +1076,13 @@ class TabSource:
                 value = (got.get("result") or {}).get("value")
                 if not isinstance(value, dict) or "exceptionDetails" in got:
                     self._started = False  # a new document: start it again
+                    self._spk_ctx = None
                 else:
                     misses = 0
                     pcm = value.pop("pcm", "") or ""
+                    spk = self._speakers()
+                    if spk is not None:
+                        value["spk"] = spk
                     if self._info is not None:
                         self._info(value)
                     if time.time() - last_log > 10:
@@ -895,6 +1110,12 @@ class TabSource:
             try:
                 self._eval(STOP_JS)
             except Exception:  # noqa: BLE001 — the page may be gone already
+                pass
+        if self._spk_ctx is not None:
+            try:
+                self.owner.devtools(self.vid, "Runtime.evaluate", {"expression": SPEAKER_STOP_JS,
+                                                                   "contextId": self._spk_ctx}, timeout=3.0)
+            except Exception:  # noqa: BLE001 — gone with the page
                 pass
         if self._screen is not None:
             self._screen.stop()
@@ -1160,6 +1381,12 @@ class Session:
         self._audio_text_at = 0.0
         self._captions_at = 0.0
         self._speaker: tuple = ("", 0.0)
+        #: Who speaks, from the page's adapter (D1787): (t, [names]) changes,
+        #: the names speaking now, the person's own name.
+        self._timeline: deque = deque(maxlen=4000)
+        self._speaking: list = []
+        self._me = ""
+        self._has_speakers = speaker_js(self.site) is not None
         self.you_muted = False
         self._live_sent = None
 
@@ -1245,12 +1472,62 @@ class Session:
         caps = info.get("caps")
         if isinstance(caps, list) and caps:
             self._captions(caps)
+        spk = info.get("spk")
+        if isinstance(spk, dict):
+            self._on_speakers(spk)
         with self._lock:
             self._tab_info = {k: info.get(k) for k in ("taps", "remote", "els", "ctx", "cap")}
             self._tab_info["diag"] = summary(info)
             # Muted in the call: the page sends audio but none of its own
             # microphone tracks is live and enabled.
             self.you_muted = bool(sending) and not live
+
+    def _on_speakers(self, spk: dict) -> None:
+        """The page's word on who speaks (a timeline of changes) and who
+        joined or left (lines "Sina joined", who "Call"), D1787."""
+        def names(v) -> list:
+            return [n for n in (_clean(x)[:60] for x in (v if isinstance(v, list) else [])[:8]) if n]
+
+        with self._lock:
+            for row in (spk.get("tl") or [])[:400]:
+                if isinstance(row, list) and len(row) >= 2 and _num(row[0]) is not None:
+                    self._timeline.append((float(row[0]), names(row[1])))
+            self._speaking = names(spk.get("now"))
+            me = _clean(spk.get("me"))[:60]
+            if me:
+                self._me = me
+        if self._closed or self._hard:
+            return
+        for kind, verb in (("joined", "joined"), ("left", "left")):
+            for row in (spk.get(kind) or [])[:50]:
+                if not (isinstance(row, list) and len(row) == 2 and _num(row[0]) is not None):
+                    continue
+                name = _clean(row[1])[:60]
+                if name:
+                    self._add({"t": round(float(row[0]), 2), "who": WHO_CALL, "text": "%s %s" % (name, verb),
+                               "final": True, "event": kind, "speaker": name}, WHO_CALL)
+
+    def _who_spoke(self, a: float, b: float) -> str | None:
+        """The name for an "Others" line heard over [a, b] (epoch seconds):
+        whoever the page marked speaking for most of it; else the captions'
+        last speaker; else "Someone" once the page has named anyone; else None."""
+        now = time.time()
+        if b > now + 1 or now - b > 8:   # the audio clock drifted: the line just ended
+            dur = max(0.5, b - a)
+            b = now - 0.5
+            a = b - dur
+        with self._lock:
+            name = dominant(self._timeline, a, b)
+            cap, at = self._speaker
+        if name:
+            return name
+        if cap and now - at < SPEAKER_S:
+            return cap
+        # "Someone" only once the page has named a speaker in this call: an
+        # adapter that finds nothing on the page leaves the plain "Others".
+        with self._lock:
+            told = any(names for _, names in self._timeline)
+        return SOMEONE if self._has_speakers and told else None
 
     def _captions(self, events: list) -> None:
         """Lines from the call's own captions (D1787): while the audio gives
@@ -1289,19 +1566,21 @@ class Session:
         with self._lock:
             levels = {who: meter(self._level.get(who, 0.0)) for who in (WHO_TAB, WHO_MIC)}
             self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
-            finals = [dict(s) for s in list(self.segments)[-3:]]
+            finals = [dict(s) for s in list(self.segments) if s["who"] != WHO_CALL][-3:]
             partial = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
             heard = {who: self._voiced_at[who] is not None for who in (WHO_TAB, WHO_MIC)}
             info = dict(self._tab_info)
             muted = self.you_muted
             used = time.time() - self._captions_at < CAPTIONS_USED_S
+            speaking = self._speaking[0] if self._speaking else None
         lines = [dict({"who": s["who"], "text": s["text"][:200], "final": bool(s["final"])},
-                      **({"speaker": s["speaker"]} if s.get("speaker") else {})) for s in (finals + partial)][-3:]
+                      **({"speaker": s["speaker"]} if s.get("speaker") else {}))
+                 for s in (finals + partial) if s["who"] != WHO_CALL][-3:]
         cap = info.get("cap") if info.get("cap") in ("none", "off", "on", "lines") else "none"
         return {"others": levels[WHO_TAB], "you": 0.0 if muted else levels[WHO_MIC],
                 "heard_others": heard[WHO_TAB], "heard_you": heard[WHO_MIC],
                 "you_muted": muted, "you_on": WHO_MIC in self._recs, "sources": info.get("taps") or 0,
-                "since": self.started, "lines": lines, "captions": "used" if used else cap,
+                "since": self.started, "lines": lines, "captions": "used" if used else cap, "speaking": speaking,
                 "diag": info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""}}
 
     def _live_loop(self) -> None:
@@ -1397,10 +1676,10 @@ class Session:
         if who == WHO_TAB:
             with self._lock:
                 self._audio_text_at = time.time()
-                name, at = self._speaker
-                if name and time.time() - at < SPEAKER_S:
-                    seg["speaker"] = name   # the captions named who speaks (D1787)
                 self.partial.pop("captions", None)
+            name = self._who_spoke(t, self._clock0.get(who, self.started) + max(start_s, end_s))
+            if name:
+                seg["speaker"] = name   # the page named who speaks (D1787)
         self._add(seg, who)
 
     def _add(self, seg: dict, key: str) -> None:
@@ -1444,12 +1723,13 @@ class Session:
             with open(path, "a", encoding="utf-8") as fh:
                 if fresh:
                     fh.write("# Call on %s, %s\n\n" % (self.site, time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started))))
+                stamp = time.strftime("%H:%M:%S", time.localtime(seg["t"]))
                 if seg.get("kind") == "screen":
-                    fh.write("- %s _screen changed_\n" % time.strftime("%H:%M:%S", time.localtime(seg["t"])))
+                    fh.write("- %s _screen changed_\n" % stamp)
+                elif seg.get("event"):
+                    fh.write("- %s _%s_\n" % (stamp, seg["text"].replace("\n", " ")))
                 else:
-                    who = seg["who"] + (" · " + seg["speaker"] if seg.get("speaker") else "")
-                    fh.write("- %s **%s:** %s\n" % (time.strftime("%H:%M:%S", time.localtime(seg["t"])),
-                                                     who, seg["text"].replace("\n", " ")))
+                    fh.write("- %s **%s:** %s\n" % (stamp, seg.get("speaker") or seg["who"], seg["text"].replace("\n", " ")))
             self.file = path
         except OSError:
             logger.info("listen: the transcript file could not be written")
@@ -1523,11 +1803,15 @@ class Session:
         sent then), the transcript file, its first and last final lines'
         times, how many, and the speakers the call's captions named."""
         with self._lock:
-            spoken = [s for s in self.segments if s.get("kind") != "screen"]
+            spoken = [s for s in self.segments if s.get("who") in (WHO_TAB, WHO_MIC)]
+            me = getattr(self, "_me", "") or ""
             speakers = []
-            for s in spoken:
+            # Names the call gave: who spoke, and who joined (D1787).
+            for s in self.segments:
                 name = s.get("speaker")
-                if name and name not in speakers:
+                if s.get("who") == WHO_MIC or (s.get("who") == WHO_CALL and s.get("event") != "joined"):
+                    continue
+                if name and name not in ("Someone", me) and name not in speakers:
                     speakers.append(name)
         return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
                 "profile": self.profile, "lines": len(spoken),

@@ -165,6 +165,8 @@ export type BrowserNativeEvent =
       captions: ListenCaptions;
       /** The capture's few facts for the view's Details (D1787). */
       diag: ListenDiag;
+      /** Who the page marks speaking now (D1787), or null. */
+      speaking: string | null;
     }
   /** The page entered (`on`) or left its own full screen, a video's
    *  (D1784): the suggestion pills on the page step aside while it is. */
@@ -349,6 +351,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
           captured: dg.captured === true,
           way: typeof dg.way === "string" ? dg.way.slice(0, 40) : "",
         },
+        speaking: typeof d.speaking === "string" && d.speaking ? d.speaking.slice(0, 60) : null,
       };
     }
     case "drive":

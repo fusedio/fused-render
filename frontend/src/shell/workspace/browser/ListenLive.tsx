@@ -34,12 +34,16 @@ export interface PanelListen {
 
 const STOPPED_MS = 2500;
 
-function Level({ who, level, note }: { who: string; level: number; note: string | null }) {
-  // Quiet is a flat empty track; a note ("muted", "off") replaces it.
+function Level({ who, level, note, speaker }: { who: string; level: number; note: string | null; speaker?: string | null }) {
+  // Quiet is a flat empty track; a note ("muted", "off") replaces it. The
+  // page's current speaker sits beside "Others" (D1787).
   const live = level >= 0.15;
   return (
-    <span className={"listen-live-level" + (live ? " is-live" : "")} aria-label={`${who}: ${note ?? (live ? "heard now" : "quiet")}`}>
-      <span className="listen-live-who">{who}</span>
+    <span className={"listen-live-level" + (live ? " is-live" : "")} aria-label={`${who}${speaker ? ` (${speaker})` : ""}: ${note ?? (live ? "heard now" : "quiet")}`}>
+      <span className="listen-live-who">
+        {who}
+        {speaker ? <span className="listen-live-speaker"> · {speaker}</span> : null}
+      </span>
       {note ? (
         <span className="listen-live-note">{note}</span>
       ) : (
@@ -149,7 +153,7 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
       {open && (
         <div className="listen-live-body">
           <div className="listen-live-levels">
-            <Level who="Others" level={pic?.others ?? 0} note={null} />
+            <Level who="Others" level={pic?.others ?? 0} note={null} speaker={pic?.speaking ?? null} />
             <Level who="You" level={pic?.you ?? 0} note={youNote} />
           </div>
           <Lines pic={pic} />

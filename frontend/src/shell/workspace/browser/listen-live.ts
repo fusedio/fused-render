@@ -33,6 +33,8 @@ export interface ListenLive {
   captions: ListenCaptions;
   /** The capture's few facts, for Details (D1787). */
   diag: ListenDiag;
+  /** Who the page marks speaking now (D1787), or null. */
+  speaking: string | null;
 }
 
 const live = new Map<string, ListenLive>();
