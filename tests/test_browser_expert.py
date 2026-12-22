@@ -46,6 +46,7 @@ def test_notes_come_on_the_first_call_on_a_site_and_on_each_move(monkeypatch):
 def test_the_browser_expert_is_seeded_only_with_browser_tabs(monkeypatch, tmp_path):
     from fused_render.shell import prefs
 
+    monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setenv("FUSED_RENDER_CANVASES_DIR", str(tmp_path / "canvas"))
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
     monkeypatch.setattr(prefs, "browser_tabs_enabled", lambda: False)
@@ -64,10 +65,23 @@ def test_the_browser_expert_is_seeded_only_with_browser_tabs(monkeypatch, tmp_pa
 def test_browser_tabs_alone_seeds_the_browser_expert_only(monkeypatch, tmp_path):
     from fused_render.shell import prefs
 
+    monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
     monkeypatch.setattr(prefs, "browser_tabs_enabled", lambda: True)
     seed.seed()
     assert [s.name for s in store.all()] == ["Browser"]
+
+
+@needs_git
+def test_no_browser_expert_where_the_chat_has_no_browser_tools(monkeypatch, tmp_path):
+    """Browser tabs on Linux have no chat tools, so the expert is not seeded."""
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    monkeypatch.setattr(prefs, "browser_tabs_enabled", lambda: True)
+    seed.seed()
+    assert store.all() == []
 
 
 @needs_git

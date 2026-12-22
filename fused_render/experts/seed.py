@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 
 from fused_render.experts import history, paths, store
@@ -181,7 +182,10 @@ def _seed() -> None:
     from fused_render import canvases
     from fused_render.shell import prefs
 
-    gates = {"canvases": prefs.canvases_enabled(), "browser_tabs": prefs.browser_tabs_enabled()}
+    # The Browser expert works through the chat's browser tools (macOS only):
+    # where Browser tabs run without them (Linux) it would have nothing to do.
+    gates = {"canvases": prefs.canvases_enabled(),
+             "browser_tabs": prefs.browser_tabs_enabled() and sys.platform == "darwin"}
 
     def gate_on(key: str) -> bool:
         man = hm.read_json(os.path.join(SHIPPED, key, "expert.json"), {})

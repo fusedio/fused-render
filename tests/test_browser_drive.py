@@ -353,10 +353,94 @@ def test_a_bound_chat_goes_to_its_tab_until_it_closes():
     with pytest.raises(drive.Refused) as exc:
         drive._bound_tab(_main, "s1", "click")
     assert exc.value.status == 409 and str(exc.value) == drive.GONE
-    assert "s1" not in drive._BOUND                              # the next open binds anew
+    assert drive._bound_tab(_main, "s1", "open") is None         # the next open binds anew
     drive._bind("s1", drive._Tab(owner, "w1", _main))
     owner.views.clear()
     assert drive._bound_tab(_main, "s1", "open") is None
+
+
+class _Reached(Exception):
+    """`run` settled on a tab."""
+
+
+def _landing(monkeypatch, owner, on_screen, chat_tabs=None):
+    """`run` up to the tab it settles on -> that tab's view id."""
+    chat_tabs = chat_tabs or {}
+    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(owner, on_screen, main))
+    monkeypatch.setattr(drive, "_chat_tab", lambda main, chat: (
+        drive._Tab(owner, chat_tabs[chat], main) if chat in chat_tabs else None))
+    monkeypatch.setattr(drive, "_open_new", lambda main, url: drive._Tab(owner, "new", main))
+    monkeypatch.setattr(drive, "_with_page", lambda tab: tab)
+    monkeypatch.setattr(drive, "_another_chats", lambda tab, chat: False)
+
+    def land(op, **args):
+        def reached(self, chat=""):
+            raise _Reached(self.vid)
+        monkeypatch.setattr(drive._Tab, "mark", reached)
+        with pytest.raises(_Reached) as exc:
+            drive.run({"op": op, "chat": "s1", **args}, main=_main, own_origin="")
+        return str(exc.value)
+    owner.take_person_log = lambda vid: []
+    return land
+
+
+def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
+    drive._BOUND.clear()
+    drive._LOST.clear()
+    owner = _Owner({"w1", "mail"})
+    land = _landing(monkeypatch, owner, "mail")
+    assert land("read") == "mail"                                # never bound: the tab on screen
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    owner.views.discard("w1")
+    for op in ("read", "read", "back"):                          # a retry is refused as the first was
+        with pytest.raises(drive.Refused) as exc:
+            drive.run({"op": op, "chat": "s1"}, main=_main, own_origin="")
+        assert str(exc.value) == drive.GONE
+    assert land("open", url="https://a.test/") == "new"          # not loaded over the tab on screen
+    with pytest.raises(drive.Refused):                           # that open never finished: still no tab
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+    owner.views.add("new")
+    for i in range(drive.MAX_BOUND + 1):                         # however many chats came since
+        drive._bind("n%d" % i, drive._Tab(owner, "new", _main))
+    with pytest.raises(drive.Refused):
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+    drive._bind("s1", drive._Tab(owner, "new", _main))
+    assert land("read") == "new"
+    drive._BOUND.pop("s1")                                       # another chat took it (`use_tab`)
+    drive._TAKEN.add("s1")
+    for said in (drive.TAKEN, drive.GONE, drive.GONE):
+        with pytest.raises(drive.Refused) as exc:
+            drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+        assert str(exc.value) == said
+    assert land("open", url="https://a.test/") == "new"
+    drive._BOUND.clear()
+    drive._LOST.clear()
+
+
+def test_a_chat_whose_tab_closed_may_return_to_the_tab_it_started_on(monkeypatch):
+    drive._BOUND.clear()
+    drive._LOST.clear()
+    owner = _Owner({"home", "mail"})
+    land = _landing(monkeypatch, owner, "mail", {"s1": "home"})
+    drive._bind("s1", drive._Tab(owner, "w1", _main))
+    with pytest.raises(drive.Refused):
+        drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+    assert land("read") == "home"
+    drive._BOUND.clear()
+    drive._LOST.clear()
+
+
+def test_a_new_tab_is_never_the_one_already_on_screen(monkeypatch):
+    owner, other = _Owner({"mail"}), _Owner({"bank"})
+    ids = iter([["mail"], ["mail"], ["mail"], ["mail", "new"]])   # the host takes a moment to make it
+    owner.view_ids = lambda: next(ids)
+    owner.open_shown = lambda url: True
+    monkeypatch.setattr(drive, "_front_window", lambda: owner)
+    # The person went to another window meanwhile.
+    monkeypatch.setattr(drive, "_find_tab", lambda main: drive._Tab(other, "bank", main))
+    monkeypatch.setattr(drive.time, "sleep", lambda s: None)
+    tab = drive._open_new(_main, "https://a.test/")
+    assert tab.owner is owner and tab.vid == "new"
 
 
 def test_bindings_are_capped_oldest_first():
@@ -904,3 +988,91 @@ def test_the_code_rule_is_in_the_tools_and_the_system_prompt(monkeypatch, tmp_pa
     assert schemas["browser_type"]["inputSchema"]["properties"]["user_asked"]["type"] == "boolean"
     _agent2, prompt = _argv_prompt(monkeypatch, tmp_path, True)
     assert "one-time code or PIN field" in prompt and "user_asked: true" in prompt
+
+
+# ---- Copilot and Cursor (`--no-approve`: their host's card asks, D1765) ---------------------
+
+
+def _no_approve_call(tmp_path, stub, env=None):
+    import sys
+
+    from test_claude_terminal_tools import SERVER, MCPServer
+
+    perm = tmp_path / "perm"
+    perm.mkdir(exist_ok=True)
+    s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
+                  env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
+                       "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
+    try:
+        s.initialize()
+        res = s.call("tools/call", {"name": "browser_click", "arguments": {"ref": "sb1"}})["result"]
+        assert list(perm.iterdir()) == []     # the server raises no card of its own
+        return res
+    finally:
+        s.close()
+
+
+def test_under_no_approve_a_call_runs_and_names_the_minted_chat(tmp_path):
+    """The host asked already, or its mode asks nothing. A fresh chat's session id is the agent's own,
+    announced on the host's init row."""
+    (tmp_path / "out.jsonl").write_text(json.dumps(
+        {"type": "system", "subtype": "init", "session_id": "minted-1"}) + "\n")
+    stub = _Stub()
+    try:
+        assert not _no_approve_call(tmp_path, stub).get("isError")
+        assert [r[2] for r in stub.requests] == [{"op": "click", "ref": "sb1", "chat": "minted-1"}]
+    finally:
+        stub.close()
+
+
+@pytest.mark.parametrize("rows", [None, "", '{"type": "system", "subtype": "init"}\nnot json\n'])
+def test_under_no_approve_a_call_with_no_known_chat_is_refused(tmp_path, rows):
+    if rows is not None:
+        (tmp_path / "out.jsonl").write_text(rows)
+    stub = _Stub()
+    try:
+        res = _no_approve_call(tmp_path, stub)
+        assert res["isError"] and "could not be matched" in res["content"][0]["text"]
+        assert stub.requests == []
+    finally:
+        stub.close()
+
+
+def test_under_no_approve_an_unattended_run_never_drives_the_browser(tmp_path):
+    stub = _Stub()
+    try:
+        res = _no_approve_call(tmp_path, stub, env={"FUSED_EXPERT_UNATTENDED": "1"})
+        assert res["isError"] and "Nobody" in res["content"][0]["text"]
+        assert stub.requests == []
+    finally:
+        stub.close()
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("backend", ["copilot", "cursor"])
+def test_copilot_and_cursor_are_offered_the_browser_and_told_of_it(tmp_path, monkeypatch, backend, on):
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: on)
+    monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
+    monkeypatch.setattr(agent, "_%s_bin" % backend, lambda: "/bin/" + backend)
+    target = tmp_path / "notes"
+    target.mkdir()
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    getattr(agent, "_%s_argv" % backend)(str(run_dir), False, None, "sess-1", "", "", [], str(target))
+    server = json.load(open(run_dir / "mcp.json"))["mcpServers"][agent.PERMISSION_SERVER]
+    assert "--no-approve" in server["args"]
+    assert server["env"].get("FUSED_RENDER_BROWSER_ORIGIN") == ("http://127.0.0.1:1777" if on else None)
+    assert server["env"].get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if on else None)
+    prompt, name = {
+        "copilot": (run_dir / "plugin" / "agents" / "fused.agent.md", "fused_render-browser_open"),
+        "cursor": (run_dir / agent._CURSOR_INSTRUCTIONS, "(browser_open,"),
+    }[backend]
+    text = prompt.read_text()
+    assert (name in text) is on and "mcp__fused_render__browser" not in text
+
+
+def test_screenshot_description_says_only_when_needed():
+    from fused_render.claude_agent import permission_server as ps
+    d = next(s for s in ps.BROWSER_SCHEMAS if s["name"] == "browser_screenshot")["description"]
+    assert "only when the answer depends on how the page looks" in d and "at most one per step" in d

@@ -56,11 +56,12 @@ export type ProfileDialogReq =
 
 // ---- Add / Edit --------------------------------------------------------------
 
-function ColourSwatches({ value, onChange, labelId }: { value: string; onChange: (c: string) => void; labelId: string }) {
+function ColourSwatches({ value, onChange, labelId, disabled }: { value: string; onChange: (c: string) => void; labelId: string; disabled?: boolean }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const at = Math.max(0, BROWSER_PROFILE_COLOURS.indexOf(value as (typeof BROWSER_PROFILE_COLOURS)[number]));
   // A radio group's keys: the arrows move the pick (and the focus) along.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
@@ -70,7 +71,7 @@ function ColourSwatches({ value, onChange, labelId }: { value: string; onChange:
     refs.current[next]?.focus();
   };
   return (
-    <div role="radiogroup" aria-labelledby={labelId} className="browser-profile-swatches" onKeyDown={onKey}>
+    <div role="radiogroup" aria-labelledby={labelId} aria-disabled={disabled || undefined} className="browser-profile-swatches" onKeyDown={onKey}>
       {BROWSER_PROFILE_COLOURS.map((c, i) => (
         <button
           key={c}
@@ -82,10 +83,11 @@ function ColourSwatches({ value, onChange, labelId }: { value: string; onChange:
           aria-checked={c === value}
           aria-label={c}
           title={c}
+          disabled={disabled}
           tabIndex={i === at ? 0 : -1}
           className="browser-profile-swatch"
           style={{ background: profileHue(c) }}
-          onClick={() => onChange(c)}
+          onClick={() => !disabled && onChange(c)}
         />
       ))}
     </div>
@@ -112,7 +114,12 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
   const [sources, setSources] = useState<SigninSource[] | null>(null);
   const [srcKey, setSrcKey] = useState("");
   const source = sources?.find((s) => `${s.kind}:${s.id}` === srcKey) ?? null;
+  // The profile has been made (Add mode) but the import failed; a retry runs
+  // only the import. Name and colour are then locked — they are already saved,
+  // so a later edit must not be silently dropped — and the name is not
+  // re-validated against the profile we just made.
   const created = useRef<BrowserProfile | null>(null);
+  const [made, setMade] = useState(false);
   useEffect(() => {
     if (!adding) return;
     let live = true;
@@ -128,22 +135,28 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
   const save = async () => {
     if (busy) return;
     const v = name.trim().slice(0, PROFILE_NAME_MAX);
-    const problem = nameProblem(v, others);
-    if (problem) {
-      setError(problem);
-      return;
+    // Skip name validation on a retry: the profile is already made, its name is
+    // locked, and `others` would otherwise flag it as a duplicate of itself.
+    if (!made) {
+      const problem = nameProblem(v, others);
+      if (problem) {
+        setError(problem);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
     try {
-      // Made once: a retry after an import error re-runs only the import, so
-      // the name does not collide with the just-made profile.
+      // Made once: a retry after an import error re-runs only the import.
       const saved =
         created.current ??
         (profile
           ? await editProfile(profile.id, { ...(v !== profile.name ? { name: v } : {}), ...(colour !== profile.colour ? { colour } : {}) })
           : await addProfile(v, colour));
-      if (adding) created.current = saved;
+      if (adding && !created.current) {
+        created.current = saved;
+        setMade(true); // lock name/colour: they are saved now
+      }
       if (adding && source) await copySignins(saved.id, source);
       onClose(saved);
     } catch (err) {
@@ -180,6 +193,7 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
                   placeholder="Work"
                   autoComplete="off"
                   spellCheck={false}
+                  disabled={busy || made}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? errorId : undefined}
                   onChange={(e) => {
@@ -193,7 +207,7 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               <span id={colourId} className="text-sm font-medium">
                 Colour
               </span>
-              <ColourSwatches value={colour} onChange={setColour} labelId={colourId} />
+              <ColourSwatches value={colour} onChange={setColour} labelId={colourId} disabled={busy || made} />
             </div>
             {adding && (
               <div className="flex flex-col gap-1.5">
@@ -227,7 +241,7 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? (source ? "Importing…" : "Creating…") : profile ? "Save" : source ? "Create & import" : "Create"}
+              {busy ? (made || source ? "Importing…" : "Creating…") : made ? "Retry import" : profile ? "Save" : source ? "Create & import" : "Create"}
             </Button>
           </DialogFooter>
         </form>

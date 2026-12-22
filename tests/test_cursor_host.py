@@ -523,6 +523,21 @@ def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start)
     assert _card(s4)["tool"] == "Bash"
 
 
+def test_a_browser_call_asks_as_any_tool_does_and_not_in_auto(start):
+    """D1765: the browser tools follow the mode, like a shell command or `terminal_send`."""
+    s = start(fake_args=["--perm-mcp", "fused_render:browser_click"])
+    s.say("click")
+    card = _card(s)
+    assert card["tool"] == "mcp__fused_render__browser_click" and card["tool_use_id"]
+    s.decide(card["id"], decision="deny")
+    s.wait_results(1)
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "reject-once"}]
+    s2 = start(fake_args=["--perm-mcp", "fused_render:browser_click"], cli_mode="auto")
+    s2.say("click")
+    s2.wait_results(1)
+    assert s2.perm_requests() == []
+
+
 def test_an_unattended_learning_run_denies_a_card_it_would_park(start):
     """An expert's learning run (`policy_env` FUSED_EXPERT_UNATTENDED): nobody is there, so a card the mode would
     park is a deny at once; what the mode allows by itself (Auto: everything) is still allowed."""

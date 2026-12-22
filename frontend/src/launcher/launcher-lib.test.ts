@@ -19,6 +19,7 @@ import {
   typeLabel,
   listIsEmpty,
   orderRows,
+  webUrlRow,
   parentPath,
   rowGlyph,
   rowHint,
@@ -358,5 +359,23 @@ describe("filterChoices", () => {
     expect(filterChoices(":fi ")).toBeNull();
     expect(filterChoices("foo")).toBeNull();
     expect(filterChoices(" :f")).toBeNull();
+  });
+});
+
+describe("webUrlRow (cmd+K paste a URL)", () => {
+  test("a bare domain or a full URL becomes a browser row", () => {
+    expect(webUrlRow("example.com")?.url).toBe("https://example.com");
+    expect(webUrlRow("https://foo.bar/baz?q=1")?.url).toBe("https://foo.bar/baz?q=1");
+    expect(webUrlRow("sub.domain.co.uk/path")?.url).toBe("https://sub.domain.co.uk/path");
+    const r = webUrlRow("github.com");
+    expect(r?.kind).toBe("weburl");
+    expect(r?.subtitle).toBe("Open in browser");
+  });
+  test("a plain word or a phrase is not a URL", () => {
+    expect(webUrlRow("hello")).toBeNull();
+    expect(webUrlRow("open my tasks")).toBeNull();
+    expect(webUrlRow("localhost")).toBeNull(); // no dot, no scheme
+    expect(webUrlRow("")).toBeNull();
+    expect(webUrlRow("a b.com")).toBeNull(); // has a space
   });
 });
