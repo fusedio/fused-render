@@ -15970,3 +15970,20 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-36 A host says what it can do.** The native `hello` carries `caps`
+  (`fused_render/browser_caps.py`), five booleans: `drive` (the chat's
+  `browser_*` tools act on its tabs), `listen` (a tab's call can be heard and
+  a recogniser runs on this machine), `perm` (it answers `perm`, BT-31),
+  `media` (pages can use the camera and microphone) and `share` (pages can
+  share the screen). A key not said is false; no hello, or no native host, is
+  all false. The UI draws only what they allow, with no disabled control and
+  no word about it: `listen` the ear, the "Listening" pill, the live view and
+  the call cards (BT-26, BT-34); `perm` the site-permissions control with its
+  remembered-Allow line; `media` the in-use marks; `share` the sharing mark;
+  `drive` the driven mark and every suggestion pill (BT-25, BT-29). The macOS
+  Chromium host has all five, `listen` only where the recogniser runs; it asks
+  that off the main thread and says hello again if the answer differs. The
+  Linux WebKitGTK host has at most `media` and `share`. `GET /api/prefs`
+  `browser.listen` says the same of this machine; Settings draws "Remember
+  voices across calls" and "Call lookups" only when it is true (D1810).
