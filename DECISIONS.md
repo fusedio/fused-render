@@ -6399,7 +6399,7 @@ Amends D1745.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1786, D1782, D1783.
+Amended by D1786, D1782, D1783, D1792.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
@@ -6421,6 +6421,7 @@ Amended by D1782, D1784.
 
 ## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
 Amends D1780, D1781.
+Amended by D1791.
 - **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
 
@@ -6433,3 +6434,13 @@ Amends D1781.
 Amends D1780.
 - **Decision.** With the right panel closed, a browser tab's page shows the pills its row would (the site's, a call's, or a start page's patterns) as a small stack at the slot's right edge, vertically centred, folding to one handle after 4 s without hover. A press opens the panel on the chat bound to the tab (its `chat=`) and sends the pill there as the next message, or starts a web chat on the tab. Never with the panel open, over the page's own full screen, on a sign-in page, or on a site hidden this window session. The stack is a child of the tab document's <body>, so the host cuts a hole for it (occluders.ts); nothing is injected into the web page.
 - **Why.** Owner, 2026-12-22: pills "shown everywhere … as soon as page loads", unobtrusive on the right during a call; the panel is often closed.
+
+## D1791: A question on a call that the person's files could answer is answered by the tab's chat, shown in a card over the page (2026-12-23)
+Amends D1782.
+- **Decision.** After BT-27's detector, haiku says whether it is a real question and whether the person's files could answer it. For yes or maybe a card goes up at once and a tagged turn ("From the call") runs in the tab's bound chat (a new one when none) asking for 3 short lines with the source or "NO ANSWER". One call turn at a time; a person's own turn is never interrupted; 90 s stale limit; 12 turns an hour. The backend drives it through /api/tasks, so it works with the panel closed.
+- **Why.** Owner, 2026-12-22, on a live call: questions "I have knowledge of" shown "in another overlay … and in chat". A chat turn reaches the workspace and past chats; a pill alone cannot.
+
+## D1792: When a call's listening ends, its chat writes meeting notes and the app saves them beside the transcript (2026-12-23)
+Amends D1781.
+- **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
+- **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.

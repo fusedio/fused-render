@@ -1514,7 +1514,25 @@ class Session:
             self.partial.clear()
         logger.info("listen: tab %s off (%s)", self.vid, reason)
         self._tell()
-        _publish({"type": "state", "tab": self.key(), "site": self.site, "state": OFF})
+        _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},
+                      **self.ended_facts(reason, hard)))
+
+    def ended_facts(self, reason: str, hard: bool) -> dict:
+        """What the OFF event carries for the meeting notes (D1792): why it
+        ended, whether listening was no longer allowed (``hard``: nothing is
+        sent then), the transcript file, its first and last final lines'
+        times, how many, and the speakers the call's captions named."""
+        with self._lock:
+            spoken = [s for s in self.segments if s.get("kind") != "screen"]
+            speakers = []
+            for s in spoken:
+                name = s.get("speaker")
+                if name and name not in speakers:
+                    speakers.append(name)
+        return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
+                "profile": self.profile, "lines": len(spoken),
+                "first_t": spoken[0]["t"] if spoken else None, "last_t": spoken[-1]["t"] if spoken else None,
+                "speakers": speakers[:20]}
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -1584,12 +1602,17 @@ def start(owner, vid: str, by: str = "person") -> dict:
     _ensure_watch()
     session._set(STARTING, None)
     try:
-        # The call's suggestion pills hear its lines from now on (D1782).
-        from fused_render import browser_live_pills
+        # The call's suggestion pills hear its lines from now on (D1782),
+        # its questions may be answered (D1791) and its end makes notes
+        # (D1792); the window is remembered for their events.
+        from fused_render import browser_call_answers, browser_call_chat, browser_call_notes, browser_live_pills
 
+        browser_call_chat.remember_owner(owner, vid, state.get("chat"))
         browser_live_pills.ensure()
-    except Exception:  # noqa: BLE001 — no pills is fine, listening goes on
-        logger.debug("listen: call pills not installed", exc_info=True)
+        browser_call_answers.ensure()
+        browser_call_notes.ensure()
+    except Exception:  # noqa: BLE001 — none of them is needed to listen
+        logger.debug("listen: call helpers not installed", exc_info=True)
     try:
         session.start()
     except Exception:  # noqa: BLE001 — a broken start is an error line, not a crash
@@ -1646,9 +1669,10 @@ def _watch() -> None:
         try:
             stop_if_disabled()
             # …and the call's pills, when their own switch went off (D1782).
-            live = sys.modules.get("fused_render.browser_live_pills")
-            if live is not None:
-                live.stop_if_disabled()
+            for name in ("fused_render.browser_live_pills", "fused_render.browser_call_answers"):
+                mod = sys.modules.get(name)
+                if mod is not None:
+                    mod.stop_if_disabled()   # …and the call's answers (D1791)
         except Exception:  # noqa: BLE001 — the watchdog never dies on one bad read
             logger.debug("listen: watchdog step failed", exc_info=True)
 

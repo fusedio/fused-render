@@ -15716,3 +15716,51 @@ nothing of this section is drawn.
   Hidden, it asks for nothing. The stack is drawn by the tab's own document
   outside the slot, so the host's occlusion walk cuts a hole for each pill
   (BT-6); nothing is ever put into the web page (D1784).
+
+- **BT-34 Answers on calls.** With Preferences → "Answer questions on
+  calls" on (under Browser tabs; on by default, in force only with
+  Suggestion pills, Listen to calls and Suggestions from calls on), while a
+  tab's Listen switch is on, a line from the others that BT-27's detector
+  takes for a question waits 2 s, then the small model (one call at a time,
+  10 s apart, 30 an hour) says whether it is a real question, restates it in
+  one line, and whether the person's own files, notes, earlier chats or
+  open tabs could answer it (yes / maybe / no). "No" does nothing more. For
+  yes or maybe a card shows at once at the top-right of the tab's page:
+  "<Name> asked" (the call's captions' name, else "Someone") and the
+  question; a turn starts in the chat bound to the tab (with none, a new
+  chat in the tab's profile folder, then bound to the tab), its message
+  tagged "From the call", asking for at most 3 short lines from the
+  workspace, notes and earlier chats with where it came from, or "NO
+  ANSWER", with the last minute of transcript as untrusted context; the
+  chat's normal tools and approvals apply. The reply fills the card (Copy,
+  Open in chat, ×); "NO ANSWER" says "Nothing in your files on this" and
+  fades; waiting on an approval says so. One call turn at a time, at most
+  two waiting (the oldest gives way), one not started within 90 s skipped;
+  a turn the person started is never interrupted (the question waits, then
+  is skipped); the same question within 5 min is asked once; 12 turns an
+  hour. At most two cards open (one on a short slot); an answer folds into
+  a small handle after 40 s unless hovered. Never over the page's full
+  screen; nothing takes the keyboard; the panel open or closed alike (the
+  chat shows the turn itself). Privacy: transcript text reaches the small
+  model and the chat only while that tab's switch and every one of those
+  preferences are on, checked again before each send; any of them going off
+  drops kept lines, waiting questions and cards at once (D1791).
+
+- **BT-35 Meeting notes.** With Preferences → "Meeting notes after calls"
+  on (under Browser tabs; on by default, in force with Listen to calls on),
+  a tab's listening ending after at least 2 minutes of transcript (the
+  person's Stop, the tab closing or leaving the call's page; a preference
+  turned off is no end and sends nothing) writes the notes file at once,
+  `<date>-<site>-notes.md` beside the call's transcript, its first line
+  linking to it: the outline (duration, who was there, the questions asked)
+  and "Summary pending". Then one turn in the tab's chat (a new one in the
+  profile folder when none), tagged "From the call", asks for the notes
+  from the transcript: a title line, Summary (3-6 points), Decisions,
+  Action items (owner → task), Open questions, and the questions answered
+  during the call. Its reply is what the person reads (the panel opens on
+  it when the tab is still on screen and the panel closed); the app, not
+  the model, writes it into the notes file. A turn that fails (offline,
+  the usage limit, no reply in 7 min) leaves the outline marked pending.
+  The panel's live view keeps one line: "Call ended · Writing notes…", then
+  "Notes saved" with Open notes, or "Summary pending" with Summarise now
+  (D1792).

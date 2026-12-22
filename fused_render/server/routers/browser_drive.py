@@ -45,6 +45,24 @@ def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Head
         return _error(str(exc), exc.status)
 
 
+@router.post("/api/browser/listen/notes")
+def api_browser_listen_notes(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{path}`: "Summarise now" for an ended call whose summary is pending
+    (D1792, `browser_call_notes.retry`): `{started}`; 409 when that call is
+    not known any more or its summary already runs."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_notes
+
+    path = body.get("path")
+    if not browser_call_notes.valid_path(path):
+        return _error("'path' is not a call's notes file.")
+    if not browser_call_notes.retry(path):
+        return _error("That call's summary cannot be written again now.", 409)
+    return {"started": True}
+
+
 @router.get("/api/browser/actions")
 def api_browser_actions():
     """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:
