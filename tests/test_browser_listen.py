@@ -618,7 +618,8 @@ def test_the_capture_runs_in_the_pages_main_world_and_hooks_webrtc():
         assert part in js, part
     # never the page's own microphone, never an output device
     assert "local.has(t)" in js and "isDevice" in js and "ctx.destination" not in js
-    assert "createIsolatedWorld" not in open(bl.__file__, encoding="utf-8").read()
+    # the audio capture is never in an isolated world (only the speaker adapter is, D1787)
+    assert "createIsolatedWorld" not in js
 
 
 def test_the_tab_source_injects_into_the_main_world_and_pulls(monkeypatch):
@@ -775,3 +776,189 @@ def test_words_before_ready_tell_the_bar_it_listens_and_a_late_side_never_regres
     assert s.state == bl.LISTENING and states[-1] == bl.LISTENING   # told, not switched silently
     _Rec.made[1].on_state("installing", None)                        # the mic side still getting ready
     assert s.state == bl.LISTENING
+
+
+# ---- the call's own captions and the capture's diagnostics (D1787) ------------------------
+
+
+def test_captions_are_the_transcript_while_the_audio_is_silent(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    tab_src = _Src.made[0]
+    tab_src.info({"taps": 4, "remote": 4, "cap": "lines", "caps": [
+        {"k": 1, "who": "Ada Lovelace", "text": "Shall we start", "final": False}]})
+    pic = s.live()
+    assert pic["captions"] == "used" and pic["lines"][-1] == {"who": "Others", "text": "Shall we start", "final": False,
+                                                             "speaker": "Ada Lovelace"}
+    tab_src.info({"taps": 4, "cap": "lines", "caps": [{"k": 1, "who": "Ada Lovelace", "text": "Shall we start?", "final": True}]})
+    got = bl.transcript(owner, "w1")
+    assert got["lines"][0]["text"] == "Shall we start?" and got["lines"][0]["speaker"] == "Ada Lovelace"
+    assert got["lines"][0]["source"] == "captions" and got["lines"][0]["who"] == "Others" and not got["hearing_now"]
+    text = open(s.file, encoding="utf-8").read()
+    assert "**Ada Lovelace:** Shall we start?" in text
+
+
+def test_audio_words_win_and_captions_only_name_the_speaker(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    tab_src = _Src.made[0]
+    _Rec.made[0].on_segment(0, 1, "hello all", True)          # the audio gives words
+    tab_src.info({"taps": 1, "cap": "lines", "caps": [{"k": 2, "who": "Grace", "text": "hello all", "final": True}]})
+    _Rec.made[0].on_segment(1, 2, "next item", True)
+    got = bl.transcript(owner, "w1")
+    assert [l["text"] for l in got["lines"]] == ["hello all", "next item"]
+    assert "source" not in got["lines"][1] and got["lines"][1]["speaker"] == "Grace"
+    assert s.live()["captions"] == "lines"
+
+
+def test_captions_never_reach_a_closed_session_and_junk_is_ignored(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    tab_src = _Src.made[0]
+    tab_src.info({"taps": 0, "caps": ["junk", {"text": ""}, {"text": "\u202eok\x00", "final": True}]})
+    assert [l["text"] for l in bl.transcript(owner, "w1")["lines"]] == ["ok"]
+    bl.stop(owner, "w1")
+    s._captions([{"text": "late", "final": True}])
+    assert [l["text"] for l in s.segments] == ["ok"]
+
+
+def test_the_diagnostics_say_sound_arrives_but_the_tap_is_silent():
+    state = {"taps": 4, "remote": 4, "els": 0, "ctx": "running", "rate": 16000, "cap": "off", "ek": {"a": 3, "v": 1},
+             "tl": [{"way": "clone", "src": "rtc", "rs": "live", "m": 0, "e": 1, "rms": 0.0, "pps": 50, "lv": 0.21, "eps": 0.0012},
+                    {"way": "clone", "src": "rtc", "rs": "live", "m": 1, "e": 1, "rms": 0.0, "pps": 0, "lv": None, "eps": None}]}
+    assert bl.summary(state) == {"streams": 4, "arriving": True, "captured": False, "way": "clone"}
+    line = bl.diag_line(state)
+    assert line.startswith("listen: tab taps=4 outs=- using=- remote=4 elements=0 (audio 3, video 1) ctx=running@16000 "
+                           "captions=off arriving=yes captured=no | clone/rtc live m0 e1 rms=0.0000 pps=50 lv=0.210 eps=0.001200")
+    # Meet's shape: the tracks silent, the page's own output heard (D1786)
+    meet = dict(state, outs=1, using="out", tl=state["tl"] + [{"way": "out", "src": "ctx", "rs": "running", "rate": 24000, "rms": 0.37}])
+    assert bl.summary(meet) == {"streams": 5, "arriving": True, "captured": True, "way": "out"}
+    assert "outs=1 using=out" in bl.diag_line(meet) and bl.diag_line(meet).endswith("; out/ctx running@24000 rms=0.3700")
+    assert bl.summary({"taps": 1, "tl": [{"way": "clone", "rms": 0.01}]}) == {
+        "streams": 1, "arriving": None, "captured": True, "way": "clone"}
+    assert bl.diag_line({}).startswith("listen: tab taps=- outs=- using=- remote=-")
+
+
+def test_the_tab_info_feeds_the_live_views_details(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    _Src.made[0].info({"taps": 2, "cap": "off", "tl": [{"way": "clone", "rms": 0, "pps": 40}]})
+    pic = s.live()
+    assert pic["captions"] == "off" and pic["diag"] == {"streams": 2, "arriving": True, "captured": False, "way": "clone"}
+    e = bp.listen_live_event("w1", pic)
+    assert e["captions"] == "off" and e["diag"]["arriving"] is True
+
+
+def test_the_live_event_checks_captions_diag_and_speaker():
+    e = bp.listen_live_event("w1", {"captions": "loud", "diag": {"streams": -3, "arriving": "yes", "captured": 1, "way": 5},
+                                     "lines": [{"who": "Others", "text": "hi", "speaker": "x" * 99}]})
+    assert e["captions"] == "none" and e["diag"] == {"streams": 0, "arriving": None, "captured": False, "way": ""}
+    assert len(e["lines"][0]["speaker"]) == 60
+
+
+def test_the_captions_reader_is_a_per_site_table_and_never_clicks():
+    assert "meet.google.com" in bl.CAPTION_SITES and bl.CAPTION_SITES["meet.google.com"]["region"][0].startswith('[role="region"]')
+    js = bl.build_hook({"localhost": {"region": ["#cc"], "you": ["You"]}})
+    assert '"localhost"' in js and "MutationObserver" in js and bl.NAME in js
+    assert ".click(" not in bl.HOOK_JS and "dispatchEvent" not in bl.HOOK_JS
+    # the diagnostics read the receivers' own numbers
+    for part in ("inbound-rtp", "totalAudioEnergy", "getSynchronizationSources", "createAnalyser", '"srcObject"',
+                 "AudioDestinationNode", "AN.prototype.connect = new Proxy", "OfflineAudioContext", "mute.gain.value = 0"):
+        assert part in bl.HOOK_JS, part
+
+
+# ---- who is speaking, from the page (D1787) --------------------------------------------------
+
+
+def test_the_dominant_speaker_of_a_window():
+    tl = [(100.0, ["Ada"]), (102.0, ["Ada", "Grace"]), (103.0, ["Grace"]), (106.0, [])]
+    assert bl.dominant(tl, 100.5, 102.5) == "Ada"
+    assert bl.dominant(tl, 103.0, 105.5) == "Grace"
+    assert bl.dominant(tl, 101.5, 104.5) == "Grace"       # overlap: each counts its own time
+    assert bl.dominant(tl, 107.0, 109.0) is None and bl.dominant([], 1, 2) is None
+
+
+def _spk_session(owner_url="https://meet.google.com/abc-defg-hij"):
+    owner = _Owner(owner_url)
+    bl.start(owner, "w1")
+    return owner, bl.session_of(owner, "w1"), _Src.made[0]
+
+
+def test_others_lines_carry_the_name_the_page_marked_speaking(listen):
+    owner, s, tab_src = _spk_session()
+    import time as _t
+    t0 = _t.time() - 7.0   # the audio clock started 7 s ago: the lines are in the past
+    tab_src.info({"taps": 1, "spk": {"tl": [[t0 + 0.0, ["Sina Kashuk"], ["ring"]], [t0 + 3.0, ["Grace"], ["captions"]],
+                                            [t0 + 6.0, [], []]],
+                                     "now": ["Grace"], "me": "Akshil", "joined": [], "left": []}})
+    s._clock0[bl.WHO_TAB] = t0
+    _Rec.made[0].on_segment(0.2, 2.5, "first point", True)
+    _Rec.made[0].on_segment(3.2, 5.5, "second point", True)
+    lines = bl.transcript(owner, "w1")["lines"]
+    assert [(l["speaker"], l["text"]) for l in lines] == [("Sina Kashuk", "first point"), ("Grace", "second point")]
+    pic = s.live()
+    assert pic["speaking"] == "Grace" and pic["lines"][-1]["speaker"] == "Grace"
+    assert bp.listen_live_event("w1", pic)["speaking"] == "Grace"
+    assert "**Grace:** second point" in open(s.file, encoding="utf-8").read()
+
+
+def test_no_one_marked_is_someone_on_a_site_that_tells_and_nothing_elsewhere(listen):
+    owner, s, tab_src = _spk_session()
+    _Rec.made[0].on_segment(0, 1, "before the page named anyone", True)
+    assert "speaker" not in bl.transcript(owner, "w1")["lines"][0]
+    tab_src.info({"spk": {"tl": [[1.0, ["Ada"], ["ring"]], [2.0, [], []]], "now": []}})
+    _Rec.made[0].on_segment(0, 1, "who said that", True)
+    assert bl.transcript(owner, "w1")["lines"][1]["speaker"] == bl.SOMEONE
+    bl.stop(owner, "w1")
+    _Rec.made.clear()
+    _Src.made.clear()
+    owner, s, tab_src = _spk_session("https://example.com/call")
+    _Rec.made[0].on_segment(0, 1, "plain line", True)
+    assert "speaker" not in bl.transcript(owner, "w1")["lines"][0]
+
+
+def test_joins_and_leaves_are_call_lines_in_the_transcript_not_the_live_view(listen):
+    owner, s, tab_src = _spk_session()
+    import time as _t
+    now = _t.time()
+    tab_src.info({"taps": 0, "spk": {"tl": [], "now": [], "me": "", "joined": [[now, "Sina Kashuk"]], "left": [[now + 1, "Bob"]]}})
+    lines = bl.transcript(owner, "w1")["lines"]
+    assert [(l["who"], l["text"], l["event"]) for l in lines] == [("Call", "Sina Kashuk joined", "joined"), ("Call", "Bob left", "left")]
+    assert s.live()["lines"] == []
+    assert "_Sina Kashuk joined_" in open(s.file, encoding="utf-8").read()
+
+
+def test_the_speaker_adapter_runs_in_an_isolated_world_and_is_made_again(monkeypatch):
+    class _World(_DevOwner):
+        def __init__(self):
+            super().__init__()
+            self.worlds = 0
+
+        def devtools(self, vid, method, params=None, timeout=10.0):
+            self.calls.append((method, params))
+            if method == "Page.getFrameTree":
+                return {"frameTree": {"frame": {"id": "F1"}}}
+            if method == "Page.createIsolatedWorld":
+                self.worlds += 1
+                return {"executionContextId": 40 + self.worlds}
+            if method == "Runtime.evaluate" and (params or {}).get("contextId"):
+                if self.worlds == 1 and "__frspk.take" in params["expression"]:
+                    raise RuntimeError("Cannot find context")   # a navigation
+                return {"result": {"value": {"tl": [], "now": ["Ada"], "me": "", "joined": [], "left": []}}}
+            return super().devtools(vid, method, params, timeout)
+
+    owner = _World()
+    src = bl.TabSource(owner, "w1", "meet.google.com", lambda pcm: None, lambda why: None)
+    assert src._speakers()["now"] == ["Ada"] and owner.worlds == 1
+    assert src._speakers() is None and src._spk_ctx is None      # gone: made again, not at once
+    src._spk_next = 0
+    assert src._speakers()["now"] == ["Ada"] and owner.worlds == 2
+    first = [p for m, p in owner.calls if m == "Runtime.evaluate"][0]
+    assert first["contextId"] == 41 and "__frspk" in first["expression"] and "data-participant-id" in first["expression"]
+    assert bl.TabSource(owner, "w1", "example.com", lambda pcm: None, lambda why: None)._speakers() is None
+    for part in ("MutationObserver", "getComputedStyle", "joined", "(you|du"):
+        assert part in bl.speaker_js("meet.google.com"), part

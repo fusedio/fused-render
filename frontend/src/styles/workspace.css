@@ -1022,8 +1022,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .listen-live-who {
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--fg-muted);
 }
 .listen-live-level.is-live .listen-live-who {
@@ -1068,7 +1073,11 @@
   color: var(--fg-muted);
 }
 .listen-live-line-who {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--fg-muted);
   font-weight: 600;
 }
@@ -1085,6 +1094,21 @@
 }
 .listen-live-hint:not(.is-quiet) {
   color: var(--fg);
+}
+/* The page's current speaker beside "Others" (D1787). */
+.listen-live-speaker {
+  font-weight: 400;
+}
+/* "Details" under not hearing the others (D1787): the capture's facts, quiet. */
+.listen-live-details {
+  color: var(--fg-muted);
+}
+.listen-live-details > summary {
+  cursor: pointer;
+  width: max-content;
+}
+.listen-live-details > p {
+  margin: 2px 0 0;
 }
 
 /* A page of this tab shares the screen (D1785): the same outline, in the
