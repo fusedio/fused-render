@@ -433,3 +433,28 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* A NARROW BAR (the panel open in a small window: the bar can be ~310px).
+   The page is its own frame, so the viewport IS the bar. First the Listen
+   pill gives way to its dot alone (its words and line move to its tooltip);
+   then the gaps close and the address field may shrink to a smaller floor.
+   Nothing overlaps, nothing is clipped mid-word (D1764 / SPEC BT-26). */
+@media (max-width: 560px) {
+  .browser-listen-word,
+  .browser-listen-detail {
+    display: none;
+  }
+  .browser-listen-pill {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media (max-width: 400px) {
+  #breadcrumb.browser-bar {
+    gap: 4px;
+  }
+  .browser-address {
+    min-width: 72px;
+  }
+}

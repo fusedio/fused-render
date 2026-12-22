@@ -47,17 +47,20 @@ export function ListenControl({ mark, disabled, onToggle }: { mark: ListenMark |
     );
   }
   const stop = mark.state === "error" ? "Dismiss" : "Stop listening";
+  // The tooltip carries the words and the line too: a narrow bar shows the
+  // dot alone (browser-tab.css).
+  const hint = [WORDS[mark.state], mark.detail, stop].filter(Boolean).join(" — ");
   return (
     <span className="browser-listen-line" role="status">
       <button
         type="button"
         className={"browser-listen-pill is-" + mark.state}
-        aria-label={`${WORDS[mark.state]}. ${stop}`}
-        data-hint={stop}
+        aria-label={mark.detail ? `${WORDS[mark.state]}. ${mark.detail}. ${stop}` : `${WORDS[mark.state]}. ${stop}`}
+        data-hint={hint}
         onClick={() => onToggle(false)}
       >
         <span className="browser-listen-dot" aria-hidden="true" />
-        {WORDS[mark.state]}
+        <span className="browser-listen-word">{WORDS[mark.state]}</span>
       </button>
       {mark.detail && (
         <span className="browser-listen-detail" data-hint={mark.detail}>
