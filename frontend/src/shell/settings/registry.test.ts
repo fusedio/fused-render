@@ -234,7 +234,7 @@ describe("visibility", () => {
     expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
     // "Learn from my browsing" (D1747) and "Suggestion pills" (D1763) stand under Browser tabs, drawn only while it is on.
     const tabsOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills"]);
+    expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen"]);
     // Browser tabs on but the engine not ready: neither row is drawn.
     const tabsOnNoEngine = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "missing" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
     expect(drawn(tabsOnNoEngine)).toEqual(["chromium-windows"]);
