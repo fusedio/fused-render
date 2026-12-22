@@ -46,6 +46,95 @@ export function navKey(
   return null;
 }
 
+// ---- what the page says of itself ----------------------------------------
+//
+// The probes run in a world of their own, so a page's scripts cannot change
+// the DOM's answers; what they carry (labels, text, sizes) is still the
+// page's to choose. All of it is checked here before this document, which is
+// the APP'S, does anything with it.
+
+/** The input types the shell may lay its own field over: a picker, never one
+ *  that takes typed text, a password or a file. */
+export const PICKERS: readonly string[] = ["date", "time", "datetime-local", "month", "week", "color"];
+export const MAX_OPTIONS = 1000;
+const MAX_LABEL = 200;
+const MAX_VALUE = 20_000;
+/** The most text one copy may carry. */
+export const MAX_COPY = 1_000_000;
+
+export interface SlotBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+export interface HitOption {
+  t: string;
+  v: string;
+  s: boolean;
+  d: boolean;
+}
+export type Hit = { kind: "select"; opts: HitOption[]; box: SlotBox } | { kind: "picker"; type: string; value: string; box: SlotBox };
+
+const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** A cursor shape: one plain CSS keyword. Never a `url(…)`: this document
+ *  would fetch it, as the app. */
+export function cursorOf(v: unknown): string | null {
+  return typeof v === "string" && v.length < 24 && /^[a-z-]+$/.test(v) ? v : null;
+}
+
+/** A page's box [left, top, width, height] in the slot, cut to it; null when
+ *  none of it is inside, or it is no box. */
+export function boxInSlot(r: unknown, zoom: number, slot: { width: number; height: number }): SlotBox | null {
+  if (!Array.isArray(r) || r.length !== 4 || !r.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  const [x, y, w, h] = (r as number[]).map((n) => n * zoom);
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const width = Math.min(slot.width, x + w) - left;
+  const height = Math.min(slot.height, y + h) - top;
+  return width >= 1 && height >= 1 ? { left, top, width, height } : null;
+}
+
+/** What a press is on: a closed select or a picker, or nothing of ours. */
+export function hitOf(v: unknown, zoom: number, slot: { width: number; height: number }): Hit | null {
+  if (!v || typeof v !== "object") return null;
+  const h = v as { kind?: unknown; type?: unknown; value?: unknown; opts?: unknown; r?: unknown };
+  const box = boxInSlot(h.r, zoom, slot);
+  if (!box) return null;
+  if (h.kind === "picker") {
+    return typeof h.type === "string" && PICKERS.includes(h.type) ? { kind: "picker", type: h.type, value: text(h.value, 100), box } : null;
+  }
+  if (h.kind !== "select" || !Array.isArray(h.opts)) return null;
+  const opts = h.opts.slice(0, MAX_OPTIONS).map((o: Record<string, unknown> | null) => ({ t: text(o?.t, MAX_LABEL), v: text(o?.v, MAX_VALUE), s: o?.s === true, d: o?.d === true }));
+  return { kind: "select", opts, box };
+}
+
+/** The bots' probe, its answer cut to size in the page. */
+export function cutHit(probe: string): string {
+  return `(() => { const h = ${probe}; if (h && h.opts) h.opts = h.opts.slice(0, ${MAX_OPTIONS}).map((o) => ({ ...o, t: String(o.t).slice(0, ${MAX_LABEL}), v: String(o.v).slice(0, ${MAX_VALUE}) })); return h; })()`;
+}
+
+export interface Pointed {
+  href: string | null;
+  sel: string;
+  edit: boolean;
+}
+export function cutPointed(probe: string): string {
+  return `(() => { const i = ${probe}; return { href: i.href && i.href.length < 16384 ? i.href : null, sel: i.sel.slice(0, ${MAX_COPY}), edit: i.edit }; })()`;
+}
+export function pointedOf(v: unknown): Pointed {
+  const i = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const href = text(i.href, 16384);
+  return { href: /^https?:\/\//i.test(href) ? href : null, sel: text(i.sel, MAX_COPY), edit: i.edit === true };
+}
+
+/** What the page last copied, and how many times it has. */
+export function copiedOf(v: unknown): { n: number; text: string } | null {
+  const c = v as { n?: unknown; text?: unknown } | null;
+  return c && typeof c === "object" && typeof c.n === "number" && Number.isFinite(c.n) ? { n: c.n, text: text(c.text, MAX_COPY) } : null;
+}
+
 /** What the page asks the person (the server's `ask`). */
 export interface PageAsk {
   key: string;
