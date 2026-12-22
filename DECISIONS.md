@@ -5781,7 +5781,7 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 - **Why.** Owner: "Click on top left project folder tag shouldn't close the click/hover preview we have on right rail."
 
 ## D1593: Tabs mode: session saved continuously, shared pins, draggable tabs, reopen closed (2026-12-05)
-Amended by D1720 (reopen is ⌘⇧T, Tasks ⌥⇧T).
+Amended by D1720 (reopen is ⌘⇧T, Tasks ⌥⇧T), D1796.
 - **Relation.** Supersedes the one-shot quit-only `last-session-windows.json`, WS-53's per-window pins, and WS-52's "a document / deep-link launch leaves the session recorded".
 - **Decision.** The session is saved atomically on every host address change (debounced) and window close, never empty, and not consumed on read; with no window at quit the last closed window returns; a document/link launch restores the session and opens the link. A global recently-closed list (`~/.fused-render/recently-closed.json`) with ⌥⇧T and Reopen Closed Tab/Window. One shared `pinned_tabs` pref changed only by atomic ops, never by a window writing its copy. Tabs drag-reorder Chrome-style; Back/Forward never undo a drag. Two failed restores in a row skip the restore and park the windows on the recently-closed list.
 - **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks (D1720 swapped them). Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
@@ -6270,6 +6270,7 @@ Amends D1626.
 - **Why.** Akshil, 2026-12-18: "aggressive auto retry"; "let's retry almost everything once at least"; backoff "2 min, 5min, 10 min 10min". Each failed probe adds a prompt and an error to the resumed context. The usage API 429s for an hour after five reads.
 
 ## D1718: The side panel's ← lands on the chat's own home: its folder, its file or its node (2026-12-19)
+Amended by D1797.
 - **Decision.** In the right panel, ← from a chat opens the new chat of the place its head's tag names (`taskHomeTarget`): an app's folder chat lands on the folder, not the entry page it runs on; a canvas node's chat on that node, not the whole canvas; a file chat on its file. The left tab never decides it. When that home is the file the chat runs on, ← works as before; otherwise it is a panel switch, so the chat stays kept behind it and browser Back returns to it.
 - **Why.** Akshil, 2026-12-19: "back button goes to the home of the chat not the left tab"; "if it is on a file it opens on a file, if it is on a folder it open on the folder". ← from an app folder's chat landed on `index.html`, a place neither the tab nor the chat named.
 
@@ -6340,7 +6341,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752, D1765.
+Amended by D1748, D1752, D1765, D1795.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6456,3 +6457,17 @@ Amended by D1794.
 Amends D1792.
 - **Decision.** All ends (Stop, tab closed, left the site or call page, the call ending on its page, a preference off) run one end path: capture stops, the transcript is completed (last words included, except after a preference turned off), then the call is recorded with the tab's chat (paths and facts, no text). That chat shows an app-written line "Call on <site> · <duration> · Transcript · Notes" with links that open the files, and a local outline whenever no summary exists. Summaries need 45 s and 3 lines; long calls are summarised in parts, then merged. Every chat's prompt names the calls folders, and a read-only calls_list tool lists the calls.
 - **Why.** Owner, 2026-12-23: "give the whole transcript … clickable from chat … summarize and show it"; after a real call, "the chat still does not recognize where the transcript is stored".
+## D1795: A finished chat lets go of its browser tab (2026-12-22)
+Amends D1745.
+- **Decision.** Another chat drives a tab only while its turn runs or waits on a card, by the task list (`_chat_busy`); a chat the list does not have keeps the tab for 120 s after its last call, as before. So `browser_use_tab` may move a chat, on the person's word, to a tab a finished chat was started on or used; that chat is told on its next call and opens its own. The drive mark always comes off, also when the window did not answer the call that put it on.
+- **Why.** Owner, 2026-12-22: the browser stayed locked after the chat was done, with the highlight stuck. A tab that carried a chat in its address counted as driven for good.
+
+## D1796: Any number of browser tabs can be pinned (2026-12-22)
+Amends D1593.
+- **Decision.** In the shared pin list two browser tabs are one pin only on the same web page in the same profile (`samePin`). A pinned browser tab remembers which pin it is while it browses, so unpin, close and drag act on that pin in every window. The window's history entry keeps it across a reload; a restored window without one takes the list's browser pins by page, then in strip order.
+- **Why.** Owner, 2026-12-22: only one browser could be pinned. Every browser tab counted as one page, because a pin's address moves with it.
+
+## D1797: Archiving a web chat lands where its ← does (2026-12-22)
+Amends D1718.
+- **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
+- **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.

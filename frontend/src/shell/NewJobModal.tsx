@@ -25,7 +25,7 @@ import { MicButton } from "@apps/claude/ui/MicButton";
 import { insertAt, useCanDictate, useDictation } from "@platform/lib/dictation";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { Lists } from "@apps/claude/ui/Lists";
-import { paneChatUrl, taskPane } from "@apps/claude/ui/list-rows";
+import { paneChatUrl } from "@apps/claude/ui/list-rows";
 import { ChatMount } from "@apps/claude";
 import { homePlaceholderFor, type TargetNoun } from "@apps/claude/pane/paneUrl";
 import { runAppEntry } from "@apps/claude/protocol/agent";
@@ -6239,9 +6239,15 @@ export default function NewJobModal({
             // shown in the card. Anything else (a Page, an Upcoming entry's
             // card) still leaves.
             onNavigate={(url) => {
+              // Match the row by its session, not by an exact URL: the Recent
+              // chats press now carries the chat's own place and a `_pane=both`
+              // marker (opens both panes elsewhere), so a byte compare against
+              // `paneChatUrl(taskPane(...))` would miss and leave the card. On
+              // the Tasks page the row still opens IN the card (Akshil
+              // 2026-12-22).
+              const sid = new URLSearchParams(url.split("?")[1] || "").get("session_id") || "";
               const row = landingRecent?.find((t) => !!t.session_id
-                && (taskHref(t) === url
-                  || paneChatUrl(taskPane(t, landingTarget || null), t.session_id) === url));
+                && (taskHref(t) === url || (!!sid && t.session_id === sid)));
               if (row) setLandingChat(row);
               else openFromLanding(url);
             }}

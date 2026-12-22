@@ -846,6 +846,59 @@ def test_use_tab_refuses_a_tab_another_chat_is_driving(monkeypatch):
         drive._use_tab(_main, "", 0)                     # only a chat moves
 
 
+def _turns(monkeypatch, status, parked=()):
+    from fused_render.server.routers import tasks
+
+    monkeypatch.setattr(tasks, "_narrowed", lambda only, *a: (
+        [{"key": k, "status": status[k]} for k in only if k in status], 0))
+    monkeypatch.setattr(tasks, "_parked_runs", lambda: {c: {} for c in parked})
+
+
+def test_a_chat_is_busy_only_while_its_turn_runs(monkeypatch):
+    drive._LAST_CALL.clear()
+    _turns(monkeypatch, {"runs": "in_progress", "done": "done", "card": "blocked", "failed": "blocked"},
+           parked={"card"})
+    drive._LAST_CALL.update(done=50.0, codex=50.0)
+    assert drive._chat_busy("runs", 9999.0)              # one long tool: still its turn
+    assert drive._chat_busy("card", 9999.0)              # waits on the person's approval
+    assert not drive._chat_busy("failed", 9999.0)
+    assert not drive._chat_busy("done", 100.0)           # called lately, but its turn is over
+    assert drive._chat_busy("done", 55.0)                # just now: the list may be behind
+    assert drive._chat_busy("codex", 100.0) and not drive._chat_busy("codex", 500.0)   # no row
+    drive._LAST_CALL.clear()
+
+
+def test_use_tab_takes_a_finished_chats_own_tab_and_tells_it(monkeypatch):
+    from fused_render import browser_views
+
+    drive._BOUND.clear()
+    drive._LAST_CALL.clear()
+    drive._TAKEN.clear()
+    drive._LOST.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({}, "akshil"))
+    owner = _TabsOwner([dict(_RAW[0]), dict(_RAW[1], chat="starter")])
+    monkeypatch.setattr(browser_views, "chat_tab", lambda chat: (owner, "w2") if chat == "starter" else None)
+    monkeypatch.setattr(browser_views, "front_window", lambda: owner)
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    _turns(monkeypatch, {"starter": "in_progress", "me": "in_progress"})
+    with pytest.raises(drive.Refused):
+        drive._use_tab(_main, "me", 1)                   # its turn runs
+    _turns(monkeypatch, {"starter": "done", "me": "in_progress"})
+    drive._use_tab(_main, "me", 1)
+    assert drive._BOUND["me"][1] == "w2"
+    with pytest.raises(drive.Refused) as exc:
+        drive._bound_tab(_main, "starter", "read")
+    assert str(exc.value) == drive.TAKEN
+    assert drive._chat_tab(_main, "starter") is None     # never both on one tab
+    with pytest.raises(drive.Refused):
+        drive._use_tab(_main, "starter", 1)              # nor back while "me" works
+    _turns(monkeypatch, {"starter": "in_progress", "me": "done"})
+    drive._use_tab(_main, "starter", 1)
+    assert drive._chat_tab(_main, "starter") is not None
+    for held in (drive._BOUND, drive._TAKEN, drive._LOST, drive._GIVEN):
+        held.clear()
+
+
 def test_show_asks_the_host_for_the_chats_tab_and_tabs_list_it(monkeypatch):
     drive._BOUND.clear()
     monkeypatch.setattr(drive, "_profile_names", lambda: ({"bp_se2": "se2"}, "akshil"))
