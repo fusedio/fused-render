@@ -50,6 +50,11 @@ export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
  *  chat shows changed (no detail: the tab asks `panelChat`). */
 export const WS_PANEL_CHAT_EVENT = "fused:ws-panel-chat";
 
+/** The event the host dispatches on every tab's window when the right panel
+ *  opens or closes (no detail: the tab asks `panelOpen`). The suggestion
+ *  pills on a browser tab's page show only while it is closed (D1784). */
+export const WS_PANEL_OPEN_EVENT = "fused:ws-panel-open";
+
 /** The task chat the right panel shows, as plain data (SPEC §56 WS-49): its
  *  session, else the queued entry it waits as. */
 export interface WsPanelChat {
@@ -234,6 +239,19 @@ export interface WorkspaceHostApi {
   /** The task chat the panel shows now (null: none — closed, another view,
    *  a Claude home). A tab hears it changed by `WS_PANEL_CHAT_EVENT`. */
   panelChat?(): WsPanelChat | null;
+  /** Is the right panel open? A tab hears it changed by `WS_PANEL_OPEN_EVENT`. */
+  panelOpen?(): boolean;
+  /** A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1784): the panel
+   *  opens on the chat bound to tab `win` (its `chat=`) and the pill's prompt
+   *  goes as that chat's next message — or, with no chat bound, as a new web
+   *  chat's first, started on the tab. */
+  runTabPill?(win: Window, prompt: string): void;
+  /** A CHAT A CALL STARTED FOR BROWSER TAB `win` (D1791/D1792): the tab
+   *  carries it from now on (its address's `chat=`, the server's web record). */
+  bindTabChat?(win: Window, session: string): void;
+  /** "Open in chat" on a question card over tab `win` (D1791): the panel
+   *  opens on chat `session`. */
+  openTabChat?(win: Window, session: string): void;
   /** THE TASKS PAGE IN A TAB ASKS FOR A DIALOG OVER THE WHOLE WINDOW (§56
    *  WS-49): `req` is plain data (shell/tasks-tab-lib `TasksDialogRequest`),
    *  drawn by the host's document — a modal inside the tab's frame covers
@@ -326,6 +344,10 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
     openClaudeHome: () => impl?.openClaudeHome?.(),
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
     panelChat: () => impl?.panelChat?.() ?? null,
+    panelOpen: () => impl?.panelOpen?.() ?? false,
+    runTabPill: (win, prompt) => impl?.runTabPill?.(win, prompt),
+    bindTabChat: (win, session) => impl?.bindTabChat?.(win, session),
+    openTabChat: (win, session) => impl?.openTabChat?.(win, session),
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
     // Browser tabs (SPEC §58) exist only where the feature is on: a page
@@ -623,6 +645,29 @@ export function usePanelChat(on: boolean): WsPanelChat | null {
     // `read` closes over `on` alone.
   }, [on]);
   return chat;
+}
+
+/** IN A TAB: is the host's right panel open (false outside a tab, or with
+ *  `on` false)? Followed by `WS_PANEL_OPEN_EVENT` (D1784). */
+export function usePanelOpen(on: boolean): boolean {
+  const read = (): boolean => {
+    if (!on || WS_ROLE !== "tab") return false;
+    try {
+      return workspaceHost()?.panelOpen?.() === true;
+    } catch {
+      return false;
+    }
+  };
+  const [open, setOpen] = useState<boolean>(read);
+  useEffect(() => {
+    if (!on || WS_ROLE !== "tab" || typeof window === "undefined") return;
+    const sync = () => setOpen(read());
+    sync();
+    window.addEventListener(WS_PANEL_OPEN_EVENT, sync);
+    return () => window.removeEventListener(WS_PANEL_OPEN_EVENT, sync);
+    // `read` closes over `on` alone.
+  }, [on]);
+  return open;
 }
 
 /** A page in a tab frame: say what its rail would show (null on unmount).

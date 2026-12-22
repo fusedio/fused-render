@@ -30,8 +30,9 @@ text, typed text, field values or cookies. A model label is shown as is and
 the prompt it sends is built here from it (`model_pill`): what the pill says
 is what runs.
 
-A LIVE SOURCE (later: a call's transcript) can `push()` pills for a site for
-a while; they lead the row. Nothing here listens to anything.
+A LIVE SOURCE can `push()` pills for a site for a while; they lead the row.
+Nothing here listens to anything: a call's transcript is turned into pills
+by `browser_live_pills` (D1782), which pushes them here.
 """
 from __future__ import annotations
 
@@ -656,16 +657,53 @@ def site_pills(folder: str, site: str, url: str, live: dict | None = None,
 
 _LIVE: dict[str, tuple[float, list[dict]]] = {}
 _LIVE_LOCK = threading.Lock()
+#: A live pill's glance text (a call's suggested answer, D1782) at most.
+MAX_DETAIL = 300
 
 
-def push(site: str, pills: list[dict], ttl_s: float = 60.0, source: str = "live") -> None:
+def push(site: str, pills: list[dict], ttl_s: float = 60.0, source: str = "live",
+         merge: bool = False, cap: int = 3) -> None:
     """A live source's pills for `site` ("" = every new chat) for `ttl_s`:
-    they lead that row while fresh. The path a call's transcript will use."""
-    rows = [_pill(str(p.get("label") or "")[:MAX_LABEL], str(p.get("icon") or ""),
-                  str(p.get("prompt") or ""), source)
-            for p in pills if isinstance(p, dict) and p.get("label") and p.get("prompt")]
+    they lead that row while fresh. `merge` (a call's pills, D1782): the new
+    ones go first and the older ones still fresh stay after them, each
+    expiring on its own clock, `cap` at most. A pill may carry `detail`, a
+    short text the row shows on hover (a suggested answer)."""
+    now = time.time()
+    exp = now + ttl_s
+    rows = []
+    for p in pills:
+        if not (isinstance(p, dict) and p.get("label") and p.get("prompt")):
+            continue
+        row = _pill(str(p.get("label") or "")[:MAX_LABEL], str(p.get("icon") or ""),
+                    str(p.get("prompt") or ""), source)
+        if p.get("detail"):
+            row["detail"] = str(p["detail"])[:MAX_DETAIL]
+        row["_exp"] = exp
+        rows.append(row)
     with _LIVE_LOCK:
-        _LIVE[site or ""] = (time.time() + ttl_s, rows)
+        if merge:
+            new = {r["label"].casefold() for r in rows}
+            old = [r for r in (_LIVE.get(site or "") or (0, []))[1]
+                   if r.get("_exp", 0) >= now and r["label"].casefold() not in new]
+            rows = (rows + old)[:max(1, cap)]
+        if rows:
+            _LIVE[site or ""] = (max(r["_exp"] for r in rows), rows)
+        else:
+            _LIVE.pop(site or "", None)
+
+
+def clear_live(site: str, source: str | None = None) -> None:
+    """Drop `site`'s live pills (only `source`'s when given): a call's
+    listening went off (D1782)."""
+    with _LIVE_LOCK:
+        hit = _LIVE.get(site or "")
+        if hit is None:
+            return
+        keep = [r for r in hit[1] if source is not None and r.get("source") != source]
+        if keep:
+            _LIVE[site or ""] = (max(r["_exp"] for r in keep), keep)
+        else:
+            _LIVE.pop(site or "", None)
 
 
 def _live_for(site: str) -> list[dict]:
@@ -673,10 +711,11 @@ def _live_for(site: str) -> list[dict]:
         hit = _LIVE.get(site or "")
         if hit is None:
             return []
-        if hit[0] < time.time():
+        now = time.time()
+        if hit[0] < now:
             _LIVE.pop(site or "", None)
             return []
-        return list(hit[1])
+        return [{k: v for k, v in r.items() if k != "_exp"} for r in hit[1] if r.get("_exp", hit[0]) >= now]
 
 
 # ---- the refine job ----------------------------------------------------------
@@ -806,7 +845,11 @@ def answer(url: str = "", profile_id: str | None = None, start: bool = False,
     front_search = bool(url) and browser_sites.is_search(url) and urlsplit(url).path in ("", "/")
     if not site or start or front_search or browser_sites.is_signin(url) or not folders:
         pills = _dedupe(_live_for("") + patterns_pills(folders, now)) if folders else []
-        return {"mode": "patterns", "pills": pills, "kind": ""}
+        out = {"mode": "patterns", "pills": pills, "kind": ""}
+        if url and browser_sites.is_signin(url):
+            # The pills on the page never show on a sign-in page (D1784).
+            out["signin"] = True
+        return out
     folder = folders[0]
     tab = None
     if live:

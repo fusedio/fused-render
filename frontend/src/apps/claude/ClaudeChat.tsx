@@ -233,6 +233,7 @@ import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, place
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
+import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -5908,6 +5909,25 @@ function ChatBody(props: ChatBodyProps) {
   };
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
+  // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1784; platform/lib
+  // pill-run): taken once this chat is on screen in the panel with its
+  // history in — a fresh turn when idle, else a follow-up into the run.
+  const pillRunRef = useRef<() => void>(() => undefined);
+  pillRunRef.current = () => {
+    if (props.seatHidden || compact || !props.newTaskHere || !state.sessionId || state.historyLoading || state.adopting) return;
+    const prompt = takePillFollowUp(state.sessionId);
+    if (!prompt) return;
+    if (running) onFollowUp(prompt);
+    else onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
+  };
+  useEffect(() => {
+    pillRunRef.current();
+  }, [state.sessionId, state.historyLoading, state.adopting, props.seatHidden]);
+  useEffect(() => {
+    const take = () => pillRunRef.current();
+    window.addEventListener(PILL_RUN_EVENT, take);
+    return () => window.removeEventListener(PILL_RUN_EVENT, take);
+  }, []);
   // Worktrees are Claude's (§7 `worktrees`): no menu for an agent without them.
   const shownHint = shownWorktreeHint(state.worktreeHint, state.tasks, chatWorkdir(file, pane.noun) ?? undefined);
   // A breakout starts in the worktree the header chip names: only an absolute

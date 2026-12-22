@@ -540,6 +540,31 @@ def browser_pills_enabled() -> bool:
     return read_prefs().get("browser_pills_enabled") is not False
 
 
+def browser_live_pills_enabled() -> bool:
+    """Whether a call's transcript proposes suggestion pills while a tab's
+    Listen switch is on (D1782, SPEC BT-27). Default on; only a stored
+    ``false`` turns it off. In force only while Browser tabs, suggestion
+    pills and call listening are all on."""
+    return read_prefs().get("browser_live_pills_enabled") is not False
+
+
+def browser_call_answers_enabled() -> bool:
+    """Whether a question asked on a call that the person's own files could
+    answer is answered by the tab's chat and shown over the page (D1791,
+    SPEC BT-34). Default on; only a stored ``false`` turns it off. In force
+    only with Browser tabs, suggestion pills, call listening and
+    suggestions from calls on."""
+    return read_prefs().get("browser_call_answers_enabled") is not False
+
+
+def browser_call_notes_enabled() -> bool:
+    """Whether a call's end (listening stopped after a couple of minutes)
+    makes meeting notes: a summary turn in the tab's chat and a notes file
+    beside the transcript (D1792, SPEC BT-35). Default on; in force only with
+    Browser tabs and call listening on."""
+    return read_prefs().get("browser_call_notes_enabled") is not False
+
+
 def browser_listen_enabled() -> bool:
     """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): Claude
     transcribes the tab's call on this Mac while its switch is on. Default
@@ -1362,6 +1387,12 @@ def _prefs_response() -> dict:
         "browser_pills": {"enabled": browser_pills_enabled()},
         # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
         "browser_listen": {"enabled": browser_listen_enabled()},
+        # Pills from a call while listening (`browser_live_pills_enabled`; on by default, D1782).
+        "browser_live_pills": {"enabled": browser_live_pills_enabled()},
+        # Answers to questions on calls (`browser_call_answers_enabled`; on by default, D1791).
+        "browser_call_answers": {"enabled": browser_call_answers_enabled()},
+        # Meeting notes when a call ends (`browser_call_notes_enabled`; on by default, D1792).
+        "browser_call_notes": {"enabled": browser_call_notes_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1805,6 +1836,20 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_listen_enabled"] = value
             changed = True
+        if "browser_live_pills_enabled" in body:
+            value = body.get("browser_live_pills_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_live_pills_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_live_pills_enabled"] = value
+            changed = True
+        for key in ("browser_call_answers_enabled", "browser_call_notes_enabled"):
+            if key in body:
+                value = body.get(key)
+                if not isinstance(value, bool):
+                    return JSONResponse({"error": "'%s' must be a boolean" % key}, status_code=400)
+                prefs[key] = value
+                changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2170,7 +2215,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
-                          "'browser_listen_enabled', "
+                          "'browser_listen_enabled', 'browser_live_pills_enabled', "
+                          "'browser_call_answers_enabled', 'browser_call_notes_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2208,6 +2254,27 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
 
                 AppHelper.callAfter(mod.stop_learning)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
+                pass
+    if any(body.get(k) is False for k in ("browser_live_pills_enabled", "browser_pills_enabled",
+                                          "browser_listen_enabled", "browser_tabs_enabled")):
+        # Suggestions from calls off (or what they need): the call's kept
+        # lines and its pills go now (D1782).
+        mod = sys.modules.get("fused_render.browser_live_pills")
+        if mod is not None:
+            try:
+                mod.stop_if_disabled()
+            except Exception:  # noqa: BLE001 — they expire within two minutes anyway
+                pass
+    if any(body.get(k) is False for k in ("browser_call_answers_enabled", "browser_live_pills_enabled",
+                                          "browser_pills_enabled", "browser_listen_enabled",
+                                          "browser_tabs_enabled")):
+        # Answers on calls off (or what they need): kept lines, waiting
+        # questions and the cards on the page go now (D1791).
+        mod = sys.modules.get("fused_render.browser_call_answers")
+        if mod is not None:
+            try:
+                mod.stop_if_disabled()
+            except Exception:  # noqa: BLE001 — the watchdog purges within a second anyway
                 pass
     if body.get("browser_listen_enabled") is False or body.get("browser_tabs_enabled") is False:
         # Listening off (SPEC BT-26: nothing records while it is off): every

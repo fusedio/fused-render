@@ -547,6 +547,54 @@ def share_event(vid: str, on: bool) -> dict:
     return {"type": "share", "id": vid, "on": bool(on)}
 
 
+#: A call card's states (D1791, `browser_call_answers`).
+CALL_CARD_STATES = ("asking", "answering", "waiting", "answered", "none", "skipped", "failed")
+MAX_CALL_CARDS = 4
+_CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+def call_cards_event(vid: str, cards) -> dict:
+    """View ``vid``'s question cards (D1791): each `{id, who, question,
+    state, answer, note, chat, at}`, checked and capped here; an empty list
+    takes them all away."""
+    out = []
+    for c in (cards if isinstance(cards, list) else [])[-MAX_CALL_CARDS:]:
+        if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c.get("state") not in CALL_CARD_STATES:
+            continue
+        chat = c.get("chat") if isinstance(c.get("chat"), str) and _CHAT_ID_RE.match(c.get("chat") or "") else ""
+        at = c.get("at")
+        out.append({"id": _text(c["id"], 40), "who": _text(c.get("who"), 60) or "Someone",
+                    "question": _text(c.get("question"), 240), "state": c["state"],
+                    "answer": _text(c.get("answer"), 1200), "note": _text(c.get("note"), 120),
+                    "chat": chat, "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0})
+    return {"type": "call-cards", "id": vid, "cards": out}
+
+
+def call_chat_event(vid: str, chat: str) -> dict:
+    """A chat a call started for view ``vid`` (D1791/D1792): its page binds
+    it to the tab (the host's `bindTabChat`)."""
+    return {"type": "call-chat", "id": vid,
+            "chat": chat if isinstance(chat, str) and _CHAT_ID_RE.match(chat) else ""}
+
+
+CALL_NOTES_STATES = ("summarising", "saved", "pending")
+
+
+def call_notes_event(vid: str, state: str, site, path, chat, shown: bool) -> dict:
+    """An ended call's notes for view ``vid`` (D1792): being written, saved,
+    or pending (Summarise now); ``path`` the notes file, ``shown`` the tab
+    still on screen (the panel opens on the summary then)."""
+    return {"type": "call-notes", "id": vid, "state": state if state in CALL_NOTES_STATES else "pending",
+            "site": _text(site, 200), "path": _text(path, 4096),
+            "chat": chat if isinstance(chat, str) and _CHAT_ID_RE.match(chat) else "", "shown": bool(shown)}
+
+
+def fullscreen_event(vid: str, on: bool) -> dict:
+    """View ``vid``'s page entered (or left) its own full screen, a video's
+    (D1784): the pills on the page step aside while it is."""
+    return {"type": "fullscreen", "id": vid, "on": bool(on)}
+
+
 def fail_event(vid: str, url, code, text) -> dict:
     return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
             "code": int(code) if isinstance(code, (int, float)) else 0,

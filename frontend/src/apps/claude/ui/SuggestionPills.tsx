@@ -19,6 +19,7 @@ import {
   ListChecks,
   Mail,
   MessageSquare,
+  MessageSquareQuote,
   Newspaper,
   PenLine,
   Play,
@@ -30,7 +31,7 @@ import {
   Tag,
 } from "lucide-react";
 import { getJson, mutateJson } from "@platform/lib/api";
-import { fadeOf, onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, type Pill, type PillTarget } from "./pills-lib";
+import { fadeOf, onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, signinOf, type Pill, type PillTarget } from "./pills-lib";
 
 export type { Pill, PillTarget } from "./pills-lib";
 
@@ -53,12 +54,27 @@ const ICONS: Record<string, typeof FileText> = {
   news: Newspaper,
   site: Globe,
   again: RotateCcw,
+  answer: MessageSquareQuote,
 };
+
+/** A pill's caption: its label, or a call's suggested answer (D1782). */
+export function pillHint(p: Pill): string {
+  return p.detail ? p.detail : p.label;
+}
+
+/** A pill's glyph by its icon name (the row and the page's stack, D1784). */
+export function pillIcon(p: Pill): typeof FileText | undefined {
+  return ICONS[p.icon];
+}
 
 /** The pills for `target` (null: none), and `hold` for the row to say the
  *  pointer or keyboard is on it. `read` gives the target as it is now (the
  *  tab's address moves within a site without a render). */
-export function useSuggestionPills(target: PillTarget | null, read: () => PillTarget | null): { pills: Pill[]; hold(on: boolean): void } {
+export function useSuggestionPills(
+  target: PillTarget | null,
+  read: () => PillTarget | null,
+  opts?: { noSignin?: boolean },
+): { pills: Pill[]; hold(on: boolean): void } {
   const [pills, setPills] = useState<Pill[]>([]);
   const shown = useRef<Pill[]>([]);
   const held = useRef(false);
@@ -68,6 +84,8 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
   targetRef.current = target;
   const readRef = useRef(read);
   readRef.current = read;
+  // The page's own stack never shows on a sign-in page (D1784).
+  const noSignin = !!opts?.noSignin;
 
   const show = useCallback((next: Pill[]) => {
     latest.current = next;
@@ -93,7 +111,7 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
       try {
         const data = await getJson(pillsUrl(now, withLive));
         refining = refiningOf(data);
-        if (live) show(pillsOf(data));
+        if (live) show(noSignin && signinOf(data) ? [] : pillsOf(data));
       } catch {
         refining = false;
         // Offline or the server gone: no row (never a stale page's pills).
@@ -112,7 +130,7 @@ export function useSuggestionPills(target: PillTarget | null, read: () => PillTa
       live = false;
       window.clearTimeout(timer);
     };
-  }, [key, show]);
+  }, [key, show, noSignin]);
 
   const hold = useCallback(
     (on: boolean) => {
@@ -196,7 +214,7 @@ export function SuggestionPills({
           // site, a redo); none rather than one repeated on every pill.
           const Icon = ICONS[p.icon];
           return (
-            <button key={p.label} type="button" className="c-sugg-pill" data-hint={p.label} disabled={disabled} onClick={() => onPick(p)}>
+            <button key={p.label} type="button" className="c-sugg-pill" data-hint={pillHint(p)} disabled={disabled} onClick={() => onPick(p)}>
               {Icon ? (
                 <span className="c-sugg-pill-glyph" aria-hidden="true">
                   <Icon size={13} strokeWidth={2} />

@@ -8,8 +8,10 @@ export interface Pill {
   label: string;
   icon: string;
   prompt: string;
-  /** Where it came from: habit, chats, usual, kind, model, person, expert, live. */
+  /** Where it came from: habit, chats, usual, kind, model, person, expert, live, call. */
   source: string;
+  /** A short text shown on hover: a call's suggested answer (D1782). */
+  detail?: string;
 }
 
 /** What the panel asks pills for: a web tab's page, or a new chat with no
@@ -43,12 +45,18 @@ export function pillsOf(data: unknown): Pill[] {
   const seen = new Set<string>();
   for (const r of rows) {
     if (!r || typeof r !== "object") continue;
-    const { label, prompt, icon, source } = r as Record<string, unknown>;
+    const { label, prompt, icon, source, detail } = r as Record<string, unknown>;
     if (typeof label !== "string" || !label.trim() || typeof prompt !== "string" || !prompt.trim()) continue;
     const k = label.toLocaleLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ label, prompt, icon: typeof icon === "string" ? icon : "", source: typeof source === "string" ? source : "" });
+    out.push({
+      label,
+      prompt,
+      icon: typeof icon === "string" ? icon : "",
+      source: typeof source === "string" ? source : "",
+      ...(typeof detail === "string" && detail.trim() ? { detail: detail.slice(0, 300) } : {}),
+    });
     if (out.length >= MAX_SHOWN) break;
   }
   return out;
@@ -90,6 +98,11 @@ export function refiningOf(data: unknown): boolean {
   return !!data && typeof data === "object" && (data as { refining?: unknown }).refining === true;
 }
 
+/** The server says the page is a sign-in page (D1784). */
+export function signinOf(data: unknown): boolean {
+  return !!data && typeof data === "object" && (data as { signin?: unknown }).signin === true;
+}
+
 export function pillsUrl(t: PillTarget, live: boolean): string {
   const q = new URLSearchParams();
   if (t.url) q.set("url", t.url);
@@ -101,7 +114,7 @@ export function pillsUrl(t: PillTarget, live: boolean): string {
 }
 
 export function samePills(a: Pill[], b: Pill[]): boolean {
-  return a.length === b.length && a.every((p, i) => p.label === b[i].label && p.prompt === b[i].prompt && p.icon === b[i].icon);
+  return a.length === b.length && a.every((p, i) => p.label === b[i].label && p.prompt === b[i].prompt && p.icon === b[i].icon && p.detail === b[i].detail);
 }
 
 /** What the row shows after an answer: the answer itself, or — while the

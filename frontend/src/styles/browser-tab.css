@@ -459,3 +459,236 @@
     min-width: 72px;
   }
 }
+
+/* SUGGESTION PILLS ON THE PAGE (D1784, SPEC BT-29): a small stack at the
+   slot's right edge while the panel is closed, the row's own pills
+   (`.c-sugg-pill`). A child of <body>, so the host cuts
+   a hole for each painted box (occluders.ts); nothing goes into the page.
+   Folded, it is one small handle. */
+.page-pills {
+  position: fixed;
+  z-index: 40;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 240px;
+  /* Only the pills take the pointer: the gaps between them stay the page's
+     (no hole is cut there; the leave is debounced in PagePills). */
+  pointer-events: none;
+}
+
+.page-pills > * {
+  pointer-events: auto;
+}
+
+.page-pills .page-pill {
+  max-width: 240px;
+  background: var(--bg);
+}
+
+.page-pills-hide,
+.page-pills-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: var(--fg-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.page-pills-hide {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+
+.page-pills-handle {
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.page-pills-hide:hover,
+.page-pills-handle:hover {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
+}
+
+/* QUESTION CARDS OVER THE PAGE (D1791, SPEC BT-34): the call's questions and
+   their answers at the slot's top-right, the same family as the pill stack
+   (a child of <body>, a hole cut per painted box; nothing in the page). */
+.call-cards {
+  position: fixed;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.call-cards > * {
+  pointer-events: auto;
+}
+
+.call-card {
+  box-sizing: border-box;
+  padding: 8px 10px 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px color-mix(in srgb, #000 12%, transparent);
+  animation: call-card-in 160ms ease-out both;
+}
+
+.call-card.is-none,
+.call-card.is-skipped {
+  animation: call-card-fade 6s ease-in both;
+}
+
+@keyframes call-card-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes call-card-fade {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-card,
+  .call-card.is-none,
+  .call-card.is-skipped,
+  .call-card-dot {
+    animation: none;
+  }
+}
+
+.call-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+
+.call-card-who {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.call-card-x {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--fg-muted);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.call-card-x:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.call-card-q {
+  margin: 2px 0 0;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.call-card-a {
+  margin-top: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.call-card-a p {
+  margin: 0;
+}
+
+.call-card-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--fg-muted);
+}
+
+.call-card.is-failed .call-card-state {
+  color: var(--warning, var(--fg-muted));
+}
+
+.call-card-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: call-card-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes call-card-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.call-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.call-card-btn,
+.call-cards-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--c-surface, var(--bg-alt));
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.call-cards-handle {
+  align-self: flex-end;
+  color: var(--fg-muted);
+  background: var(--bg);
+}
+
+.call-card-btn:hover,
+.call-cards-handle:hover {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
+}
