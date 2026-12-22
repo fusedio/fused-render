@@ -15084,10 +15084,10 @@ nothing of this section is drawn.
   is. Browser tabs are never matched to one another: two may show one site,
   one going where another stands never hands over to it (WS-46 does not
   apply), and a web page never takes over the tab on screen; a pinned one
-  browses freely (WS-7). ONE browser tab can be pinned at a time: the shared
-  pin list (WS-58) holds one pin per page and, as a pinned browser tab's
-  address moves with every page it opens, all browser tabs are one page to
-  it — Pin on a second one does nothing, as on a page pinned already.
+  browses freely (WS-7). Any number can be pinned (D1796): the shared pin
+  list (WS-58) keeps the page each was pinned on, per profile, and a pinned
+  tab stays that pin wherever it browses. Pin does nothing on a page pinned
+  already in that profile.
 - **BT-5 The window's own chrome follows the page on screen.** With a browser
   tab shown, Reload (⌘R), Print (⌘P), Copy URL and Open in Browser (⌘⇧L)
   mean the web page; Back / Forward (⌘[ ⌘], the title bar's chevrons) walk

@@ -79,7 +79,7 @@ import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { nodeName, placeRoot, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, placeTabHref, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
@@ -190,6 +190,8 @@ import {
   panelPinLanding,
   panelPinMigration,
   samePinnedPage,
+  samePin,
+  pinKey,
   sameTab,
   settledWithin,
   splitArrival,
@@ -275,6 +277,10 @@ interface Tab {
   // alone, no ×; a page opened from it goes to a new tab, and it never leaves
   // its own page. Pinned tabs are always the strip's first ones.
   pinned: boolean;
+  // Which shared pin a pinned BROWSER tab is, by the list's address (D1796):
+  // the tab browses on and its `url` with it. Null on every other tab, and
+  // after a reload until the pins are applied.
+  pin: string | null;
 }
 
 // Per-frame wiring that dies with each document and is put back on each load.
@@ -297,6 +303,8 @@ interface HistoryWsState {
   wsTitles?: unknown;
   // …and its last published rail place (`Tab.place`), for the same reason.
   wsPlaces?: unknown;
+  // …and which shared pin it is (`Tab.pin`).
+  wsPins?: unknown;
 }
 
 // Ids ride history.state, so they must be unique beyond this document: a Back
@@ -308,7 +316,7 @@ function mintId(): string {
 }
 
 function makeTab(url: string, id?: string, title?: string, place?: RailPlace | null, pinned = false): Tab {
-  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned };
+  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned, pin: null };
 }
 
 /** The desk as the sidebar last fetched it (its first-paint memo,
@@ -349,7 +357,7 @@ function applyPins(st: Strip, list: readonly string[], orphan: (url: string) => 
   if (home === undefined) return null;
   const rest = after.flatMap((id) => {
     const t = st.tabs.get(id);
-    return t ? [{ id, url: t.url, pinned: t.pinned }] : [];
+    return t ? [{ id, url: t.url, pinned: t.pinned, pin: t.pin }] : [];
   });
   const r = reconcilePins(rest, list);
   let changed = false;
@@ -360,21 +368,24 @@ function applyPins(st: Strip, list: readonly string[], orphan: (url: string) => 
     changed = true;
     return t.id;
   });
-  for (const id of pinIds) {
+  pinIds.forEach((id, i) => {
     const t = st.tabs.get(id);
-    if (t && !t.pinned) {
+    if (!t) return;
+    t.pin = isBrowserUrl(list[i]) ? list[i] : null;
+    if (!t.pinned) {
       t.pinned = true;
       changed = true;
     }
-  }
+  });
   const gone: string[] = [];
   const kept: string[] = [];
   for (const id of r.orphans) {
     const t = st.tabs.get(id);
     if (!t) continue;
-    if (orphan(t.url) === "close") gone.push(id);
+    if (orphan(pinKey(t)) === "close") gone.push(id);
     else {
       t.pinned = false;
+      t.pin = null;
       kept.push(id);
       changed = true;
     }
@@ -395,6 +406,13 @@ function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | 
   const places = state?.wsPlaces;
   if (!Array.isArray(places) || places.length !== count) return null;
   return places.map((x) => asRailPlace(x));
+}
+
+/** Each tab's `pin` as the entry kept it (null: none, or no such entry). */
+function statePins(state: HistoryWsState | null, count: number): (string | null)[] | null {
+  const pins = state?.wsPins;
+  if (!Array.isArray(pins) || pins.length !== count) return null;
+  return pins.map((x) => (typeof x === "string" && isBrowserUrl(x) ? x : null));
 }
 
 const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
@@ -512,11 +530,14 @@ export default function WorkspaceHost({
     const ids = rawIds && one.kept.map((i) => rawIds[i]);
     const titles = rawTitles && one.kept.map((i) => rawTitles[i]);
     const places = rawPlaces && one.kept.map((i) => rawPlaces[i]);
+    const rawPins = statePins(entry, raw.tabs.length);
+    const pinOfTab = rawPins && one.kept.map((i) => rawPins[i]);
     // Before the first frame can change it (see `readFavicon`).
     defaultIconPath();
     const tabs = new Map<string, Tab>();
     const order = parsed.tabs.map((u, i) => {
       const t = makeTab(u, ids?.[i], titles?.[i], places?.[i], i < parsed.pinned);
+      if (t.pinned && isBrowserUrl(t.url)) t.pin = pinOfTab?.[i] ?? null;
       tabs.set(t.id, t);
       return t.id;
     });
@@ -529,13 +550,14 @@ export default function WorkspaceHost({
     // without them and then jumping.
     const urlPins = order.slice(1).flatMap((id) => {
       const t = tabs.get(id);
-      return t?.pinned ? [t.url] : [];
+      return t?.pinned ? [pinKey(t)] : [];
     });
     const known = sharedPins();
     if (known !== null) {
       const merged = mergePins(known, urlPins);
       applyPins(S.current, merged, () => "demote");
-      if (!sameIds(merged, known)) pinBoot.merge = urlPins;
+      // Only what the list lacks: a browser pin's address may have moved on.
+      if (!sameIds(merged, known)) pinBoot.merge = merged.filter((u) => !known.includes(u));
     } else if (urlPins.length) pinBoot.merge = urlPins;
   }
   const st = S.current;
@@ -667,9 +689,10 @@ export default function WorkspaceHost({
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
     const titles = st.order.map((id) => st.tabs.get(id)?.docTitle ?? "");
     const places = st.order.map((id) => st.tabs.get(id)?.place ?? null);
+    const pins = st.order.map((id) => st.tabs.get(id)?.pin ?? null);
     return {
       url: buildHostUrl(urls, idx, st.right, pinnedCount()),
-      state: { wsActive: idx, wsIds: st.order.slice(), wsTitles: titles, wsPlaces: places },
+      state: { wsActive: idx, wsIds: st.order.slice(), wsTitles: titles, wsPlaces: places, wsPins: pins },
     };
   };
 
@@ -691,7 +714,8 @@ export default function WorkspaceHost({
       cur?.wsActive === state.wsActive &&
       JSON.stringify(cur?.wsIds ?? null) === JSON.stringify(state.wsIds) &&
       JSON.stringify(cur?.wsTitles ?? null) === JSON.stringify(state.wsTitles) &&
-      JSON.stringify(cur?.wsPlaces ?? null) === JSON.stringify(state.wsPlaces);
+      JSON.stringify(cur?.wsPlaces ?? null) === JSON.stringify(state.wsPlaces) &&
+      JSON.stringify(cur?.wsPins ?? null) === JSON.stringify(state.wsPins);
     if (location.pathname + location.search === url && sameState) return;
     const path = location.pathname;
     history.replaceState({ ...(cur && typeof cur === "object" ? cur : null), ...state }, "", url);
@@ -1132,7 +1156,7 @@ export default function WorkspaceHost({
       // an open of that app or canvas, as a move of a loaded tab is
       // (`readTab`).
       stampOpen(t.url, url);
-      st.tabs.set(id, makeTab(url, t.id, t.docTitle, t.place, t.pinned));
+      st.tabs.set(id, { ...makeTab(url, t.id, t.docTitle, t.place, t.pinned), pin: t.pin });
       rerender();
     }
   };
@@ -1410,7 +1434,7 @@ export default function WorkspaceHost({
       closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
     }
     close(id);
-    if (t?.pinned && index > 0) unshare(t.url);
+    if (t?.pinned && index > 0) unshare(pinKey(t));
   };
 
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
@@ -1456,27 +1480,29 @@ export default function WorkspaceHost({
     if (!t || t.pinned === on || st.order.indexOf(id) <= 0) return;
     // Only a page the list can hold, and not past its size.
     if (on && (!isPinnableUrl(t.url) || pinnedCount() - 1 >= MAX_SHARED_PINS)) return;
-    // Not a page already pinned in another of its modes (`samePinnedPage`):
+    // Not a page already pinned in another of its modes (`samePin`):
     // the list holds one pin per page, and a second pin here would lose to
     // that one at the next reconcile — closed, later, for no reason shown.
     if (on && pinnedElsewhere(id, t.url)) return;
     const rest = st.order.filter((x) => x !== id);
     const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
+    const key = on ? t.url : pinKey(t);
     t.pinned = on;
+    t.pin = on && isBrowserUrl(t.url) ? t.url : null;
     rest.splice(pins, 0, id);
     st.order = rest;
-    if (on) shareAt(t.url, pins - 1);
-    else unshare(t.url);
+    if (on) shareAt(key, pins - 1);
+    else unshare(key);
     replaceMirror();
     rerender();
   };
 
   // Is `url`'s page pinned already — in the list, or by another tab here?
   const pinnedElsewhere = (id: string, url: string): boolean => {
-    if (sharedPins()?.some((u) => samePinnedPage(u, url))) return true;
+    if (sharedPins()?.some((u) => samePin(u, url))) return true;
     return st.order.some((x) => {
       const o = x === id ? undefined : st.tabs.get(x);
-      return !!o?.pinned && samePinnedPage(o.url, url);
+      return !!o?.pinned && samePin(pinKey(o), url);
     });
   };
 
@@ -1486,7 +1512,7 @@ export default function WorkspaceHost({
   // in the list's own spelling of a pin (`pinSpelling`).
   const shareAt = (url: string, at: number) => {
     const list = sharedPins();
-    if (list?.some((u) => samePinnedPage(u, url))) return;
+    if (list?.some((u) => samePin(u, url))) return;
     void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
   };
   // `_panel` pin moves held until the list is read (`migratePanelPin`).
@@ -1508,8 +1534,12 @@ export default function WorkspaceHost({
   const shareOrder = () => {
     const pins = pinnedCount();
     const list = sharedPins();
+    const pinOf = (id: string) => {
+      const t = st.tabs.get(id);
+      return t ? pinKey(t) : "";
+    };
     const spell = (url: string) => pinSpellingsOf(url)[0] ?? pinSpelling(list, url);
-    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
+    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(pinOf(x))] : []));
     void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
   };
   // A RETIRED `_panel` PIN'S REDIRECT LET STAND (`readTab`): the list takes
@@ -1543,7 +1573,10 @@ export default function WorkspaceHost({
     if (!extra) return;
     pinBoot.merge = null;
     pinBoot.protect = extra;
-    void changeSharedPins({ op: "merge", urls: extra.filter(isPinnableUrl) }).then(() => {
+    // The list not read yet: a browser pin of the URL may be one of its own
+    // that browsed on (`mergePins`), so it is not added blind.
+    const known = sharedPins() !== null;
+    void changeSharedPins({ op: "merge", urls: extra.filter((u) => isPinnableUrl(u) && (known || !isBrowserUrl(u))) }).then(() => {
       if (pinBoot.protect === extra) pinBoot.protect = [];
     });
   };
@@ -1562,7 +1595,7 @@ export default function WorkspaceHost({
     for (const [from, to] of moves) migratePanelPin(from, to);
     const list = moves.length ? (sharedPins() ?? heard) : heard;
     const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
-    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
+    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePin(u, url)) ? "demote" : "close");
     const before = st.order.slice();
     const done = applyPins(st, list, orphan);
     if (!done) return;
@@ -1611,10 +1644,14 @@ export default function WorkspaceHost({
   };
   const reopenTab = (entry: ClosedTab) => {
     const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+    const keys = st.order.map((x) => {
+      const t = st.tabs.get(x);
+      return t ? pinKey(t) : HOME_URL;
+    });
     // Pinning past the cap does nothing (as the pin menu): a closed pin then
     // comes back as this window's own tab — only when it would ADD a pin; a
     // pin still standing on its page is shown.
-    let plan = planReopen(urls, pinnedCount(), entry);
+    let plan = planReopen(urls, pinnedCount(), entry, keys);
     if (plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS) plan = planReopen(urls, pinnedCount(), { ...entry, pinned: false });
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
@@ -1626,6 +1663,7 @@ export default function WorkspaceHost({
       const t = id ? st.tabs.get(id) : undefined;
       if (!id || !t) return;
       t.pinned = true;
+      t.pin = isBrowserUrl(t.url) ? t.url : null;
       st.order = moveItem(st.order, plan.index, plan.at);
       shareAt(t.url, plan.at - 1);
       activate(id, "push");
@@ -1634,6 +1672,7 @@ export default function WorkspaceHost({
     if (plan.pinned && !isPinnableUrl(entry.url)) return;
     stampOpen(null, entry.url);
     const t = makeTab(entry.url, undefined, undefined, undefined, plan.pinned);
+    if (plan.pinned && isBrowserUrl(t.url)) t.pin = t.url;
     st.tabs.set(t.id, t);
     const order = st.order.slice();
     order.splice(plan.at, 0, t.id);
@@ -1895,15 +1934,21 @@ export default function WorkspaceHost({
     if (right?.kind !== "chat") return null;
     const sid = new URLSearchParams(right.query).get("session_id");
     // Either store may be the first to know the chat is a web one.
-    const web = [...(readListing() ?? []), ...readTasksRows()]
-      .filter((t) => !!sid && t.session_id === sid)
-      .map(webChatHref)
-      .find((href) => href !== null);
+    const rows = [...(readListing() ?? []), ...readTasksRows()].filter((t) => !!sid && t.session_id === sid);
+    const web = rows.map(webChatHref).find((href) => href !== null);
+    // A CANVAS CHAT'S PLACE is its canvas page, on its node when it has one
+    // (`placeTabHref`, the rail's door), not the clone's folder.
+    const canvasRow = rows.find((t) => t.canvas);
+    const canvas = canvasRow ? placeTabHref(canvasRow) : null;
     const was = st.active;
     let moved = false;
     if (web) {
       moved = chatOf(st.tabs.get(was)?.url ?? HOME_URL) !== sid;
       if (moved) open(web);
+    } else if (canvas) {
+      // Already on screen: its view is left as it stands (`showPlaceTab`).
+      moved = bothPanesPath(st.tabs.get(was)?.url ?? HOME_URL) !== bothPanesPath(canvas);
+      if (moved) open(canvas);
     } else {
       const want = bothPanesPath(keep);
       const on = (id: string) => bothPanesPath(st.tabs.get(id)?.url ?? HOME_URL) === want;

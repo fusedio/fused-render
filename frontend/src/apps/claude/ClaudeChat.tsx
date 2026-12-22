@@ -5532,8 +5532,9 @@ function ChatBody(props: ChatBodyProps) {
       if (ok) backNow();
     });
   }, [backNow]);
-  /** THE ← BUTTON ITSELF (the head's and the strip's "← Chats"), not the other
-   *  roads `onBack` serves (Archive, `/clear`, a cancelled queue). */
+  /** THE ← BUTTON ITSELF (the head's and the strip's "← Chats"), and a web
+   *  chat's Archive (D1797); not the other roads `onBack` serves (any other
+   *  Archive, `/clear`, a cancelled queue). */
   const onBackPress = useCallback(() => {
     // ← LANDS ON THE CHAT'S OWN HOME, NOT THE FILE IT RAN ON, NOR THE LEFT
     // TAB'S (D1718; Akshil, 2026-12-19: "back button goes to the home of the
@@ -7523,6 +7524,9 @@ function ChatBody(props: ChatBodyProps) {
     ownHome && canonFsPath(ownHome) !== canonFsPath((file ?? "").replace(/[/\\]+$/, ""))
       ? { path: ownHome, backend: head.task?.backend && head.task.backend !== "claude" ? head.task.backend : "" }
       : null;
+  // A FILED WEB CHAT LANDS WHERE ITS ← DOES (D1797): its profile's chats, not
+  // the one site file it was started on. Every other chat's Archive: `onBack`.
+  const onArchivedBack = head.task?.web ? onBackPress : onBack;
   const tasksOpenNode = tasksOpenHref ? (
     <a
       className="task-head-open is-wordy c-head-open"
@@ -7883,7 +7887,7 @@ function ChatBody(props: ChatBodyProps) {
         // ARCHIVE LEAVES THROUGH THE SAME DOOR DELETE DOES (Akshil,
         // 2026-10-14): the task is filed, so the page goes back to the
         // landing rather than staying on a transcript the reader has just
-        // put away. `onBack`, not `onErased`: the transcript still EXISTS,
+        // put away. `onBack` (a web chat: `onArchivedBack`), not `onErased`: the transcript still EXISTS,
         // so there is no comment mode to tear down ahead of the hop (the
         // item is greyed while one holds the page anyway), and the
         // composer's leave guard keeps its say — a Cancel on unsent text
@@ -7891,7 +7895,7 @@ function ChatBody(props: ChatBodyProps) {
         // which is the honest state. The Tasks page's peek is the other
         // surface and has its own rule (`advancePast` slides to the next
         // row); this is the chat page's.
-        onArchived={onBack}
+        onArchived={onArchivedBack}
         // PR3: Archive and Delete both carry the reader off this chat,
         // and a comment round or a walkthrough is about the app beside it
         // — the same nav lock that greys ← Chats and every recent row
@@ -8059,10 +8063,10 @@ function ChatBody(props: ChatBodyProps) {
             </>
       }
       kebab={kebabMenu}
-      // The ring's Archive leaves through the ⋮'s door (`onBack`, the
-      // landing); an Unarchive stays on the chat.
+      // The ring's Archive leaves through the ⋮'s door (`onArchivedBack`,
+      // the landing); an Unarchive stays on the chat.
       onFiled={(kind) => {
-        if (kind === "archive") onBack();
+        if (kind === "archive") onArchivedBack();
       }}
       // The seat labels fold the way they did on the strip (`.tight`).
       seatsRef={stripRef}

@@ -267,6 +267,13 @@ export function samePinnedPage(pinned: string, url: string): boolean {
   return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
 }
 
+/** ARE TWO PINS ONE PIN (D1796)? The same page (`samePinnedPage`) — but two
+ *  browser tabs only on the same web page in the same profile (`samePath`):
+ *  each web page is a pin of its own, wherever its tab browses meanwhile. */
+export function samePin(a: string, b: string): boolean {
+  return isBrowserUrl(a) && isBrowserUrl(b) ? samePath(a, b) : samePinnedPage(a, b);
+}
+
 const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
 
 /** Is `url` where a retired `_panel` pin's frame redirects itself (App.tsx)?
@@ -2361,11 +2368,11 @@ export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
   return out;
 }
 
-/** The list's own spelling of the pin on `url`'s page (`samePinnedPage`), else
+/** The list's own spelling of the pin on `url`'s page (`samePin`), else
  *  `url` itself: a pin switched to another mode in place is still that pin,
  *  and the server matches exact strings. */
 export function pinSpelling(list: readonly string[] | null, url: string): string {
-  return list?.find((u) => samePinnedPage(u, url)) ?? url;
+  return list?.find((u) => samePin(u, url)) ?? url;
 }
 
 /** The shared-list ops that MIGRATE a retired `_panel` pin (`from`) to where
@@ -2393,14 +2400,14 @@ export function panelPinMigration(
 }
 
 /** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per
- *  page (`samePinnedPage`, the first kept), in order, capped. */
+ *  page (`samePin`, the first kept), in order, capped. */
 export function cleanPins(list: readonly unknown[]): string[] {
   const out: string[] = [];
   for (const u of list) {
     if (out.length >= MAX_SHARED_PINS) break;
     if (!isPinnableUrl(u)) continue;
     const url = stripHash(u);
-    if (out.some((p) => samePinnedPage(p, url))) continue;
+    if (out.some((p) => samePin(p, url))) continue;
     out.push(url);
   }
   return out;
@@ -2408,9 +2415,15 @@ export function cleanPins(list: readonly unknown[]): string[] {
 
 /** THE BOOT MERGE (WS-58): pins named by a window's own URL (`_pinned` of a
  *  restored session, a bookmarked or copied URL) join the shared list — the
- *  shared order kept, the missing ones appended in the URL's order. */
+ *  shared order kept, the missing ones appended in the URL's order. A
+ *  browser pin on a page the list does not name is one of the list's own that
+ *  browsed on (the URL keeps where it is, not which pin it is), as long as the
+ *  list has one no other tab accounts for. */
 export function mergePins(shared: readonly string[], extra: readonly string[]): string[] {
-  return cleanPins([...shared, ...extra]);
+  const free = shared.filter((p) => isBrowserUrl(p) && !extra.some((u) => samePin(p, u))).length;
+  let drifted = 0;
+  const add = extra.filter((u) => !isBrowserUrl(u) || shared.some((p) => samePin(p, u)) || ++drifted > free);
+  return cleanPins([...shared, ...add]);
 }
 
 /** A tab of a strip, as the pin rules read it. */
@@ -2418,6 +2431,14 @@ export interface PinTab {
   id: string;
   url: string;
   pinned: boolean;
+  /** The shared pin a pinned BROWSER tab is (its `url` moves as it browses);
+   *  absent until known, and on every other tab. */
+  pin?: string | null;
+}
+
+/** The address a pinned tab is known by in the shared list. */
+export function pinKey(t: Pick<PinTab, "url" | "pin">): string {
+  return t.pin ?? t.url;
 }
 
 /** A pinned slot after a reconcile: a tab of the strip kept (or promoted
@@ -2438,17 +2459,25 @@ export interface PinReconcile {
 /**
  * A STRIP BROUGHT TO THE SHARED PINS (WS-58). `tabs`: the strip AFTER Home
  * (tab 0 is never a pin of the list). Each shared pin takes the strip's
- * pinned tab on that page (`samePinnedPage`: a pin switching its own modes
- * is still that pin), else the strip's own tab already on that page by the
- * open rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
+ * pinned tab on that page (`samePin` of its `pinKey`: a pin switching its own
+ * modes is still that pin; a browser pin, wherever it browsed), else — a
+ * browser pin — a pinned browser tab that is no known pin yet (a reload), in
+ * strip order, else the strip's own tab already on that page by the open
+ * rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
  * which becomes the pin, else a new tab on it. What is left: the pinned ones
  * are orphans, the rest the window's own tabs.
  */
 export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]): PinReconcile {
   const used = new Set<string>();
   const pins: PinSlot[] = [];
-  for (const url of shared) {
-    let hit = tabs.find((t) => t.pinned && !used.has(t.id) && samePinnedPage(url, t.url));
+  const own = shared.map((url) => {
+    const t = tabs.find((x) => x.pinned && !used.has(x.id) && samePin(url, pinKey(x)));
+    if (t) used.add(t.id);
+    return t;
+  });
+  shared.forEach((url, i) => {
+    let hit = own[i];
+    if (!hit && isBrowserUrl(url)) hit = tabs.find((t) => t.pinned && !t.pin && !used.has(t.id) && isBrowserUrl(t.url));
     if (!hit) {
       const free = tabs.filter((t) => !t.pinned && !used.has(t.id));
       const plan = planOpen(
@@ -2461,7 +2490,7 @@ export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]
       used.add(hit.id);
       pins.push({ id: hit.id });
     } else pins.push({ url });
-  }
+  });
   return {
     pins,
     normals: tabs.filter((t) => !t.pinned && !used.has(t.id)).map((t) => t.id),
@@ -2622,14 +2651,19 @@ export type ReopenPlan =
  * `pinned` pinned, Home included): back at its old index, clamped into its
  * own group — a pin among the pins, any other among the window's own tabs.
  * A page the strip already shows is never opened twice: a pin that still
- * stands (`samePinnedPage`) or any tab the open rules find (`planOpen`) is
+ * stands (`samePin`) or any tab the open rules find (`planOpen`) is
  * shown instead — but a closed PIN found as a normal tab is pinned again.
+ * `keys`: each tab's `pinKey` (a pinned browser tab's `url` is where it
+ * browsed). A closed browser pin on a page that is another pin's now, which
+ * shows something else, comes back as an ordinary tab: one pin per page.
  */
-export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab): ReopenPlan {
+export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab, keys: readonly string[] = urls): ReopenPlan {
   const pins = Math.max(1, Math.min(pinned, urls.length));
   if (isHomeUrl(tab.url)) return { kind: "activate", index: 0 };
   if (tab.pinned) {
-    const pin = urls.findIndex((u, i) => i > 0 && i < pins && samePinnedPage(tab.url, u));
+    const pin = keys.findIndex((u, i) => i > 0 && i < pins && samePin(tab.url, u));
+    if (pin !== -1 && samePin(tab.url, urls[pin])) return { kind: "activate", index: pin };
+    if (pin !== -1 && isBrowserUrl(tab.url)) return { kind: "insert", at: Math.max(pins, Math.min(urls.length, tab.index)), pinned: false };
     if (pin !== -1) return { kind: "activate", index: pin };
     const at = Math.max(1, Math.min(pins, tab.index));
     const plan = planOpen(urls.slice(pins), tab.url);

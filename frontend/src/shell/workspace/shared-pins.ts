@@ -30,7 +30,7 @@
 // order, so a pin and its unpin never reach the server swapped.
 import { dropSharedPrefsRead, getPrefsShared, onPrefsWrittenElsewhere, postPinOp, prefsSuperseded, type Prefs } from "@platform/lib/api";
 import { onPrefsReread } from "@platform/lib/prefs-reread";
-import { applyPinOp, cleanPins, isPinnableUrl, samePinnedPage, type SharedPinOp } from "./workspace-lib";
+import { applyPinOp, cleanPins, isPinnableUrl, samePin, type SharedPinOp } from "./workspace-lib";
 
 export type PinsHow = "remote" | "reverted";
 
@@ -58,10 +58,10 @@ function tell(next: string[], how: PinsHow, kept: readonly string[]): void {
 // that keeps failing is not retried in a loop).
 let pruned = "";
 
-/** The stored spellings of a page after its first (`samePinnedPage`): hidden
+/** The stored spellings of a page after its first (`samePin`): hidden
  *  by `cleanPins`, yet each takes one of the server's 50 seats. */
 function hiddenSpellings(stored: readonly string[]): string[] {
-  return stored.filter((u, i) => stored.slice(0, i).some((v) => samePinnedPage(v, u)));
+  return stored.filter((u, i) => stored.slice(0, i).some((v) => samePin(v, u)));
 }
 
 /** The list a prefs payload says, adopted when it differs (and told) —
@@ -128,10 +128,10 @@ export function sharedPins(): string[] | null {
   return pins;
 }
 
-/** Every stored spelling of the pin on `url`'s page (`samePinnedPage`): an
+/** Every stored spelling of the pin on `url`'s page (`samePin`): an
  *  unpin removes them all, so a hidden second spelling never brings it back. */
 export function pinSpellingsOf(url: string): string[] {
-  return spellings.filter((u) => samePinnedPage(u, url));
+  return spellings.filter((u) => samePin(u, url));
 }
 
 /** Hear every change of the list — another window's, a re-read's, the
@@ -145,12 +145,12 @@ export function onSharedPins(ear: (pins: string[], how: PinsHow, kept: readonly 
   };
 }
 
-/** The pages an answered op asked for that the answer lacks (`samePinnedPage`):
+/** The pages an answered op asked for that the answer lacks (`samePin`):
  *  an add or a merge the server took but could not seat (the list filled up
  *  in another window meanwhile). */
 function notSeated(op: SharedPinOp, stored: readonly unknown[]): string[] {
   const asked = op.op === "add" ? [op.url] : op.op === "merge" ? op.urls : [];
-  return asked.filter((u) => isPinnableUrl(u) && !stored.some((s) => typeof s === "string" && samePinnedPage(s, u)));
+  return asked.filter((u) => isPinnableUrl(u) && !stored.some((s) => typeof s === "string" && samePin(s, u)));
 }
 
 /** The spellings of an unpinned page still in the answer to its remove: one
@@ -158,7 +158,7 @@ function notSeated(op: SharedPinOp, stored: readonly unknown[]): string[] {
  *  strings). */
 function leftBehind(op: SharedPinOp, stored: readonly unknown[]): string[] {
   if (op.op !== "remove") return [];
-  return stored.filter((s): s is string => isPinnableUrl(s) && !op.urls.includes(s) && op.urls.some((u) => samePinnedPage(s, u)));
+  return stored.filter((s): s is string => isPinnableUrl(s) && !op.urls.includes(s) && op.urls.some((u) => samePin(s, u)));
 }
 
 /** ONE CHANGE of the list: applied here at once (when the list is known;
