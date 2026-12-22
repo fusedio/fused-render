@@ -435,7 +435,21 @@ def test_a_failed_read_answers_a_plain_sentence_without_its_details(client, monk
 
 def test_sources_route(client, monkeypatch):
     monkeypatch.setattr(bsc._botmod(), "chrome_profiles", lambda: [{"dir": "Default", "name": "Me", "email": ""}])
-    r = client.get("/api/browser/signin-sources")
+    assert client.get("/api/browser/signin-sources").status_code == 403  # guarded: no X-Fused
+    r = client.get("/api/browser/signin-sources", headers=H)
     assert r.status_code == 200
     assert r.json() == {"sources": [{"kind": "chrome", "id": "Default", "name": "Me", "email": "",
                                      "label": "Chrome · Me"}]}
+
+
+def test_decrypt_v10_skips_a_malformed_blob_without_raising():
+    # A v10 blob that is not a block-size multiple would make finalize() raise;
+    # it must be skipped (None), never abort the whole import.
+    assert bsc._decrypt_v10(b"v10" + b"\x01\x02\x03", FAKE_KEY, ".x.com") is None
+
+
+def test_copy_sitedata_route_is_gated(client):
+    r = client.post("/api/browser/profiles/bp_000000000000/copy-sitedata",
+                    headers=H, json={"kind": "chrome", "id": "Default", "items": ["history"]})
+    assert r.status_code == 501
+    assert "available" in (r.json().get("error") or "")
