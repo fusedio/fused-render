@@ -26,6 +26,7 @@ import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/route
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
 import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
 import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
@@ -220,6 +221,14 @@ function isLayoutSentinel(path: string): boolean {
 /** Is `url` a browser tab's page (`/browser`, any query)? */
 export function isBrowserUrl(url: string): boolean {
   return splitUrl(url).path === BROWSER_URL;
+}
+
+/** A page of the browser family (a web tab, a profile's History) while the
+ *  Browser switch is off: no page at all, so no tab and no pin (D1803). */
+export function isBrowserPageOff(url: string): boolean {
+  if (browserFeatureOn()) return false;
+  const { path } = splitUrl(url);
+  return path === BROWSER_URL || path === HISTORY_PAGE;
 }
 
 /** `samePage` without the Git half: the same path (and, where the query is
@@ -945,10 +954,12 @@ export function parseHostUrl(url: string): ParsedHost {
   }
   // The pins the URL says: its first `said` tabs (absent — Home alone).
   const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : 0;
-  const activeIsHome = isHomeUrl(tabs[active]);
-  const homeAt = activeIsHome ? active : tabs.findIndex(isHomeUrl);
+  // A web tab left from when the Browser switch was on is dropped (D1803); an
+  // active one lands on Home.
+  const activeIsHome = isHomeUrl(tabs[active]) || isBrowserPageOff(tabs[active]);
+  const homeAt = isHomeUrl(tabs[active]) ? active : tabs.findIndex(isHomeUrl);
   // Every other tab, in the URL's order: the pinned ones stay the first.
-  const rest = tabs.flatMap((u, i) => (isHomeUrl(u) ? [] : [i]));
+  const rest = tabs.flatMap((u, i) => (isHomeUrl(u) || isBrowserPageOff(u) ? [] : [i]));
   // `/` is the front door; Home's own spelling is `/home`.
   const home = homeAt === -1 ? splitUrl(HOME_URL) : splitUrl(tabs[homeAt]);
   const out: ParsedHost = {
@@ -2405,7 +2416,7 @@ export function cleanPins(list: readonly unknown[]): string[] {
   const out: string[] = [];
   for (const u of list) {
     if (out.length >= MAX_SHARED_PINS) break;
-    if (!isPinnableUrl(u)) continue;
+    if (!isPinnableUrl(u) || isBrowserPageOff(u)) continue;
     const url = stripHash(u);
     if (out.some((p) => samePin(p, url))) continue;
     out.push(url);

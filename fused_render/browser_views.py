@@ -201,6 +201,27 @@ def stop_learning() -> None:
             entry.visit = None
 
 
+def _switch_on() -> bool:
+    try:
+        from fused_render.shell import prefs
+
+        return prefs.browser_enabled()
+    except Exception:  # noqa: BLE001 — unknown is off
+        return False
+
+
+def shut_down() -> None:
+    """Browser went off (D1803): every window's tabs close, what they were
+    recording is dropped, and no window has any until its page says hello
+    with the switch on. Main thread."""
+    stop_learning()
+    for owner in list(_owners):
+        try:
+            owner.message('{"op": "bye"}')
+        except Exception:  # noqa: BLE001 — the other windows still close
+            logger.debug("browser: a window's tabs did not close", exc_info=True)
+
+
 def front_window():
     """The `BrowserViews` of the window a new browser tab goes to: the key
     host window, else the main, else the frontmost visible one; None with no
@@ -821,6 +842,8 @@ class BrowserViews:
             # and loses what an earlier host of this window had.
             logger.info("browser hello from a window that is no workspace host: refused")
             op = "bye"
+        if op == "hello" and not _switch_on():
+            op = "bye"   # Browser is off: none here, whatever the page says (D1803)
         if op == "hello":
             # A new host document: whatever an earlier one of this window
             # showed is gone with it.

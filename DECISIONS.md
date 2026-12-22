@@ -6487,7 +6487,7 @@ Amends D1718.
 
 ## D1800: Call questions are triaged by who they are for; each breakout is a warm, look-only session with a normal chat's knowledge, openable as a window (2026-12-23)
 Amends D1782, D1793.
-Amended by D1801.
+Amended by D1801, D1802.
 - **Decision.** A small-model triage over the last minute decides each turn: question or task for the person, their commitment, a mention, or nothing (thinking aloud, questions to others, rhetorical, self-answered), with sensitivity, a one-turn wait and rules for the person's own words and "Claude, …". It routes to the source the question is about. Breakouts get the person's instructions and memory, no settings sources, `dontAsk` and a fixed look-only allow-list (SPEC BT-34), start warm per tab, run Sonnet by default, and label answers from the evidence read. They open as the breakout card; tasks only plan, and "Do it" starts a normal chat.
 - **Why.** Owner, 2026-12-23, on calls: "not smart enough to use the tools", "a bit slow", "not good second options", a time sum said aloud became a file lookup, "focuses on my notes"; wanted tasks, a window to add to chat, confidence, own questions, the screen.
 ## D1798: Listen learns voice signatures on the Mac; remembering them across calls is its own switch, off (2026-12-23)
@@ -6495,5 +6495,14 @@ Amended by D1801.
 - **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
 ## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
 Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
+Amended by D1803.
 - **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
 - **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".
+## D1802: A typed question about a call is asked in the call's card, never the composer; an instant fact the app computes is Solid (2026-12-23)
+Amends D1800.
+- **Decision.** The composer's "Ask as breakout" toggle is gone. While a tab listens the card is the one place to ask: "+ New question" in a block's head, or with no block one "Ask about this call…" row under the live view; it becomes a quiet "You asked:" block under the spoken rules. An instant fact the app works out itself (its clock, arithmetic, known zones or units) is "Solid" with the source "computed"; the model's own quick take, or a "computed" source it claims, keeps the lower label.
+- **Why.** Owner, 2026-12-23: "it shouldn't be in composer it should be in questions card"; a current-time answer the app could compute read "Likely".
+## D1803: Browser off means absent (2026-12-23)
+Amends D1801.
+- **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
+- **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.

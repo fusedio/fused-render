@@ -15025,6 +15025,11 @@ Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
 (D1801): Browser turns on, together, the tabs, the Chromium engine for new
 windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
 BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+OFF MEANS ABSENT (D1803): every `/api/browser/*` route answers 409, the model
+is offered no browser or call tool and no word of them, nothing runs or is
+written, and what is on disk shows as plain files and folders (a `.fusedsite`
+is text, an old chat's call line keeps its file links only). Web tabs and pins
+are dropped from the strip and the shipped Browser expert from every list.
 Under it, drawn only while it is on, only "Remember voices across calls"
 (BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
 a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
@@ -15831,7 +15836,10 @@ nothing of this section is drawn.
   this Mac, capped at 40) as a few-shot example. The model failing or the
   hourly cap → a conservative local triage (the person named + a question).
   MODES: an instant fact (time zones, arithmetic, dates, units) is
-  answered inline as "Quick take", no lookup; a lookup runs the source the
+  answered inline as "Quick take", no lookup; one the app works out itself
+  (its clock, arithmetic, a conversion between known zones or units) is
+  "Solid" with the source "Computed", the model's own at most "Likely"
+  (D1802); a lookup runs the source the
   question is ABOUT — the code in the project folder, GitHub, this call and
   past calls, the open page, the web; the person's notes and past chats
   only when the question is about them — with "do this instead" chips that
@@ -15894,8 +15902,15 @@ nothing of this section is drawn.
   the tab's chat and closes it; Close keeps it openable from the block
   until the call ends, then from the call-end line ("3 questions answered
   · Open", "2 things you agreed to") for the chats' normal retention.
-  "Ask as breakout" on the composer while listening sends the typed text
-  to a new breakout instead of the chat. Breakouts run in
+  ASK ABOUT THE CALL (D1802): while the tab listens there is always one
+  place in the call's card (never the composer) to type a question: with a
+  block on view, "+ New question" in its head beside the pager opens an
+  empty "You asked:" block with the input focused ("Ask more…" still
+  continues that question's own breakout); with none yet, one slim "Ask
+  about this call…" row under the live view. Enter makes it a quiet "You
+  asked:" block under the spoken rules (its own look-only breakout, the
+  pager, the confidence chip, nothing in the tab's chat until Add to chat).
+  Breakouts run in
   `<home>/call-breakouts/<tab>`, are recorded as breakouts and are never
   listed as tasks, on the rail or in recents. CAPS: 3 breakouts at once
   (one per question), more wait newest first and are dropped after 90 s;

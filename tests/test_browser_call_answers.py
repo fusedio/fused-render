@@ -496,6 +496,7 @@ def test_the_old_per_feature_keys_are_no_longer_written(monkeypatch, tmp_path, k
     assert key not in prefs.read_prefs()
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_the_route_acts_on_a_question(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
@@ -564,6 +565,27 @@ def test_an_instant_fact_is_answered_inline_and_nothing_runs():
     assert rig.runs == [] and q["approaches"] == []
     assert q["answers"][0]["kind"] == "quick" and q["answers"][0]["conf"] == "likely"
     assert q["answers"][0]["text"] == "2:30 PM PT = 4:00 AM IST"
+
+
+def test_an_instant_fact_the_app_computes_is_solid_with_the_computed_source():
+    # D1802: the model's quick take said "Likely"; the app's own conversion is "Solid", source "computed".
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Isaac", _tri(needs="instant_fact", best_source="instant",
+                                                                restated="What's 12 times 7?",
+                                                                quick_take="About 80", alternatives=[]),
+                          _show("instant"))
+    a = rig.q(qid)["answers"][0]
+    assert rig.runs == [] and a["kind"] == "quick" and a["conf"] == "solid"
+    assert a["text"] == "12 × 7 = 84." and a["sources"] == [{"kind": "computed", "ref": "Arithmetic", "read": True,
+                                                             "date": None}]
+
+
+def test_a_typed_instant_fact_is_computed_on_the_spot_and_nothing_runs():
+    rig = _Rig()
+    got = rig.job.ask_own("meet.google.com", "what's 15% of 200", vid="v1")
+    q = rig.q(got["id"])
+    assert got["ok"] and q["quiet"] is True and q["mode"] == "instant" and rig.runs == []
+    assert q["answers"][0]["conf"] == "solid" and q["answers"][0]["text"] == "15% of 200 is 30."
 
 
 def test_a_quick_take_with_no_source_says_guess_first():
@@ -674,7 +696,7 @@ def test_a_not_found_says_what_it_tried():
     assert last["state"] == "none" and last["note"] == "Looked in GitHub and the repo: nothing" and last["text"] == ""
 
 
-def test_ask_as_breakout_is_a_quiet_block_routed_by_the_question(monkeypatch):
+def test_a_typed_question_is_a_quiet_block_routed_by_the_question(monkeypatch):
     rig = _Rig()
     got = rig.job.ask_own("meet.google.com", "which PR fixed the upload crash?", vid="v1")
     q = rig.q(got["id"])

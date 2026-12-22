@@ -519,6 +519,8 @@ class Notes:
             return ""
         end = self.clock() + BUSY_WAIT_S
         while True:
+            if not self.on():   # Browser went off (D1803)
+                return None
             st = self.chat.status(sid)
             if st == "missing":
                 return ""
@@ -555,6 +557,8 @@ class Notes:
         idle_seen = 0
         while self.clock() < end:
             self.sleep(POLL_S)
+            if not self.on():
+                return None
             st = self.chat.status(sid)
             if st == "waiting":
                 end = max(end, self.clock() + 60)

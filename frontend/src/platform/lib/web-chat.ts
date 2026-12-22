@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import type { TaskWeb } from "./api";
 import type { NewTaskHere } from "./chat-focus";
 import { canonFsPath } from "./path-url";
+import { browserFeatureOn } from "./browser-flag";
 import { profileList, profilesState, subscribeProfiles, type BrowserProfile, type ProfilesState } from "./browser-profiles";
 
 /** A domain file's extension (contract §1); labels never show it. */
@@ -29,9 +30,10 @@ function lastSegment(p: string): string {
 const SITE_RE = /[^/]\.fusedsite$/i;
 
 /** Is `name` (or a path) a domain file's — something before `.fusedsite`,
- *  any capitals? The ONE test (the explorer's `browser-entries` re-exports it). */
+ *  any capitals? The ONE test (the explorer's `browser-entries` re-exports it).
+ *  With the Browser switch off there are none: a plain file (D1803). */
 export function isSiteName(name: string): boolean {
-  return SITE_RE.test(name);
+  return browserFeatureOn() && SITE_RE.test(name);
 }
 
 /** Is `path` a domain file (by its extension)? */

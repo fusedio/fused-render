@@ -2303,7 +2303,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
-    if body.get("browser_listen_voices_enabled") is False:
+    if body.get("browser_listen_voices_enabled") is False or body.get(BROWSER_KEY) is False:
         # Remembering voices off: a voices write in flight finishes before
         # this returns, and none starts after it (D1798).
         from fused_render import browser_voices
@@ -2311,13 +2311,14 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         browser_voices.opted_out()
     browser_off = body.get(BROWSER_KEY) is False
     if browser_off:
-        # Browser off (D1801): what the tabs were recording is dropped now (D1747).
+        # Browser off (D1801): the tabs close, and what they were recording is
+        # dropped now (D1747, D1803).
         mod = sys.modules.get("fused_render.browser_views")
         if mod is not None:
             try:
                 from PyObjCTools import AppHelper
 
-                AppHelper.callAfter(mod.stop_learning)
+                AppHelper.callAfter(mod.shut_down)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
     if browser_off:
@@ -2327,7 +2328,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         # cards on the page (D1791), and every tab's listening, capture and
         # recogniser with it (D1781, SPEC BT-26). Each module's watchdog
         # does the same within a second anyway.
-        for name in ("browser_live_pills", "browser_call_screen", "browser_call_answers"):
+        for name in ("browser_live_pills", "browser_call_screen", "browser_call_answers", "browser_pills"):
             mod = sys.modules.get("fused_render." + name)
             if mod is not None:
                 try:

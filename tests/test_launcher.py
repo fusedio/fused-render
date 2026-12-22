@@ -1154,6 +1154,7 @@ def test_address_view_empty_lists_recents_without_tasks(groups, monkeypatch):
     assert body["recents"]["tasks"] == []
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_a_site_file_row_prints_its_site_key(tmp_path):
     """A browser profile's site file (D1742): ⌘K and the recents name it by
     its site key, never `.fusedsite`; its path and url are the file's."""

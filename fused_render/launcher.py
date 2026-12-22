@@ -857,10 +857,17 @@ FILE_SEARCH_ROOT = "~"
 _SITE_EXT = ".fusedsite"
 
 
+def _browser_on() -> bool:
+    """Off, a site file is a plain file and prints its whole name (D1803)."""
+    from fused_render.shell import prefs
+
+    return prefs.browser_enabled()
+
+
 def _file_row(path: str, is_dir: bool) -> dict:
     path = canonical_fs_path(os.path.abspath(path)).rstrip("/") or path
     name = os.path.basename(path) or path
-    if not is_dir and name.lower().endswith(_SITE_EXT) and len(name) > len(_SITE_EXT):
+    if not is_dir and name.lower().endswith(_SITE_EXT) and len(name) > len(_SITE_EXT) and _browser_on():
         name = name[:-len(_SITE_EXT)]
     return {
         "path": path,

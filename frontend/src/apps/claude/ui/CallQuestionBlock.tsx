@@ -21,8 +21,14 @@
 // me the deck?") is its own block: Do it in a chat, Remind me after the call.
 // The question's breakout opens as a window (Open; Ask more… once it exists)
 // — "not in your chat" until Add to chat.
+//
+// ASK ABOUT THE CALL (D1802): in the panel, while the tab listens, the card
+// is the one place to type a question of one's own — "+ New question" in the
+// block's head, or with no block yet one slim "Ask about this call…" row. It
+// becomes a quiet "You asked:" block with the same breakout rules as a spoken
+// one; the composer never asks for the call.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Bell, Check, ChevronLeft, ChevronRight, Copy, CornerDownLeft, ListTodo, Loader2, MessageSquarePlus, Mic, MoreHorizontal, PanelTopOpen, Play, RotateCcw, Search, ThumbsDown, X } from "lucide-react";
+import { Bell, Check, ChevronLeft, ChevronRight, Copy, CornerDownLeft, ListTodo, Loader2, MessageCircleQuestion, MessageSquarePlus, Mic, MoreHorizontal, PanelTopOpen, Play, Plus, RotateCcw, Search, ThumbsDown, X } from "lucide-react";
 import { mutateJson } from "@platform/lib/api";
 import { canOpenCallBreakout, openCallBreakout } from "@platform/lib/call-breakouts";
 import { copyToClipboard } from "@platform/lib/clipboard";
@@ -38,6 +44,7 @@ import {
   insteadOptions,
   liveQuestions,
   PAGER0,
+  pagerOnAsked,
   pagerOnList,
   pagerStep,
   pagerView,
@@ -82,12 +89,25 @@ function Flash({ k }: { k: string }) {
   return <span className={"cq-flash" + (on ? " is-on" : "")} aria-hidden="true" />;
 }
 
-/** The call's questions, one on view, paged. Nothing with no question. */
+/** How long a typed question may take to come in before its draft goes. */
+const ASK_WAIT_MS = 10_000;
+
+/** A question the person is typing (`sent`: asked, its block not in yet). */
+interface Draft {
+  text: string;
+  sent: boolean;
+  id: string;
+}
+
+/** The call's questions, one on view, paged. Nothing with no question —
+ *  unless `ask` is given (the panel, while the tab listens): then the
+ *  "Ask about this call…" row. */
 export function CallQuestions({
   questions,
   variant,
   chatBusy,
   handoff,
+  ask,
 }: {
   questions: CallQuestion[];
   variant: "panel" | "page";
@@ -96,9 +116,13 @@ export function CallQuestions({
   /** Hand a message to the tab's chat (Add to chat; a lookup the server
    *  sends back). */
   handoff(prompt: string): void;
+  /** Ask a typed question as its own breakout: the new question's id, or ""
+   *  when it was not taken (the caller says why). */
+  ask?: (text: string) => Promise<string>;
 }) {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [pager, setPager] = useState<Pager>(PAGER0);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const held = useRef(false);
   const live = liveQuestions(questions, dismissed);
   // A new array each poll is the same list: the pager moves on its key.
@@ -111,10 +135,33 @@ export function CallQuestions({
       return n.view === p.view && n.follow === p.follow ? p : n;
     });
   }, [liveKey]);
+  // The typed question came in: its block takes the draft's place.
+  const landed = draft?.id ? pagerOnAsked(live, draft.id) : null;
+  const landedId = landed?.view ?? "";
+  useEffect(() => {
+    if (!landedId) return;
+    const p = pagerOnAsked(liveRef.current, landedId);
+    if (p) setPager(p);
+    setDraft(null);
+  }, [landedId]);
+  // Never stuck on "Reading the question…" (the call ended, a lost poll).
+  const waiting = !!draft?.sent;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setTimeout(() => setDraft((d) => (d && d.sent ? null : d)), ASK_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [waiting]);
+  const send = (text: string) => {
+    const t = text.trim();
+    if (!t || !ask) return;
+    setDraft({ text: t, sent: true, id: "" });
+    void ask(t).then((id) =>
+      setDraft((d) => (d && d.sent && d.text === t ? (id ? { ...d, id } : { text: t, sent: false, id: "" }) : d)),
+    );
+  };
   const view = pagerView(pager, live, VIEWED);
-  if (!view.q) return null;
   const q = view.q;
-  const step = (by: number) => setPager((p) => pagerStep({ ...p, view: p.view ?? q.id }, live, by));
+  const step = (by: number) => setPager((p) => pagerStep({ ...p, view: p.view ?? q?.id ?? null }, live, by));
   const onKey = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -126,20 +173,13 @@ export function CallQuestions({
       step(1);
     }
   };
+  if (!q && !ask) return null;
   const newest = live[live.length - 1];
-  return (
-    <section
-      className={`cq-panel is-${variant}`}
-      aria-label="Questions from the call"
-      aria-live="polite"
-      onPointerEnter={() => (held.current = true)}
-      onPointerLeave={() => (held.current = false)}
-      onFocus={() => (held.current = true)}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) held.current = false;
-      }}
-      onKeyDown={onKey}
-    >
+  let body: ReactNode;
+  if (draft && ask && (draft.sent || q)) {
+    body = <DraftBlock key="draft" draft={draft} onSend={send} {...(q && !draft.sent ? { onCancel: () => setDraft(null) } : {})} />;
+  } else if (q) {
+    body = (
       <Block
         key={q.id}
         q={q}
@@ -171,6 +211,20 @@ export function CallQuestions({
             </span>
           ) : null
         }
+        newQuestion={
+          ask ? (
+            <button
+              type="button"
+              className="cq-btn is-text cq-new"
+              aria-label="New question"
+              data-hint="Ask your own question about the call (not in your chat)"
+              onClick={() => setDraft({ text: "", sent: false, id: "" })}
+            >
+              <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
+              <span className="cq-wide-only">New question</span>
+            </button>
+          ) : null
+        }
         onDismiss={() => {
           setDismissed((d) => new Set(d).add(dismissKey(q)));
           setPager(PAGER0);
@@ -182,7 +236,141 @@ export function CallQuestions({
           act(q, "not_for_me", handoff);
         }}
       />
+    );
+  } else {
+    body = <AskRow key="row" initial={draft?.text ?? ""} onSend={send} />;
+  }
+  return (
+    <section
+      className={`cq-panel is-${variant}`}
+      aria-label="Questions from the call"
+      aria-live="polite"
+      onPointerEnter={() => (held.current = true)}
+      onPointerLeave={() => (held.current = false)}
+      onFocus={() => (held.current = true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) held.current = false;
+      }}
+      onKeyDown={onKey}
+    >
+      {body}
     </section>
+  );
+}
+
+/** The one line a typed question goes in ("Ask about this call…", the
+ *  "Ask more…" look): Enter asks, Escape lets go. */
+function AskInput({
+  initial,
+  placeholder,
+  label,
+  autoFocus,
+  onSend,
+  onCancel,
+  className,
+  lead,
+}: {
+  initial: string;
+  placeholder: string;
+  label: string;
+  autoFocus?: boolean;
+  onSend(text: string): void;
+  onCancel?: () => void;
+  className: string;
+  lead?: ReactNode;
+}) {
+  const [text, setText] = useState(initial);
+  const send = () => {
+    if (text.trim()) onSend(text);
+  };
+  return (
+    <label className={className}>
+      {lead}
+      <input
+        type="text"
+        value={text}
+        maxLength={300}
+        placeholder={placeholder}
+        aria-label={label}
+        autoFocus={autoFocus}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            send();
+          } else if (e.key === "Escape" && onCancel) {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+      />
+      {text.trim() ? (
+        <button type="button" className="cq-ask-send" aria-label="Ask" onClick={send}>
+          <CornerDownLeft size={12} aria-hidden="true" />
+        </button>
+      ) : null}
+    </label>
+  );
+}
+
+/** No question yet: one slim row under the live view. */
+function AskRow({ initial, onSend }: { initial: string; onSend(text: string): void }) {
+  return (
+    <AskInput
+      className="cq-ask is-call"
+      initial={initial}
+      placeholder="Ask about this call…"
+      label="Ask about this call (its own breakout, not in your chat)"
+      onSend={onSend}
+      lead={<MessageCircleQuestion size={13} strokeWidth={2} className="cq-ask-lead" aria-hidden="true" />}
+    />
+  );
+}
+
+/** "+ New question": an empty quiet "You asked:" block, the input focused;
+ *  once asked, the question waits there until its own block comes in. */
+function DraftBlock({ draft, onSend, onCancel }: { draft: Draft; onSend(text: string): void; onCancel?: () => void }) {
+  return (
+    <article className="cq-block is-panel is-quiet is-draft" aria-label={draft.sent ? `You asked: ${draft.text}` : "New question"}>
+      <header className="cq-head">
+        <span className="cq-glyph" aria-hidden="true">
+          <Mic size={12} strokeWidth={2.2} />
+        </span>
+        <span className="cq-who">You asked:</span>
+        {onCancel ? (
+          <button type="button" className="cq-x" aria-label="Cancel" data-hint="Cancel" onClick={onCancel}>
+            <X size={12} strokeWidth={2} aria-hidden="true" />
+          </button>
+        ) : null}
+      </header>
+      {draft.sent ? (
+        <>
+          <p className="cq-q" data-hint={draft.text}>
+            {draft.text}
+          </p>
+          <div className="cq-answer is-running">
+            <div className="cq-answer-head">
+              <Loader2 size={11} strokeWidth={2.4} className="cq-spin" aria-hidden="true" />
+              <span className="cq-line-text">Reading the question…</span>
+            </div>
+            <div className="cq-answer-body is-skel" aria-hidden="true">
+              <span className="cq-skel" />
+              <span className="cq-skel is-short" />
+            </div>
+          </div>
+        </>
+      ) : (
+        <AskInput
+          className="cq-ask"
+          initial={draft.text}
+          placeholder="Ask about this call…"
+          label="Your question about the call (its own breakout, not in your chat)"
+          autoFocus
+          onSend={onSend}
+          {...(onCancel ? { onCancel } : {})}
+        />
+      )}
+    </article>
   );
 }
 
@@ -268,6 +456,7 @@ function Block({
   chatBusy,
   handoff,
   pager,
+  newQuestion,
   onDismiss,
   onNotForMe,
 }: {
@@ -276,6 +465,8 @@ function Block({
   chatBusy: boolean;
   handoff(prompt: string): void;
   pager: ReactNode;
+  /** The panel's "+ New question" (D1802), beside the pager. */
+  newQuestion?: ReactNode;
   onDismiss(): void;
   onNotForMe(): void;
 }) {
@@ -336,6 +527,7 @@ function Block({
         </span>
         <span className="cq-who">{isTask ? "Task for you" : `${askedLine(q)}:`}</span>
         {pager}
+        {newQuestion}
         {canOpen ? (
           <button type="button" className="cq-btn is-text cq-open" aria-label="Open" data-hint="Open this question's breakout (not in your chat)" onClick={open}>
             <PanelTopOpen size={12} aria-hidden="true" />

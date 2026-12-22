@@ -10,6 +10,8 @@ from fused_render.server import create_app
 from fused_render.shell import browser_history as bh
 from fused_render.shell import storage
 
+pytestmark = pytest.mark.usefixtures("browser_switch_on")
+
 FUSED = {"X-Fused": "1"}
 
 

@@ -119,6 +119,8 @@ import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { isBrowserPageOff } from "@shell/workspace/workspace-lib";
 import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
 import { browserPageUrl, startPageUrl } from "@shell/workspace/browser/browser-lib";
@@ -825,6 +827,8 @@ export default function App({ config }: { config: Config }) {
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
     history.replaceState(null, "", "/home");
   }
+  // A web tab's page with the Browser switch off: no such page (D1803).
+  if (!wsHost && isBrowserPageOff(location.pathname)) history.replaceState(null, "", "/home");
   // PREFERENCES IS ONLY EVER THE MODAL (settings-modal.ts): a window that
   // loads it (a direct URL, a deep link) shows Home with the modal over it.
   // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
@@ -942,9 +946,9 @@ export default function App({ config }: { config: Config }) {
   const isNewTab = pathname === "/new-tab";
   // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
   // native view over its slot; outside a window that has them, a notice.
-  const isBrowser = pathname === "/browser";
+  const isBrowser = pathname === "/browser" && browserFeatureOn();
   // A browser profile's History page (D1743, SPEC BT-17): names itself.
-  const isBrowserHistory = pathname === "/browser-history";
+  const isBrowserHistory = pathname === "/browser-history" && browserFeatureOn();
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // Canvases: the listing plus the parameterized workspace route. The name is
@@ -1469,7 +1473,7 @@ export default function App({ config }: { config: Config }) {
             outlive the page they were opened from. */}
         {!NO_SHELL_CHROME && <BreakoutCards />}
         {/* A call question's breakout, opened from its block or the call-end line (D1800). */}
-        {!NO_SHELL_CHROME && <CallBreakoutCards />}
+        {!NO_SHELL_CHROME && browserFeatureOn() && <CallBreakoutCards />}
         {!NO_SHELL_CHROME && (
           <StatusBar
             terminalDock={terminalOn && <TerminalDock />}

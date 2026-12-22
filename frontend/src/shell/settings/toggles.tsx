@@ -54,6 +54,7 @@ import {
   shouldAskRestart,
   useBrowserProfilesWhile,
 } from "@platform/lib/browser-profiles";
+import { announceBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
 import { readTasksRows } from "@shell/tasksPulse";
 import {
   AlertDialog,
@@ -299,7 +300,9 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.
   const [ask, setAsk] = useState<string | null>(null);
-  const reloadTop = () => {
+  const reloadTop = (now: boolean) => {
+    // The other windows reload with this one (D1803).
+    announceBrowserSwitch(now);
     try {
       (window.top ?? window).location.reload();
     } catch {
@@ -336,6 +339,8 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
         after={async (next) => {
           const now = next.browser?.enabled === true;
           if (now && !on) {
+            // This document booted with it off: its reads are allowed from here on.
+            seedBrowserOn({ browser_tabs_enabled: true });
             await refreshProfiles().catch(() => {});
             // Also when the open windows are on WebKit (an old "Chromium
             // engine" opt-out, D1801): tabs need Chromium windows.
@@ -347,11 +352,11 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
               return;
             }
           }
-          reloadTop();
+          reloadTop(now);
         }}
         onChange={onChange}
       />
-      <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o && ask !== null) { setAsk(null); reloadTop(); } }}>
+      <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o && ask !== null) { setAsk(null); reloadTop(true); } }}>
         <AlertDialogContent data-browser-restart="1">
           <AlertDialogHeader>
             <AlertDialogTitle>Restart to finish turning on Browser?</AlertDialogTitle>

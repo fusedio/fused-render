@@ -8,6 +8,8 @@ import json
 import os
 import time
 
+import pytest
+
 from fused_render import browser_call_record as rec_mod
 
 
@@ -64,6 +66,7 @@ def test_the_line_links_the_files_with_absolute_paths_never_backticks(tmp_path):
     assert "[Notes](" in line and "\n" not in line                    # saved: one line, the summary follows
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_every_state_still_has_the_line_and_the_short_or_failed_ones_an_outline(tmp_path):
     f = _transcript(str(tmp_path / "P" / "calls"))
     short = rec_mod.line(_rec(f, "short", notes=""))
@@ -140,6 +143,7 @@ def test_calls_list_only_lists_files_inside_a_profiles_calls_folder(tmp_path):
     assert rec_mod.list_calls(10, "", browser_dir=str(tmp_path / "missing"))["calls"] == []
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_the_call_end_line_offers_the_calls_breakouts_and_the_things_agreed(tmp_path):
     """D1800: "3 questions answered · Open" opens the breakouts (ids and
     folders only); "2 things you agreed to" links the notes."""
