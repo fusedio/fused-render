@@ -42,7 +42,7 @@ import os
 import re
 import threading
 import time
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
 from fused_render import browser_actions
 
@@ -132,25 +132,49 @@ def path_shape(url: str) -> str:
     return "/" + "/".join([head] + ["*"] * (len(segs) - 1))
 
 
-def strip_query(url: str) -> str:
-    """The URL's path and its query's parameter NAMES, no values, no host,
-    no fragment (`/s?k=shoes&ref=x` → `/s?k&ref`)."""
+#: A query parameter name the model may see: a short word, no digits (an
+#: id or a typed word used as a bare name never matches the length/shape).
+_QUERY_NAME = re.compile(r"[A-Za-z_][A-Za-z_-]{0,15}")
+
+
+def refine_shape(url: str) -> str:
+    """What the model sees of the URL: its path SHAPE (`path_shape`: first
+    segment, `*` per deeper one) and its query's parameter NAMES, no values,
+    no host, no fragment (`/s?k=shoes&ref=x` → `/s?k&ref`;
+    `/search/typed+words/@12.9,77.5` → `/search/*/*`). Never free text or
+    numbers from the path: a maps-style path carries what was typed and
+    where."""
     try:
         parts = urlsplit(url or "")
     except ValueError:
         return "/"
-    path = (parts.path or "/")[:200]
-    names = []
+    names: list[str] = []
     for name, _value in parse_qsl(parts.query, keep_blank_values=True):
-        if name and name not in names and len(names) < 8:
-            names.append(name[:30])
-    return path + ("?" + "&".join(names) if names else "")
+        if _QUERY_NAME.fullmatch(name) and name not in names and len(names) < 8:
+            names.append(name)
+    return path_shape(url) + ("?" + "&".join(names) if names else "")
+
+
+def _path_words(url: str) -> list[str]:
+    """The path segments `path_shape` hides (every one but a kept first
+    word), as a reader would see them (`a+b%20c` → `a b c`), for cutting
+    out of a title that repeats them."""
+    try:
+        path = urlsplit(url or "").path or ""
+    except ValueError:
+        return []
+    segs = [s for s in path.split("/") if s]
+    if segs and path_shape(url).split("/")[1] == segs[0]:
+        segs = segs[1:]
+    words = [unquote_plus(s).strip() for s in segs]
+    return [w for w in words if len(w) >= 3]
 
 
 def clean_title(title: str, url: str = "") -> str:
-    """A page title fit to show a model: every query value of `url` it repeats
-    cut out (a search title repeats the search), e-mail addresses and runs of
-    four or more digits replaced, capped."""
+    """A page title fit to show a model: every query value and path segment
+    of `url` it repeats cut out (a search title repeats the search, a maps
+    title the place typed into the path), e-mail addresses and runs of four
+    or more digits replaced, capped."""
     from fused_render.shell import browser_sites
 
     out = browser_sites.clean_text(title, 300)
@@ -158,8 +182,9 @@ def clean_title(title: str, url: str = "") -> str:
         values = [v for _n, v in parse_qsl(urlsplit(url or "").query) if len(v) >= 2]
     except ValueError:
         values = []
+    values += _path_words(url)
     for v in sorted(values, key=len, reverse=True):
-        out = out.replace(v, "…")
+        out = re.sub(re.escape(v), "…", out, flags=re.IGNORECASE)
     out = _EMAIL.sub("[email]", out)
     out = _DIGITS.sub("#", out)
     return out.strip()[:120]
@@ -168,15 +193,15 @@ def clean_title(title: str, url: str = "") -> str:
 def refine_input(site: str, title: str, kind: str, url: str,
                  clicks: list | None = None, chat_titles: list | None = None) -> dict:
     """EVERYTHING the background model is shown, and nothing else (D1763):
-    site key, cleaned title, page kind, path + query names, past pill clicks
-    and web chat titles on this site."""
+    site key, cleaned title, page kind, path shape + query names, past pill
+    clicks and web chat titles on this site."""
     from fused_render.shell import browser_sites
 
     return {
         "site": str(site or "")[:200],
         "title": clean_title(title, url),
         "kind": str(kind or "")[:20],
-        "path": strip_query(url),
+        "path": refine_shape(url),
         "clicked": [browser_sites.clean_text(c, MAX_LABEL) for c in (clicks or [])][:10],
         "chats": [clean_title(t) for t in (chat_titles or [])][:5],
     }

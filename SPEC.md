@@ -15565,8 +15565,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   do there from its general knowledge; the answer is cached in
   `<Profile>/.fused/pills.json` with the kind seen at each path and the
   clicks, and goes with Clear browsing data's history. The model sees only
-  the site key, the page title less its query values, e-mail addresses and
-  digit runs, the page kind, the path with its query's names (no values),
+  the site key, the page title less the query values and path segments it
+  repeats, e-mail addresses and digit runs, the page kind, the path's shape
+  (its first word, `*` per deeper segment: never typed text or numbers from
+  the path) with its query's names (no values),
   past pill clicks and web chat titles there: never page text, typed text,
   field values or cookies. A model label is shown as is and its prompt is
   "In my browser tab on <site>: <label>." While the pointer or the keyboard

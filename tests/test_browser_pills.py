@@ -82,6 +82,17 @@ def test_refine_input_carries_only_the_allowed_fields():
     assert inp["path"] == "/s?k&session"
     assert inp["site"] == "amazon.com" and inp["kind"] == "results"
 
+    # A maps-style path carries what was typed and where: only its shape goes,
+    # and a title repeating the typed place loses it too.
+    maps = bpl.refine_input(
+        "google.com", "Secret Path Typed - Google Maps", "travel",
+        "https://www.google.com/search/SECRET+PATH+TYPED/@12.9716,77.5946,15z?entry=ttu&8812=1")
+    blob = json.dumps(maps) + bpl.refine_prompt(maps)
+    for secret in ("SECRET", "Secret", "PATH", "TYPED", "12.9716", "77.5946", "8812", "ttu"):
+        assert secret not in blob
+    assert maps["path"] == "/search/*/*?entry"
+    assert bpl.refine_input("x.com", "", "", "https://x.com/John%20Doe/status/1")["path"] == "/*/*/*"
+
 
 def test_the_live_refine_never_sends_page_text_or_typed_text(tmp_path, monkeypatch, env):
     p = _profile()
@@ -249,6 +260,15 @@ def test_off_with_browser_tabs_off_or_the_switch_off(client):
     body = client.get("/api/browser/pills").json()
     assert body["pills"] == [] and body.get("off") is True
     assert client.put("/api/prefs", json={"browser_pills_enabled": True}, headers=H).json()["browser_pills"] == {"enabled": True}
+
+
+def test_the_pills_switch_alone_is_saved(client):
+    # A PUT carrying only this key must reach the disk (its block sets
+    # `changed`), both ways, and read back from a fresh GET.
+    for value in (False, True, False):
+        assert client.put("/api/prefs", json={"browser_pills_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_pills_enabled") is value
+        assert client.get("/api/prefs").json()["browser_pills"] == {"enabled": value}
 
 
 def test_the_local_answer_is_fast_with_many_sites():
