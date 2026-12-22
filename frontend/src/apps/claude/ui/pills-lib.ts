@@ -129,3 +129,10 @@ export function pillTargetOf(
   if (web) return { url: web.url ?? "", profile: web.profile, start: !!web.start, site: web.start ? null : web.site };
   return newChatHere ? { url: "", profile: null, start: false, site: null } : null;
 }
+
+/** Which edges of the strip have more beyond them: "start", "end", "both" or "". */
+export function fadeOf(left: number, width: number, total: number): string {
+  const start = left > 1;
+  const end = left + width < total - 1;
+  return start && end ? "both" : start ? "start" : end ? "end" : "";
+}

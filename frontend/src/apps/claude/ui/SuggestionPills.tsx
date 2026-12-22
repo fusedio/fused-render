@@ -30,7 +30,7 @@ import {
   Tag,
 } from "lucide-react";
 import { getJson, mutateJson } from "@platform/lib/api";
-import { onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, type Pill, type PillTarget } from "./pills-lib";
+import { fadeOf, onSite, pillsKey, pillsOf, pillsPollMs, pillsUrl, REFINING_POLL_MS, refiningOf, samePills, settlePills, type Pill, type PillTarget } from "./pills-lib";
 
 export type { Pill, PillTarget } from "./pills-lib";
 
@@ -46,7 +46,6 @@ const ICONS: Record<string, typeof FileText> = {
   search: Search,
   cart: ShoppingCart,
   expert: Sparkles,
-  spark: Sparkles,
   message: MessageSquare,
   mail: Mail,
   inbox: Inbox,
@@ -157,6 +156,23 @@ export function SuggestionPills({
   useLayoutEffect(() => {
     if (strip.current) strip.current.scrollLeft = 0;
   }, [lead]);
+  // THE OVERFLOWING EDGE FADES (only while there is more that way): the row
+  // is never cut hard at the panel's edge mid-word.
+  const [fade, setFade] = useState("");
+  const count = pills.length;
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const measure = () => setFade(fadeOf(el.scrollLeft, el.clientWidth, el.scrollWidth));
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      ro?.disconnect();
+    };
+  }, [count]);
   // The row going away (or emptied) while held must not leave it held.
   useEffect(() => () => onHold?.(false), [onHold]);
   useEffect(() => {
@@ -174,14 +190,18 @@ export function SuggestionPills({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onHold?.(false);
       }}
     >
-      <div className="home-composer-sample-strip" ref={strip}>
+      <div className="home-composer-sample-strip c-sugg-strip" ref={strip} {...(fade ? { "data-fade": fade } : {})}>
         {pills.map((p) => {
-          const Icon = ICONS[p.icon] ?? Sparkles;
+          // A glyph only where it says something (a page kind, a known
+          // site, a redo); none rather than one repeated on every pill.
+          const Icon = ICONS[p.icon];
           return (
-            <button key={p.label} type="button" className="home-composer-sample c-sugg-pill" data-hint={p.label} disabled={disabled} onClick={() => onPick(p)}>
-              <span className="home-composer-sample-glyph" aria-hidden="true">
-                <Icon size={13} strokeWidth={2} />
-              </span>
+            <button key={p.label} type="button" className="c-sugg-pill" data-hint={p.label} disabled={disabled} onClick={() => onPick(p)}>
+              {Icon ? (
+                <span className="c-sugg-pill-glyph" aria-hidden="true">
+                  <Icon size={13} strokeWidth={2} />
+                </span>
+              ) : null}
               <span className="c-sugg-pill-label">{p.label}</span>
             </button>
           );

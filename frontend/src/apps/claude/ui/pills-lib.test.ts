@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hasBrowserTools, MAX_HELD, pillsKey, pillsOf, pillsUrl, pillTargetOf, settlePills, type Pill } from "./pills-lib";
+import { fadeOf, hasBrowserTools, MAX_HELD, pillsKey, pillsOf, pillsUrl, pillTargetOf, settlePills, type Pill } from "./pills-lib";
 
 const pill = (label: string): Pill => ({ label, icon: "spark", prompt: "do " + label, source: "model" });
 
@@ -43,5 +43,12 @@ describe("suggestion pills (D1780)", () => {
 
   test("only agents with the browser tools draw pills (D1765)", () => {
     expect(["claude", "copilot", "cursor", "codex", "gemini", "opencode"].filter(hasBrowserTools)).toEqual(["claude", "copilot", "cursor"]);
+  });
+
+  test("only an edge with more beyond it fades", () => {
+    expect(fadeOf(0, 300, 300)).toBe("");
+    expect(fadeOf(0, 300, 600)).toBe("end");
+    expect(fadeOf(150, 300, 600)).toBe("both");
+    expect(fadeOf(300, 300, 600)).toBe("start");
   });
 });
