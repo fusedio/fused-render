@@ -942,6 +942,14 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         capture.stop_all()
 
+    # A server that was killed left its browser tabs' Chromes running, signed
+    # in (D1812): they quit, off the event loop.
+    @on_startup
+    async def _startup_browser_chrome():
+        from fused_render import browser_chrome
+
+        threading.Thread(target=browser_chrome.startup, name="chrome-tabs-sweep", daemon=True).start()
+
     # The browser tabs' headless Chromes (D1812) quit with the server.
     @on_shutdown_always
     async def _shutdown_browser_chrome():

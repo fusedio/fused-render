@@ -20,7 +20,7 @@
 // - COPY: headless Chrome's clipboard is its own, so what a press here made
 //   the page copy is written to the person's.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { BTN, CDP_MODS, heldButton, keyAction, nextDown, type Box, type KeyAction, type LastDown } from "@apps/bots/lib/live";
+import { BTN, CDP_MODS, heldButton, keyAction, nextDown, type KeyAction, type LastDown } from "@apps/bots/lib/live";
 import { CTX_PROBE, HIT_PROBE, SEL_TEXT_PROBE, SET_VALUE } from "@apps/bots/lib/live-probes";
 import { TOKEN_PROTOCOL, type ChromeStreamAt } from "@platform/lib/browser-chrome";
 import { isMac } from "@platform/lib/platform";
@@ -32,7 +32,7 @@ import { Input } from "@platform/shadcn/ui/input";
 import { Label } from "@platform/shadcn/ui/label";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
-import { askTitle, isExternalLink, navKey, pagePoint, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
+import { askTitle, copiedOf, cursorOf, cutHit, cutPointed, hitOf, isExternalLink, MAX_COPY, navKey, pagePoint, pointedOf, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
 
 /** How often the pointer's shape is asked of the page while it moves. */
 const CURSOR_MS = 80;
@@ -49,7 +49,6 @@ const CURSOR_PROBE = (x: number, y: number) => `(() => { const el = document.ele
 const COPIED_PROBE = `(() => { const f = window[Symbol.for("fused.copy")]; return f ? f() : null; })()`;
 
 type Copied = { n: number; text: string } | null;
-type Hit = { kind: "select"; opts: { t: string; v: string; s: boolean; d: boolean }[]; r: Box } | { kind: "picker"; type: string; value: string; r: Box } | null;
 type Menu = { x: number; y: number; items: MenuEntry[]; keys: boolean };
 type Picker = { type: string; value: string; left: number; top: number; width: number; height: number };
 
@@ -125,8 +124,10 @@ class Link {
     this.send({ t: "cdp", m, p });
   }
 
-  /** An expression's value in the page; null when it has none. */
-  async eval<T>(expression: string): Promise<T | null> {
+  /** An expression's value in the page, UNCHECKED (chrome-stream-lib does);
+   *  null when it has none. In a world of the app's own, where the page's
+   *  scripts change nothing; `main`: in the page's. */
+  async eval(js: string, main = false): Promise<unknown> {
     if (this.ws?.readyState !== 1) return null;
     const n = ++this.n;
     const r = await new Promise<unknown>((resolve) => {
@@ -138,9 +139,9 @@ class Link {
         window.clearTimeout(t);
         resolve(v);
       });
-      this.send({ t: "cdp", n, m: "Runtime.evaluate", p: { expression, returnByValue: true } });
+      this.send({ t: "eval", n, js, main });
     });
-    return ((r as { result?: { value?: T } } | null)?.result?.value ?? null) as T | null;
+    return (r as { value?: unknown } | null)?.value ?? null;
   }
 
   close(): void {
@@ -253,15 +254,12 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
     const keys = keysRef.current;
     if (!stage || !keys) return;
     const cdp = (m: string, p: object) => link.current?.cdp(m, p);
-    const ask = <T,>(js: string) => link.current?.eval<T>(js) ?? Promise.resolve(null);
+    const ask = (js: string, main?: boolean): Promise<unknown> => link.current?.eval(js, main) ?? Promise.resolve(null);
+    const copied = () => ask(COPIED_PROBE, true).then(copiedOf);
+    const setValue = (v: string) => void ask(SET_VALUE(v, true));
     const where = (e: MouseEvent) => {
       const r = stage.getBoundingClientRect();
       return pagePoint(e.clientX - r.left, e.clientY - r.top, head.current);
-    };
-    /** A box of the page in the slot's px. */
-    const inSlot = (b: Box) => {
-      const z = head.current?.z ?? 1;
-      return { left: b[0] * z, top: b[1] * z, width: b[2] * z, height: b[3] * z };
     };
     const mouse = (type: string, p: { x: number; y: number }, e: MouseEvent, extra: object = {}) =>
       cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, modifiers: CDP_MODS(e), buttons: e.buttons, ...extra });
@@ -275,14 +273,14 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
     };
     /** A select or a picker at `p` (null: the one with the keyboard) → ours. */
     const openHit = async (p: { x: number; y: number } | null): Promise<boolean> => {
-      const hit = await ask<Hit>(HIT_PROBE(p ? `document.elementFromPoint(${p.x}, ${p.y})` : "document.activeElement"));
+      const r = stage.getBoundingClientRect();
+      const hit = hitOf(await ask(cutHit(HIT_PROBE(p ? `document.elementFromPoint(${p.x}, ${p.y})` : "document.activeElement"))), head.current?.z ?? 1, r);
       if (!hit || (!p && hit.kind !== "select")) return false;
-      const box = inSlot(hit.r);
+      const box = hit.box;
       if (hit.kind === "picker") {
         setPicker({ type: hit.type, value: hit.value, ...box });
         return true;
       }
-      const r = stage.getBoundingClientRect();
       setMenu({
         x: r.left + box.left,
         y: r.top + box.top + box.height,
@@ -291,25 +289,25 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
           label: o.t || "\u00a0",
           active: o.s,
           disabled: o.d,
-          onClick: () => cdp("Runtime.evaluate", { expression: SET_VALUE(o.v, true) }),
+          onClick: () => setValue(o.v),
         })),
       });
       return true;
     };
     const openContext = async (p: { x: number; y: number }, e: MouseEvent) => {
-      const info = await ask<{ href: string | null; sel: string; edit: boolean }>(CTX_PROBE(p));
+      const info = pointedOf(await ask(cutPointed(CTX_PROBE(p))));
       const items: MenuEntry[] = [
         { label: "Back", disabled: !live.current.canBack, onClick: () => live.current.onNav("back") },
         { label: "Forward", disabled: !live.current.canForward, onClick: () => live.current.onNav("forward") },
         { label: "Reload", onClick: () => live.current.onNav("reload") },
       ];
-      const href = info?.href;
-      if (href && /^https?:/i.test(href)) {
+      const href = info.href;
+      if (href) {
         items.push("separator", { label: "Open link in new tab", onClick: () => link.current?.send({ t: "open", url: href }) }, { label: "Copy link address", onClick: () => toClipboard(Promise.resolve(href)) });
       }
-      if (info?.sel || info?.edit) items.push("separator");
-      if (info?.sel) items.push({ label: "Copy", onClick: () => toClipboard(Promise.resolve(info.sel)) });
-      if (info?.edit) {
+      if (info.sel || info.edit) items.push("separator");
+      if (info.sel) items.push({ label: "Copy", onClick: () => toClipboard(Promise.resolve(info.sel)) });
+      if (info.edit) {
         items.push({
           label: "Paste",
           onClick: () => void navigator.clipboard?.readText().then((text) => text && cdp("Input.insertText", { text }), () => {}),
@@ -330,7 +328,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       const now = performance.now();
       if (press || now - shapeAt < CURSOR_MS) return;
       shapeAt = now;
-      void ask<string>(CURSOR_PROBE(p.x, p.y)).then((c) => {
+      void ask(CURSOR_PROBE(p.x, p.y)).then((v) => {
+        const c = cursorOf(v);
         if (c) stage.style.cursor = c;
       });
     };
@@ -368,7 +367,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       setPicker(null);
       at = p;
       last = nextDown(last, performance.now(), p);
-      const rec = { sent: false, button: BTN[e.button] || "left", n: last.n, copied: e.button === 0 ? ask<Copied>(COPIED_PROBE) : Promise.resolve(null) };
+      const rec = { sent: false, button: BTN[e.button] || "left", n: last.n, copied: e.button === 0 ? copied() : Promise.resolve(null) };
       press = rec;
       inTurn(async () => {
         if (e.button === 0 && rec.n === 1 && (await openHit(p))) return;
@@ -400,7 +399,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       if (!was) return;
       for (const ms of COPY_LOOKS_MS) {
         await new Promise((r) => window.setTimeout(r, ms));
-        const now = await ask<Copied>(COPIED_PROBE);
+        const now = await copied();
         if (now && now.n > was.n) return toClipboard(Promise.resolve(now.text));
       }
     };
@@ -459,11 +458,11 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
         let done: (t: string | null) => void = () => {};
         toClipboard(new Promise<string | null>((r) => (done = r)));
         inTurn(async () => {
-          const was = await ask<Copied>(COPIED_PROBE);
-          const text = await ask<string>(SEL_TEXT_PROBE);
+          const was = await copied();
+          const sel = await ask(`document.activeElement?.type === "password" ? "" : (${SEL_TEXT_PROBE}).slice(0, ${MAX_COPY})`);
           sendKey(keyAction(e));
-          const now = await ask<Copied>(COPIED_PROBE);
-          done(now && now.n > (was?.n ?? 0) ? now.text : text);
+          const now = await copied();
+          done(now && now.n > (was?.n ?? 0) ? now.text : typeof sel === "string" ? sel : null);
         });
         return;
       }
@@ -520,7 +519,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
   }, []);
 
   // WHAT THE PAGE ASKS, one at a time.
-  const ask = asks[0] ?? null;
+  // A dialog first: it holds the page still.
+  const ask = asks.find((a) => ["alert", "confirm", "prompt", "beforeunload"].includes(a.kind)) ?? asks[0] ?? null;
   const answer = (a: PageAsk, more: object) => {
     setAsks((was) => was.filter((x) => x.key !== a.key));
     link.current?.send({ t: "answer", key: a.key, ...more });
@@ -590,7 +590,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
               /* the field still takes typing */
             }
           }}
-          onChange={(e) => link.current?.cdp("Runtime.evaluate", { expression: SET_VALUE(e.currentTarget.value, false) })}
+          onChange={(e) => void link.current?.eval(SET_VALUE(e.currentTarget.value, false))}
           onBlur={() => document.hasFocus() && setPicker(null)}
           onKeyDown={(e) => {
             if (e.key !== "Escape" && e.key !== "Enter") return;

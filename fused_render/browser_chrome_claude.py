@@ -361,8 +361,8 @@ class ClaudeSide:
             return  # the quick actions read only clicks and an Enter (D1748)
         page = self._views[vid].handle
 
-        def said(result, _error) -> None:
-            val = ((result or {}).get("result") or {}).get("value")
+        def said(result) -> None:
+            val = (result or {}).get("value")
             if not isinstance(val, dict):
                 return
             if val.get("how") in ("click", "key:Enter"):
@@ -371,8 +371,8 @@ class ClaudeSide:
             if c.watched:
                 _append(c.log, val)
 
-        page.call("Runtime.evaluate", {"expression": "(%s)(%s, %s)" % (bp.DESCRIBE_FN, where, json.dumps(how)),
-                                       "returnByValue": True}, said)
+        # In this app's own world: the page's scripts have no say in what is told.
+        page.evaluate("(%s)(%s, %s)" % (bp.DESCRIBE_FN, where, json.dumps(how)), said)
 
     def _flush_state(self, vid: str) -> None:
         super()._flush_state(vid)

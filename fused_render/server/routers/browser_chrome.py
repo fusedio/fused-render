@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 
 from fastapi import APIRouter, Header, Request, WebSocket
 
@@ -70,8 +69,14 @@ def _sender(out: asyncio.Queue):
     loop = asyncio.get_running_loop()
 
     def put(msg) -> None:
-        if out.qsize() < MAX_QUEUED or not isinstance(msg, bytes):
+        if out.qsize() < MAX_QUEUED:
             out.put_nowait(msg)
+        elif not isinstance(msg, bytes):
+            # Words cannot be left out: a page this far behind is hung up on,
+            # and is told everything anew when it connects again.
+            while not out.empty():
+                out.get_nowait()
+            out.put_nowait(None)
 
     def send(msg) -> None:
         try:
@@ -170,7 +175,7 @@ async def api_chrome_files(request: Request, v: str = "", key: str = "",
     w = x_fused_window or ""
     if not bc.TOKEN_RE.fullmatch(w) or w not in bc.HOST.windows:
         return _error("No such window.", 404)
-    folder = tempfile.mkdtemp(prefix="fused-tab-files-")
+    folder = await asyncio.to_thread(bc.new_upload_folder)
     given = False
     try:
         form = await request.form()

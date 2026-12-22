@@ -40,9 +40,18 @@ the upload ask `is_local` (peer address AND Host are loopback) and
 `ws_origin_ok` / X-Fused, then the window's 128-bit token. Chrome's DevTools port is
 Chrome's own on 127.0.0.1; it is launched WITHOUT `--remote-allow-origins`, so
 Chrome refuses it to every web page, ours included, and no address of it is
-ever sent to a page. A web page in a tab never reaches this app: requests to
-the app's own port are failed inside Chrome (`Page._paused`), and it has no
-handler to post to.
+ever sent to a page. A web page in a tab has no handler to post to, and cannot
+reach this app's port under any name (a name of its own re-pointed at this
+machine too): Chrome is launched with a resolver rule that finds no address
+for that port, whoever asks (a page, a frame, a worker, a WebSocket), and
+`Page._paused` fails the page's own requests to it before that. What is left:
+a system proxy ON THIS MACHINE that resolves names itself could still carry a
+worker's or a WebSocket's connection.
+
+A KNOWN LIMIT: Chrome's DevTools port has no password. Another program or
+another account on this computer that finds it can drive this profile's Chrome,
+signed in as the person (the bots' Chrome is the same). The fix is
+`--remote-debugging-pipe`, which has no port; it is not built.
 
 CLAUDE'S SIDE (the chat driving these tabs, D1813) is `browser_chrome_claude`;
 `front_window`, `on_screen_tab`, `chat_tab` and `run_on_main` below answer for
@@ -66,6 +75,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
@@ -77,7 +87,7 @@ from fused_render import window_policy
 from fused_render.bots import browser as bots_browser
 from fused_render.shell import browser_profiles as profiles
 from fused_render.shell import prefs, storage
-from fused_render.supervisor._linux.browser_tabs import BrowserTabs
+from fused_render.supervisor._linux.browser_tabs import ICON_REPORTS, BrowserTabs
 
 logger = logging.getLogger(__name__)
 
@@ -102,14 +112,21 @@ ZOOMS = (0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 
 _ERRORS = {"ERR_NAME_NOT_RESOLVED": -105, "ERR_NAME_RESOLUTION_FAILED": -137, "ERR_CONNECTION_REFUSED": -102,
            "ERR_INTERNET_DISCONNECTED": -106, "ERR_CONNECTION_TIMED_OUT": -118, "ERR_TIMED_OUT": -7,
            "ERR_ABORTED": bp.ERR_ABORTED}
+#: One DevTools message past this is dropped unread, one answer or event for a
+#: viewer past that is not passed on: a page's own data decides their size.
+MAX_CDP = 48 * 1024 * 1024
+MAX_TELL = 2 * 1024 * 1024
+#: Questions of one tab waiting for the person at once.
+MAX_ASKS = 8
+#: A target nobody claims is a page paused for ever: closed after this long.
+UNCLAIMED_S = 5.0
 OWN_PAGE = "This app's own pages can't be shown in a web tab"
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 
-#: What a viewer may ask of its tab's DevTools session: input, the probes the
-#: live view runs, and the answers to what the page asked.
+#: What a viewer may ask of its tab's DevTools session by name: input. (Its
+#: probes are `eval` messages, `Page.evaluate`.)
 VIEWER_METHODS = frozenset({
     "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText", "Input.dispatchDragEvent",
-    "Runtime.evaluate",
 })
 #: The page's DevTools events its viewer hears as they are.
 VIEWER_EVENTS = frozenset({"Input.dragIntercepted"})
@@ -182,6 +199,17 @@ def store_dir(profile_id: str) -> str:
     return os.path.join(root_dir(), profile_id)
 
 
+def uploads_dir() -> str:
+    return os.path.join(root_dir(), "uploads")
+
+
+def new_upload_folder() -> str:
+    """Where one pick's files are kept until its tab closes; whatever is left
+    goes when the server stops, and when it starts."""
+    os.makedirs(uploads_dir(), mode=0o700, exist_ok=True)
+    return tempfile.mkdtemp(dir=uploads_dir())
+
+
 def _owner() -> bool:
     """Chrome takes a user-data-dir for itself, so one server at a time runs
     the ones under this home: an flock, held until `HOST.stop_all`."""
@@ -238,6 +266,37 @@ class TabsProcess(bots_browser.BrowserProcess):
     def __init__(self, data_dir: str) -> None:
         super().__init__(data_dir, os.path.join(data_dir, "run"))
         self.scale = 1.0
+        self.app_port = 0
+
+    def running(self) -> bool:
+        """Is the Chrome `session` names up, and this profile's? A port or a
+        pid can be another program's by now: the browser's own id, written
+        into the profile, says."""
+        sess = self.session()
+        if not sess:
+            return False
+        try:
+            with open(os.path.join(self.profile, "DevToolsActivePort"), encoding="utf-8") as fh:
+                browser = fh.read().split("\n")[1].strip()
+            url = bots_browser._http(sess["port"], "/json/version")["webSocketDebuggerUrl"]
+            return bool(browser) and url.endswith(browser)
+        except Exception:  # noqa: BLE001 — nobody answers there
+            return False
+
+    def quit(self) -> bool:
+        """Stop what runs on this profile, whoever started it. True once
+        nothing does."""
+        with self.lock:
+            if self.running():
+                self.stop(seal=False)
+            elif self._proc is None or self._proc.poll() is not None:
+                try:
+                    os.remove(self.session_path)
+                except OSError:
+                    pass
+            else:
+                self.stop(seal=False)  # ours, and not answering
+            return not self.running()
 
     def launch_args(self, chrome, origin, headed):
         return [
@@ -246,7 +305,14 @@ class TabsProcess(bots_browser.BrowserProcess):
             f"--force-device-scale-factor={self.scale:g}",  # what a frame's pixels are counted in
             "--remote-debugging-port=0", "--disable-blink-features=AutomationControlled",
             f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
-            "--disable-background-networking", "--disable-sync", "--hide-crash-restore-bubble",
+            # Not `--disable-background-networking`, as the bots have it: people sign in here, and it
+            # stops the Safe Browsing and certificate-revocation lists being kept up to date.
+            "--disable-sync", "--hide-crash-restore-bubble",
+            # Headless Chrome has nowhere to draw these: a page is told no at once, never left waiting
+            # (a screen-sharing picker nobody sees never answers, measured).
+            "--deny-permission-prompts", "--auto-reject-capture",
+            # No address is ever found for the app's own port, under any name and for any kind of request.
+            *([f"--host-resolver-rules=MAP *:{self.app_port} ~NOTFOUND"] if _guards_port(self.app_port) else []),
             f"--window-size={self.viewport[0]},{self.viewport[1]}", "about:blank",
         ]
 
@@ -297,12 +363,41 @@ class Loop:
                     logger.exception("browser tabs: a step failed")
 
 
+class _Socket(bots_browser.WS):
+    """The bots' DevTools socket, a message past `MAX_CDP` read and dropped:
+    a page may put any amount of text in a dialog or a title."""
+
+    def recv(self):
+        parts, size = [], 0
+        while True:
+            b1, b2 = self._recv_exact(2)
+            n = b2 & 0x7F
+            if n == 126:
+                n = int.from_bytes(self._recv_exact(2), "big")
+            elif n == 127:
+                n = int.from_bytes(self._recv_exact(8), "big")
+            op = b1 & 0x0F
+            if op == 0x8:
+                raise RuntimeError("websocket closed by peer")
+            size += n if op < 0x8 else 0
+            if size > MAX_CDP:
+                parts = []
+                while n:
+                    n -= len(self._recv_exact(min(n, 1 << 20)))
+            else:
+                data = self._recv_exact(n)
+                if op < 0x8:
+                    parts.append(data)
+            if op < 0x8 and b1 & 0x80:
+                return b"".join(parts).decode() if size <= MAX_CDP else "{}"
+
+
 class Cdp:
     """One Chrome's browser-level DevTools socket, every page on it as a flat
     session. Commands never wait: an answer comes back on the loop."""
 
     def __init__(self, url: str, loop: Loop, on_event, on_frame, on_closed) -> None:
-        self._ws = bots_browser.WS(url, timeout=10)
+        self._ws = _Socket(url, timeout=10)
         self._ws.sock.settimeout(None)
         self._ws.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._loop, self._on_event, self._on_frame, self._on_closed = loop, on_event, on_frame, on_closed
@@ -431,8 +526,12 @@ class Page:
         self.opening: str | None = None     # the address of the window.open under way
         self.asks: dict[str, dict] = {}     # what the page waits for an answer to
         self.uploads: list[str] = []
-        self.auth_tried: set[str] = set()
         self.claude = Drive()               # what the chat's tools keep of it
+        self.docs = 0                       # documents its top frame has shown
+        self.world: int | None = None       # `evaluate`'s, in this document
+        self.sent = 0
+        self.frames: set[str] = set()       # its other-site frames' targets
+        self._asked = 0
 
     # -- commands
 
@@ -456,6 +555,32 @@ class Page:
             return box.get(timeout=timeout)
         except queue.Empty:
             return None, "timeout"
+
+    def evaluate(self, source: str, done, main: bool = False) -> None:
+        """``done(remote object or None)`` of ``source`` in the top frame, by
+        value, in a world of this app's own: the page's scripts cannot change
+        what the DOM says there. ``main``: in the page's."""
+        def ran(result, error) -> None:
+            if error:
+                self.world = None
+            value = None if error or (result or {}).get("exceptionDetails") else result.get("result")
+            done(value if value is not None and len(json.dumps(value)) <= MAX_TELL else None)
+
+        def run(world) -> None:
+            self.call("Runtime.evaluate", {"expression": source, "returnByValue": True,
+                                           **({"contextId": world} if world is not None else {})}, ran)
+
+        def made(result, error) -> None:
+            if error:
+                done(None)
+                return
+            self.world = result.get("executionContextId")
+            run(self.world)
+
+        if main or self.world is not None:
+            run(None if main else self.world)
+        else:
+            self.call("Page.createIsolatedWorld", {"frameId": self.target, "worldName": "fused"}, made)
 
     # -- the target
 
@@ -482,7 +607,7 @@ class Page:
         self.target, self.session = target, session
         self.chrome.sessions[session] = self
         made, self.creating = self.creating, None
-        self.applied = None
+        self.applied = self.world = None
         self.call("Page.enable")
         self.call("Inspector.enable")
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True})
@@ -513,7 +638,9 @@ class Page:
         under: the app's own port refused, documents seen (sign-in prompts),
         the file chooser ours."""
         self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
-                                           "filter": [{"type": "iframe"}]}, session=session)
+                                           # Chrome holds a worker still too, listed or not (measured, 159):
+                                           # listed, it is let go on.
+                                           "filter": [{"type": "iframe"}, {"type": "worker"}]}, session=session)
         self.call("Fetch.enable", {"handleAuthRequests": True, "patterns": [
             {"urlPattern": f"*://*:{self.host.port}/*"}, {"urlPattern": "*", "resourceType": "Document"}]},
             session=session)
@@ -522,7 +649,20 @@ class Page:
     def _navigate(self, url: str) -> None:
         self.want = None
         self.crashed = False
-        self.call("Page.navigate", {"url": url})
+        self.sent += 1
+        mine = self.sent
+
+        def answered(result, error) -> None:
+            # Refused (the page's "Leave this page?" answered no) or never
+            # begun: the tab is where it was, and must say so. A load that
+            # failed shows its own page, told by `_stopped`.
+            why = error or (result or {}).get("errorText")
+            if why and mine == self.sent and (error or why == "net::ERR_ABORTED") and not self.gone:
+                self.loading = False
+                self.tabs.tell_again(self.vid)
+                self._moved()
+
+        self.call("Page.navigate", {"url": url}, answered)
 
     def nav(self, do: str) -> None:
         if self.crashed and do == "reload":
@@ -646,11 +786,15 @@ class Page:
             method, params = msg.get("m"), msg.get("p")
             if method not in VIEWER_METHODS or not isinstance(params, dict):
                 return
+            if method == "Input.dispatchDragEvent":
+                params = {**params, "data": _drag_data(params.get("data"))}
             self._note_press(method, params)
             self.tabs.person_did(self.vid, method, params)
-            n = msg.get("n")
-            done = (lambda r, e: viewer.send({"t": "reply", "n": n, "r": r})) if isinstance(n, int) else None
-            self.call(method, params, done)
+            self.call(method, params)
+        elif kind == "eval":
+            n, js = msg.get("n"), msg.get("js")
+            if isinstance(js, str):
+                self.evaluate(js, lambda v: viewer.send({"t": "reply", "n": n, "r": v}), msg.get("main") is True)
         elif kind == "ack":
             self.call("Page.screencastFrameAck", {"sessionId": msg.get("s")})
         elif kind == "answer":
@@ -668,9 +812,22 @@ class Page:
 
     # -- what the page asks the person
 
-    def ask(self, key: str, **what) -> None:
+    def ask(self, **what) -> bool:
+        """Ask under a key never used before: an answer to a question that is
+        gone reaches nothing. False with too many waiting (a dialog always
+        gets through: it holds its page still, one at a time)."""
+        if len(self.asks) >= MAX_ASKS and what["kind"] not in DIALOGS:
+            return False
+        self._asked += 1
+        key = f"{what['kind']}-{self._asked}"
         self.asks[key] = {"key": key, **what}
         self.tell({"t": "ask", **self.asks[key]})
+        return True
+
+    def drop_asks(self, gone) -> None:
+        """Those ``gone(ask)`` is true of: what asked them is no more."""
+        for key in [k for k, a in self.asks.items() if gone(a)]:
+            self.unask(key)
 
     def unask(self, key: str) -> None:
         if self.asks.pop(key, None) is not None:
@@ -689,8 +846,6 @@ class Page:
             creds = ok and isinstance(user, str) and isinstance(password, str)
             answer = {"response": "ProvideCredentials", "username": user, "password": password} if creds \
                 else {"response": "CancelAuth"}
-            if creds:
-                self.auth_tried.add(ask["realm"])
             self.call("Fetch.continueWithAuth", {"requestId": ask["request"], "authChallengeResponse": answer},
                       session=ask["session"])
         elif kind == "files":
@@ -721,7 +876,9 @@ class Page:
     def event(self, method: str, p: dict, session: str) -> None:
         fn = _EVENTS.get(method)
         if method in VIEWER_EVENTS:
-            self.tell({"t": "event", "m": method, "p": p})
+            p = {**p, "data": _drag_data(p.get("data"))}
+            if len(json.dumps(p)) <= MAX_TELL:
+                self.tell({"t": "event", "m": method, "p": p})
         if fn is not None:
             fn(self, p, session)
 
@@ -729,9 +886,15 @@ class Page:
         return session == self.session and p.get("frameId") == self.target
 
     def _attached(self, p: dict, session: str) -> None:
-        child = p.get("sessionId")
+        child, info = p.get("sessionId"), p.get("targetInfo") or {}
         self.children.add(child)
         self.chrome.sessions[child] = self
+        if info.get("type") == "worker":
+            self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+                                               "filter": [{"type": "worker"}]}, session=child)
+            self.call("Runtime.runIfWaitingForDebugger", session=child)
+            return
+        self.frames.add(str(info.get("targetId")))
         self.call("Page.enable", session=child)
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True}, session=child)
         self._prime(child)
@@ -741,11 +904,13 @@ class Page:
     def _detached(self, p: dict, session: str) -> None:
         child = p.get("sessionId")
         self.children.discard(child)
+        self.frames.discard(str(p.get("targetId")))
         self.chrome.sessions.pop(child, None)
+        self.drop_asks(lambda a: a.get("session") == child)
 
     def _paused(self, p: dict, session: str) -> None:
         url = (p.get("request") or {}).get("url")
-        if window_policy.classify(url, self.host.port) == "app" or _other_local_name(url, self.host.port):
+        if is_apps_port(url, self.host.port):
             if p.get("resourceType") == "Document" and p.get("frameId") == self.target:
                 self.error = OWN_PAGE
             self.call("Fetch.failRequest", {"requestId": p["requestId"], "errorReason": "BlockedByClient"}, session=session)
@@ -754,10 +919,10 @@ class Page:
 
     def _auth(self, p: dict, session: str) -> None:
         ch = p.get("authChallenge") or {}
-        realm = f"{ch.get('source')}|{ch.get('origin')}|{ch.get('realm')}"
-        self.auth_tried.discard(realm)  # asked again: the last answer was wrong
-        self.ask("auth:" + str(p.get("requestId")), kind="auth", host=bp.host_of(ch.get("origin")) or "The site",
-                 realm=realm, request=p.get("requestId"), session=session)
+        if not self.ask(kind="auth", host=bp.host_of(ch.get("origin")) or "The site", request=p.get("requestId"),
+                        session=session):
+            self.call("Fetch.continueWithAuth", {"requestId": p.get("requestId"),
+                                                 "authChallengeResponse": {"response": "CancelAuth"}}, session=session)
 
     def _asked_nav(self, p: dict, session: str) -> None:
         """A page moving itself to another app's link (`mailto:`): Chrome
@@ -771,7 +936,8 @@ class Page:
                                user_gesture=entry is not None and bp.activated(now, entry.touched, 0.0))
         if action == "ask_external":
             entry.touched = 0.0
-            self.ask("external", kind="external", url=str(p.get("url"))[:bp.MAX_URL], scheme=bp.scheme_of(p.get("url")))
+            self.drop_asks(lambda a: a["kind"] == "external")
+            self.ask(kind="external", url=str(p.get("url"))[:bp.MAX_URL], scheme=bp.scheme_of(p.get("url")))
 
     def _nav_start(self, p: dict, session: str) -> None:
         if self._main(p, session) and not str(p.get("navigationType") or "").lower().endswith("samedocument"):
@@ -781,14 +947,16 @@ class Page:
     def _navigated(self, p: dict, session: str) -> None:
         frame = p.get("frame") or {}
         if session != self.session or frame.get("parentId"):
+            self.drop_asks(lambda a: a.get("frame") == frame.get("id"))
             return
+        self.docs += 1
+        self.world = None
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
         was, self.url = self.url, dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
         if self.url != was or dead:
             self.title = ""  # never the last page's name on this one's address
-        for key in list(self.asks):
-            self.unask(key)
+        self.drop_asks(lambda a: True)
         # A hop to another site is another renderer: what is told once per
         # renderer is told again.
         if self.shown:
@@ -857,18 +1025,19 @@ class Page:
             self.call("Page.handleJavaScriptDialog", {"accept": kind == "beforeunload"})
             return
         again = self.tabs.dialog_shown(self.vid)
-        self.ask("dialog", kind=kind if kind in ("alert", "confirm", "prompt", "beforeunload") else "alert",
+        self.ask(kind=kind if kind in DIALOGS else "alert",
                  host=bp.host_of(p.get("url")), text=str(p.get("message") or "")[:4000],
                  value=str(p.get("defaultPrompt") or "")[:4000], again=again)
 
     def _dialog_closed(self, _p: dict, _session: str) -> None:
-        self.unask("dialog")
+        self.drop_asks(lambda a: a["kind"] in DIALOGS)
 
     def _chooser(self, p: dict, session: str) -> None:
         if p.get("backendNodeId"):
-            self.unask("files")
-            self.ask("files", kind="files", multiple=p.get("mode") == "selectMultiple", node=p["backendNodeId"],
-                     session=session)
+            node = p["backendNodeId"]
+            self.drop_asks(lambda a: a["kind"] == "files" and (a["node"], a["session"]) == (node, session))
+            self.ask(kind="files", multiple=p.get("mode") == "selectMultiple", node=node, session=session,
+                     frame=p.get("frameId"))
 
     def _window_open(self, p: dict, _session: str) -> None:
         self.opening = p.get("url")
@@ -899,13 +1068,35 @@ _EVENTS = {
 }
 
 
-def _other_local_name(url, port: int) -> bool:
-    """The app under a name `window_policy.classify` does not list: any
-    `*.localhost`, or a loopback address written another way, on its port."""
+DIALOGS = frozenset({"alert", "confirm", "prompt", "beforeunload"})
+
+
+def _drag_data(data) -> dict:
+    """A drag's data without its ``files``: names of files on this computer,
+    which a page made up and Chrome would hand to the page it lands on."""
+    data = data if isinstance(data, dict) else {}
+    return {"items": data.get("items") if isinstance(data.get("items"), list) else [],
+            "dragOperationsMask": data.get("dragOperationsMask") if isinstance(data.get("dragOperationsMask"), int) else 1}
+
+
+def _guards_port(port: int) -> bool:
+    """May every address on ``port`` be refused? Not on the web's own two."""
+    return bool(port) and port not in (80, 443)
+
+
+def is_apps_port(url, port: int) -> bool:
+    """Does ``url`` go to the app's own port? WHATEVER ITS HOST: a site can
+    point a name of its own at this machine (DNS rebinding). An app served on
+    80 or 443 is told by its loopback names alone."""
     try:
         parts = urlsplit(url or "")
-        if (parts.port or (443 if parts.scheme == "https" else 80)) != port:
+        scheme = parts.scheme.lower()
+        if scheme not in ("http", "https", "ws", "wss"):
             return False
+        if (parts.port or (443 if scheme in ("https", "wss") else 80)) != port:
+            return False
+        if _guards_port(port):
+            return True
         host = (parts.hostname or "").rstrip(".")
         if host.endswith("localhost"):
             return True
@@ -943,13 +1134,18 @@ class ProfileChrome:
         if not self._starting:
             self._starting = True
             self.proc.scale = min(MAX_SCALE, max(1.0, self.host.scale))
+            self.proc.app_port = self.host.port
             threading.Thread(target=self._boot, name="chrome-tabs-start", daemon=True).start()
 
     def _boot(self) -> None:
         try:
-            if self.proc.session():
-                self.proc.stop(seal=False)  # left by a server that was killed
-            sess = self.proc.start()
+            # `stop_chrome` says `stopped` and then waits for this lock: a start
+            # it is too late for is seen by it, one it is not never happens.
+            with self.proc.lock:
+                if self.stopped:
+                    raise RuntimeError("stopped meanwhile")
+                self.proc.quit()  # left by a server that was killed
+                sess = self.proc.start()
             url = bots_browser._http(sess["port"], "/json/version")["webSocketDebuggerUrl"]
             cdp = Cdp(url, self.host.loop, self._event, self._frame, self._lost)
         except Exception as e:  # noqa: BLE001
@@ -962,6 +1158,7 @@ class ProfileChrome:
         self._starting = False
         if self.stopped:
             cdp.close()
+            threading.Thread(target=self.proc.quit, name="chrome-tabs-stop", daemon=True).start()
             return
         self.cdp = cdp
         logger.info("browser tabs: Chrome is up for %s", self.profile_id)
@@ -1091,9 +1288,16 @@ class ProfileChrome:
         if not p.get("waitingForDebugger"):
             self._blank = tid
             return
-        opener = next((x for x in self.pages if x.target and x.target == info.get("openerId")), None)
+        by = info.get("openerId")
+        opener = next((x for x in self.pages if by and (x.target == by or by in x.frames)), None)
         if opener is None:
             self._unclaimed[tid] = sid  # ours, its `createTarget` not answered yet
+
+            def stray() -> None:
+                if self._unclaimed.pop(tid, None) is not None and self.cdp is not None:
+                    self.cdp.call("Target.closeTarget", {"targetId": tid})
+
+            self.host.loop.after(UNCLAIMED_S, stray)
             return
         # A popup: Chrome made it, the controller says whether it may be.
         url, opener.opening = opener.opening, None
@@ -1144,6 +1348,7 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
         self.host, self.token, self.send, self.dpr = host, token, send, 1.0
         self._fresh = False
+        self._counted: dict[str, tuple[int, str]] = {}
         self.mics: dict = {}                # listening tab -> its `ShellMic`
         self.doc = ""                       # the shell document, across its reconnections
 
@@ -1153,6 +1358,39 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
         doc, token = self.doc, self.token
         return lambda: next((t for t in list(self.host.windows.values())
                              if t.token == token or (doc and t.doc == doc)), None)
+
+    def tell_again(self, vid: str) -> None:
+        """The next `state` of ``vid`` goes out even if it says what the last
+        one did: the page's own bar has moved on meanwhile."""
+        entry = self._views.get(vid)
+        if entry is not None:
+            entry.last_state = None
+
+    def view_icon(self, vid: str, href: str) -> None:
+        if not is_apps_port(href, self.port):  # the shell GETs it as itself
+            super().view_icon(vid, href)
+
+    def _flush_state(self, vid: str) -> None:
+        """The dialogs counted, "no more dialogs" and the one download nobody
+        pressed for are per DOCUMENT here: a page that only moves its own
+        address (`pushState`, a hash) starts none of them over."""
+        entry = self._views.get(vid)
+        if entry is None:
+            return
+        kept = (entry.free_download, entry.dialogs, entry.muted, entry.icon, entry.icon_budget)
+        super()._flush_state(vid)
+        page = entry.handle
+        docs, url = self._counted.get(vid, (0, ""))
+        if page.docs != docs and page.url != url:
+            self._counted[vid] = (page.docs, page.url)
+            entry.free_download, entry.dialogs, entry.muted = True, 0, False
+            entry.icon, entry.icon_budget = None, ICON_REPORTS
+        else:
+            entry.free_download, entry.dialogs, entry.muted, entry.icon, entry.icon_budget = kept
+
+    def _close(self, vid: str) -> None:
+        self._counted.pop(vid, None)
+        super()._close(vid)
 
     def message(self, body) -> None:
         if isinstance(body, str) and '"front"' in body[:16]:
@@ -1289,15 +1527,7 @@ class ChromeBackend:
         page.call("Runtime.evaluate", {"expression": expr, "returnByValue": True}, done)
 
     def evaluate(self, page: Page, source: str, done) -> None:
-        def in_world(result, error) -> None:
-            if error:
-                done(None)
-                return
-            page.call("Runtime.evaluate", {"expression": source, "returnByValue": True,
-                                           "contextId": result.get("executionContextId")},
-                      lambda r, _e: done(bp.devtools_value(json.dumps(r)) if r else None))
-
-        page.call("Page.createIsolatedWorld", {"frameId": page.target, "worldName": "fused"}, in_world)
+        page.evaluate(source, lambda v: done(bp.devtools_value(json.dumps({"result": v})) if v else None))
 
     def snapshot(self, page: Page, done) -> None:
         page.call("Page.captureScreenshot", {"format": "png"},
@@ -1446,42 +1676,61 @@ class Host:
         # wait for the stop before it.
         return self._procs.setdefault(pid, TabsProcess(store_dir(pid)))
 
+    def startup(self) -> None:
+        """The server starts: what a killed one left goes (`_sweep`), with the
+        switch off too. Nothing at all where no such tab was ever opened."""
+        if not os.path.isdir(root_dir()):
+            return
+        held = _OWNER["fh"] is not None
+        if _owner():
+            self._sweep()
+            if not held and not available():
+                _disown()
+
     def _sweep(self) -> None:
-        """Once: the Chromes a killed server left running quit, and the
-        stores of profiles deleted here go."""
-        if self._swept:
+        """Once: the Chromes a killed server left running quit, the files it
+        was given for a page and the stores of profiles deleted here go. The
+        stores' owner only."""
+        if self._swept or _OWNER["fh"] is None:
             return
         self._swept = True
+        shutil.rmtree(uploads_dir(), ignore_errors=True)
         deleted = {k for k, v in profiles._read_registry()["profiles"].items() if v.get("deleted")}
-        for name in profiles._listdir(root_dir()):
-            if not profiles.valid_id(name) or name in self.chromes:
-                continue
-            proc = self._proc(name)
-            if proc.session():
-                threading.Thread(target=lambda p=proc: p.stop(seal=False), name="chrome-tabs-sweep", daemon=True).start()
-            elif name in deleted:
+        for name in self._left():
+            if self._proc(name).quit() and name in deleted:
                 shutil.rmtree(store_dir(name), ignore_errors=True)
+
+    def _left(self) -> list[str]:
+        """The profiles with a store here and no Chrome of this server's."""
+        return [n for n in profiles._listdir(root_dir()) if profiles.valid_id(n) and n not in self.chromes]
 
     def stop_chrome(self, pid: str, wait: bool = False) -> None:
         chrome = self.chromes.pop(pid, None)
-        if chrome is None:
-            return
-        chrome.stopped = True
-        if chrome.cdp is not None:
-            chrome.cdp.close()
-        t = threading.Thread(target=lambda: chrome.proc.stop(seal=False), name="chrome-tabs-stop", daemon=True)
+        if chrome is not None:
+            chrome.stopped = True
+            if chrome.cdp is not None:
+                chrome.cdp.close()
+        t = threading.Thread(target=self._proc(pid).quit, name="chrome-tabs-stop", daemon=True)
         t.start()
         if wait:
             t.join(10)
 
     def forget_profile(self, pid: str) -> bool:
-        """A profile deleted, or its sign-ins cleared: its Chrome quits and its
-        user-data-dir goes. True when nothing of it is left on disk."""
+        """A profile deleted, or its sign-ins cleared: its Chrome quits,
+        whoever started it, and its user-data-dir goes. True only when nothing
+        of it is left, on disk or running: never while another server has it."""
+        if not self.may_forget(pid):
+            return False
         if not os.path.isdir(store_dir(pid)):
             return True
         self.stop_chrome(pid, wait=True)
+        if self._proc(pid).running():
+            return False
         shutil.rmtree(store_dir(pid), ignore_errors=True)
         return not os.path.exists(store_dir(pid))
+
+    def may_forget(self, pid: str) -> bool:
+        return not os.path.isdir(store_dir(pid)) or _owner()
 
     def stop_all(self) -> None:
         """The switch went off, or the server is ending: every window's tabs,
@@ -1497,6 +1746,12 @@ class Host:
             t.start()
         for t in threads:
             t.join(12)
+        if _OWNER["fh"] is not None:
+            for name in self._left():
+                if self._proc(name).session():
+                    self._proc(name).quit()
+            shutil.rmtree(uploads_dir(), ignore_errors=True)
+        self._swept = False
         _disown()
 
     def _watch_on(self) -> None:
@@ -1577,6 +1832,10 @@ def chat_tab(chat: str):
 def stop_if_disabled() -> None:
     if not prefs.browser_enabled():
         HOST.stop_all()
+
+
+def startup() -> None:
+    HOST.startup()
 
 
 def shutdown() -> None:

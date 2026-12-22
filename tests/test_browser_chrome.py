@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -162,6 +164,7 @@ def test_the_launch_is_headless_with_sound_and_closed_to_web_pages(home, monkeyp
     assert "--headless=new" in args and "--mute-audio" not in args
     assert not any(a.startswith(("--remote-allow-origins", "--remote-debugging-address")) for a in args)
     assert f"--user-data-dir={bc.store_dir(PID)}/profile" in args
+    assert "--deny-permission-prompts" in args and "--auto-reject-capture" in args
     assert bc.TabsProcess.GRANTS == ()
     monkeypatch.setenv(bc.MUTE_ENV, "1")
     assert "--mute-audio" in bc.TabsProcess(bc.store_dir(PID)).launch_args("/some/chrome", "", False)
@@ -242,9 +245,23 @@ def test_the_apps_own_port_never_loads(rig):
                              "http://[::1]:1777/", "http://[::ffff:127.0.0.1]:1777/", "http://0.0.0.0:1777/")):
         rig.event("T1", "Fetch.requestPaused", requestId=str(n), frameId="T1", resourceType="Image", request={"url": url})
     assert len(rig.cdp.of("Fetch.failRequest")) == 6 and not rig.cdp.of("Fetch.continueRequest")
-    for url in ("http://127.0.0.1:3000/", WEB, "https://example.com:1777/"):
+    for url in ("http://127.0.0.1:3000/", WEB, "http://localhost/", "mailto:a@example.com"):
         rig.event("T1", "Fetch.requestPaused", requestId="x", request={"url": url})
-    assert len(rig.cdp.of("Fetch.continueRequest")) == 3
+    assert len(rig.cdp.of("Fetch.continueRequest")) == 4
+
+
+def test_a_name_re_pointed_at_this_machine_is_refused_by_its_port(home):
+    for url in ("http://evil.example:1777/api/run", "https://127.0.0.1.nip.io:1777/", "ws://evil.example:1777/", "wss://x:1777/"):
+        assert bc.is_apps_port(url, 1777)
+    assert not bc.is_apps_port("http://evil.example/", 1777) and not bc.is_apps_port("http://[bad", 1777)
+    # Served on the web's own port, only its loopback names are the app.
+    assert bc.is_apps_port("http://a.localhost/", 80) and not bc.is_apps_port("http://example.com/", 80)
+    proc = bc.TabsProcess(bc.store_dir(PID))
+    proc.app_port = 1777
+    assert "--host-resolver-rules=MAP *:1777 ~NOTFOUND" in proc.launch_args("/some/chrome", "", False)
+    assert "--disable-background-networking" not in proc.launch_args("/some/chrome", "", False)
+    proc.app_port = 443
+    assert not any(a.startswith("--host-resolver-rules") for a in proc.launch_args("/some/chrome", "", False))
 
 
 def test_state_back_and_a_failed_load(rig):
@@ -289,7 +306,7 @@ def test_a_viewer_gets_frames_and_only_the_listed_commands(rig):
     size = int.from_bytes(got[-1][:2], "big")
     assert json.loads(got[-1][2:2 + size]) == {"w": 800, "h": 600, "z": 1.0, "s": 7} and got[-1][2 + size:] == b"JPEG"
     before = len(rig.cdp.sent)
-    for method in ("Page.navigate", "Browser.close", "Target.createTarget", "DOM.setFileInputFiles", "Network.getAllCookies"):
+    for method in ("Page.navigate", "Browser.close", "Runtime.evaluate", "Target.createTarget", "DOM.setFileInputFiles", "Network.getAllCookies"):
         rig.tell("w1", viewer, t="cdp", m=method, p={"url": "file:///etc/passwd"})
     assert len(rig.cdp.sent) == before
     rig.sync("w1", rect=None)
@@ -345,3 +362,212 @@ def test_chrome_going_away_is_a_crash_its_tabs_can_reload_from(rig):
     rig.chrome.cdp = FakeCdp()
     rig.send(op="nav", id="w1", do="reload")
     assert rig.chrome.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+
+
+def test_a_refused_leave_puts_the_bar_back(rig):
+    """M5: typed an address, answered no to "Leave this page?"."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": WEB, "title": "E"}]}
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    before = len(rig.events)
+    rig.cdp.answers["Page.navigate"] = {"errorText": "net::ERR_ABORTED"}
+    rig.send(op="nav", id="w1", do="load", url="https://bank.example/")
+    states = [e for e in rig.events[before:] if e["type"] == "state"]
+    assert states and (states[-1]["url"], states[-1]["loading"]) == (WEB, False)
+
+
+def test_a_probe_runs_in_a_world_of_the_apps_own(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    viewer, got = rig.view("w1")
+    rig.cdp.answers["Page.createIsolatedWorld"] = {"executionContextId": 9}
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "pointer"}}
+    rig.tell("w1", viewer, t="eval", n=1, js="1")
+    rig.tell("w1", viewer, t="eval", n=2, js="1", main=True)
+    assert [p.get("contextId") for p in rig.cdp.of("Runtime.evaluate")] == [9, None]
+    assert got[-1] == {"t": "reply", "n": 2, "r": {"type": "string", "value": "pointer"}}
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "x" * (bc.MAX_TELL + 1)}}
+    rig.tell("w1", viewer, t="eval", n=3, js="1")
+    assert got[-1] == {"t": "reply", "n": 3, "r": None}
+
+
+def test_a_page_moving_its_own_address_starts_no_count_over(rig):
+    """L2: neither "no more dialogs" nor the one download nobody pressed for."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.downloadWillBegin", guid="g1", suggestedFilename="f")
+    rig.host.windows[TOKEN].mute_dialogs("w1")
+    rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=WEB + "#2")
+    rig.event("T1", "Page.downloadWillBegin", guid="g2", suggestedFilename="f")
+    rig.event("T1", "Page.javascriptDialogOpening", type="alert", message="again", url=WEB)
+    assert rig.cdp.of("Browser.cancelDownload") == [{"guid": "g2"}]
+    assert rig.cdp.of("Page.handleJavaScriptDialog") == [{"accept": False}]
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.example/"})
+    rig.event("T1", "Page.downloadWillBegin", guid="g3", suggestedFilename="f")
+    assert "g3" in rig.chrome.downloads
+
+
+def test_a_file_goes_to_the_field_that_asked_and_to_no_later_page(rig, tmp_path):
+    """L3."""
+    rig.sync("w1")
+    rig.came("T1")
+    page = rig.host.page_of("w1")
+    rig.event("T1", "Page.fileChooserOpened", backendNodeId=4, frameId="T1", mode="selectSingle")
+    rig.event("T1", "Page.fileChooserOpened", backendNodeId=5, frameId="F2", mode="selectSingle")
+    first, second = list(page.asks)
+    assert first != second
+    rig.event("T1", "Page.frameNavigated", frame={"id": "F2", "parentId": "T1", "url": WEB})
+    assert not page.files_chosen(second, str(tmp_path), ["a"])
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.example/"})
+    rig.event("T1", "Page.fileChooserOpened", backendNodeId=6, frameId="T1", mode="selectSingle")
+    assert not page.files_chosen(first, str(tmp_path), ["a"]) and first not in page.asks
+    assert not rig.cdp.of("DOM.setFileInputFiles")
+
+
+def test_a_drag_carries_no_file_names(rig):
+    """L5, both ways."""
+    rig.sync("w1")
+    rig.came("T1")
+    viewer, got = rig.view("w1")
+    data = {"items": [{"mimeType": "text/plain", "data": "x"}], "files": ["/etc/passwd"], "dragOperationsMask": 1}
+    clean = {"items": data["items"], "dragOperationsMask": 1}
+    rig.event("T1", "Input.dragIntercepted", data=data)
+    assert got[-1]["p"]["data"] == clean
+    rig.tell("w1", viewer, t="cdp", m="Input.dispatchDragEvent", p={"type": "drop", "x": 1, "y": 1, "data": data})
+    assert rig.cdp.of("Input.dispatchDragEvent")[0]["data"] == clean
+
+
+def test_an_icon_on_the_apps_port_never_reaches_the_shell(rig):
+    """L7."""
+    rig.sync("w1")
+    rig.came("T1")
+    tabs = rig.host.windows[TOKEN]
+    for href in ("http://x.localhost:1777/api/x", "http://0.0.0.0:1777/", "http://evil.example:1777/i.png"):
+        tabs.view_icon("w1", href)
+    assert not [e for e in rig.events if e["type"] == "icon"]
+    tabs.view_icon("w1", "https://example.com/i.png")
+    assert rig.events[-1]["type"] == "icon"
+
+
+def test_a_popup_of_another_sites_frame_is_the_tabs_and_a_stray_target_is_closed(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Target.attachedToTarget", sessionId="SF", targetInfo={"targetId": "F1", "type": "iframe"})
+    rig.came("P1", opener="F1")  # nobody pressed: refused, never left paused
+    rig.came("X1", opener="nobody")
+    for fn in list(rig.host.loop.later):
+        fn()
+    closed = [p["targetId"] for p in rig.cdp.of("Target.closeTarget")]
+    assert "P1" in closed and "X1" in closed and "T1" not in closed
+
+
+def test_a_pages_worker_is_let_run(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    assert {"type": "worker"} in rig.cdp.of("Target.setAutoAttach")[-1]["filter"]
+    rig.event("T1", "Target.attachedToTarget", sessionId="SW", targetInfo={"targetId": "W1", "type": "worker"})
+    assert [m for m, _p, s in rig.cdp.sent if s == "SW"][-1] == "Runtime.runIfWaitingForDebugger"
+    assert "W1" not in rig.host.page_of("w1").frames
+
+
+# ---- the process ------------------------------------------------------------------------------
+
+class FakeProc:
+    def __init__(self, up=True, obeys=True):
+        self.up, self.obeys, self.quits, self.started = up, obeys, 0, 0
+        self.lock = threading.RLock()
+
+    def session(self):
+        return {"port": 1} if self.up else None
+
+    def running(self):
+        return self.up
+
+    def quit(self):
+        self.quits += 1
+        self.up = self.up and not self.obeys
+        return not self.up
+
+    def start(self):
+        self.started += 1
+        raise RuntimeError("no Chrome in tests")
+
+
+def test_forgetting_a_profile_stops_the_chrome_a_killed_server_left(home):
+    """M4: it is in no list of this server's; its sign-ins are not gone while it runs."""
+    host = bc.Host()
+    bc._owner()
+    (home / "home" / "browser_chrome" / PID).mkdir(parents=True)
+    proc = host._procs[PID] = FakeProc(obeys=False)
+    assert host.forget_profile(PID) is False and (home / "home" / "browser_chrome" / PID).is_dir()
+    proc.obeys = True
+    assert host.forget_profile(PID) is True and not proc.up
+    assert not (home / "home" / "browser_chrome" / PID).exists()
+
+
+def test_a_server_that_does_not_own_the_stores_forgets_nothing(home, monkeypatch):
+    host = bc.Host()
+    (home / "home" / "browser_chrome" / PID).mkdir(parents=True)
+    proc = host._procs[PID] = FakeProc()
+    monkeypatch.setattr(bc, "_owner", lambda: False)
+    assert host.forget_profile(PID) is False and host.may_forget(PID) is False and proc.up
+
+
+def test_the_start_of_a_server_ends_what_a_killed_one_left(home):
+    """M4, L6; with the switch off too, and then the stores are nobody's."""
+    root = home / "home" / "browser_chrome"
+    (root / PID).mkdir(parents=True)
+    (root / "uploads" / "x").mkdir(parents=True)
+    prefs.write_pref(prefs.BROWSER_KEY, False)
+    host = bc.Host()
+    proc = host._procs[PID] = FakeProc()
+    host.startup()
+    assert not proc.up and not (root / "uploads").exists() and bc._OWNER["fh"] is None
+
+
+def test_the_end_of_a_server_removes_the_files_it_was_given(home):
+    bc._owner()
+    folder = bc.new_upload_folder()
+    bc.Host().stop_all()
+    assert not os.path.exists(folder) and bc._OWNER["fh"] is None
+
+
+def test_a_session_file_that_names_somebody_elses_port_stops_nothing(home, monkeypatch):
+    """A stale pid or port can be another program's by now."""
+    proc = bc.TabsProcess(bc.store_dir(PID))
+    os.makedirs(proc.cache_dir)
+    os.makedirs(proc.profile)
+    open(proc.session_path, "w").write(json.dumps({"port": 5, "pid": 1}))
+    open(proc.profile + "/DevToolsActivePort", "w").write("5\n/devtools/browser/mine")
+    monkeypatch.setattr(bc.bots_browser, "_http", lambda *_a: {"webSocketDebuggerUrl": "ws://127.0.0.1:5/devtools/browser/theirs"})
+    monkeypatch.setattr(proc, "stop", lambda **_k: pytest.fail("stopped a stranger"))
+    assert proc.running() is False and proc.quit() is True and proc.session() is None
+
+
+def test_a_chrome_is_not_started_once_the_switch_went_off(home):
+    """L1."""
+    host = bc.Host()
+    host.loop = StepLoop()
+    proc = FakeProc(up=False)
+    chrome = bc.ProfileChrome(host, PID, proc)
+    chrome.stopped = True
+    chrome._boot()
+    assert proc.started == 0
+
+
+def test_a_message_too_big_is_dropped_and_the_next_one_read(monkeypatch):
+    """L4."""
+    monkeypatch.setattr(bc, "MAX_CDP", 10)
+    ws = bc._Socket.__new__(bc._Socket)
+    data = bytearray(b"\x81\x0c" + b"x" * 12 + b"\x01\x06" + b"y" * 6 + b"\x80\x06" + b"y" * 6 + b"\x81\x02{}" + b"\x81\x03abc")
+
+    def take(n):
+        out = bytes(data[:n])
+        del data[:n]
+        return out
+
+    ws._recv_exact = take
+    assert [ws.recv() for _ in range(4)] == ["{}", "{}", "{}", "abc"]

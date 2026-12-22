@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askTitle, isExternalLink, navKey, pagePoint, readFrame } from "./chrome-stream-lib";
+import { askTitle, boxInSlot, copiedOf, cursorOf, hitOf, isExternalLink, MAX_OPTIONS, navKey, pagePoint, pointedOf, readFrame } from "./chrome-stream-lib";
 
 const frame = (head: string, body: number[]): ArrayBuffer => {
   const h = new TextEncoder().encode(head);
@@ -46,4 +46,35 @@ test("a dialog names the site that asks", () => {
 test("only another app's link leaves the shell's document", () => {
   expect(isExternalLink("mailto:a@example.com")).toBe(true);
   for (const bad of ["javascript:alert(1)", " JaVaScRiPt:alert(1)", "data:text/html,x", "https://example.com/", "file:///etc/hosts", "nonsense", undefined]) expect(isExternalLink(bad)).toBe(false);
+});
+
+test("a cursor is one keyword, never an address this document would fetch", () => {
+  expect(cursorOf("pointer")).toBe("pointer");
+  expect(cursorOf("ew-resize")).toBe("ew-resize");
+  for (const bad of ["url(http://127.0.0.1:1777/api/x), auto", "URL(x)", "", "a b", 7, null]) expect(cursorOf(bad)).toBeNull();
+});
+
+const SLOT = { width: 800, height: 600 };
+
+test("a page's box stays inside its slot", () => {
+  expect(boxInSlot([10, 20, 100, 30], 2, SLOT)).toEqual({ left: 20, top: 40, width: 200, height: 60 });
+  expect(boxInSlot([-50, -80, 5000, 5000], 1, SLOT)).toEqual({ left: 0, top: 0, width: 800, height: 600 });
+  for (const bad of [[-500, 0, 100, 10], [0, 700, 10, 10], [0, 0, NaN, 1], [1, 2, 3], "x", null]) expect(boxInSlot(bad, 1, SLOT)).toBeNull();
+});
+
+test("only a picker's own types are laid over the page, and a select is cut to size", () => {
+  const r = [0, 0, 100, 20];
+  expect(hitOf({ kind: "picker", type: "date", value: "2026-01-01", r }, 1, SLOT)?.kind).toBe("picker");
+  for (const type of ["password", "text", "file", "email", "DATE", undefined]) expect(hitOf({ kind: "picker", type, value: "", r }, 1, SLOT)).toBeNull();
+  const hit = hitOf({ kind: "select", opts: Array.from({ length: 5000 }, () => ({ t: "x".repeat(5000), v: "v", s: 1, d: "no" })), r }, 1, SLOT);
+  expect(hit?.kind === "select" && [hit.opts.length, hit.opts[0].t.length, hit.opts[0].s, hit.opts[0].d]).toEqual([MAX_OPTIONS, 200, false, false]);
+  expect(hitOf({ kind: "select", opts: [null], r }, 1, SLOT)).not.toBeNull();
+  expect(hitOf({ kind: "menu", opts: [], r }, 1, SLOT)).toBeNull();
+});
+
+test("a link and a copy are taken only in the shape they should have", () => {
+  expect(pointedOf({ href: "javascript:alert(1)", sel: 5, edit: "yes" })).toEqual({ href: null, sel: "", edit: false });
+  expect(pointedOf({ href: "https://example.com/", sel: "a", edit: true })).toEqual({ href: "https://example.com/", sel: "a", edit: true });
+  expect(copiedOf({ n: 2, text: "hi" })).toEqual({ n: 2, text: "hi" });
+  expect(copiedOf({ n: "2", text: "hi" })).toBeNull();
 });
