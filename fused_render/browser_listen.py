@@ -16,7 +16,11 @@ PRIVACY (hard rules; SPEC BT-26 repeats them):
   * the switch is per tab, held in memory: it never persists across
     restarts, and goes off when the tab closes, leaves the site it was turned
     on for, or the person turns it off;
-  * nothing records while the `browser_listen_enabled` preference is off.
+  * nothing records while the `browser_listen_enabled` preference (or
+    Browser tabs) is off: either going off ends every tab's listening at
+    once (`stop_if_disabled`, called by the preference write and by a
+    watchdog that re-reads the preferences every second), the recogniser
+    killed rather than finalized, and the transcript refused.
 The person owns the transcript: final lines are appended to
 `<workspace>/browser/<Profile>/calls/<date>-<site>.md`.
 
@@ -58,6 +62,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -92,8 +97,8 @@ _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
 def enabled() -> bool:
     """The preference (`browser_listen_enabled`, default off) with Browser
-    tabs on. Read each time: switching it off stops nothing by itself, but
-    nothing new starts."""
+    tabs on. Read each time; switching either off ends every session
+    (`stop_if_disabled`)."""
     try:
         from fused_render.shell import prefs
 
@@ -374,6 +379,30 @@ def convert_buffer(converter, buffer, source, target) -> bytes:
 # ---- the recogniser ---------------------------------------------------------------------
 
 
+def why_stopped(kind: str | None, message: str | None = None, returncode: int | None = None) -> str:
+    """The reason the speech engine stopped, as one plain line for the tab's
+    "Can't listen" line: from the helper's last word (`done`'s error type and
+    message), else from how its process ended."""
+    message = _clean(message)[:160] if message else ""
+    if kind == "model_loading":
+        return "Apple's speech model is still downloading for this Mac; try again in a few minutes."
+    if kind == "unavailable":
+        return (message[0].upper() + message[1:] + ".") if message else \
+            "Apple's speech model is not supported on this Mac or macOS version."
+    if kind == "bad_request" and message:
+        return message[0].upper() + message[1:] + "."
+    if kind:
+        return "The speech engine failed: %s." % message if message else "The speech engine failed."
+    if returncode is not None and returncode < 0:
+        # Killed by a signal with no last word: macOS ends a process that
+        # touches a privacy-protected service it was refused.
+        return ("macOS stopped the speech engine: allow Speech Recognition and the Microphone "
+                "for Fused Render in System Settings → Privacy & Security.")
+    if returncode:
+        return "The speech engine quit unexpectedly (code %d)." % returncode
+    return "The speech engine stopped."
+
+
 class AppleRecognizer:
     """Apple's on-device SpeechAnalyzer through `fused-apple-ai listen`
     (ai/apple/helper/main.swift): PCM in on stdin, NDJSON text out. Calls
@@ -385,6 +414,7 @@ class AppleRecognizer:
         self._on_segment, self._on_state, self._locale = on_segment, on_state, locale
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self._killed = False
 
     @staticmethod
     def problem() -> str | None:
@@ -425,14 +455,17 @@ class AppleRecognizer:
                 self._on_state("installing", None)
             elif kind == "done":
                 ended = True
-                err = f.get("error") or {}
-                self._on_state("done" if f.get("ok") else "error", err.get("message"))
-        proc.wait()
-        if not ended:
+                err = f.get("error") if isinstance(f.get("error"), dict) else {}
+                if f.get("ok"):
+                    self._on_state("done", None)
+                else:
+                    self._on_state("error", why_stopped(str(err.get("type") or "ai_error"), err.get("message")))
+        code = proc.wait()
+        if not ended and not self._killed:
             # Killed or crashed with no last word (macOS refusing a
             # permission kills the process): the session must not sit on
-            # "Listening" hearing nothing.
-            self._on_state("error", None)
+            # "Listening" hearing nothing, and says why it can tell.
+            self._on_state("error", why_stopped(None, None, code))
 
     def write(self, pcm: bytes) -> None:
         with self._lock:
@@ -463,6 +496,18 @@ class AppleRecognizer:
                 proc.terminate()
 
         threading.Thread(target=reap, name="listen-stt-reap", daemon=True).start()
+
+    def kill(self) -> None:
+        """Stop now, finalizing nothing (the preference went off)."""
+        self._killed = True
+        with self._lock:
+            proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 #: Swapped by tests (a stub recogniser, a wav-fed microphone).
@@ -546,6 +591,9 @@ class Session:
         self._closed = False
         self._screen = ScreenWatch()
         self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
+        #: Closed because listening is no longer allowed: not a word more
+        #: is kept, not even the recognisers' last lines.
+        self._hard = False
 
     # -- running
     def start(self) -> None:
@@ -622,9 +670,11 @@ class Session:
             if who == WHO_MIC and self.state == LISTENING:
                 # The call's side still works: only your voice goes unheard.
                 self._recs.pop(WHO_MIC, None)
-                self._note("Your voice is not transcribed: the speech engine stopped for the microphone.")
+                self._note("Your voice is not transcribed: %s" % (_clean(detail)[:160] if detail else
+                                                                    "the speech engine stopped for the microphone."))
             else:
-                self._set(ERROR, "Transcribing stopped: the speech engine failed. Turn Listen off and on to retry.")
+                why = _clean(detail)[:200] if detail else "The speech engine failed."
+                self._set(ERROR, "%s Turn Listen off and on to retry." % why)
 
     def _note(self, line: str) -> None:
         with self._lock:
@@ -664,7 +714,7 @@ class Session:
     # -- segments
     def _segment(self, who: str, start_s: float, end_s: float, text: str, final: bool) -> None:
         text = _clean(text)
-        if not text or self._closed and not final:
+        if not text or self._hard or self._closed and not final:
             return
         t = self._clock0.get(who, self.started) + max(0.0, start_s)
         seg = {"t": round(t, 2), "who": who, "text": text, "final": final}
@@ -746,11 +796,15 @@ class Session:
         except Exception:  # noqa: BLE001 — no AppKit (tests): nothing to tell
             pass
 
-    def close(self, reason: str) -> None:
+    def close(self, reason: str, hard: bool = False) -> None:
+        """Off: the sources stop; the recognisers finalize their last lines
+        into the file, or with ``hard`` (the preference went off) are killed
+        and nothing more is kept."""
         with self._lock:
             if self._closed:
                 return
             self._closed = True
+            self._hard = hard
         for src in self._sources:
             try:
                 src.stop()
@@ -760,7 +814,7 @@ class Session:
         # still land in the file (the session is closed for everything else).
         for rec in self._recs.values():
             try:
-                rec.close()
+                ((hard and getattr(rec, "kill", None)) or rec.close)()
             except Exception:  # noqa: BLE001
                 logger.debug("listen: a recogniser did not close", exc_info=True)
         with self._lock:
@@ -835,6 +889,7 @@ def start(owner, vid: str, by: str = "person") -> dict:
         entry = owner._views.get(vid)
         session = Session(owner, vid, url, getattr(entry, "profile", None), by)
         _SESSIONS[(id(owner), vid)] = session
+    _ensure_watch()
     session._set(STARTING, None)
     try:
         # The call's suggestion pills hear its lines from now on (D1765).
@@ -862,6 +917,60 @@ def stop(owner, vid: str, reason: str = "off") -> bool:
     return True
 
 
+def stop_all(reason: str = "off", hard: bool = False) -> int:
+    """Every tab's switch off, in every window. Any thread. Returns how many."""
+    with _LOCK:
+        sessions = list(_SESSIONS.values())
+        _SESSIONS.clear()
+    for session in sessions:
+        try:
+            session.close(reason, hard=hard)
+        except Exception:  # noqa: BLE001 — the others still stop
+            logger.debug("listen: a session did not close", exc_info=True)
+    return len(sessions)
+
+
+def stop_if_disabled() -> int:
+    """The preference or Browser tabs is off: every session ends now, hard
+    (SPEC BT-26: nothing records while it is off). Any thread."""
+    if enabled():
+        return 0
+    return stop_all("preference off", hard=True)
+
+
+#: How often the watchdog re-reads the preferences while a tab listens (a
+#: write from another process, or one that missed the direct call).
+WATCH_S = 1.0
+_WATCH: dict = {"thread": None}
+
+
+def _watch() -> None:
+    while True:
+        time.sleep(WATCH_S)
+        with _LOCK:
+            if not _SESSIONS:
+                _WATCH["thread"] = None
+                return
+        try:
+            stop_if_disabled()
+            # …and the call's pills, when their own switch went off (D1765).
+            live = sys.modules.get("fused_render.browser_live_pills")
+            if live is not None:
+                live.stop_if_disabled()
+        except Exception:  # noqa: BLE001 — the watchdog never dies on one bad read
+            logger.debug("listen: watchdog step failed", exc_info=True)
+
+
+def _ensure_watch() -> None:
+    with _LOCK:
+        t = _WATCH["thread"]
+        if t is not None and t.is_alive():
+            return
+        t = threading.Thread(target=_watch, name="listen-watch", daemon=True)
+        _WATCH["thread"] = t
+    t.start()
+
+
 def view_closed(owner, vid: str) -> None:
     """The tab is closing (or its window): its switch goes off for good."""
     stop(owner, vid, "closed")
@@ -870,7 +979,10 @@ def view_closed(owner, vid: str) -> None:
 def transcript(owner, vid: str, since: int = 0) -> dict:
     """What the chat reads (`browser_transcript`): the final lines after id
     ``since`` and the words being heard now, while the switch is on. Off is a
-    refusal: no text reaches the model then."""
+    refusal: no text reaches the model then, nor while the preference or
+    Browser tabs is off (which ends the session too)."""
+    if stop_if_disabled() or not enabled():
+        return {"error": NOT_ENABLED}
     session = session_of(owner, vid)
     if session is None or session.state == OFF:
         return {"error": OFF_NOTE}

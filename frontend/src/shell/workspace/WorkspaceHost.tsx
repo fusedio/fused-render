@@ -108,6 +108,7 @@ import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
+import { useListenOffered } from "./browser/ListenControl";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
@@ -2706,7 +2707,10 @@ export default function WorkspaceHost({
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
   // Tabs Claude listens to (D1764): the strip's dashed mark, the panel's row.
-  const heardTabs = browserCtl.current?.listeningTabs();
+  // Only while Listen is offered (both switches on): either going off drops
+  // every mark here at once, before native's own off events land.
+  const listenOn = useListenOffered();
+  const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);

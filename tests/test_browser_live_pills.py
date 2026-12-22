@@ -248,3 +248,49 @@ def test_prefs_default_on_and_needs_pills_and_listening(monkeypatch):
     assert lp.enabled() is False
     monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True})
     assert lp.enabled() is False
+
+
+def test_any_preference_going_off_purges_lines_and_shown_pills():
+    rig = _Rig()
+    rig.say("What were the Q3 numbers?")
+    assert rig.pushed and rig.job.sites == {"meet.google.com"}
+    rig.on = False
+    rig.say("Any update on the deck?")                     # the next line finds it off
+    assert rig.cleared == ["meet.google.com"] and rig.job.tabs == {} and rig.job.sites == set()
+    assert len(rig.prompts) == 1
+
+
+@pytest.mark.parametrize("key", ["browser_live_pills_enabled", "browser_pills_enabled",
+                                 "browser_listen_enabled", "browser_tabs_enabled"])
+def test_a_preference_write_turning_one_off_purges_the_call_pills(monkeypatch, tmp_path, key):
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    for k in ("browser_tabs_enabled", "browser_listen_enabled"):
+        prefs.write_pref(k, True)
+    rig = _Rig()
+    rig.job.on = lp.enabled
+    rig.say("What were the Q3 numbers?")
+    assert rig.pushed
+    monkeypatch.setitem(lp._JOB, "job", rig.job)
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    assert client.put("/api/prefs", headers={"X-Fused": "1"}, json={key: False}).status_code == 200
+    assert rig.cleared == ["meet.google.com"] and rig.job.tabs == {}
+
+
+def test_the_suggestions_from_calls_switch_alone_is_saved(monkeypatch, tmp_path):
+    # A PUT carrying only this key reaches the disk (its block sets `changed`).
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    for value in (False, True, False):
+        assert client.put("/api/prefs", json={"browser_live_pills_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_live_pills_enabled") is value
+        assert client.get("/api/prefs").json()["browser_live_pills"] == {"enabled": value}

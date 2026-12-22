@@ -4,24 +4,25 @@
 // still waiting ("Starting…", with what it waits for), or the error line with
 // its fix — and a press on it turns listening off. The strip's dashed outline
 // (`.ws-tab.is-listening`) and the panel's row say the same while it is on.
-// Offered only while the `browser_listen_enabled` preference is on.
+// Offered only while the `browser_listen_enabled` preference AND Browser tabs
+// are on (`listenOffered`); either going off clears every mark at once.
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
-import type { ListenMark } from "./browser-lib";
+import { listenOffered, type ListenMark } from "./browser-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 
-/** Is Listen offered (the preference)? One read, then other documents' writes. */
+/** Is Listen offered? One read, then every prefs write (this document's too). */
 export function useListenOffered(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
     let live = true;
     getPrefsShared().then(
-      (p) => live && setOn(p.browser_listen?.enabled === true),
+      (p) => live && setOn(listenOffered(p)),
       () => undefined,
     );
-    const off = onPrefsWrittenElsewhere((p) => setOn(p.browser_listen?.enabled === true));
+    const off = onPrefsWrittenElsewhere((p) => setOn(listenOffered(p)));
     return () => {
       live = false;
       off();
@@ -46,17 +47,20 @@ export function ListenControl({ mark, disabled, onToggle }: { mark: ListenMark |
     );
   }
   const stop = mark.state === "error" ? "Dismiss" : "Stop listening";
+  // The tooltip carries the words and the line too: a narrow bar shows the
+  // dot alone (browser-tab.css).
+  const hint = [WORDS[mark.state], mark.detail, stop].filter(Boolean).join(" — ");
   return (
     <span className="browser-listen-line" role="status">
       <button
         type="button"
         className={"browser-listen-pill is-" + mark.state}
-        aria-label={`${WORDS[mark.state]}. ${stop}`}
-        data-hint={stop}
+        aria-label={mark.detail ? `${WORDS[mark.state]}. ${mark.detail}. ${stop}` : `${WORDS[mark.state]}. ${stop}`}
+        data-hint={hint}
         onClick={() => onToggle(false)}
       >
         <span className="browser-listen-dot" aria-hidden="true" />
-        {WORDS[mark.state]}
+        <span className="browser-listen-word">{WORDS[mark.state]}</span>
       </button>
       {mark.detail && (
         <span className="browser-listen-detail" data-hint={mark.detail}>

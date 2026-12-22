@@ -41,6 +41,9 @@ class _Rec:
     def close(self):
         self.closed = True
 
+    def kill(self):
+        self.killed = self.closed = True
+
 
 class _Src:
     made: list = []
@@ -418,6 +421,160 @@ def test_a_helper_that_dies_without_a_word_is_an_error(tmp_path, monkeypatch):
     fake.chmod(0o755)
     monkeypatch.setattr(host, "_binary", lambda: str(fake))
     states, got = [], threading.Event()
-    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append(st), got.set()))
+    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append((st, d)), got.set()))
     rec.start()
-    assert got.wait(10) and states == ["error"]
+    assert got.wait(10) and states == [("error", "The speech engine quit unexpectedly (code 9).")]
+
+
+@pytest.mark.parametrize("script, says", [
+    # Killed with no last word (how macOS ends a refused privacy access).
+    ("kill -9 $$", "allow Speech Recognition and the Microphone"),
+    # The helper's own last word, by its error type.
+    ("""echo '{"type":"done","ok":false,"error":{"type":"model_loading","message":"x"}}'""",
+     "still downloading"),
+    ("""echo '{"type":"done","ok":false,"error":{"type":"unavailable","message":"the speech model is not supported on this Mac or macOS version"}}'""",
+     "The speech model is not supported on this Mac or macOS version."),
+    ("""echo '{"type":"done","ok":false,"error":{"type":"ai_error","message":"boom"}}'""",
+     "The speech engine failed: boom."),
+])
+def test_the_cant_listen_line_says_why_the_engine_stopped(tmp_path, monkeypatch, script, says):
+    import threading
+
+    from fused_render.ai.apple import host
+
+    fake = tmp_path / "helper"
+    fake.write_text("#!/bin/sh\n%s\n" % script)
+    fake.chmod(0o755)
+    monkeypatch.setattr(host, "_binary", lambda: str(fake))
+    got, states = threading.Event(), []
+    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append((st, d)), got.set()))
+    rec.start()
+    assert got.wait(10)
+    assert states[0][0] == "error" and says in states[0][1]
+
+
+def test_the_sessions_error_line_carries_the_reason(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec, _mic = _Rec.made
+    tab_rec.on_state("error", bl.why_stopped("model_loading"))
+    snap = bl.session_of(owner, "w1").snapshot()
+    assert snap["state"] == bl.ERROR
+    assert snap["detail"].startswith("Apple's speech model is still downloading") and "Turn Listen off and on" in snap["detail"]
+
+
+def test_a_killed_recogniser_reports_no_error(tmp_path, monkeypatch):
+    import threading
+
+    from fused_render.ai.apple import host
+
+    fake = tmp_path / "helper"
+    fake.write_text("#!/bin/sh\nsleep 30\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(host, "_binary", lambda: str(fake))
+    states = []
+    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: states.append(st))
+    rec.start()
+    proc = rec._proc
+    rec.kill()
+    proc.wait(10)
+    time.sleep(0.2)
+    assert proc.returncode is not None and states == []
+
+
+# ---- turning the preference (or Browser tabs) off mid-call (SPEC BT-26) -------
+
+
+def test_the_preference_going_off_ends_every_session_at_once(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    a, b = _Owner(), _Owner("https://zoom.us/j/1")
+    bl.start(a, "w1")
+    bl.start(b, "w1")
+    tab_rec = _Rec.made[0]
+    tab_rec.on_segment(0.0, 1.0, "before", True)
+    assert bl.stop_if_disabled() == 0 and len(bl._SESSIONS) == 2
+    on["v"] = False
+    assert bl.stop_if_disabled() == 2
+    assert not bl._SESSIONS
+    assert all(s.stopped for s in _Src.made)
+    assert all(getattr(r, "killed", False) for r in _Rec.made)   # ended, not finalized
+    # Nothing more is kept: a last word the helper still prints goes nowhere.
+    tab_rec.on_segment(0.0, 2.0, "after the switch", True)
+    text = "".join(f.read_text() for f in (listen / "calls").glob("*.md"))
+    assert "before" in text and "after the switch" not in text
+    assert bl.transcript(a, "w1") == {"error": bl.NOT_ENABLED}
+
+
+def test_the_transcript_is_refused_and_the_session_ended_when_the_preference_is_off(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    owner = _Owner()
+    bl.start(owner, "w1")
+    _Rec.made[0].on_segment(0.0, 1.0, "said while on", True)
+    assert bl.transcript(owner, "w1")["lines"]
+    on["v"] = False
+    assert bl.transcript(owner, "w1") == {"error": bl.NOT_ENABLED}
+    assert bl.session_of(owner, "w1") is None
+
+
+def test_the_watchdog_ends_listening_when_the_preferences_change_elsewhere(listen, monkeypatch):
+    on = {"v": True}
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    monkeypatch.setattr(bl, "WATCH_S", 0.05)
+    owner = _Owner()
+    bl.start(owner, "w1")
+    on["v"] = False
+    end = time.time() + 3
+    while bl._SESSIONS and time.time() < end:
+        time.sleep(0.02)
+    assert not bl._SESSIONS and _Rec.made[0].killed
+
+
+@pytest.mark.parametrize("key", ["browser_listen_enabled", "browser_tabs_enabled"])
+def test_a_preference_write_turning_either_off_stops_listening(listen, monkeypatch, tmp_path, key):
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(bl, "enabled", lambda: prefs.browser_tabs_enabled() and prefs.browser_listen_enabled())
+    monkeypatch.setattr(bl, "WATCH_S", 3600)   # the write itself must stop it
+    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_listen_enabled", True)
+    owner = _Owner()
+    bl.start(owner, "w1")
+    assert bl.session_of(owner, "w1") is not None
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    r = client.put("/api/prefs", headers={"X-Fused": "1"}, json={key: False})
+    assert r.status_code == 200
+    assert bl.session_of(owner, "w1") is None and _Rec.made[0].killed
+
+
+def test_the_listen_switch_alone_is_saved(monkeypatch, tmp_path):
+    # A PUT carrying only this key reaches the disk (its block sets `changed`).
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    for value in (True, False, True):
+        assert client.put("/api/prefs", json={"browser_listen_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_listen_enabled") is value
+        assert client.get("/api/prefs").json()["browser_listen"] == {"enabled": value}
+
+
+def test_the_helper_gathers_at_least_4096_frames_per_chunk():
+    """SpeechAnalyzer's start(inputSequence:) is reported to fail on macOS
+    26.3 with chunks under 4096 frames (Apple forum thread 818005): the
+    helper gathers its 100 ms reads before yielding, and flushes at EOF."""
+    import re
+
+    src = open(os.path.join(os.path.dirname(bl.__file__), "ai", "apple", "helper", "main.swift"), encoding="utf-8").read()
+    body = src[src.index("func listen("):src.index("func argvRequest(")]
+    m = re.search(r"let chunkFrames = (\d+)", body)
+    assert m and int(m.group(1)) >= 4096
+    assert "pending.count >= chunkFrames * 2" in body and "builder.finish()" in body

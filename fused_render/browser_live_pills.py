@@ -277,6 +277,8 @@ class Job:
         self.timer_set = False
         self.calls = 0
         self.capped_logged = False
+        #: Sites this job pushed pills for (`purge` clears them all).
+        self.sites: set = set()
 
     @staticmethod
     def _push(site, pills):
@@ -313,7 +315,8 @@ class Job:
         if not seg.get("final") or seg.get("who") not in ("Others", "You"):
             return
         if not self.on():
-            return  # nothing kept, nothing asked
+            self.purge()  # nothing kept, nothing asked, nothing left shown
+            return
         now = self.clock()
         line = {"t": float(seg.get("t") or now), "who": seg["who"], "text": _clean(seg.get("text"), 600)}
         if not line["text"]:
@@ -363,6 +366,19 @@ class Job:
             lines = context_lines(tab["lines"], now)
         self.spawn(lambda: self._run(vid, site, lines))
 
+    def purge(self) -> None:
+        """A preference went off (Browser tabs, pills, Listen or this one):
+        every kept line is dropped, nothing waits to be asked, and every
+        call pill this job showed goes now."""
+        with self.lock:
+            self.tabs.clear()
+            sites, self.sites = set(self.sites), set()
+        for site in sites:
+            try:
+                self.clear(site)
+            except Exception:  # noqa: BLE001 — they expire on their own anyway
+                logger.debug("live call pills: clear failed", exc_info=True)
+
     def _timer_fired(self) -> None:
         with self.lock:
             self.timer_set = False
@@ -378,6 +394,7 @@ class Job:
             pills = parse_pills(raw, site, lines)
             # The switch may have gone off while the model thought.
             if pills and self.on() and self.gate(vid):
+                self.sites.add(site)
                 self.push(site, pills)
         except Exception:  # noqa: BLE001 — a failed ask leaves the row as it is
             logger.debug("live call pills: ask failed", exc_info=True)
@@ -402,3 +419,13 @@ def ensure() -> Job:
             _JOB["job"] = job
             _JOB["unsub"] = browser_listen.subscribe(job.on_event)
         return _JOB["job"]
+
+
+def stop_if_disabled() -> bool:
+    """Called when a preference is written off (`put_prefs`) and by the
+    listen watchdog: with any of the four off, the job purges at once."""
+    job = _JOB["job"]
+    if job is None or job.on():
+        return False
+    job.purge()
+    return True
