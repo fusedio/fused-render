@@ -6340,7 +6340,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752.
+Amended by D1748, D1752, D1765.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6386,3 +6386,8 @@ Amends D1578.
 Amends D1708.
 - **Decision.** The round's bar keeps the Element | Point picker over a tab's picture. Element hovers and clicks ask native (`pick`) which element of the live page lies under that spot of the picture; the answer (id or path, tag, text, box) makes an element note, pinned by its box because the picture's own document cannot resolve the web page's path. Point makes a point note. A failed, null or slow (1.5 s) pick falls back to a point note, and an engine that does not report `pick` in `hello` gets the picture's point-only behaviour. Linux evaluates the pick in an isolated world of the top frame; macOS through DevTools `Runtime.evaluate`.
 - **Why.** Owner, 2026-12-22: Element on a browser tab should select a real element of the page, not only drop spots; the picture stays so the round still shows a still page.
+
+## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
+Amends D1745.
+- **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
+- **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
