@@ -325,10 +325,136 @@ def _tab_on(vid: str) -> bool:
     return browser_listen.tab_listening(vid)
 
 
+def _call_facts(vid: str) -> dict:
+    from fused_render import browser_call_answers
+
+    return browser_call_answers.call_facts(vid)
+
+
+def _dismissed() -> list:
+    try:
+        from fused_render import browser_call_triage as tr
+
+        return tr.Dismissals(tr.default_path()).recent(8)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _wake_on() -> bool:
+    try:
+        from fused_render.shell import prefs
+
+        return bool(prefs.browser_call_wake_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _sink():
     from fused_render import browser_call_answers
 
     return browser_call_answers.ensure()
+
+
+#: THE TRIAGE (D1795): what each turn needs, one call at a time, newest wins.
+TRIAGE_GAP_S = 1.0
+TRIAGE_PER_HOUR = 150
+TRIAGE_TIMEOUT_S = 12.0
+#: "Wait one more turn" (the gray band), and a shown question's self-answer check.
+WAIT_S = 4.0
+RESOLVE_S = 8.0
+#: The work list the triage is given is rebuilt at most this often.
+WORK_TTL_S = 600.0
+
+_COMMIT = re.compile(r"\b(?:i'?ll|i will|i can take|let me (?:take|send|check|look|follow)|i'?m going to)\b", re.I)
+_TASKISH = re.compile(r"\b(?:can you|could you|would you|please|will you|need you to|make sure|send|share|"
+                      r"review|fix|check|update|follow up)\b", re.I)
+
+
+def worth_triage(who: str, text: str, names: list[str] | None = None) -> bool:
+    """A cheap, LOOSE first gate (the model decides; this only spares it the
+    obvious nothing): a question or request shape, the person's name, a
+    commitment, a task verb, or the wake word."""
+    t = " ".join(str(text or "").split())
+    if len(t) < 6:
+        return False
+    try:
+        from fused_render import browser_call_triage as tr
+
+        if who == "You" and tr.wake(t):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return bool(is_ask(t, names) or _COMMIT.search(t) or _TASKISH.search(t))
+
+
+def _now_local() -> str:
+    t = time.localtime()
+    return time.strftime("%a %H:%M %Z", t) + " (UTC%s)" % time.strftime("%z", t)
+
+
+_WORK: dict = {"at": 0.0, "titles": []}
+
+
+def work_list() -> list[str]:
+    """"What I work on": the person's recent chat titles and open PRs, built
+    on this Mac (the chats' first lines; `gh` for the PRs), cached."""
+    now = time.time()
+    if now - _WORK["at"] < WORK_TTL_S:
+        return list(_WORK["titles"])
+    _WORK["at"] = now
+    chats: list[str] = []
+    try:
+        import glob as _glob
+
+        from fused_render import browser_call_answers as ca
+
+        root = ca.chats_root()
+        files = sorted(_glob.glob(os.path.join(root, "*", "*.jsonl")), key=os.path.getmtime, reverse=True)[:30]
+        for f in files:
+            if "call-breakouts" in f:
+                continue
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for _ in range(30):
+                    row = fh.readline()
+                    if not row:
+                        break
+                    try:
+                        d = json.loads(row)
+                    except ValueError:
+                        continue
+                    if not isinstance(d, dict):
+                        continue
+                    if d.get("type") == "summary" and d.get("summary"):
+                        chats.append(_clean(d["summary"], 80))
+                        break
+                    msg = d.get("message")
+                    if isinstance(msg, dict) and msg.get("role") == "user":
+                        c = msg.get("content")
+                        text = c if isinstance(c, str) else next(
+                            (b.get("text") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"), "")
+                        if text and not text.startswith(("<", "[")):
+                            chats.append(_clean(text, 80))
+                            break
+            if len(chats) >= 10:
+                break
+    except Exception:  # noqa: BLE001 — no list is fine
+        pass
+    prs: list = []
+    try:
+        import subprocess
+
+        out = subprocess.run(["gh", "search", "prs", "--author", "@me", "--state", "open", "--limit", "8",
+                              "--json", "title,number"], capture_output=True, text=True, timeout=6).stdout
+        prs = json.loads(out or "[]")
+    except Exception:  # noqa: BLE001
+        prs = []
+    try:
+        from fused_render import browser_call_triage as tr
+
+        _WORK["titles"] = tr.work_titles(prs=prs if isinstance(prs, list) else [], chats=chats)
+    except Exception:  # noqa: BLE001
+        _WORK["titles"] = chats[:12]
+    return list(_WORK["titles"])
 
 
 class Job:
@@ -336,11 +462,12 @@ class Job:
     parameter so a test drives it synchronously: `call` the model, `clock`
     the time, `spawn(fn)` a background run, `later(delay, fn)` a timer,
     `gate(vid)` the switch, `on()` the preferences, `sink()` the question
-    store (`browser_call_answers.Answers`: `new`, `fill`, `fail`, `drop`,
-    `purge`)."""
+    store (`browser_call_answers.Answers`), `names`, `work()` the person's
+    work titles, `facts(vid)` the call's people, `dismissed()` the local
+    "Not for me" list, `wake_on()` the "Claude, …" preference."""
 
     def __init__(self, call=None, clock=time.time, spawn=None, later=None, gate=None,
-                 on=None, sink=None, names=None):
+                 on=None, sink=None, names=None, work=None, facts=None, dismissed=None, wake_on=None):
         self.call = call or (lambda p, s, t: _default_call(p, s, t))
         self.clock = clock
         self.spawn = spawn or (lambda fn: threading.Thread(target=fn, name="call-questions",
@@ -350,6 +477,10 @@ class Job:
         self.on = on or enabled
         self.sink = sink or _sink
         self.names = names if names is not None else _names()
+        self.work = work or (lambda: [])
+        self.facts = facts or (lambda vid: {})
+        self.dismissed = dismissed or (lambda: [])
+        self.wake_on = wake_on or (lambda: True)
         self.lock = threading.Lock()
         self.tabs: dict[str, dict] = {}
         self.busy = False
@@ -365,11 +496,16 @@ class Job:
         t.daemon = True
         t.start()
 
-    def lines_for(self, vid: str) -> list[dict]:
-        """The tab's last minute (a lookup's context, D1793)."""
+    def lines_for(self, vid: str, span: float = CONTEXT_S) -> list[dict]:
+        """The tab's last `span` seconds (a lookup's context, D1793)."""
         with self.lock:
             tab = self.tabs.get(vid)
-            return context_lines(tab["lines"], self.clock()) if tab else []
+            return context_lines(tab["lines"], self.clock(), span) if tab else []
+
+    def lines_window(self, vid: str) -> list[dict]:
+        with self.lock:
+            tab = self.tabs.get(vid)
+            return list(tab["lines"]) if tab else []
 
     # -- events from browser_listen
     def on_event(self, ev: dict) -> None:
@@ -379,9 +515,7 @@ class Job:
         if ev.get("type") == "state":
             if ev.get("state") == "off":
                 with self.lock:
-                    tab = self.tabs.pop(vid, None)
-                for qid in (tab or {}).get("pending", []):
-                    self.sink().fail(qid, "listening ended")
+                    self.tabs.pop(vid, None)
             return
         if ev.get("type") != "segment":
             return
@@ -392,82 +526,68 @@ class Job:
             self.purge()  # nothing kept, nothing asked, nothing left shown
             return
         now = self.clock()
-        # WALL-CLOCK RECEIPT TIME, never the segment's own `t`: that is the
-        # recogniser's audio clock (open time + samples heard), which falls
-        # minutes behind on a call with silences, so "the last minute" came
-        # out empty and the model was never asked (D1793).
+        # WALL-CLOCK RECEIPT TIME, never the segment's own `t` (D1793).
         line = {"t": now, "who": seg["who"], "text": _clean(seg.get("text"), 600)}
         if seg.get("speaker"):
             line["speaker"] = _clean(seg.get("speaker"), 60)
         if not line["text"]:
             return
-        ask = line["who"] == "Others" and is_ask(line["text"], self.names)
+        want = worth_triage(line["who"], line["text"], self.names)
         with self.lock:
-            tab = self.tabs.setdefault(vid, {"site": site, "lines": deque(maxlen=400), "want": 0.0,
-                                             "pending": []})
+            tab = self.tabs.setdefault(vid, {"site": site, "lines": deque(maxlen=400), "want": None})
             tab["site"] = site or tab["site"]
             tab["lines"].append(line)
             while tab["lines"] and now - tab["lines"][0]["t"] > KEEP_S:
                 tab["lines"].popleft()
-        if ask:
-            # THE QUESTION GOES UP NOW, before the model says anything (D1793).
-            qid = self.sink().new(vid, site, line.get("speaker") or "", line["text"], now,
-                                  local_approaches(line["text"], self.names))
-            if qid:
-                logger.info("call questions: %s detected on %s", qid, vid)
-                with self.lock:
-                    tab = self.tabs.get(vid)
-                    if tab is not None:
-                        tab["want"] = now
-                        tab["pending"].append(qid)
-        self.kick()
+            if want:
+                # NEWEST WINS: an older turn not yet asked about is superseded.
+                tab["want"] = {"line": line, "at": now, "waited": False}
+        if want:
+            self.kick()
 
     # -- scheduling
     def kick(self) -> None:
-        failed: list[str] = []
         run = None
+        local: list = []
         with self.lock:
             if self.busy:
                 return  # the run going re-kicks when it ends
-            wanting = [(t["want"], vid) for vid, t in self.tabs.items() if t["want"]]
+            wanting = [(t["want"]["at"], vid) for vid, t in self.tabs.items() if t.get("want")]
             if not wanting:
                 return
             now = self.clock()
             while self.asked and now - self.asked[0] > 3600:
                 self.asked.popleft()
-            if len(self.asked) >= PER_HOUR:
-                for t in self.tabs.values():
-                    t["want"] = 0.0
-                    failed += t["pending"]
-                    t["pending"] = []
+            if len(self.asked) >= TRIAGE_PER_HOUR:
+                for vid, t in self.tabs.items():
+                    if t.get("want"):
+                        local.append((vid, t["site"], t["want"], list(t["lines"])))
+                        t["want"] = None
                 if not self.capped_logged:
-                    logger.info("call questions: hourly cap reached")
+                    logger.info("call triage: hourly cap reached (the local triage decides)")
                     self.capped_logged = True
-            elif self.last_call + MIN_GAP_S - now > 0:
+            elif self.last_call + TRIAGE_GAP_S - now > 0:
                 if not self.timer_set:
                     self.timer_set = True
-                    self.later(self.last_call + MIN_GAP_S - now, self._timer_fired)
+                    self.later(self.last_call + TRIAGE_GAP_S - now, self._timer_fired)
             else:
                 _at, vid = max(wanting)
                 tab = self.tabs[vid]
-                tab["want"] = 0.0
-                # The newest question gets this call; older ones never will.
-                pending, tab["pending"] = tab["pending"], []
-                qid, failed = (pending[-1], pending[:-1]) if pending else ("", [])
+                want, tab["want"] = tab["want"], None
                 self.busy = True
                 self.last_call = now
                 self.asked.append(now)
                 self.capped_logged = False
-                run = (vid, tab["site"], context_lines(tab["lines"], now), qid)
-        for qid in failed:
-            self.sink().fail(qid, "capped" if not run else "superseded")   # it keeps its local approaches
+                run = (vid, tab["site"], want, list(tab["lines"]))
+        for vid, site, want, lines in local:
+            if self.on() and self.gate(vid):
+                self._decide(vid, site, want, None, lines)
         if run is not None:
             self.spawn(lambda: self._run(*run))
 
     def purge(self) -> None:
-        """A preference went off (Browser tabs, pills, Listen or this one):
-        every kept line is dropped, nothing waits to be asked, and every
-        question shown goes now."""
+        """A preference went off: every kept line is dropped, nothing waits
+        to be asked, and every question shown goes now."""
         with self.lock:
             self.tabs.clear()
         try:
@@ -480,47 +600,144 @@ class Job:
             self.timer_set = False
         self.kick()
 
-    def _run(self, vid: str, site: str, lines: list[dict], qid: str) -> None:
+    def _level(self, vid: str) -> str:
+        try:
+            return self.sink().level(vid)
+        except Exception:  # noqa: BLE001
+            return "normal"
+
+    def _titles(self) -> list:
+        try:
+            return list(self.work() or [])
+        except Exception:  # noqa: BLE001
+            return []
+
+    def triage_input(self, vid: str, site: str, lines: list[dict]) -> dict:
+        """EVERYTHING the triage model is shown (D1795): the call's last
+        minute with speakers, who the person is, the people, what this call
+        already surfaced, the person's work titles, their recent "Not for
+        me" examples, the sensitivity and the local time."""
+        now = self.clock()
+        rows = [ln for ln in lines if now - ln["t"] <= CONTEXT_S]
+        try:
+            facts = self.facts(vid) or {}
+        except Exception:  # noqa: BLE001
+            facts = {}
+        try:
+            surfaced = [f"{s['kind']}: {s['text']} ({s['state']})" for s in self.sink().surfaced(vid)]
+        except Exception:  # noqa: BLE001
+            surfaced = []
+        try:
+            dismissed = list(self.dismissed() or [])[:8]
+        except Exception:  # noqa: BLE001
+            dismissed = []
+        first = self.names[0].title() if self.names else ""
+        return {"site": site, "title": facts.get("title") or "",
+                "person": {"name": facts.get("me") or first, "aliases": [n.title() for n in self.names][:4]},
+                "participants": facts.get("people") or [],
+                "window": [{"who": ln.get("speaker") or ln["who"], "text": ln["text"],
+                            "ago_s": round(now - ln["t"], 1)} for ln in rows],
+                "surfaced": surfaced, "work": {"tasks": self._titles()}, "dismissed": dismissed,
+                "sensitivity": self._level(vid), "now_local": _now_local()}
+
+    def _run(self, vid: str, site: str, want: dict, lines: list[dict]) -> None:
+        from fused_render import browser_call_triage as tr
+
         try:
             # THE PRIVACY GATE, again, right before anything leaves (D1782).
             if not self.on() or not self.gate(vid):
-                logger.info("call questions: %s not asked (listening or a preference is off)", qid or "-")
+                logger.info("call triage: not asked (listening or a preference is off)")
                 return
-            if not lines:
-                logger.info("call questions: %s not asked (no lines in the last minute)", qid or "-")
-                if qid:
-                    self.sink().fail(qid, "no context")
+            upto = [ln for ln in lines if ln["t"] <= want["line"]["t"]]
+            inp = self.triage_input(vid, site, upto)
+            if not inp["window"]:
                 return
             self.calls += 1
             started = time.monotonic()
             reason = ""
             try:
-                raw = self.call(model_prompt(model_input(site, lines, self.names)), _SYSTEM, CALL_TIMEOUT_S)
-            except Exception as exc:  # noqa: BLE001 — a failed ask keeps the local approaches
+                raw = self.call(tr.triage_prompt(inp), tr.TRIAGE_SYSTEM, TRIAGE_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001 — the local triage decides
                 raw, reason = None, type(exc).__name__
-            parsed = parse_question(raw)
+            t = tr.parse_triage(raw)
             took = time.monotonic() - started
-            if parsed is None:
-                logger.info("call questions: %s small model failed in %.1fs (%s)", qid or "-", took,
-                            reason or ("empty reply" if not raw else "no JSON in the reply"))
+            if t is None:
+                logger.info("call triage: small model failed in %.1fs (%s); local triage", took,
+                            reason or ("empty reply" if not raw else "no JSON"))
             else:
-                logger.info("call questions: %s small model ok in %.1fs (asked=%s for_person=%s instant=%s "
-                            "approaches=%d)", qid or "-", took, bool(parsed.get("question")),
-                            parsed.get("for_person"), bool(parsed.get("instant")),
-                            len(parsed.get("approaches") or []))
+                logger.info("call triage: ok in %.1fs (kind=%s to=%s conf=%.2f needs=%s src=%s)", took,
+                            t["kind"], t["addressed_to"], t["confidence"], t["needs"], t["best_source"])
             # The switch may have gone off while the model thought.
-            if not qid or not self.on() or not self.gate(vid):
+            if not self.on() or not self.gate(vid):
                 return
-            if parsed is None:
-                self.sink().fail(qid, reason or "bad reply")
-            elif not parsed["question"]:
-                self.sink().drop(qid)
-            else:
-                self.sink().fill(qid, parsed)
+            self._decide(vid, site, want, t, upto)
         finally:
             with self.lock:
                 self.busy = False
             self.kick()
+
+    def _decide(self, vid: str, site: str, want: dict, t: dict | None, lines: list[dict]) -> dict:
+        """Act on one triage (the POLICY in `browser_call_triage`)."""
+        from fused_render import browser_call_triage as tr
+
+        line = want["line"]
+        from_me = line["who"] == "You"
+        titles = self._titles()
+        if t is None:
+            window = [{"who": ln.get("speaker") or ln["who"], "text": ln["text"]} for ln in lines
+                      if ln["t"] <= line["t"]]
+            t = tr.local_triage(window, self.names, titles)
+        if from_me and not self.wake_on() and t.get("addressed_to") == "assistant":
+            t = dict(t, addressed_to="none")
+        d = tr.decide(t, self._level(vid), work_match=tr.work_match(t.get("restated") or line["text"], titles),
+                      from_me=from_me)
+        who = "You" if from_me else (line.get("speaker") or "Someone")
+        act = d["action"]
+        logger.info("call triage: %s (%s)", act, d.get("reason") or "")
+        if act == "show":
+            qid = self.sink().surface(vid, site, who, t, d, line["t"], heard=line["text"])
+            if qid and not from_me:
+                self.later(RESOLVE_S, lambda: self._resolved(vid, qid, line))
+        elif act == "wait" and not want.get("waited"):
+            def again():
+                with self.lock:
+                    tab = self.tabs.get(vid)
+                    if tab is not None and tab.get("want") is None:
+                        tab["want"] = {"line": line, "at": self.clock(), "waited": True}
+                self.kick()
+            # Uncertain: one more turn (at most WAIT_S) before deciding.
+            self.later(WAIT_S, again)
+        elif act == "hold":
+            self.later(tr.HOLD_S, lambda: self._held(vid, site, t, line))
+        elif act == "mention":
+            self.sink().mention(vid, who, t.get("mention") or line["text"])
+        elif act == "note":
+            item = tr.action_item(t, who)
+            if item:
+                self.sink().note_item(vid, item)
+        return d
+
+    def _held(self, vid: str, site: str, t: dict, line: dict) -> None:
+        """My question to the others, HOLD_S on: answered by someone, or not."""
+        from fused_render import browser_call_triage as tr
+
+        if not self.on() or not self.gate(vid):
+            return
+        later = [ln for ln in self.lines_window(vid) if ln["t"] > line["t"] and ln["who"] != "You"]
+        d = tr.decide_unanswered(t, bool(later))
+        if d["action"] == "show":
+            self.sink().surface(vid, site, "You", t, d, line["t"], heard=line["text"])
+
+    def _resolved(self, vid: str, qid: str, line: dict) -> None:
+        """The speaker answered their own question a few seconds on: the
+        block fades with "resolved on the call"."""
+        from fused_render import browser_call_triage as tr
+
+        who = line.get("speaker") or line["who"]
+        later = [ln["text"] for ln in self.lines_window(vid)
+                 if ln["t"] > line["t"] and (ln.get("speaker") or ln["who"]) == who]
+        if later and tr.answers_itself(line["text"], later):
+            self.sink().retract(qid)
 
 
 _JOB: dict = {"job": None, "unsub": None}
@@ -534,7 +751,7 @@ def ensure() -> Job:
 
     with _INSTALL_LOCK:
         if _JOB["job"] is None:
-            job = Job()
+            job = Job(work=work_list, facts=_call_facts, dismissed=_dismissed, wake_on=_wake_on)
             _JOB["job"] = job
             _JOB["unsub"] = browser_listen.subscribe(job.on_event)
         return _JOB["job"]

@@ -76,6 +76,10 @@ class _Rig:
         return next(r for r in self.qs() if r["id"] == qid)
 
 
+def _core(a):
+    return {k: a[k] for k in ("kind", "label", "state", "text", "note")}
+
+
 def _distinct(i):
     return ["When is the launch?", "Who owns the pricing page?", "How big is the hiring budget?",
             "Where is the design doc kept?", "Which customers renewed in May?", "What did legal say?"][i]
@@ -107,8 +111,8 @@ def test_an_instant_answer_from_the_call_is_shown_and_nothing_runs():
     qid = rig.ask()
     rig.model(qid, instant="Up 12% on Q2, as Sam said.")
     (q,) = rig.qs()
-    assert q["answers"] == [{"kind": "instant", "label": "From the call", "state": "answered",
-                             "text": "Up 12% on Q2, as Sam said.", "note": ""}]
+    assert [_core(a) for a in q["answers"]] == [{"kind": "instant", "label": "From the call", "state": "answered",
+                                                 "text": "Up 12% on Q2, as Sam said.", "note": ""}]
     assert rig.runs == []
 
 
@@ -149,8 +153,8 @@ def test_nothing_ever_removes_the_block_but_dismiss_add_call_end_or_ten_minutes(
     rig.clock.t += 9 * 60                               # …nine minutes…
     for _ in range(240):                                # …and a poll every second
         assert [r["id"] for r in rig.qs()] == [qid]
-    assert rig.q(qid)["answers"][-1] == {"kind": "files", "label": "Look up Q3 revenue in my files",
-                                         "state": "gaveup", "text": "", "note": "Couldn't look this up"}
+    assert _core(rig.q(qid)["answers"][-1]) == {"kind": "files", "label": "Look up Q3 revenue in my files",
+                                                "state": "gaveup", "text": "", "note": "Couldn't look this up"}
     rig.clock.t += 61
     assert rig.qs() == []                               # ten minutes after its last change
 
@@ -230,26 +234,29 @@ def test_a_follow_up_with_no_session_carries_the_whole_question():
     assert "Up 12% on Q2." in rig.specs[0]["prompt"] and ca.FOLLOW_UPS["shorter"] in rig.specs[0]["prompt"]
 
 
-def test_nothing_reaches_the_tab_chat_until_add_to_chat_which_closes_the_breakout():
+def test_nothing_reaches_the_tab_chat_until_add_to_chat_and_the_breakout_stays_openable():
     rig = _Rig()
     qid = rig.ask()
     rig.model(qid)
-    rig.finish(("ok", "Q3 revenue was $4.2M.\nSource: notes/q3.md"))
+    rig.finish(("ok", "Q3 revenue was $4.2M.\nSource: notes/q3.md", "", {"label": "solid", "why": "Read q3.md"}))
     assert not hasattr(rig.job, "chat") and not hasattr(ca, "browser_call_chat")
     session = rig.specs[0]["session"]
+    assert rig.q(qid)["breakout"] == {"session": session, "file": "/home/call-breakouts/v1"}
+    assert rig.q(qid)["answers"][-1]["conf"] == "solid"
     assert rig.job.act(qid, "added") == {"ok": True}
-    assert rig.forgot == [session] and rig.q(qid)["added"] is True
-    assert rig.job.act(qid, "expand")["ok"] is False   # closed
+    assert rig.forgot == [] and rig.q(qid)["added"] is True
+    assert rig.job.act(qid, "expand")["ok"] is False   # closed for runs
+    assert rig.job.asked_on("v1")[0]["session"] == session
 
 
-def test_the_call_ending_cancels_runs_and_removes_every_breakout_session():
+def test_the_call_ending_cancels_runs_and_keeps_the_sessions_for_the_call_end_line():
     rig = _Rig()
     a, b = rig.ask(_distinct(0)), rig.ask(_distinct(1))
     rig.fire()
     running = list(rig.job.running.values())
     rig.job.on_event({"type": "state", "tab": "v1", "site": "meet.google.com", "state": "off"})
     assert all(j["cancel"].is_set() for j in running)
-    assert sorted(rig.forgot) == sorted(j["session"] for j in running) and rig.qs() == []
+    assert rig.forgot == [] and rig.qs() == []
 
 
 def test_session_files_are_removed_by_id(tmp_path, monkeypatch):
@@ -313,7 +320,9 @@ def test_slow_then_timeout_and_streaming_words():
         return "timeout", "Q3 revenue was", ""
 
     rig.finish(slow)
-    assert rig.q(qid)["answers"][-1]["state"] == "gaveup" and rig.q(qid)["answers"][-1]["note"] == "No answer in time"
+    last = rig.q(qid)["answers"][-1]
+    assert last["state"] == "gaveup" and last["note"] == "Stopped at 60s \u2014 partial answer"
+    assert last["text"] == "Not sure: Q3 revenue was" and last["conf"] == "research"
     assert rig.job.act(qid, "retry") == {"ok": True}
     rig.finish(("ok", "Q3 revenue was $4.2M."))
     assert rig.q(qid)["answers"][-1]["state"] == "answered"
@@ -324,8 +333,8 @@ def test_the_cap_leaves_tap_to_look_this_up_which_hands_to_the_chat():
     rig.job.started.extend([rig.clock.t] * ca.ANSWERS_PER_HOUR)
     qid = rig.ask()
     rig.model(qid)
-    assert rig.q(qid)["answers"] == [{"kind": "files", "label": "Look up Q3 revenue in my files",
-                                      "state": "capped", "text": "", "note": "Hourly limit reached"}]
+    assert [_core(a) for a in rig.q(qid)["answers"]] == [{"kind": "files", "label": "Look up Q3 revenue in my files",
+                                                          "state": "capped", "text": "", "note": "Hourly limit reached"}]
     got = rig.job.act(qid, "run", 0)
     assert got["handoff"] is True and "Sina asked" in got["prompt"]
 
@@ -381,51 +390,17 @@ def test_dismiss_hides_it_and_stops_its_run():
     assert rig.qs() == [] and job["cancel"].is_set()
 
 
-# ---- the breakout's allow-list ------------------------------------------------------------
+# ---- the breakout process ------------------------------------------------------------------
 
 
-def test_the_breakout_is_read_only_pre_approved_and_owns_its_session(tmp_path):
-    ws, chats = str(tmp_path / "ws"), str(tmp_path / "chats")
-    os.makedirs(ws)
-    os.makedirs(chats)
-    argv = ca.breakout_argv("/bin/claude", {"files": ws, "chats": chats}, "claude-haiku-x", "sid-1", False)
-    assert argv[argv.index("--session-id") + 1] == "sid-1" and "--resume" not in argv
-    assert "--no-session-persistence" not in argv
-    again = ca.breakout_argv("/bin/claude", {"files": ws}, "claude-haiku-x", "sid-1", True)
-    assert again[again.index("--resume") + 1] == "sid-1" and "--session-id" not in again
-    assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
-    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
-    assert argv[argv.index("--model") + 1] == "claude-haiku-x" and argv[argv.index("--effort") + 1] == "low"
-    assert argv[argv.index("--mcp-config") + 1] == '{"mcpServers": {}}' and "--strict-mcp-config" in argv
-    assert "--setting-sources=" in argv and '{"disableAllHooks": true}' in argv
-    allowed = argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")]
-    w, c = os.path.realpath(ws), os.path.realpath(chats)
-    assert allowed == [f"Read(/{w}/**)", f"Grep(/{w}/**)", f"Glob(/{w}/**)",
-                       f"Read(/{c}/**)", f"Grep(/{c}/**)", f"Glob(/{c}/**)"]
-    denied = argv[argv.index("--disallowedTools") + 1:argv.index("--permission-mode")]
-    assert denied == [f"Read(/{w}/browser/**)", f"Grep(/{w}/browser/**)", f"Glob(/{w}/browser/**)"]
-    joined = " ".join(argv[:argv.index("--system-prompt")])
-    for word in ("Bash", "Write", "Edit", "WebFetch", "WebSearch", "mcp__", "bypassPermissions", "acceptEdits"):
-        assert word not in joined, word
-
-
-@pytest.mark.parametrize("tool", ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "Task",
-                                  "mcp__fused__browser_click", "mcp__fused__browser_type", "browser_open"])
-def test_a_write_shell_drive_or_network_tool_is_refused(tool, tmp_path):
-    assert ca.tool_allowed(tool, str(tmp_path / "notes.md"), [str(tmp_path)]) is False
-
-
-def test_reads_only_inside_the_roots_and_never_the_browser_folder(tmp_path):
-    ws = str(tmp_path)
-    assert ca.tool_allowed("Read", os.path.join(ws, "notes", "q3.md"), [ws], ws) is True
-    assert ca.tool_allowed("Read", os.path.join(ws, "browser", "Work", "x.fusedsite"), [ws], ws) is False
-    assert ca.tool_allowed("Read", "/etc/passwd", [ws], ws) is False
-
-
-def test_the_model_is_the_apps_own_haiku_id():
+def test_the_model_is_the_apps_own_id_for_the_chosen_tier(monkeypatch):
     from fused_render.server.ai import _AI_SHORT_MODEL_IDS
+    from fused_render.shell import prefs
 
-    assert ca.breakout_model() == _AI_SHORT_MODEL_IDS["haiku"] and "haiku" in ca.breakout_model()
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {})
+    assert ca.breakout_model() == _AI_SHORT_MODEL_IDS["sonnet"]
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_call_lookup_model": "fast"})
+    assert ca.breakout_model() == _AI_SHORT_MODEL_IDS["haiku"]
 
 
 def test_the_real_runner_spawns_the_cli_it_builds_and_reads_its_stream(tmp_path, monkeypatch):
@@ -454,13 +429,19 @@ def test_the_real_runner_spawns_the_cli_it_builds_and_reads_its_stream(tmp_path,
     seen = []
     cwd = tmp_path / "cwd"
     cwd.mkdir()
-    got = ca.cli_runner({"prompt": "hi", "roots": {"files": str(tmp_path)}, "cwd": str(cwd),
+    from fused_render import browser_call_breakout as bk
+
+    launch = bk.Launch(roots=[str(tmp_path)], folders=[], workspace=str(tmp_path), mcp_config="{}",
+                       servers=(), system="", model="claude-x", chat="", first="")
+    got = ca.cli_runner({"prompt": "hi", "roots": {"files": str(tmp_path)}, "cwd": str(cwd), "launch": launch,
                          "session": "11111111-2222-3333-4444-555555555555", "resume": False},
                         seen.append, lambda: None, threading.Event())
-    assert got == ("ok", "Q3 was $4.2M.\nSource: q3.md", "")
-    assert seen == ["Q3 was ", "Q3 was $4.2M."]
+    assert got[:3] == ("ok", "Q3 was $4.2M.\nSource: q3.md", "")
+    assert got[3]["label"] == "guess"            # no tool read anything: at most "My guess"
+    assert seen == ["Q3 was", "Q3 was $4.2M."]
     argv = json.loads(log.read_text())
     assert argv[:2] == ["-p", "--input-format"] and "--session-id" in argv and "dontAsk" in argv
+    assert "--setting-sources=" in argv and "--strict-mcp-config" in argv
 
 
 def test_the_stream_shows_words_as_they_come_and_drops_a_preamble():
@@ -475,13 +456,17 @@ def test_the_stream_shows_words_as_they_come_and_drops_a_preamble():
                 delta("Q3 was "), delta("$4.2M"),
                 {"type": "result", "result": "Q3 was $4.2M\nnotes/q3.md"}):
         r.feed(row)
-    assert seen == ["Let me search.", "", "Q3 was ", "Q3 was $4.2M"]
+    assert seen == ["Let me search.", "", "Q3 was", "Q3 was $4.2M"]
     assert r.final == "Q3 was $4.2M\nnotes/q3.md"
 
 
 def test_no_answer_is_recognised_loosely_but_not_inside_an_answer():
     assert ca.is_no_answer("NO ANSWER") and ca.is_no_answer("no answer.")
     assert not ca.is_no_answer("No answer was given in the doc, but Q3 was up")
+    # The raw words never render; a not-found's own words become its note.
+    assert ca.clean_answer("NO ANSWER") == "" and ca.clean_answer("Q3: $4M\nNO ANSWER") == "Q3: $4M"
+    assert ca.no_answer_note("NO ANSWER. Looked in the repo: nothing") == "Looked in the repo: nothing"
+    assert ca.no_answer_note("No answer was given in the doc") is None
 
 
 # ---- prefs and routes ----------------------------------------------------------------------
@@ -541,3 +526,172 @@ def test_the_call_chat_and_notes_events_check_their_fields():
 
     assert bp.call_chat_event("v1", "abc-123") == {"type": "call-chat", "id": "v1", "chat": "abc-123"}
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
+
+
+# ---- the triage path (D1795) ------------------------------------------------------------------
+
+
+def _tri(**kw):
+    t = {"kind": "question", "addressed_to": "me", "confidence": 0.9, "needs": "my_knowledge",
+         "restated": "How many PRs did Akshil open today?", "quick_take": None, "task": None, "refs": [],
+         "ambiguous": None, "best_source": "github",
+         "alternatives": [{"source": "code", "label": "Check the code instead"},
+                          {"source": "github", "label": "dup"}, {"source": "notes", "label": "Check my notes instead"}],
+         "mention": None, "self_resolved": False}
+    t.update(kw)
+    return t
+
+
+def _show(mode="lookup", block="question", quiet=False):
+    return {"action": "show", "block": block, "mode": mode, "reason": "", "quiet": quiet}
+
+
+def test_a_surfaced_question_runs_its_best_source_at_once_with_different_alternatives():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Surya", _tri(), _show())
+    q = rig.q(qid)
+    assert q["state"] == "ready" and q["kind"] == "question" and q["mode"] == "lookup"
+    assert [a["kind"] for a in q["approaches"]] == ["github", "code", "notes"]
+    assert len(rig.runs) == 1
+    rig.finish(("ok", "You opened 3 PRs today.\nSource: gh search prs", "", {"label": "solid", "why": "Read #1, #2, #3"}))
+    first = rig.specs[0]["prompt"]
+    assert "Surya asked" in first and "GitHub" in first and "my notes" not in first.split("Start with:")[1].split("\n")[0]
+    last = rig.q(qid)["answers"][-1]
+    assert last["conf"] == "solid" and last["text"].startswith("You opened 3")
+
+
+def test_an_instant_fact_is_answered_inline_and_nothing_runs():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Isaac", _tri(needs="instant_fact", best_source="instant",
+                                                                quick_take="2:30 PM PT = 4:00 AM IST", alternatives=[]),
+                          _show("instant"))
+    q = rig.q(qid)
+    assert rig.runs == [] and q["approaches"] == []
+    assert q["answers"][0]["kind"] == "quick" and q["answers"][0]["conf"] == "likely"
+    assert q["answers"][0]["text"] == "2:30 PM PT = 4:00 AM IST"
+
+
+def test_a_quick_take_with_no_source_says_guess_first():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(quick_take="Probably Friday."), _show())
+    assert rig.q(qid)["answers"][0]["text"] == "Guess: Probably Friday." and rig.q(qid)["answers"][0]["conf"] == "guess"
+
+
+def test_a_task_block_plans_look_only_and_do_it_starts_a_normal_chat():
+    rig = _Rig()
+    chats = []
+    rig.job.new_chat = lambda folder, title, text: chats.append((folder, title, text)) or "entry-1"
+    qid = rig.job.surface("v1", "meet.google.com", "Sina",
+                          _tri(kind="task_for_me", restated="Fix the flaky upload test by Friday",
+                               task={"what": "Fix the flaky upload test", "due": "Friday", "for_whom": "Sina",
+                                     "artifacts": ["PR #2190"]}), _show("plan", "task"))
+    q = rig.q(qid)
+    assert q["kind"] == "task" and q["task"]["due"] == "Friday" and len(rig.runs) == 1
+    assert "Do NOT do it" in rig.job.running[qid]["prompt"] and "PR #2190" in rig.job.running[qid]["prompt"]
+    rig.finish(("ok", "Fix the flaky upload test.\n1. Read test_upload.py\n2. …\nSource: tests/", "", {"label": "likely"}))
+    assert rig.job.act(qid, "do_it") == {"ok": True, "entry": "entry-1"}
+    folder, title, text = chats[0]
+    assert text.startswith("[From the call] Sina asked me to: Fix the flaky upload test (due Friday)")
+    assert "Ask me before anything you change." in text and "1. Read test_upload.py" in text
+    assert rig.q(qid)["task_chat"] == "entry-1"
+    assert rig.job.act(qid, "do_it") == {"ok": True, "entry": "entry-1"} and len(chats) == 1   # once
+    items = rig.job.action_items("v1")
+    assert items[0]["what"] == "Fix the flaky upload test" and items[0]["chat"] == "entry-1"
+
+
+def test_remind_and_commitments_reach_the_action_items_and_the_call_end_counts():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(kind="task_for_me", task={"what": "Send the deck"}),
+                          _show("plan", "task"))
+    rig.job.act(qid, "remind")
+    rig.job.note_item("v1", {"owner": "me", "what": "Send the notes tonight", "due": "tonight"})
+    items = rig.job.action_items("v1")
+    assert [i["what"] for i in items] == ["Send the deck", "Send the notes tonight"] and items[0]["remind"] is True
+    assert rig.job.ended_summary("v1")["todo"] == 2
+
+
+def test_not_for_me_dismisses_and_keeps_the_words_locally():
+    rig = _Rig()
+    kept = []
+
+    class Store:
+        def add(self, text):
+            kept.append(text)
+
+    rig.job.dismissals = Store()
+    qid = rig.job.surface("v1", "meet.google.com", "Isaac", _tri(restated="Is it 2:30 PM for you?"), _show())
+    assert rig.job.act(qid, "not_for_me") == {"ok": True}
+    assert rig.qs() == [] and kept == ["Is it 2:30 PM for you?"]
+
+
+def test_a_mention_is_a_quiet_line_never_a_block():
+    rig = _Rig()
+    rig.job.mention("v1", "Sina", "Akshil will handle the deploy")
+    assert rig.qs() == []
+    live = rig.job.live_for("meet.google.com")
+    assert live["mentions"][-1]["text"] == "Akshil will handle the deploy" and live["sensitivity"] == "normal"
+    assert rig.job.set_sensitivity("v1", "quiet") and rig.job.level("v1") == "quiet"
+    assert not rig.job.set_sensitivity("v1", "loud")
+
+
+def test_a_self_resolved_question_fades_and_its_run_stops():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(), _show())
+    job = rig.job.running[qid]
+    rig.job.retract(qid)
+    assert job["cancel"].is_set() and rig.q(qid)["resolved"] == "resolved on the call"
+
+
+def test_a_warm_process_gives_the_question_its_session():
+    class Warm:
+        def __init__(self):
+            self.session, self.launch, self.taken = "warm-session-1", type("L", (), {"folders": ["/r"]})(), []
+
+        def take(self, vid):
+            self.taken.append(vid)
+            return self
+
+        def ensure(self, vid):
+            pass
+
+        def drop(self, vid):
+            pass
+
+        def drop_all(self):
+            pass
+
+    rig = _Rig()
+    rig.job.warm = Warm()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(), _show())
+    rig.finish(("ok", "Three.\nSource: gh", "", {"label": "solid"}))
+    assert rig.specs[0]["session"] == "warm-session-1" and rig.specs[0]["warm"] is rig.job.warm
+    assert rig.q(qid)["breakout"]["session"] == "warm-session-1"
+    rig.job.act(qid, "expand")
+    rig.finish(("ok", "More.", ""))
+    assert rig.specs[1]["resume"] is True and rig.specs[1].get("warm") is None
+
+
+def test_a_not_found_says_what_it_tried():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(), _show())
+    rig.finish(("none", "", "", {"tried": "Looked in GitHub and the repo: nothing"}))
+    last = rig.q(qid)["answers"][-1]
+    assert last["state"] == "none" and last["note"] == "Looked in GitHub and the repo: nothing" and last["text"] == ""
+
+
+def test_ask_as_breakout_is_a_quiet_block_routed_by_the_question(monkeypatch):
+    rig = _Rig()
+    got = rig.job.ask_own("meet.google.com", "which PR fixed the upload crash?", vid="v1")
+    q = rig.q(got["id"])
+    assert got["ok"] and q["who"] == "You" and q["quiet"] is True and q["approaches"][0]["kind"] == "github"
+    assert len(rig.runs) == 1 and rig.job.ask_own("meet.google.com", "  ", vid="v1")["ok"] is False
+
+
+def test_the_record_keeps_the_label_and_the_session_for_the_notes():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina", _tri(), _show())
+    rig.finish(("ok", "Three.\nSource: gh", "", {"label": "likely"}))
+    row = rig.job.asked_on("v1")[0]
+    assert row["label"] == "Likely" and row["session"] and row["kind"] == "question"
+    assert rig.notes and "(Likely)" in rig.notes[-1][1]
+    assert rig.job.ended_summary("v1")["answered"] == 1

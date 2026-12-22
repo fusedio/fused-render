@@ -120,9 +120,55 @@ def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = H
     approach = body.get("approach")
     if approach is not None and (not isinstance(approach, int) or isinstance(approach, bool)):
         return {"ok": False, "error": "Not a way to answer this."}
-    if job is None or op not in ("run", "retry", "expand", "shorter", "ask", "dismiss", "added"):
+    if job is None or op not in ("run", "retry", "expand", "shorter", "ask", "dismiss", "added",
+                                 "not_for_me", "opened", "remind", "do_it"):
         return {"ok": False, "error": "This question is gone."}
     return job.act(str(body.get("id") or ""), op, approach, str(body.get("text") or "")[:300])
+
+
+@router.post("/api/browser/call-questions/ask")
+def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{site, text}`: the person's own typed question during a call, "Ask
+    as breakout" (D1795): a new question block whose breakout looks it up;
+    nothing enters the tab's chat. `{ok, id}` or `{ok: false, error}`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    body = body if isinstance(body, dict) else {}
+    if job is None:
+        return {"ok": False, "error": "No call is being listened to."}
+    return job.ask_own(str(body.get("site") or ""), str(body.get("text") or "")[:300])
+
+
+@router.get("/api/browser/call-breakouts")
+def api_call_breakouts(call: str = ""):
+    """`{breakouts: [{session, file}]}` of one ended call (the call-end
+    line's Open, D1795): ids and folders only."""
+    from fused_render import browser_call_record
+
+    try:
+        return {"breakouts": browser_call_record.breakouts_of(call) if call else []}
+    except Exception:  # noqa: BLE001
+        return {"breakouts": []}
+
+
+@router.post("/api/browser/call-questions/sensitivity")
+def api_call_question_sensitivity(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{site, level}`: Quiet / Normal / Everything for the tab listening on
+    `site` (D1795), this call only."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    body = body if isinstance(body, dict) else {}
+    if job is None:
+        return {"ok": False}
+    return {"ok": job.set_site_sensitivity(str(body.get("site") or ""), str(body.get("level") or ""))}
 
 
 @router.post("/api/browser/pills/click")

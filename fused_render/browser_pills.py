@@ -880,7 +880,7 @@ def answer(url: str = "", profile_id: str | None = None, start: bool = False,
     # every second while a tab on this site listens.
     questions, listening = _call_questions(site)
     return {"mode": "site", "pills": pills, "kind": kind, "refining": refining,
-            "questions": questions, "listening": listening}
+            "questions": questions, "listening": listening, "call_live": _call_live(site) if listening else None}
 
 
 def _call_questions(site: str) -> tuple[list, bool]:
@@ -894,6 +894,20 @@ def _call_questions(site: str) -> tuple[list, bool]:
     except Exception:  # noqa: BLE001 — no questions is a fine answer
         logger.debug("pills: call questions unreadable", exc_info=True)
         return [], False
+
+
+def _call_live(site: str) -> dict | None:
+    """The live view's quiet extras (D1795): mentions of the person, the
+    tab's sensitivity, the latest screen read's title."""
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    if job is None:
+        return None
+    try:
+        return job.live_for(site)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _title_for(folder: str, url: str) -> str:

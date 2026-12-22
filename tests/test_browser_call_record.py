@@ -138,3 +138,23 @@ def test_calls_list_only_lists_files_inside_a_profiles_calls_folder(tmp_path):
     _transcript(str(bdir / "P" / "notcalls"))
     assert rec_mod.list_calls(10, "", browser_dir=str(bdir))["calls"] == []
     assert rec_mod.list_calls(10, "", browser_dir=str(tmp_path / "missing"))["calls"] == []
+
+
+def test_the_call_end_line_offers_the_calls_breakouts_and_the_things_agreed(tmp_path):
+    """D1795: "3 questions answered · Open" opens the breakouts (ids and
+    folders only); "2 things you agreed to" links the notes."""
+    from fused_render import browser_call_record as cr
+
+    store = str(tmp_path / "calls.json")
+    rec = {"id": "/w/calls/2026-12-22 meet-notes.md", "site": "meet.google.com", "file": "/w/calls/t.md",
+           "notes": "/w/calls/2026-12-22 meet-notes.md", "started": 1000.0, "ended": 1600.0, "state": "saved",
+           "answered": 3, "todo": 2,
+           "breakouts": [{"session": "11111111-2222-3333-4444-555555555555", "file": "/h/call-breakouts/v1"},
+                         {"session": "../bad", "file": "/x"}]}
+    assert cr.put("chat-1", rec, path=store)
+    (row,), _rev = cr.for_session("chat-1", path=store)
+    assert row["breakouts"] == [{"session": "11111111-2222-3333-4444-555555555555", "file": "/h/call-breakouts/v1"}]
+    text = cr.head(row)
+    assert "3 questions answered \u00b7 [Open](fused:call-breakouts/%2Fw%2Fcalls%2F2026-12-22%20meet-notes.md)" in text
+    assert "2 things you agreed to" in text
+    assert cr.breakouts_of(rec["id"], path=store) == row["breakouts"] and cr.breakouts_of("nope", path=store) == []

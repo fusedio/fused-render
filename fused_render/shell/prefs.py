@@ -557,6 +557,34 @@ def browser_call_answers_enabled() -> bool:
     return read_prefs().get("browser_call_answers_enabled") is not False
 
 
+def browser_call_lookup_model() -> str:
+    """"Call lookups use" (D1795): "smarter" (the app's sonnet id, the
+    default) or "fast" (its haiku id) for a call question's breakout."""
+    v = read_prefs().get("browser_call_lookup_model")
+    return v if v in ("fast", "smarter") else "smarter"
+
+
+def browser_call_lookup_tools_enabled() -> bool:
+    """"Let call lookups use my connected tools" (D1795): the person's own
+    MCP servers, their read tools only. Default on; only a stored ``false``
+    turns it off."""
+    return read_prefs().get("browser_call_lookup_tools_enabled") is not False
+
+
+def browser_call_wake_enabled() -> bool:
+    """"Answer when I say 'Claude, …' on a call" (D1795): the person's own
+    words starting with the wake word become a breakout, while listening is
+    on and their microphone is live in the call. Default on."""
+    return read_prefs().get("browser_call_wake_enabled") is not False
+
+
+def browser_call_screen_enabled() -> bool:
+    """"Look at what's shared on calls" (D1795): a settled change of the
+    shared screen is read once into a text line. Default on; in force only
+    while a tab listens."""
+    return read_prefs().get("browser_call_screen_enabled") is not False
+
+
 def browser_call_notes_enabled() -> bool:
     """Whether a call's end (listening stopped after a couple of minutes)
     makes meeting notes: a summary turn in the tab's chat and a notes file
@@ -1393,6 +1421,11 @@ def _prefs_response() -> dict:
         "browser_call_answers": {"enabled": browser_call_answers_enabled()},
         # Meeting notes when a call ends (`browser_call_notes_enabled`; on by default, D1792).
         "browser_call_notes": {"enabled": browser_call_notes_enabled()},
+        # Call lookups (D1795): the model tier, connected tools, the wake word, the screen.
+        "browser_call_lookup": {"model": browser_call_lookup_model(),
+                                "tools": browser_call_lookup_tools_enabled(),
+                                "wake": browser_call_wake_enabled(),
+                                "screen": browser_call_screen_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1843,7 +1876,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_live_pills_enabled"] = value
             changed = True
-        for key in ("browser_call_answers_enabled", "browser_call_notes_enabled"):
+        if "browser_call_lookup_model" in body:
+            value = body.get("browser_call_lookup_model")
+            if value not in ("fast", "smarter"):
+                return JSONResponse({"error": "'browser_call_lookup_model' must be 'fast' or 'smarter'"},
+                                    status_code=400)
+            prefs["browser_call_lookup_model"] = value
+            changed = True
+        for key in ("browser_call_answers_enabled", "browser_call_notes_enabled",
+                    "browser_call_lookup_tools_enabled", "browser_call_wake_enabled",
+                    "browser_call_screen_enabled"):
             if key in body:
                 value = body.get(key)
                 if not isinstance(value, bool):
@@ -2217,6 +2259,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
                           "'browser_listen_enabled', 'browser_live_pills_enabled', "
                           "'browser_call_answers_enabled', 'browser_call_notes_enabled', "
+                          "'browser_call_lookup_model', 'browser_call_lookup_tools_enabled', "
+                          "'browser_call_wake_enabled', 'browser_call_screen_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
