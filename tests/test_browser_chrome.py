@@ -162,6 +162,7 @@ def test_the_launch_is_headless_with_sound_and_closed_to_web_pages(home, monkeyp
     assert "--headless=new" in args and "--mute-audio" not in args
     assert not any(a.startswith(("--remote-allow-origins", "--remote-debugging-address")) for a in args)
     assert f"--user-data-dir={bc.store_dir(PID)}/profile" in args
+    assert "--deny-permission-prompts" in args and "--auto-reject-capture" in args
     assert bc.TabsProcess.GRANTS == ()
     monkeypatch.setenv(bc.MUTE_ENV, "1")
     assert "--mute-audio" in bc.TabsProcess(bc.store_dir(PID)).launch_args("/some/chrome", "", False)
@@ -459,6 +460,15 @@ def test_a_popup_of_another_sites_frame_is_the_tabs_and_a_stray_target_is_closed
         fn()
     closed = [p["targetId"] for p in rig.cdp.of("Target.closeTarget")]
     assert "P1" in closed and "X1" in closed and "T1" not in closed
+
+
+def test_a_pages_worker_is_let_run(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    assert {"type": "worker"} in rig.cdp.of("Target.setAutoAttach")[-1]["filter"]
+    rig.event("T1", "Target.attachedToTarget", sessionId="SW", targetInfo={"targetId": "W1", "type": "worker"})
+    assert [m for m, _p, s in rig.cdp.sent if s == "SW"][-1] == "Runtime.runIfWaitingForDebugger"
+    assert "W1" not in rig.host.page_of("w1").frames
 
 
 # ---- the process ------------------------------------------------------------------------------

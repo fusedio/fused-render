@@ -305,6 +305,9 @@ class TabsProcess(bots_browser.BrowserProcess):
             # Not `--disable-background-networking`, as the bots have it: people sign in here, and it
             # stops the Safe Browsing and certificate-revocation lists being kept up to date.
             "--disable-sync", "--hide-crash-restore-bubble",
+            # Headless Chrome has nowhere to draw these: a page is told no at once, never left waiting
+            # (a screen-sharing picker nobody sees never answers, measured).
+            "--deny-permission-prompts", "--auto-reject-capture",
             # No address is ever found for the app's own port, under any name and for any kind of request.
             *([f"--host-resolver-rules=MAP *:{self.app_port} ~NOTFOUND"] if _guards_port(self.app_port) else []),
             f"--window-size={self.viewport[0]},{self.viewport[1]}", "about:blank",
@@ -620,7 +623,9 @@ class Page:
         under: the app's own port refused, documents seen (sign-in prompts),
         the file chooser ours."""
         self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
-                                           "filter": [{"type": "iframe"}]}, session=session)
+                                           # Chrome holds a worker still too, listed or not (measured, 159):
+                                           # listed, it is let go on.
+                                           "filter": [{"type": "iframe"}, {"type": "worker"}]}, session=session)
         self.call("Fetch.enable", {"handleAuthRequests": True, "patterns": [
             {"urlPattern": f"*://*:{self.host.port}/*"}, {"urlPattern": "*", "resourceType": "Document"}]},
             session=session)
@@ -865,10 +870,15 @@ class Page:
         return session == self.session and p.get("frameId") == self.target
 
     def _attached(self, p: dict, session: str) -> None:
-        child = p.get("sessionId")
+        child, info = p.get("sessionId"), p.get("targetInfo") or {}
         self.children.add(child)
-        self.frames.add(str((p.get("targetInfo") or {}).get("targetId")))
         self.chrome.sessions[child] = self
+        if info.get("type") == "worker":
+            self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+                                               "filter": [{"type": "worker"}]}, session=child)
+            self.call("Runtime.runIfWaitingForDebugger", session=child)
+            return
+        self.frames.add(str(info.get("targetId")))
         self.call("Page.enable", session=child)
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True}, session=child)
         self._guard(child)
