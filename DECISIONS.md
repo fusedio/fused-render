@@ -6399,6 +6399,7 @@ Amends D1708.
 
 ## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
 Amends D1745.
+Amended by D1814.
 - **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
@@ -6511,3 +6512,8 @@ Amends D1801.
 Amends D1578, D1762.
 - **Decision.** A third tab host, after the CEF and WebKitGTK ones: a stand-in for the native handler sends the same messages to the Linux host's controller over a DevTools backend, one headless, muted Chrome per profile, launched by the bots' own process code. The tab's page draws the frames in its slot and forwards input. Loopback, own origin and a per-window token on every socket; no `--remote-allow-origins`; the app's own port failed inside Chrome. Native hosts always win (`browser_chrome._native_host` is the one line to change).
 - **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". An iframe cannot do it (framing refused, no sign-in cookies), and the bots already ran this machinery.
+
+## D1814: Every agent has the browser and call tools, and their helpers run without Claude (2026-12-23)
+Amends D1765.
+- **Decision.** Codex, Gemini and OpenCode chats get what Copilot's and Cursor's have. Outside Auto each browser or call tool asks on a card (these alone: Codex's other app tools stay declined); Auto asks nothing. `browser_listen` starts only on a card just allowed for that call. Pills and call triage run on Claude while it is on, else on the person's default agent and no other. A call lookup stays a Claude breakout; without Claude the question goes to the tab's chat.
+- **Why.** Owner, 2026-12-23: these "should work across harnesses"; hearing a call needs a person's yes (D1781). Rejected: approving Codex's whole server (frees the terminal), another agent when the default cannot answer (a call's words would go where the person did not send them), and a breakout on another CLI (its look-only rules are Claude's).

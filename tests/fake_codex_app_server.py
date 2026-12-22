@@ -88,6 +88,12 @@ if "--exit-at-start" in ARGS:
     sys.exit(2)
 
 
+if "--log" in ARGS and os.path.exists(os.path.join(
+        os.path.dirname(ARGS[ARGS.index("--log") + 1]), "refuse-start")):
+    sys.stderr.write("error: refusing to start\n")
+    sys.exit(2)
+
+
 def _flag(name, default=None):
     if name in ARGS:
         i = ARGS.index(name)
@@ -101,6 +107,21 @@ REPLAY = int(_flag("--replay", "1"))
 WITH_TOOL = "--tool" in ARGS
 PERMS = int(_flag("--perms", "0"))
 EDIT = _flag("--edit")
+def _approved():
+    """`<server>|<tool>` of every `-c mcp_servers.<server>.tools={…}` override that approves it."""
+    import tomllib
+    out = set()
+    for i, a in enumerate(ARGS[:-1]):
+        key, _, value = ARGS[i + 1].partition("=")
+        if a == "-c" and key.startswith("mcp_servers.") and key.endswith(".tools"):
+            for name, row in tomllib.loads("t = " + value)["t"].items():
+                if row.get("approval_mode") == "approve":
+                    out.add(key.split(".")[1] + "|" + name)
+    return out
+
+
+APPROVED = _approved()
+ASK_MCP = _flag("--ask-mcp")       # a call of `<server>:<tool>` Codex asks approval for
 WITH_MCP = "--mcp" in ARGS
 WITH_WEB = "--web" in ARGS
 WITH_ERROR = "--error" in ARGS
@@ -317,7 +338,7 @@ def _ask(requests):
     out = []
     for i in ids:
         res = (_answers.get(i) or {}).get("result")
-        out.append(res.get("decision") if isinstance(res, dict) else None)
+        out.append((res.get("decision") or res.get("action")) if isinstance(res, dict) else None)
         _notify("serverRequest/resolved", threadId=THREAD_ID, requestId=i)
     return out
 
@@ -382,6 +403,31 @@ def _edit(turn_id, policy, sandbox):
     if decision == "acceptForSession":
         _session_ok.add(path)
     _item("item/completed", turn_id, dict(item, status=_settle(decision)))
+
+
+def _asked_mcp(turn_id, policy):
+    """An MCP call as 0.163.0 asks for it: `item/started`, then a form
+    elicitation naming the server and (in its message) the tool; under
+    `never` it is refused unasked."""
+    server, tool = ASK_MCP.split(":")
+    call = {"type": "mcpToolCall", "id": "mcp-" + turn_id[-6:], "server": server, "tool": tool,
+            "arguments": {"ref": "sb1"}, "status": "inProgress", "result": None, "error": None}
+    _item("item/started", turn_id, call)
+    decision = "decline"
+    if server + "|" + tool in APPROVED:
+        decision = "accept"        # approval_mode = "approve": runs unasked in any policy
+    elif policy != "never":
+        decision = _ask([("mcpServer/elicitation/request", {
+            "threadId": THREAD_ID, "turnId": turn_id, "serverName": server, "mode": "form",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
+                      "tool_params": {"ref": "sb1"}},
+            "message": 'Allow the %s MCP server to run tool "%s"?' % (server, tool),
+            "requestedSchema": {"type": "object", "properties": {}}})])[0]
+    ok = _settle(decision or "decline") == "completed"
+    _item("item/completed", turn_id, dict(
+        call, status="completed" if ok else "failed",
+        result={"content": [{"type": "text", "text": "clicked"}]} if ok else None,
+        error=None if ok else {"message": "user rejected MCP tool call"}))
 
 
 def _echo_seen(text):
@@ -449,12 +495,14 @@ def _turn(turn_id, params):
             _notify("item/agentMessage/delta", threadId=THREAD_ID, turnId=turn_id,
                     itemId=msg["id"], delta=piece)
         said = TEXT + " world"
-        if WITH_TOOL or PERMS or EDIT or WITH_MCP or WITH_WEB:
+        if WITH_TOOL or PERMS or EDIT or WITH_MCP or WITH_WEB or ASK_MCP:
             _item("item/completed", turn_id, dict(msg, text=said))
             if WITH_TOOL or PERMS:
                 _commands(turn_id, policy, max(PERMS, 1))
             if EDIT and not _interrupt.is_set():
                 _edit(turn_id, policy, sandbox)
+            if ASK_MCP:
+                _asked_mcp(turn_id, policy)
             if WITH_MCP:
                 call = {"type": "mcpToolCall", "id": "mcp-" + turn_id[-6:],
                         "server": "fused_render", "tool": "app_state",

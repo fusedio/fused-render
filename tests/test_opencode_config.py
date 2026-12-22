@@ -157,3 +157,16 @@ def test_config_dir_follows_the_override_then_xdg_then_home(monkeypatch, tmp_pat
     assert cfg.config_dir() == str(tmp_path / "xdg" / "opencode")
     monkeypatch.setenv("OPENCODE_CONFIG_DIR", "~/own")
     assert cfg.config_dir() == str(tmp_path / "h" / "own")
+
+
+def test_the_browser_tools_ask_in_the_modes_that_ask():
+    """D1814: `ask_tools` are named one by one, after the mode's own rows (the last matching rule wins)."""
+    tools = ["fused_render_browser_click", "fused_render_browser_listen"]
+    kw = dict(model=None, instructions_path=None, local=[], origin=None, key=None, ask_tools=tools)
+    asked = {t: "ask" for t in tools}
+    assert cfg.build(mode="prompt", **kw)["permission"] == {**cfg.PERMISSIONS["prompt"], **asked}
+    assert cfg.build(mode="default", **kw)["permission"] == {**cfg.PERMISSIONS["default"], **asked}
+    assert cfg.build(mode="acceptEdits", **kw)["permission"] == {**cfg.PERMISSIONS["acceptEdits"], **asked}
+    assert cfg.build(mode="auto", **kw)["permission"] == cfg.PERMISSIONS["auto"]
+    assert list(cfg.build(mode="prompt", **kw)["permission"])[-2:] == tools
+    assert set(cfg.build(mode="prompt", deny_all_tools=True, **kw)["permission"]) == set(cfg.KNOWN_TOOLS)

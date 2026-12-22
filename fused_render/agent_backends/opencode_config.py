@@ -148,7 +148,8 @@ def _model_row(row: dict) -> dict:
 def build(*, model: Optional[str], mode: str, instructions_path: Optional[str],
           local: list, origin: Optional[str], key: Optional[str],
           deny_all_tools: bool = False,
-          mcp_timeout_ms: Optional[int] = None) -> dict:
+          mcp_timeout_ms: Optional[int] = None,
+          ask_tools: tuple = ()) -> dict:
     """The injected config, as a dict (`json.dumps` it onto `CONTENT_ENV`).
 
     `mode` is a fused mode (`prompt` | `default` | `acceptEdits` | `auto`);
@@ -156,11 +157,20 @@ def build(*, model: Optional[str], mode: str, instructions_path: Optional[str],
     with every `KNOWN_TOOLS` entry denied. `local` is `local_models()`'s
     list; the `fused` provider is written only when it is non-empty AND
     `origin` AND `key` are given (no origin: nothing to call; no key: the
-    `{env:...}` reference would resolve to nothing and every call would 401)."""
+    `{env:...}` reference would resolve to nothing and every call would 401).
+
+    `ask_tools` are MCP tools, by the name OpenCode gives them
+    (`<server>_<tool>`), that ask in every mode but Auto (D1814). The key
+    shape is read off the 1.19.5 source, not run live: an MCP call asks
+    `{permission: "<server>_<tool>"}` (`session/tools.ts`), and each key of
+    this block is a rule matched on that name, the last match winning
+    (`permission/index.ts`). A user's own per-agent rule can still allow it."""
     if deny_all_tools:
         permission = {tool: "deny" for tool in KNOWN_TOOLS}
     else:
         permission = dict(PERMISSIONS.get(mode or "prompt") or PERMISSIONS["prompt"])
+        if mode != "auto":
+            permission.update({tool: "ask" for tool in ask_tools})
     config: dict = {"permission": permission}
     if mcp_timeout_ms:
         # OpenCode's one MCP call ceiling (`experimental.mcp_timeout`, ms): the

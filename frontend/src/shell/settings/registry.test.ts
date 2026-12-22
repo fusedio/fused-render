@@ -240,6 +240,13 @@ describe("visibility", () => {
     expect(drawn(state(false))).toEqual(["browser"]);
     // Browser on: the two ordinary call settings under it, nothing else.
     expect(drawn(state(true))).toEqual(["browser", "browser-listen-voices", "browser-call-lookup-model"]);
+    // Without Claude there is no lookup to choose a model for (D1814).
+    const noClaude = ctx({}, {
+      chromium_windows: { available: true, enabled: true, engine: { state: "ready" } },
+      browser: { enabled: true },
+      browser_call_lookup: { model: "smarter", available: false },
+    } as unknown as Partial<Prefs>);
+    expect(drawn(noClaude)).toEqual(["browser", "browser-listen-voices"]);
     // Browser on but no engine on disk: nothing under it.
     expect(drawn(state(true, "missing"))).toEqual(["browser"]);
     // The per-feature switches are gone (D1801).

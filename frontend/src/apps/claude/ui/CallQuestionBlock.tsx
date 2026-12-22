@@ -58,6 +58,7 @@ import {
   type CallQuestion,
   type Pager,
 } from "./call-questions-lib";
+import { useAgent } from "./agent-context";
 
 /** Keys this document has shown (the pager's dots, the highlight once). */
 const VIEWED = new Set<string>();
@@ -77,8 +78,6 @@ export function act(q: CallQuestion, op: Op, handoff: (prompt: string) => void, 
     })
     .catch(() => undefined);
 }
-
-const BUSY_HINT = "Available when Claude finishes replying";
 
 /** The arrival highlight: plays once for a key this document has not shown. */
 function Flash({ k }: { k: string }) {
@@ -480,6 +479,7 @@ function Block({
   const copyTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   // A new answer arriving shows; a pick holds only while the list is as it was.
+  const { label: agent } = useAgent();
   const { answer, index } = shownAnswer(q, picked && picked.n === q.answers.length ? picked.i : undefined);
   const running = !!answer && RUNNING.has(answer.state);
   const text = answer?.text.trim() ?? "";
@@ -509,7 +509,7 @@ function Block({
     act(q, "ask", handoff, { text: t });
   };
   const open = () => openBreakoutOf(q, answer, handoff);
-  const chatHint = chatBusy ? { "data-hint": BUSY_HINT } : {};
+  const chatHint = chatBusy ? { "data-hint": `Available when ${agent} finishes replying` } : {};
   const steps = answer?.steps?.length ? answer.steps.join(" → ") : "";
   const sources = done ? (answer?.sources ?? []) : [];
   const cls =

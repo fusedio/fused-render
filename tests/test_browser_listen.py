@@ -1342,3 +1342,62 @@ def test_after_the_call_closes_no_voices_are_made_and_no_audio_is_kept(voices):
     s._keep(b"\x01\x00" * 1600)                                     # a feed already under way
     assert not s._ring and s._voices_of() is None and s._voices is None
     assert s._by_voice(0.0, 1.0, "Ada") == "Ada"
+
+
+def _chats_tabs(monkeypatch, on_screen, listening):
+    """Tabs w1 (chat A's), w2 (chat B's) and mail (nobody's); `listening` are heard. -> started, tool(op, chat)"""
+    from fused_render import browser_drive as drive
+
+    class _Own:
+        def has_view(self, vid):
+            return vid in views
+
+        def view_state(self, vid):
+            return {"chat": {"w2": "chat-bb"}.get(vid, "")}
+
+    views, owner, started = {"w1", "w2", "mail"}, _Own(), []
+    main = lambda fn: fn()  # noqa: E731
+    for name in ("_BOUND", "_LOST", "_TAKEN", "_GIVEN"):
+        monkeypatch.setattr(drive, name, type(getattr(drive, name))())
+    monkeypatch.setattr(drive, "_chat_tab", lambda m, chat: None)
+    monkeypatch.setattr(drive, "_find_tab", lambda m: drive._Tab(owner, on_screen, m))
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl, "session_of", lambda o, vid: object() if vid in listening else None)
+    monkeypatch.setattr(bl, "transcript", lambda o, vid, since: {"lines": [vid]})
+    monkeypatch.setattr(bl, "start", lambda o, vid, by="": started.append(vid) or {"state": bl.LISTENING})
+    drive._bind("chat-aa", drive._Tab(owner, "w1", main))
+    drive._bind("chat-bb", drive._Tab(owner, "w2", main))
+    return views, started, lambda op, chat: bl.tool({"op": op, "chat": chat}, main=main), drive
+
+
+@pytest.mark.parametrize("how", ["closed", "taken"])
+def test_a_chat_that_lost_its_tab_neither_starts_nor_reads(monkeypatch, how):
+    views, started, tool, drive = _chats_tabs(monkeypatch, "mail", {"mail", "w2"})
+    if how == "closed":
+        views.discard("w1")
+    else:
+        drive._BOUND.pop("chat-aa")
+        drive._TAKEN.add("chat-aa")
+    for op in ("on", "transcript", "on", "transcript"):      # a retry is refused as the first was
+        with pytest.raises(bl.Refused) as exc:
+            tool(op, "chat-aa")
+        assert exc.value.status == 409 and "tab" in str(exc.value)
+    assert started == [] and "chat-aa" in drive._LOST        # still lost: listening never binds it to another
+    views.add("new")
+    drive._bind("chat-aa", drive._Tab(drive._find_tab(None).owner, "new", lambda fn: fn()))
+    assert tool("on", "chat-aa")["listening"] and started == ["new"]
+
+
+def test_a_chat_never_hears_or_starts_on_another_chats_tab(monkeypatch):
+    _views, started, tool, _drive = _chats_tabs(monkeypatch, "w2", {"w2"})
+    for chat in ("chat-aa", "chat-cc"):
+        with pytest.raises(bl.Refused):
+            tool("transcript", chat)
+    with pytest.raises(bl.Refused):
+        tool("on", "chat-cc")                                # no tab of its own, another's in front
+    assert started == [] and tool("transcript", "chat-bb")["lines"] == ["w2"]
+
+
+def test_a_tab_the_person_switched_on_is_still_read(monkeypatch):
+    _views, _started, tool, _drive = _chats_tabs(monkeypatch, "mail", {"mail"})
+    assert tool("transcript", "chat-aa")["lines"] == ["mail"] and tool("transcript", "chat-cc")["lines"] == ["mail"]
