@@ -1,5 +1,5 @@
 """Screen sharing from a browser tab: what can be shared, and macOS's gate
-(D1768 / SPEC BT-30).
+(D1785 / SPEC BT-30).
 
 The engine has no source picker of its own (an embedded Chromium answers a
 getDisplayMedia with the whole first display, and the macOS system picker

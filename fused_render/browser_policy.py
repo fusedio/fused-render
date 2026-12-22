@@ -487,7 +487,7 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
 
 def share_event(vid: str, on: bool) -> dict:
     """A page of view ``vid`` shares the screen (``on``), or stopped: the
-    tab's sharing mark (D1768)."""
+    tab's sharing mark (D1785)."""
     return {"type": "share", "id": vid, "on": bool(on)}
 
 
@@ -588,7 +588,7 @@ def context_menu_title(identifier, title, *, link_url=None, image_url=None, medi
 
 #: What a permission prompt says, by the framework's permission kind. A kind
 #: not listed here is refused without asking. A screen share (getDisplayMedia)
-#: is "screen": its question is asked by `BrowserViews.pick_screen` (D1768).
+#: is "screen": its question is asked by `BrowserViews.pick_screen` (D1785).
 _PERMISSION_WORDS = {
     "camera": "use your camera",
     "microphone": "use your microphone",

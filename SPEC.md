@@ -15568,4 +15568,4 @@ nothing of this section is drawn.
   asks (its own dialog, the first time); later refusals say "Fused Render
   can’t share your screen" with Open System Settings / Not Now. A grant
   counts from the next launch. While a share is live the tab wears a red
-  outline, "Sharing your screen"; the page's own Stop ends it (D1768).
+  outline, "Sharing your screen"; the page's own Stop ends it (D1785).

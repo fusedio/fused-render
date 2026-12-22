@@ -629,7 +629,7 @@ class FRClient : public CefClient,
                                       CefRefPtr<CefMediaAccessCallback> callback) override {
     // getUserMedia is all or nothing (a partial grant is rejected by CEF):
     // every requested kind must pass the delegate.
-    // A screen share (D1768): the person has just chosen its source
+    // A screen share (D1785): the person has just chosen its source
     // (PickScreenSource) and the frame's shim opens exactly that one, video
     // only — that one request is granted. Any other desktop request (a page
     // naming a source itself, or one that got past the shim) is refused:
@@ -664,7 +664,7 @@ class FRClient : public CefClient,
     return true;
   }
 
-  // ---- screen sharing (D1768 / SPEC BT-30; the shim is in FRCefApp.cc) ----
+  // ---- screen sharing (D1785 / SPEC BT-30; the shim is in FRCefApp.cc) ----
 
   // A frame's getDisplayMedia: the delegate asks and picks; the answer goes
   // back to that frame, and a picked source opens one grant for it.
@@ -985,7 +985,7 @@ class FRClient : public CefClient,
   // OnBeforeDownload; reported back once the download ends so the delegate
   // can give that exact name back.
   std::map<uint32_t, std::string> download_paths_;
-  // Screen sharing (D1768): the frame a pick just answered with a source,
+  // Screen sharing (D1785): the frame a pick just answered with a source,
   // granted its next desktop request until `screen_grant_until_`; and the
   // frame#context keys that hold a live share (the tab's mark while non-empty).
   static constexpr double kScreenGrantSeconds = 15.0;

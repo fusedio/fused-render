@@ -2476,7 +2476,7 @@ export default function WorkspaceHost({
           closeTab: (id) => live.current.close(id),
           openPage: (url) => live.current.open(url, { newTab: true }),
           // The strip redraws a driven tab's mark (D1745) and a sharing
-          // tab's (D1768).
+          // tab's (D1785).
           driveChanged: () => rerender(),
         })
       : null;

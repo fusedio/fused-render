@@ -499,7 +499,7 @@ describe("the sync loop", () => {
   });
 });
 
-describe("the sharing mark (D1768)", () => {
+describe("the sharing mark (D1785)", () => {
   const H = () => harness([{ id: "t2", url: browserPageUrl("https://meet.example.com/") }]);
   const share = (on: boolean) => ({ type: "share" as const, id: "w1", on });
 

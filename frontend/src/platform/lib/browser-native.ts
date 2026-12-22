@@ -133,7 +133,7 @@ export type BrowserNativeEvent =
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
   | { type: "drive"; id: string; on: boolean; chat: string | null }
-  /** A page of this view shares the screen (`on`), or stopped (D1768). */
+  /** A page of this view shares the screen (`on`), or stopped (D1785). */
   | { type: "share"; id: string; on: boolean }
   /** Show the tab of this view: the chat's browser_show (D1745). */
   | { type: "show"; id: string }

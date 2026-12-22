@@ -35,7 +35,7 @@ extern const char kPointerLockMove[];
 // [innerWidth, innerHeight, devicePixelRatio]. The view waits for it during
 // a live resize (FRChromiumView.mm).
 extern const char kResizeAck[];
-// Screen sharing (D1768 / SPEC BT-30; the shim in FRCefApp.cc, the answer in
+// Screen sharing (D1785 / SPEC BT-30; the shim in FRCefApp.cc, the answer in
 // FRChromiumView.mm). One shim per script context (a frame's page and any
 // isolated world each have one), named by `ctx`, an id unique in its
 // renderer. A getDisplayMedia asks the view to pick what to share: [int seq,

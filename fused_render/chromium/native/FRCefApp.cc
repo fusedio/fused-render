@@ -284,7 +284,7 @@ class ResizeAckHandler : public CefV8Handler {
   IMPLEMENT_REFCOUNTING(ResizeAckHandler);
 };
 
-// ---- screen sharing (D1768 / SPEC BT-30) ----------------------------------------
+// ---- screen sharing (D1785 / SPEC BT-30) ----------------------------------------
 //
 // An Alloy-style browser has no source picker: CEF answers a getDisplayMedia
 // it is allowed with the whole first display, always (libcef's

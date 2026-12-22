@@ -60,7 +60,7 @@ export interface BrowserHostAccess {
    *  new one; one history step). */
   openPage(url: string): void;
   /** The tabs the chat drives changed (`drivenTabs`, D1745), or the tabs
-   *  that share the screen (`sharingTabs`, D1768). */
+   *  that share the screen (`sharingTabs`, D1785). */
   driveChanged?(): void;
 }
 
@@ -194,7 +194,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
-  /** Views whose page shares the screen now (native's `share`, D1768). */
+  /** Views whose page shares the screen now (native's `share`, D1785). */
   private readonly sharing = new Set<string>();
 
   constructor(private readonly host: BrowserHostAccess) {
@@ -314,7 +314,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return out;
   }
 
-  /** The tabs whose page shares the screen (D1768). */
+  /** The tabs whose page shares the screen (D1785). */
   sharingTabs(): Set<string> {
     const out = new Set<string>();
     for (const id of Array.from(this.sharing)) {

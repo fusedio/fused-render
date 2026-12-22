@@ -639,7 +639,7 @@ class _BrowserDelegate(NSObject):
 
     @_sig(b"v@:@@@?")
     def chromiumView_pickScreenSourceForOrigin_completion_(self, view, origin, completion):
-        # A page's getDisplayMedia (D1768): the reader is asked and picks;
+        # A page's getDisplayMedia (D1785): the reader is asked and picks;
         # `completion(source, error)` runs exactly once, whatever happens.
         def done(source: str | None, error: str | None = None) -> None:
             try:
@@ -761,7 +761,7 @@ class BrowserViews:
         self._asking: dict[tuple, list] = {}
         # The macOS refusals already explained in this window, by kind.
         self._explained: set[str] = set()
-        # A screen-share question is up (D1768): one at a time per window.
+        # A screen-share question is up (D1785): one at a time per window.
         self._screen_asking = False
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
@@ -1880,7 +1880,7 @@ class BrowserViews:
         return None
 
     def _record(self, profile: str | None, origin: str, kinds, answer: bool) -> None:
-        # A screen share is never remembered, either way (D1768): an older
+        # A screen share is never remembered, either way (D1785): an older
         # engine still asks it here.
         kinds = [k for k in kinds if k != "screen"]
         if not kinds:
@@ -2014,7 +2014,7 @@ class BrowserViews:
                 _open_external(bma.SETTINGS_URLS[kind])
         self._present(alert, answered)
 
-    # ---- screen sharing (D1768 / SPEC BT-30) --------------------------------------------
+    # ---- screen sharing (D1785 / SPEC BT-30) --------------------------------------------
 
     def pick_screen(self, origin: str | None, vid: str | None, done) -> None:
         """A web page's getDisplayMedia from view ``vid``: ask the reader —
@@ -2123,7 +2123,7 @@ class BrowserViews:
 
     def screen_sharing(self, vid: str, on: bool) -> None:
         """A page of view ``vid`` shares the screen (``on``) or stopped:
-        the tab wears the sharing mark meanwhile (D1768)."""
+        the tab wears the sharing mark meanwhile (D1785)."""
         if vid not in self._views:
             return
         logger.info("browser view %s: screen sharing %s", vid, "on" if on else "off")

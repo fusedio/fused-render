@@ -1410,7 +1410,7 @@ def test_the_actions_route_offers_a_chip_from_the_persons_last_click(env):
     assert [a["label"] for a in out["actions"]] == ["Check total and delivery"]
 
 
-# ---- screen sharing (D1768 / SPEC BT-30) --------------------------------------------
+# ---- screen sharing (D1785 / SPEC BT-30) --------------------------------------------
 
 def _screen(env, granted=True, request=False, rows=None):
     """macOS's Screen Recording gate and the sources, stood in (never the real

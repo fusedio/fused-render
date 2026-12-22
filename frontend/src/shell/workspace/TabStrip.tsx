@@ -201,7 +201,7 @@ export interface StripTab {
   /** The chat's browser tools are driving this tab's page (D1745): the tab
    *  wears a full outline, whichever tab it is, shown or not. */
   driven?: boolean;
-  /** A page of this tab shares the screen (D1768): the same outline, in the
+  /** A page of this tab shares the screen (D1785): the same outline, in the
    *  recording red, while the share is live. */
   sharing?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */

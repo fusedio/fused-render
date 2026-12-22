@@ -21,7 +21,7 @@ from fused_render.shell import storage
 
 #: Sites kept per profile: the oldest grants go first past it.
 MAX_ORIGINS = 500
-#: A screen share is never remembered (D1768): every share asks.
+#: A screen share is never remembered (D1785): every share asks.
 _KINDS = ("camera", "microphone", "geolocation", "clipboard")
 _lock = threading.Lock()
 

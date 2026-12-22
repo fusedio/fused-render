@@ -1,4 +1,4 @@
-"""What a browser tab's screen share offers (D1768 / SPEC BT-30): pure logic,
+"""What a browser tab's screen share offers (D1785 / SPEC BT-30): pure logic,
 no AppKit, no macOS permission read."""
 from fused_render import browser_screen_share as bss
 

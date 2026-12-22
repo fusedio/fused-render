@@ -79,12 +79,12 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// thread (YES grants every kind). Preferred over `allowPermission:` when
 /// the delegate answers it. `kinds`: one request's kinds together —
 /// getUserMedia({video, audio}) is ["microphone", "camera"]. A screen share
-/// is not asked here: `pickScreenSourceForOrigin:` (D1768).
+/// is not asked here: `pickScreenSourceForOrigin:` (D1785).
 - (void)chromiumView:(FRChromiumView *)view
     requestPermissions:(NSArray<NSString *> *)kinds
              forOrigin:(nullable NSURL *)origin
             completion:(void (^)(BOOL allowed))completion;
-/// A page's getDisplayMedia (D1768 / SPEC BT-30): ask the reader and let
+/// A page's getDisplayMedia (D1785 / SPEC BT-30): ask the reader and let
 /// them choose what to share, then call `completion` once, on the main
 /// thread, with the chosen desktop source as Chromium names it
 /// ("screen:<display id>:0", "window:<window id>:0") — or nil and the
