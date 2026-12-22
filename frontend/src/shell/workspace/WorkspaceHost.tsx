@@ -2660,6 +2660,8 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
+  // Tabs Claude listens to (D1764): the strip's dashed mark, the panel's row.
+  const heardTabs = browserCtl.current?.listeningTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2679,12 +2681,24 @@ export default function WorkspaceHost({
       closable: !t.pinned,
       ...(notes ? { notes } : {}),
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
+      ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host
   // re-renders for much that is not the strip's (a place published, the
   // panel's chat, a dialog), and a new array each time re-rendered every tab.
   // Plain data, so its JSON is its identity.
+  // The panel's "Claude is listening" row (D1764): the first tab of this
+  // window whose switch is on; plain data so the memoed panel keeps it.
+  const heardFirst = heardTabs ? Array.from(heardTabs).find(([, m]) => m.state !== "error") : undefined;
+  const panelListenJson = heardFirst ? JSON.stringify({ tab: heardFirst[0], site: heardFirst[1].site ?? "this tab", starting: heardFirst[1].state === "starting" }) : "";
+  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as { tab: string; site: string; starting: boolean }) : null), [panelListenJson]);
+  const panelListening = useMemo(() => (panelListenAll ? { site: panelListenAll.site, starting: panelListenAll.starting } : null), [panelListenAll]);
+  const listenTabRef = useRef<string | null>(null);
+  listenTabRef.current = panelListenAll?.tab ?? null;
+  const stopPanelListening = useCallback(() => {
+    if (listenTabRef.current) browserCtl.current?.stopListening(listenTabRef.current);
+  }, []);
   const stripJson = JSON.stringify(stripNow);
   const stripTabs = useMemo(() => JSON.parse(stripJson) as typeof stripNow, [stripJson]);
   // The window's own icon follows the shown page's, as it did before tabs.
@@ -3246,6 +3260,8 @@ export default function WorkspaceHost({
       // tasks list page"; "same with bots page"): the list a chat's Back would
       // go to is the page.
       noBack={isTasksUrl(activeUrl) || isBotsUrl(activeUrl)}
+      listening={panelListening}
+      onStopListening={stopPanelListening}
     />
   );
 

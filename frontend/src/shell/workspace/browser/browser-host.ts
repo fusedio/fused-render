@@ -26,7 +26,7 @@ import {
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
@@ -59,7 +59,8 @@ export interface BrowserHostAccess {
   /** Open an app page as the host opens any (the tab already on it, else a
    *  new one; one history step). */
   openPage(url: string): void;
-  /** The tabs the chat drives changed (`drivenTabs`, D1745). */
+  /** The tabs the chat drives changed (`drivenTabs`, D1745) — or a tab's
+   *  Listen switch (`listeningTabs`, D1764). */
   driveChanged?(): void;
 }
 
@@ -192,6 +193,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
+  /** Views whose Listen switch is not off, by view id (D1764): native's
+   *  `listen` events; gone with an `off` or the view's close. */
+  private readonly listening = new Map<string, ListenMark>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -292,6 +296,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     // A page that comes while its view is driven wears the mark at once.
     const mark = this.driven.get(port.id);
     if (mark) this.deliver(port.id, { type: "drive", id: port.id, ...mark });
+    const heard = this.listening.get(port.id);
+    if (heard) this.deliver(port.id, { type: "listen", id: port.id, ...heard });
     this.schedule();
   }
 
@@ -308,6 +314,31 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       if (tab) out.add(tab);
     }
     return out;
+  }
+
+  /** The tabs whose Listen switch is on (or starting, or showing its error),
+   *  by tab id (D1764). */
+  listeningTabs(): Map<string, ListenMark> {
+    const out = new Map<string, ListenMark>();
+    for (const [id, mark] of Array.from(this.listening)) {
+      const tab = this.tabOf(id);
+      if (tab) out.set(tab, mark);
+    }
+    return out;
+  }
+
+  /** Turn off the Listen switch of tab `tab` (the panel's row, D1764). */
+  stopListening(tab: string): void {
+    for (const id of Array.from(this.listening.keys())) {
+      if (this.tabOf(id) === tab) postBrowserNative({ op: "listen", id, on: false });
+    }
+  }
+
+  private setListening(id: string, mark: ListenMark | null): void {
+    if (!mark && !this.listening.has(id)) return;
+    if (mark) this.listening.set(id, mark);
+    else this.listening.delete(id);
+    this.host.driveChanged?.();
   }
 
   private setDriven(id: string, mark: DriveMark | null): void {
@@ -350,6 +381,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "shot":
         if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
+        return;
+      case "listen":
+        postBrowserNative({ op: "listen", id, on: cmd.on === true });
         return;
     }
   }
@@ -462,8 +496,13 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         if (tab) this.host.showTab(tab);
         return;
       }
+      case "listen":
+        this.setListening(e.id, e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
+        this.deliver(e.id, e);
+        return;
       case "close": {
         this.setDriven(e.id, null);
+        this.setListening(e.id, null);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.

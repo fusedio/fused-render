@@ -1,0 +1,423 @@
+"""Claude listens to a browser tab's call (D1764, SPEC BT-26): the switch,
+the transcript the chat reads, its privacy rules, and the listen tools on the
+per-run permission server.
+
+No AppKit, no microphone, no recogniser: a stub recogniser and stub sources
+stand in (`browser_listen.FACTORIES`). The real engine path (the in-page
+capture on a WebRTC page, playback untouched) is the native harness's.
+"""
+import json
+import os
+import sys
+import time
+
+import pytest
+
+from fused_render import browser_listen as bl
+from fused_render import browser_policy as bp
+
+
+class _Rec:
+    """A recogniser that is ready at once and says what the test tells it."""
+
+    made: list = []
+
+    def __init__(self, on_segment, on_state):
+        self.on_segment, self.on_state = on_segment, on_state
+        self.bytes = 0
+        self.closed = False
+        _Rec.made.append(self)
+
+    @staticmethod
+    def problem():
+        return None
+
+    def start(self):
+        self.on_state("ready", None)
+
+    def write(self, pcm):
+        self.bytes += len(pcm)
+
+    def close(self):
+        self.closed = True
+
+
+class _Src:
+    made: list = []
+
+    def __init__(self, *args):
+        self.feed = args[-2] if len(args) > 2 else args[0]
+        self.started = self.stopped = False
+        _Src.made.append(self)
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+class _Owner:
+    enabled = True
+
+    def __init__(self, url="https://meet.google.com/abc-defg-hij"):
+        self.url = url
+        self._views = {"w1": type("E", (), {"profile": None})()}
+        self.emitted = []
+
+    def view_state(self, vid):
+        return {"url": self.url, "chat": None} if vid in self._views else None
+
+    def has_view(self, vid):
+        return vid in self._views
+
+    def _emit(self, event):
+        self.emitted.append(event)
+        return True
+
+
+@pytest.fixture
+def listen(monkeypatch, tmp_path):
+    _Rec.made.clear()
+    _Src.made.clear()
+    monkeypatch.setattr(bl, "FACTORIES", {"recognizer": _Rec, "tab": _Src, "mic": _Src})
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl.Session, "_file_path", lambda self: str(tmp_path / "calls" / ("call-%s.md" % self.site)))
+    bl._SESSIONS.clear()
+    yield tmp_path
+    bl._SESSIONS.clear()
+
+
+def test_off_by_default_and_nothing_starts_while_the_preference_is_off(monkeypatch):
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True})
+    assert prefs.browser_listen_enabled() is False
+    assert bl.enabled() is False
+    monkeypatch.setattr(bl, "FACTORIES", {"recognizer": _Rec, "tab": _Src, "mic": _Src})
+    out = bl.start(_Owner(), "w1")
+    assert out == {"error": bl.NOT_ENABLED} and not bl._SESSIONS
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True, "browser_listen_enabled": True})
+    assert bl.enabled() is True
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": False, "browser_listen_enabled": True})
+    assert bl.enabled() is False
+
+
+def test_the_transcript_is_refused_while_the_switch_is_off(listen):
+    owner = _Owner()
+    assert bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
+    bl.start(owner, "w1")
+    bl.stop(owner, "w1")
+    assert bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
+
+
+def test_a_page_with_no_web_address_cannot_listen(listen):
+    assert bl.start(_Owner("about:blank"), "w1") == {"error": bl.NO_PAGE}
+    assert bl.start(_Owner(), "gone") == {"error": bl.NO_TAB}
+
+
+def test_tab_and_microphone_lines_reach_the_transcript_and_the_file(listen):
+    owner = _Owner()
+    seen = []
+    unsubscribe = bl.subscribe(seen.append)
+    try:
+        out = bl.start(owner, "w1")
+        assert out["state"] == bl.LISTENING and out["site"] == "meet.google.com"
+        tab_rec, mic_rec = _Rec.made
+        tab_src, mic_src = _Src.made
+        assert tab_src.started and mic_src.started
+        tab_src.feed(b"\x00\x01" * 1600)
+        mic_src.feed(b"\x00\x01" * 800)
+        assert tab_rec.bytes == 3200 and mic_rec.bytes == 1600   # each source to its own recogniser
+        tab_rec.on_segment(0.5, 1.2, "can you send the", False)
+        got = bl.transcript(owner, "w1")
+        assert got["lines"] == [] and got["hearing_now"][0]["text"] == "can you send the"
+        tab_rec.on_segment(0.5, 2.0, "Can you send the report by Friday?", True)
+        mic_rec.on_segment(2.5, 3.0, "Sure, I will.", True)
+        got = bl.transcript(owner, "w1")
+        assert [(s["who"], s["text"]) for s in got["lines"]] == [
+            ("Others", "Can you send the report by Friday?"), ("You", "Sure, I will.")]
+        assert got["hearing_now"] == [] and got["next_since"] == 2
+        assert bl.transcript(owner, "w1", since=1)["lines"][0]["text"] == "Sure, I will."
+        text = open(bl.session_of(owner, "w1").file, encoding="utf-8").read()
+        assert text.startswith("# Call on meet.google.com")
+        assert "**Others:** Can you send the report by Friday?" in text and "**You:** Sure, I will." in text
+        assert any(e["type"] == "segment" and e["segment"]["final"] for e in seen)
+    finally:
+        unsubscribe()
+
+
+def test_stopping_closes_the_sources_and_recognisers_and_late_finals_still_land(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec = _Rec.made[0]
+    assert bl.stop(owner, "w1") is True
+    assert all(s.stopped for s in _Src.made) and all(r.closed for r in _Rec.made)
+    session_file = []
+    # The recogniser finalizes after its input closed: the line goes to the
+    # person's file, never to the model (the switch is off).
+    tab_rec.on_segment(0.0, 1.0, "last words", True)
+    tab_rec.on_segment(0.0, 1.0, "half a wor", False)
+    assert bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
+    files = list((listen / "calls").glob("*.md"))
+    assert files and "last words" in files[0].read_text() and "half a wor" not in files[0].read_text()
+    assert bl.stop(owner, "w1") is False and not session_file
+
+
+def test_closing_the_tab_turns_listening_off(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    bl.view_closed(owner, "w1")
+    assert bl.session_of(owner, "w1") is None
+
+
+def test_the_speakers_heard_by_the_microphone_are_not_you(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec, mic_rec = _Rec.made
+    tab_rec.on_segment(1.0, 3.0, "The quarterly numbers look good.", True)
+    mic_rec.on_segment(1.3, 3.2, "the quarterly numbers look good", True)
+    mic_rec.on_segment(4.0, 5.0, "Thanks, that helps.", True)
+    whos = [(s["who"], s["text"]) for s in bl.transcript(owner, "w1")["lines"]]
+    assert whos == [("Others", "The quarterly numbers look good."), ("You", "Thanks, that helps.")]
+
+
+def test_text_from_the_call_is_cleaned_and_capped(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    rec = _Rec.made[0]
+    rec.on_segment(0, 1, "hi\u202e there\x07", True)
+    assert bl.transcript(owner, "w1")["lines"][0]["text"] == "hi there"
+    for i in range(400):
+        rec.on_segment(i, i + 1, "x" * 100, True)
+    got = bl.transcript(owner, "w1")
+    assert sum(len(s["text"]) for s in got["lines"]) <= bl.MAX_ANSWER_CHARS and "cut" in got
+
+
+def test_no_speech_engine_is_an_error_line_with_the_fix(listen, monkeypatch):
+    class _NoRec(_Rec):
+        @staticmethod
+        def problem():
+            return "Transcribing on this Mac needs macOS 26 on Apple silicon."
+
+    monkeypatch.setitem(bl.FACTORIES, "recognizer", _NoRec)
+    out = bl.start(_Owner(), "w1")
+    assert out["state"] == bl.ERROR and "macOS 26" in out["detail"]
+
+
+def test_a_notice_to_the_others_is_one_named_hook_that_does_nothing(listen, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bl, "tell_others_on_call", lambda s: calls.append(s.site))
+    bl.start(_Owner(), "w1")
+    assert calls == ["meet.google.com"]
+
+
+def test_the_transcript_file_lives_beside_the_profiles_site_files(monkeypatch, tmp_path):
+    from fused_render.shell import browser_profiles
+
+    monkeypatch.setattr(browser_profiles, "enabled", lambda: True)
+    monkeypatch.setattr(browser_profiles, "resolve", lambda pid: {"path": str(tmp_path / "browser" / "Work")})
+    s = bl.Session(_Owner(), "w1", "https://meet.google.com/x", "bp_000000000000", "person")
+    path = s._file_path()
+    assert path.startswith(str(tmp_path / "browser" / "Work" / "calls"))
+    assert path.endswith("-meet.google.com.md")
+
+
+# ---- the bar's switch and its event --------------------------------------------------------
+
+
+def test_the_listen_message_and_event_are_checked():
+    assert bp.parse_message(json.dumps({"op": "listen", "id": "w1", "on": True})) == {"op": "listen", "id": "w1", "on": True}
+    assert bp.parse_message(json.dumps({"op": "listen", "id": "w1", "on": "yes"}))["on"] is False
+    assert bp.parse_message(json.dumps({"op": "listen", "id": "../x", "on": True})) is None
+    e = bp.listen_event("w1", "listening", None, "meet.google.com")
+    assert e == {"type": "listen", "id": "w1", "state": "listening", "detail": None, "site": "meet.google.com"}
+    assert bp.listen_event("w1", "bogus")["state"] == "off"
+
+
+# ---- the chat's tools ---------------------------------------------------------------------
+
+
+def test_the_tool_needs_the_preference(monkeypatch):
+    monkeypatch.setattr(bl, "enabled", lambda: False)
+    with pytest.raises(bl.Refused) as exc:
+        bl.tool({"op": "transcript"}, main=lambda fn: fn())
+    assert exc.value.status == 403
+    with pytest.raises(bl.Refused):
+        bl.tool({"op": "speak"}, main=lambda fn: fn())
+
+
+def test_the_tool_reads_only_a_listening_tab(listen, monkeypatch):
+    owner = _Owner()
+    tab = type("T", (), {"owner": owner, "vid": "w1"})()
+    monkeypatch.setattr(bl, "_candidate_tabs", lambda main, chat: [tab])
+    with pytest.raises(bl.Refused) as exc:
+        bl.tool({"op": "transcript"}, main=lambda fn: fn())
+    assert exc.value.status == 409 and "Listen" in str(exc.value)
+    from fused_render import browser_drive as drive
+
+    monkeypatch.setattr(drive, "_bind", lambda chat, t: None)
+    out = bl.tool({"op": "on", "chat": "sess-1"}, main=lambda fn: fn())
+    assert out["listening"] is True and "browser_transcript" in out["note"]
+    _Rec.made[0].on_segment(0, 1, "hello", True)
+    assert bl.tool({"op": "transcript"}, main=lambda fn: fn())["lines"][0]["text"] == "hello"
+    assert bl.tool({"op": "off"}, main=lambda fn: fn())["listening"] is False
+    with pytest.raises(bl.Refused):
+        bl.tool({"op": "transcript"}, main=lambda fn: fn())
+
+
+def _ps_server(tmp_path, env):
+    from test_claude_terminal_tools import _server
+
+    return _server(tmp_path, env)
+
+
+def test_listen_tools_are_offered_only_with_their_stamp(tmp_path):
+    from test_browser_drive import _Stub
+    from test_claude_terminal_tools import _call
+
+    stub = _Stub(body={"listening": True, "lines": []})
+    s = _ps_server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_BROWSER_LISTEN": "",
+                              "FUSED_RENDER_BROWSER_CHAT": "sess-1"})
+    try:
+        names = [t["name"] for t in s.call("tools/list")["result"]["tools"]]
+        assert "browser_listen" not in names and "browser_transcript" not in names
+    finally:
+        s.close()
+    s = _ps_server(tmp_path, {"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_BROWSER_LISTEN": "1",
+                              "FUSED_RENDER_BROWSER_CHAT": "sess-1"})
+    try:
+        tools = {t["name"]: t for t in s.call("tools/list")["result"]["tools"]}
+        assert "browser_listen" in tools and "browser_transcript" in tools
+        assert "never speak" in tools["browser_listen"]["description"]
+        _call(s, "browser_transcript", {"since": 3})
+        assert stub.requests[-1][0] == "/api/browser/listen"
+        assert stub.requests[-1][2] == {"op": "transcript", "since": 3, "chat": "sess-1"}
+        _call(s, "browser_listen", {"on": False})
+        assert stub.requests[-1][2] == {"op": "off", "chat": "sess-1"}
+    finally:
+        s.close()
+        stub.close()
+
+
+def test_only_the_transcript_is_pre_allowed_and_only_with_the_preference(monkeypatch, tmp_path):
+    from test_browser_drive import _agent
+    from test_claude_app_state import _spawn
+
+    agent = _agent()
+    monkeypatch.setattr(agent, "_browser_tools_supported", lambda: True)
+    for on in (False, True):
+        monkeypatch.setattr(agent, "_listen_tools_supported", lambda on=on: on)
+        target = tmp_path / ("notes-%s" % on)
+        target.mkdir()
+        argv, _ = _spawn(agent, monkeypatch, target)
+        allowed = argv[argv.index("--allowed-tools") + 1] if "--allowed-tools" in argv else ""
+        assert ("mcp__fused_render__browser_transcript" in allowed) is on
+        assert "browser_listen" not in allowed
+        prompt = argv[argv.index("--append-system-prompt") + 1]
+        assert ("browser_listen" in prompt) is on
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="AVFoundation")
+def test_a_microphone_buffer_becomes_16k_mono_16_bit():
+    import math
+
+    import AVFoundation as av
+
+    src = av.AVAudioFormat.alloc().initStandardFormatWithSampleRate_channels_(48000.0, 1)
+    dst = av.AVAudioFormat.alloc().initWithCommonFormat_sampleRate_channels_interleaved_(
+        av.AVAudioPCMFormatInt16, 16000.0, 1, True)
+    conv = av.AVAudioConverter.alloc().initFromFormat_toFormat_(src, dst)
+    buf = av.AVAudioPCMBuffer.alloc().initWithPCMFormat_frameCapacity_(src, 4800)
+    buf.setFrameLength_(4800)
+    ch = buf.floatChannelData()[0]
+    for i in range(4800):
+        ch[i] = 0.5 * math.sin(2 * math.pi * 440 * i / 48000)
+    pcm = bl.convert_buffer(conv, buf, src, dst)
+    assert 2400 <= len(pcm) <= 3300            # ~1600 frames of 2 bytes, less the resampler's priming
+    import struct
+
+    vals = struct.unpack("<%dh" % (len(pcm) // 2), pcm)
+    assert max(vals) > 10000                   # the tone came through at about half scale
+
+
+def test_privacy_nothing_is_logged_or_written_but_final_text(listen, caplog):
+    owner = _Owner()
+    with caplog.at_level("DEBUG"):
+        bl.start(owner, "w1")
+        rec = _Rec.made[0]
+        _Src.made[0].feed(b"\x11\x22" * 4000)
+        rec.on_segment(0, 1, "secret plan", True)
+        bl.stop(owner, "w1")
+    assert "secret plan" not in caplog.text and "\x11\x22" not in caplog.text
+    written = [p for p in listen.rglob("*") if p.is_file()]
+    assert len(written) == 1 and written[0].suffix == ".md"
+    assert os.path.getsize(written[0]) < 200
+    assert time.time() > 0
+
+
+def test_the_apple_recogniser_speaks_the_helpers_listen_protocol(tmp_path, monkeypatch):
+    """A stand-in `fused-apple-ai listen` (same frames as helper/main.swift):
+    PCM in on stdin, ready / segment / done out; closing the input finalizes."""
+    import threading
+
+    from fused_render.ai.apple import host
+
+    fake = tmp_path / "fake-helper"
+    fake.write_text(
+        "#!%s\n"
+        "import json, sys\n"
+        "assert sys.argv[1] == 'listen' and json.loads(sys.argv[2]) == {'locale': 'en-US'}\n"
+        "out = lambda o: (sys.stdout.write(json.dumps(o) + '\\n'), sys.stdout.flush())\n"
+        "out({'type': 'ready', 'locale': 'en-US'})\n"
+        "n = 0\n"
+        "while True:\n"
+        "    b = sys.stdin.buffer.read(3200)\n"
+        "    if not b: break\n"
+        "    n += len(b)\n"
+        "    out({'type': 'segment', 'start': 0, 'end': n / 32000, 'text': 'hello wor', 'final': False})\n"
+        "out({'type': 'segment', 'start': 0, 'end': n / 32000, 'text': 'hello world', 'final': True})\n"
+        "out({'type': 'done', 'ok': True})\n" % sys.executable)
+    fake.chmod(0o755)
+    monkeypatch.setattr(host, "_binary", lambda: str(fake))
+    segs, states, done = [], [], threading.Event()
+
+    def on_state(st, detail):
+        states.append(st)
+        if st == "done":
+            done.set()
+
+    rec = bl.AppleRecognizer(lambda s, e, t, f: segs.append((t, f)), on_state, locale="en-US")
+    rec.start()
+    rec.write(b"\x00" * 6400)
+    rec.close()
+    assert done.wait(10)
+    assert states[0] == "ready" and states[-1] == "done"
+    assert segs[-1] == ("hello world", True) and ("hello wor", False) in segs
+
+
+def test_a_failed_microphone_recogniser_leaves_the_call_side_listening(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec, mic_rec = _Rec.made
+    mic_rec.on_state("error", None)
+    snap = bl.session_of(owner, "w1").snapshot()
+    assert snap["state"] == bl.LISTENING and "Your voice" in snap["detail"]
+    tab_rec.on_state("error", None)
+    snap = bl.session_of(owner, "w1").snapshot()
+    assert snap["state"] == bl.ERROR and "Turn Listen off and on" in snap["detail"]
+
+
+def test_a_helper_that_dies_without_a_word_is_an_error(tmp_path, monkeypatch):
+    import threading
+
+    from fused_render.ai.apple import host
+
+    fake = tmp_path / "dying-helper"
+    fake.write_text("#!/bin/sh\nexit 9\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(host, "_binary", lambda: str(fake))
+    states, got = [], threading.Event()
+    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append(st), got.set()))
+    rec.start()
+    assert got.wait(10) and states == ["error"]

@@ -167,6 +167,18 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: "data:image/svg+xml;base64,AA==" })).toMatchObject({ data: null });
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", data: "data:image/png;base64,AA==" })).toBeNull();
   });
+
+  test("a tab's Listen switch (D1764): known states only, plain lines", () => {
+    expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "listening", detail: null, site: "meet.google.com" })).toEqual({
+      type: "listen",
+      id: "w3",
+      state: "listening",
+      detail: null,
+      site: "meet.google.com",
+    });
+    expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "loud", detail: "", site: 3 })).toEqual({ type: "listen", id: "w3", state: "off", detail: null, site: null });
+    expect(parseBrowserNativeEvent({ type: "listen", id: "bad id", state: "listening" })).toBeNull();
+  });
 });
 
 describe("the boot decision", () => {

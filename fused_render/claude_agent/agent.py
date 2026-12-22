@@ -2931,6 +2931,20 @@ def _browser_tools_supported() -> bool:
     return isinstance(prefs, dict) and prefs.get("browser_tabs_enabled") is True
 
 
+def _listen_tools_supported() -> bool:
+    """Whether a run offered the browser tools also gets `browser_listen` /
+    `browser_transcript` (D1764): the `browser_listen_enabled` preference
+    stored True, read like `_browser_tools_supported`."""
+    if not _browser_tools_supported():
+        return False
+    try:
+        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
+            prefs = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return isinstance(prefs, dict) and prefs.get("browser_listen_enabled") is True
+
+
 #: The tools a model must know by name to start browsing (a model that loads
 #: tools lazily sees only names until it asks for them).
 BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_click",
@@ -2959,7 +2973,11 @@ def _browser_note() -> str:
             "tab I'm looking at', 'my other profile's tab'), call browser_use_tab "
             "(which=on_screen for the one they are looking at), never on your own; you "
             "cannot create or switch browser profiles, only move to a tab already open in "
-            "one. If these tools are not loaded yet, load them first." % names)
+            "one. If these tools are not loaded yet, load them first." % names
+            # D1764: one sentence, only where the listen tools are offered.
+            + (" When the person asks you to sit in on a call in a browser tab, turn on "
+               "browser_listen and follow it with browser_transcript; only listen and show "
+               "them things, never speak or post in the call." if _listen_tools_supported() else ""))
 
 
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.
@@ -3286,6 +3304,9 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         server_env["FUSED_RENDER_BROWSER_ORIGIN"] = _origin()
         # Which chat calls: its calls stay on the tab it drives (D1745).
         server_env["FUSED_RENDER_BROWSER_CHAT"] = chat_id or ""
+        if _listen_tools_supported():
+            # The listen tools' stamp (permission_server.LISTEN_*, D1764).
+            server_env["FUSED_RENDER_BROWSER_LISTEN"] = "1"
     if s3:
         # The switch for the S3 tools (permission_server.S3_*), same
         # shape as the terminal one, plus where this run's saved ranges go.
@@ -5903,6 +5924,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                     + ([f"mcp__{PERMISSION_SERVER}__{t}"
                         for t in ("terminal_list", "terminal_read")]
                        if _terminal_tools_supported() else [])
+                    #   browser_transcript — the call transcript of a tab whose
+                    #     Listen switch the person (or an approved
+                    #     browser_listen) turned on; the route refuses it
+                    #     while the switch is off, so the switch is the
+                    #     approval (D1764). browser_listen keeps its card.
+                    + ([f"mcp__{PERMISSION_SERVER}__browser_transcript"]
+                       if not breakout and _listen_tools_supported() else [])
                     #   s3_search / s3_read — read-only reads of S3 files
                     #     through the server, and a Read rule on the
                     #     remote cache root they return paths under (whole

@@ -15573,3 +15573,30 @@ links go to the default browser (§12), and nothing of this section is drawn.
   is on the row an answer only appends; it reorders or drops nothing until
   it is let go. A live source can push pills that lead the row for a while
   (later: a call; nothing listens yet) (D1763).
+
+- **BT-26 Claude listens to a call.** With "Listen to calls in browser
+  tabs" on (Preferences → Experimental, under Browser tabs; off by default),
+  a browser tab that shows a page has an ear in its bar: "Let Claude listen
+  to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
+  other people, "Others": every <audio>/<video> playing a WebRTC stream or a
+  file, mixed by a script in an isolated world of the page, which the page
+  cannot see; its playback is untouched) and the person's microphone
+  ("You", after macOS's own microphone yes), by Apple's on-device speech
+  model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
+  once, from Apple, through the OS). While on, the bar shows a pill
+  ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
+  the fix), the tab wears a dashed accent outline (the driven mark's twin,
+  caption "Claude is listening to this tab") and the open side panel ends in
+  "Claude is listening to <site>" with Stop. A press on the pill or Stop
+  turns it off. The chat's `browser_listen` turns it on only through the
+  approval card; `browser_transcript` (final lines `{id, time, who, text}`
+  after `since`, plus the words being heard now) needs no card and is refused
+  while the switch is off. Claude only listens and shows things: it never
+  speaks into the call or posts in its chat; telling the others is not built
+  (one hook, `tell_others_on_call`). Final lines are appended to
+  `<workspace>/browser/<Profile>/calls/<date>-<site>.md`. Privacy: audio
+  never leaves the Mac, is never written to disk raw and never logged;
+  transcript text reaches the model only through `browser_transcript` while
+  that tab's switch is on; the switch is per tab, in memory, never kept
+  across restarts, and goes off when the tab closes or leaves the site it
+  was turned on for; nothing records while the preference is off (D1764).

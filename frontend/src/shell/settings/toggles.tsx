@@ -11,6 +11,7 @@ import {
   putCanvasesEnabled,
   putBrowserLearnEnabled,
   putBrowserPillsEnabled,
+  putBrowserListenEnabled,
   putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -370,6 +371,11 @@ export function BrowserLearnControl({ prefs, onChange }: PrefControlProps) {
 /** "Suggestion pills" (D1763): on unless switched off. */
 export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-pills" checked={prefs.browser_pills?.enabled !== false} put={putBrowserPillsEnabled} onChange={onChange} />;
+}
+
+/** "Listen to calls in browser tabs" (D1764): off unless switched on. */
+export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
+  return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {

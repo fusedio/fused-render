@@ -108,6 +108,10 @@ export interface WorkspacePanelProps {
   newTaskHere: NewTaskHere | null;
   /** The active tab is the Tasks page: a chat's head has no Back (D1711). */
   noBack: boolean;
+  /** A tab of this window Claude listens to (D1764 / SPEC BT-26): the
+   *  panel's top row says so, with Stop, while its switch is on. */
+  listening: { site: string; starting: boolean } | null;
+  onStopListening: () => void;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -397,6 +401,22 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
           );
         })}
         {body}
+        {p.listening && (
+          // CLAUDE IS LISTENING (D1764): always in sight while the panel is
+          // open, the strip's dashed tab and the bar's pill being the others.
+          // At the column's FOOT: the head band stays level with the strip
+          // (D1584), and the chat's own head and composer are not pushed.
+          <div className="ws-panel-listen" role="status">
+            <span className="browser-listen-dot" aria-hidden="true" />
+            <span className="ws-panel-listen-text">
+              {p.listening.starting ? "Claude is starting to listen to " : "Claude is listening to "}
+              <b>{p.listening.site}</b>
+            </span>
+            <button type="button" className="btn btn-secondary ws-panel-listen-stop" onClick={p.onStopListening}>
+              Stop
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
