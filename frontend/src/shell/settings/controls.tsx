@@ -26,6 +26,7 @@ import {
 import {
   CanvasesControl,
   BrowserLearnControl,
+  BrowserListenControl,
   BrowserTabsControl,
   GitSyncControl,
   LivePreviewsControl,
@@ -115,6 +116,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   canvases: CanvasesControl,
   "browser-tabs": BrowserTabsControl,
   "browser-learn": BrowserLearnControl,
+  "browser-listen": BrowserListenControl,
   monitor: MonitorControl,
   reader: ReaderControl,
   "chromium-windows": ChromiumWindowsControl,

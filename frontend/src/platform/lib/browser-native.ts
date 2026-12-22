@@ -76,7 +76,9 @@ export type BrowserNativeMessage =
   | { op: "external"; url: string }
   | { op: "devtools"; id: string }
   | { op: "shot"; id: string; n: number }
-  | { op: "key"; n: number; handled: boolean };
+  | { op: "key"; n: number; handled: boolean }
+  /** The tab bar's Listen switch (D1764 / SPEC BT-26). */
+  | { op: "listen"; id: string; on: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
  *  the id). */
@@ -87,7 +89,9 @@ export type BrowserCommand =
   | { op: "devtools" }
   /** A picture of the view as it is now, answered by a `shot` event with
    *  the same `n` (D1708). */
-  | { op: "shot"; n: number };
+  | { op: "shot"; n: number }
+  /** Claude listens to this tab's call, or stops (D1764). */
+  | { op: "listen"; on: boolean };
 
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
@@ -110,7 +114,13 @@ export type BrowserNativeEvent =
   | { type: "key"; n: number; combo: string }
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
-  | { type: "drive"; id: string; on: boolean; chat: string | null };
+  | { type: "drive"; id: string; on: boolean; chat: string | null }
+  /** The view's Listen switch (D1764 / SPEC BT-26): `detail` one plain line
+   *  (a permission to give, an error and its fix), `site` what it listens to. */
+  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null };
+
+export type ListenState = "off" | "starting" | "listening" | "error";
+const LISTEN_STATES: readonly ListenState[] = ["off", "starting", "listening", "error"];
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -155,6 +165,16 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    case "listen":
+      return isViewId(d.id)
+        ? {
+            type: "listen",
+            id: d.id,
+            state: LISTEN_STATES.includes(d.state as ListenState) ? (d.state as ListenState) : "off",
+            detail: typeof d.detail === "string" && d.detail ? d.detail : null,
+            site: typeof d.site === "string" && d.site ? d.site : null,
+          }
+        : null;
     case "drive":
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }

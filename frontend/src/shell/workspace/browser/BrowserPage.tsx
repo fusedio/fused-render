@@ -81,6 +81,8 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { ListenControl, useListenOffered } from "./ListenControl";
+import type { ListenMark } from "./browser-lib";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -162,6 +164,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [url, setUrl] = useState<string | null>(boot.url);
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
+  // This tab's Listen switch as native last said (D1764); null = off.
+  const [heard, setHeard] = useState<ListenMark | null>(null);
+  const listenOffered = useListenOffered();
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -389,6 +394,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "shot":
         onShot.current(e);
+        return;
+      case "listen":
+        setHeard(e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
         return;
       default:
         // `close`: the host closes this tab.
@@ -1030,6 +1038,17 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        {(listenOffered || heard) && (
+          <ListenControl
+            mark={heard}
+            disabled={!api || !canOpenOutside}
+            onToggle={(on) => {
+              // An error line goes on the press: there is nothing to stop.
+              if (!on && heard?.state === "error") setHeard(null);
+              send({ op: "listen", on });
+            }}
+          />
+        )}
         {/* An untouched start page is a blank tab to the circle: another
             profile switches it in place. */}
         {/* Browser tabs switched on after this run's engine started (D1749):

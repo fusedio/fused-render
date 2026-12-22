@@ -537,6 +537,17 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
  *  outline's caption (D1745). */
 export const DRIVEN_PHRASE = "Claude is using this tab";
 
+/** What a tab Claude listens to says of it: its strip outline's caption
+ *  (D1764 / SPEC BT-26), the twin of `DRIVEN_PHRASE`. */
+export const LISTENING_PHRASE = "Claude is listening to this tab";
+
+/** One view's Listen switch while it is not off (D1764). */
+export interface ListenMark {
+  state: "starting" | "listening" | "error";
+  detail: string | null;
+  site: string | null;
+}
+
 /** One view the chat's browser tools drove: a call is running (or its short
  *  tail, `on`) and by which chat (D1745). */
 export interface DriveMark {

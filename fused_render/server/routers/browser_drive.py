@@ -29,6 +29,22 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 
 
 
+@router.post("/api/browser/listen")
+def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
+    `browser_transcript` tools (D1764 / SPEC BT-26, `browser_listen.tool`).
+    Loopback only, like the drive route."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_listen
+
+    try:
+        return browser_listen.tool(body)
+    except browser_listen.Refused as exc:
+        return _error(str(exc), exc.status)
+
+
 @router.get("/api/browser/actions")
 def api_browser_actions():
     """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:

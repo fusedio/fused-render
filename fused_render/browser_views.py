@@ -772,6 +772,22 @@ class BrowserViews:
             self._shot(msg["id"], msg["n"])
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
+        elif op == "listen":
+            self._listen(msg["id"], msg["on"])
+
+    def _listen(self, vid: str, on: bool) -> None:
+        """The tab bar's Listen switch (D1764 / SPEC BT-26): the person turns
+        Claude's listening on or off for this tab. A refusal (the preference
+        off, no page) is told back to the bar as an error line."""
+        from fused_render import browser_listen
+
+        if not on:
+            if not browser_listen.stop(self, vid, "off"):
+                self._emit(bp.listen_event(vid, "off"))
+            return
+        out = browser_listen.start(self, vid, by="person")
+        if out.get("error"):
+            self._emit(bp.listen_event(vid, "error", out["error"]))
 
     def _sync(self, msg: dict) -> None:
         window = self.window
@@ -2062,6 +2078,11 @@ class BrowserViews:
     # ---- closing ------------------------------------------------------------------------
 
     def _close(self, vid: str) -> None:
+        if vid in self._views:
+            # Its Listen switch goes off with it, for good (D1764).
+            from fused_render import browser_listen
+
+            browser_listen.view_closed(self, vid)
         entry = self._views.get(vid)
         if entry is not None and entry.visit is not None:
             self._end_visit(entry)  # closed mid-visit (a tab, the window, the app quitting)

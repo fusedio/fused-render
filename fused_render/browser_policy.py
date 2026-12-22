@@ -285,6 +285,12 @@ def parse_message(body) -> dict | None:
         if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_SEQ:
             return None
         return {"op": "shot", "id": vid, "n": n}
+    if op == "listen":
+        # The tab bar's Listen switch (D1764 / SPEC BT-26).
+        vid = msg.get("id")
+        if not isinstance(vid, str) or not _ID.match(vid):
+            return None
+        return {"op": "listen", "id": vid, "on": msg.get("on") is True}
     if op == "key":
         n = msg.get("n")
         if isinstance(n, bool) or not isinstance(n, int):
@@ -371,6 +377,17 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
     whose turn keeps the mark on (D1745)."""
     return {"type": "drive", "id": vid, "on": bool(on),
             "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
+
+
+LISTEN_STATES = ("off", "starting", "listening", "error")
+
+
+def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
+    """View ``vid``'s Listen switch (D1764 / SPEC BT-26): ``state`` one of
+    LISTEN_STATES, ``detail`` one plain line for the bar (a permission to
+    give, an error and its fix), ``site`` the site it listens to."""
+    return {"type": "listen", "id": vid, "state": state if state in LISTEN_STATES else "off",
+            "detail": _text(detail, 200) if detail else None, "site": _text(site, 200) if site else None}
 
 
 def fail_event(vid: str, url, code, text) -> dict:

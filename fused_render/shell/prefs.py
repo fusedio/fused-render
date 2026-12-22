@@ -532,6 +532,14 @@ def browser_learn_enabled() -> bool:
     return read_prefs().get("browser_learn_enabled") is not False
 
 
+def browser_listen_enabled() -> bool:
+    """Whether a browser tab's bar offers Listen (D1764, SPEC BT-26): Claude
+    transcribes the tab's call on this Mac while its switch is on. Default
+    off; only a stored ``true`` turns it on. Effective only while Browser
+    tabs is on."""
+    return read_prefs().get("browser_listen_enabled") is True
+
+
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1340,6 +1348,8 @@ def _prefs_response() -> dict:
         "browser_tabs": {"enabled": browser_tabs_enabled()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
+        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1764).
+        "browser_listen": {"enabled": browser_listen_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1758,6 +1768,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_learn_enabled"] = value
             changed = True
+        if "browser_listen_enabled" in body:
+            value = body.get("browser_listen_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_listen_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_listen_enabled"] = value
+            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2122,7 +2139,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_tabs_enabled', 'browser_learn_enabled', "
+                          "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_listen_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

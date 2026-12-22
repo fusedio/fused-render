@@ -564,6 +564,27 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // LISTEN TO CALLS (D1764, BT-26): a browser tab's bar offers Listen;
+  // while a tab's switch is on Claude transcribes its call on this Mac. Off
+  // by default; drawn and in force only while Browser tabs is on.
+  {
+    id: "browser-listen",
+    group: "features",
+    section: "Other",
+    label: "Listen to calls in browser tabs",
+    description: "A browser tab's bar offers Listen: Claude hears the call and your microphone and transcribes them on this Mac. Off until you turn it on in a tab.",
+    keywords: "browser listen call meet meeting transcribe transcript audio microphone hear",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   {
     id: "spotlight-apps",
     group: "features",

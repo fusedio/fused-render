@@ -10,6 +10,7 @@ import {
   putAppSharingEnabled,
   putCanvasesEnabled,
   putBrowserLearnEnabled,
+  putBrowserListenEnabled,
   putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -364,6 +365,11 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
 /** "Learn from my browsing" (D1747): on unless switched off. */
 export function BrowserLearnControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-learn" checked={prefs.browser_learn?.enabled !== false} put={putBrowserLearnEnabled} onChange={onChange} />;
+}
+
+/** "Listen to calls in browser tabs" (D1764): off unless switched on. */
+export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
+  return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {
