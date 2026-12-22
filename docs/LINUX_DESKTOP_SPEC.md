@@ -220,6 +220,12 @@ SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
 - **BT-10.** The handler is registered on the shell view and also visible to
   subframes, so a user script in the top frame makes its `postMessage` carry
   a per-window nonce; the host drops messages without it.
+- **Pick (BT-13, D1763).** The Comment round's Element mode asks the host
+  `pick {id, n, x, y, w}`; the host runs a script in the view's isolated
+  world "fused-pick" (`evaluate_javascript`, top frame only) and answers with
+  the element's id, path, tag, text and box, or null. `hello` reports `pick`
+  when WebKit has `evaluate_javascript_finish`; a missing entry, hidden view
+  or script error answers null.
 - **Profiles (BT-15).** One WebContext per profile, with its own cookie store
   under the state dir.
 - **Not on Linux.** The chat's browser tools, the Browser expert, quick actions,

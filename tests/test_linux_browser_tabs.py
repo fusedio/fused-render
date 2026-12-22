@@ -19,6 +19,8 @@ class Clock:
 
 class Fake:
     profiles = True
+    can_pick = True
+    pick_answer: str | None = None
 
     def __init__(self) -> None:
         self.events: list[dict] = []
@@ -90,6 +92,10 @@ class Fake:
     def snapshot(self, h, done):
         done(b"\x89PNG")
 
+    def evaluate(self, h, source, done):
+        self.calls.append(("evaluate", h["id"], source))
+        done(self.pick_answer)
+
     def inspector(self, h):
         self.calls.append(("inspector", h["id"]))
 
@@ -134,7 +140,7 @@ def test_hello_enables_and_reports_profiles():
     tabs, be, _ = make()
     hello(tabs)
     assert tabs.enabled
-    assert be.events[-1] == bp.hello_event(True)
+    assert be.events[-1] == bp.hello_event(True, True)
 
 
 def test_hello_refused_when_pref_off():
@@ -363,6 +369,57 @@ def test_shot_event_shapes():
     assert shot["type"] == "shot" and shot["n"] == 3
     send(tabs, op="shot", id="zz", n=4)
     assert be.events[-1]["type"] == "shot" and be.events[-1]["n"] == 4
+
+
+def test_hello_says_whether_the_backend_can_pick():
+    tabs, be, _ = make()
+    be.can_pick = False
+    hello(tabs)
+    assert be.events[-1]["pick"] is False
+
+
+_PICKED = json.dumps({"id": "", "path": "div:nth-of-type(2)>a:nth-of-type(1)", "tag": "a",
+                      "text": "Pricing", "rect": [5, 6, 70, 20]})
+
+
+def test_pick_runs_the_script_at_the_point_and_answers_the_element():
+    tabs, be, _ = make()
+    hello(tabs)
+    send(tabs, op="sync", dpr=1, views=[spec()])
+    be.pick_answer = _PICKED
+    send(tabs, op="pick", id="b1", n=7, x=30, y=40.5, w=300)
+    call = [c for c in be.calls if c[0] == "evaluate"][-1]
+    assert call[1] == "b1" and call[2].endswith("(30.0, 40.5, 300.0)")
+    assert be.events[-1] == {"type": "pick", "id": "b1", "n": 7, "el": {
+        "id": "", "path": "div:nth-of-type(2)>a:nth-of-type(1)", "tag": "a", "text": "Pricing",
+        "rect": [5.0, 6.0, 70.0, 20.0]}}
+
+
+def test_pick_is_always_answered_with_no_element_when_there_is_none():
+    tabs, be, _ = make()
+    hello(tabs)
+    send(tabs, op="sync", dpr=1, views=[spec(), spec("b2", rect=None)])
+    for vid, answer in (("b1", None), ("b1", "null"), ("b1", "{not json"), ("b2", _PICKED), ("zz", _PICKED)):
+        be.pick_answer = answer
+        send(tabs, op="pick", id=vid, n=1, x=1, y=1, w=300)
+        assert be.events[-1] == {"type": "pick", "id": vid, "n": 1, "el": None}
+    be.can_pick = False
+    be.pick_answer = _PICKED
+    send(tabs, op="pick", id="b1", n=2, x=1, y=1, w=300)
+    assert be.events[-1]["el"] is None
+
+
+def test_pick_script_error_still_answers():
+    tabs, be, _ = make()
+    hello(tabs)
+    send(tabs, op="sync", dpr=1, views=[spec()])
+
+    def boom(h, source, done):
+        raise RuntimeError("view gone")
+
+    be.evaluate = boom
+    send(tabs, op="pick", id="b1", n=3, x=1, y=1, w=300)
+    assert be.events[-1] == {"type": "pick", "id": "b1", "n": 3, "el": None}
 
 
 def test_permission_waits_for_the_answer_then_remembers():

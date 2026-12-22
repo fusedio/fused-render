@@ -116,9 +116,24 @@ describe("combos", () => {
 });
 
 describe("parseBrowserNativeEvent", () => {
+  test("a pick's element is bounded, or null", () => {
+    const el = { id: "x", path: "", tag: "p", text: "t".repeat(200), rect: [0, 0, 1, 1] };
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el })).toMatchObject({ el: { text: "t".repeat(80) } });
+    for (const bad of [null, "x", { ...el, id: "", path: "" }, { ...el, tag: "" }, { ...el, rect: [0, 0, 1] }, { ...el, rect: [0, 0, 1, "1"] }, { ...el, rect: [0, 0, 1, NaN] }]) {
+      expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el: bad })).toEqual({ type: "pick", id: "w3", n: 1, el: null });
+    }
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", el })).toBeNull();
+  });
+
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null });
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, pick: false });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, pick: true })).toEqual({ type: "hello", v: 1, profiles: true, pick: true });
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 4, el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] } })).toEqual({
+      type: "pick",
+      id: "w3",
+      n: 4,
+      el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] },
+    });
     expect(parseBrowserNativeEvent({ type: "state", id: "w3", url: "https://a.b/", title: "A", loading: true, back: false, forward: true })).toEqual({
       type: "state",
       id: "w3",

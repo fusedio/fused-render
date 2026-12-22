@@ -27,6 +27,8 @@ through ``backend``, whose methods (all called on the GTK thread) are:
 ``holds_keyboard(handle) -> bool``
 ``run_script(handle, source)``
 ``snapshot(handle, done)``             ``done(png_bytes | None)``
+``can_pick`` / ``evaluate(handle, source, done)``  run a script in the top frame
+                                       in a world of its own; ``done(str | None)``
 ``inspector(handle)``
 ``ask_permission(question, done)``     ``done(bool)``, answered later
 ``ask_external(url)`` / ``open_external(url)``
@@ -148,7 +150,7 @@ class BrowserTabs:
             self.close_all()
             self.enabled = True
             self._keys = frozenset(msg["keys"])
-            self._emit(bp.hello_event(self.backend.profiles))
+            self._emit(bp.hello_event(self.backend.profiles, getattr(self.backend, "can_pick", False)))
             return
         if op == "bye":
             self.close_all()
@@ -171,6 +173,8 @@ class BrowserTabs:
                 self.backend.inspector(entry.handle)
         elif op == "shot":
             self._shot(msg["id"], msg["n"])
+        elif op == "pick":
+            self._pick(msg)
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
         # Nothing records the person's browsing on Linux ("Learn from my browsing" needs the Chromium engine's DevTools).
@@ -328,6 +332,29 @@ class BrowserTabs:
         except Exception:  # noqa: BLE001 - the page stays live
             logger.debug("browser view %s: picture failed", vid, exc_info=True)
             self._emit(bp.shot_event(vid, n, None, "failed"))
+
+    def _pick(self, msg: dict) -> None:
+        """The element of view ``msg['id']`` at a point, answered with a `pick`
+        event (`bp.pick_event`) that has ``el`` None when there is none. Always
+        answered: the page asks while a comment round is on a tab's picture
+        (BT-13) and falls back to a spot on any answer without an element."""
+        vid, n = msg["id"], msg["n"]
+        entry = self._views.get(vid)
+        if entry is None or not entry.shown or not getattr(self.backend, "can_pick", False):
+            self._emit(bp.pick_event(vid, n, None))
+            return
+
+        def done(value) -> None:
+            try:
+                self._emit(bp.pick_event(vid, n, value))
+            except Exception:  # noqa: BLE001 - inside a toolkit callback
+                logger.debug("browser view %s: pick not delivered", vid, exc_info=True)
+
+        try:
+            self.backend.evaluate(entry.handle, bp.pick_script(msg["x"], msg["y"], msg["w"]), done)
+        except Exception:  # noqa: BLE001 - the page falls back to a spot
+            logger.debug("browser view %s: pick failed", vid, exc_info=True)
+            self._emit(bp.pick_event(vid, n, None))
 
     # ---- native → page --------------------------------------------------------------
 

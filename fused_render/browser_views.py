@@ -765,7 +765,7 @@ class BrowserViews:
             self.enabled = True
             self._keys = frozenset(msg["keys"])
             _install_key_monitor()
-            self._emit(bp.hello_event(self._profiles_ready()))
+            self._emit(bp.hello_event(self._profiles_ready(), True))
             return
         if op == "bye":
             self.close_all()
@@ -790,6 +790,8 @@ class BrowserViews:
                 entry.view.showDevTools()
         elif op == "shot":
             self._shot(msg["id"], msg["n"])
+        elif op == "pick":
+            self._pick(msg)
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
 
@@ -1145,6 +1147,40 @@ class BrowserViews:
         except Exception:  # noqa: BLE001 — the page stays live
             logger.debug("browser view %s: picture failed", vid, exc_info=True)
             self._emit(bp.shot_event(vid, n, None, "failed"))
+
+    def _pick(self, msg: dict) -> None:
+        """The element of view ``msg['id']`` at a point, answered with a
+        `pick` event (`bp.pick_event`; ``el`` None when there is none): the
+        comment round on the view's picture (BT-13) makes an element note of
+        it, or a spot when there is no answer. Runs the pick script through
+        DevTools' `Runtime.evaluate` in the page's top frame."""
+        vid, n = msg["id"], msg["n"]
+        entry = self._views.get(vid)
+        from fused_render.canvas_layout_shot_mac import DEVTOOLS_SEL, _register_metadata
+
+        view = entry.view if entry is not None else None
+        if view is None or not entry.on_screen() or not view.respondsToSelector_(DEVTOOLS_SEL):
+            self._emit(bp.pick_event(vid, n, None))
+            return
+
+        def answered(result_json, error):
+            # Inside the engine's callback: an exception here would end the app.
+            try:
+                value = bp.devtools_value(result_json) if error is None else None
+                self._emit(bp.pick_event(vid, n, value))
+            except Exception:  # noqa: BLE001
+                logger.debug("browser view %s: pick not delivered", vid, exc_info=True)
+
+        try:
+            _register_metadata()
+            params = json.dumps({
+                "expression": bp.pick_script(msg["x"], msg["y"], msg["w"]),
+                "returnByValue": True,
+            })
+            view.callDevToolsMethod_paramsJSON_completionHandler_("Runtime.evaluate", params, answered)
+        except Exception:  # noqa: BLE001 - the page falls back to a spot
+            logger.debug("browser view %s: pick failed", vid, exc_info=True)
+            self._emit(bp.pick_event(vid, n, None))
 
     def _focus(self, vid: str | None) -> None:
         window = self.window

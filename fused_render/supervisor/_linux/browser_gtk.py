@@ -276,6 +276,27 @@ class GtkBrowserBackend:
         else:
             view.run_javascript(source, None, None, None)
 
+    @property
+    def can_pick(self) -> bool:
+        """Can a script's answer come back (`evaluate`)? Needs WebKit 2.40's
+        `evaluate_javascript_finish`."""
+        view_type = self.tk.WebKit2.WebView
+        return hasattr(view_type, "evaluate_javascript_finish")
+
+    def evaluate(self, handle, source: str, done) -> None:
+        """Run ``source`` in the view's top frame, in a world of its own (the
+        page's scripts cannot reach what the script reads through), and call
+        ``done`` with its string answer, or None when it has none."""
+        def finished(view, result, _data=None):
+            try:
+                value = view.evaluate_javascript_finish(result)
+                done(value.to_string() if value is not None and value.is_string() else None)
+            except Exception as error:  # noqa: BLE001 - a page that went away
+                self._log(f"browser evaluate failed: {error!r}")
+                done(None)
+
+        handle.view.evaluate_javascript(source, -1, "fused-pick", None, None, finished, None)
+
     def inspector(self, handle) -> None:
         handle.view.get_inspector().show()
 

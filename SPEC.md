@@ -15166,9 +15166,19 @@ nothing of this section is drawn.
   which is the live web page. While a comment round's bar shows (and until
   its send has taken its picture), the view's picture (DevTools, `shot`) is
   painted in the stand-in and the view hidden, so the round's clicks are notes
-  — every one a point note, whatever the Element | Point picker or Alt say, so the
-  bar shows no picker over the picture (the same as over a cross-origin page) —
-  and the bar is drawn over the picture; the round
+  and the bar is drawn over the picture. Element | Point and Alt work as on
+  any page: hovering in Element mode rings the web page's element under the
+  pointer and a click makes an element note (its id or path, tag, text and
+  box), Point makes a point note. The pointer is asked of the engine
+  (`pick`: `{id, n, x, y, w}` page to native, `x`, `y` in the picture's
+  pixels and `w` its width, so a zoomed page maps right; answered by a
+  `pick` event `{id, n, el}` with `el` the id, path, tag, text and box of the
+  element or null; the `hello` event's `pick` says the engine answers). A pick
+  that is null, fails or takes over 1.5 s falls back to a point note; an
+  engine that does not answer shows no picker, as over a cross-origin page.
+  Linux runs the pick in an isolated world of the tab's top frame (BT-10
+  holds); the macOS engine runs it through DevTools `Runtime.evaluate`.
+  The round
   over, the view is back, with the keyboard only if the tab still had it. A
   fresh picture each round. A walkthrough recording is a round too (its
   clicks are marks, its bar carries Done / Discard). No picture (an engine

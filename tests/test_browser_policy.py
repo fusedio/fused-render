@@ -468,8 +468,52 @@ def test_a_view_names_its_profile_by_id_and_a_bad_one_drops_the_view():
 
 
 def test_hello_says_whether_the_engine_keeps_profiles_apart():
-    assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}
+    assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": False}
     assert bp.hello_event(0)["profiles"] is False
+    assert bp.hello_event(True, True)["pick"] is True
+
+
+def test_pick_asks_for_the_element_at_a_point_of_one_view():
+    ok = _msg(op="pick", id="w1", n=3, x=10, y=20.5, w=800)
+    assert bp.parse_message(ok) == {"op": "pick", "id": "w1", "n": 3, "x": 10.0, "y": 20.5, "w": 800.0}
+    base = dict(op="pick", id="w1", n=3, x=10, y=20, w=800)
+    for change in ({"id": "bad id"}, {"n": -1}, {"n": True}, {"n": 1.5}, {"x": -1}, {"y": "5"}, {"x": None},
+                   {"w": 0}, {"w": float("nan")}, {"x": 10 ** 7}, {"x": True}):
+        assert bp.parse_message(_msg(**{**base, **change})) is None, change
+    assert bp.parse_message(_msg(op="pick", id="w1", n=3, x=1, y=1)) is None
+
+
+def test_pick_script_is_the_pick_function_applied_to_numbers():
+    src = bp.pick_script(12, 30.5, 640)
+    assert src.endswith("})(12.0, 30.5, 640.0)")
+    assert "elementFromPoint" in src
+
+
+def _picked(**over):
+    return json.dumps({"id": "", "path": "div:nth-of-type(1)", "tag": "div", "text": "hi",
+                       "rect": [1, 2, 3, 4], **over})
+
+
+def test_pick_event_describes_one_element_and_trusts_nothing():
+    assert bp.pick_event("w1", 2, _picked()) == {"type": "pick", "id": "w1", "n": 2, "el": {
+        "id": "", "path": "div:nth-of-type(1)", "tag": "div", "text": "hi", "rect": [1.0, 2.0, 3.0, 4.0]}}
+    # Strings are cut to length.
+    el = bp.pick_event("w1", 2, _picked(text="x" * 500, id="i" * 999, path="p" * 9999))["el"]
+    assert len(el["text"]) == bp.MAX_PICK_TEXT and len(el["id"]) == bp.MAX_PICK_ID
+    assert len(el["path"]) == bp.MAX_PICK_PATH
+    none = {"type": "pick", "id": "w1", "n": 2, "el": None}
+    for bad in (None, "null", "[]", "{", _picked(id="", path=""), _picked(tag=""), _picked(tag=3),
+                _picked(text=None), _picked(rect=[1, 2, 3]), _picked(rect=[1, 2, 3, "4"]),
+                _picked(rect=[1, 2, 3, True]), _picked(rect=[1, 2, 3, 10 ** 9]), "x" * 20000):
+        assert bp.pick_event("w1", 2, bad) == none, bad
+
+
+def test_devtools_value_is_the_string_of_a_clean_evaluate():
+    good = json.dumps({"result": {"type": "string", "value": "abc"}})
+    assert bp.devtools_value(good) == "abc"
+    for bad in (None, "{", "[]", json.dumps({"result": {"type": "number", "value": 1}}),
+                json.dumps({"result": {"value": "x"}, "exceptionDetails": {}}), json.dumps({})):
+        assert bp.devtools_value(bad) is None
 
 
 def test_an_open_event_carries_only_a_profile_id():

@@ -21,7 +21,14 @@
 // marks nothing, a frame mid-navigation. Null means "this is a chat"; it never
 // means an error (T:6111).
 import { removeLayer } from "./layer";
-import { ANN_TARGET_MARK, ANN_TARGET_POLL_MS, ANN_LAYER_MARK, type AnnLayout } from "./types";
+import {
+  ANN_TARGET_MARK,
+  ANN_TARGET_POLL_MS,
+  ANN_LAYER_MARK,
+  ANN_PICK_HOOK,
+  type AnnLayout,
+  type AnnPicker,
+} from "./types";
 import { ownsWiring } from "./wire-target";
 
 /** The iframe expando `__fusedAnnWatched` and the document expando
@@ -127,10 +134,15 @@ export interface AnnTarget {
   doc(): Document | null;
   /** T:6139 `annXO` — the marked frame's document is out of reach. */
   xo(): boolean;
-  /** The marked frame is a browser tab's picture (BT-13, D1708): there are
-   *  no elements on a picture, so every click is a spot, like `xo` but with
-   *  the document in reach. */
+  /** The marked frame is a browser tab's picture (BT-13, D1708) and native
+   *  cannot say what element a point is over (`pick` is null): there are no
+   *  elements on a picture, so every click is a spot, like `xo` but with the
+   *  document in reach. */
   pointOnly(): boolean;
+  /** On a browser tab's picture: ask native what element of the web page a
+   *  point is over. Null on any other target, and on a picture whose native
+   *  cannot. */
+  pick(): AnnPicker | null;
   /** T:6122 `annCapable` — is there anything to annotate RIGHT NOW. */
   capable(): boolean;
   layout(): AnnLayout;
@@ -504,6 +516,20 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
     if (had) opts.onRelease?.();
   }
 
+  function isPicture(): boolean {
+    return !!frame?.classList?.contains("browser-stand-in");
+  }
+
+  function pickOf(): AnnPicker | null {
+    if (!isPicture()) return null;
+    try {
+      const hook = (frame?.contentWindow as (Window & Record<string, unknown>) | null | undefined)?.[ANN_PICK_HOOK];
+      return typeof hook === "function" ? (hook as AnnPicker) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function capable(): boolean {
     return opts.hosted ? !!frame : !opts.noPane();
   }
@@ -538,7 +564,8 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
     frame: () => frame,
     doc: targetDoc,
     xo: () => isXO,
-    pointOnly: () => !!frame?.classList?.contains("browser-stand-in"),
+    pointOnly: () => isPicture() && !pickOf(),
+    pick: pickOf,
     capable,
     layout(): AnnLayout {
       if (!capable()) return "none";

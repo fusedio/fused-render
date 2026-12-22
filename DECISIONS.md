@@ -6240,6 +6240,7 @@ Amends D1705.
 - **Why.** 2026-12-16, a Fable chat: the retry ran on Haiku, Claude said "nothing in progress to resume", a second press failed, and a running `claude` kept the old account after a switch.
 
 ## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+Amended by D1763.
 - **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
 - **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
@@ -6380,3 +6381,8 @@ Amends D1745.
 Amends D1578.
 - **Decision.** The Linux window host speaks the macOS `fusedBrowser` protocol, so the frontend is unchanged. Each browser tab is a WebKitWebView in a `Gtk.Overlay` above the shell view; layering (holes, block, dim) is a cairo clip on the view's draw plus an input region, and without pycairo a covered view is hidden. BT-10 is a top-frame user script that prefixes a per-window nonce on `postMessage` (the host drops messages without it), because WebKitGTK shows a handler to every frame. Each profile has its own WebContext and cookie store. The chat's browser tools, the Browser expert, "Learn from my browsing" and quick actions stay macOS-only. A page's permission request waits for the one question, as on macOS (D1750), and the answer is kept for the window. Settings shows the row on Linux when native windows are usable; still off by default.
 - **Why.** Owner, 2026-12-21: "we have a browser integration for macos. lets also add it for linux". The DevTools-driven parts depend on the Chromium engine, so they degrade cleanly (the tools and expert are not seeded, the setting is hidden) rather than half-work.
+
+## D1763: On a browser tab's picture, Element picks the web page's element through the engine (2026-12-22)
+Amends D1708.
+- **Decision.** The round's bar keeps the Element | Point picker over a tab's picture. Element hovers and clicks ask native (`pick`) which element of the live page lies under that spot of the picture; the answer (id or path, tag, text, box) makes an element note, pinned by its box because the picture's own document cannot resolve the web page's path. Point makes a point note. A failed, null or slow (1.5 s) pick falls back to a point note, and an engine that does not report `pick` in `hello` gets the picture's point-only behaviour. Linux evaluates the pick in an isolated world of the top frame; macOS through DevTools `Runtime.evaluate`.
+- **Why.** Owner, 2026-12-22: Element on a browser tab should select a real element of the page, not only drop spots; the picture stays so the round still shows a still page.
