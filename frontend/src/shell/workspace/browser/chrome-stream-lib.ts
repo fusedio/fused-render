@@ -130,9 +130,27 @@ export function pointedOf(v: unknown): Pointed {
 }
 
 /** What the page last copied, and how many times it has. */
-export function copiedOf(v: unknown): { n: number; text: string } | null {
-  const c = v as { n?: unknown; text?: unknown } | null;
-  return c && typeof c === "object" && typeof c.n === "number" && Number.isFinite(c.n) ? { n: c.n, text: text(c.text, MAX_COPY) } : null;
+export function copiedOf(v: unknown): Copied | null {
+  const c = v as { n?: unknown; text?: unknown; long?: unknown } | null;
+  return c && typeof c === "object" && typeof c.n === "number" && Number.isFinite(c.n) ? { n: c.n, text: text(c.text, MAX_COPY), long: c.long === true } : null;
+}
+export interface Copied {
+  n: number;
+  text: string;
+  /** It was more than a copy carries (`text` is then empty). */
+  long: boolean;
+}
+
+/** The page's selection, whole or not at all: half a selection would lose the
+ *  rest without a word. */
+export function selectionProbe(probe: string): string {
+  return `(() => { const t = document.activeElement?.type === "password" ? "" : ${probe}; return t.length > ${MAX_COPY} ? { long: true, t: "" } : { long: false, t }; })()`;
+}
+/** Null: the page did not answer (or the answer was lost), so what is
+ *  selected is not known. */
+export function selectionOf(v: unknown): { long: boolean; t: string } | null {
+  const s = v as { long?: unknown; t?: unknown } | null;
+  return s && typeof s === "object" && typeof s.t === "string" ? { long: s.long === true || s.t.length > MAX_COPY, t: s.t } : null;
 }
 
 /** What the page asks the person (the server's `ask`). */
