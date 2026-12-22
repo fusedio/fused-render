@@ -575,7 +575,7 @@ def session(stub, monkeypatch, tmp_path):
         s = bl.session_of(owner, "w1")
         s.test_stop = lambda: bl.stop(owner, "w1")
         s.test_on = on
-        s.test_text = lambda: (tmp_path / "calls" / "call.md").read_text() if (tmp_path / "calls").exists() else ""
+        s.test_text = lambda: (tmp_path / "calls" / "call.md").read_text() if (tmp_path / "calls" / "call.md").exists() else ""
         return s, events
 
     yield go

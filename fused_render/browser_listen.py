@@ -1652,6 +1652,9 @@ class Session:
         self.next_id = 1
         self.file: str | None = None
         self._lock = threading.RLock()
+        #: Held while a line is taken AND written, and (before `_lock`) when
+        #: the end shuts the door: no write is left under way behind it.
+        self._file_lock = threading.RLock()
         self._sources: list = []
         self._recs: dict = {}
         self._clock0: dict = {}
@@ -2168,30 +2171,40 @@ class Session:
         self._add(seg, who)
 
     def _add(self, seg: dict, key: str) -> None:
+        if seg["final"]:
+            with self._file_lock:
+                taken, promote = self._take(seg, key)
+                if taken:
+                    self._write(seg)
+        else:
+            taken, promote = self._take(seg, key)
+        if not taken:
+            return
+        if promote:
+            # Words before the recogniser said ready: it is listening, and
+            # the bar and the live view are told so (never a silent switch).
+            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
+        _publish({"type": "segment", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+
+    def _take(self, seg: dict, key: str) -> tuple:
+        """(is this line taken, does it show that the tab is listening)."""
         who, final = seg["who"], seg["final"]
-        promote = False
         with self._lock:
             promote = self.state == STARTING
-            if self._over or key in self._sealed:
-                return   # the end already wrote this channel's words: never a second copy
+            if self._over or self._hard or key in self._sealed:
+                return False, False   # ended, or the end already wrote this channel's words
             if self.state == ERROR and key in (WHO_TAB, WHO_MIC):
-                return   # `_fail` ended the recognisers
+                return False, False   # `_fail` ended the recognisers
             if not final:
                 self.partial[key] = seg
             else:
                 self.partial.pop(key, None)
                 if who == WHO_MIC and self._echo(seg):
-                    return
+                    return False, False
                 seg["id"] = self.next_id
                 self.next_id += 1
                 self.segments.append(seg)
-        if promote:
-            # Words before the recogniser said ready: it is listening, and
-            # the bar and the live view are told so (never a silent switch).
-            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
-        if final:
-            self._write(seg)
-        _publish({"type": "segment", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+        return True, promote
 
     def _echo(self, seg: dict) -> bool:
         for other in reversed(self.segments):
@@ -2270,7 +2283,7 @@ class Session:
         the ended call's facts (`ended_facts`) for the call's chat line and
         notes. With ``hard`` the recognisers are killed and nothing more is
         kept, not even the words being heard."""
-        with self._lock:
+        with self._file_lock, self._lock:
             if self._closed:
                 return
             self._closed = True
@@ -2316,7 +2329,7 @@ class Session:
     def cut(self) -> None:
         """Listening is no longer allowed while this one was still ending: its
         recognisers are killed and nothing more is kept."""
-        with self._lock:
+        with self._file_lock, self._lock:
             self._hard = True
             self.partial.clear()
         for rec in list(self._recs.values()):
@@ -2329,7 +2342,7 @@ class Session:
         try:
             self._complete()
         finally:
-            with self._lock:
+            with self._file_lock, self._lock:
                 self._over = True
                 self.partial.clear()
             with _LOCK:
@@ -2371,15 +2384,16 @@ class Session:
             self.partial.clear()
         for seg in left:
             seg["final"] = True
-            with self._lock:
-                if self._hard:
-                    return
-                if seg.get("who") == WHO_MIC and self._echo(seg):
-                    continue   # the call's own words heard through the speakers
-                seg["id"] = self.next_id
-                self.next_id += 1
-                self.segments.append(seg)
-            self._write(seg)
+            with self._file_lock:
+                with self._lock:
+                    if self._hard:
+                        return
+                    if seg.get("who") == WHO_MIC and self._echo(seg):
+                        continue   # the call's own words heard through the speakers
+                    seg["id"] = self.next_id
+                    self.next_id += 1
+                    self.segments.append(seg)
+                self._write(seg)
 
     def ended_facts(self, reason: str, hard: bool) -> dict:
         """What the OFF event carries for the meeting notes (D1792): why it
