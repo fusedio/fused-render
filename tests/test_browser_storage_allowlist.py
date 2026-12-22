@@ -57,6 +57,7 @@ ALLOWED = {
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
     "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
+    "shell/workspace/browser/BrowserPage.tsx": "tab",  # page pills hidden for a site until the window closes (D1784)
     # ---- apps -------------------------------------------------------------
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
