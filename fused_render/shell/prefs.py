@@ -573,6 +573,15 @@ def browser_listen_enabled() -> bool:
     return read_prefs().get("browser_listen_enabled") is True
 
 
+def browser_listen_voices_enabled() -> bool:
+    """Whether Listen remembers voices across calls (D1798, SPEC BT-33): a
+    voice signature of the people on a call, saved beside the profile's
+    call transcripts on this Mac only, never audio. Other people's biometric
+    data: default off; only a stored ``true`` turns it on. Off, the voices
+    file is never read or written."""
+    return read_prefs().get("browser_listen_voices_enabled") is True
+
+
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1387,6 +1396,8 @@ def _prefs_response() -> dict:
         "browser_pills": {"enabled": browser_pills_enabled()},
         # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
         "browser_listen": {"enabled": browser_listen_enabled()},
+        # Remember voices across calls (`browser_listen_voices_enabled`; off by default, D1798).
+        "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
         # Pills from a call while listening (`browser_live_pills_enabled`; on by default, D1782).
         "browser_live_pills": {"enabled": browser_live_pills_enabled()},
         # Answers to questions on calls (`browser_call_answers_enabled`; on by default, D1791).
@@ -1836,6 +1847,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_listen_enabled"] = value
             changed = True
+        if "browser_listen_voices_enabled" in body:
+            value = body.get("browser_listen_voices_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_listen_voices_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_listen_voices_enabled"] = value
+            changed = True
         if "browser_live_pills_enabled" in body:
             value = body.get("browser_live_pills_enabled")
             if not isinstance(value, bool):
@@ -2215,7 +2233,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
-                          "'browser_listen_enabled', 'browser_live_pills_enabled', "
+                          "'browser_listen_enabled', 'browser_listen_voices_enabled', "
+                          "'browser_live_pills_enabled', "
                           "'browser_call_answers_enabled', 'browser_call_notes_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "

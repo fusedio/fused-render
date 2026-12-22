@@ -259,6 +259,8 @@ export interface ListenDiag {
   arriving: boolean | null;
   captured: boolean;
   way: string;
+  /** Voices this call can name (D1798): a count only. */
+  voices: number;
 }
 
 export type ListenState = "off" | "starting" | "listening" | "error";
@@ -378,6 +380,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
           arriving: typeof dg.arriving === "boolean" ? dg.arriving : null,
           captured: dg.captured === true,
           way: typeof dg.way === "string" ? dg.way.slice(0, 40) : "",
+          voices: typeof dg.voices === "number" && Number.isInteger(dg.voices) && dg.voices >= 0 ? dg.voices : 0,
         },
         speaking: typeof d.speaking === "string" && d.speaking ? d.speaking.slice(0, 60) : null,
       };

@@ -609,6 +609,27 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
+  // call is other people's biometric data, so off by default; the list and
+  // Forget live in the row. Names from the page never need it.
+  {
+    id: "browser-listen-voices",
+    group: "features",
+    section: "Other",
+    label: "Remember voices across calls",
+    description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
+    keywords: "browser listen call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   // CALL PILLS (D1782, BT-27): while a tab's Listen switch is on, a question
   // or request on the call proposes pills that lead the row. On by default;
   // in force only with Suggestion pills and Listen on too.

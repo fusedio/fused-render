@@ -1729,6 +1729,8 @@ export interface Prefs {
   browser_pills?: { enabled: boolean };
   // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1781; off by default).
   browser_listen?: { enabled: boolean };
+  // Listen remembers voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
+  browser_listen_voices?: { enabled: boolean };
   // Suggestion pills from a call while listening (`browser_live_pills_enabled`, D1782; on by default).
   browser_live_pills?: { enabled: boolean };
   // Answers to questions on calls (`browser_call_answers_enabled`, D1791; on by default).
@@ -2362,6 +2364,30 @@ export function putBrowserCallAnswersEnabled(enabled: boolean): Promise<Prefs> {
 /** "Meeting notes after calls" (`browser_call_notes_enabled`, D1792). */
 export function putBrowserCallNotesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_notes_enabled: enabled });
+}
+
+/** "Remember voices across calls" (`browser_listen_voices_enabled`, D1798). */
+export function putBrowserListenVoicesEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_listen_voices_enabled: enabled });
+}
+
+/** One remembered voice (D1798): a name and when it was last heard, never the signature. */
+export interface ListenVoice {
+  profile: string;
+  profile_name: string;
+  name: string;
+  last: number;
+  site: string;
+}
+
+/** The remembered voices of every profile; empty while remembering is off. */
+export function fetchListenVoices(): Promise<{ voices: ListenVoice[] }> {
+  return getJson<{ voices: ListenVoice[] }>("/api/browser/listen/voices");
+}
+
+/** "Forget all voices", or one person's (`profile` + `name`), D1798. */
+export function forgetListenVoices(one?: { profile: string; name: string }): Promise<{ forgotten: number }> {
+  return postJson<{ forgotten: number }>("/api/browser/listen/voices/forget", one ?? {});
 }
 
 /** "Summarise now" for an ended call whose summary is pending (D1792). */

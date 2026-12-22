@@ -6466,3 +6466,7 @@ Amends D1593.
 Amends D1718.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
+
+## D1798: Listen learns voice signatures on the Mac; remembering them across calls is its own switch, off (2026-12-23)
+- **Decision.** A final "Others" line the page marks one person speaking throughout teaches their signature: pooled MFCC and delta statistics of voiced frames, numpy only, never audio; 20 s to enrol, refreshed every 20 s more. Unnamed lines take the closest known voice ("Name (by voice)", cosine 0.97 and a 0.005 lead), else a per-call "Speaker N". Page and voice disagreeing: the page's name, nothing learnt. Saving is `browser_listen_voices_enabled`, default off; off, no file I/O. On: `<Profile>/calls/voices.json`, 180-day retention, Forget all or one, gone with the profile and Clear browsing data, never shared or exported.
+- **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
