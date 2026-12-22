@@ -15522,7 +15522,8 @@ nothing of this section is drawn.
   search", an add to cart "Check total and delivery", several pages opened
   "Compare what I opened"; the Browser expert's most confirmed note for the
   site offers "Use what worked before". A tap sends the chip's prompt as a
-  message; while a turn runs they are disabled (D1748).
+  message; while a turn runs they are disabled (D1748). These chips are now
+  part of the suggestion pills' row (BT-25).
 - **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
   while this run's engine started without profiles (`restart` in
   `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
@@ -15557,6 +15558,46 @@ nothing of this section is drawn.
   the client hints still name the engine's Chromium. Sites that turn away
   an old Chrome by its user-agent (Slack's "your browser is not supported"
   at Chrome 142 and below) open (D1751).
+- **BT-25 Suggestion pills.** One row of pills above the composer of the
+  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
+  D1765), on its home and in a chat, with browser profiles
+  live and Preferences → "Suggestion pills" on (under Browser tabs, beside
+  "Learn from my browsing"; on by default, in force only with Browser tabs
+  on). It replaces BT-21's chips: same look, one line that scrolls, each
+  label cut on its own pill; no pills, no row and no gap. A click sends the
+  pill's prompt at once (a new chat from the home); while a turn runs, a
+  card blocks the composer or a draft holds attachments, they are disabled.
+  On a web tab showing a site: the person's last actions there (BT-21),
+  pills clicked twice on that site, the site's refined pills for the page
+  kind (else the kind's rules, BT-21, and the site's "what people do here"
+  pills), the Browser expert's (BT-21) and the latest of two or more web
+  chats started there. On a new chat's home with no web tab, or a tab still
+  on its start page or a search engine's front page: pills clicked twice
+  from a new chat, the person's most used sites of the last 14 days (at
+  least 3 visits; counts halve weekly, half again for the time of day they
+  usually go; a known site gets its verb: "Check Slack messages", "Read
+  unread email"), and one past web chat redone; only sites in their own
+  site files (every profile on a folder's home, the tab's on a start
+  page). `GET /api/browser/pills` answers from local sources in a few
+  milliseconds, before the page loads; the row asks again every 2.5 s on a
+  site (20 s otherwise) with `live=1`, adding the tab's page kind and the
+  person's actions. In the background haiku (the app's own small-call
+  client) is asked once a week per site and kind, at most 30 times an hour,
+  for that site's pills, for a site not used before what people commonly
+  do there from its general knowledge; the answer is cached in
+  `<Profile>/.fused/pills.json` with the kind seen at each path and the
+  clicks, and goes with Clear browsing data's history. The model sees only
+  the site key, the page title less the query values and path segments it
+  repeats, e-mail addresses and digit runs, the page kind, the path's shape
+  (its first word, `*` per deeper segment: never typed text or numbers from
+  the path) with its query's names (no values),
+  past pill clicks and web chat titles there: never page text, typed text,
+  field values or cookies. A model label is shown as is and its prompt is
+  "In my browser tab on <site>: <label>." While the pointer or the keyboard
+  is on the row an answer only appends; it reorders or drops nothing until
+  it is let go. A live source can push pills that lead the row for a while
+  (later: a call; nothing listens yet) (D1780).
+
 - **BT-26 Claude listens to a call.** With "Listen to calls in browser
   tabs" on (Preferences → Experimental, under Browser tabs; off by default),
   a browser tab that shows a page has an ear in its bar: "Let Claude listen

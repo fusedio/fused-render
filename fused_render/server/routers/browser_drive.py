@@ -55,3 +55,37 @@ def api_browser_actions():
         return browser_actions.for_tab_on_screen()
     except Exception:  # noqa: BLE001 — no actions is a fine answer
         return {"kind": "", "actions": []}
+
+
+@router.get("/api/browser/pills")
+def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: int = 0):
+    """`{mode, pills: [{label, icon, prompt, source}], kind}`: the panel
+    chat's suggestion pills (`browser_pills`, D1780). From local sources only
+    (a few ms) unless `live=1`, which also asks the browser tab on screen.
+    `url` empty = a new chat with no site; `profile` empty = every profile."""
+    from fused_render import browser_pills
+
+    try:
+        return browser_pills.answer(url, profile or None, bool(start), bool(live))
+    except Exception:  # noqa: BLE001 — no pills is a fine answer
+        return {"mode": "", "pills": [], "kind": ""}
+
+
+@router.post("/api/browser/pills/click")
+def api_browser_pills_click(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{profile?, url?, label, icon?, prompt}`: a pill was clicked; counted
+    per site of that profile ("" for a new chat's), so a pill clicked twice
+    comes back first."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_pills
+
+    if not browser_pills.enabled():
+        return {"ok": False}
+    try:
+        browser_pills.click(str(body.get("url") or ""), str(body.get("profile") or "") or None,
+                            body if isinstance(body, dict) else {})
+    except Exception:  # noqa: BLE001 — a lost click is harmless
+        return {"ok": False}
+    return {"ok": True}

@@ -157,9 +157,11 @@ def rank(kind: str, person: list, expert: list) -> list:
     return out[:MAX_ACTIONS]
 
 
-def for_tab_on_screen() -> dict:
+def for_tab_on_screen(parts: bool = False) -> dict:
     """`{kind, actions}` for the browser tab on screen; no actions with no
-    page. Server thread."""
+    page. With `parts`, also its `site`, `title`, and the person's and the
+    expert's actions apart (`person`, `expert`) for the suggestion pills
+    (`browser_pills`, D1780). Server thread."""
     from fused_render import browser_drive as drive
     from fused_render import browser_policy as bp
     from fused_render import browser_views
@@ -173,7 +175,8 @@ def for_tab_on_screen() -> dict:
         return {"kind": "", "actions": []}
     owner, vid = found
     tab = drive._Tab(owner, vid, main)
-    url = tab.state().get("url") or ""
+    state = tab.state() or {}
+    url = state.get("url") or ""
     if not bp.is_web_url(url):
         return {"kind": "", "actions": []}
     try:
@@ -184,4 +187,11 @@ def for_tab_on_screen() -> dict:
     recent = main(lambda: owner.recent_actions(vid)) or []
     site = browser_sites.site_key(url) or ""
     expert = from_expert(drive._expert_notes(site), site) if site and kind != "signin" else []
-    return {"kind": kind, "actions": rank(kind, from_person(recent), expert)}
+    person = from_person(recent)
+    out = {"kind": kind, "actions": rank(kind, person, expert)}
+    if parts:
+        def pills(rows, source):
+            return [{"label": a, "icon": b, "prompt": c, "source": source} for a, b, c in rows]
+        out.update(site=site, title=str(state.get("title") or ""),
+                   person=pills(person, "person"), expert=pills(expert, "expert"))
+    return out

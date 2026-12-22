@@ -533,6 +533,13 @@ def browser_learn_enabled() -> bool:
     return read_prefs().get("browser_learn_enabled") is not False
 
 
+def browser_pills_enabled() -> bool:
+    """Whether the panel chat shows suggestion pills (D1780, "Suggestion
+    pills"): default on; only a stored ``false`` turns it off. Effective only
+    while Browser tabs is on."""
+    return read_prefs().get("browser_pills_enabled") is not False
+
+
 def browser_listen_enabled() -> bool:
     """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): Claude
     transcribes the tab's call on this Mac while its switch is on. Default
@@ -1351,6 +1358,8 @@ def _prefs_response() -> dict:
         "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
+        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1780).
+        "browser_pills": {"enabled": browser_pills_enabled()},
         # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
         "browser_listen": {"enabled": browser_listen_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
@@ -1782,6 +1791,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_learn_enabled"] = value
             changed = True
+        if "browser_pills_enabled" in body:
+            value = body.get("browser_pills_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_pills_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_pills_enabled"] = value
+            changed = True
         if "browser_listen_enabled" in body:
             value = body.get("browser_listen_enabled")
             if not isinstance(value, bool):
@@ -2153,7 +2169,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_listen_enabled', "
+                          "'browser_tabs_enabled', 'browser_learn_enabled', 'browser_pills_enabled', "
+                          "'browser_listen_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

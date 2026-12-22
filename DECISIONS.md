@@ -6354,6 +6354,7 @@ Amended by D1748, D1752, D1765.
 
 ## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
 Amends D1745.
+Amended by D1780.
 - **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
 - **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
 
@@ -6406,3 +6407,7 @@ Amended by D1786.
 Amends D1781.
 - **Decision.** "Others" comes from a script in the page's main world: every remote WebRTC audio track of the peer connections the page touches (prototype methods wrapped in transparent proxies, so a running call is caught at its next getStats) and of its media elements (open shadow roots, same-origin frames), de-duplicated, tapped through clones into a mix whose sink opens no device. It is registered at document start of every tab while listening is offered (DevTools needs `Page.enable`), dormant until the tab listens. Outgoing tracks are never taken; muted in the call, the microphone is not fed. The two channels are independent. The panel's live view (levels, last lines, "Not hearing the others yet" after 20 s) replaces the listening row, above the composer.
 - **Why.** Owner's real Meet call, 2026-12-22: 12 "You" lines, 0 "Others". The isolated-world mixer saw only elements in the DOM; local repros (element outside the page, closed shadow root, frame, track swap) were silent. A page can call the hook, but it could equally play fake audio: same trust.
+## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
+Amends D1748.
+- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
+- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).

@@ -566,6 +566,28 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // SUGGESTION PILLS (D1780, BT-25): one row of prompts above the panel
+  // chat's composer, from the person's own browsing and Claude's general
+  // knowledge of a site. On by default; drawn and in force only while
+  // Browser tabs is on.
+  {
+    id: "browser-pills",
+    group: "features",
+    section: "Other",
+    label: "Suggestion pills",
+    description: "Quick suggestions above the chat box, from the sites you use and the page you are on. A small model sees only the site, page title and kind, never the page's text or what you type.",
+    keywords: "browser suggestions pills quick actions prompts chips ideas habits",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   // LISTEN TO CALLS (D1781, BT-26): a browser tab's bar offers Listen;
   // while a tab's switch is on Claude transcribes its call on this Mac. Off
   // by default; drawn and in force only while Browser tabs is on.
