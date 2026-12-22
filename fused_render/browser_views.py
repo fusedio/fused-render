@@ -798,7 +798,7 @@ class BrowserViews:
             self._listen(msg["id"], msg["on"])
 
     def _listen(self, vid: str, on: bool) -> None:
-        """The tab bar's Listen switch (D1764 / SPEC BT-26): the person turns
+        """The tab bar's Listen switch (D1781 / SPEC BT-26): the person turns
         Claude's listening on or off for this tab. A refusal (the preference
         off, no page) is told back to the bar as an error line."""
         from fused_render import browser_listen
@@ -916,7 +916,7 @@ class BrowserViews:
         entry = _Entry(vid, clip, view, delegate, profile, store or None)
         entry.keeper = keeper
         self._views[vid] = entry
-        # The call registry from the first document on (D1769), only while
+        # The call registry from the first document on (D1786), only while
         # listening is offered: dormant until this tab listens.
         from fused_render import browser_listen
 
@@ -2214,7 +2214,7 @@ class BrowserViews:
 
     def _close(self, vid: str) -> None:
         if vid in self._views:
-            # Its Listen switch goes off with it, for good (D1764).
+            # Its Listen switch goes off with it, for good (D1781).
             from fused_render import browser_listen
 
             browser_listen.view_closed(self, vid)

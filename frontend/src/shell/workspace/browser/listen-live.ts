@@ -1,4 +1,4 @@
-// THE LIVE LISTENING VIEW'S DATA (D1769 / SPEC BT-26): what native says 4
+// THE LIVE LISTENING VIEW'S DATA (D1786 / SPEC BT-26): what native says 4
 // times a second while a tab listens (`listen-live`): both channels' levels,
 // whether each was ever heard, the last lines. Kept OUTSIDE React state so
 // only the small view re-renders at that rate, never the host.

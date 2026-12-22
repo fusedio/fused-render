@@ -2668,7 +2668,7 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
-  // Tabs Claude listens to (D1764): the strip's dashed mark, the panel's row.
+  // Tabs Claude listens to (D1781): the strip's dashed mark, the panel's row.
   // Only while Listen is offered (both switches on): either going off drops
   // every mark here at once, before native's own off events land.
   const listenOn = useListenOffered();
@@ -2699,9 +2699,9 @@ export default function WorkspaceHost({
   // re-renders for much that is not the strip's (a place published, the
   // panel's chat, a dialog), and a new array each time re-rendered every tab.
   // Plain data, so its JSON is its identity.
-  // The panel's "Claude is listening" row (D1764): the first tab of this
+  // The panel's "Claude is listening" row (D1781): the first tab of this
   // window whose switch is on; plain data so the memoed panel keeps it.
-  // …and its live view (D1769): a listening tab first, else one that
+  // …and its live view (D1786): a listening tab first, else one that
   // cannot listen (its reason stays in sight until dismissed).
   const heardList = heardTabs ? Array.from(heardTabs) : [];
   const heardFirst = heardList.find(([, m]) => m.state !== "error") ?? heardList[0];

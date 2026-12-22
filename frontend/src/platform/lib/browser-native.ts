@@ -80,7 +80,7 @@ export type BrowserNativeMessage =
    *  the view's width in them (a zoomed page maps back to CSS pixels). */
   | { op: "pick"; id: string; n: number; x: number; y: number; w: number }
   | { op: "key"; n: number; handled: boolean }
-  /** The tab bar's Listen switch (D1764 / SPEC BT-26). */
+  /** The tab bar's Listen switch (D1781 / SPEC BT-26). */
   | { op: "listen"; id: string; on: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
@@ -96,7 +96,7 @@ export type BrowserCommand =
   /** The element of the view at a point (BT-13), answered by a `pick` event
    *  with the same `n`. */
   | { op: "pick"; n: number; x: number; y: number; w: number }
-  /** Claude listens to this tab's call, or stops (D1764). */
+  /** Claude listens to this tab's call, or stops (D1781). */
   | { op: "listen"; on: boolean };
 
 /** One element of a web page, as a `pick` describes it: its `id` and/or
@@ -142,11 +142,11 @@ export type BrowserNativeEvent =
   /** A video or audio element of this view's page failed on a format the
    *  engine cannot play. */
   | { type: "media"; id: string }
-  /** The view's Listen switch (D1764 / SPEC BT-26): `detail` one plain line
+  /** The view's Listen switch (D1781 / SPEC BT-26): `detail` one plain line
    *  (a permission to give, an error and its fix), `site` what it listens to. */
   | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null }
   /** The view's live listening picture, 4 times a second while it listens
-   *  (D1769): levels 0..1, ever heard, the last lines. */
+   *  (D1786): levels 0..1, ever heard, the last lines. */
   | {
       type: "listen-live";
       id: string;

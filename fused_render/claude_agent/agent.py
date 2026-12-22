@@ -2933,7 +2933,7 @@ def _browser_tools_supported() -> bool:
 
 def _listen_tools_supported() -> bool:
     """Whether a run offered the browser tools also gets `browser_listen` /
-    `browser_transcript` (D1764): the `browser_listen_enabled` preference
+    `browser_transcript` (D1781): the `browser_listen_enabled` preference
     stored True, read like `_browser_tools_supported`."""
     if not _browser_tools_supported():
         return False
@@ -2980,7 +2980,7 @@ def _browser_note(backend: str = "") -> str:
             "one. If these tools are not loaded yet, load them first."
             % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
                else "WebSearch and WebFetch are")
-            # D1764: one sentence, only where the listen tools are offered.
+            # D1781: one sentence, only where the listen tools are offered.
             + (" When the person asks you to join, sit in on or listen to a call in a browser "
                "tab, call browser_listen and reply in one short line; then answer questions about "
                "the call from browser_transcript, with a screenshot only when they ask about what "
@@ -3318,7 +3318,7 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
         # Which chat calls: its calls stay on the tab it drives (D1745).
         server_env["FUSED_RENDER_BROWSER_CHAT"] = chat_id or ""
         if _listen_tools_supported():
-            # The listen tools' stamp (permission_server.LISTEN_*, D1764).
+            # The listen tools' stamp (permission_server.LISTEN_*, D1781).
             server_env["FUSED_RENDER_BROWSER_LISTEN"] = "1"
     if s3:
         # The switch for the S3 tools (permission_server.S3_*), same
@@ -5941,7 +5941,7 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                     #     Listen switch the person (or an approved
                     #     browser_listen) turned on; the route refuses it
                     #     while the switch is off, so the switch is the
-                    #     approval (D1764). browser_listen keeps its card.
+                    #     approval (D1781). browser_listen keeps its card.
                     + ([f"mcp__{PERMISSION_SERVER}__browser_transcript"]
                        if not breakout and _listen_tools_supported() else [])
                     #   s3_search / s3_read — read-only reads of S3 files

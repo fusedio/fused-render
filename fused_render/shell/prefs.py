@@ -534,7 +534,7 @@ def browser_learn_enabled() -> bool:
 
 
 def browser_listen_enabled() -> bool:
-    """Whether a browser tab's bar offers Listen (D1764, SPEC BT-26): Claude
+    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): Claude
     transcribes the tab's call on this Mac while its switch is on. Default
     off; only a stored ``true`` turns it on. Effective only while Browser
     tabs is on."""
@@ -1351,7 +1351,7 @@ def _prefs_response() -> dict:
         "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
-        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1764).
+        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
         "browser_listen": {"enabled": browser_listen_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
@@ -2194,7 +2194,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 pass
     if body.get("browser_listen_enabled") is False or body.get("browser_tabs_enabled") is False:
         # Listening off (SPEC BT-26: nothing records while it is off): every
-        # tab's switch goes off now, capture and recogniser with it (D1764).
+        # tab's switch goes off now, capture and recogniser with it (D1781).
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:
@@ -2204,7 +2204,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 pass
     if body.get("browser_listen_enabled") is True or body.get("browser_tabs_enabled") is True:
         # Listening offered: open tabs get the call registry at their next
-        # load (D1769); dormant until a tab listens.
+        # load (D1786); dormant until a tab listens.
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:

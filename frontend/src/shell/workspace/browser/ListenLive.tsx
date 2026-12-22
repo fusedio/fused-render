@@ -1,4 +1,4 @@
-// CLAUDE IS LISTENING, LIVE (D1769 / SPEC BT-26): the panel's small view while
+// CLAUDE IS LISTENING, LIVE (D1786 / SPEC BT-26): the panel's small view while
 // a tab of this window listens, directly above the composer (it replaces the
 // old "Claude is listening to <site>" row at the panel's foot). Open, it
 // shows who is heard right now — a level for "Others" and one for "You", so

@@ -110,9 +110,9 @@ export interface WorkspacePanelProps {
   newTaskHere: NewTaskHere | null;
   /** The active tab is the Tasks page: a chat's head has no Back (D1711). */
   noBack: boolean;
-  /** A tab of this window Claude listens to (D1764 / SPEC BT-26): the live
+  /** A tab of this window Claude listens to (D1781 / SPEC BT-26): the live
    *  view above the composer says so, with Stop, while its switch is on
-   *  (D1769). */
+   *  (D1786). */
   listening: PanelListen | null;
   onStopListening: () => void;
 }
@@ -332,7 +332,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   };
 
   if (!drawn) return null;
-  // CLAUDE IS LISTENING, LIVE (D1769): above the shown chat's composer.
+  // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer.
   const listenView = <ListenLive mark={p.listening} onStop={p.onStopListening} />;
   let body: ReactNode = null;
   if (!v) {

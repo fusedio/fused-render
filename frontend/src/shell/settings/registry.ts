@@ -566,7 +566,7 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // LISTEN TO CALLS (D1764, BT-26): a browser tab's bar offers Listen;
+  // LISTEN TO CALLS (D1781, BT-26): a browser tab's bar offers Listen;
   // while a tab's switch is on Claude transcribes its call on this Mac. Off
   // by default; drawn and in force only while Browser tabs is on.
   {

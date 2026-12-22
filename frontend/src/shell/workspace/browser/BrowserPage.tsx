@@ -178,7 +178,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [url, setUrl] = useState<string | null>(boot.url);
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
-  // This tab's Listen switch as native last said (D1764); null = off.
+  // This tab's Listen switch as native last said (D1781); null = off.
   const [heard, setHeard] = useState<ListenMark | null>(null);
   const listenOffered = useListenOffered();
   // Either switch going off (the preference, Browser tabs) clears this tab's

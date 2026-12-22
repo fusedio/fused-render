@@ -15600,4 +15600,4 @@ nothing of this section is drawn.
   Browser tabs must both be on for the ear, the pill, the tab's mark and the
   panel's row, and either going off ends every tab's listening at once
   (capture and recogniser stopped, nothing more kept, the transcript
-  refused) (D1764).
+  refused) (D1781).

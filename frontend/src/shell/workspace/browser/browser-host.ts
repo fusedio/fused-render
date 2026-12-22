@@ -61,7 +61,7 @@ export interface BrowserHostAccess {
    *  new one; one history step). */
   openPage(url: string): void;
   /** The tabs the chat drives changed (`drivenTabs`, D1745) — or a tab's
-   *  Listen switch (`listeningTabs`, D1764). */
+   *  Listen switch (`listeningTabs`, D1781). */
   driveChanged?(): void;
 }
 
@@ -195,7 +195,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
-  /** Views whose Listen switch is not off, by view id (D1764): native's
+  /** Views whose Listen switch is not off, by view id (D1781): native's
    *  `listen` events; gone with an `off` or the view's close. */
   private readonly listening = new Map<string, ListenMark>();
 
@@ -319,7 +319,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   }
 
   /** The tabs whose Listen switch is on (or starting, or showing its error),
-   *  by tab id (D1764), each with its view's id (the live view's key, D1769). */
+   *  by tab id (D1781), each with its view's id (the live view's key, D1786). */
   listeningTabs(): Map<string, ListenMark & { view: string }> {
     const out = new Map<string, ListenMark & { view: string }>();
     for (const [id, mark] of Array.from(this.listening)) {
@@ -329,7 +329,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return out;
   }
 
-  /** Turn off the Listen switch of tab `tab` (the panel's row, D1764). */
+  /** Turn off the Listen switch of tab `tab` (the panel's row, D1781). */
   stopListening(tab: string): void {
     for (const id of Array.from(this.listening.keys())) {
       if (this.tabOf(id) === tab) postBrowserNative({ op: "listen", id, on: false });
@@ -515,7 +515,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "listen-live":
         // Only the panel's live view reads these, from its own store: the
-        // host does not re-render 4 times a second (D1769).
+        // host does not re-render 4 times a second (D1786).
         if (this.listening.has(e.id)) {
           const { type: _t, id: _id, ...pic } = e;
           setListenLive(e.id, pic);

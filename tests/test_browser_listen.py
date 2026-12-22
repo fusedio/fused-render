@@ -1,4 +1,4 @@
-"""Claude listens to a browser tab's call (D1764, SPEC BT-26): the switch,
+"""Claude listens to a browser tab's call (D1781, SPEC BT-26): the switch,
 the transcript the chat reads, its privacy rules, and the listen tools on the
 per-run permission server.
 
@@ -295,7 +295,7 @@ def test_listen_tools_are_offered_only_with_their_stamp(tmp_path):
         tools = {t["name"]: t for t in s.call("tools/list")["result"]["tools"]}
         assert "browser_listen" in tools and "browser_transcript" in tools
         assert "never speak" in tools["browser_listen"]["description"]
-        # Part of "sit in on this call" (D1769): one short line, the live view, words over screenshots.
+        # Part of "sit in on this call" (D1786): one short line, the live view, words over screenshots.
         assert "join" in tools["browser_listen"]["description"] and "one short line" in tools["browser_listen"]["description"]
         assert "not from screenshots" in tools["browser_transcript"]["description"]
         _call(s, "browser_transcript", {"since": 3})
@@ -586,7 +586,7 @@ def test_the_helper_gathers_at_least_4096_frames_per_chunk():
     assert "pending.count >= chunkFrames * 2" in body and "builder.finish()" in body
 
 
-# ---- the call capture in the page (D1769) ------------------------------------------------
+# ---- the call capture in the page (D1786) ------------------------------------------------
 
 
 class _DevOwner(_Owner):

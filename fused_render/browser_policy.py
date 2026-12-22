@@ -305,7 +305,7 @@ def parse_message(body) -> dict | None:
             return None
         return {"op": "pick", "id": vid, "n": n, "x": x, "y": y, "w": w}
     if op == "listen":
-        # The tab bar's Listen switch (D1764 / SPEC BT-26).
+        # The tab bar's Listen switch (D1781 / SPEC BT-26).
         vid = msg.get("id")
         if not isinstance(vid, str) or not _ID.match(vid):
             return None
@@ -495,7 +495,7 @@ LISTEN_STATES = ("off", "starting", "listening", "error")
 
 
 def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
-    """View ``vid``'s Listen switch (D1764 / SPEC BT-26): ``state`` one of
+    """View ``vid``'s Listen switch (D1781 / SPEC BT-26): ``state`` one of
     LISTEN_STATES, ``detail`` one plain line for the bar (a permission to
     give, an error and its fix), ``site`` the site it listens to."""
     return {"type": "listen", "id": vid, "state": state if state in LISTEN_STATES else "off",
@@ -503,7 +503,7 @@ def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
 
 
 def listen_live_event(vid: str, pic: dict) -> dict:
-    """View ``vid``'s live listening picture (D1769, `browser_listen.Session.live`):
+    """View ``vid``'s live listening picture (D1786, `browser_listen.Session.live`):
     both channels' levels (0..1), whether each was ever heard, the last lines
     (who, text, final), when it started. Checked and capped here."""
     def level(v) -> float:

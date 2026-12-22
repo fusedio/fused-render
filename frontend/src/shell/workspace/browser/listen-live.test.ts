@@ -1,4 +1,4 @@
-// The live listening view's pure half (D1769): the time, the "not hearing the
+// The live listening view's pure half (D1786): the time, the "not hearing the
 // others" line, the folded view's last words, and the store's keying.
 import { describe, expect, test } from "bun:test";
 import { clearListenLive, elapsedText, lastLine, notHearingLine, QUIET_OTHERS_S, setListenLive, type ListenLive } from "./listen-live";

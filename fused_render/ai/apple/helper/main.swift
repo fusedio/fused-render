@@ -33,7 +33,7 @@
 //        results first, then the final one for the same stretch; seconds
 //        are from the first sample written)
 //     <- {"type":"done","ok":true}   (after EOF, every result final)
-//   Live call listening (D1764 / SPEC BT-26): audio arrives only on stdin,
+//   Live call listening (D1781 / SPEC BT-26): audio arrives only on stdin,
 //   is never written anywhere, and nothing but text leaves this process.
 //
 // Error `type`s the server maps onto the fused.ai vocabulary: `model_loading`
@@ -359,7 +359,7 @@ func transcribe(_ request: [String: Any]) async {
 
 // MARK: - listen (live)
 
-/// One live stream, transcribed as it arrives (D1764). The input is a fixed
+/// One live stream, transcribed as it arrives (D1781). The input is a fixed
 /// format the server writes; it is converted to the analyzer's own format
 /// here, since SpeechAnalyzer traps on a buffer whose format only resembles
 /// the one it asked for (see `pcmStream`).

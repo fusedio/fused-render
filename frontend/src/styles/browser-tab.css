@@ -375,7 +375,7 @@
   line-height: 22px;
 }
 
-/* LISTEN (D1764 / SPEC BT-26): on, the switch is a pill in the bar —
+/* LISTEN (D1781 / SPEC BT-26): on, the switch is a pill in the bar —
    "Listening" with an accent dot, "Starting…" with a hollow one, "Can’t
    listen" with the error line beside it — and a press turns it off. Its dot
    has a twin in the panel's live view (workspace.css `.listen-live-dot`). */
@@ -439,7 +439,7 @@
    The page is its own frame, so the viewport IS the bar. First the Listen
    pill gives way to its dot alone (its words and line move to its tooltip);
    then the gaps close and the address field may shrink to a smaller floor.
-   Nothing overlaps, nothing is clipped mid-word (D1764 / SPEC BT-26). */
+   Nothing overlaps, nothing is clipped mid-word (D1781 / SPEC BT-26). */
 @media (max-width: 560px) {
   .browser-listen-word,
   .browser-listen-detail {

@@ -1725,7 +1725,7 @@ export interface Prefs {
   browser_tabs?: { enabled: boolean; linux?: boolean };
   // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
   browser_learn?: { enabled: boolean };
-  // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1764; off by default).
+  // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1781; off by default).
   browser_listen?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
@@ -2331,7 +2331,7 @@ export function putBrowserLearnEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_learn_enabled: enabled });
 }
 
-/** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1764). */
+/** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1781). */
 export function putBrowserListenEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_listen_enabled: enabled });
 }

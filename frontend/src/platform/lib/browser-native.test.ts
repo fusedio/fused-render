@@ -185,7 +185,7 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", data: "data:image/png;base64,AA==" })).toBeNull();
   });
 
-  test("a tab's Listen switch (D1764): known states only, plain lines", () => {
+  test("a tab's Listen switch (D1781): known states only, plain lines", () => {
     expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "listening", detail: null, site: "meet.google.com" })).toEqual({
       type: "listen",
       id: "w3",
@@ -195,7 +195,7 @@ describe("parseBrowserNativeEvent", () => {
     });
     expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "loud", detail: "", site: 3 })).toEqual({ type: "listen", id: "w3", state: "off", detail: null, site: null });
     expect(parseBrowserNativeEvent({ type: "listen", id: "bad id", state: "listening" })).toBeNull();
-    // The live view's picture (D1769): levels clamped, lines checked and capped.
+    // The live view's picture (D1786): levels clamped, lines checked and capped.
     const live = parseBrowserNativeEvent({
       type: "listen-live", id: "w3", others: 4, you: -1, heard_others: true, you_muted: true, sources: 2, since: 100,
       lines: [{ who: "Bot", text: "x" }, { who: "Others", text: "y".repeat(300), final: true }, { who: "You", text: "half", final: 0 }],

@@ -112,7 +112,7 @@ TERMINAL_TOOLS = (TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, TERMINAL_SEND_TOOL)
 BROWSER_OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
                "back", "forward", "wait", "highlight", "screenshot", "click_at", "tabs", "use_tab", "show")
 BROWSER_TOOLS = tuple("browser_" + op for op in BROWSER_OPS)
-# Listening to the tab's call (fused_render/browser_listen.py, D1764): offered
+# Listening to the tab's call (fused_render/browser_listen.py, D1781): offered
 # beside the browser tools when the run is stamped FUSED_RENDER_BROWSER_LISTEN.
 LISTEN_TOOL = "browser_listen"
 TRANSCRIPT_TOOL = "browser_transcript"
@@ -1939,13 +1939,13 @@ BROWSER_SCHEMAS = [
 
 def _listen_offered() -> bool:
     """The listen tools ride on the browser tools' signal plus their own
-    stamp (agent.py, the `browser_listen_enabled` preference; D1764)."""
+    stamp (agent.py, the `browser_listen_enabled` preference; D1781)."""
     return bool(_browser_origin()) and os.environ.get("FUSED_RENDER_BROWSER_LISTEN") == "1"
 
 
 def _handle_listen(name: str, args: dict) -> dict:
     """`browser_listen` / `browser_transcript` over `POST /api/browser/listen`.
-    Text only: the model never receives audio (D1764)."""
+    Text only: the model never receives audio (D1781)."""
     if name == LISTEN_TOOL:
         body = {"op": "on" if args.get("on") is not False else "off"}
     else:

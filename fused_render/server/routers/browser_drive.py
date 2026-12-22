@@ -32,7 +32,7 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 @router.post("/api/browser/listen")
 def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
-    `browser_transcript` tools (D1764 / SPEC BT-26, `browser_listen.tool`).
+    `browser_transcript` tools (D1781 / SPEC BT-26, `browser_listen.tool`).
     Loopback only, like the drive route."""
     guard = _require_fused(x_fused)
     if guard is not None:

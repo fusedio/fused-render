@@ -3473,7 +3473,7 @@ function ChatBody(props: ChatBodyProps) {
    * reads and the ready gate below are about the target, not the folder.
    */
   const panelHome = useContext(PanelHomeContext);
-  // The host's row above the composer (the panel's live listening view, D1769).
+  // The host's row above the composer (the panel's live listening view, D1786).
   const composerTop = useContext(ComposerTop);
   const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
   const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);

@@ -1,4 +1,4 @@
-// CLAUDE LISTENS TO THIS TAB'S CALL (D1764 / SPEC BT-26). The tab's own
+// CLAUDE LISTENS TO THIS TAB'S CALL (D1781 / SPEC BT-26). The tab's own
 // switch, in its bar: off it is one ghost square (an ear) like the bar's other
 // squares; on it is a pill that says what is happening — "Listening", a start
 // still waiting ("Starting…", with what it waits for), or the error line with

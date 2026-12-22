@@ -1,4 +1,4 @@
-"""Claude listens to a browser tab's call (SPEC §58 BT-26, D1764).
+"""Claude listens to a browser tab's call (SPEC §58 BT-26, D1781).
 
 One switch per browser tab, "Listen", off by default. While it is on, what
 the tab plays (the other people on a call: "Others") and the person's
@@ -27,8 +27,8 @@ The person owns the transcript: final lines are appended to
 THE PIECES:
   * Tab audio (`TabSource`): the engine's own audio callback (CEF's
     CefAudioHandler) MUTES the page's playback while it captures (measured
-    on CEF 139, D1764), so it cannot be used during a call. Instead a script
-    in the page's MAIN world (`HOOK_JS`, D1769) taps every remote WebRTC
+    on CEF 139, D1781), so it cannot be used during a call. Instead a script
+    in the page's MAIN world (`HOOK_JS`, D1786) taps every remote WebRTC
     audio track — however the page plays it — plus what its media elements
     play, through clones mixed into one 16 kHz mono stream kept in a short
     in-memory queue, which this module pulls over DevTools a few times a
@@ -45,7 +45,7 @@ THE PIECES:
   Each is a factory in `FACTORIES`, so tests swap in stubs.
 
 The panel's live view gets both channels' levels and the last lines
-(`Session.live`, a `listen-live` event 4 times a second, D1769). Later steps
+(`Session.live`, a `listen-live` event 4 times a second, D1786). Later steps
 hang off `subscribe` (live segments for suggestion pills) and
 `tell_others_on_call` (the notice to the others on the call: NOT BUILT).
 Frames on change (a screen share or the main video changing a lot) are not
@@ -110,7 +110,7 @@ def _clean(text) -> str:
 
 def tell_others_on_call(session: "Session") -> None:
     """WHERE A NOTICE TO THE OTHERS ON THE CALL WOULD GO (owner's call, not
-    built, D1764): called once when listening starts. Today it does nothing;
+    built, D1781): called once when listening starts. Today it does nothing;
     Claude never posts in a call's chat or speaks into it."""
     return None
 
@@ -118,7 +118,7 @@ def tell_others_on_call(session: "Session") -> None:
 # ---- the in-page capture ---------------------------------------------------------------
 
 #: The capture's name on the page's window: random per app run, not
-#: enumerable, so a page does not stumble on it (D1769).
+#: enumerable, so a page does not stumble on it (D1786).
 NAME = "__fr" + os.urandom(6).hex()
 
 #: Runs in the page's MAIN world, at document start of every frame while
@@ -132,7 +132,7 @@ NAME = "__fr" + os.urandom(6).hex()
 #:  * the CAPTURE (`start` / `take` / `stop`): every remote WebRTC audio
 #:    track — however the page plays it: an element in the page, one never
 #:    put in it, inside a closed shadow root, or straight through Web Audio
-#:    (D1769) — plus the srcObject tracks of media elements (open shadow
+#:    (D1786) — plus the srcObject tracks of media elements (open shadow
 #:    roots and same-origin frames included) and, for a playing file, its
 #:    `captureStream()`, de-duplicated by track id and tapped through a
 #:    CLONE each, mixed into one 16 kHz mono stream (~20 s at most, in
@@ -316,7 +316,7 @@ _PRIMED_LOCK = threading.Lock()
 
 def prime(owner, vid: str) -> None:
     """Register HOOK_JS at document start of view ``vid`` (every frame), so a
-    call the page sets up later is known when listening starts (D1769). Any
+    call the page sets up later is known when listening starts (D1786). Any
     thread; the DevTools call runs on a worker. Only while listening is
     offered; once per view."""
     if not enabled():
@@ -723,7 +723,7 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
-        #: The live view's numbers (D1769): each channel's loudest level
+        #: The live view's numbers (D1786): each channel's loudest level
         #: since the last tick, when it was last voiced, the capture's counts.
         self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
         self._voiced_at = {WHO_TAB: None, WHO_MIC: None}
@@ -796,7 +796,7 @@ class Session:
         if self._closed:
             return
         if who == WHO_MIC and self.you_muted:
-            return  # muted in the call: the person is not heard (D1769)
+            return  # muted in the call: the person is not heard (D1786)
         level = rms(pcm)
         with self._lock:
             self._level[who] = max(self._level.get(who, 0.0), level)
@@ -815,7 +815,7 @@ class Session:
             # microphone tracks is live and enabled.
             self.you_muted = bool(sending) and not live
 
-    # -- the live view (D1769) -------------------------------------------------------
+    # -- the live view (D1786) -------------------------------------------------------
     #: How often the live view hears from this session.
     LIVE_S = 0.25
 
@@ -1021,7 +1021,7 @@ def subscribe(fn):
     """``fn(event)`` for every live event, on the thread that made it:
     {"type": "segment", "tab", "site", "segment": {id?, t, who, text, final}}
     or {"type": "state", "tab", "site", "state"}. Returns the unsubscribe.
-    For later steps (suggestion pills, D1764); the model never gets these."""
+    For later steps (suggestion pills, D1781); the model never gets these."""
     _SUBSCRIBERS.append(fn)
     return lambda: _SUBSCRIBERS.remove(fn) if fn in _SUBSCRIBERS else None
 

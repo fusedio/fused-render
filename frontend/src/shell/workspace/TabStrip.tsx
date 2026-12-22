@@ -201,7 +201,7 @@ export interface StripTab {
   /** The chat's browser tools are driving this tab's page (D1745): the tab
    *  wears a full outline, whichever tab it is, shown or not. */
   driven?: boolean;
-  /** Claude listens to this tab's call (D1764 / SPEC BT-26): the tab wears
+  /** Claude listens to this tab's call (D1781 / SPEC BT-26): the tab wears
    *  the drive mark's twin, a dashed outline, while its Listen switch is on. */
   listening?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
