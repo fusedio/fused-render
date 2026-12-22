@@ -15065,7 +15065,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   keyboard to the page. Esc steps back as Chrome's (BT-14). ⌘L puts the
   keyboard in it
   from anywhere in the tab, the web page included. A thin line under the bar
-  runs while the page loads (still, under reduced motion).
+  runs while the page loads (still, under reduced motion). When a video or audio
+  element of the page fails on a format the engine cannot play (it has no
+  H.264 or AAC: an MP4 does not play, WebM does), the bar shows one quiet
+  line, "This video uses a format the built-in browser can't play yet.",
+  with "Open in default browser"; it never covers or resizes the page, and
+  goes when the tab moves to another address. A missing file is not such a
+  failure. The page's probe reads no page text and keeps nothing; a player
+  that only tries the format through Media Source and never hands it to an
+  element is not caught.
 - **BT-4 The tab.** Its label is the page's title (the site's host before a
   title arrives), its icon the site's own (a globe until it arrives, asked of
   the page as soon as its head is read). Its address in the host URL follows
@@ -15349,7 +15357,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
   a real click at the element's centre, so boxes with click handlers work),
-  `browser_type` (never a password or payment card field), `browser_select`,
+  `browser_type` (never a password or payment card field; a one-time code
+  or PIN field only with `user_asked: true`, see below), `browser_select`,
   `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
   `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
   The snapshot also lists boxes a pointer cursor marks as clickable.
@@ -15413,9 +15422,25 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
-  the person is on another tab (a background view: pages load and calls
-  answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  the person is on another tab, of any profile. A view in the background is
+  kept awake for the chat's calls and 4 s after: unhidden but transparent
+  and blind to the pointer, so its page runs and answers as a shown one
+  (frames, timers, its renderer's priority), then hidden again; nothing
+  costs outside those calls. A background tab that still does not answer a
+  first ping within 3 s fails at once: "The tab is in the background and
+  not responding; call browser_show to bring it to the front, or try
+  again." When that tab is closed the call says so and `browser_open`
+  binds a new one. `browser_tabs` lists the window's tabs (index, title,
+  site, profile name, on screen, this chat's, another chat's; never a full
+  address). `browser_use_tab` moves the chat to one (`on_screen`, or an
+  index) only when the person asks ("this tab", "the tab I'm looking at",
+  "my other profile's tab"), never on its own; it is refused for a tab
+  another chat drives (started on it, or called on it in the last
+  2 minutes; a chat whose idle tab was taken is told so on its next call);
+  its answer names the profile it now acts in, then reads the tab. The
+  chat cannot make or switch profiles, only use a tab already open in one,
+  and its home folder does not change. `browser_show` asks the host to show
+  the chat's tab, then reads it. `browser_screenshot` answers the tab
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
   one-time-code or PIN field that holds anything (in shadow roots and
@@ -15428,7 +15453,16 @@ links go to the default browser (§12), and nothing of this section is drawn.
   address, or a picture of the visible part has been scrolled away from).
   `browser_press` types no character into such a field, nor into a focused
   field it cannot check. A click, type or point that fails or is refused ends with a line
-  pointing the model at `browser_highlight`, which can pulse (D1745).
+  pointing the model at `browser_highlight`, which can pulse (D1745). A one-time
+  code or PIN field is the person's to fill: `browser_type` there is refused
+  with "call browser_highlight on it with a short label and ask the person to
+  type it; type there only when the person explicitly asked you to type that
+  code", and `browser_type` with `user_asked: true` (the person's explicit
+  request only) types it. A password or card field stays refused with it. The
+  typed code is never logged or kept; that answer shows "[code hidden]" in its
+  place, no snapshot or `browser_find` shows such a field's value (the page's
+  own field rules decide, as for the masks), and screenshots cover it. The
+  tools' descriptions and the appended system prompt say the same (D1752).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
   how you use sites from what you click and where you go in browser tabs.
