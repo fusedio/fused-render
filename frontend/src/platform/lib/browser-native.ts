@@ -204,9 +204,11 @@ export type BrowserNativeEvent =
   | { type: "call-cards"; id: string; cards: CallCard[] }
   /** A chat a call started for this view (D1791/D1792): the page binds it. */
   | { type: "call-chat"; id: string; chat: string }
-  /** An ended call's notes (D1792): being written, saved, or pending;
-   *  `shown`: the tab was on screen as it ended. */
-  | { type: "call-notes"; id: string; state: CallNotesState; site: string; path: string; chat: string; shown: boolean };
+  /** An ended call's notes (D1792): being written, saved, pending, too short
+   *  to summarise, or not summarised (preference off); `transcript`: the
+   *  call's transcript file ("" if none); `shown`: the tab was on screen as it
+   *  ended. */
+  | { type: "call-notes"; id: string; state: CallNotesState; site: string; path: string; transcript: string; chat: string; shown: boolean };
 
 /** A question asked on the call and its answer as the chat gives it (D1791). */
 export type CallCardState = "asking" | "answering" | "waiting" | "answered" | "none" | "skipped" | "failed";
@@ -222,8 +224,8 @@ export interface CallCard {
   /** When it was asked, epoch seconds. */
   at: number;
 }
-export type CallNotesState = "summarising" | "saved" | "pending";
-const CALL_NOTES_STATES: readonly CallNotesState[] = ["summarising", "saved", "pending"];
+export type CallNotesState = "summarising" | "saved" | "pending" | "short" | "off";
+const CALL_NOTES_STATES: readonly CallNotesState[] = ["summarising", "saved", "pending", "short", "off"];
 
 /** A `call-cards` list, checked and capped (native already did; the page
  *  checks again). */
@@ -414,6 +416,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
             state: CALL_NOTES_STATES.includes(d.state as CallNotesState) ? (d.state as CallNotesState) : "pending",
             site: str(d.site).slice(0, 200),
             path: str(d.path).slice(0, 4096),
+            transcript: str(d.transcript).slice(0, 4096),
             chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : "",
             shown: d.shown === true,
           }

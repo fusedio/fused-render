@@ -674,7 +674,7 @@ SPEAKER_TEMPLATE = r"""(() => {
   const K = "__frspk", W = window, AD = %ADAPTER%, CAP = %CAPTIONS%;
   if (W[K]) return W[K].take();
   const TS = AD.tiles.join(","), now = () => Date.now(), YOU = /\s*\((you|du|vous|tú|tu|você)\)\s*/i;
-  let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map();
+  let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map(), nTiles = 0;
   const act = new WeakMap(), observed = new WeakSet(), capText = new WeakMap(), capAt = new Map();
   const mo = new MutationObserver((ms) => {
     const t = now();
@@ -721,6 +721,7 @@ SPEAKER_TEMPLATE = r"""(() => {
       if (n) names.add(n.slice(0, 60));
     }
     const ts = tiles(), rings = ts.map((el) => ring(el) + ring(el.firstElementChild || el)), count = new Map();
+    nTiles = ts.length;
     for (const r of rings) count.set(r, (count.get(r) || 0) + 1);
     let common = null, most = 0;
     for (const [r, c] of count) if (c > most) { most = c; common = r; }
@@ -767,7 +768,7 @@ SPEAKER_TEMPLATE = r"""(() => {
   const timer = setInterval(() => { try { poll(); } catch (_) {} }, 250);
   const api = {
     take() {
-      const out = {tl, joined, left, me, people: seen.size, now: lastKey ? lastKey.split("\u0001") : []};
+      const out = {tl, joined, left, me, people: seen.size, tiles: nTiles, now: lastKey ? lastKey.split("\u0001") : []};
       tl = []; joined = []; left = [];
       return out;
     },
@@ -783,6 +784,74 @@ SPEAKER_STOP_JS = "window.__frspk ? (window.__frspk.stop(), delete window.__frsp
 
 def _site_row(table: dict, site: str):
     return next((v for k, v in table.items() if site == k or site.endswith("." + k)), None)
+
+
+# ---- the call ending on its own (D1792) -------------------------------------------------
+
+#: A site's call page, by path: leaving it (the address no longer names the
+#: same call) ends listening as "left the call". Sites not listed end only
+#: when the tab leaves the site.
+CALL_PATHS = {
+    "meet.google.com": re.compile(r"^/([a-z]{3,}-[a-z]{3,}-[a-z]{3,})(?:[/?#]|$)"),
+}
+#: The page checks (address, call presence) at most this often.
+PAGE_CHECK_S = 2.0
+#: The call's own page says no one is there (the adapter's tiles gone) AND no
+#: remote or own audio track is live, for this long: the call ended.
+CALL_GONE_S = 8.0
+#: Stopping waits at most this long for the recognisers' last lines.
+FLUSH_S = 6.0
+
+
+def page_left(start_url, url, site: str) -> str | None:
+    """Why the tab is no longer the call it listened to: "closed" (no view),
+    "moved" (another site, or no web page), "call" (the same site, but not
+    the call page it started on, `CALL_PATHS`), else None."""
+    from urllib.parse import urlsplit
+
+    from fused_render import browser_policy as bp
+    from fused_render.shell import browser_sites
+
+    if url is None:
+        return "closed"
+    if not bp.is_web_url(url) or browser_sites.site_key(url) != site:
+        return "moved"
+    pat = _site_row(CALL_PATHS, site)
+    if pat is None or not start_url:
+        return None
+    try:
+        first = pat.match(urlsplit(start_url).path or "/")
+        now = pat.match(urlsplit(url).path or "/")
+    except ValueError:
+        return None
+    if first is None:
+        return None   # it did not start on a call page: nothing to leave
+    return None if now is not None and now.group(1) == first.group(1) else "call"
+
+
+class CallPresence:
+    """The site adapter's word that the call ended (D1792): once the page
+    showed people in the call, no tiles and no live audio track either way
+    for CALL_GONE_S is the end. A page whose adapter never saw a tile never
+    ends this way (a changed page layout must not stop listening)."""
+
+    def __init__(self, gone_s: float = CALL_GONE_S):
+        self.gone_s = gone_s
+        self.seen = False
+        self.empty_since: float | None = None
+
+    def step(self, now: float, tiles, remote, sending) -> bool:
+        if not isinstance(tiles, (int, float)):
+            return False
+        if tiles > 0:
+            self.seen, self.empty_since = True, None
+            return False
+        if not self.seen or (remote or 0) > 0 or (sending or 0) > 0:
+            self.empty_since = None
+            return False
+        if self.empty_since is None:
+            self.empty_since = now
+        return now - self.empty_since >= self.gone_s
 
 
 def speaker_js(site: str) -> str | None:
@@ -1003,9 +1072,26 @@ class TabSource:
         #: by the session; `_screen` its sampler (`browser_screen`).
         self.on_frame = None
         self._screen = None
+        #: The address it started on and when the page is checked next
+        #: (`page_left`, D1792).
+        self._start_url: str | None = None
+        self._page_next = 0.0
 
     def start(self) -> None:
         self._thread.start()
+
+    def _page_check(self) -> bool:
+        """Still the call it listened to? Otherwise `left(why)` and False."""
+        now = time.time()
+        if now < self._page_next:
+            return True
+        self._page_next = now + PAGE_CHECK_S
+        state = _main(lambda: self.owner.view_state(self.vid))
+        why = page_left(self._start_url, None if state is None else (state.get("url") or ""), self.site)
+        if why:
+            self._left(why)
+            return False
+        return True
 
     def stop(self) -> None:
         self._stop.set()
@@ -1019,12 +1105,12 @@ class TabSource:
         from fused_render.shell import browser_sites
 
         state = _main(lambda: self.owner.view_state(self.vid))
-        if state is None:
-            self._left("closed")
-            return False
-        url = state.get("url") or ""
-        if not bp.is_web_url(url) or browser_sites.site_key(url) != self.site:
-            self._left("moved")  # another site: the switch was for this one
+        url = None if state is None else (state.get("url") or "")
+        if self._start_url is None and url and bp.is_web_url(url) and browser_sites.site_key(url) == self.site:
+            self._start_url = url
+        why = page_left(self._start_url, url, self.site)
+        if why:
+            self._left(why)  # closed, another site, or not the call page any more
             return False
         prime(self.owner, self.vid)  # its next documents, from their first line
         self._eval(HOOK_JS)
@@ -1075,6 +1161,8 @@ class TabSource:
                     if not self._inject():
                         return
                     self._started = True
+                elif not self._page_check():
+                    break   # the page's capture is still stopped below
                 got = self._eval(TAKE_JS)
                 value = (got.get("result") or {}).get("value")
                 if not isinstance(value, dict) or "exceptionDetails" in got:
@@ -1135,6 +1223,10 @@ class TabSource:
 
 
 def _main(fn):
+    """`fn()` on the AppKit main thread (directly when already there: Stop in
+    the bar closes on the main thread, where `run_on_main` refuses)."""
+    if threading.current_thread() is threading.main_thread():
+        return fn()
     from fused_render import browser_views
 
     return browser_views.run_on_main(fn, 5.0)
@@ -1268,7 +1360,15 @@ class AppleRecognizer:
         request = json.dumps({"locale": self._locale} if self._locale else {})
         self._proc = subprocess.Popen([host._binary(), "listen", request], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        threading.Thread(target=self._read, name="listen-stt", daemon=True).start()
+        self._reader = threading.Thread(target=self._read, name="listen-stt", daemon=True)
+        self._reader.start()
+
+    def wait(self, timeout: float) -> None:
+        """After `close`: until the helper said its last line and exited (at
+        most ``timeout`` seconds)."""
+        reader = getattr(self, "_reader", None)
+        if reader is not None and reader is not threading.current_thread():
+            reader.join(max(0.0, timeout))
 
     def _read(self) -> None:
         proc = self._proc
@@ -1347,6 +1447,14 @@ class AppleRecognizer:
 FACTORIES = {"recognizer": AppleRecognizer, "tab": TabSource, "mic": MicSource}
 
 
+def _spawn_end(fn) -> None:
+    threading.Thread(target=fn, name="listen-end", daemon=True).start()
+
+
+#: Runs the end's second half (`Session._finish`); tests make it synchronous.
+END_SPAWN = _spawn_end
+
+
 # ---- one tab's listening ----------------------------------------------------------------
 
 
@@ -1372,6 +1480,9 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        #: The channels whose unfinished words the end wrote (`_flush_partial`):
+        #: their recogniser's final arriving later would repeat those words.
+        self._sealed: set = set()
         self._screen = ScreenWatch()
         self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
         #: The live view's numbers (D1786): each channel's loudest level
@@ -1392,6 +1503,11 @@ class Session:
         self._has_speakers = speaker_js(self.site) is not None
         self.you_muted = False
         self._live_sent = None
+        #: The call ending on its own page (D1792), and the chat bound to the
+        #: tab when listening ended (read while the tab still exists).
+        self._presence = CallPresence()
+        self.chat = ""
+        self.ended_at: float | None = None
 
     # -- running
     def start(self) -> None:
@@ -1484,6 +1600,10 @@ class Session:
             # Muted in the call: the page sends audio but none of its own
             # microphone tracks is live and enabled.
             self.you_muted = bool(sending) and not live
+        # The call's own page says it ended (D1792): listening ends with it.
+        if isinstance(spk, dict) and not self._closed and \
+                self._presence.step(time.time(), spk.get("tiles"), info.get("remote"), sending):
+            self._left("ended")
 
     def _on_speakers(self, spk: dict) -> None:
         """The page's word on who speaks (a timeline of changes) and who
@@ -1612,8 +1732,11 @@ class Session:
         except Exception:  # noqa: BLE001 — no AppKit (tests)
             pass
 
+    #: `TabSource`'s word for why the tab is no longer the call -> the end's reason.
+    LEFT_REASONS = {"closed": "closed", "moved": "left the page", "call": "left the call", "ended": "call ended"}
+
     def _left(self, why: str) -> None:
-        stop(self.owner, self.vid, {"closed": "closed", "moved": "left the page"}.get(why, why))
+        stop(self.owner, self.vid, self.LEFT_REASONS.get(why, why))
 
     def _rec_state(self, who: str, st: str, detail) -> None:
         if self._closed:
@@ -1674,6 +1797,8 @@ class Session:
         text = _clean(text)
         if not text or self._hard or self._closed and not final:
             return
+        if self._closed and not enabled():
+            return   # a last line after the preference went off is not kept
         t = self._clock0.get(who, self.started) + max(0.0, start_s)
         seg = {"t": round(t, 2), "who": who, "text": text, "final": final}
         if who == WHO_TAB:
@@ -1690,6 +1815,8 @@ class Session:
         promote = False
         with self._lock:
             promote = self.state == STARTING
+            if key in self._sealed:
+                return   # the end already wrote this channel's words: never a second copy
             if not final:
                 self.partial[key] = seg
             else:
@@ -1772,14 +1899,22 @@ class Session:
             pass
 
     def close(self, reason: str, hard: bool = False) -> None:
-        """Off: the sources stop; the recognisers finalize their last lines
-        into the file, or with ``hard`` (the preference went off) are killed
-        and nothing more is kept."""
+        """THE ONE END PATH (D1792): every way listening ends comes here —
+        Stop in the bar or the panel, the chat's tool, the tab closing,
+        leaving the site or the call page, the call ending on its page, a
+        preference going off (``hard``). The sources stop at once and the
+        bar says Off; then `_finish` (off the caller's thread) lets the
+        recognisers finalize their last lines into the file, writes what was
+        still being heard as a last line, and publishes the OFF event with
+        the ended call's facts (`ended_facts`) for the call's chat line and
+        notes. With ``hard`` the recognisers are killed and nothing more is
+        kept, not even the words being heard."""
         with self._lock:
             if self._closed:
                 return
             self._closed = True
             self._hard = hard
+            self.ended_at = time.time()
         for src in self._sources:
             try:
                 src.stop()
@@ -1794,11 +1929,69 @@ class Session:
                 logger.debug("listen: a recogniser did not close", exc_info=True)
         with self._lock:
             self.state, self.detail = OFF, None
-            self.partial.clear()
+            if hard:
+                self.partial.clear()
+        # The tab's chat NOW, while a closing tab still has its view (after
+        # the capture stopped: this may wait for the main thread).
+        try:
+            st = _main(lambda: self.owner.view_state(self.vid))
+            self.chat = str((st or {}).get("chat") or "")
+        except Exception:  # noqa: BLE001 — no main thread (tests), a gone window
+            self.chat = ""
         logger.info("listen: tab %s off (%s)", self.vid, reason)
         self._tell()
+        if hard:
+            self._finish(reason)
+        else:
+            END_SPAWN(lambda: self._finish(reason))
+
+    def _finish(self, reason: str) -> None:
+        """The end's second half: the file complete, then the OFF event."""
+        if not self._hard:
+            deadline = time.time() + FLUSH_S
+            for rec in list(self._recs.values()):
+                wait = getattr(rec, "wait", None)
+                if wait is None:
+                    continue
+                try:
+                    wait(max(0.0, deadline - time.time()))
+                except Exception:  # noqa: BLE001
+                    logger.debug("listen: a recogniser did not finish", exc_info=True)
+            if not enabled():
+                # The preference went off while the last lines came in: the
+                # rest is dropped and nothing is sent anywhere (BT-26).
+                self._hard = True
+                for rec in list(self._recs.values()):
+                    try:
+                        (getattr(rec, "kill", None) or rec.close)()
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                self._flush_partial()
+        with self._lock:
+            self.partial.clear()
         _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},
-                      **self.ended_facts(reason, hard)))
+                      **self.ended_facts(reason, self._hard)))
+
+    def _flush_partial(self) -> None:
+        """Words still being heard when listening ended (the recogniser never
+        made them final): written as the call's last lines. Their channels
+        take no later line (`_sealed`): a late final would repeat them."""
+        with self._lock:
+            self._sealed = set(self.partial)
+            left = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
+            self.partial.clear()
+        for seg in left:
+            seg["final"] = True
+            with self._lock:
+                if self._hard:
+                    return
+                if seg.get("who") == WHO_MIC and self._echo(seg):
+                    continue   # the call's own words heard through the speakers
+                seg["id"] = self.next_id
+                self.next_id += 1
+                self.segments.append(seg)
+            self._write(seg)
 
     def ended_facts(self, reason: str, hard: bool) -> dict:
         """What the OFF event carries for the meeting notes (D1792): why it
@@ -1817,8 +2010,12 @@ class Session:
                 if name and name not in ("Someone", me) and name not in speakers:
                     speakers.append(name)
         return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
+                "ended": getattr(self, "ended_at", None) or time.time(), "chat": getattr(self, "chat", ""),
                 "profile": self.profile, "lines": len(spoken),
-                "first_t": spoken[0]["t"] if spoken else None, "last_t": spoken[-1]["t"] if spoken else None,
+                # Earliest and latest, not first and last appended: the
+                # channels' lines (and the end's flushed ones) arrive out of order.
+                "first_t": min(s["t"] for s in spoken) if spoken else None,
+                "last_t": max(s["t"] for s in spoken) if spoken else None,
                 "speakers": speakers[:20]}
 
     def snapshot(self) -> dict:
@@ -1858,6 +2055,22 @@ def tab_listening(vid: str) -> bool:
     with _LOCK:
         sessions = [s for (_oid, v), s in _SESSIONS.items() if v == vid]
     return any(s.state in (STARTING, LISTENING) and not s._closed for s in sessions)
+
+
+def live_calls() -> list:
+    """`[{file, tab, chat, site}]` of the tabs listening now (`calls_list`,
+    D1794): paths and ids only."""
+    from fused_render import browser_call_chat
+
+    with _LOCK:
+        sessions = list(_SESSIONS.values())
+    out = []
+    for s in sessions:
+        if s._closed or not s.file:
+            continue
+        # The tab's binding now (a sync may have moved it), else the last seen.
+        out.append({"file": s.file, "tab": s.vid, "site": s.site, "chat": browser_call_chat.tab_chat(s.vid)})
+    return out
 
 
 def session_of(owner, vid: str) -> Session | None:

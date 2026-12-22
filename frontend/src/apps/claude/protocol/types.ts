@@ -997,15 +997,31 @@ export interface HistoryCompactTurn {
   pre_tokens?: number;
   post_tokens?: number;
 }
+/** An ended call in a browser tab bound to this chat: ONE app-written markdown
+ *  line ("Call on <site> · <duration> · [Transcript](…) · [Notes](…)") whose
+ *  link hrefs are percent-encoded absolute local paths. Stored beside the
+ *  transcript, merged in chronologically by the server. */
+export interface HistoryCallTurn {
+  role: "call";
+  text: string;
+  /** Epoch seconds. */
+  at?: number;
+  /** "call:<id>". */
+  uuid?: string;
+}
 export type HistoryTurn =
   | HistoryUserTurn
   | HistoryAssistantTurn
   | HistoryErrorTurn
-  | HistoryCompactTurn;
+  | HistoryCompactTurn
+  | HistoryCallTurn;
 export interface TranscriptStat {
   path: string;
   mtime: number;
   size: number;
+  /** Revision counter of the session's call lines; absent = 0. Compared by
+   *  the live watch (`followDecision`) next to mtime/size. */
+  calls?: number;
 }
 export interface HistoryResponse {
   turns: HistoryTurn[];

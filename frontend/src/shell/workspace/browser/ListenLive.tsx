@@ -224,6 +224,11 @@ function CallEnded({ notes, onOpenNotes }: { notes: CallNotes; onOpenNotes?: (pa
             Summarise now
           </button>
         ) : null}
+        {notes.transcript && onOpenNotes && !busy ? (
+          <button type="button" className="btn btn-secondary listen-live-stop" onClick={() => onOpenNotes(notes.transcript)}>
+            Transcript
+          </button>
+        ) : null}
         {notes.path && onOpenNotes && !busy ? (
           <button type="button" className="btn btn-secondary listen-live-stop" onClick={() => onOpenNotes(notes.path)}>
             Open notes

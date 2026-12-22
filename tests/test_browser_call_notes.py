@@ -78,6 +78,7 @@ class _Rig:
         self.on = on
         self.states, self.bound = [], []
         self.spawned = []
+        self.stored = []   # (sid, state) the chat's ended-call record went through
 
         def sleep(s):
             self.clock.t += s
@@ -86,16 +87,18 @@ class _Rig:
                             on=lambda: self.on, tell=lambda vid, rec: self.states.append(rec["state"]),
                             bind=lambda vid, sid: self.bound.append((vid, sid)),
                             tab_chat=lambda vid: bound, folder=lambda rec: "/ws/profile",
-                            questions=lambda vid: questions or [])
+                            questions=lambda vid: questions or [],
+                            store=lambda sid, rec: self.stored.append((sid, rec["state"])) or True)
 
 
 # ---- what ends a call ----------------------------------------------------------------------
 
 
-def test_only_an_off_after_two_minutes_of_transcript_is_a_call(tmp_path):
+def test_only_an_off_after_45_s_and_3_lines_is_a_call_worth_a_summary(tmp_path):
     p = _transcript(tmp_path)
-    assert cn.is_call(_off(p))
-    assert not cn.is_call(_off(p, span=90))                    # too short
+    assert cn.is_call(_off(p)) and cn.is_call(_off(p, span=45, lines=3))
+    assert not cn.is_call(_off(p, span=44))                    # too short
+    assert not cn.is_call(_off(p, lines=2))
     assert not cn.is_call(_off(p, hard=True))                  # a preference went off: purge, no notes
     assert not cn.is_call(_off(None))                          # no transcript file
     assert not cn.is_call(_off(p, lines=1))
@@ -121,10 +124,13 @@ def test_only_this_calls_lines_go_into_the_summary(tmp_path):
 
     p = tmp_path / "t.md"
     p.write_text("# Call\n\n- 09:00:00 **Others:** the morning call\n- 10:00:05 **Others:** this call\n"
-                 "- 10:02:00 **You:** still this call\n")
+                 "- 10:02:00 **You:** still this call\n- 10:02:40 **Others:** the next call\n")
     first = _t.mktime((2026, 12, 22, 10, 0, 5, 0, 0, -1))
-    text = cn.read_transcript(str(p), first, first + 115)
+    text = cn.read_transcript(str(p), first, first + 115, first + 120)
     assert "this call" in text and "still this call" in text and "morning" not in text
+    # A later call on the same site within a minute of this one's end is not this call's.
+    assert "next call" not in text
+    assert "next call" not in cn.call_text(str(p), first, first + 115, first + 120)
 
 
 # ---- the summary --------------------------------------------------------------------------------
@@ -263,8 +269,10 @@ def test_the_off_event_carries_the_calls_facts(monkeypatch):
                         {"t": 20.0, "who": "Screen", "text": "[screen changed]", "kind": "screen", "final": True},
                         {"t": 200.0, "who": "You", "text": "b", "final": True}])
     s.file, s.started, s.profile = "/x.md", 5.0, "p1"
+    s.ended_at, s.chat = 300.0, "s9"
     facts = s.ended_facts("closed", False)
     assert facts == {"reason": "closed", "hard": False, "file": "/x.md", "since": 5.0, "profile": "p1",
+                     "ended": 300.0, "chat": "s9",
                      "lines": 2, "first_t": 10.0, "last_t": 200.0, "speakers": ["Sina"]}
     # Who joined counts as there; "Someone", who left and the person do not.
     s.segments.extend([{"t": 210.0, "who": "Call", "text": "Ana joined", "event": "joined", "speaker": "Ana", "final": True},
@@ -298,3 +306,132 @@ def test_summarise_now_route_refuses_unknown_calls(monkeypatch, tmp_path):
 def test_stop_all_hard_is_no_call(hard, tmp_path):
     p = _transcript(tmp_path)
     assert cn.is_call(_off(p, hard=hard)) is (not hard)
+
+
+# ---- every end gets the chat's line (D1794) ------------------------------------------------------
+
+
+def test_a_short_call_gets_the_line_and_no_model_turn(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig()
+    rig.job.on_event(_off(p, span=30, lines=2))
+    assert rig.chat.sent == [] and rig.chat.created == []
+    assert rig.stored == [("s1", "short")] and rig.states == ["short"]
+    assert not os.path.exists(cn.notes_path(p))                # no notes file for a short call
+
+
+def test_two_short_calls_there_that_day_keep_their_own_ids(tmp_path):
+    p = _transcript(tmp_path)
+    ids = []
+    rig = _Rig()
+    rig.job.store = lambda sid, rec: ids.append(rec["id"]) or True
+    first = _off(p, span=30, lines=2)
+    second = dict(_off(p, span=30, lines=2), since=first["since"] + 3600)
+    rig.job.on_event(first)
+    rig.job.on_event(second)
+    assert len(ids) == 2 and ids[0] != ids[1]                   # the second never replaces the first
+
+
+def test_a_preference_going_off_gets_the_line_and_sends_nothing(tmp_path):
+    p = _transcript(tmp_path)
+    asked = []
+    rig = _Rig()
+    rig.job.questions = lambda vid: asked.append(vid) or []
+    rig.job.on_event(_off(p, hard=True))
+    assert rig.chat.sent == [] and rig.stored == [("s1", "off")] and asked == []
+
+
+def test_notes_off_gets_the_line_and_sends_nothing(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig(on=False)
+    rig.job.on_event(_off(p))
+    assert rig.chat.sent == [] and rig.stored == [("s1", "notes-off")]
+
+
+def test_no_chat_bound_and_too_short_is_told_to_the_live_view_only(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig(bound="")
+    rig.job.on_event(_off(p, span=10, lines=1))
+    assert rig.stored == [] and rig.states == ["short"] and rig.chat.created == []
+
+
+def test_the_chat_bound_when_listening_ended_wins_over_a_gone_tab(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig(bound="")
+    rig.job.on_event({**_off(p, span=10, lines=1), "chat": "s5"})
+    assert rig.stored == [("s5", "short")]
+
+
+def test_a_long_call_records_summarising_then_saved_with_its_chat(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig()
+    rig.chat.replies["s1"] = SUMMARY
+    rig.job.on_event(_off(p))
+    assert rig.stored[0] == ("s1", "summarising") and rig.stored[-1] == ("s1", "saved")
+    text = rig.chat.sent[0][1]
+    # The model sees where the files are (it can read them again later).
+    assert "transcript " + p in text and "notes " + cn.notes_path(p) in text
+
+
+def test_a_failed_summary_still_records_the_line_as_pending(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig()
+    rig.job.on_event(_off(p))                                  # never replies
+    assert rig.stored[-1] == ("s1", "pending")
+
+
+def test_a_new_chat_for_the_summary_gets_the_line(tmp_path):
+    p = _transcript(tmp_path)
+    rig = _Rig(bound="")
+    rig.chat.minted["e1"] = "s7"
+    rig.chat.replies["s7"] = SUMMARY
+    rig.job.on_event(_off(p))
+    assert ("s7", "summarising") in rig.stored and rig.stored[-1] == ("s7", "saved")
+
+
+# ---- a long call: parts, then the merge ---------------------------------------------------------
+
+
+def test_split_parts_cuts_at_lines_and_caps_what_is_sent(monkeypatch):
+    monkeypatch.setattr(cn, "MAX_TRANSCRIPT_CHARS", 100)
+    monkeypatch.setattr(cn, "PART_CHARS", 120)
+    monkeypatch.setattr(cn, "MAX_SEND_CHARS", 400)
+    text = "\n".join("- 10:00:%02d **Sina:** line %02d" % (i % 60, i) for i in range(40))
+    parts = cn.split_parts(text, "/c/t.md")
+    assert len(parts) > 1 and all(len(x) <= 120 for x in parts)
+    assert sum(len(x) for x in parts) < 400 + 120
+    joined = "\n".join(parts)
+    assert "line 00" in joined and "line 39" in joined and "/c/t.md" in joined and "line 20" not in joined
+    assert cn.split_parts("short", "/c/t.md") == ["short"] and cn.split_parts("", "/c") == []
+
+
+def test_a_long_call_is_summarised_in_parts_then_merged(tmp_path, monkeypatch):
+    monkeypatch.setattr(cn, "MAX_TRANSCRIPT_CHARS", 120)
+    monkeypatch.setattr(cn, "PART_CHARS", 100)
+    p = _transcript(tmp_path, lines=12)
+    rig = _Rig()
+    rig.chat.reply_after = lambda sid, needle: ("- points of " + needle) if "Part" in needle else SUMMARY
+    rig.job.on_event(_off(p))
+    sent = [t for _s, t in rig.chat.sent]
+    n = len(sent) - 1
+    assert n >= 2 and all("Part %d of %d" % (i + 1, n) in sent[i] for i in range(n))
+    assert "line 0" in sent[0] and "line 11" in sent[n - 1]
+    final = sent[-1]
+    assert "has ended" in final and "**Action items**" in final and "**Q&A**" in final
+    assert "Part 1:" in final and "points of Part 1 of" in final and "line 3" not in final
+    assert rig.states[-1] == "saved"
+
+
+def test_no_part_is_sent_once_a_preference_goes_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(cn, "MAX_TRANSCRIPT_CHARS", 120)
+    monkeypatch.setattr(cn, "PART_CHARS", 100)
+    p = _transcript(tmp_path, lines=12)
+    rig = _Rig()
+
+    def reply(sid, needle):
+        rig.on = False                                          # off after the first part
+        return "- some points here for the part"
+
+    rig.chat.reply_after = reply
+    rig.job.on_event(_off(p))
+    assert len(rig.chat.sent) == 1 and rig.states[-1] == "pending"

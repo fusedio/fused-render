@@ -1753,3 +1753,28 @@ def test_history_annotates_waited(agent, tmp_path, monkeypatch):
     ])
     tools = [s for t in turns for s in t.get("segments", []) if s["kind"] == "tool"]
     assert tools and tools[0]["waited"] == [1000.0, 3400.0]
+
+
+def test_history_carries_the_chats_call_lines_and_their_watermark(agent, tmp_path, monkeypatch):
+    """D1794: the server hands `_history` the ended-call reader
+    (`HISTORY_EXTRAS`); its lines and revision ride the answer."""
+    seen = []
+
+    def extras(sid, turns):
+        seen.append(sid)
+        return turns + [{"role": "call", "text": "Call on x · 1 min · [Transcript](/t.md)", "at": 1.0}], 3
+
+    monkeypatch.setattr(agent, "HISTORY_EXTRAS", extras)
+    target = tmp_path / "proj" / "page.html"
+    os.makedirs(target.parent, exist_ok=True)
+    target.write_text("<html></html>")
+    projects = tmp_path / "projects"
+    monkeypatch.setattr(agent, "PROJECTS", str(projects))
+    d = projects / agent._munge(str(target.parent))
+    os.makedirs(d, exist_ok=True)
+    (d / "sess1.jsonl").write_text(json.dumps(_t_user("hi")) + "\n")
+    out = agent._history(str(target), "sess1")
+    assert seen == ["sess1"] and out["turns"][-1]["role"] == "call" and out["transcript"]["calls"] == 3
+    monkeypatch.setattr(agent, "HISTORY_EXTRAS", lambda sid, turns: 1 / 0)
+    out = agent._history(str(target), "sess1")
+    assert "calls" not in out["transcript"] and all(t["role"] != "call" for t in out["turns"])

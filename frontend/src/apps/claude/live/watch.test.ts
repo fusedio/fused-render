@@ -36,6 +36,15 @@ describe("followDecision", () => {
     expect(followDecision(mark(), { ...same, size: 4001 }, 0).refresh).toBe(true);
   });
 
+  test("a new ended-call line refreshes though the transcript did not move", () => {
+    const same = { exists: true, mtime: 100, size: 4000, running: false };
+    // Absent on either side is 0.
+    expect(followDecision(mark(), { ...same, calls: 0 }, 0).refresh).toBe(false);
+    expect(followDecision(mark({ calls: 2 }), { ...same, calls: 2 }, 0).refresh).toBe(false);
+    expect(followDecision(mark(), { ...same, calls: 1 }, 0).refresh).toBe(true);
+    expect(followDecision(mark({ calls: 1 }), same, 0).refresh).toBe(true);
+  });
+
   test("OUR OWN ECHO is not somebody else's turn", () => {
     // The transcript is freshest right after a run this frame streamed, and
     // `session_liveness` still calls the session running for a few seconds

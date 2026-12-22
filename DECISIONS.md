@@ -6449,9 +6449,14 @@ Amends D1782.
 
 ## D1792: When a call's listening ends, its chat writes meeting notes and the app saves them beside the transcript (2026-12-23)
 Amends D1781.
+Amended by D1794.
 - **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
 - **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.
 
+## D1794: Every end of listening leaves a line with the call's files in its chat, and every chat knows where call files are (2026-12-23)
+Amends D1792.
+- **Decision.** All ends (Stop, tab closed, left the site or call page, the call ending on its page, a preference off) run one end path: capture stops, the transcript is completed (last words included, except after a preference turned off), then the call is recorded with the tab's chat (paths and facts, no text). That chat shows an app-written line "Call on <site> · <duration> · Transcript · Notes" with links that open the files, and a local outline whenever no summary exists. Summaries need 45 s and 3 lines; long calls are summarised in parts, then merged. Every chat's prompt names the calls folders, and a read-only calls_list tool lists the calls.
+- **Why.** Owner, 2026-12-23: "give the whole transcript … clickable from chat … summarize and show it"; after a real call, "the chat still does not recognize where the transcript is stored".
 ## D1795: A finished chat lets go of its browser tab (2026-12-22)
 Amends D1745.
 - **Decision.** Another chat drives a tab only while its turn runs or waits on a card, by the task list (`_chat_busy`); a chat the list does not have keeps the tab for 120 s after its last call, as before. So `browser_use_tab` may move a chat, on the person's word, to a tab a finished chat was started on or used; that chat is told on its next call and opens its own. The drive mark always comes off, also when the window did not answer the call that put it on.

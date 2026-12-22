@@ -389,6 +389,18 @@ export const Turn = memo(function Turn({
     // A one-liner for something that happened BESIDE the conversation: the
     // agent reading the app state on its own, a skill it reached for, the user
     // ending a turn (T:13718-13734).
+    // An ended call's line is markdown: its Transcript/Notes links are local
+    // files, which MarkdownView makes the app's own clickable file links.
+    if (turn.md) {
+      return (
+        <div className="turn note is-md">
+          <span className="eye" aria-hidden="true">
+            {turn.glyph === "\u260e" ? <Phone size={12} /> : turn.glyph}
+          </span>
+          <MarkdownView className="note-md" text={turn.text} enhance={false} />
+        </div>
+      );
+    }
     return (
       <div className="turn note">
         <span className="eye" aria-hidden="true">

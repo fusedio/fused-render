@@ -61,7 +61,10 @@ import {
 // copies' uuids as `aliases` (D1707), so a `?msg=` naming one still lands.
 export function historyToTurns(resp: HistoryResponse): Turn[] {
   const rows = Array.isArray(resp?.turns) ? resp.turns : [];
-  const last = rows.length - 1;
+  // The last CONVERSATION turn: an ended call's line merged in after the reply
+  // (agent.py `HISTORY_EXTRAS`) never takes the reply's stop note away.
+  let last = rows.length - 1;
+  while (last > 0 && rows[last]?.role === "call") last--;
   return rows.map((t: HistoryTurn, i: number): Turn => {
     if (t.role === "user") {
       return {
@@ -106,6 +109,16 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         ...(t.trigger ? { trigger: t.trigger } : {}),
         ...(typeof t.pre_tokens === "number" ? { preTokens: t.pre_tokens } : {}),
         ...(typeof t.post_tokens === "number" ? { postTokens: t.post_tokens } : {}),
+      };
+    }
+    // An ended call's line — a note, never the model's prose.
+    if (t.role === "call") {
+      return {
+        role: "note" as const,
+        key: t.uuid || "h:" + i,
+        text: t.text || "",
+        glyph: "\u260e" as const,
+        md: true as const,
       };
     }
     if (t.stopped && i !== last && typeof console !== "undefined") {

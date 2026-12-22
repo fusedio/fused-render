@@ -591,7 +591,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         return;
       case "call-notes":
         // The panel's live view keeps the ended call's line (D1792).
-        setCallNotes({ view: e.id, site: e.site, state: e.state, path: e.path, chat: e.chat });
+        setCallNotes({ view: e.id, site: e.site, state: e.state, path: e.path, transcript: e.transcript, chat: e.chat });
         if (e.state === "summarising" && e.chat && !this.summaryOpened.has(e.path)) {
           this.summaryOpened.add(e.path);
           this.host.callSummary?.(this.tabOf(e.id) ?? null, e.chat, e.shown);
