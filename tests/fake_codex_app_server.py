@@ -88,6 +88,12 @@ if "--exit-at-start" in ARGS:
     sys.exit(2)
 
 
+if "--log" in ARGS and os.path.exists(os.path.join(
+        os.path.dirname(ARGS[ARGS.index("--log") + 1]), "refuse-start")):
+    sys.stderr.write("error: refusing to start\n")
+    sys.exit(2)
+
+
 def _flag(name, default=None):
     if name in ARGS:
         i = ARGS.index(name)
@@ -101,6 +107,20 @@ REPLAY = int(_flag("--replay", "1"))
 WITH_TOOL = "--tool" in ARGS
 PERMS = int(_flag("--perms", "0"))
 EDIT = _flag("--edit")
+def _approved():
+    """`<server>|<tool>` of every `-c mcp_servers.<server>.tools={…}` override that approves it."""
+    import tomllib
+    out = set()
+    for i, a in enumerate(ARGS[:-1]):
+        key, _, value = ARGS[i + 1].partition("=")
+        if a == "-c" and key.startswith("mcp_servers.") and key.endswith(".tools"):
+            for name, row in tomllib.loads("t = " + value)["t"].items():
+                if row.get("approval_mode") == "approve":
+                    out.add(key.split(".")[1] + "|" + name)
+    return out
+
+
+APPROVED = _approved()
 ASK_MCP = _flag("--ask-mcp")       # a call of `<server>:<tool>` Codex asks approval for
 WITH_MCP = "--mcp" in ARGS
 WITH_WEB = "--web" in ARGS
@@ -394,7 +414,9 @@ def _asked_mcp(turn_id, policy):
             "arguments": {"ref": "sb1"}, "status": "inProgress", "result": None, "error": None}
     _item("item/started", turn_id, call)
     decision = "decline"
-    if policy != "never":
+    if server + "|" + tool in APPROVED:
+        decision = "accept"        # approval_mode = "approve": runs unasked in any policy
+    elif policy != "never":
         decision = _ask([("mcpServer/elicitation/request", {
             "threadId": THREAD_ID, "turnId": turn_id, "serverName": server, "mode": "form",
             "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],

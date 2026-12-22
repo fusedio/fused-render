@@ -1725,7 +1725,7 @@ def test_a_browser_call_raises_the_hosts_card(start):
     s.say("click")
     assert _wait_for(lambda: s.perm_requests())
     card = s.perm_requests()[0]
-    assert card["tool"] == "mcp__fused_render__browser_click" and card["input"]["ref"] == "sb1"
+    assert card["tool"] == "browser_click(ref: sb1)"      # the title names no server, so neither does the card
     s.decide(card["id"], decision="deny")
     s.wait_results(1)
     assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"

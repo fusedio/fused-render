@@ -1957,6 +1957,45 @@ def _listen_offered() -> bool:
     return bool(_browser_origin()) and os.environ.get("FUSED_RENDER_BROWSER_LISTEN") == "1"
 
 
+#: Stamped by agent.py for Codex, Gemini and OpenCode (`_LISTEN_CARD_ENV`).
+LISTEN_CARD_ENV = "FUSED_RENDER_LISTEN_NEEDS_CARD"
+#: A card's Allow is for the call it was raised for, which follows at once.
+LISTEN_CARD_FRESH_S = 60.0
+LISTEN_NO_CARD = ("Listening was not started, because no approval card was shown for it: ask the "
+                  "person to press the ear in the tab's bar.")
+
+
+def _listen_card() -> bool:
+    """Whether the person just allowed a card for starting to listen, spent
+    here so that one Allow is one start. The host leaves every card and its
+    answer in the run's perm dir, so this holds in any mode and after an
+    "always approve": no card, no start (browser_listen's consent rule,
+    D1781, D1814). Gemini titles a call with arguments by the tool alone, so
+    its card reads `browser_listen(on: true)`."""
+    tools = ("mcp__%s__%s" % (SERVER_NAME, LISTEN_TOOL), LISTEN_TOOL + "(on: true)")
+    try:
+        names = [n for n in os.listdir(PERM_DIR) if n.endswith(".req.json")]
+    except OSError:
+        return False
+    for name in names:
+        base = os.path.join(PERM_DIR, name[:-len(".req.json")])
+        try:
+            with open(base + ".req.json", encoding="utf-8") as fh:
+                req = json.load(fh)
+            if req.get("tool") not in tools \
+                    or str((req.get("input") or {}).get("on", True)).lower() == "false" \
+                    or time.time() - os.path.getmtime(base + ".res.json") > LISTEN_CARD_FRESH_S:
+                continue
+            with open(base + ".res.json", encoding="utf-8") as fh:
+                if json.load(fh).get("decision") != "allow":
+                    continue
+            os.close(os.open(base + ".used", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            return True
+        except (OSError, ValueError, AttributeError):
+            continue   # unanswered, unreadable or spent
+    return False
+
+
 def _handle_listen(name: str, args: dict) -> dict:
     """`browser_listen` / `browser_transcript` over `POST /api/browser/listen`.
     Text only: the model never receives audio (D1781)."""
@@ -1966,10 +2005,16 @@ def _handle_listen(name: str, args: dict) -> dict:
         body = {"op": "transcript"}
         if isinstance(args.get("since"), int):
             body["since"] = args["since"]
-    chat = _browser_chat()
-    refused = _refuse_no_approve(chat)
-    if refused:
-        return refused
+    needs_card = os.environ.get(LISTEN_CARD_ENV) == "1"
+    if needs_card:
+        chat = _browser_chat()
+        refused = _refuse_no_approve(chat)
+        if refused:
+            return refused
+        if body["op"] == "on" and not _listen_card():
+            return _error_result(LISTEN_NO_CARD)
+    else:
+        chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
     if chat:
         body["chat"] = chat
     try:

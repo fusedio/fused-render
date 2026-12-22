@@ -8,7 +8,6 @@
 // it going off clears every mark at once.
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
-import { agentLabel, defaultBackend, useAgentBackends } from "@platform/lib/agent-backends";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { listenOffered, type ListenMark } from "./browser-lib";
 
@@ -39,10 +38,8 @@ const WORDS: Record<ListenMark["state"], string> = {
 };
 
 export function ListenControl({ mark, disabled, onToggle }: { mark: ListenMark | null; disabled: boolean; onToggle: (on: boolean) => void }) {
-  // Named by the default agent, as the composer is (D1814).
-  useAgentBackends();
   if (!mark) {
-    const label = `Let ${agentLabel(defaultBackend())} listen to this call`;
+    const label = "Let Claude listen to this call";
     return (
       <button type="button" className="bar-ctl bar-ctl-icon" aria-label={label} data-hint={label} disabled={disabled} onClick={() => onToggle(true)}>
         <Ear {...ICON} />

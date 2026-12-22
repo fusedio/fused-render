@@ -95,7 +95,7 @@ class Session:
 
     def __init__(self, agent, tmp_path, resume=False, fake_args=(), env=None,
                  transcript_seed=None, cli_mode=None, messages=(),
-                 seed_bucket=None, host_cmd=None):
+                 seed_bucket=None, host_cmd=None, browser=False):
         import agent_roots  # importable once agent.py seeded the shared dir
         self.agent = agent
         # A resume names its thread; a fresh one learns it off the init row,
@@ -132,6 +132,13 @@ class Session:
         argv = [sys.executable, FAKE, "app-server", "--log", self.log,
                 "--check-echo", os.path.join(self.run_dir, "out.jsonl"),
                 "--dump-env", self.env_dump] + list(fake_args)
+        if browser:
+            # As `_codex_argv` leaves a run offered the browser tools (D1814).
+            with open(os.path.join(self.run_dir, "mcp.json"), "w") as fh:
+                json.dump({"mcpServers": {agent.PERMISSION_SERVER: {
+                    "env": {"FUSED_RENDER_BROWSER_ORIGIN": "http://x"}}}}, fh)
+            if cli_mode == "auto":
+                argv += agent._codex_auto_grant()
         req = {"agent": AGENT, "run_dir": self.run_dir, "file": self.cwd,
                "cwd": self.cwd, "pane": False, "cli_mode": cli_mode,
                "session_id": self._sid, "model": MODEL,
@@ -1496,7 +1503,7 @@ def _elicited(s):
     ({"decision": "deny"}, {"action": "decline", "content": None, "_meta": None})])
 def test_a_browser_call_raises_a_card_and_its_answer_goes_back(start, card, answer):
     """D1814: Codex asks approval for an MCP call as an elicitation; one for our own server is a card."""
-    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"])
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"], browser=True)
     s.say("click")
     assert _wait_for(lambda: s.perm_requests()), s.host_err()
     req = s.perm_requests()[0]
@@ -1505,10 +1512,15 @@ def test_a_browser_call_raises_a_card_and_its_answer_goes_back(start, card, answ
     s.decide(req["id"], **card)
     s.wait_results(1)
     assert [[a["result"] for a in rows] for rows in _elicited(s)] == [[answer]]
+    assert len(s.perm_requests()) == 1
 
 
-def test_another_servers_elicitation_is_still_refused_unseen(start):
-    s = start(fake_args=["--ask-mcp", "weather:echo"])
+@pytest.mark.parametrize("tool", ["weather:echo", "weather:browser_click", "fused_render:app_state",
+                                  "fused_render:terminal_send", "fused_render:terminal_read",
+                                  "fused_render:s3_read", "fused_render:canvas_screenshot"])
+def test_any_other_tools_elicitation_is_still_refused_unseen(start, tool):
+    """Another server's, and our own app tools that are not the browser's: no card, declined, as before D1814."""
+    s = start(fake_args=["--ask-mcp", tool], browser=True)
     s.say("click")
     s.wait_results(1)
     assert s.perm_requests() == []
@@ -1522,3 +1534,113 @@ def test_only_our_servers_tool_approval_is_ours_to_ask(host_mod):
     for other in ({"serverName": "x"}, {"_meta": None}, {"_meta": {"codex_approval_kind": "browser_auth"}},
                   {"message": "Name?"}):
         assert host_mod._own_tool_asked({**ask, **other}) == ""
+
+
+def test_with_the_browser_off_our_browser_tools_are_refused_too(start):
+    """The switch off is main: every elicitation is declined unseen."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"])
+    s.say("click")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert [[a["error"]["code"] for a in rows] for rows in _elicited(s)] == [[-32601]]
+
+
+def _mcp_calls(s):
+    """How each MCP call the fake made ended, in order."""
+    return [e["sent"]["params"]["item"]["status"] for e in s.fake()
+            if (e.get("sent") or {}).get("method") == "item/completed"
+            and e["sent"]["params"]["item"]["type"] == "mcpToolCall"]
+
+
+def _launches(s):
+    return len(s.sent_by_host("initialize"))
+
+
+CLICKS = ["--ask-mcp", "fused_render:browser_click"]
+
+
+def test_auto_runs_a_browser_call_unasked_on_its_grant(start):
+    s = start(fake_args=CLICKS, cli_mode="auto", browser=True)
+    s.say("click")
+    s.wait_results(1)
+    assert _mcp_calls(s) == ["completed"] and s.perm_requests() == [] and _elicited(s) == []
+    assert _launches(s) == 1
+
+
+def test_auto_never_starts_listening(start):
+    """`browser_listen` is not in the grant: Codex refuses it itself."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_listen"], cli_mode="auto", browser=True)
+    s.say("listen")
+    s.wait_results(1)
+    assert _mcp_calls(s) == ["failed"] and s.perm_requests() == []
+
+
+def test_a_card_that_lets_codex_decide_gives_the_held_message_the_grant(start):
+    """The next message was sent mid-turn, naming no mode: Codex is relaunched between the turns, on the same
+    thread, before it goes."""
+    s = start(fake_args=CLICKS, browser=True)
+    s.say("one")
+    assert _wait_for(lambda: s.perm_requests())
+    s.say("two")                                              # held: a turn is open
+    s.decide(s.perm_requests()[0]["id"], decision="allow", mode="auto")
+    s.wait_results(2)
+    assert _mcp_calls(s) == ["completed", "completed"] and len(s.perm_requests()) == 1
+    assert [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never"]
+    assert _launches(s) == 2
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [s.sid]
+    assert {r["session_id"] for r in s.out()} == {s.sid}
+    # Told once: no second init, no replayed history, and the pid on record is the one that is up.
+    assert [r["subtype"] for r in s.out() if r.get("subtype") == "init"] == ["init"]
+    assert [r["message"]["content"][0]["text"] for r in s.out() if r.get("type") == "user"
+            and r["message"]["content"][0].get("type") == "text"] == ["one", "two"]
+    os.kill(s.cli_pid(), 0)
+    s.say("three")                                            # and it stays up: no launch per turn
+    s.wait_results(3)
+    assert _launches(s) == 2
+
+
+def test_auto_picked_mid_turn_and_left_mid_turn_both_wait_for_the_turn(start):
+    s = start(fake_args=CLICKS + ["--block-until", "GATE"], browser=True)
+    # `--block-until` holds the FIRST turn open; the file is per session.
+    gate = os.path.join(s.cwd, "GATE")
+    s.say("one")
+    assert _wait_for(lambda: s.perm_requests())
+    s.decide(s.perm_requests()[0]["id"], decision="allow")
+    s.control("set_permission_mode", mode="auto")
+    s.say("two")
+    assert _wait_for(lambda: s.inbox_pending())
+    assert s.results() == []                                  # the running turn is not ended for it
+    open(gate, "w").close()
+    s.wait_results(2)
+    assert _mcp_calls(s) == ["completed", "completed"] and len(s.perm_requests()) == 1
+    s.control("set_permission_mode", mode="default")          # back to Ask: the grant goes before the next call
+    s.say("three")
+    assert _wait_for(lambda: len(s.perm_requests()) == 2), s.host_err()
+    s.decide(s.perm_requests()[1]["id"], decision="deny")
+    s.wait_results(3)
+    assert _mcp_calls(s)[-1] == "failed" and _launches(s) == 3
+    assert [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never", "untrusted"]
+
+
+def test_with_the_browser_off_a_mode_switch_never_relaunches(start):
+    s = start()
+    s.say("one")
+    s.wait_results(1)
+    s.control("set_permission_mode", mode="auto")
+    s.say("two")
+    s.wait_results(2)
+    assert _launches(s) == 1 and [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never"]
+
+
+def test_a_relaunch_that_fails_says_so_and_loses_no_message_silently(start):
+    s = start(fake_args=CLICKS, browser=True)
+    s.say("one")
+    assert _wait_for(lambda: s.perm_requests())
+    s.decide(s.perm_requests()[0]["id"], decision="allow")
+    s.wait_results(1)
+    s.agent  # the CLI is gone from disk by the time it is wanted again
+    open(os.path.join(s.run_dir, "refuse-start"), "w").close()
+    s.control("set_permission_mode", mode="auto")
+    s.say("two")
+    s.wait_results(2)
+    assert s.results()[-1]["is_error"] is True and s.inbox_pending() == []

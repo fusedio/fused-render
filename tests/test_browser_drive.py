@@ -1056,7 +1056,7 @@ def test_the_code_rule_is_in_the_tools_and_the_system_prompt(monkeypatch, tmp_pa
 
 
 CLICK = ("browser_click", {"ref": "sb1"}, {"op": "click", "ref": "sb1"})
-LISTEN = ("browser_listen", {"on": True}, {"op": "on"})
+LISTEN = ("browser_listen", {"on": False}, {"op": "off"})     # starting has its own rule, below
 TRANSCRIPT = ("browser_transcript", {}, {"op": "transcript"})
 
 
@@ -1069,7 +1069,8 @@ def _no_approve_call(tmp_path, stub, env=None, tool=CLICK):
     perm.mkdir(exist_ok=True)
     s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
                   env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
-                       "FUSED_RENDER_BROWSER_LISTEN": "1", "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
+                       "FUSED_RENDER_BROWSER_LISTEN": "1", "FUSED_RENDER_LISTEN_NEEDS_CARD": "1",
+                       "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
     try:
         s.initialize()
         res = s.call("tools/call", {"name": tool[0], "arguments": tool[1]})["result"]
@@ -1139,6 +1140,9 @@ def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monke
     assert server["env"].get("FUSED_RENDER_BROWSER_ORIGIN") == ("http://127.0.0.1:1777" if on else None)
     assert server["env"].get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if on else None)
     assert server["env"].get("FUSED_RENDER_BROWSER_LISTEN") == ("1" if on else None)
+    # Starting to listen needs a card of its own on these three; Copilot and Cursor are as they were.
+    assert server["env"].get("FUSED_RENDER_LISTEN_NEEDS_CARD") == (
+        "1" if on and backend not in ("copilot", "cursor") else None)
     if backend == "codex":
         # Its MCP config is argv, its prompt the host's developer instructions, both off this mcp.json. The
         # host never asks the switch again (another process, later).
@@ -1153,7 +1157,7 @@ def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monke
                                run_dir=str(run_dir))
         text = codex_host._Host._developer_instructions(host)
         assert ("mcp__fused_render__browser_open" in text) is on
-        assert ("call browser_listen there" in text) is on
+        assert ("call browser_listen there" in text) is on and ("press the ear" in text) is on
         return
     prompt, name = {
         "gemini": (run_dir / "gemini" / "GEMINI.md", "mcp_fused_render_browser_open"),
@@ -1180,28 +1184,37 @@ def test_codex_in_auto_names_only_the_browser_tools_as_approved(tmp_path, monkey
     monkeypatch.setattr(agent, "_codex_bin", lambda: "/bin/codex")
     argv = agent._codex_argv(str(tmp_path), False, mode, "", "", "", [], str(tmp_path))
     said = [a for a in argv if a.startswith("mcp_servers.fused_render.tools=")]
-    env = json.load(open(tmp_path / "mcp.json"))["mcpServers"]["fused_render"]["env"]
-    assert (env.get(agent._CODEX_AUTO_ENV) == "1") is granted and bool(said) is granted
+    assert bool(said) is granted
     if granted:
         tools = tomllib.loads("tools = " + said[0].split("=", 1)[1])["tools"]
-        assert set(tools) == set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,))
+        # Never the one that starts listening: that is the person's to allow.
+        assert set(tools) == set(ps.BROWSER_TOOLS + (ps.TRANSCRIPT_TOOL, ps.CALLS_TOOL))
         assert {json.dumps(t) for t in tools.values()} == {'{"approval_mode": "approve"}'}
 
 
-@pytest.mark.parametrize("host", ["gemini_host", "opencode_host"])
-def test_hosts_that_read_a_tool_off_its_title_know_every_browser_tool(host):
-    """Their titles name no server, so a name missing here draws its card as a stranger's (D1814)."""
-    import importlib
-
+def test_the_browser_roster_is_the_servers():
     from fused_render.claude_agent import permission_server as ps
 
-    mod = importlib.import_module("fused_render.claude_agent." + host)
-    assert set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,)) <= mod._FUSED_TOOLS
-    name, inp = mod._map_tool("other", "browser_type(ref: sb1, text: hi, all)", None, [], "")
-    assert name == "mcp__fused_render__browser_type" and (inp["ref"], inp["text"]) == ("sb1", "hi, all")
-    if host == "opencode_host":
-        name, inp = mod._map_tool("other", "fused_render_browser_click", {"ref": "sb1"}, [], "")
-        assert name == "mcp__fused_render__browser_click" and inp["ref"] == "sb1"
+    assert set(_agent().BROWSER_ROSTER) == set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,))
+
+
+def test_only_a_title_with_our_servers_name_is_drawn_as_ours(monkeypatch):
+    """D1814: another server (Playwright's, say) has a `browser_click` too. Gemini's title of a call with
+    arguments names no server: drawn as it came."""
+    from fused_render.claude_agent import gemini_host, opencode_host
+
+    def name(host, title):
+        return host._map_tool("other", title, None, [], "")[0]
+
+    assert name(gemini_host, "browser_click(ref: sb1)") == "browser_click(ref: sb1)"
+    assert name(gemini_host, "browser_back (fused_render MCP Server)") == "mcp__fused_render__browser_back"
+    assert name(gemini_host, "browser_back (playwright MCP Server)") == "playwright-browser_back"
+    # The browser switched off: nothing of ours is claimed.
+    assert name(opencode_host, "fused_render_browser_click") == "fused_render_browser_click"
+    monkeypatch.setattr(opencode_host, "_BROWSER_TOOLS", frozenset(_agent().BROWSER_ROSTER))
+    assert name(opencode_host, "fused_render_browser_click") == "mcp__fused_render__browser_click"
+    for foreign in ("browser_click", "playwright_browser_click", "browser_click(ref: e1)"):
+        assert name(opencode_host, foreign) == foreign
 
 
 def test_screenshot_description_says_only_when_needed():

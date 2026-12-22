@@ -169,9 +169,9 @@ _APPROVAL_KINDS = {"item/commandExecution/requestApproval": "command",
                    "item/fileChange/requestApproval": "file"}
 # An MCP tool call Codex wants approved arrives as an elicitation (0.163.0
 # source: `build_mcp_tool_approval_elicitation_request`), answered with
-# `{action, content, _meta}` instead of a decision word. Only a call of OUR OWN
-# tool server gets a card here (D1814: the browser tools ask as the chat's mode
-# asks); any other elicitation is still refused by the book.
+# `{action, content, _meta}` instead of a decision word. Only a browser or call
+# tool of OUR OWN server gets a card here (`agent.BROWSER_ROSTER`, D1814); any
+# other elicitation, our other tools' included, is refused by the book.
 _ELICITATION = "mcpServer/elicitation/request"
 _MCP_SERVER = "fused_render"
 _MCP_ASKED = re.compile(r'run tool "(?P<tool>[A-Za-z0-9_.-]+)"')
@@ -730,6 +730,15 @@ class _Host:
         self.model = str(req.get("model") or "")
         self.effort = str(req.get("effort") or "")
         self.mode = _fused_mode(req.get("cli_mode"))
+        # The browser tools (D1814): whether this run was offered them, and
+        # whether the CLI now up was launched with their Auto grant.
+        self.browser = bool(agent._stamped_env(self.run_dir).get("FUSED_RENDER_BROWSER_ORIGIN"))
+        grant = agent._codex_auto_grant()
+        self.argv = list(req["argv"])   # without the grant
+        self.granted = grant[1] in self.argv
+        if self.granted:
+            at = self.argv.index(grant[1])
+            del self.argv[at - 1:at + 1]
         # Managed requirements' allowed sets (None = unrestricted): from
         # `configRequirements/read` at handshake, or learned from a refusal.
         self.allowed_approvals = None
@@ -790,10 +799,7 @@ class _Host:
         self.tool_output = {}         # itemId -> streamed outputDelta text
         self.tools_done = set()       # itemIds whose tool_result is written
         self._ids = itertools.count(1)
-        peer.on_notification = self._on_notification
-        peer.on_request = self._on_request
-        peer.on_eof = self._on_eof
-        peer.start()
+        self._attach()
 
     # ------------------------------------------------------------ writers
 
@@ -891,12 +897,76 @@ class _Host:
         self._emit_tx(dict(self._notice_row(), isMeta=False, isSidechain=False))
         self.notice_pending = True
 
+    def _turn_mode(self) -> str:
+        """The mode a turn runs in: the stored one, except that Auto and the
+        browser tools' grant always go together (`_match_grant` makes them
+        meet before a turn; this holds where it could not): `never` without
+        the grant would refuse every browser call."""
+        if not self.browser or self.granted == (self.mode == "auto"):
+            return self.mode
+        return "auto" if self.granted else "default"
+
+    def _match_grant(self) -> bool:
+        """Before a turn: the CLI relaunched, on the same thread, when the
+        mode crossed into or out of Auto since it was launched, so that the
+        browser tools' grant matches (D1814). Here, between turns, because
+        every road a message takes ends here (a card's "let Codex decide", a
+        held or scheduled message that names no mode). No turn yet on a fresh
+        thread: nothing on disk to resume, and that turn runs in the mode it
+        was sent in (`_turn_mode`). False when Codex did not come back; the
+        failure is on record then."""
+        if not self.browser or self.granted == (self.mode == "auto") \
+                or not (self.resume or self.results):
+            return True
+        granted = self.mode == "auto"
+        try:
+            cli = _spawn_cli(self.agent, self.req, self.argv + (
+                self.agent._codex_auto_grant() if granted else []))
+        except Exception as exc:  # noqa: BLE001 — the CLI that is up goes on, in the mode it has
+            sys.stderr.write("codex_host: cannot relaunch codex: %r\n" % (exc,))
+            return True
+        old_cli, old_peer, old_registry = self.cli, self.peer, self.registry_path
+        old_peer.on_notification = lambda method, params: None
+        old_peer.on_request = lambda rid, method, params: None
+        old_peer.on_eof = lambda: None
+        with self.lock:
+            # The new pid is on record before the old one ends: a reader never
+            # finds the session dead in between.
+            self.cli, self.peer, self.granted = cli, _Peer(cli), granted
+            self.registry_path = os.path.join(os.path.dirname(old_registry), "%d.json" % cli.pid)
+            _write_pid(self.agent, self.run_dir, cli)
+            self._write_registry("busy")
+        for end in (lambda: old_cli.stdin.close(), lambda: os.remove(old_registry)):
+            try:
+                end()
+            except OSError:
+                pass
+        try:
+            old_cli.wait(timeout=_EXIT_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            old_cli.kill()
+            old_cli.wait()
+        self._attach()
+        if self.handshake(again=True):
+            return True
+        try:
+            cli.kill()
+        except OSError:
+            pass
+        return False
+
+    def _attach(self) -> None:
+        self.peer.on_notification = self._on_notification
+        self.peer.on_request = self._on_request
+        self.peer.on_eof = self._on_eof
+        self.peer.start()
+
     def _policy(self) -> tuple:
         """(approvalPolicy, sandbox string) for the stored mode (D5), clamped
         to what managed requirements allow: the first allowed value down the
         mode's ladder. A set nothing on the ladder is in leaves the mode's own
         value — the server's refusal then says why, in its own words."""
-        policy, sandbox = _MODE_POLICY[self.mode]
+        policy, sandbox = _MODE_POLICY[self._turn_mode()]
         return (_clamp(policy, _APPROVAL_LADDER[policy], self.allowed_approvals),
                 _clamp(sandbox, _SANDBOX_LADDER[sandbox], self.allowed_sandboxes))
 
@@ -945,7 +1015,7 @@ class _Host:
         the chosen mode sends — so an Auto that still asks, or an Ask that
         cannot write, is explained once, not discovered. Again only when the
         clamped pair changes (a mode switch). Caller holds the lock."""
-        want = _MODE_POLICY[self.mode]
+        want = _MODE_POLICY[self._turn_mode()]
         got = self._policy()
         if got == want or got == self.policy_noted:
             return
@@ -1562,14 +1632,16 @@ class _Host:
 
     def _on_request(self, rid, method: str, params: dict) -> None:
         kind = _APPROVAL_KINDS.get(method)
-        if method == _ELICITATION and _own_tool_asked(params):
+        if method == _ELICITATION and self.browser \
+                and _own_tool_asked(params) in self.agent.BROWSER_ROSTER:
             kind = "mcp"
         if kind:
             threading.Thread(target=self._serve_permission,
                              args=(rid, kind, params), daemon=True).start()
             return
         # D4: `item/permissions/requestApproval`, `item/tool/requestUserInput`,
-        # any other `mcpServer/elicitation/request`, `item/tool/call`,
+        # any other `mcpServer/elicitation/request` (`app_state`,
+        # `terminal_*`, the S3 tools, a foreign server's), `item/tool/call`,
         # `account/chatgptAuthTokens/refresh`, the v1 `applyPatchApproval` /
         # `execCommandApproval` (answering those would need the v1 words —
         # invariant 14) and anything newer: refused by the book, which Codex
@@ -1822,6 +1894,8 @@ class _Host:
                 if hold:
                     held += 1
                     continue
+                if not self._match_grant():
+                    return 0          # Codex is gone; the row was retired with the failure
             # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
             # entry. `_unqueue` removes an undrained one from `inbox/`; if that
             # wins, the rename fails here and the line is never sent.
@@ -1930,9 +2004,10 @@ class _Host:
             sys.stderr.write("codex_host: no developer instructions: %r\n" % (exc,))
             return ""
 
-    def handshake(self) -> bool:
+    def handshake(self, again: bool = False) -> bool:
         """`initialize` → `initialized` → `thread/start` | `thread/resume`.
-        False (with the failure already written as a result row) when Codex
+        `again`: a relaunched CLI taking up this host's own thread
+        (`_match_grant`), whose rows are all written. False (with the failure already written as a result row) when Codex
         never came up.
 
         `initialized` goes out after the `initialize` reply and BEFORE any
@@ -1946,13 +2021,14 @@ class _Host:
         self.peer.notify("initialized")
         self._read_requirements()
         instructions = self._developer_instructions()
-        step = "thread/resume" if self.resume else "thread/start"
+        resume = self.resume or again
+        step = "thread/resume" if resume else "thread/start"
         for attempt in (0, 1):
             policy, sandbox = self._policy()
             params = {"cwd": self.cwd, "approvalPolicy": policy, "sandbox": sandbox}
             if instructions:
                 params["developerInstructions"] = instructions
-            if self.resume:
+            if resume:
                 params["threadId"] = self.sid
             elif self.model:
                 params["model"] = self.model
@@ -1966,6 +2042,8 @@ class _Host:
             if attempt or not self._learn_refusal(
                     str(rpc.error.get("message") or "")):
                 return self._handshake_failed(step, rpc)
+        if again:
+            return True
         reply = rpc.result if isinstance(rpc.result, dict) else {}
         thread = reply.get("thread") if isinstance(reply.get("thread"), dict) else {}
         if not self.model:
@@ -2192,6 +2270,29 @@ class _Host:
                 pass
 
 
+def _spawn_cli(agent, req: dict, argv: list):
+    """`codex app-server`, with Codex's env, not Claude's (§3): the
+    `CLAUDE_CODE_*` switches stripped, `CODEX_HOME` left exactly as found (it
+    is where the credential lives), the fused CLI first on PATH. No chat id:
+    there is no shell-prefix mirror for Codex (D9)."""
+    env = agent._spawn_env("", backend=BACKEND)
+    err_fh = _append_private(os.path.join(req["run_dir"], "err.log"))
+    try:
+        return subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
+    except Exception as exc:  # noqa: BLE001
+        err_fh.write(str(exc).encode("utf-8", "replace"))
+        raise
+    finally:
+        err_fh.close()
+
+
+def _write_pid(agent, run_dir: str, cli) -> None:
+    with agent._private_open(os.path.join(run_dir, "pid")) as f:
+        f.write(str(cli.pid))
+
+
 def main() -> None:
     _enable_faulthandler()
     if hasattr(os, "setsid"):
@@ -2212,26 +2313,12 @@ def main() -> None:
         return
     agent = _load_agent(req["agent"])
     agent._APP_PYTHON = req.get("app_python", "")
-    argv = list(req["argv"])
-    # Codex's env, not Claude's (§3): the `CLAUDE_CODE_*` switches stripped,
-    # `CODEX_HOME` left exactly as found (it is where the credential lives),
-    # the fused CLI first on PATH. No chat id: there is no shell-prefix
-    # mirror for Codex (D9).
-    env = agent._spawn_env("", backend=BACKEND)
-
-    err_fh = _append_private(os.path.join(run_dir, "err.log"))
     try:
-        cli = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
-    except Exception as exc:  # noqa: BLE001
-        err_fh.write(str(exc).encode("utf-8", "replace"))
+        cli = _spawn_cli(agent, req, list(req["argv"]))
+    except Exception:  # noqa: BLE001 — said in err.log
         return
-    finally:
-        err_fh.close()
 
-    with agent._private_open(os.path.join(run_dir, "pid")) as f:
-        f.write(str(cli.pid))
+    _write_pid(agent, run_dir, cli)
     with agent._private_open(os.path.join(run_dir, "host.json")) as f:
         json.dump({
             "pid": os.getpid(),

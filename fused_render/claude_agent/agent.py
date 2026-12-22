@@ -2998,6 +2998,9 @@ def _browser_note(backend: str = "", listen: "bool | None" = None) -> str:
                "and reply in one short line; then answer questions about "
                "the call from browser_transcript, with a screenshot only when they ask about what "
                "is on screen. Only listen and show them things, never speak or post in the call."
+               # Starting needs a card there (D1814), and Codex's own refusal does not say what to do.
+               + (" If starting to listen is refused, ask them to press the ear in the tab's bar."
+                  if backend in ("codex", "gemini", "opencode") else "")
                if (_listen_tools_supported() if listen is None else listen) else ""))
 
 
@@ -3105,16 +3108,15 @@ S3_CALL_CEILING = 180.0
 # sentence instead of Codex's timeout. OpenCode is not raised, as above.
 BROWSER_CALL_CEILING = 120.0
 # Every browser and call tool (permission_server's rosters, pinned equal by a
-# test). Codex's `never` policy REFUSES a tool call that would need asking
-# instead of running it (0.163.0 source, `maybe_request_mcp_tool_approval`), so
-# a run spawned in Auto names these as approved, one by one, never the whole
-# server (D1814). Spawn-time only: `_set_mode` starts the session afresh when
-# the mode no longer matches this stamp.
+# test).
 BROWSER_ROSTER = tuple("browser_" + op for op in (
     "read", "open", "find", "click", "type", "select", "press", "scroll", "hover", "back",
     "forward", "wait", "highlight", "screenshot", "click_at", "tabs", "use_tab", "show",
     "listen", "transcript")) + ("calls_list",)
-_CODEX_AUTO_ENV = "FUSED_RENDER_BROWSER_PREAPPROVED"
+# Codex, Gemini and OpenCode: `browser_listen` starts only on a card the person
+# allowed for that call (permission_server `_listen_card`), since in Auto, or
+# after an "always", these agents run a call with no card (D1814).
+_LISTEN_CARD_ENV = {"FUSED_RENDER_LISTEN_NEEDS_CARD": "1"}
 
 
 def _canvases_pref() -> bool:
@@ -6886,6 +6888,18 @@ def _toml_inline(value) -> str:
     return json.dumps(str(value), ensure_ascii=False)
 
 
+def _codex_auto_grant() -> list:
+    """The `-c` pair that approves the browser and call tools of a Codex
+    process, for Auto only (D1814). Codex's `never` policy REFUSES a tool call
+    that would need asking instead of running it (0.163.0 source,
+    `maybe_request_mcp_tool_approval`), so they are named one by one, never the
+    whole server, and never `browser_listen`, whose start is the person's to
+    allow. A launch-time grant: codex_host adds or drops it by relaunching its
+    CLI between turns (`_match_grant`)."""
+    return ["-c", f"mcp_servers.{PERMISSION_SERVER}.tools=" + _toml_inline(
+        {t: {"approval_mode": "approve"} for t in BROWSER_ROSTER if t != "browser_listen"})]
+
+
 def _codex_argv(run_dir: str, pane: bool, cli_mode: str | None,
                 session_id: str, model: str, effort: str,
                 extra_read_dirs: list | None, file: str) -> list:
@@ -6924,20 +6938,16 @@ def _codex_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # off this run's mcp.json (`_s3_stamped`), never the pref again.
     s3 = _s3_tools_supported()
     browser = _browser_tools_supported()   # read back the same way (D1814)
-    auto = browser and cli_mode == "auto"
     if pane or _terminal_tools_supported() or canvas or browser:
         with open(_write_mcp_config(run_dir, pane, approve=False,
                                     canvas=canvas, s3=s3,
                                     chat_id=session_id, browser=browser,
-                                    extra_env={_CODEX_AUTO_ENV: "1"} if auto else None),
+                                    extra_env=_LISTEN_CARD_ENV if browser else None),
                   encoding="utf-8") as fh:
             server = json.load(fh)["mcpServers"][PERMISSION_SERVER]
         prefix = f"mcp_servers.{PERMISSION_SERVER}."
         for key in ("command", "args", "env"):
             cmd += ["-c", prefix + key + "=" + _toml_inline(server[key])]
-        if auto:
-            cmd += ["-c", prefix + "tools=" + _toml_inline(
-                {t: {"approval_mode": "approve"} for t in BROWSER_ROSTER})]
         ceiling = max(_canvas_shot_ceiling() + 60 if canvas else 0,
                       S3_CALL_CEILING if s3 else 0,
                       BROWSER_CALL_CEILING if browser else 0)
@@ -6947,6 +6957,8 @@ def _codex_argv(run_dir: str, pane: bool, cli_mode: str | None,
             # sentence (D1471, F8). A large S3 range read on a slow link gets
             # room too (`S3_CALL_CEILING`).
             cmd += ["-c", prefix + "tool_timeout_sec=%.1f" % ceiling]
+        if browser and cli_mode == "auto":
+            cmd += _codex_auto_grant()
     return cmd
 
 
@@ -7070,7 +7082,8 @@ def _gemini_argv(run_dir: str, pane: bool, cli_mode: str | None,
     canvas = _canvas_of(file)
     if pane or _terminal_tools_supported() or canvas or browser:
         _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3,
-                          chat_id=session_id, browser=browser)
+                          chat_id=session_id, browser=browser,
+                          extra_env=_LISTEN_CARD_ENV if browser else None)
     return cmd
 
 
@@ -7183,6 +7196,10 @@ def _opencode_argv(run_dir: str, pane: bool, cli_mode: str | None,
     with _private_open(os.path.join(ctx, _OPENCODE_SPAWN_FILE)) as fh:
         json.dump({"model": model or "", "mode": mode,
                    "instructions": os.path.join(ctx, "AGENTS.md"),
+                   # The tools the modes that ask must ask for (D1814): an MCP
+                   # tool the config does not name runs with no card.
+                   **({"ask_tools": [f"{PERMISSION_SERVER}_{t}" for t in BROWSER_ROSTER]}
+                      if browser else {}),
                    # A canvas session's screenshot outlasts OpenCode's own MCP
                    # call ceiling: the config's global one is raised above it
                    # (`_opencode_env`; D1471). Never raised for the S3
@@ -7193,7 +7210,8 @@ def _opencode_argv(run_dir: str, pane: bool, cli_mode: str | None,
     canvas = _canvas_of(file)
     if pane or _terminal_tools_supported() or canvas or browser:
         _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3,
-                          chat_id=session_id, browser=browser)
+                          chat_id=session_id, browser=browser,
+                          extra_env=_LISTEN_CARD_ENV if browser else None)
     return cmd
 
 
@@ -7921,6 +7939,7 @@ def _opencode_env(env: dict, run_dir: str = "") -> None:
         mode=str(facts.get("mode") or "default"),
         instructions_path=str(facts.get("instructions") or "") or None,
         local=local, origin=origin, key=key,
+        ask_tools=[t for t in facts.get("ask_tools") or [] if isinstance(t, str)],
         mcp_timeout_ms=int(facts.get("mcp_timeout_ms") or 0) or None))
 
 
@@ -10054,9 +10073,8 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
     True}` (Copilot `acceptEdits` is an argv grant: the session is ended and
     the caller's next send starts it afresh) or `{"ok": True, "mode":
     page_mode}`. An unknown mode reads as `DEFAULT_PERMISSION_MODE`, as in
-    `_start`. Codex respawns here only for its browser tools
-    (`_codex_mode_needs_spawn`): every mode is a per-turn policy pair its
-    host stores off this same control request (CODEX D5)."""
+    `_start`. Codex never respawns here: every mode is a per-turn policy
+    pair its host stores off this same control request (CODEX D5)."""
     run_dir = os.path.join(RUNS, run_id)
     if _bad_id(run_id) or not os.path.isdir(run_dir):
         return {"error": "no such run"}
@@ -10093,9 +10111,6 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
                          + _BACKEND_LABELS.get(backend, backend),
                 "reason": "unsupported", "backend": backend}
     cli_mode = _backend_mode(backend, PERMISSION_MODES[page_mode])
-    if backend == "codex" and _codex_mode_needs_spawn(run_dir, cli_mode):
-        _cancel(run_id, interrupt_first=False)
-        return {"respawn": True}
     if cli_mode != host.get("mode", ""):
         if backend == "opencode":
             # The mode is the injected config's `permission` block, fixed
@@ -10113,19 +10128,6 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
         _write_control_request(run_dir, "set_permission_mode", mode=cli_mode)
         _record_host_mode(run_dir, cli_mode)
     return {"ok": True, "mode": page_mode}
-
-
-def _codex_mode_needs_spawn(run_dir: str, cli_mode) -> bool:
-    """Whether a live Codex session offered the browser tools was spawned for
-    the other side of Auto (`_CODEX_AUTO_ENV`): their approval is a spawn-time
-    grant, Copilot's `acceptEdits` road (D1814). Leaving Auto always needs it,
-    else the calls would go on unasked; entering Auto waits for the turn to
-    end, since the tools only go unused until then."""
-    env = _stamped_env(run_dir)
-    if not env.get("FUSED_RENDER_BROWSER_ORIGIN"):
-        return False
-    granted = env.get(_CODEX_AUTO_ENV) == "1"
-    return granted != (cli_mode == "auto") and (granted or not _turn_state(run_dir)[0])
 
 
 def _record_host_mode(run_dir: str, cli_mode) -> None:

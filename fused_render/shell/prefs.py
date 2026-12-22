@@ -1472,7 +1472,8 @@ def _prefs_response() -> dict:
         # Under Browser: remember voices (`browser_listen_voices_enabled`;
         # off by default, D1798) and call lookups' model (D1800).
         "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
-        # `available`: a lookup's breakout runs on Claude only (D1814).
+        # `available`: a lookup's breakout runs on Claude only, so not with
+        # Claude switched off (D1814).
         "browser_call_lookup": {"model": browser_call_lookup_model(), "available": _call_lookups_available()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},

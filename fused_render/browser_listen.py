@@ -2506,16 +2506,24 @@ class Refused(Exception):
 def _candidate_tabs(main, chat: str) -> list:
     """The tabs a chat's listen call may mean, best first: the tab it is
     bound to or was started on (`browser_drive`'s rule, D1745), then the tab
-    on screen."""
+    on screen, never another chat's. A chat whose tab was closed or taken is
+    refused until it has one again, as for the drive tools (D1765)."""
     from fused_render import browser_drive as drive
 
+    try:
+        own = [drive._bound_tab(main, chat, "read"), drive._chat_tab(main, chat)]
+    except drive.Refused as exc:
+        raise Refused(str(exc), exc.status) from None
+    if not any(own) and chat in drive._LOST:
+        raise Refused(drive.GONE, 409)
+    try:
+        front = drive._find_tab(main)
+    except drive.Refused:
+        front = None
+    if front is not None and drive._another_chats(front, chat):
+        front = None
     out = []
-    for find in (lambda: drive._bound_tab(main, chat, "read"), lambda: drive._chat_tab(main, chat),
-                 lambda: drive._find_tab(main)):
-        try:
-            tab = find()
-        except drive.Refused:
-            tab = None
+    for tab in (*own, front):
         if tab is not None and all((t.owner, t.vid) != (tab.owner, tab.vid) for t in out):
             out.append(tab)
     return out

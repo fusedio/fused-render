@@ -539,7 +539,7 @@ export const DRIVEN_PHRASE = "A chat is using this tab";
 
 /** What a tab Claude listens to says of it: its strip outline's caption
  *  (D1781 / SPEC BT-26), the twin of `DRIVEN_PHRASE`. */
-export const listeningPhrase = (agent: string): string => `${agent} is listening to this tab`;
+export const LISTENING_PHRASE = "Claude is listening to this tab";
 
 /** Listen is offered only while the Browser switch is on (D1801, SPEC
  *  BT-26): the ear, the pill, the strip's mark and the panel's row all

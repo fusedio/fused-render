@@ -65,23 +65,18 @@ def default_id() -> str:
 
 def helper_id() -> str:
     """The agent a background model call that belongs to no chat runs on (the
-    browser's pills, a call's triage; D1814): Claude while it is on, as those
-    helpers were built on, else `default_id()`. A person whose Claude is on but
-    known to be missing or signed out (the cached health, never a probe) and
-    who has another agent on gets that one."""
-    chosen = default_id()
-    ids = enabled_ids()
-    if DEFAULT not in ids:
-        return chosen
-    others = [b for b in ids if b != DEFAULT]
-    if others:
-        try:
-            health = CLAUDE.health_cached() if CLAUDE.health_cached is not None else None
-        except Exception:  # noqa: BLE001 - unknown health reads as fine
-            health = None
-        if isinstance(health, dict) and (health.get("found") is False or health.get("signed_in") is False):
-            return chosen if chosen != DEFAULT else others[0]
-    return DEFAULT
+    browser's pills, a call's triage; D1814), or "" for none. Claude while it
+    is switched on, as those helpers were built, whatever its health says; else
+    the person's default agent, and no other: what these calls carry (a call's
+    words, page and chat titles) goes only to an agent the person chose. ""
+    when `/api/ai` cannot run that agent (OpenCode, Cursor)."""
+    if is_enabled(DEFAULT):
+        return DEFAULT
+    from fused_render.server.common import AI_AGENT_PROVIDERS
+    from fused_render.shell import prefs
+
+    wanted = prefs.default_backend()
+    return wanted if is_enabled(wanted) and wanted in AI_AGENT_PROVIDERS else ""
 
 
 def disabled_error(backend_id: str) -> dict:
