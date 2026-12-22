@@ -1582,26 +1582,55 @@ def test_browser_linux_flag_follows_native_windows(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["browser"]["linux"] is False
 
 
-def test_browser_listen_flag_follows_the_engine_and_the_recogniser(tmp_path, monkeypatch):
-    """Settings' call rows (D1810): only with Browser on, the engine on disk
-    and a recogniser that runs here; never asked otherwise."""
+def test_browser_listen_flag_says_yes_no_or_not_known_yet(tmp_path, monkeypatch):
+    """Settings' call rows (D1810): the server's own word, null while the
+    recogniser has not answered; never waited for, never asked with Browser
+    off."""
     from fused_render import browser_caps
 
     client, _home = _client(tmp_path, monkeypatch)
-    asked = []
-    can = {"rec": True, "engine": "ready"}
-    monkeypatch.setattr(browser_caps, "recogniser_runs", lambda wait_s=0: asked.append(1) or can["rec"])
-    monkeypatch.setattr(prefs_mod, "_chromium_windows_state", lambda: {
-        "enabled": True, "available": True, "engine": {"state": can["engine"]}, "stale_windows": 0})
+    asked, rec = [], [None]
+    monkeypatch.setattr(browser_caps, "recogniser_runs", lambda then=None: asked.append(1) or rec[0])
+    monkeypatch.setattr(prefs_mod, "chromium_engine_in_use", lambda: True)
     listens = lambda: client.get("/api/prefs").json()["browser"]["listen"]  # noqa: E731
     assert listens() is False and asked == []       # Browser is off
     prefs_mod.write_pref(prefs_mod.BROWSER_KEY, True)
-    assert listens() is True
-    can["rec"] = False
-    assert listens() is False
-    asked.clear()
-    can.update(rec=True, engine="missing")
-    assert listens() is False and asked == []
+    assert listens() is None
+    for rec[0] in (True, False):
+        assert listens() is rec[0]
+
+
+def test_the_engine_is_in_use_only_in_an_app_showing_windows(monkeypatch):
+    from fused_render import chromium
+
+    state = {"available": True, "enabled": True}
+    monkeypatch.setattr(prefs_mod, "_native_windows_state", lambda: state)
+    monkeypatch.setattr(chromium, "status", lambda: {"state": chromium.READY})
+    assert prefs_mod.chromium_engine_in_use() is True
+    for key in state:
+        monkeypatch.setitem(state, key, False)
+        assert prefs_mod.chromium_engine_in_use() is False
+        monkeypatch.setitem(state, key, True)
+    monkeypatch.setattr(chromium, "status", lambda: {"state": chromium.MISSING})
+    assert prefs_mod.chromium_engine_in_use() is False
+
+
+def test_stored_voices_are_said_whatever_the_voices_switch_says(tmp_path, monkeypatch):
+    """The row with their Forget stays reachable (D1810); nothing is looked
+    for with Browser off (D1803)."""
+    from fused_render.shell import browser_profiles
+
+    client, _home = _client(tmp_path, monkeypatch)
+    folder = tmp_path / "Personal"
+    (folder / "calls").mkdir(parents=True)
+    monkeypatch.setattr(browser_profiles, "_live_rows", lambda: [{"path": str(folder)}])
+    stored = lambda: client.get("/api/prefs").json()["browser_listen_voices"]["stored"]  # noqa: E731
+    prefs_mod.write_pref(prefs_mod.BROWSER_KEY, True)
+    assert stored() is False
+    (folder / "calls" / "voices.json").write_text("{}")
+    assert stored() is True
+    prefs_mod.write_pref(prefs_mod.BROWSER_KEY, False)
+    assert stored() is False
 
 
 #: Every feature the one Browser switch carries (D1801).
@@ -1628,7 +1657,7 @@ def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monk
     for gone in ("browser_tabs", "browser_learn", "browser_pills", "browser_listen", "browser_calls",
                  "browser_live_pills", "browser_call_answers", "browser_call_notes"):
         assert gone not in got
-    assert got["browser_listen_voices"] == {"enabled": False}
+    assert got["browser_listen_voices"] == {"enabled": False, "stored": False}
     assert got["browser_call_lookup"] == {"model": "smarter"}
     bad = client.put("/api/prefs", json={"browser_enabled": "yes"}, headers=FUSED)
     assert bad.status_code == 400 and "browser_enabled" in bad.json()["error"]

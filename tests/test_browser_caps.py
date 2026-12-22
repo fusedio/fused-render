@@ -54,15 +54,25 @@ def test_importing_it_pulls_in_no_listening_code():
 
 @pytest.fixture
 def fresh(monkeypatch):
-    monkeypatch.setattr(bc, "_known", False)
-    monkeypatch.setattr(bc, "_asking", None)
+    monkeypatch.setattr(bc, "_known", None)
+    monkeypatch.setattr(bc, "_asking", False)
+    monkeypatch.setattr(bc, "_waiting", [])
 
 
 def _rec(problem):
     return type("Rec", (), {"problem": staticmethod(problem)})
 
 
-def test_the_recogniser_is_asked_on_a_thread_and_the_last_word_kept(monkeypatch, fresh):
+def _answer(monkeypatch, problem):
+    """The probe's answer, waited for."""
+    monkeypatch.setitem(browser_listen.FACTORIES, "recognizer", _rec(problem))
+    told, got = threading.Event(), []
+    assert bc.recogniser_runs(then=lambda now: (got.append(now), told.set())) is None
+    assert told.wait(30)
+    return got[0]
+
+
+def test_the_recogniser_is_asked_on_a_thread_and_nobody_waits(monkeypatch, fresh):
     gate, seen, answers = threading.Event(), [], []
 
     def slow():
@@ -71,21 +81,87 @@ def test_the_recogniser_is_asked_on_a_thread_and_the_last_word_kept(monkeypatch,
 
     monkeypatch.setitem(browser_listen.FACTORIES, "recognizer", _rec(slow))
     told = threading.Event()
-    # Not known yet: said "no" at once, never waited for.
-    assert bc.recogniser_runs(then=lambda now: (answers.append(now), told.set())) is False
+    assert bc.recogniser_runs(then=lambda now: (answers.append(now), told.set())) is None
+    assert bc.recogniser_runs() is None     # still asking: not a second probe
     gate.set()
     assert told.wait(30) and answers == [True]
-    assert seen and seen[0] is not threading.current_thread()
-    # It stopped working (its model removed): the last word, then the new one.
-    monkeypatch.setitem(browser_listen.FACTORIES, "recognizer", _rec(lambda: "gone"))
-    assert bc.recogniser_runs(wait_s=30) is False
+    assert len(seen) == 1 and seen[0] is not threading.current_thread()
+    assert bc.recogniser_runs(then=answers.append) is True and answers == [True]
 
 
-def test_a_probe_that_raises_cannot_listen(monkeypatch, fresh):
+def test_a_refusal_is_kept_and_never_asked_again(monkeypatch, fresh):
+    """In a checkout asking can compile the helper: once per process."""
+    asked = []
+    assert _answer(monkeypatch, lambda: asked.append(1) or "the build failed") is False
+    assert [bc.recogniser_runs() for _ in range(5)] == [False] * 5 and asked == [1]
+
+
+def test_a_probe_that_raises_is_a_warned_no(monkeypatch, fresh, caplog):
     def boom():
         raise RuntimeError("no")
 
-    monkeypatch.setitem(browser_listen.FACTORIES, "recognizer", _rec(boom))
-    assert bc.recogniser_runs(wait_s=30) is False
-    monkeypatch.setitem(browser_listen.FACTORIES, "recognizer", _rec(lambda: None))
-    assert bc.recogniser_runs(wait_s=30) is True
+    with caplog.at_level("WARNING", logger=bc.__name__):
+        assert _answer(monkeypatch, boom) is False
+    assert any(r.levelname == "WARNING" and r.exc_info for r in caplog.records)
+    assert bc.recogniser_runs() is False
+
+
+# ---- the server's own word (/api/config) ------------------------------------------
+
+@pytest.fixture
+def machine(monkeypatch):
+    """This server's app, as (Browser on, Linux windows, Mac engine)."""
+    from fused_render.shell import prefs
+
+    asked = []
+
+    def be(on=True, linux=False, mac=False, drive=None, rec=True):
+        monkeypatch.setattr(prefs, "browser_enabled", lambda: on)
+        monkeypatch.setattr(prefs, "browser_tabs_on_linux", lambda: linux)
+        monkeypatch.setattr(prefs, "chromium_engine_in_use", lambda: mac)
+        monkeypatch.setattr("fused_render.browser_drive.available", lambda: drive)
+        monkeypatch.setattr(bc, "recogniser_runs", lambda then=None: asked.append(1) or rec)
+        return asked
+
+    return be
+
+
+def test_the_mac_apps_server_says_what_its_engine_can(machine):
+    machine(mac=True)
+    assert bc.server_caps() == ALL and bc.server_listens() is True
+    machine(mac=True, rec=False)
+    assert bc.server_caps() == {**ALL, "listen": False} and bc.server_listens() is False
+    machine(mac=True, rec=None)         # not known yet
+    assert bc.server_caps() == {**ALL, "listen": False} and bc.server_listens() is None
+    machine(mac=True, drive="not in the app")
+    assert bc.server_caps()["drive"] is False
+
+
+def test_linux_a_plain_serve_and_browser_off_can_do_nothing_and_probe_nothing(machine):
+    for facts in ({"linux": True}, {}, {"on": False, "mac": True}, {"on": False, "linux": True}):
+        asked = machine(**facts)
+        assert bc.server_caps() == NONE and bc.server_listens() is False and asked == []
+
+
+def test_config_carries_the_servers_caps(machine):
+    from fused_render.server.routers.config import api_config
+
+    machine(mac=True)
+    assert api_config(start_dir="/tmp", token=None)["browser_caps"] == ALL
+    machine(on=False, mac=True)
+    assert api_config(start_dir="/tmp", token=None)["browser_caps"] == NONE
+
+
+def test_warm_asks_only_with_browser_on_and_the_engine_there(machine, monkeypatch):
+    from fused_render import chromium
+
+    monkeypatch.setattr(chromium, "status", lambda: {"state": chromium.READY})
+    asked = machine(on=False)
+    bc.warm()
+    assert asked == []
+    machine()
+    bc.warm()
+    assert asked == [1]
+    monkeypatch.setattr(chromium, "status", lambda: {"state": chromium.MISSING})
+    bc.warm()
+    assert asked == [1]

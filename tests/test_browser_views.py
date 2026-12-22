@@ -447,7 +447,7 @@ def test_hello_says_again_when_the_recognisers_answer_changes(env):
     goes at once, a different fresh one in a second hello, and an answer for
     a document that is gone in none."""
     asked = []
-    env.monkeypatch.setattr(env.bv.bc, "recogniser_runs", lambda then=None: asked.append(then) or False)
+    env.monkeypatch.setattr(env.bv.bc, "recogniser_runs", lambda then=None: asked.append(then))
     env.monkeypatch.setattr("fused_render.browser_drive.available", lambda: None)
     _hello(env)
     assert [e["caps"] for e in env.events("hello")] == [{**CAPS, "drive": True, "listen": False}]

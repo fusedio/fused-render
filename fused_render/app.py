@@ -2754,6 +2754,9 @@ def main() -> None:
             except Exception:
                 logger.debug("applying the windows preference failed", exc_info=True)
 
+        from fused_render import browser_caps
+
+        browser_caps.warm()   # before the first window's page asks (D1810)
         _apply_windows(native_windows_enabled())
         window_policy.native_hooks["apply"] = lambda on: AppHelper.callAfter(_apply_windows, on)
 

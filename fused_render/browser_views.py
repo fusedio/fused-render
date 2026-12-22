@@ -805,11 +805,8 @@ class BrowserViews:
         self._key_seq = 0
         self._popup_seq = 0
         # The hello being answered, and the recogniser's word it was told (D1810).
-        # Asked now, so it is normally known by the time the page says hello.
         self._hello_n = 0
         self._hello_listen = False
-        if _switch_on():
-            bc.recogniser_runs()
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
         # A site's answers, by browser profile, origin and kind, as this
@@ -894,15 +891,16 @@ class BrowserViews:
 
     def _say_hello(self) -> None:
         """The answer to `hello`, with what this host can do here (D1810 /
-        SPEC BT-36). Whether a recogniser runs is asked off the main thread:
-        said at once as last known, and again only if the answer differs."""
+        SPEC BT-36). Whether a recogniser runs is asked once per process, off
+        the main thread: not known yet, hello says no and is said again if
+        the answer is yes."""
         from PyObjCTools import AppHelper
 
         self._hello_n += 1
         turn = self._hello_n
         said = bc.recogniser_runs(
             then=lambda now: AppHelper.callAfter(self._recogniser_known, turn, now))
-        self._emit_hello(said)
+        self._emit_hello(said is True)
 
     def _recogniser_known(self, turn: int, now: bool) -> None:
         if self.enabled and turn == self._hello_n and now != self._hello_listen:

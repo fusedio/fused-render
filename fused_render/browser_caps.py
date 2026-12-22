@@ -1,7 +1,9 @@
 """What a browser-tab host can do (D1810, SPEC §58 BT-36): the one place its
 capabilities are worked out. The host says them in its `hello` event
 (`browser_policy.hello_event`) and the UI draws only what they allow, so a
-control that cannot work on a host is never drawn there.
+control that cannot work on a host is never drawn there. `server_caps` says
+the same of this server's own app, in `/api/config`: the chat's side reads
+that one, whatever window it is shown in.
 
   * `drive`:  the chat's `browser_*` tools can act on this host's tabs;
   * `listen`: a tab's call can be heard AND transcribed here;
@@ -53,36 +55,35 @@ def clean(caps) -> dict:
 
 # ---- can a recogniser run on this machine ------------------------------------------
 
-class _Ask:
-    def __init__(self) -> None:
-        self.done = threading.Event()
-        self.then: list = []
-
-
 _lock = threading.Lock()
-_asking: _Ask | None = None
-_known = False
+#: The one answer of this process; None until the probe has it.
+_known: bool | None = None
+_asking = False
+_waiting: list = []
 
 
-def _check() -> bool:
+def _probe() -> bool:
     try:
         from fused_render import browser_listen
 
         rec = browser_listen.FACTORIES["recognizer"]
         problem = getattr(rec, "problem", None)
-        return not (problem() if problem is not None else None)
+        why = problem() if problem is not None else None
     except Exception:  # noqa: BLE001 — unknown means "cannot listen"
-        logger.debug("recogniser probe failed", exc_info=True)
+        logger.warning("the speech recogniser could not be asked", exc_info=True)
         return False
+    if why:
+        logger.info("no speech recogniser here: %s", why)
+    return not why
 
 
-def _work(ask: _Ask) -> None:
+def _work() -> None:
     global _asking, _known
-    now = _check()
+    now = _probe()
     with _lock:
-        _known, _asking = now, None
-        then = list(ask.then)
-    ask.done.set()
+        _known, _asking = now, False
+        then = list(_waiting)
+        _waiting.clear()
     for fn in then:
         try:
             fn(now)
@@ -90,21 +91,69 @@ def _work(ask: _Ask) -> None:
             logger.debug("recogniser answer not taken", exc_info=True)
 
 
-def recogniser_runs(wait_s: float = 0.0, then=None) -> bool:
-    """Can a speech recogniser run here (`browser_listen.FACTORIES`)? Asked
-    again on every call, on a thread of its own: in a checkout the answer can
-    first compile the helper, and the caller may be the main thread. Answers
-    the fresh word when it comes within ``wait_s``, else the last one (False
-    before any). ``then(answer)`` hears the fresh word on that thread."""
+def recogniser_runs(then=None) -> bool | None:
+    """Can a speech recogniser run here (`browser_listen.FACTORIES`)? Never
+    waits: None while it is not known. Asked ONCE per process, whatever the
+    answer, on a thread of its own: in a checkout asking can compile the
+    helper, which must never run again and again nor on the main thread.
+    ``then(answer)`` hears an answer that was not known yet, on that thread."""
     global _asking
     with _lock:
-        ask = _asking
-        if ask is None:
-            ask = _asking = _Ask()
-            threading.Thread(target=_work, args=(ask,), name="browser-caps", daemon=True).start()
+        if _known is not None:
+            return _known
         if then is not None:
-            ask.then.append(then)
-    if wait_s > 0:
-        ask.done.wait(wait_s)
-    with _lock:
-        return _known
+            _waiting.append(then)
+        if not _asking:
+            _asking = True
+            threading.Thread(target=_work, name="browser-caps", daemon=True).start()
+        return None
+
+
+# ---- the tab host of this server's own app ------------------------------------------
+
+def server_host() -> str | None:
+    """The kind of tab host the desktop app around this server process has;
+    None with none (a plain `serve`, no engine) or with Browser off (D1803)."""
+    from fused_render.shell import prefs
+
+    if not prefs.browser_enabled():
+        return None
+    if prefs.browser_tabs_on_linux():
+        return WEBKITGTK
+    return CHROMIUM if prefs.chromium_engine_in_use() else None
+
+
+def server_listens() -> bool | None:
+    """Can this server's tab host hear and transcribe a call? None: not known
+    yet (`recogniser_runs`). Nothing is probed where the host cannot."""
+    return recogniser_runs() if server_host() == CHROMIUM else False
+
+
+def server_caps() -> dict:
+    """What THIS SERVER's own tab host can do, for the controls that work
+    through the server (the chat's tools drive the app's tab from any window
+    of it, D1810), and for a window's first paint before its hello. The Linux
+    host is another process: its media and share come with its hello."""
+    host = server_host()
+    if host is None:
+        return clean(None)
+    drive = False
+    if host == CHROMIUM:
+        from fused_render import browser_drive
+
+        drive = browser_drive.available() is None
+    return host_caps(host, drive=drive, recogniser=server_listens() is True, media=host == CHROMIUM,
+                     share=host == CHROMIUM)
+
+
+def warm() -> None:
+    """At the macOS app's start, before its first window: with Browser on, the
+    recogniser is asked now, so the first page is served the answer."""
+    try:
+        from fused_render import chromium
+        from fused_render.shell import prefs
+
+        if prefs.browser_enabled() and chromium.status()["state"] == chromium.READY:
+            recogniser_runs()
+    except Exception:  # noqa: BLE001 — asked again by the first page
+        logger.warning("the speech recogniser was not asked at start", exc_info=True)
