@@ -26,20 +26,27 @@ The person owns the transcript: final lines are appended to
 
 THE PIECES:
   * Tab audio (`TabSource`): the engine's own audio callback (CEF's
-    CefAudioHandler) MUTES the page's playback while it captures, and the
-    page stays muted until it next goes quiet (measured on CEF 139, D1764),
-    so it cannot be used during a call. Instead a script in an ISOLATED
-    world of the page (the page cannot see or reach it) mixes every
-    <audio>/<video> that plays a MediaStream (WebRTC call audio) or a file
-    into one 16 kHz mono stream kept in a short in-memory queue, which this
-    module pulls over DevTools a few times a second. Playback is untouched.
+    CefAudioHandler) MUTES the page's playback while it captures (measured
+    on CEF 139, D1764), so it cannot be used during a call. Instead a script
+    in the page's MAIN world (`HOOK_JS`, D1769) taps every remote WebRTC
+    audio track — however the page plays it — plus what its media elements
+    play, through clones mixed into one 16 kHz mono stream kept in a short
+    in-memory queue, which this module pulls over DevTools a few times a
+    second. Playback is untouched. The script is registered at document
+    start of every tab while listening is offered (`prime`): a dormant
+    registry of the page's peer connections, so a call set up before Listen
+    is still heard. (An isolated world, the first design, could not see a
+    call played by an element outside the page, in a closed shadow root or
+    in a frame, nor the peer connections: on a real Meet it heard nothing.)
   * Microphone (`MicSource`): AVAudioEngine in this process; macOS's own
     microphone permission (the app already asks it for pages, D1750).
   * Recogniser (`AppleRecognizer`): Apple's on-device SpeechAnalyzer through
     the app's `fused-apple-ai listen` helper (stdin = PCM, stdout = text).
   Each is a factory in `FACTORIES`, so tests swap in stubs.
 
-Later steps hang off `subscribe` (live segments for suggestion pills) and
+The panel's live view gets both channels' levels and the last lines
+(`Session.live`, a `listen-live` event 4 times a second, D1769). Later steps
+hang off `subscribe` (live segments for suggestion pills) and
 `tell_others_on_call` (the notice to the others on the call: NOT BUILT).
 Frames on change (a screen share or the main video changing a lot) are not
 built yet: the chat sees the call with `browser_screenshot` when it asks.
@@ -110,22 +117,90 @@ def tell_others_on_call(session: "Session") -> None:
 
 # ---- the in-page capture ---------------------------------------------------------------
 
-#: Runs in an isolated world of the page (`Page.createIsolatedWorld`): the
-#: page's own scripts cannot see `__fusedListen` or fake what it hands back.
-#: Every <audio>/<video> playing a MediaStream with audio (WebRTC call audio)
-#: or a file (`captureStream()`, which leaves its playback alone) is mixed
-#: into one 16 kHz mono stream; ~20 s are kept at most, in memory.
-CAPTURE_JS = r"""(() => {
-  const K = "__fusedListen";
-  if (window[K]) return window[K].state();
+#: The capture's name on the page's window: random per app run, not
+#: enumerable, so a page does not stumble on it (D1769).
+NAME = "__fr" + os.urandom(6).hex()
+
+#: Runs in the page's MAIN world, at document start of every frame while
+#: listening is offered (`prime`), and again when a tab starts listening (a
+#: page loaded before). Two parts:
+#:  * a REGISTRY, dormant until listening starts: every RTCPeerConnection
+#:    the page touches (its prototype's methods wrapped in transparent
+#:    proxies: an existing call is caught at its next getStats or
+#:    renegotiation) and every media element that plays (`play`), held
+#:    weakly; nothing else changes for the page.
+#:  * the CAPTURE (`start` / `take` / `stop`): every remote WebRTC audio
+#:    track — however the page plays it: an element in the page, one never
+#:    put in it, inside a closed shadow root, or straight through Web Audio
+#:    (D1769) — plus the srcObject tracks of media elements (open shadow
+#:    roots and same-origin frames included) and, for a playing file, its
+#:    `captureStream()`, de-duplicated by track id and tapped through a
+#:    CLONE each, mixed into one 16 kHz mono stream (~20 s at most, in
+#:    memory). The page's own playback is untouched: the clones feed a sink
+#:    that opens no device. Local tracks (the page's own microphone: a
+#:    sender's track, or one with a device id) are never taken.
+HOOK_JS = r"""(() => {
+  const K = "%NAME%", W = window;
+  const had = Object.getOwnPropertyDescriptor(W, K);
+  if (had) return had.value.state();
+  const AC = W.AudioContext || W.webkitAudioContext, MS = W.MediaStream, PC = W.RTCPeerConnection;
+  const WR = W.WeakRef, RA = Reflect.apply;
+  const pcs = new Set(), pcSeen = new WeakSet(), played = new Set(), elSeen = new WeakSet();
+  function wrap(proto, names, note) {
+    for (const m of names) {
+      const d = proto && Object.getOwnPropertyDescriptor(proto, m);
+      if (!d || typeof d.value !== "function") continue;
+      const orig = d.value;
+      d.value = new Proxy(orig, {apply(t, self, args) { try { note(self); } catch (_) {} return RA(t, self, args); }});
+      try { Object.defineProperty(proto, m, d); } catch (_) {}
+    }
+  }
+  const getReceivers = PC && PC.prototype.getReceivers, getSenders = PC && PC.prototype.getSenders;
+  if (PC && WR) wrap(PC.prototype, ["setRemoteDescription", "setLocalDescription", "createOffer", "createAnswer",
+    "addTrack", "addTransceiver", "addIceCandidate", "getStats", "getReceivers", "getTransceivers", "getSenders"],
+    (pc) => { if (pc && !pcSeen.has(pc)) { pcSeen.add(pc); pcs.add(new WR(pc)); } });
+  const ME = W.HTMLMediaElement;
+  if (ME && WR) wrap(ME.prototype, ["play"], (el) => { if (el && !elSeen.has(el)) { elSeen.add(el); played.add(new WR(el)); } });
+  function live(set) { const out = []; for (const r of set) { const v = r.deref(); if (v) out.push(v); else set.delete(r); } return out; }
+  // This frame's remote audio tracks and its own outgoing tracks (by object:
+  // a remote track's id is its far end's sender id, which a loopback shares).
+  function calls() {
+    const remote = [], local = new Set();
+    let sending = 0, sendingLive = 0;
+    for (const pc of live(pcs)) {
+      if (pc.connectionState === "closed" || pc.signalingState === "closed") continue;
+      try { for (const r of RA(getReceivers, pc, [])) { const t = r.track; if (t && t.kind === "audio" && t.readyState === "live") remote.push(t); } } catch (_) {}
+      try { for (const s of RA(getSenders, pc, [])) {
+        const t = s.track;
+        if (t && t.kind === "audio") { local.add(t); sending++; if (t.readyState === "live" && t.enabled && !t.muted) sendingLive++; }
+        else if (!t) { try { const p = s.getParameters && s.getParameters(); if (p && p.codecs && p.codecs.some((c) => /^audio\//.test(c.mimeType))) sending++; } catch (_) {} }
+      } } catch (_) {}
+    }
+    return {remote, local, sending, sendingLive};
+  }
+  function* roots(doc, depth) {
+    yield doc;
+    const walk = doc.createTreeWalker(doc, 1);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.shadowRoot) yield* roots(n.shadowRoot, depth);
+      if (depth < 3 && n.tagName === "IFRAME") { try { const d = n.contentDocument; if (d) yield* roots(d, depth + 1); } catch (_) {} }
+    }
+  }
+  function frames(doc, depth, out) {
+    for (const f of doc.querySelectorAll("iframe")) {
+      try { const w = f.contentWindow, d = Object.getOwnPropertyDescriptor(w, K); if (d) { out.push(d.value); if (depth < 3) frames(f.contentDocument, depth + 1, out); } } catch (_) {}
+    }
+    return out;
+  }
+  let ctx = null, proc = null, chunks = [], taps = new Map(), caps = new WeakMap(), active = false, timer = null;
+  let dropped = 0, nRemote = 0, nEls = 0, sending = 0, sendingLive = 0;
   const MAX_CHUNKS = 80;
-  let ctx = null, proc = null, chunks = [], seen = new Map(), dropped = 0, stopped = false;
   function ensure() {
     if (ctx) return;
-    ctx = new AudioContext({sampleRate: 16000});
+    ctx = new AC({sampleRate: 16000});
     proc = ctx.createScriptProcessor(4096, 1, 1);
     proc.onaudioprocess = (e) => {
-      if (stopped) return;
+      if (!active) return;
       const x = e.inputBuffer.getChannelData(0), out = new Int16Array(x.length);
       for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); out[i] = v < 0 ? v * 32768 : v * 32767; }
       chunks.push(out);
@@ -133,59 +208,208 @@ CAPTURE_JS = r"""(() => {
     };
     proc.connect(ctx.createMediaStreamDestination());  // a sink that opens no device
   }
-  function streamOf(el) {
-    const s = el.srcObject;
-    if (s instanceof MediaStream) return s.getAudioTracks().length ? s : null;
-    if (!el.currentSrc || el.paused || el.muted) return null;
-    try { const c = el.captureStream ? el.captureStream() : null; return c && c.getAudioTracks().length ? c : null; } catch (_) { return null; }
-  }
+  // A microphone's track names its device; a remote track's "device" is its own id.
+  function isDevice(t) { try { const s = t.getSettings(); return !!(s && s.deviceId && s.deviceId !== t.id); } catch (_) { return false; } }
   function scan() {
-    if (stopped) return;
-    for (const el of document.querySelectorAll("audio,video")) {
-      const prev = seen.get(el);
-      if (prev && prev.src === (el.srcObject || el.currentSrc)) continue;
-      const s = streamOf(el);
-      if (!s) continue;
-      if (prev) try { prev.node.disconnect(); } catch (_) {}
-      ensure();
-      const node = ctx.createMediaStreamSource(s);
-      node.connect(proc);
-      seen.set(el, {src: el.srcObject || el.currentSrc, node});
+    if (!active) return;
+    const want = new Map();
+    const own = calls(), local = own.local;
+    let remote = own.remote;
+    sending = own.sending; sendingLive = own.sendingLive;
+    for (const api of frames(document, 0, [])) {
+      try { const c = api.calls(); remote = remote.concat(c.remote); c.local.forEach((i) => local.add(i)); sending += c.sending; sendingLive += c.sendingLive; } catch (_) {}
     }
-    for (const [el, v] of seen) if (!el.isConnected) { try { v.node.disconnect(); } catch (_) {} seen.delete(el); }
-    if (ctx && ctx.state === "suspended") ctx.resume();
+    for (const t of remote) if (!local.has(t)) want.set(t.id, t);
+    nRemote = want.size;
+    const els = new Set(live(played));
+    for (const r of roots(document, 0)) for (const el of r.querySelectorAll("audio,video")) els.add(el);
+    let n = 0;
+    for (const el of els) {
+      const s = el.srcObject;
+      if (s && typeof s.getAudioTracks === "function") {
+        for (const t of s.getAudioTracks()) if (t.readyState === "live" && !local.has(t) && !isDevice(t) && !want.has(t.id)) { want.set(t.id, t); n++; }
+        continue;
+      }
+      if (!el.currentSrc || el.paused || el.muted || el.volume === 0) continue;
+      let c = caps.get(el);
+      if (!c || c.src !== el.currentSrc) {
+        try { const st = el.captureStream ? el.captureStream() : null; c = {src: el.currentSrc, st}; caps.set(el, c); } catch (_) { c = {src: el.currentSrc, st: null}; caps.set(el, c); }
+      }
+      if (c.st) for (const t of c.st.getAudioTracks()) if (t.readyState === "live" && !want.has(t.id)) { want.set(t.id, t); n++; }
+    }
+    nEls = n;
+    for (const [id, tap] of taps) if (!want.has(id)) { try { tap.node.disconnect(); } catch (_) {} try { tap.clone.stop(); } catch (_) {} taps.delete(id); }
+    for (const [id, t] of want) {
+      if (taps.has(id)) continue;
+      try {
+        ensure();
+        const clone = t.clone(), node = ctx.createMediaStreamSource(new MS([clone]));
+        node.connect(proc);
+        taps.set(id, {node, clone});
+      } catch (_) {}
+    }
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
   }
-  const timer = setInterval(scan, 1000);
-  scan();
   function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
-  window[K] = {
-    state() { return {sources: seen.size, ctx: ctx ? ctx.state : null}; },
+  const api = {
+    calls,
+    state() { return {active, taps: taps.size, remote: nRemote, els: nEls, ctx: ctx ? ctx.state : null, sending, sending_live: sendingLive}; },
+    start() { if (!active) { active = true; scan(); timer = setInterval(scan, 1000); } return api.state(); },
     take() {
-      if (!chunks.length) return {pcm: "", sources: seen.size, dropped};
+      if (!active) return null;
+      const st = api.state();
+      st.dropped = dropped;
+      if (!chunks.length) { st.pcm = ""; return st; }
       const n = chunks.reduce((a, c) => a + c.length, 0), all = new Int16Array(n);
       let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
       chunks = [];
-      return {pcm: b64(new Uint8Array(all.buffer)), sources: seen.size, dropped};
+      st.pcm = b64(new Uint8Array(all.buffer));
+      return st;
     },
-    stop() { stopped = true; clearInterval(timer); for (const [, v] of seen) try { v.node.disconnect(); } catch (_) {}
-             seen.clear(); chunks = []; if (ctx) ctx.close(); ctx = null; delete window[K]; return true; },
+    stop() {
+      active = false; clearInterval(timer); timer = null;
+      for (const [, tap] of taps) { try { tap.node.disconnect(); } catch (_) {} try { tap.clone.stop(); } catch (_) {} }
+      taps.clear(); chunks = [];
+      if (ctx) ctx.close().catch(() => {});
+      ctx = null; proc = null;
+      return true;
+    },
   };
-  return window[K].state();
-})()"""
-TAKE_JS = "window.__fusedListen ? window.__fusedListen.take() : null"
-STOP_JS = "window.__fusedListen ? window.__fusedListen.stop() : true"
+  Object.defineProperty(W, K, {value: api, enumerable: false, configurable: false, writable: false});
+  return api.state();
+})()""".replace("%NAME%", NAME)
+START_JS = "window[%s] ? window[%s].start() : null" % (json.dumps(NAME), json.dumps(NAME))
+TAKE_JS = "window[%s] ? window[%s].take() : null" % (json.dumps(NAME), json.dumps(NAME))
+STOP_JS = "window[%s] ? window[%s].stop() : true" % (json.dumps(NAME), json.dumps(NAME))
+
+#: Below this RMS (16-bit full scale = 1) a stretch is silence (~-50 dBFS).
+VOICED_RMS = 0.003
+
+
+def rms(pcm: bytes) -> float:
+    """The RMS level of 16-bit mono PCM, 0..1 (every 4th sample: a level, not a measurement)."""
+    import array
+
+    a = array.array("h")
+    a.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    if not a:
+        return 0.0
+    xs = a[::4]
+    return (sum(x * x for x in xs) / len(xs)) ** 0.5 / 32768.0
+
+
+def meter(level: float) -> float:
+    """An RMS level as the live view's bar, 0..1: -60 dBFS is empty, -10 full."""
+    import math
+
+    if level <= 0:
+        return 0.0
+    return round(max(0.0, min(1.0, (20 * math.log10(level) + 60) / 50)), 2)
+
+
+# ---- the document-start registry on every tab (`prime`) ---------------------------------
+
+#: (id(owner), vid) -> the DevTools identifier of the registered hook.
+_PRIMED: dict = {}
+_PRIMED_LOCK = threading.Lock()
+
+
+def prime(owner, vid: str) -> None:
+    """Register HOOK_JS at document start of view ``vid`` (every frame), so a
+    call the page sets up later is known when listening starts (D1769). Any
+    thread; the DevTools call runs on a worker. Only while listening is
+    offered; once per view."""
+    if not enabled():
+        return
+    key = (id(owner), vid)
+    with _PRIMED_LOCK:
+        if key in _PRIMED:
+            return
+        _PRIMED[key] = None
+
+    def go() -> None:
+        for _ in range(40):   # the view's browser comes up a moment after the view
+            try:
+                # The script runs at document start only once Page is enabled
+                # on the view's DevTools session (measured, CEF 150).
+                got = owner.devtools_batch(vid, [("Page.enable", {}), (
+                    "Page.addScriptToEvaluateOnNewDocument", {"source": HOOK_JS})], timeout=5.0)
+                bad = next((r for r in got if isinstance(r, Exception)), None)
+                if bad is not None:
+                    raise bad
+                out = got[1]
+                with _PRIMED_LOCK:
+                    if key in _PRIMED:
+                        _PRIMED[key] = out.get("identifier")
+                return
+            except Exception:  # noqa: BLE001 — not up yet, or gone
+                if not _main(lambda: owner.has_view(vid)):
+                    break
+                time.sleep(0.25)
+        with _PRIMED_LOCK:
+            _PRIMED.pop(key, None)
+
+    threading.Thread(target=go, name="listen-prime", daemon=True).start()
+
+
+def unprime_all() -> None:
+    """Listening is no longer offered: the hook leaves every view's next
+    documents (best effort; the hook in an open page stays dormant)."""
+    with _PRIMED_LOCK:
+        held = list(_PRIMED.items())
+        _PRIMED.clear()
+    owners = {}
+    try:
+        from fused_render import browser_views
+
+        owners = {id(o): o for o in list(browser_views._owners)}
+    except Exception:  # noqa: BLE001
+        pass
+
+    def go() -> None:
+        for (oid, vid), ident in held:
+            owner = owners.get(oid)
+            if owner is None or not ident:
+                continue
+            try:
+                owner.devtools(vid, "Page.removeScriptToEvaluateOnNewDocument", {"identifier": ident}, timeout=3.0)
+            except Exception:  # noqa: BLE001 — gone
+                pass
+
+    if held:
+        threading.Thread(target=go, name="listen-unprime", daemon=True).start()
+
+
+def prime_all() -> None:
+    """Listening became offered: every open web view gets the hook (pages
+    already loaded get it when they listen, or at their next load)."""
+    try:
+        from fused_render import browser_views
+
+        owners = list(browser_views._owners)
+    except Exception:  # noqa: BLE001
+        return
+    for owner in owners:
+        for vid in list(getattr(owner, "_views", {})):
+            prime(owner, vid)
+
+
+def forget_view(owner, vid: str) -> None:
+    with _PRIMED_LOCK:
+        _PRIMED.pop((id(owner), vid), None)
 
 
 class TabSource:
-    """What the tab plays, pulled from its isolated world (module docstring).
+    """What the tab plays, pulled from the page's capture (HOOK_JS).
     ``feed(pcm16)`` gets 16 kHz mono signed 16-bit PCM on this source's
-    thread; ``left(why)`` once when the page left the site or went away."""
+    thread, ``info(state)`` what the capture holds (counts only); ``left(why)``
+    once when the page left the site or went away."""
 
-    def __init__(self, owner, vid: str, site: str, feed, left):
+    def __init__(self, owner, vid: str, site: str, feed, left, info=None):
         self.owner, self.vid, self.site = owner, vid, site
-        self._feed, self._left = feed, left
+        self._feed, self._left, self._info = feed, left, info
         self._stop = threading.Event()
-        self._ctx = None
+        self._started = False
         self._thread = threading.Thread(target=self._run, name="listen-tab", daemon=True)
 
     def start(self) -> None:
@@ -194,8 +418,9 @@ class TabSource:
     def stop(self) -> None:
         self._stop.set()
 
-    def _call(self, method: str, params: dict) -> dict:
-        return self.owner.devtools(self.vid, method, params, timeout=5.0)
+    def _eval(self, expression: str) -> dict:
+        return self.owner.devtools(self.vid, "Runtime.evaluate",
+                                   {"expression": expression, "returnByValue": True}, timeout=5.0)
 
     def _inject(self) -> bool:
         from fused_render import browser_policy as bp
@@ -209,34 +434,40 @@ class TabSource:
         if not bp.is_web_url(url) or browser_sites.site_key(url) != self.site:
             self._left("moved")  # another site: the switch was for this one
             return False
-        tree = self._call("Page.getFrameTree", {})
-        frame = ((tree.get("frameTree") or {}).get("frame") or {}).get("id")
-        world = self._call("Page.createIsolatedWorld", {"frameId": frame, "worldName": "fused-listen"})
-        self._ctx = world.get("executionContextId")
-        self._call("Runtime.evaluate", {"expression": CAPTURE_JS, "contextId": self._ctx,
-                                        "returnByValue": True})
+        prime(self.owner, self.vid)  # its next documents, from their first line
+        self._eval(HOOK_JS)
+        self._eval(START_JS)
         return True
 
     def _run(self) -> None:
         misses = 0
+        last_log = 0.0
         while not self._stop.is_set():
             try:
-                if self._ctx is None and not self._inject():
-                    return
-                got = self._call("Runtime.evaluate", {"expression": TAKE_JS, "contextId": self._ctx,
-                                                      "returnByValue": True})
+                if not self._started:
+                    if not self._inject():
+                        return
+                    self._started = True
+                got = self._eval(TAKE_JS)
                 value = (got.get("result") or {}).get("value")
-                if value is None or "exceptionDetails" in got:
-                    self._ctx = None  # a new document: inject again
+                if not isinstance(value, dict) or "exceptionDetails" in got:
+                    self._started = False  # a new document: start it again
                 else:
                     misses = 0
-                    pcm = value.get("pcm") or ""
+                    pcm = value.pop("pcm", "") or ""
+                    if self._info is not None:
+                        self._info(value)
+                    if time.time() - last_log > 10:
+                        last_log = time.time()
+                        # Counts only: never audio, never words (privacy).
+                        logger.info("listen: tab taps=%s remote=%s elements=%s ctx=%s",
+                                    value.get("taps"), value.get("remote"), value.get("els"), value.get("ctx"))
                     if pcm:
                         self._feed(base64.b64decode(pcm))
             except RuntimeError as exc:
-                # The world went with a navigation ("Cannot find context"), or
-                # the tab is gone (`has_view` decides at the next inject).
-                self._ctx = None
+                # The page went with a navigation, or the tab is gone
+                # (`has_view` decides at the next inject).
+                self._started = False
                 misses += 1
                 if misses > 20:
                     logger.info("listen: tab capture gave up (%s)", type(exc).__name__)
@@ -244,12 +475,12 @@ class TabSource:
                     return
             except Exception:  # noqa: BLE001 — never kill the app's thread pool
                 logger.debug("listen: tab capture step failed", exc_info=True)
-                self._ctx = None
+                self._started = False
                 misses += 1
             self._stop.wait(PULL_S)
-        if self._ctx is not None:
+        if self._started:
             try:
-                self._call("Runtime.evaluate", {"expression": STOP_JS, "contextId": self._ctx})
+                self._eval(STOP_JS)
             except Exception:  # noqa: BLE001 — the page may be gone already
                 pass
 
@@ -492,6 +723,13 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        #: The live view's numbers (D1769): each channel's loudest level
+        #: since the last tick, when it was last voiced, the capture's counts.
+        self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
+        self._voiced_at = {WHO_TAB: None, WHO_MIC: None}
+        self._tab_info: dict = {}
+        self.you_muted = False
+        self._live_sent = None
 
     # -- running
     def start(self) -> None:
@@ -502,11 +740,12 @@ class Session:
             return
         self._open(WHO_TAB)
         tab = FACTORIES["tab"](self.owner, self.vid, self.site, lambda pcm: self._feed(WHO_TAB, pcm),
-                               self._left)
+                               self._left, self._on_tab_info)
         self._sources.append(tab)
         tab.start()
         tell_others_on_call(self)
         self._start_mic()
+        threading.Thread(target=self._live_loop, name="listen-live", daemon=True).start()
 
     def _open(self, who: str) -> None:
         rec = FACTORIES["recognizer"](
@@ -531,6 +770,12 @@ class Session:
                 self._sources.append(mic)
             except Exception:  # noqa: BLE001 — the tab's side still listens
                 logger.info("listen: the microphone did not start")
+                rec = self._recs.pop(WHO_MIC, None)
+                if rec is not None:
+                    try:
+                        rec.close()
+                    except Exception:  # noqa: BLE001
+                        pass
                 self._note("Your microphone is not heard: it did not start.")
 
         if FACTORIES["mic"] is not MicSource:
@@ -548,9 +793,75 @@ class Session:
                 "Your microphone is not heard: allow it in System Settings → Privacy & Security → Microphone."))
 
     def _feed(self, who: str, pcm: bytes) -> None:
+        if self._closed:
+            return
+        if who == WHO_MIC and self.you_muted:
+            return  # muted in the call: the person is not heard (D1769)
+        level = rms(pcm)
+        with self._lock:
+            self._level[who] = max(self._level.get(who, 0.0), level)
+            if level >= VOICED_RMS:
+                self._voiced_at[who] = time.time()
         rec = self._recs.get(who)
-        if rec is not None and not self._closed:
+        if rec is not None:
             rec.write(pcm)
+
+    def _on_tab_info(self, info: dict) -> None:
+        """What the page's capture holds (counts only), each pull."""
+        sending, live = info.get("sending") or 0, info.get("sending_live") or 0
+        with self._lock:
+            self._tab_info = {k: info.get(k) for k in ("taps", "remote", "els", "ctx")}
+            # Muted in the call: the page sends audio but none of its own
+            # microphone tracks is live and enabled.
+            self.you_muted = bool(sending) and not live
+
+    # -- the live view (D1769) -------------------------------------------------------
+    #: How often the live view hears from this session.
+    LIVE_S = 0.25
+
+    def live(self) -> dict:
+        """The live view's picture of this tab: both channels' levels (0..1,
+        loudest since the last call), whether each was ever voiced, the last
+        lines (finals, then the words being heard now), the capture's counts."""
+        with self._lock:
+            levels = {who: meter(self._level.get(who, 0.0)) for who in (WHO_TAB, WHO_MIC)}
+            self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
+            finals = [dict(s) for s in list(self.segments)[-3:]]
+            partial = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
+            heard = {who: self._voiced_at[who] is not None for who in (WHO_TAB, WHO_MIC)}
+            info = dict(self._tab_info)
+            muted = self.you_muted
+        lines = [{"who": s["who"], "text": s["text"][:200], "final": bool(s["final"])} for s in (finals + partial)][-3:]
+        return {"others": levels[WHO_TAB], "you": 0.0 if muted else levels[WHO_MIC],
+                "heard_others": heard[WHO_TAB], "heard_you": heard[WHO_MIC],
+                "you_muted": muted, "you_on": WHO_MIC in self._recs, "sources": info.get("taps") or 0,
+                "since": self.started, "lines": lines}
+
+    def _live_loop(self) -> None:
+        while not self._closed:
+            time.sleep(self.LIVE_S)
+            if self._closed or self.state == OFF:
+                return
+            try:
+                pic = self.live()
+                key = json.dumps(pic, sort_keys=True)
+                if key != self._live_sent:
+                    self._live_sent = key
+                    self._tell_live(pic)
+            except Exception:  # noqa: BLE001 — the view is a nicety, listening goes on
+                logger.debug("listen: live step failed", exc_info=True)
+
+    def _tell_live(self, pic: dict) -> None:
+        from fused_render import browser_policy as bp
+
+        event = bp.listen_live_event(self.vid, pic)
+        owner = self.owner
+        try:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(lambda: owner.enabled and owner.has_view(self.vid) and owner._emit(event))
+        except Exception:  # noqa: BLE001 — no AppKit (tests)
+            pass
 
     def _left(self, why: str) -> None:
         stop(self.owner, self.vid, {"closed": "closed", "moved": "left the page"}.get(why, why))

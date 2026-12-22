@@ -2199,7 +2199,17 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         if mod is not None:
             try:
                 mod.stop_if_disabled()
+                mod.unprime_all()
             except Exception:  # noqa: BLE001 — its watchdog stops them within a second anyway
+                pass
+    if body.get("browser_listen_enabled") is True or body.get("browser_tabs_enabled") is True:
+        # Listening offered: open tabs get the call registry at their next
+        # load (D1769); dormant until a tab listens.
+        mod = sys.modules.get("fused_render.browser_listen")
+        if mod is not None:
+            try:
+                mod.prime_all()
+            except Exception:  # noqa: BLE001 — a tab gets it when it listens anyway
                 pass
     if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
         # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.

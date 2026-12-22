@@ -502,6 +502,27 @@ def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
             "detail": _text(detail, 200) if detail else None, "site": _text(site, 200) if site else None}
 
 
+def listen_live_event(vid: str, pic: dict) -> dict:
+    """View ``vid``'s live listening picture (D1769, `browser_listen.Session.live`):
+    both channels' levels (0..1), whether each was ever heard, the last lines
+    (who, text, final), when it started. Checked and capped here."""
+    def level(v) -> float:
+        return round(min(1.0, max(0.0, float(v))), 2) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+    lines = []
+    for ln in (pic.get("lines") or [])[:3]:
+        if isinstance(ln, dict) and ln.get("who") in ("Others", "You") and isinstance(ln.get("text"), str):
+            lines.append({"who": ln["who"], "text": _text(ln["text"], 200), "final": ln.get("final") is True})
+    since = pic.get("since")
+    sources = pic.get("sources")
+    return {"type": "listen-live", "id": vid, "others": level(pic.get("others")), "you": level(pic.get("you")),
+            "heard_others": pic.get("heard_others") is True, "heard_you": pic.get("heard_you") is True,
+            "you_muted": pic.get("you_muted") is True, "you_on": pic.get("you_on") is not False,
+            "sources": int(sources) if isinstance(sources, int) and not isinstance(sources, bool) and 0 <= sources < 1000 else 0,
+            "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
+            "lines": lines}
+
+
 def fail_event(vid: str, url, code, text) -> dict:
     return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
             "code": int(code) if isinstance(code, (int, float)) else 0,

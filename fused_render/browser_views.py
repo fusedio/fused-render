@@ -916,6 +916,11 @@ class BrowserViews:
         entry = _Entry(vid, clip, view, delegate, profile, store or None)
         entry.keeper = keeper
         self._views[vid] = entry
+        # The call registry from the first document on (D1769), only while
+        # listening is offered: dormant until this tab listens.
+        from fused_render import browser_listen
+
+        browser_listen.prime(self, vid)
         if url:
             self._load(entry, url)
         logger.info("browser view %s opened (%s)", vid, bp.host_of(url) or "blank")
@@ -2213,6 +2218,7 @@ class BrowserViews:
             from fused_render import browser_listen
 
             browser_listen.view_closed(self, vid)
+            browser_listen.forget_view(self, vid)
         entry = self._views.get(vid)
         if entry is not None and entry.visit is not None:
             self._end_visit(entry)  # closed mid-visit (a tab, the window, the app quitting)

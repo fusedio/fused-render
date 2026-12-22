@@ -15561,10 +15561,13 @@ nothing of this section is drawn.
   tabs" on (Preferences → Experimental, under Browser tabs; off by default),
   a browser tab that shows a page has an ear in its bar: "Let Claude listen
   to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
-  other people, "Others": every <audio>/<video> playing a WebRTC stream or a
-  file, mixed by a script in an isolated world of the page, which the page
-  cannot see; its playback is untouched) and the person's microphone
-  ("You", after macOS's own microphone yes), by Apple's on-device speech
+  other people, "Others": every remote WebRTC audio track of the page however
+  it plays it, and every <audio>/<video> playing a stream or a file, tapped
+  by a script registered at the start of every page while the preference is
+  on, dormant until a tab listens; its playback is untouched) and the
+  person's microphone ("You", after macOS's own microphone yes; not fed
+  while the person is muted in the call), the two independent: either
+  failing leaves the other, by Apple's on-device speech
   model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
   once, from Apple, through the OS). While on, the bar shows a pill
   ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
