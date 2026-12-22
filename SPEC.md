@@ -15771,52 +15771,139 @@ nothing of this section is drawn.
 
 - **BT-34 Answers on calls.** With Preferences → "Answer questions on
   calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills, Listen to calls and Suggestions from calls on), a call
-  question (BT-27) ANSWERS ITSELF: the best way runs at once with no click
-  (not for small talk, not when the call itself gave the answer, once per
-  question), and its words stream into the block's answer area — the short
-  answer first, at most 3 lines to say, then "Source: …" — which scrolls
-  inside at about six lines and can be selected; a small line says what it
-  is doing ("Looking in your files…", "Still looking…" after 20 s) or where
-  it came from. Under it: Copy, Add to chat, Expand and Shorter (in a "…"
-  menu when narrow), Retry on "Nothing in your files on this" or a failed
-  run, "Tap to look this up" when the hourly cap held it back, the next ways
-  as "do this instead" ("Search my past chats for Q3 revenue instead"), and
-  "Ask more…" (one line). Each run is the question's own BREAKOUT session:
-  a background `claude -p` of the app's haiku id, never a turn in the tab's
-  chat, resumed (`--resume`) for every follow-up so it keeps the question
-  and its answers; "do this instead" cancels the run going and replaces it,
-  Expand / Shorter / Ask wait behind it; each answer stays reachable inside
-  the answer area ("‹ 1/3 ›"). Nothing from a breakout enters the tab's chat
-  unless the person presses Add to chat: one compact message ("From the call
-  — Sina asked: … Answer: …") into the tab's chat (the panel opens on it
-  when closed), after which the block says "Added to chat" and its
-  breakout closes. READ-ONLY AND PRE-APPROVED, so no approval card ever
-  shows: its only tools are Read, Grep and Glob, allowed only inside the
-  workspace (its `browser/` folder denied) and the past chats' folder; no
-  MCP server, no settings, no hooks; anything else (writing, a shell
-  command, driving the browser, sending, the network) is not on its roster
-  and an unmatched call is refused, never asked. Breakouts run in
-  `<home>/call-breakouts/<tab>` and are never listed as tasks, on the rail
-  or in recents; their session files are removed when the call's listening
-  ends, on Add to chat, or when a preference goes off. Up to 3 run at once
-  (one per question); more wait, newest first, and one waiting over 90 s is
-  dropped; stopped at 45 s ("No answer in time"); 12 an hour (past that,
-  "Tap to look this up" hands the question to the chat). With the panel
-  closed the same block stands as a card at the top-right of the tab's page
-  (the card's own look; no timer folds or fades it); with the panel open
-  only its block shows. A question arriving or answered in a tab that is
-  not on screen puts an accent dot on that tab in the strip until it is
-  shown. Never over the page's full screen; nothing takes the keyboard. The
-  app log says, with ids and reasons only (never transcript text): a
-  question detected, the small model's result or failure, a breakout
-  started / first words / answered / nothing / timed out / failed /
-  cancelled, and a block removed with why. Privacy: transcript text reaches
-  only the small model and these runs, only while that tab's switch and
-  every one of those preferences are on, checked again before each start; a
-  parent preference going off drops every question, stops every run and
-  removes every breakout at once; this one alone off stops the runs (a
-  lookup then goes to the chat) (D1791, D1793).
+  Suggestion pills, Listen to calls and Suggestions from calls on):
+  TRIAGE FIRST (D1798). A final line that could matter (a question or
+  request shape, the person's name, a commitment, a task verb, the wake
+  word) is triaged by the small model, one call at a time, newest turn
+  wins, from the last ~60 s with speakers, the person's name, the call's
+  people, what this call already surfaced, the person's work titles (recent
+  chats, open PRs, built on this Mac), their recent "Not for me" texts and
+  the sensitivity. POLICY (`browser_call_triage`): the speaker answering it
+  themselves → nothing (a block already shown fades, "Resolved on the
+  call", within ~8 s); thinking aloud (even time math), questions to a
+  named other person, rhetorical and social lines → nothing; a question to
+  the person (or the group when it matches their work) at or above the
+  sensitivity's threshold (Quiet / Normal / Everything, per call, in the
+  live view's Details) → a QUESTION block; within 0.1 under it → wait one
+  more turn (≤ 4 s); a task for them → a TASK block ("Task for you", who
+  asked, due) whose breakout only PLANS (2–4 steps from what it looked
+  at), with "Do it in a chat" (a NEW normal chat in the right folder,
+  tagged "From the call", normal tools and approval cards, listed in
+  Tasks), Add to chat, "Remind me after the call", Dismiss — nothing is
+  ever executed by itself; their name with nothing asked → a quiet "You
+  were mentioned" line in the live view; their own commitment → an action
+  item. The person's OWN words (only while their mic is live in the call):
+  "Claude, …" (Preferences "Answer when I say 'Claude, …' on a call", on by
+  default) → always a breakout; wondering aloud ("what was our Q3 number
+  again?") → a quiet "You asked" block; a question put to others → shown
+  quietly only if nobody answered within ~8 s and it is a fact; rhetorical
+  → nothing. "Not for me" (thumbs-down) dismisses and keeps the text (on
+  this Mac, capped at 40) as a few-shot example. The model failing or the
+  hourly cap → a conservative local triage (the person named + a question).
+  MODES: an instant fact (time zones, arithmetic, dates, units) is
+  answered inline as "Quick take", no lookup; a lookup runs the source the
+  question is ABOUT — the code in the project folder, GitHub, this call and
+  past calls, the open page, the web; the person's notes and past chats
+  only when the question is about them — with "do this instead" chips that
+  each name a DIFFERENT source; an opinion or decision only the person can
+  make → talking points, never an answer for them.
+  THE BREAKOUT: each question's own background `claude -p` session, never a
+  turn in the tab's chat, resumed for every follow-up. It knows what a
+  normal chat knows: the person's instructions (`~/.claude/CLAUDE.md`), the
+  workspace's and the tab chat's folder's CLAUDE.md / AGENTS.md and memory
+  index, the app's CALLS and BROWSER paragraphs, a breakout paragraph, and
+  per question the time, who they are (name, GitHub login), the call (site,
+  people, who asked), the last ~90 s (untrusted, fenced), this call's
+  earlier Q&A and the tab's address. It can only LOOK, pre-approved, so no
+  card ever shows; anything else is refused, never asked (`dontAsk`, no
+  settings sources so the person's own allow rules and hooks do not apply,
+  hooks off). THE ALLOW-LIST: Read / Grep / Glob and the CLI's own
+  path-checked read-only commands (ls, cat, head, tail, wc, rg, find, jq,
+  date) inside the workspace, the past chats folder and the folders of the
+  person's 8 most recent chats (never `/`, the home folder or its private
+  corners; never the browser profiles' data, only their `calls/` folders);
+  `gh pr|issue|release|run|repo|workflow list/view/status/checks/diff`,
+  `gh search prs|issues|commits|repos|code`, `gh api` (GET only: `-X`,
+  `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` refused);
+  `git log|show|diff|status|blame|shortlog|rev-parse|ls-files|describe`
+  (bare and `git -C <folder>` per folder) and exact `git branch [-a|-r|-v|
+  -vv|--show-current]`, `git remote -v` (`--output`, `--no-index`,
+  `--ext-diff`, `--web` refused); WebSearch, WebFetch; the app's
+  browser_read, browser_find, browser_tabs, browser_transcript, calls_list,
+  terminal_list, terminal_read; with "Let call lookups use my connected
+  tools" (on by default) the person's own MCP servers' tools whose names
+  read as get / list / search / read / fetch / view / describe / find /
+  lookup (never `query`: it can write). Refused by name: Edit, Write,
+  MultiEdit, NotebookEdit, Agent, Task, TodoWrite, Skill and every other
+  tool. `git grep` is left out (`-O` runs a program). Compound commands,
+  pipes into writers, redirects and subshells are refused by the CLI's own
+  command splitter (measured). "Call lookups use: Fast (Haiku) / Smarter
+  (Sonnet)" (default Smarter, low effort, no thinking). FAST: one breakout
+  process per listening tab starts when listening starts (session fixed,
+  waiting on stdin) and is replaced after use, stopped when listening ends
+  or a preference goes off. The block shows what it is doing in plain words
+  naming the source ("Searching GitHub…", "Reading the repo…", "Checking
+  this call's transcript…"), "Still looking…" at 12 s, stops at 60 s
+  keeping any partial answer ("Not sure: …"). Not found says what it tried
+  ("Looked in the repo and GitHub: nothing") with Retry and the
+  alternatives; the raw "NO ANSWER" never renders. CONFIDENCE: every answer
+  carries a chip with a tooltip saying why — Solid (a primary source read
+  in this run, its figures present in what was read), Likely, Needs more
+  research, My guess (no source read; a quick take not from the call) —
+  derived from the run's tool results, not only its own word; low labels
+  lead the words ("Guess: …"); the sources are listed and open the file,
+  URL or PR. THE WINDOW: "Open" on the block shows the breakout as the
+  app's breakout card over the panel ("Breakout · not in your chat"): the
+  question, its steps, the answer and a composer to continue ("Ask more…"
+  moves there; continuing runs the app's read-only breakout posture). Add to
+  chat posts one compact message (question, answer, source, label) into
+  the tab's chat and closes it; Close keeps it openable from the block
+  until the call ends, then from the call-end line ("3 questions answered
+  · Open", "2 things you agreed to") for the chats' normal retention.
+  "Ask as breakout" on the composer while listening sends the typed text
+  to a new breakout instead of the chat. Breakouts run in
+  `<home>/call-breakouts/<tab>`, are recorded as breakouts and are never
+  listed as tasks, on the rail or in recents. CAPS: 3 breakouts at once
+  (one per question), more wait newest first and are dropped after 90 s;
+  20 an hour (past that, "Tap to look this up" hands the question to the
+  chat); a repeat within 2 minutes is shown and looked up once; the triage
+  at most 150 calls an hour, ≥ 1 s apart. With the panel closed the same
+  block stands as a card at the top-right of the tab's page. The app log
+  says ids and reasons only, never transcript text. PRIVACY: transcript
+  text (and screen descriptions) reach the small model and these runs only
+  while that tab's Listen switch and every one of those preferences are on,
+  checked again before each start; nothing enters the tab's chat until Add
+  to chat (or Do it, which starts its own chat); a parent preference off
+  drops every question, stops every run, stops the warm processes and
+  removes every breakout session at once; this one alone off stops the
+  runs (D1791, D1793, D1798).
+
+- **BT-34a The shared screen on calls.** With Preferences → "Look at
+  what's shared on calls" on (on by default; in force only while a tab
+  listens, with the call pills' parents on): when the screen-change watch
+  (D1783) settles on a change of the shared screen / main video and the
+  Meet page says someone is presenting (a gallery of cameras or nobody
+  presenting is skipped), the app takes ONE picture of that video region
+  (the agent screenshot's blackout rules; at most 1280 px wide) and the
+  on-device vision model describes it in a line — title, key points,
+  numbers, names, dates, links, code identifiers, its type (slide, code,
+  dashboard, doc, demo); a camera view is only "camera view" and its
+  picture is never kept. It NEVER describes or identifies people, never
+  matches faces and never records video (a filter drops any line about a
+  person). Caps: one read per settled change, at least 10 s apart, 60 per
+  call, 120 an hour. The line goes into the transcript ("Screen: Slide
+  'Q3 revenue' — $4.2M …"), the triage and every breakout's first message
+  (the last 3, untrusted); a turn about what is shown ("this chart", "on
+  this slide") takes a fresh read first and its breakout is handed the
+  picture's path to Read. The live view shows "On screen: <title>". A read
+  that is clearly for the person raises, by the sensitivity, a block that
+  asks first ("On screen: build failed in uploads — want me to check?";
+  nothing runs until tapped), or a quiet mention for their name. The
+  notes get "What was shown" and "Action items". Pictures live under
+  `<home>/call-breakouts/<tab>/screens` only for the call: deleted when its
+  listening ends or a preference goes off (the text lines stay). No
+  picture is taken and nothing is sent while the tab's Listen switch is
+  off (D1798).
 
 - **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
   closing, leaving the site or the call page, the call ending on its page,
