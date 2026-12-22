@@ -106,6 +106,24 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
   const nameId = useId();
   const colourId = useId();
   const errorId = useId();
+  const importId = useId();
+  // Import sign-ins while creating (new profiles only): an optional source.
+  const adding = !profile;
+  const [sources, setSources] = useState<SigninSource[] | null>(null);
+  const [srcKey, setSrcKey] = useState("");
+  const source = sources?.find((s) => `${s.kind}:${s.id}` === srcKey) ?? null;
+  const created = useRef<BrowserProfile | null>(null);
+  useEffect(() => {
+    if (!adding) return;
+    let live = true;
+    getSigninSources().then(
+      (r) => live && setSources(Array.isArray(r?.sources) ? r.sources : []),
+      () => live && setSources([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [adding]);
 
   const save = async () => {
     if (busy) return;
@@ -118,12 +136,18 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
     setBusy(true);
     setError(null);
     try {
-      const saved = profile
-        ? await editProfile(profile.id, { ...(v !== profile.name ? { name: v } : {}), ...(colour !== profile.colour ? { colour } : {}) })
-        : await addProfile(v, colour);
+      // Made once: a retry after an import error re-runs only the import, so
+      // the name does not collide with the just-made profile.
+      const saved =
+        created.current ??
+        (profile
+          ? await editProfile(profile.id, { ...(v !== profile.name ? { name: v } : {}), ...(colour !== profile.colour ? { colour } : {}) })
+          : await addProfile(v, colour));
+      if (adding) created.current = saved;
+      if (adding && source) await copySignins(saved.id, source);
       onClose(saved);
     } catch (err) {
-      setError(profileErrorText(err, profile ? "Couldn't save the profile." : "Couldn't add the profile."));
+      setError(profileErrorText(err, created.current ? "Profile made, but importing sign-ins failed." : profile ? "Couldn't save the profile." : "Couldn't add the profile."));
       setBusy(false);
     }
   };
@@ -171,6 +195,28 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               </span>
               <ColourSwatches value={colour} onChange={setColour} labelId={colourId} />
             </div>
+            {adding && (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={importId} className="text-sm font-medium">
+                  Import sign-ins <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <NativeSelect
+                  id={importId}
+                  className="w-full"
+                  value={srcKey}
+                  disabled={busy || !sources?.length}
+                  onChange={(e) => setSrcKey(e.target.value)}
+                >
+                  <NativeSelectOption value="">{sources === null ? "Loading…" : sources.length ? "Don't import — start fresh" : "No Chrome profiles or bot browsers found"}</NativeSelectOption>
+                  {(sources ?? []).map((s) => (
+                    <NativeSelectOption key={`${s.kind}:${s.id}`} value={`${s.kind}:${s.id}`}>
+                      {s.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                {source && <p className="m-0 text-[13px] text-muted-foreground">Copies the sign-ins of {source.label} into this profile. Accounts tied to one device may sign out again later.</p>}
+              </div>
+            )}
             {/* The line keeps its space: an error showing moves nothing. */}
             <p id={errorId} role="alert" className="m-0 -mt-2 min-h-[18px] text-[13px] leading-[18px] text-destructive">
               {error}
@@ -181,7 +227,7 @@ export function ProfileFormDialog({ profile, onClose }: { profile?: BrowserProfi
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {profile ? "Save" : "Create"}
+              {busy ? (source ? "Importing…" : "Creating…") : profile ? "Save" : source ? "Create & import" : "Create"}
             </Button>
           </DialogFooter>
         </form>
