@@ -139,9 +139,8 @@ export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop:
           </div>
           <Lines pic={pic} />
           {hint && <p className="listen-live-hint">{hint}</p>}
-          {(hint || (pic && pic.diag.voices > 0)) && pic && (
-            // The capture's few facts, folded (D1787): what to tell support;
-            // also how many voices it can name (D1790).
+          {hint && pic && (
+            // The capture's few facts, folded (D1787): what to tell support.
             <details className="listen-live-details">
               <summary>Details</summary>
               <p>{detailsLine(pic)}</p>

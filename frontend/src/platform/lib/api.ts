@@ -1729,8 +1729,6 @@ export interface Prefs {
   browser_pills?: { enabled: boolean };
   // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1781; off by default).
   browser_listen?: { enabled: boolean };
-  // Listen remembers voices across calls (`browser_listen_voices_enabled`, D1790; off by default).
-  browser_listen_voices?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2343,16 +2341,6 @@ export function putBrowserPillsEnabled(enabled: boolean): Promise<Prefs> {
 /** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1781). */
 export function putBrowserListenEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_listen_enabled: enabled });
-}
-
-/** "Remember voices across calls" (`browser_listen_voices_enabled`, D1790). */
-export function putBrowserListenVoicesEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { browser_listen_voices_enabled: enabled });
-}
-
-/** "Forget all voices" (D1790): every profile's saved voice signatures go. */
-export function forgetListenVoices(): Promise<{ forgotten: number }> {
-  return postJson<{ forgotten: number }>("/api/browser/listen/voices/forget", {});
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

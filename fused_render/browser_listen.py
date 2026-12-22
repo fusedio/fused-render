@@ -82,8 +82,6 @@ MAX_ANSWER_CHARS = 12000
 #: words is the speakers heard by the microphone, not the person: dropped.
 ECHO_WINDOW_S = 4.0
 ECHO_RATIO = 0.8
-#: "Others" audio kept for voice signatures (D1790), seconds.
-RING_S = 40.0
 #: Captions (D1787): audio "Others" words this recent make captions name the
 #: speaker only; a caption's speaker this recent names the audio's line; the
 #: live view says "Using the call's captions" this long after the last one.
@@ -1353,35 +1351,10 @@ class Session:
         self._speaking: list = []
         self._me = ""
         self._has_speakers = speaker_js(self.site) is not None
-        #: Voice signatures (D1790): the last ~40 s of "Others" audio with
-        #: when each piece arrived, and this call's voices.
-        self._ring: deque = deque()
-        self._ring_bytes = 0
-        self._voices = None
-        self._voice_now: tuple = ("", 0.0)
         self.you_muted = False
         self._live_sent = None
 
     # -- running
-    def _voices_of(self):
-        """This call's voices (D1790); saved beside the profile's calls only
-        while `browser_listen_voices_enabled` is on (checked at each use)."""
-        if self._voices is None:
-            from fused_render import browser_voices
-
-            try:
-                path = os.path.join(os.path.dirname(self._file_path()), browser_voices.FILE)
-            except Exception:  # noqa: BLE001 — no profile folder: memory only
-                path = None
-            self._voices = browser_voices.Voices(path, self.site)
-        return self._voices
-
-    def _audio(self, a: float, b: float) -> bytes:
-        """The "Others" audio that arrived over [a, b] (epoch seconds; a pull's
-        worth of slack: pieces are stamped when they arrive)."""
-        with self._lock:
-            return b"".join(pcm for t, pcm in self._ring if t >= a and t - len(pcm) / (2.0 * RATE) <= b + PULL_S)
-
     def start(self) -> None:
         rec_cls = FACTORIES["recognizer"]
         why = rec_cls.problem() if hasattr(rec_cls, "problem") else None
@@ -1449,11 +1422,6 @@ class Session:
             return  # muted in the call: the person is not heard (D1786)
         level = rms(pcm)
         with self._lock:
-            if who == WHO_TAB:
-                self._ring.append((time.time(), pcm))
-                self._ring_bytes += len(pcm)
-                while self._ring_bytes > RING_S * 2 * RATE and self._ring:
-                    self._ring_bytes -= len(self._ring.popleft()[1])
             self._level[who] = max(self._level.get(who, 0.0), level)
             if level >= VOICED_RMS:
                 self._voiced_at[who] = time.time()
@@ -1502,62 +1470,15 @@ class Session:
                     self._add({"t": round(float(row[0]), 2), "who": WHO_CALL, "text": "%s %s" % (name, verb),
                                "final": True, "event": kind, "speaker": name}, WHO_CALL)
 
-    @staticmethod
-    def _window(a: float, b: float) -> tuple:
-        """A line's audio-clock window in wall time; when the audio clock has
-        drifted (gaps in what was fed), the line just ended."""
-        now = time.time()
-        if b > now + 1 or now - b > 8:
-            dur = max(0.5, b - a)
-            b = now - 0.5
-            a = b - dur
-        return a, b
-
-    def _single(self, a: float, b: float) -> str | None:
-        """The one name the page marked over all of [a, b], or None (nobody,
-        or several: overlap is never learnt from)."""
-        a, b = self._window(a, b)
-        with self._lock:
-            items = list(self._timeline)
-        names, covered = set(), 0.0
-        for i, (t, ns) in enumerate(items):
-            end = items[i + 1][0] if i + 1 < len(items) else max(b, t)
-            lo, hi = max(a, t), min(b, end)
-            if hi > lo:
-                names.update(ns)
-                if ns:
-                    covered += hi - lo
-        return next(iter(names)) if len(names) == 1 and covered >= 0.8 * (b - a) else None
-
-    def _voice(self, a: float, b: float, name: str | None, final: bool) -> str | None:
-        """Voice signatures on a final "Others" line (D1790): one named
-        speaker throughout -> learnt; no name from the page -> the nearest
-        known voice or an in-call "Speaker N"."""
-        if not final:
-            return name
-        try:
-            voices = self._voices_of()
-            w = self._window(a, b)
-            audio = self._audio(*w)
-            if not audio:
-                return name
-            if name and name != SOMEONE:
-                one = self._single(a, b)
-                if one:
-                    voices.enrol(one, audio)
-                return name
-            got, _ = voices.match(audio)
-            return got or name
-        except Exception:  # noqa: BLE001 — a name is a nicety; the line stays
-            logger.debug("listen: voice step failed", exc_info=True)
-            return name
-
     def _who_spoke(self, a: float, b: float) -> str | None:
         """The name for an "Others" line heard over [a, b] (epoch seconds):
         whoever the page marked speaking for most of it; else the captions'
         last speaker; else "Someone" once the page has named anyone; else None."""
-        a, b = self._window(a, b)
         now = time.time()
+        if b > now + 1 or now - b > 8:   # the audio clock drifted: the line just ended
+            dur = max(0.5, b - a)
+            b = now - 0.5
+            a = b - dur
         with self._lock:
             name = dominant(self._timeline, a, b)
             cap, at = self._speaker
@@ -1615,9 +1536,6 @@ class Session:
             muted = self.you_muted
             used = time.time() - self._captions_at < CAPTIONS_USED_S
             speaking = self._speaking[0] if self._speaking else None
-            vname, vat = self._voice_now
-        if not speaking and vname and time.time() - vat < 2.5:
-            speaking = vname   # a known voice, before the page marks them (D1790)
         lines = [dict({"who": s["who"], "text": s["text"][:200], "final": bool(s["final"])},
                       **({"speaker": s["speaker"]} if s.get("speaker") else {}))
                  for s in (finals + partial) if s["who"] != WHO_CALL][-3:]
@@ -1626,33 +1544,13 @@ class Session:
                 "heard_others": heard[WHO_TAB], "heard_you": heard[WHO_MIC],
                 "you_muted": muted, "you_on": WHO_MIC in self._recs, "sources": info.get("taps") or 0,
                 "since": self.started, "lines": lines, "captions": "used" if used else cap, "speaking": speaking,
-                "diag": dict(info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""},
-                             voices=self._voices.known() if self._voices is not None else 0)}
-
-    def _voice_tick(self) -> None:
-        """Who is speaking by voice, once a second, while the page marks
-        no one and the others are heard: known voices only (D1790)."""
-        with self._lock:
-            quiet = self._speaking or self._voiced_at[WHO_TAB] is None or time.time() - self._voiced_at[WHO_TAB] > 1.0
-        if quiet or self._voices is None:
-            return
-        now = time.time()
-        name, _ = self._voices.match(self._audio(now - 2.0, now), cluster=False)
-        with self._lock:
-            self._voice_now = (name, now) if name else self._voice_now
+                "diag": info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""}}
 
     def _live_loop(self) -> None:
-        tick = 0
         while not self._closed:
             time.sleep(self.LIVE_S)
             if self._closed or self.state == OFF:
                 return
-            tick += 1
-            if tick % 4 == 0:
-                try:
-                    self._voice_tick()
-                except Exception:  # noqa: BLE001
-                    logger.debug("listen: voice tick failed", exc_info=True)
             try:
                 pic = self.live()
                 key = json.dumps(pic, sort_keys=True)
@@ -1712,8 +1610,7 @@ class Session:
             with self._lock:
                 self._audio_text_at = time.time()
                 self.partial.pop("captions", None)
-            b = self._clock0.get(who, self.started) + max(start_s, end_s)
-            name = self._voice(t, b, self._who_spoke(t, b), final)
+            name = self._who_spoke(t, self._clock0.get(who, self.started) + max(start_s, end_s))
             if name:
                 seg["speaker"] = name   # the page named who speaks (D1787)
         self._add(seg, who)
@@ -1826,10 +1723,6 @@ class Session:
         with self._lock:
             self.state, self.detail = OFF, None
             self.partial.clear()
-            self._ring.clear()
-            self._ring_bytes = 0
-        if self._voices is not None:
-            self._voices.close()
         logger.info("listen: tab %s off (%s)", self.vid, reason)
         self._tell()
         _publish({"type": "state", "tab": self.key(), "site": self.site, "state": OFF})

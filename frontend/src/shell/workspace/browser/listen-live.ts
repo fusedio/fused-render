@@ -113,7 +113,6 @@ export function detailsLine(pic: ListenLive): string {
   }
   const cap = { none: null, off: "captions: off", on: "captions: on, nothing yet", lines: "captions: reading", used: "captions: reading" }[pic.captions];
   if (cap) parts.push(cap);
-  if (d.voices) parts.push(`voices known: ${d.voices}`);
   return parts.join(" · ");
 }
 

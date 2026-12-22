@@ -243,9 +243,6 @@ describe("visibility", () => {
     // "Learn from my browsing" (D1747) and "Suggestion pills" (D1780) stand under Browser tabs, drawn only while it is on.
     const tabsOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
     expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen"]);
-    // "Remember voices across calls" (D1790) stands under Listen, drawn only while Listen is on.
-    const listenOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true }, browser_listen: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(drawn(listenOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen", "browser-listen-voices"]);
     // Browser tabs on but the engine not ready: neither row is drawn.
     const tabsOnNoEngine = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "missing" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
     expect(drawn(tabsOnNoEngine)).toEqual(["chromium-windows"]);

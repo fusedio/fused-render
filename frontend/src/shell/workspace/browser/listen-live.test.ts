@@ -5,7 +5,7 @@ import { captionsLine, clearListenLive, detailsLine, elapsedText, lastLine, notH
 
 const pic = (over: Partial<ListenLive> = {}): ListenLive => ({
   others: 0, you: 0, heardOthers: false, heardYou: false, youMuted: false, youOn: true, sources: 1, since: 1000, lines: [],
-  captions: "none", diag: { streams: 1, arriving: null, captured: false, way: "clone", voices: 0 }, speaking: null, ...over,
+  captions: "none", diag: { streams: 1, arriving: null, captured: false, way: "clone" }, speaking: null, ...over,
 });
 
 describe("listen live view", () => {
@@ -36,11 +36,10 @@ describe("listen live view", () => {
   });
 
   test("details say the capture's facts in plain words (D1787)", () => {
-    expect(detailsLine(pic({ captions: "off", diag: { streams: 4, arriving: true, captured: false, way: "clone", voices: 0 } })))
+    expect(detailsLine(pic({ captions: "off", diag: { streams: 4, arriving: true, captured: false, way: "clone" } })))
       .toBe("4 voice streams found · sound arriving: yes · captured: no · captions: off");
-    expect(detailsLine(pic({ diag: { streams: 0, arriving: null, captured: false, way: "", voices: 0 } }))).toBe("0 voice streams found");
-    expect(detailsLine(pic({ diag: { streams: 1, arriving: null, captured: true, way: "clone", voices: 0 } }))).toBe("1 voice stream found · sound arriving: unknown · captured: yes");
-    expect(detailsLine(pic({ diag: { streams: 1, arriving: true, captured: true, way: "out", voices: 3 } }))).toContain("voices known: 3");
+    expect(detailsLine(pic({ diag: { streams: 0, arriving: null, captured: false, way: "" } }))).toBe("0 voice streams found");
+    expect(detailsLine(pic({ diag: { streams: 1, arriving: null, captured: true, way: "clone" } }))).toBe("1 voice stream found · sound arriving: unknown · captured: yes");
   });
 
   test("the folded view shows the newest words, final or not", () => {

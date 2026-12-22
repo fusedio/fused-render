@@ -848,8 +848,7 @@ def test_the_tab_info_feeds_the_live_views_details(listen):
     s = bl.session_of(owner, "w1")
     _Src.made[0].info({"taps": 2, "cap": "off", "tl": [{"way": "clone", "rms": 0, "pps": 40}]})
     pic = s.live()
-    assert pic["captions"] == "off" and pic["diag"] == {"streams": 2, "arriving": True, "captured": False, "way": "clone",
-                                                        "voices": 0}
+    assert pic["captions"] == "off" and pic["diag"] == {"streams": 2, "arriving": True, "captured": False, "way": "clone"}
     e = bp.listen_live_event("w1", pic)
     assert e["captions"] == "off" and e["diag"]["arriving"] is True
 
@@ -857,8 +856,7 @@ def test_the_tab_info_feeds_the_live_views_details(listen):
 def test_the_live_event_checks_captions_diag_and_speaker():
     e = bp.listen_live_event("w1", {"captions": "loud", "diag": {"streams": -3, "arriving": "yes", "captured": 1, "way": 5},
                                      "lines": [{"who": "Others", "text": "hi", "speaker": "x" * 99}]})
-    assert e["captions"] == "none" and e["diag"] == {"streams": 0, "arriving": None, "captured": False, "way": "",
-                                                     "voices": 0}
+    assert e["captions"] == "none" and e["diag"] == {"streams": 0, "arriving": None, "captured": False, "way": ""}
     assert len(e["lines"][0]["speaker"]) == 60
 
 
@@ -964,74 +962,3 @@ def test_the_speaker_adapter_runs_in_an_isolated_world_and_is_made_again(monkeyp
     assert bl.TabSource(owner, "w1", "example.com", lambda pcm: None, lambda why: None)._speakers() is None
     for part in ("MutationObserver", "getComputedStyle", "joined", "(you|du"):
         assert part in bl.speaker_js("meet.google.com"), part
-
-
-# ---- voice signatures in a call (D1790) ------------------------------------------------------
-
-
-def test_the_voices_switch_alone_is_saved_default_off_and_forget_all_answers(monkeypatch, tmp_path):
-    from fastapi.testclient import TestClient
-
-    from fused_render import browser_voices as bv
-    from fused_render.server import create_app
-    from fused_render.shell import prefs
-
-    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-    client = TestClient(create_app(start_dir=str(tmp_path)))
-    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False}
-    for value in (True, False):
-        assert client.put("/api/prefs", json={"browser_listen_voices_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.browser_listen_voices_enabled() is value
-    assert client.put("/api/prefs", json={"browser_listen_voices_enabled": "yes"}, headers={"X-Fused": "1"}).status_code == 400
-    monkeypatch.setattr(bv, "forget_all", lambda: 2)
-    assert client.post("/api/browser/listen/voices/forget").status_code == 403
-    assert client.post("/api/browser/listen/voices/forget", headers={"X-Fused": "1"}).json() == {"forgotten": 2}
-
-
-def _voice(f0, formants, secs, seed):
-    sys.path.insert(0, os.path.dirname(__file__))
-    from test_browser_voices import voice
-
-    return voice(f0, formants, secs, seed)
-
-
-ADA = [(700, 90), (1200, 110), (2600, 160)]
-BO = [(320, 60), (2300, 120), (3100, 170)]
-
-
-def _named_call(listen, monkeypatch, on: bool):
-    from fused_render import browser_voices as bv
-
-    monkeypatch.setattr(bv, "enabled", lambda: on)
-    owner, s, tab_src = _spk_session()
-    now = time.time()
-    tab_src.info({"spk": {"tl": [[now - 60, ["Ada"], ["captions"]]], "now": ["Ada"]}})
-    pcm = _voice(110, ADA, 24, 1)
-    for i in range(0, len(pcm), 8000):
-        tab_src.feed(pcm[i:i + 8000])
-    s._clock0[bl.WHO_TAB] = time.time() - 25.5      # the line ends now
-    _Rec.made[0].on_segment(0.5, 25.5, "a long answer from Ada", True)
-    return owner, s
-
-
-def test_a_named_speaker_is_learnt_and_names_them_later_on_a_page_with_no_names(listen, monkeypatch):
-    owner, s = _named_call(listen, monkeypatch, on=True)
-    path = os.path.join(os.path.dirname(s._file_path()), "voices.json")
-    assert json.load(open(path))["voices"]["Ada"]["seconds"] >= 20
-    assert s.live()["diag"]["voices"] == 1
-    bl.stop(owner, "w1")
-    _Rec.made.clear()
-    _Src.made.clear()
-    owner2, s2, tab2 = _spk_session("https://example.com/room")   # no speaker adapter here
-    for pcm in (_voice(116, ADA, 3, 7), _voice(210, BO, 3, 8)):
-        tab2.feed(pcm)
-        s2._clock0[bl.WHO_TAB] = time.time() - 3.0
-        _Rec.made[0].on_segment(0.1, 3.0, "a line", True)
-        s2._ring.clear()
-    assert [l.get("speaker") for l in bl.transcript(owner2, "w1")["lines"]] == ["Ada", "Speaker 1"]
-
-
-def test_with_the_voices_switch_off_nothing_is_written(listen, monkeypatch):
-    owner, s = _named_call(listen, monkeypatch, on=False)
-    assert not os.path.exists(os.path.join(os.path.dirname(s._file_path()), "voices.json"))
-    assert s.live()["diag"]["voices"] == 1        # this call still knows Ada, in memory

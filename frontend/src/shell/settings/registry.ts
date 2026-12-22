@@ -609,28 +609,6 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // REMEMBER VOICES (D1790, BT-33): saves a voice signature of the people on
-  // a call (other people's biometric data), so off by default; drawn under
-  // Listen while it is on. Names from the page never need it.
-  {
-    id: "browser-listen-voices",
-    group: "features",
-    section: "Other",
-    label: "Remember voices across calls",
-    description: "Stores a voice signature of the people you talk to, on this Mac only, so Claude can tell who is speaking in later calls. Never the audio.",
-    keywords: "browser listen voice voices signature speaker who is speaking remember forget biometric",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-listen",
-      on: (prefs) =>
-        prefs.browser_listen?.enabled === true &&
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
   {
     id: "spotlight-apps",
     group: "features",
