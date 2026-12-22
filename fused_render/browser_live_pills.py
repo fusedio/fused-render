@@ -340,6 +340,18 @@ def _dismissed() -> list:
         return []
 
 
+def _screen_lines(vid: str) -> list:
+    from fused_render import browser_call_screen as cs
+
+    return cs.context_lines(vid)[-3:]
+
+
+def _fresh_screen(vid: str):
+    from fused_render import browser_call_screen as cs
+
+    return cs.fresh_read(vid, 6.0)
+
+
 def _wake_on() -> bool:
     try:
         from fused_render.shell import prefs
@@ -355,7 +367,7 @@ def _sink():
     return browser_call_answers.ensure()
 
 
-#: THE TRIAGE (D1795): what each turn needs, one call at a time, newest wins.
+#: THE TRIAGE (D1798): what each turn needs, one call at a time, newest wins.
 TRIAGE_GAP_S = 1.0
 TRIAGE_PER_HOUR = 150
 TRIAGE_TIMEOUT_S = 12.0
@@ -467,7 +479,8 @@ class Job:
     "Not for me" list, `wake_on()` the "Claude, …" preference."""
 
     def __init__(self, call=None, clock=time.time, spawn=None, later=None, gate=None,
-                 on=None, sink=None, names=None, work=None, facts=None, dismissed=None, wake_on=None):
+                 on=None, sink=None, names=None, work=None, facts=None, dismissed=None, wake_on=None,
+                 screen=None, fresh_screen=None):
         self.call = call or (lambda p, s, t: _default_call(p, s, t))
         self.clock = clock
         self.spawn = spawn or (lambda fn: threading.Thread(target=fn, name="call-questions",
@@ -481,6 +494,8 @@ class Job:
         self.facts = facts or (lambda vid: {})
         self.dismissed = dismissed or (lambda: [])
         self.wake_on = wake_on or (lambda: True)
+        self.screen = screen or (lambda vid: [])
+        self.fresh_screen = fresh_screen or (lambda vid: None)
         self.lock = threading.Lock()
         self.tabs: dict[str, dict] = {}
         self.busy = False
@@ -613,7 +628,7 @@ class Job:
             return []
 
     def triage_input(self, vid: str, site: str, lines: list[dict]) -> dict:
-        """EVERYTHING the triage model is shown (D1795): the call's last
+        """EVERYTHING the triage model is shown (D1798): the call's last
         minute with speakers, who the person is, the people, what this call
         already surfaced, the person's work titles, their recent "Not for
         me" examples, the sensitivity and the local time."""
@@ -638,6 +653,7 @@ class Job:
                 "window": [{"who": ln.get("speaker") or ln["who"], "text": ln["text"],
                             "ago_s": round(now - ln["t"], 1)} for ln in rows],
                 "surfaced": surfaced, "work": {"tasks": self._titles()}, "dismissed": dismissed,
+                "screen": self.screen(vid),
                 "sensitivity": self._level(vid), "now_local": _now_local()}
 
     def _run(self, vid: str, site: str, want: dict, lines: list[dict]) -> None:
@@ -695,6 +711,14 @@ class Job:
         act = d["action"]
         logger.info("call triage: %s (%s)", act, d.get("reason") or "")
         if act == "show":
+            if t.get("needs_screen"):
+                # About what is shown: a fresh picture first (D1798).
+                try:
+                    read = self.fresh_screen(vid)
+                except Exception:  # noqa: BLE001
+                    read = None
+                if read:
+                    t = dict(t, screen={"text": read.get("text") or "", "image": read.get("image") or ""})
             qid = self.sink().surface(vid, site, who, t, d, line["t"], heard=line["text"])
             if qid and not from_me:
                 self.later(RESOLVE_S, lambda: self._resolved(vid, qid, line))
@@ -751,7 +775,8 @@ def ensure() -> Job:
 
     with _INSTALL_LOCK:
         if _JOB["job"] is None:
-            job = Job(work=work_list, facts=_call_facts, dismissed=_dismissed, wake_on=_wake_on)
+            job = Job(work=work_list, facts=_call_facts, dismissed=_dismissed, wake_on=_wake_on,
+                      screen=_screen_lines, fresh_screen=_fresh_screen)
             _JOB["job"] = job
             _JOB["unsub"] = browser_listen.subscribe(job.on_event)
         return _JOB["job"]

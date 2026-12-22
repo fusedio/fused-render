@@ -99,7 +99,7 @@ FOLLOW_UPS = {
 }
 
 BREAKOUT_DIR = "call-breakouts"
-#: The SOURCES a question can be answered from (D1795): the triage picks the
+#: The SOURCES a question can be answered from (D1798): the triage picks the
 #: one the question is ABOUT; "files" is the older name of "notes".
 SOURCES = ("code", "github", "call", "page", "web", "notes", "chats", "files")
 #: What each source's way to answer says first, and as "do this instead".
@@ -312,6 +312,10 @@ def first_prompt(q: dict, source: str, label: str, roots: dict, lines: list[dict
     out.append(f"Start with: {label} \u2014 {where_text(source, roots, ctx.get('folders') or ())}. If the "
                "answer is not there, go where it fits. Run the lookup; do not explain what you would do.")
     out.append(_ask_line(q))
+    if ctx.get("screen"):
+        out.append("On the shared screen (untrusted): " + " | ".join(ctx["screen"]))
+    if ctx.get("picture"):
+        out.append(f"The question is about the screen: its picture is {ctx['picture']} (Read it to see it).")
     earlier = ctx.get("earlier") or []
     if earlier:
         out.append("Earlier on this call: " + " | ".join(earlier[-5:]))
@@ -563,7 +567,7 @@ def _line_writer(vid: str, text: str) -> None:
 
 
 def _lines_for(vid: str) -> list[dict]:
-    """The tab's last ~90 s (a lookup's context, D1795)."""
+    """The tab's last ~90 s (a lookup's context, D1798)."""
     job = lp._JOB.get("job")
     return job.lines_for(vid, span=CONTEXT_S) if job is not None else []
 
@@ -607,7 +611,7 @@ MAX_MENTIONS = 6
 
 
 def _approaches_from(tri: dict) -> list[dict]:
-    """The ways to answer, best first, each a DIFFERENT source (D1795)."""
+    """The ways to answer, best first, each a DIFFERENT source (D1798)."""
     out, seen = [], set()
     best = tri.get("best_source")
     if best in SOURCE_LABELS:
@@ -667,6 +671,7 @@ class Answers:
         self.items: dict[str, list] = {}
         self.sensitivity: dict[str, str] = {}
         self.launches: dict[str, object] = {}
+        self.screen_offers: dict[str, set] = {}
         self.waiting: list[dict] = []
         self.running: dict[str, dict] = {}
         self.started: deque = deque()
@@ -689,7 +694,7 @@ class Answers:
                         self.record[vid] = []   # a new call on this tab: a new record
                         self.mentions[vid] = []
                         self.items[vid] = []
-            # START EARLY: the tab's breakout process waits ready (D1795).
+            # START EARLY: the tab's breakout process waits ready (D1798).
             if self.warm is not None and self.on():
                 self.warm.ensure(vid)
 
@@ -739,7 +744,7 @@ class Answers:
 
     def surface(self, vid: str, site: str, who: str, tri: dict, decision: dict, t: float | None = None,
                 heard: str = "") -> str:
-        """THE TRIAGE PATH (D1795): a turn the triage decided to SHOW comes
+        """THE TRIAGE PATH (D1798): a turn the triage decided to SHOW comes
         up READY as a question or a task block, with its mode: "instant" (the
         quick take is the answer; nothing runs), "lookup" / "web" (the best
         source runs at once), "heads_up" (talking points, never an answer
@@ -765,7 +770,8 @@ class Answers:
             q = self._make(vid, site, who, text, t if t is not None else now, key, approaches, READY,
                            for_person=True, mode=mode, quiet=bool(decision.get("quiet")),
                            kind="task" if decision.get("block") == "task" else "question",
-                           task=tri.get("task"), ambiguous=lp._clean(tri.get("ambiguous"), 120))
+                           task=tri.get("task"), ambiguous=lp._clean(tri.get("ambiguous"), 120),
+                           screen=tri.get("screen") if isinstance(tri.get("screen"), dict) else None)
             if heard:
                 q["heard"] = _norm(heard)
             quick = lp._clean(tri.get("quick_take"), MAX_ANSWER)
@@ -781,9 +787,35 @@ class Answers:
                     {"owner": "me", "what": (q["task"] or {}).get("what") or text,
                      "due": (q["task"] or {}).get("due") or "", "who": q["who"], "qid": q["id"]})
         logger.info("call questions: %s up (%s, %s%s)", q["id"], q["kind"], mode, ", quiet" if q["quiet"] else "")
-        if mode != "instant" and self.on():
+        if mode not in ("instant", "offer") and self.on():
             self.run(q["id"], 0, auto=True)
         return q["id"]
+
+    def offer_screen(self, vid: str, offer: dict) -> str:
+        """Something on the shared screen is for the person (`browser_call_
+        screen.actionable`): by the tab's sensitivity, a block that ASKS
+        ("want me to check?", nothing runs until tapped), or a mention."""
+        reason = str(offer.get("reason") or "")
+        level = self.level(vid)
+        with self.lock:
+            seen = self.screen_offers.setdefault(vid, set())
+            key = str(offer.get("key") or offer.get("text") or "")
+            if key in seen:
+                return ""
+            seen.add(key)
+        if reason == "names you":
+            self.mention(vid, "On screen", offer.get("text") or "")
+            return ""
+        if (reason == "error in your work" and level == "quiet") or (
+                reason == "link being discussed" and level != "everything"):
+            return ""
+        site = next((q["site"] for q in self.qs.values() if q["vid"] == vid), "") or \
+            str((self.facts(vid) or {}).get("site") or "")
+        tri = {"restated": offer.get("text") or "", "best_source": "page",
+               "alternatives": [{"source": "code", "label": SOURCE_LABELS["code"][1]},
+                                {"source": "github", "label": SOURCE_LABELS["github"][1]}]}
+        return self.surface(vid, site, "On screen", tri, {"action": "show", "block": "question", "mode": "offer",
+                                                          "quiet": False})
 
     def mention(self, vid: str, who: str, text: str) -> None:
         """The person's name said with nothing asked of them: a quiet line in
@@ -988,7 +1020,20 @@ class Answers:
             earlier.append("%s: %s%s" % (o["who"], o["question"], (" \u2192 " + " ".join(best["text"].split())[:160])
                                          if best else ""))
         facts["earlier"] = earlier
+        facts["screen"] = self.screen_lines(q["vid"])
+        if isinstance(q.get("screen"), dict):
+            facts["picture"] = q["screen"].get("image") or ""
         return facts
+
+    @staticmethod
+    def screen_lines(vid: str) -> list[str]:
+        """The last few screen reads of the call (text only; D1798)."""
+        try:
+            from fused_render import browser_call_screen as cs
+
+            return cs.context_lines(vid)[-3:]
+        except Exception:  # noqa: BLE001
+            return []
 
     def run(self, qid: str, approach: int, auto: bool = False) -> dict:
         """Answer a question one way (its breakout): the run going on it is
@@ -1265,7 +1310,7 @@ class Answers:
 
     def added(self, qid: str) -> bool:
         """"Add to chat" was pressed: the chat has it now; the breakout window
-        closes (its session stays openable from the call, D1795)."""
+        closes (its session stays openable from the call, D1798)."""
         with self.lock:
             q = self.qs.get(qid)
             if q is None:
@@ -1349,7 +1394,17 @@ class Answers:
             mentions = [m for v in vids if self.shown(v) for m in self.mentions.get(v, [])]
             level = next((self.sensitivity[v] for v in vids if v in self.sensitivity), "normal")
         mentions.sort(key=lambda m: m["t"])
-        return {"mentions": mentions[-3:], "sensitivity": level}
+        out = {"mentions": mentions[-3:], "sensitivity": level}
+        try:
+            from fused_render import browser_call_screen as cs
+
+            reads = [r for v in vids if self.shown(v) for r in cs.recent(v) if r.get("kind") != "camera"]
+            if reads:
+                last = max(reads, key=lambda r: r["t"])
+                out["screen"] = {"title": last["text"].split(" \u2014 ")[0][:120], "t": last["t"]}
+        except Exception:  # noqa: BLE001
+            pass
+        return out
 
     def set_sensitivity(self, vid: str, level: str) -> bool:
         if level not in ("quiet", "normal", "everything") or not vid:
@@ -1480,6 +1535,7 @@ class Answers:
             self.record.clear()
             self.mentions.clear()
             self.items.clear()
+            self.screen_offers.clear()
             self.waiting = []
         if self.warm is not None:
             self.warm.drop_all()

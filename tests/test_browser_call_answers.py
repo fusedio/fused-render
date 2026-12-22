@@ -528,7 +528,7 @@ def test_the_call_chat_and_notes_events_check_their_fields():
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
 
 
-# ---- the triage path (D1795) ------------------------------------------------------------------
+# ---- the triage path (D1798) ------------------------------------------------------------------
 
 
 def _tri(**kw):
@@ -695,3 +695,29 @@ def test_the_record_keeps_the_label_and_the_session_for_the_notes():
     assert row["label"] == "Likely" and row["session"] and row["kind"] == "question"
     assert rig.notes and "(Likely)" in rig.notes[-1][1]
     assert rig.job.ended_summary("v1")["answered"] == 1
+
+
+def test_a_screen_offer_asks_first_by_sensitivity_and_once():
+    rig = _Rig()
+    offer = {"text": "On screen: build failed in uploads — want me to check?", "reason": "error in your work",
+             "key": "e:build failed"}
+    rig.job.facts = lambda vid: {"site": "meet.google.com"}
+    qid = rig.job.offer_screen("v1", offer)
+    q = rig.q(qid)
+    assert q["who"] == "On screen" and q["mode"] == "offer" and rig.runs == []      # nothing runs by itself
+    assert q["approaches"][0]["kind"] == "page"
+    assert rig.job.offer_screen("v1", offer) == ""                                  # once
+    rig.job.set_sensitivity("v1", "quiet")
+    assert rig.job.offer_screen("v1", dict(offer, key="e:other")) == ""
+    rig.job.offer_screen("v1", {"text": "On screen, your name: Alex owns uploads", "reason": "names you", "key": "n:x"})
+    assert rig.job.live_for("meet.google.com")["mentions"][-1]["who"] == "On screen"
+
+
+def test_a_question_about_the_screen_hands_the_picture_to_its_breakout():
+    rig = _Rig()
+    qid = rig.job.surface("v1", "meet.google.com", "Sina",
+                          _tri(needs_screen=True, best_source="page",
+                               screen={"text": "Slide 'Q3' — $4.2M", "image": "/h/call-breakouts/v1/screens/a.jpg"}),
+                          _show())
+    prompt = rig.job.running[qid]["prompt"]
+    assert "/h/call-breakouts/v1/screens/a.jpg" in prompt and "Read it to see it" in prompt

@@ -161,3 +161,108 @@ def test_the_sampler_makes_its_world_once_and_hands_frames():
     owner.take = None
     owner.devtools = lambda *a, **k: {"result": {"value": None}}
     assert s.step() is None and s.ctx is None       # a new document: the world goes
+
+
+# ---- one picture of the shared screen (D1798) ------------------------------------------------
+
+
+class _ShotDev:
+    def __init__(self, box=None, masked=None, closed=False):
+        import base64
+
+        self.box, self.masked, self.closed, self.calls = box, masked or {"held": 0, "covered": 0}, closed, []
+        self.png = base64.b64encode(b"\x89PNG fake").decode()
+
+    def __call__(self, method, params):
+        from fused_render import browser_drive as drive
+
+        self.calls.append((method, params))
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "F1"}}}
+        if method == "Page.createIsolatedWorld":
+            return {"executionContextId": 9}
+        if method == "DOM.getDocument":
+            root = {"nodeName": "DIV", "shadowRoots": [{"shadowRootType": "closed", "children": [
+                {"nodeName": "INPUT", "attributes": ["type", "password"], "backendNodeId": 4}]}]}
+            return {"root": root if self.closed else {"nodeName": "BODY"}}
+        if method == "Runtime.evaluate":
+            expr = params["expression"]
+            if params.get("contextId") == 9:
+                return {"result": {"value": self.box}}
+            if expr == drive._MASK_JS:
+                return {"result": {"value": self.masked}}
+            return {"result": {"value": True}}
+        if method == "Page.captureScreenshot":
+            return {"data": self.png}
+        raise AssertionError(method)
+
+
+def test_the_picture_is_cropped_to_the_main_video_with_the_screenshot_blackout_rules():
+    import pytest
+
+    from fused_render import browser_drive as drive
+    from fused_render import browser_screen as bs
+
+    shrunk = []
+    dev = _ShotDev(box={"x": 10, "y": 20, "w": 800, "h": 450})
+    got = bs.capture_main_video(dev, shrink=lambda png, side: shrunk.append((png, side)) or (b"jpg", 800, 450))
+    assert got == (b"jpg", 800, 450) and shrunk == [(b"\x89PNG fake", 1280)]
+    methods = [m for m, _ in dev.calls]
+    shot = next(p for m, p in dev.calls if m == "Page.captureScreenshot")
+    assert shot["clip"] == {"x": 10.0, "y": 20.0, "width": 800.0, "height": 450.0, "scale": 1}
+    exprs = [p.get("expression") for m, p in dev.calls if m == "Runtime.evaluate"]
+    assert exprs.index(drive._MASK_JS) < exprs.index(drive._UNMASK_JS)       # covered, then uncovered
+    assert methods.index("DOM.getDocument") < methods.index("Page.captureScreenshot")
+    # No playing video: no picture.
+    assert bs.capture_main_video(_ShotDev(box=None), shrink=lambda *a: 1 / 0) is None
+    # A private field that could not be covered: refused, the covers still come off.
+    dev = _ShotDev(box={"x": 0, "y": 0, "w": 400, "h": 300}, masked={"held": 2, "covered": 1})
+    with pytest.raises(bs.Refused):
+        bs.capture_main_video(dev, shrink=lambda *a: 1 / 0)
+    assert "Page.captureScreenshot" not in [m for m, _ in dev.calls]
+    assert drive._UNMASK_JS in [p.get("expression") for m, p in dev.calls]
+    # A private field in a closed shadow root: refused before any cover.
+    dev = _ShotDev(box={"x": 0, "y": 0, "w": 400, "h": 300}, closed=True)
+    with pytest.raises(bs.Refused):
+        bs.capture_main_video(dev, shrink=lambda *a: 1 / 0)
+    assert "Page.captureScreenshot" not in [m for m, _ in dev.calls]
+    assert "querySelectorAll(\"video\")" in bs.MAIN_VIDEO_JS and "appendChild" not in bs.MAIN_VIDEO_JS
+
+
+def test_the_meet_adapter_says_who_presents_and_the_screen_event_carries_the_layout(monkeypatch, tmp_path):
+    js = bl.speaker_js("meet.google.com")
+    assert "presentingNow()" in js and "presenting, now:" in js and "presAt >= 2000" in js
+    import re as _re
+
+    rx = _re.compile(bl.SPEAKER_SITES["meet.google.com"]["presenting_text"], _re.I)
+    assert all(rx.match(s) for s in ("Sina is presenting", "You are presenting", "Sina (Presentation)"))
+    assert not any(rx.match(s) for s in ("Present now", "Presentation mode settings and more"))
+
+    _Src.made.clear()
+    monkeypatch.setattr(bl, "FACTORIES", {"recognizer": _Rec, "tab": _Src, "mic": _Src})
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl.Session, "_file_path", lambda self: str(tmp_path / "call.md"))
+    monkeypatch.setattr(lp, "ensure", lambda: None)
+    events = []
+    unsub = bl.subscribe(events.append)
+    bl._SESSIONS.clear()
+    owner = _Owner()
+    try:
+        bl.start(owner, "w1")
+        assert bl.layout("w1") == {"tiles": None, "presenting": None}
+        assert bl.owner_of("w1") is owner
+        bl.session_of(owner, "w1")._on_speakers({"tiles": 3, "presenting": True, "now": []})
+        assert bl.layout("w1") == {"tiles": 3, "presenting": True}
+        bl.session_of(owner, "w1").screen_changed(1_800_000_000.0)
+        ev = next(e for e in events if e["type"] == "screen")
+        assert ev["layout"] == {"tiles": 3, "presenting": True}
+        assert bl.screen_line("w1", "Slide 'Q3' — $4.2M")
+        lines = [ln for ln in bl.transcript(owner, "w1")["lines"] if ln.get("kind") == "screen-read"]
+        assert lines[0]["who"] == "Screen" and lines[0]["text"] == "Slide 'Q3' — $4.2M"
+        assert "**Screen:** Slide 'Q3' — $4.2M" in (tmp_path / "call.md").read_text()
+        assert any(e["type"] == "screen-read" for e in events)
+    finally:
+        unsub()
+        bl.stop(owner, "w1")
+        bl._SESSIONS.clear()
+    assert not bl.screen_line("w1", "Screen: after the call") and bl.owner_of("w1") is None

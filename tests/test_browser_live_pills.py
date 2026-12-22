@@ -133,7 +133,7 @@ class _Rig:
 
 def test_thinking_aloud_time_math_raises_nothing():
     # The live case: Isaac working out a time out loud was raised as a
-    # question for the person and sent to their files (D1795).
+    # question for the person and sent to their files (D1798).
     rig = _Rig()
     rig.answer = _j(addressed_to="thinking_aloud", needs="instant_fact", confidence=0.8,
                     restated="Is it 2:30 PM his time?", best_source="instant")
@@ -448,3 +448,13 @@ def test_the_suggestions_from_calls_switch_alone_is_saved(monkeypatch, tmp_path)
         assert client.put("/api/prefs", json={"browser_live_pills_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
         assert prefs.read_prefs().get("browser_live_pills_enabled") is value
         assert client.get("/api/prefs").json()["browser_live_pills"] == {"enabled": value}
+
+
+def test_a_turn_about_the_screen_takes_a_fresh_read_and_the_triage_sees_recent_reads():
+    rig = _Rig()
+    rig.job.screen = lambda vid: ["[12:03] Screen: Slide 'Q3 revenue' — $4.2M"]
+    rig.job.fresh_screen = lambda vid: {"text": "Slide 'Q3 revenue' — $4.2M", "image": "/x/a.jpg"}
+    rig.answer = _j(needs_screen=True, best_source="page", restated="What does this chart show?")
+    rig.say("Akshil, what does this chart show?", speaker="Sina")
+    assert "Slide 'Q3 revenue'" in rig.prompts[0]
+    assert rig.sink.shown[0]["tri"]["screen"] == {"text": "Slide 'Q3 revenue' — $4.2M", "image": "/x/a.jpg"}

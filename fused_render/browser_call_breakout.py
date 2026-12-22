@@ -1,4 +1,4 @@
-"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1795): how a question
+"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1798): how a question
 heard on a call gets a look-only `claude -p` session that knows what a normal
 chat knows, starts with no process start, and can only LOOK.
 

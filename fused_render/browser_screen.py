@@ -147,3 +147,75 @@ class Sampler:
         except Exception:  # noqa: BLE001 — the page may be gone already
             pass
         self.ctx = None
+
+
+# ---- ONE PICTURE OF THE SHARED SCREEN (D1798, `browser_call_screen`) -------------------
+
+#: The picture's widest side, in image pixels.
+PICTURE_MAX_SIDE = 1280
+#: Run in an ISOLATED world: the box of the largest playing <video> (the
+#: shared screen or the main speaker) in page CSS pixels, or null.
+MAIN_VIDEO_JS = r"""(() => {
+  let best = null, area = 0;
+  for (const v of document.querySelectorAll("video")) {
+    if (v.paused || v.readyState < 2 || !v.videoWidth) continue;
+    const r = v.getBoundingClientRect(), a = r.width * r.height;
+    if (a > area) { area = a; best = r; }
+  }
+  if (!best || area < 14400) return null;
+  const x = Math.max(0, best.left), y = Math.max(0, best.top);
+  const w = Math.min(innerWidth, best.right) - x, h = Math.min(innerHeight, best.bottom) - y;
+  if (w < 120 || h < 90) return null;
+  return {x: x + scrollX, y: y + scrollY, w, h};
+})()"""
+
+
+class Refused(Exception):
+    """No picture: a private field could not be kept out of it."""
+
+
+def capture_main_video(dev, max_side: int = PICTURE_MAX_SIDE, shrink=None):
+    """ONE picture of the page's largest playing video, cropped to it, as
+    ``(jpeg bytes, width, height)``, or None (no such video). ``dev(method,
+    params) -> dict`` is one DevTools call on the tab (`owner.devtools`).
+
+    The agent screenshot's blackout rules (`browser_drive._screenshot`,
+    D1745) hold here too: a private field inside a closed shadow root that
+    holds anything refuses the picture (here: any such field at all, it is
+    never read); every other private field holding a value is covered by an
+    opaque box first, and a field that could not be covered refuses it. The
+    covers come off right after. Downscaled to ``max_side`` as JPEG
+    (`browser_drive.shrink_jpeg`)."""
+    import base64
+
+    from fused_render import browser_drive as drive
+
+    shrink = shrink or drive.shrink_jpeg
+    tree = dev("Page.getFrameTree", {})
+    frame = ((tree.get("frameTree") or {}).get("frame") or {}).get("id")
+    world = dev("Page.createIsolatedWorld", {"frameId": frame, "worldName": "fused-screen-shot"})
+    got = dev("Runtime.evaluate", {"expression": MAIN_VIDEO_JS, "contextId": world.get("executionContextId"),
+                                   "returnByValue": True})
+    box = (got.get("result") or {}).get("value")
+    if not isinstance(box, dict) or not all(isinstance(box.get(k), (int, float)) for k in ("x", "y", "w", "h")):
+        return None
+    root = dev("DOM.getDocument", {"depth": -1, "pierce": True}).get("root") or {}
+    if drive.closed_private_fields(root):
+        raise Refused("a private field the page keeps out of reach")
+    masked = (dev("Runtime.evaluate", {"expression": drive._MASK_JS, "returnByValue": True})
+              .get("result") or {}).get("value") or {}
+    try:
+        if int(masked.get("held") or 0) != int(masked.get("covered") or 0):
+            raise Refused("a private field could not be covered")
+        shot = dev("Page.captureScreenshot", {"format": "png", "clip": {
+            "x": float(box["x"]), "y": float(box["y"]), "width": float(box["w"]), "height": float(box["h"]),
+            "scale": 1}})
+    finally:
+        try:
+            dev("Runtime.evaluate", {"expression": drive._UNMASK_JS})
+        except Exception:  # noqa: BLE001 — another document by now: the covers went with it
+            pass
+    png = base64.b64decode(shot.get("data") or "")
+    if not png:
+        return None
+    return shrink(png, max_side)

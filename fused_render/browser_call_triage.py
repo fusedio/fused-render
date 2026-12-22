@@ -1,4 +1,4 @@
-"""CALL TRIAGE (SPEC §58 BT-27, D1795): who a turn on a listened-to call is
+"""CALL TRIAGE (SPEC §58 BT-27, D1798): who a turn on a listened-to call is
 for, and whether it is a QUESTION or a TASK for the person, their own
 COMMITMENT, or nothing for them — decided from context, not by matching
 words. It replaces "anything with a question mark is a question for me":
@@ -79,7 +79,7 @@ HOLD_S = 8.0
 #: Needs a held, unanswered question of the person's may still be answered for.
 _HOLD_NEEDS = ("my_knowledge", "public_fact", "instant_fact")
 NEEDS = ("nothing", "instant_fact", "my_knowledge", "public_fact", "my_opinion_or_decision")
-#: Where an answer comes from, picked by what the question is ABOUT (D1795):
+#: Where an answer comes from, picked by what the question is ABOUT (D1798):
 #: the project's code; GitHub (PRs, issues, releases, builds, deploys,
 #: versions); this call's transcript and earlier calls; the open page; the
 #: web (public facts); "instant" (time, date, math, units, definitions,
@@ -99,7 +99,7 @@ SOURCE_WORDS = {
 _PERSONAL = ("notes", "chats")
 SENSITIVITIES = ("quiet", "normal", "everything")
 
-#: The one table of thresholds (D1795). "me": a turn addressed to the
+#: The one table of thresholds (D1798). "me": a turn addressed to the
 #: person; "group_work": a group turn whose topic matches the person's work;
 #: "group_high": a group turn without a work match (None = never shown).
 THRESHOLDS = {
@@ -164,7 +164,7 @@ def _short_list(items, cap: int, size: int = 120) -> list:
 
 def triage_input(inp: dict) -> dict:
     """The model's input with every field cleaned and capped: EVERYTHING the
-    model is shown, nothing else (D1795)."""
+    model is shown, nothing else (D1798)."""
     inp = inp if isinstance(inp, dict) else {}
     person = inp.get("person") if isinstance(inp.get("person"), dict) else {}
     work = inp.get("work") if isinstance(inp.get("work"), dict) else {}
@@ -189,7 +189,7 @@ def triage_input(inp: dict) -> dict:
         "work": {k: _short_list(work.get(k), MAX_WORK) for k in ("prs", "tasks", "chats", "tabs")},
         "dismissed": _short_list(inp.get("dismissed"), MAX_DISMISSED, 160),
         "screen": [s for s in (_clean(x, 300) for x in (inp.get("screen") if isinstance(inp.get("screen"), list)
-                                                         else [])[-MAX_SCREEN:] if isinstance(x, str)) if s],
+                                                         else []) if isinstance(x, str)) if s][-MAX_SCREEN:],
         "sensitivity": sens,
         "now_local": _clean(inp.get("now_local"), 60),
     }
@@ -566,7 +566,7 @@ def route(text: str, titles=None) -> list[str]:
     return ["web"]
 
 
-#: The turn is about what the shared screen shows (D1795).
+#: The turn is about what the shared screen shows (D1798).
 _SCREEN_NOUN = (r"(?:chart|graph|plot|slide|table|diagram|dashboard|number|numbers|figure|figures|line|"
                 r"row|column|bar|spike|dip|error|stack ?trace|screenshot|code|snippet|query|metric|"
                 r"metrics|curve|cell|arrow|mockup|percentage|total)")
