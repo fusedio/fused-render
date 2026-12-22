@@ -229,7 +229,7 @@ import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
-import { useWebActions, WebActionChips, type WebAction } from "./ui/WebActions";
+import { hasBrowserTools, useWebActions, WebActionChips, type WebAction } from "./ui/WebActions";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -5882,12 +5882,12 @@ function ChatBody(props: ChatBodyProps) {
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
   // THE WEB TAB'S QUICK ACTIONS (D1748): on the home and in a chat whose
-  // folder is the web tab's profile, in a Claude chat (the one with the
-  // browser tools), while that tab shows a page; asked only while this chat
+  // folder is the web tab's profile, in a chat whose agent has the browser
+  // tools (`hasBrowserTools`), while that tab shows a page; asked only while this chat
   // is on screen with a composer (not a hidden seat, not a compact tile).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
   const webActions = useWebActions(
-    !props.seatHidden && !compact && chatBackend === "claude" && !!chatWeb?.site,
+    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!chatWeb?.site,
     chatWeb?.site ?? "",
   );
   const pickWebAction = (a: WebAction) =>
@@ -8501,7 +8501,7 @@ function ChatBody(props: ChatBodyProps) {
                 onRetried={retriedHere}
               />
             ) : null}
-            {!compact && chatBackend === "claude" && chatWeb?.site ? (
+            {!compact && hasBrowserTools(chatBackend) && chatWeb?.site ? (
               // A running turn, a blocked composer or a draft with attachments
               // holds the chips: they send a new message of their own words.
               <WebActionChips
@@ -8562,7 +8562,7 @@ function ChatBody(props: ChatBodyProps) {
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
             // On a web tab with a page: one-tap prompts that drive it (D1745).
-            {...(chatBackend === "claude" && homeWeb?.site
+            {...(hasBrowserTools(chatBackend) && homeWeb?.site
               ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickWebAction} /> }
               : {})}
             heldForm={heldForm}

@@ -472,3 +472,19 @@ describe("the layer's stylesheet declares its OWN palette (QA round 2, item 4)",
     for (const [read] of ANN_BAR_TOKENS) expect(read.startsWith("--c-")).toBe(true);
   });
 });
+
+describe("pinSpotOf on a note of a web page's element seen on a tab's picture (BT-13)", () => {
+  test("an element the picture's document cannot resolve is pinned by the box native found", () => {
+    const { pinSpotOf } = require("./layer") as typeof import("./layer");
+    const c: Annotation = {
+      id: "n",
+      content: "x",
+      createdAt: 1,
+      anchorPath: "div:nth-of-type(1)",
+      pickRect: { left: 10, top: 20, width: 100, height: 30 },
+    };
+    const doc = { defaultView: { scrollX: 0, scrollY: 0 } } as unknown as Document;
+    expect(pinSpotOf(c, doc, false, () => null)).toEqual({ x: 110, y: 20 });
+    expect(pinSpotOf({ ...c, pickRect: undefined }, doc, false, () => null)).toBeNull();
+  });
+});

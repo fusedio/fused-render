@@ -11,8 +11,11 @@
 // the mark leaving and coming back as the reader switches the pane's mode to and
 // fro — must not stack a second set of listeners on it (T:8524).
 import { contentBox, intrinsicOf, iuivAt, pageXY, pathOf } from "./geometry";
-import { hideHl, placeHl } from "./layer";
-import { ANN_LAYER_MARK, type AnnAnchor, type AnnTool } from "./types";
+import { hideHl, placeHl, placeHlRect } from "./layer";
+import { ANN_LAYER_MARK, type AnnAnchor, type AnnPicked, type AnnPicker, type AnnTool } from "./types";
+
+/** The hover's asks of native, at most one per this long (BT-13). */
+const PICK_HOVER_MS = 60;
 
 /** Our own expandos on the host's document (T:8524).
  *
@@ -47,6 +50,17 @@ export interface WireTargetDeps {
    */
   settling?(): boolean;
   tool(): AnnTool;
+  /** Every click is a spot whatever the tool and Alt say: the target is a
+   *  picture (a browser tab's stand-in, BT-13). */
+  pointOnly?(): boolean;
+  /** On a browser tab's picture whose native can say what element of the web
+   *  page a point is over (BT-13): the Element tool's hover and click ask it
+   *  instead of reading the picture's own document. Null elsewhere. A
+   *  click it has no element for (none there, no answer) is a spot. */
+  pick?(): AnnPicker | null;
+  /** The annotation round's number: it changes each time the mode is armed. A
+   *  pick that settles in a later round than the one that asked is dropped. */
+  epoch?(): number;
   composerOpen(): boolean;
   /** The ring, in whichever layer is current. Re-read per event: hosted it lives
    *  in the target's document and that document may have been replaced. */
@@ -205,7 +219,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
   const onKeyUp = (e: Event) => {
     const ke = e as KeyboardEvent;
     if (ke.key !== "Alt") return;
-    const aimPoint = live() && deps.tool() === "point";
+    const aimPoint = live() && (deps.pointOnly?.() || deps.tool() === "point");
     aimCursor(aimPoint);
     // The ring Alt brought back (the element override on the Point tool) must go
     // with the key: leaving it until the next mousemove has the crosshair and the
@@ -216,6 +230,39 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     if (aimPoint && !deps.composerOpen()) hideHl(deps.hl());
   };
 
+  // THE HOVER ON A BROWSER TAB'S PICTURE (BT-13): native is asked what element
+  // the pointer is over, one ask at a time and at most one per PICK_HOVER_MS;
+  // an answer that a later move has outdated is dropped. The last element
+  // found is what a click on the same spot takes without asking again.
+  let hoverSeq = 0;
+  let hoverAt = 0;
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let hoverFound: { x: number; y: number; el: AnnPicked } | null = null;
+  const dropHover = () => {
+    hoverSeq++;
+    if (hoverTimer !== null) clearTimeout(hoverTimer);
+    hoverTimer = null;
+  };
+  const hoverPick = (picker: AnnPicker, x: number, y: number) => {
+    const seq = ++hoverSeq;
+    if (hoverTimer !== null) clearTimeout(hoverTimer);
+    const run = () => {
+      hoverTimer = null;
+      hoverAt = Date.now();
+      picker(x, y)
+        .catch(() => null)
+        .then((el) => {
+          if (seq !== hoverSeq || !live() || deps.composerOpen()) return;
+          hoverFound = el ? { x, y, el } : null;
+          if (el) placeHlRect(deps.hl(), el.rect);
+          else hideHl(deps.hl());
+        });
+    };
+    const wait = hoverAt + PICK_HOVER_MS - Date.now();
+    if (wait <= 0) run();
+    else hoverTimer = setTimeout(run, wait);
+  };
+
   // ── 5. mousemove: the hover ring follows what the click would take ────────
   const onMouseMove = (e: Event) => {
     const me = e as MouseEvent;
@@ -223,10 +270,17 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
       aimCursor(false);
       return;
     }
-    const aimPoint = (deps.tool() === "point") !== me.altKey;
+    const aimPoint = !!deps.pointOnly?.() || (deps.tool() === "point") !== me.altKey;
     aimCursor(aimPoint);
     if (aimPoint) {
+      dropHover();
       hideHl(deps.hl());
+      return;
+    }
+    const picker = deps.pick?.();
+    if (picker) {
+      if (ownNode(me.target) || deps.composerOpen()) return;
+      hoverPick(picker, me.clientX, me.clientY);
       return;
     }
     // Hovering our own pin is not hovering the app: leave the ring on whatever it
@@ -246,6 +300,32 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     placeHl(deps.hl(), el);
   };
 
+  // Counts every click this wiring takes. A composer belongs to the latest
+  // click, so an earlier pick that settles after a later click is dropped; a
+  // walkthrough's clicks are each their own mark and are never dropped for it.
+  let clickSeq = 0;
+  const pickClick = (picker: AnnPicker, x: number, y: number, asPoint: (nearPath?: string) => void) => {
+    const seq = clickSeq;
+    const round = deps.epoch?.();
+    dropHover();
+    const found = hoverFound && Math.abs(hoverFound.x - x) <= 1 && Math.abs(hoverFound.y - y) <= 1 ? hoverFound.el : null;
+    (found ? Promise.resolve(found) : picker(x, y).catch(() => null)).then((el) => {
+      if (!live() || deps.epoch?.() !== round) return;
+      if (seq !== clickSeq && !deps.recording()) return;
+      if (!el) {
+        asPoint();
+        return;
+      }
+      const anchor: AnnAnchor = el.id ? { anchorId: el.id } : { anchorPath: el.path };
+      anchor.tag = el.tag;
+      if (el.text) anchor.text = el.text;
+      anchor.pickRect = el.rect;
+      placeHlRect(deps.hl(), el.rect);
+      if (deps.recording()) deps.mark(anchor);
+      else deps.openComposer(x, y, anchor);
+    });
+  };
+
   // ── 6. click (CAPTURE): everything swallowed while annotating ─────────────
   // Buttons and links included: annotate mode exists precisely to point at
   // controls WITHOUT triggering them. Toggle off to use the app normally.
@@ -258,6 +338,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     if (ownNode(me.target)) return;
     me.preventDefault();
     me.stopPropagation();
+    clickSeq++;
     const el = elementOf(me.target);
     const win = doc.defaultView;
     // The click's OTHER meaning: an exact spot, in PAGE coordinates. Built for
@@ -276,6 +357,14 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
         nearPath ? { ...pointAnchor, nearPath } : pointAnchor,
       );
     };
+    // The Element tool on a browser tab's picture: the element is the web
+    // page's, found by native, so the click waits for the answer. No element
+    // (or no answer) is a spot.
+    const picker = deps.pick?.();
+    if (picker && (deps.tool() === "point") === me.altKey) {
+      pickClick(picker, me.clientX, me.clientY, asPoint);
+      return;
+    }
     // Nothing under the click: a point note — narration about whitespace, layout,
     // or something MISSING deserves a note as much as a button does.
     if (!el || el === doc.body || el === doc.documentElement) {
@@ -310,7 +399,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     // Is THIS click a point? The tool in hand says so, or Alt says so for just
     // this click — the momentary override of EITHER tool, so Point-tool + Alt
     // means the element and the exception works in both directions.
-    const wantPoint = (deps.tool() === "point") !== me.altKey;
+    const wantPoint = !!deps.pointOnly?.() || (deps.tool() === "point") !== me.altKey;
     // A FORCED point that landed over a real element names it. ONE field for both
     // spellings rather than a second `nearId`, because both are the CSS-selector
     // scheme `pathOf` already writes (D146 forbids a second implementation, not a
@@ -345,6 +434,8 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
   doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
   const off = () => {
+    dropHover();
+    clickSeq++;
     doc.removeEventListener("keydown", onKeyDown);
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("mousedown", onMouseDown, true);

@@ -76,6 +76,9 @@ export type BrowserNativeMessage =
   | { op: "external"; url: string }
   | { op: "devtools"; id: string }
   | { op: "shot"; id: string; n: number }
+  /** The element of the view at (`x`, `y`), in the view's own pixels; `w`
+   *  the view's width in them (a zoomed page maps back to CSS pixels). */
+  | { op: "pick"; id: string; n: number; x: number; y: number; w: number }
   | { op: "key"; n: number; handled: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
@@ -87,13 +90,30 @@ export type BrowserCommand =
   | { op: "devtools" }
   /** A picture of the view as it is now, answered by a `shot` event with
    *  the same `n` (D1708). */
-  | { op: "shot"; n: number };
+  | { op: "shot"; n: number }
+  /** The element of the view at a point (BT-13), answered by a `pick` event
+   *  with the same `n`. */
+  | { op: "pick"; n: number; x: number; y: number; w: number };
+
+/** One element of a web page, as a `pick` describes it: its `id` and/or
+ *  its `tag:nth-of-type(n)` path from <body> (ann/geometry `pathOf`), its
+ *  tag, its leading text, and its box [left, top, width, height] in the
+ *  view's pixels. */
+export interface BrowserPickedElement {
+  id: string;
+  path: string;
+  tag: string;
+  text: string;
+  rect: [number, number, number, number];
+}
 
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
   /** `profiles`: native can make a view in a profile's own store (D1741);
    *  null when an older native does not say. */
-  | { type: "hello"; v: number; profiles: boolean | null }
+  /** `pick`: native answers a `pick` (BT-13); false when an older native
+   *  does not say. */
+  | { type: "hello"; v: number; profiles: boolean | null; pick: boolean }
   | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
   | { type: "icon"; id: string; href: string }
   /** `url` null only with `view`: a popup opened blank that sets its own
@@ -107,6 +127,8 @@ export type BrowserNativeEvent =
   | { type: "close"; id: string }
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
+  /** The answer to a `pick`: the element, or null (none there, or no answer). */
+  | { type: "pick"; id: string; n: number; el: BrowserPickedElement | null }
   | { type: "key"; n: number; combo: string }
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
@@ -130,6 +152,25 @@ const idOrNull = (v: unknown): string | null => (isViewId(v) ? v : null);
 /** A chat's session id as native names it in a `drive` event. */
 const CHAT_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
+/** A `pick`'s element, copied and bounded — or null for anything that is not
+ *  one (the web page it describes is untrusted). */
+function pickedElementOf(v: unknown): BrowserPickedElement | null {
+  if (!v || typeof v !== "object") return null;
+  const e = v as Record<string, unknown>;
+  const id = str(e.id).slice(0, 256);
+  const path = str(e.path).slice(0, 2048);
+  const rect = e.rect;
+  if ((!id && !path) || !str(e.tag)) return null;
+  if (!Array.isArray(rect) || rect.length !== 4 || !rect.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return {
+    id,
+    path,
+    tag: str(e.tag).slice(0, 32),
+    text: str(e.text).slice(0, 80),
+    rect: [rect[0], rect[1], rect[2], rect[3]],
+  };
+}
+
 /** A native event's `detail`, copied into plain data this realm owns — or
  *  null when it is not one this version knows (ignored, never thrown on). */
 export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | null {
@@ -137,7 +178,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   const d = detail as Record<string, unknown>;
   switch (d.type) {
     case "hello":
-      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null };
+      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null, pick: d.pick === true };
     case "state":
       if (!isViewId(d.id)) return null;
       return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };
@@ -160,6 +201,8 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id) && typeof d.n === "number"
         ? { type: "shot", id: d.id, n: d.n, data: typeof d.data === "string" && SHOT_DATA_RE.test(d.data) ? d.data : null }
         : null;
+    case "pick":
+      return isViewId(d.id) && typeof d.n === "number" ? { type: "pick", id: d.id, n: d.n, el: pickedElementOf(d.el) } : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
     case "show":
@@ -316,7 +359,9 @@ export function comboOfSearchSpec(spec: string, mac: boolean = isMac): string | 
  *  new tab, close tab, the address field, the profile menu (⌘⇧M, D1741),
  *  the profile's History page (⌘Y, D1743), and the search's shortcut. */
 export function helloKeys(searchSpec: string | null | undefined, mac: boolean = isMac): string[] {
-  const keys = ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"];
+  // The shell's own combos use the platform's command key: ⌘ on a Mac, Control elsewhere.
+  const mod = mac ? "meta" : "ctrl";
+  const keys = [`${mod}+t`, `${mod}+w`, `${mod}+l`, `${mod}+shift+m`, `${mod}+y`];
   const search = comboOfSearchSpec(searchSpec || DEFAULT_SEARCH_HOTKEY, mac) ?? comboOfSearchSpec(DEFAULT_SEARCH_HOTKEY, mac);
   if (search && !keys.includes(search)) keys.push(search);
   return keys;

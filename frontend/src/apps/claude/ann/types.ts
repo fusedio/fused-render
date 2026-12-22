@@ -81,6 +81,11 @@ export interface AnnAnchor {
    *  Claude can find the source without resolving the path (T:8677). */
   tag?: string;
   text?: string;
+  /** An element note made on a browser tab's picture (BT-13): the element's
+   *  box in the picture's own pixels. The anchor names an element of the web
+   *  page, which the picture's document cannot resolve, so this is what the
+   *  note's pin and badge are placed by. A UI fact: it never goes on the wire. */
+  pickRect?: { left: number; top: number; width: number; height: number };
   /** The XO composer writes `shot: null` and it stays null forever: there is
    *  nothing we are allowed to rasterise over there (T:6329). */
   shot?: null;
@@ -244,6 +249,24 @@ export const NAV_LOCKED_REASON = "Finish or discard the notes first";
 
 /** T:6491 — the layer host's marker attribute. One `closest()` tells the app's
  *  own handlers that an event landed on our layer rather than on the app. */
+/** One element of a web page, found under a point of a browser tab's picture
+ *  by native (BT-13). `id` and `path` are the anchors an element note carries
+ *  (`path` as `geometry.pathOf` writes it); `rect` is the box in the
+ *  picture's pixels. */
+export interface AnnPicked {
+  id: string;
+  path: string;
+  tag: string;
+  text: string;
+  rect: { left: number; top: number; width: number; height: number };
+}
+
+/** The picture's window carries this function when native can say what
+ *  element a point is over: `(x, y) => Promise<AnnPicked | null>`, null for
+ *  none or no answer. Set by the browser page (shell/workspace/browser). */
+export const ANN_PICK_HOOK = "__fusedPick";
+export type AnnPicker = (x: number, y: number) => Promise<AnnPicked | null>;
+
 export const ANN_LAYER_MARK = "data-fused-annotate";
 
 /** T:4556 — the attribute the shell (and `pane/AppPane`) stamps on the iframe

@@ -218,6 +218,14 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
+  test("Browser tabs on Linux: drawn alone, with no Chromium engine row, when native windows are in use", () => {
+    const linux = ctx({}, { browser_tabs: { enabled: false, linux: true } } as unknown as Partial<Prefs>);
+    const rows = sectionsOf(visibleSettings(linux), "features")[0].entries.map((e) => e.id);
+    expect(rows).toEqual(["browser-tabs"]);
+    const none = ctx({}, { browser_tabs: { enabled: false, linux: false } } as unknown as Partial<Prefs>);
+    expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser-tabs");
+  });
+
   test("Experimental flags: one card, each row only when available; Tasks on the left and its inbox are not switches (D1686)", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");

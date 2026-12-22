@@ -52,7 +52,7 @@ import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrows
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
-import type { BrowserNativeEvent } from "@platform/lib/browser-native";
+import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
   adoptIdOf,
@@ -96,6 +96,20 @@ const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 const SHOT_TRIES = 5;
 const SHOT_RETRY_MS = 150;
 const PICTURE_HOLD_MS = 400;
+/** A `pick` (what element a point of the picture is over, BT-13) unanswered
+ *  this long is no element: the round makes a spot. */
+// A pick that has not answered by then falls back to a point note (D1763).
+const PICK_WAIT_MS = 1500;
+/** The picture's window carries the pick function under this name for the
+ *  comment layer (apps/claude/ann/types `ANN_PICK_HOOK`). */
+const PICK_HOOK = "__fusedPick";
+interface PickedBox {
+  id: string;
+  path: string;
+  tag: string;
+  text: string;
+  rect: { left: number; top: number; width: number; height: number };
+}
 /** No picture this long after the round began (native silent, too big, the
  *  asks used up): the round goes on over a blank stand-in, so its bar and
  *  clicks are never under the view. */
@@ -217,6 +231,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const frozenRef = useRef(false);
   const shotSeq = useRef(0);
   const onShot = useRef<(e: { n: number; data: string | null }) => void>(() => {});
+  const pickSeq = useRef(0);
+  const onPick = useRef<(e: { n: number; el: BrowserPickedElement | null }) => void>(() => {});
   const iconHostRef = useRef<string | null>(null);
   iconHostRef.current = icon?.host ?? null;
 
@@ -396,6 +412,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "shot":
         onShot.current(e);
+        return;
+      case "pick":
+        onPick.current(e);
         return;
       default:
         // `close`: the host closes this tab.
@@ -645,6 +664,42 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         /* the stand-in's document went first */
       }
     };
+    // THE PICK (BT-13): the comment layer asks, through a function on the
+    // picture's window, what element of the web page is at a point of the
+    // picture; native answers a `pick` with the same `n`. Offered only while
+    // native says it answers one.
+    const waiting = new Map<number, (el: BrowserPickedElement | null) => void>();
+    const pick = (x: number, y: number) =>
+      new Promise<PickedBox | null>((resolve) => {
+        const w = frame.clientWidth;
+        if (!(w > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return resolve(null);
+        pickSeq.current = (pickSeq.current % 1_000_000_000) + 1;
+        const n = pickSeq.current;
+        const timer = window.setTimeout(() => {
+          waiting.delete(n);
+          resolve(null);
+        }, PICK_WAIT_MS);
+        waiting.set(n, (el) => {
+          window.clearTimeout(timer);
+          resolve(el ? { id: el.id, path: el.path, tag: el.tag, text: el.text, rect: { left: el.rect[0], top: el.rect[1], width: el.rect[2], height: el.rect[3] } } : null);
+        });
+        send({ op: "pick", n, x, y, w });
+      });
+    onPick.current = ({ n, el }) => {
+      const done = waiting.get(n);
+      waiting.delete(n);
+      done?.(el);
+    };
+    const offerPick = () => {
+      try {
+        const win = frame.contentWindow as (Window & Record<string, unknown>) | null;
+        if (!win) return;
+        if (api.pickNative?.()) win[PICK_HOOK] = pick;
+        else delete win[PICK_HOOK];
+      } catch {
+        /* the stand-in's window went first */
+      }
+    };
     const restActive = () => {
       const a = document.activeElement;
       return !a || a === document.body || a === slotRef.current || a === frame;
@@ -670,6 +725,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       if (on === roundOn) return;
       roundOn = on;
       if (!on) return thaw(true);
+      offerPick();
       // A fresh picture every round: the page has moved on since the last.
       shotSeq.current = (shotSeq.current % 1_000_000_000) + 1;
       asked = shotSeq.current;
@@ -744,7 +800,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       } catch {
         next = null;
       }
-      if (!next || !next.body || next === doc || next.location.href === "about:blank") return;
+      if (!next || !next.body || next.location.href === "about:blank") return;
+      offerPick();
+      if (next === doc) return;
       observer?.disconnect();
       doc = next;
       observer = new MutationObserver(() => {
@@ -762,6 +820,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       frame.removeEventListener("load", attach);
       observer?.disconnect();
       onShot.current = () => {};
+      onPick.current = () => {};
+      for (const done of waiting.values()) done(null);
+      waiting.clear();
       thaw(false);
       window.clearTimeout(clearTimer);
       window.clearTimeout(waitTimer);

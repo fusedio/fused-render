@@ -6216,6 +6216,7 @@ Amends D1689.
 
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 Amended by D1741.
+Amended by D1762.
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
 
@@ -6239,6 +6240,7 @@ Amends D1705.
 - **Why.** 2026-12-16, a Fable chat: the retry ran on Haiku, Claude said "nothing in progress to resume", a second press failed, and a running `claude` kept the old account after a switch.
 
 ## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+Amended by D1763.
 - **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
 - **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
@@ -6338,7 +6340,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752.
+Amended by D1748, D1752, D1765.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6380,3 +6382,17 @@ Amended by D1768.
 Amends D1750.
 - **Decision.** Each getDisplayMedia shows one sheet: screens and other apps' windows to choose from, Share / Don't Allow, never remembered. The engine opens exactly the chosen source, video only, and refuses any desktop capture no pick opened. macOS Screen Recording is read silently, asked only after a yes. A live share outlines its tab in red.
 - **Why.** Owner, 2026-12-22: Meet's Present failed. The embedded engine has no picker and captures the whole first display unasked; the macOS system picker is wired only into Chrome's UI.
+## D1762: Browser tabs on Linux are extra WebKitGTK views over the shell, cut out where the app draws on top (2026-12-21)
+Amends D1578.
+- **Decision.** The Linux window host speaks the macOS `fusedBrowser` protocol, so the frontend is unchanged. Each browser tab is a WebKitWebView in a `Gtk.Overlay` above the shell view; layering (holes, block, dim) is a cairo clip on the view's draw plus an input region, and without pycairo a covered view is hidden. BT-10 is a top-frame user script that prefixes a per-window nonce on `postMessage` (the host drops messages without it), because WebKitGTK shows a handler to every frame. Each profile has its own WebContext and cookie store. The chat's browser tools, the Browser expert, "Learn from my browsing" and quick actions stay macOS-only. A page's permission request waits for the one question, as on macOS (D1750), and the answer is kept for the window. Settings shows the row on Linux when native windows are usable; still off by default.
+- **Why.** Owner, 2026-12-21: "we have a browser integration for macos. lets also add it for linux". The DevTools-driven parts depend on the Chromium engine, so they degrade cleanly (the tools and expert are not seeded, the setting is hidden) rather than half-work.
+
+## D1763: On a browser tab's picture, Element picks the web page's element through the engine (2026-12-22)
+Amends D1708.
+- **Decision.** The round's bar keeps the Element | Point picker over a tab's picture. Element hovers and clicks ask native (`pick`) which element of the live page lies under that spot of the picture; the answer (id or path, tag, text, box) makes an element note, pinned by its box because the picture's own document cannot resolve the web page's path. Point makes a point note. A failed, null or slow (1.5 s) pick falls back to a point note, and an engine that does not report `pick` in `hello` gets the picture's point-only behaviour. Linux evaluates the pick in an isolated world of the top frame; macOS through DevTools `Runtime.evaluate`.
+- **Why.** Owner, 2026-12-22: Element on a browser tab should select a real element of the page, not only drop spots; the picture stays so the round still shows a still page.
+
+## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
+Amends D1745.
+- **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
+- **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.

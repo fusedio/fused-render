@@ -429,7 +429,7 @@ def test_nothing_happens_before_hello(env):
 def test_hello_turns_the_window_on_and_answers(env):
     _hello(env)
     assert env.views.enabled and env.events() == [
-        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False}]
+        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False, "pick": True}]
     assert len(env.monitors) == 1
     _hello(env)  # a reload: one monitor for the process, ever
     assert len(env.monitors) == 1
@@ -1242,7 +1242,7 @@ def _stores(env, on=True):
 def test_each_view_lives_in_its_profiles_store(env):
     asked = _stores(env)
     _hello(env)
-    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}]
+    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": True}]
     env.sync({"id": "w1", "profile": A, "url": "https://a.example/"},
              {"id": "w2", "profile": B}, {"id": "w3"})
     assert [v.store for v in env.made] == ["/root/tab-" + A, "/root/tab-" + B, "/root/tab-default"]

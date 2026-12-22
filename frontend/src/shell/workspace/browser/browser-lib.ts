@@ -535,7 +535,7 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
 
 /** What a tab the chat's browser tools drive says of it: its strip
  *  outline's caption (D1745). */
-export const DRIVEN_PHRASE = "Claude is using this tab";
+export const DRIVEN_PHRASE = "A chat is using this tab";
 
 /** What a tab whose page shares the screen says of it: its strip outline's
  *  caption (D1768). */
