@@ -230,18 +230,38 @@ def test_the_right_click_menu_says_new_tab():
     assert bp.context_menu_title(None, "Inspect Element") == "Inspect Element"
 
 
-def test_a_permission_prompt_names_the_site_and_both_things_a_yes_covers():
-    # The framework files a screen capture under the camera's kind and a
-    # system-sound capture under the microphone's: the words say so.
-    assert bp.permission_prompt("camera", "https://meet.example.com/") == \
-        "meet.example.com wants to use your camera or record your screen"
-    assert "microphone or record" in bp.permission_prompt("microphone", "https://meet.example.com/")
+def test_one_question_names_the_site_and_every_kind_asked_together():
+    # getUserMedia({video, audio}) is ONE request: one question (D1750).
+    q = bp.permission_question
+    assert q(["microphone", "camera"], "https://meet.example.com/") == \
+        "meet.example.com wants to use your camera and microphone"
+    assert q(["camera", "camera"], "https://meet.example.com/") == \
+        "meet.example.com wants to use your camera"
+    assert q(["screen"], "https://meet.example.com/") == "meet.example.com wants to share your screen"
+    assert q(["camera", "microphone", "screen"], "https://x.example/") == \
+        "x.example wants to use your camera and microphone and share your screen"
     assert bp.permission_prompt("geolocation", "http://localhost:3000") == \
         "localhost wants to know your location"
     for kind in ("notifications", "midi", "other", "multiple_downloads", "", None):
         assert bp.permission_prompt(kind, "https://x.example/") is None
+    # One unknown kind refuses the whole request.
+    assert q(["camera", "midi"], "https://x.example/") is None
+    assert q([], "https://x.example/") is None
     for origin in (None, "", "file:///x", "about:blank"):
         assert bp.permission_prompt("camera", origin) is None
+
+
+def test_the_user_agent_names_a_current_chrome_never_older_than_the_engine():
+    # D1751: Slack turns away Chrome 142 and below; the engine is 139.
+    import datetime
+
+    major = bp.user_agent_chrome_major
+    assert major(139, datetime.date(2025, 8, 5)) == 139           # the base release
+    assert major(139, datetime.date(2026, 12, 22)) == 155         # two behind the train
+    assert major(160, datetime.date(2026, 12, 22)) == 160         # a newer engine wins
+    assert major("x", datetime.date(2025, 8, 5)) == 137
+    assert bp.user_agent_product("FusedRender/1.2", 139, datetime.date(2026, 12, 22)) == \
+        "Chrome/155.0.0.0 FusedRender/1.2"
 
 
 def test_an_answer_is_remembered_per_origin_not_per_host():
@@ -281,6 +301,23 @@ def test_a_web_page_can_only_say_where_its_icon_is():
         "open:/home", "host", "[]", "x" * 5000, None, 3,
     ):
         assert bp.web_page_message(body) is None
+
+
+def test_a_web_page_can_only_say_a_video_cannot_play():
+    assert bp.web_media_message(_msg(media="unsupported")) is True
+    for body in (_msg(media="unsupported", extra=1), _msg(media="other"), _msg(favicon="https://a.b/i.png"),
+                 '"media"', "x" * 100, None, 3):
+        assert bp.web_media_message(body) is False
+
+
+def test_the_media_probe_counts_format_failures_only_and_reads_no_text():
+    js = bp.MEDIA_SCRIPT
+    assert "messageHandlers.%s.postMessage" % bp.HANDLER_NAME in js and js.count("postMessage") == 1
+    assert "'error'" in js and ",true)" in js                       # capture phase: error does not bubble
+    assert "NO_SUPPORTED_STREAMS" in js and "Format error" not in js  # a missing file is not a format
+    assert "__fusedMediaWatch" in js                                  # once per document
+    for reads in ("innerText", "textContent", "localStorage", "cookie", "fetch(", "XMLHttpRequest"):
+        assert reads not in js
 
 
 def test_the_icon_probe_posts_on_the_browser_channel_only():

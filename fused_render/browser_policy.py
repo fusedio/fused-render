@@ -14,7 +14,8 @@ under pytest on every platform:
   (`parse_message`) and how the native side answers (`event_script`);
 - the POLICY of a web view: which navigations it may make (`nav_action`),
   which right-click items it keeps (`context_menu_title`), what a permission
-  prompt says (`permission_prompt`);
+  prompt says (`permission_question`), the user-agent's Chrome token
+  (`user_agent_product`);
 - the GEOMETRY: the host sends rectangles in its own CSS pixels, the view
   wants points in its window (`view_frame`, `local_holes`).
 
@@ -468,27 +469,97 @@ def context_menu_title(identifier, title, *, link_url=None, image_url=None, medi
 
 
 #: What a permission prompt says, by the framework's permission kind. A kind
-#: not listed here is refused without asking. The framework reports a screen
-#: or system-sound capture under the camera's and the microphone's kinds
-#: (FRChromiumView.mm `OnRequestMediaAccessPermission`), so the words name
-#: both: a yes to one is a yes to the other.
+#: not listed here is refused without asking. The engine reports a screen
+#: share (getDisplayMedia) as "screen" (FRChromiumView.mm
+#: `OnRequestMediaAccessPermission`, D1750).
 _PERMISSION_WORDS = {
-    "camera": "use your camera or record your screen",
-    "microphone": "use your microphone or record this Mac’s sound",
+    "camera": "use your camera",
+    "microphone": "use your microphone",
+    "screen": "share your screen",
     "geolocation": "know your location",
     "clipboard": "read your clipboard",
 }
 
+#: The kinds macOS gates too (TCC): after the reader's yes, the system is
+#: asked once for these before the page gets the device (D1750).
+SYSTEM_GATED_KINDS = ("camera", "microphone")
+
+
+def permission_kinds(kinds) -> list[str]:
+    """One request's kinds, each once, in the engine's order; a lone string
+    is one kind."""
+    if isinstance(kinds, str):
+        kinds = [kinds]
+    out: list[str] = []
+    for k in kinds or ():
+        k = str(k) if k is not None else ""
+        if k not in out:
+            out.append(k)
+    return out
+
+
+def permission_question(kinds, origin) -> str | None:
+    """The ONE question for a web page's permission request — several kinds
+    asked together (getUserMedia with video and audio is camera AND
+    microphone, D1750) — or None when the request is refused outright (a
+    kind not listed, an origin that is no web address)."""
+    ks = permission_kinds(kinds)
+    host = host_of(origin)
+    if not ks or not host or not origin_key(origin):
+        return None
+    if any(k not in _PERMISSION_WORDS for k in ks):
+        return None
+    if "camera" in ks and "microphone" in ks:
+        words = ["use your camera and microphone"] + [
+            _PERMISSION_WORDS[k] for k in ks if k not in ("camera", "microphone")]
+    else:
+        words = [_PERMISSION_WORDS[k] for k in ks]
+    return f"{host} wants to {' and '.join(words)}"
+
 
 def permission_prompt(kind, origin) -> str | None:
-    """The question for a web page's permission request, or None when the
-    request is refused outright (an unknown kind, an origin that is no web
-    address)."""
-    words = _PERMISSION_WORDS.get(kind if isinstance(kind, str) else "")
-    host = host_of(origin)
-    if not words or not host or not origin_key(origin):
+    """The question for one kind (`permission_question` with one kind)."""
+    if not isinstance(kind, str):
         return None
-    return f"{host} wants to {words}"
+    return permission_question([kind], origin)
+
+
+#: The Chrome release the user-agent's Chrome token is counted from, and the
+#: release train's length (Chrome ships a major every four weeks).
+_UA_TRAIN_BASE = (139, 2025, 8, 5)
+_UA_TRAIN_DAYS = 28
+#: How many majors behind the train's count the token stays: holidays
+#: stretch some cycles, and a token ahead of Chrome's own stable is worse
+#: than one a little behind.
+_UA_TRAIN_LAG = 2
+
+
+def user_agent_chrome_major(engine_major: int, today=None) -> int:
+    """The Chrome major the user-agent names (D1751): about the current
+    stable Chrome's, never below the engine's own. Sites turn away an old
+    Chrome by its user-agent string (Slack's "your browser is not
+    supported" at Chrome 142 and below), and the engine is updated less
+    often than Chrome, so the token follows Chrome's release train from
+    today's date instead of the engine's version."""
+    import datetime
+
+    major, y, m, d = _UA_TRAIN_BASE
+    day = today or datetime.date.today()
+    try:
+        majors = (day - datetime.date(y, m, d)).days // _UA_TRAIN_DAYS
+    except TypeError:
+        majors = 0
+    try:
+        engine_major = int(engine_major)
+    except (TypeError, ValueError):
+        engine_major = 0
+    return max(engine_major, major + majors - _UA_TRAIN_LAG)
+
+
+def user_agent_product(marker: str, engine_major: int, today=None) -> str:
+    """The engine's whole user-agent product: a current Chrome token, then
+    the app's marker ("Chrome/155.0.0.0 FusedRender/1.2.3", D1751)."""
+    return f"Chrome/{user_agent_chrome_major(engine_major, today)}.0.0.0 {marker}"
 
 
 # ---- a reader's press, standing in for Chromium's "user gesture" ---------------------
@@ -526,6 +597,54 @@ FAVICON_SCRIPT = (
     "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',p,{once:true});"
     "else p();})();" % HANDLER_NAME
 )
+
+
+#: VIDEO THE ENGINE CANNOT PLAY. Run in a web page beside the icon probe:
+#: once per document, a capture-phase `error` listener on the document sees a
+#: video or audio element (or its <source>) fail, and the elements already
+#: there are checked once. It counts only a format failure: a media error
+#: whose message names an unsupported stream or decoder (the engine has no
+#: H.264 / AAC: an MP4 fails with "DEMUXER_ERROR_NO_SUPPORTED_STREAMS",
+#: measured), or a <source> that left its element with no playable source
+#: and whose type the element cannot play, or is MP4-family by its type or
+#: address (a bare "video/mp4" is a "maybe": the container is known). A media
+#: element's missing file ("Format error") is not one. It posts one fixed
+#: message per document; it reads no page text and keeps nothing.
+MEDIA_SCRIPT = (
+    "(function(){try{"
+    "if(window.__fusedMediaWatch)return;"
+    "Object.defineProperty(window,'__fusedMediaWatch',{value:1});"
+    "var told=false;"
+    "function tell(){if(told)return;told=true;"
+    "window.webkit.messageHandlers.%s.postMessage(JSON.stringify({media:'unsupported'}));}"
+    "function bad(m){var e=m.error;return !!e&&(e.code===3||e.code===4)"
+    "&&/NO_SUPPORTED_STREAMS|NOT_SUPPORTED|nsupported/.test(e.message||'');}"
+    "function check(el){"
+    "if(el instanceof HTMLSourceElement){var m=el.parentElement;"
+    "if(!(m instanceof HTMLMediaElement))return;"
+    "setTimeout(function(){if(m.networkState!==3)return;"
+    "var t=el.getAttribute('type')||'';"
+    "if((t&&m.canPlayType(t)==='')||/^(video|audio)\\/(mp4|quicktime|x-m4v)/i.test(t)"
+    "||/\\.(mp4|m4v|m4a|mov)([?#]|$)/i.test(el.src||''))tell();},0);return;}"
+    "if(el instanceof HTMLMediaElement&&bad(el))tell();}"
+    "document.addEventListener('error',function(ev){check(ev.target);},true);"
+    "var all=document.querySelectorAll('video,audio');"
+    "for(var i=0;i<all.length;i++)check(all[i]);"
+    "}catch(e){}})();" % HANDLER_NAME
+)
+
+
+def web_media_message(body) -> bool:
+    """Is this message a WEB PAGE posted on `HANDLER_NAME` (untrusted) the
+    media probe's "a video here cannot play" (`MEDIA_SCRIPT`)? Nothing else
+    is read from it."""
+    if not isinstance(body, str) or len(body) > 64:
+        return False
+    try:
+        msg = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(msg, dict) and msg == {"media": "unsupported"}
 
 
 def web_page_message(body) -> str | None:

@@ -16,7 +16,8 @@ from test_claude_terminal_tools import _call, _server
 
 BROWSER_TOOLS = ["browser_" + op for op in ("read", "open", "find", "click", "type", "select", "press",
                                               "scroll", "hover", "back", "forward", "wait",
-                                              "highlight", "screenshot", "click_at")]
+                                              "highlight", "screenshot", "click_at", "tabs", "use_tab",
+                                              "show")]
 OWN = "http://127.0.0.1:1777"
 
 
@@ -234,6 +235,8 @@ def test_browser_tools_listed_and_forwarded_with_the_origin(tmp_path):
         path, headers, body = stub.requests[-1]
         assert path == "/api/browser/drive" and headers.get("X-Fused") == "1"
         assert body == {"op": "type", "ref": "sb3", "text": "hi", "submit": True}
+        _call(s, "browser_type", {"ref": "sb3", "text": "4829", "user_asked": True})
+        assert stub.requests[-1][2] == {"op": "type", "ref": "sb3", "text": "4829", "user_asked": True}
         _call(s, "browser_back")
         assert stub.requests[-1][2] == {"op": "back"}
     finally:
@@ -398,6 +401,13 @@ def test_a_chat_whose_tab_closed_never_moves_to_the_tab_on_screen(monkeypatch):
     owner.views.add("new")
     drive._bind("s1", drive._Tab(owner, "new", _main))
     assert land("read") == "new"
+    drive._BOUND.pop("s1")                                       # another chat took it (`use_tab`)
+    drive._TAKEN.add("s1")
+    for said in (drive.TAKEN, drive.GONE, drive.GONE):
+        with pytest.raises(drive.Refused) as exc:
+            drive.run({"op": "read", "chat": "s1"}, main=_main, own_origin="")
+        assert str(exc.value) == said
+    assert land("open", url="https://a.test/") == "new"
     drive._BOUND.clear()
 
 
@@ -725,7 +735,252 @@ def test_a_point_click_asks_devtools_what_is_there():
     assert "warped(el)" in js and "covered whole" in js and "PAY" not in js
 
 
-# ---- Copilot and Cursor (`--no-approve`: their host's card asks, D1750) ---------------------
+# ---- which tab the chat uses: tabs, use_tab, show --------------------------------------------
+
+
+_RAW = [
+    {"vid": "w1", "url": "https://mail.google.com/mail/u/0/#inbox?secret=1", "title": "Inbox", "profile": None,
+     "chat": None, "shown": False},
+    {"vid": "w2", "url": "https://www.github.com/org/repo/pull/9", "title": "PR 9", "profile": "bp_se2",
+     "chat": None, "shown": True},
+    {"vid": "w3", "url": "about:blank", "title": "", "profile": "bp_gone", "chat": "other", "shown": False},
+]
+
+
+def test_tab_rows_name_the_profile_and_never_the_full_address():
+    rows = drive.tab_rows(_RAW, {"bp_akshil": "akshil", "bp_se2": "se2"}, "akshil", "w1", {"w3"})
+    pub = drive.public_rows(rows)
+    assert pub[0] == {"index": 0, "title": "Inbox", "site": "mail.google.com", "profile": "akshil",
+                      "on_screen": False, "this_chat": True}
+    assert pub[1] == {"index": 1, "title": "PR 9", "site": "github.com", "profile": "se2", "on_screen": True}
+    assert pub[2]["other_chat"] is True and pub[2]["site"] == "" and pub[2]["profile"] == "akshil"
+    assert "secret" not in json.dumps(pub) and "/pull/" not in json.dumps(pub)
+    assert all("_vid" not in r for r in pub) and rows[1]["_vid"] == "w2"
+
+
+def test_pick_tab_rules():
+    rows = drive.tab_rows(_RAW, {"bp_se2": "se2"}, "akshil", None, {"w3"})
+    assert drive.pick_tab(rows, "on_screen")["_vid"] == "w2"
+    assert drive.pick_tab(rows, 0)["_vid"] == "w1"
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(rows, 7)
+    assert exc.value.status == 404 and "browser_tabs" in str(exc.value)
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(rows, 2)                          # another chat drives it
+    assert exc.value.status == 409 and "Another chat" in str(exc.value)
+    none_shown = drive.tab_rows([dict(r, shown=False) for r in _RAW], {}, "", None, set())
+    with pytest.raises(drive.Refused) as exc:
+        drive.pick_tab(none_shown, "on_screen")
+    assert exc.value.status == 409
+
+
+def test_use_tab_args():
+    assert drive.check_args("use_tab", {"which": "on_screen"}) == {"which": "on_screen"}
+    assert drive.check_args("use_tab", {"which": 2}) == {"which": 2}
+    assert drive.check_args("use_tab", {"which": " 3 "}) == {"which": 3}
+    for bad in ({}, {"which": -1}, {"which": True}, {"which": "the other one"}):
+        with pytest.raises(drive.Refused):
+            drive.check_args("use_tab", bad)
+
+
+class _TabsOwner(_Owner):
+    def __init__(self, raw):
+        super().__init__({r["vid"] for r in raw})
+        self.raw = raw
+        self.shown_asked = []
+
+    def tab_list(self):
+        return [dict(r) for r in self.raw]
+
+    def view_state(self, vid):
+        r = next(r for r in self.raw if r["vid"] == vid)
+        return {"url": r["url"], "loading": False, "back": False, "shown": r["shown"], "chat": r["chat"]}
+
+    def show_view(self, vid):
+        self.shown_asked.append(vid)
+        return True
+
+
+def test_use_tab_moves_the_chat_and_a_stale_chat_is_told(monkeypatch):
+    drive._BOUND.clear()
+    drive._LAST_CALL.clear()
+    drive._TAKEN.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({"bp_se2": "se2"}, "akshil"))
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    drive._bind("old", drive._Tab(owner, "w2", _main))
+    drive._LAST_CALL["old"] = -1e9                       # long ago: not driving it
+    note, has_page = drive._use_tab(_main, "me", "on_screen")
+    assert has_page and note == "Now using the tab in profile se2: PR 9."
+    assert drive._BOUND["me"][1] == "w2" and "old" not in drive._BOUND
+    with pytest.raises(drive.Refused) as exc:
+        drive._bound_tab(_main, "old", "read")
+    assert exc.value.status == 409 and str(exc.value) == drive.TAKEN
+    assert drive._bound_tab(_main, "old", "read") is None    # told once
+
+
+def test_use_tab_refuses_a_tab_another_chat_is_driving(monkeypatch):
+    import time as _time
+
+    drive._BOUND.clear()
+    drive._LAST_CALL.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({}, "akshil"))
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    drive._bind("busy", drive._Tab(owner, "w2", _main))
+    drive._LAST_CALL["busy"] = _time.monotonic()
+    with pytest.raises(drive.Refused) as exc:
+        drive._use_tab(_main, "me", 1)
+    assert exc.value.status == 409 and drive._BOUND["me"][1] == "w1" and drive._BOUND["busy"][1] == "w2"
+    with pytest.raises(drive.Refused):
+        drive._use_tab(_main, "", 0)                     # only a chat moves
+
+
+def test_show_asks_the_host_for_the_chats_tab_and_tabs_list_it(monkeypatch):
+    drive._BOUND.clear()
+    monkeypatch.setattr(drive, "_profile_names", lambda: ({"bp_se2": "se2"}, "akshil"))
+    monkeypatch.setattr(drive, "SHOW_WAIT_S", 0.2)
+    owner = _TabsOwner([dict(r) for r in _RAW[:2]])
+    drive._bind("me", drive._Tab(owner, "w1", _main))
+    assert "not on screen yet" in drive._show(_main, "me") and owner.shown_asked == ["w1"]
+    owner.raw[0]["shown"] = True
+    assert drive._show(_main, "me") == "This chat's tab was already on screen."
+    _owner, rows = drive._list_tabs(_main, "me")
+    assert [r.get("this_chat") for r in rows] == [True, None]
+    drive._BOUND.clear()
+    monkeypatch.setattr(drive, "_chat_tab", lambda main, chat: None)   # no native views off macOS
+    with pytest.raises(drive.Refused) as exc:
+        drive._show(_main, "nobody")
+    assert exc.value.status == 409 or str(exc.value) == drive.NO_WINDOW
+
+
+def test_a_background_tab_that_does_not_answer_fails_fast():
+    class _Hidden(_TabsOwner):
+        def devtools_batch(self, vid, calls, timeout):
+            assert timeout <= drive.PING_S
+            raise TimeoutError("the browser tab did not answer in %.0f s" % timeout)
+
+    owner = _Hidden([dict(_RAW[0])])
+    with pytest.raises(drive.Refused) as exc:
+        drive._ping(drive._Tab(owner, "w1", _main))
+    assert exc.value.status == 504 and str(exc.value) == drive.BACKGROUND_STUCK
+    assert "browser_show" in drive.BACKGROUND_STUCK
+    owner.raw[0]["shown"] = True
+    drive._ping(drive._Tab(owner, "w1", _main))          # a shown tab is not pinged
+
+
+# ---- one-time code / PIN fields: highlight, type only on the person's word (D1752) ----------
+
+
+class _FieldTab:
+    """A tab whose field ``kind`` (`_SENSITIVE_FN`'s answer) takes typed text,
+    and whose page echoes it everywhere a page could."""
+
+    def __init__(self, kind, focus=""):
+        self.kind, self.focus, self.typed = kind, focus, []
+        tab = self
+
+        class _Ws:
+            def call(self, method, **params):
+                if method == "Input.insertText":
+                    tab.typed.append(params["text"])
+                return {}
+
+        self.ws = _Ws()
+
+    def on_ref(self, ref, fn, args=()):
+        if fn == drive._SENSITIVE_FN:
+            return self.kind
+        return "".join(self.typed)  # the field reads back what was typed
+
+    def cursor(self, ref):
+        pass
+
+    def state(self):
+        return {"url": "https://bank.example/verify", "shown": True}
+
+    def settle(self, *a, **k):
+        return True
+
+    def eval(self, js):
+        return self.focus
+
+    def snapshot(self, loading=False):
+        code = "".join(self.typed)
+        return {"url": "https://bank.example/verify?c=" + code, "title": "Verify " + code,
+                "text": "You entered " + code, "elements": ["sb1 input name=code \"%s\"" % code]}
+
+
+def test_a_code_field_is_refused_with_the_highlight_rule_unless_the_person_asked():
+    a = drive.check_args("type", {"ref": "sb1", "text": "482913"})
+    assert a["user_asked"] is False
+    tab = _FieldTab("code")
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("type", tab, a)
+    msg = str(exc.value)
+    assert exc.value.status == 403 and msg == drive.CODE_FIELD and not tab.typed
+    assert "browser_highlight" in msg and "user_asked: true" in msg and "explicitly asked" in msg
+    # Only a literal true opens it.
+    assert drive.check_args("type", {"ref": "sb1", "text": "1", "user_asked": "yes"})["user_asked"] is False
+
+
+def test_on_the_persons_word_the_code_is_typed_and_never_echoed():
+    a = drive.check_args("type", {"ref": "sb1", "text": "482913", "user_asked": True})
+    tab = _FieldTab("code")
+    out = drive._run("type", tab, a)
+    assert tab.typed == ["482913"]
+    assert "482913" not in json.dumps(out) and drive.CODE_HIDDEN in out["text"]
+
+
+@pytest.mark.parametrize("kind", ["password", "card"])
+def test_user_asked_never_opens_a_password_or_card_field(kind):
+    a = drive.check_args("type", {"ref": "sb1", "text": "hunter2", "user_asked": True})
+    tab = _FieldTab(kind)
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("type", tab, a)
+    assert exc.value.status == 403 and not tab.typed and "user_asked" not in str(exc.value)
+
+
+def test_press_into_a_focused_code_field_points_at_highlight_and_type():
+    tab = _FieldTab("", focus="code")
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("press", tab, drive.check_args("press", {"key": "7"}))
+    assert str(exc.value) == drive.CODE_FOCUSED and "browser_highlight" in drive.CODE_FOCUSED
+    tab.focus = "password"
+    with pytest.raises(drive.Refused) as exc:
+        drive._run("press", tab, drive.check_args("press", {"key": "7"}))
+    assert "user_asked" not in str(exc.value)
+
+
+def test_page_called_private_fields_and_unlabelled_values_stay_out_of_the_snapshot():
+    els = [{"ref": "sb1", "tag": "input", "type": "text", "name": "f1", "text": "482913", "empty": False,
+            "value": "482913"},
+           {"ref": "sb2", "tag": "input", "type": "text", "name": "otp", "text": "Code", "empty": False,
+            "value": "1234"},
+           {"ref": "sb3", "tag": "input", "type": "text", "name": "note", "text": "hello", "empty": False,
+            "value": "hello"}]
+    blob = " ".join(drive.shape_snapshot({}, els, "", private_refs={"sb1"})["elements"])
+    assert "482913" not in blob and "1234" not in blob and "Code" in blob and "hello" in blob
+    assert drive.scrub({"a": ["x 99 y", {"b": "99"}], "n": 3}, "99") == {
+        "a": ["x %s y" % drive.CODE_HIDDEN, {"b": drive.CODE_HIDDEN}], "n": 3}
+    # browser_find neither matches nor answers a private field's value.
+    assert "__SENSITIVE_FN__" not in drive._FIND_FN and "!SENS.call(e)" in drive._FIND_FN
+    assert drive._SENSITIVE_FN in drive._PRIVATE_REFS_JS and "shadowRoot" in drive._PRIVATE_REFS_JS
+
+
+def test_the_code_rule_is_in_the_tools_and_the_system_prompt(monkeypatch, tmp_path):
+    from fused_render.claude_agent import permission_server as ps
+
+    schemas = {t["name"]: t for t in ps.BROWSER_SCHEMAS}
+    for name in ("browser_type", "browser_press"):
+        d = schemas[name]["description"]
+        assert "one-time code or PIN" in d and "browser_highlight" in d and "user_asked" in d
+    assert schemas["browser_type"]["inputSchema"]["properties"]["user_asked"]["type"] == "boolean"
+    _agent2, prompt = _argv_prompt(monkeypatch, tmp_path, True)
+    assert "one-time code or PIN field" in prompt and "user_asked: true" in prompt
+
+
+# ---- Copilot and Cursor (`--no-approve`: their host's card asks, D1765) ---------------------
 
 
 def _no_approve_call(tmp_path, stub, env=None):

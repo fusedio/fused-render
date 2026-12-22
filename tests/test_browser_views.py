@@ -78,6 +78,12 @@ class _View:
     def isHidden(self):
         return self.hidden
 
+    def setAlphaValue_(self, alpha):
+        self.alpha = float(alpha)
+
+    def alphaValue(self):
+        return getattr(self, "alpha", 1.0)
+
     def setWantsLayer_(self, _on):
         pass
 
@@ -194,6 +200,9 @@ class _NSWindow:
     def backingScaleFactor(self):
         return 2.0
 
+    def isVisible(self):
+        return True
+
     def windowNumber(self):
         return 7
 
@@ -202,8 +211,10 @@ class _NSWindow:
 
 
 @pytest.fixture
-def env(monkeypatch):
+def env(monkeypatch, tmp_path):
     """`fused_render.browser_views` imported against stand-in AppKit."""
+    # Remembered site permissions (D1750) live under the home: one per test.
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     objc = types.ModuleType("objc")
     objc.selector = lambda fn, selector=None, signature=None: fn
     objc.python_method = lambda fn: fn
@@ -217,7 +228,7 @@ def env(monkeypatch):
         def init(self):
             return self
 
-    alerts = types.SimpleNamespace(shown=[], offered=[], answer=1000, tick_stop=False)
+    alerts = types.SimpleNamespace(shown=[], offered=[], answer=1000, tick_stop=False, sheets=[])
 
     class NSAlert:
         @classmethod
@@ -254,6 +265,11 @@ def env(monkeypatch):
             alerts.shown.append(self.text)
             alerts.offered.append(getattr(self, "offers_stop", False))
             return alerts.answer
+
+        def beginSheetModalForWindow_completionHandler_(self, window, handler):
+            # A sheet: answered later, when the test says (`answer_sheets`).
+            alerts.shown.append(self.text)
+            alerts.sheets.append((self.text, handler))
 
     menu = types.SimpleNamespace(performed=[])
     menu.performKeyEquivalent_ = menu.performed.append
@@ -453,6 +469,43 @@ def test_sync_makes_places_hides_and_closes(env):
     assert "closeBrowser" in web.calls and web.observed == set() and web.delegate is None
 
 
+def test_a_view_a_chat_uses_stays_awake_backstage_out_of_sight(env):
+    """D1745: a background view a chat's tools use is never hidden for that
+    stretch (a hidden view's renderer is backgrounded and starves): it stays
+    in the window, transparent and blind to the pointer, in the slot's place;
+    it never counts as shown; once the stretch ends it is hidden again."""
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.example/"}, {"id": "w2", "url": "https://b.example/", "rect": None})
+    shown, back = (env.views._views[v] for v in ("w1", "w2"))
+    assert back.clip.isHidden()
+    env.views.keep_awake("w2", True)
+    assert not back.clip.isHidden() and back.clip.alphaValue() == 0.0 and back.backstage
+    assert back.clip.frame.tuple() == shown.clip.frame.tuple()
+    assert back.clip.hitTest_(types.SimpleNamespace(x=500, y=300)) is None
+    assert env.views.shown_id() == "w1" and env.views.active() is shown.view
+    assert env.views.view_state("w2")["shown"] is False
+    env.sync({"id": "w1", "url": "https://a.example/"}, {"id": "w2", "rect": None})   # still in the background
+    assert back.backstage and not back.clip.isHidden()
+    env.sync({"id": "w1", "rect": None}, {"id": "w2"})                                 # the person shows it
+    assert not back.backstage and back.clip.alphaValue() == 1.0 and env.views.shown_id() == "w2"
+    env.sync({"id": "w1"}, {"id": "w2", "rect": None})                                 # and leaves it again
+    assert back.backstage and shown.clip.alphaValue() == 1.0
+    env.views.keep_awake("w2", False)
+    assert back.clip.isHidden() and not back.backstage and back.clip.alphaValue() == 1.0
+    env.views.keep_awake("w1", True)                                                   # a shown view: untouched
+    env.views.keep_awake("w1", False)
+    assert not shown.clip.isHidden() and shown.clip.alphaValue() == 1.0
+
+
+def test_tab_list_and_show_view(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://a.example/", "profile": None},
+             {"id": "w2", "url": "https://b.example/", "rect": None})
+    rows = env.views.tab_list()
+    assert [(r["vid"], r["shown"]) for r in rows] == [("w1", True), ("w2", False)]
+    assert env.views.show_view("w2") is True and env.views.show_view("nope") is False
+
+
 def test_the_shown_view_remembers_the_address_asked_of_it(env):
     """A view starts asynchronously: until it says where it is, the window's
     Copy URL / Open in Browser mean the address it was asked to load."""
@@ -606,18 +659,19 @@ def test_state_is_sent_once_per_turn_and_only_when_it_changes(env):
                                     "title": "Example", "loading": True, "back": False, "forward": False}]
     # The page is asked for its icon as soon as the view is on its address,
     # not when its last image has arrived.
-    assert web.scripts == [bp.FAVICON_SCRIPT]
+    # …and for a video it cannot play (the media probe).
+    assert web.scripts == [bp.FAVICON_SCRIPT, bp.MEDIA_SCRIPT]
     env.views.view_changed("w1")
     env.flush()
-    assert len(env.events("state")) == 1 and len(web.scripts) == 1    # nothing changed
+    assert len(env.events("state")) == 1 and len(web.scripts) == 2    # nothing changed
     web.loading = False
     env.views.view_changed("w1")
     env.flush()
-    assert len(env.events("state")) == 2 and len(web.scripts) == 2    # …and once more, loaded
+    assert len(env.events("state")) == 2 and len(web.scripts) == 4    # …and once more, loaded
     web.url, web.loading = "https://example.com/next", True
     env.views.view_changed("w1")
     env.flush()
-    assert len(web.scripts) == 3
+    assert len(web.scripts) == 6
 
 
 def test_a_web_page_can_only_report_its_icon(env):
@@ -634,6 +688,23 @@ def test_a_web_page_can_only_report_its_icon(env):
                        (bp.HANDLER_NAME, {"favicon": "https://example.com/i.png"})):
         d.chromiumView_didReceiveScriptMessage_body_(web, name, body)
     assert len(env.host.scripts) == before and env.views.enabled and env.mw.opened_external == []
+
+
+def test_a_video_that_cannot_play_is_told_once_per_address(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web, d = env.made[0], env.made[0].delegate
+    web.url = "https://example.com/watch"
+    env.views.view_changed("w1")
+    env.flush()
+    for _ in range(3):
+        d.chromiumView_didReceiveScriptMessage_body_(web, bp.HANDLER_NAME, json.dumps({"media": "unsupported"}))
+    assert env.events("media") == [{"type": "media", "id": "w1"}]
+    web.url = "https://example.com/next"                    # another address: told afresh
+    env.views.view_changed("w1")
+    env.flush()
+    d.chromiumView_didReceiveScriptMessage_body_(web, bp.HANDLER_NAME, json.dumps({"media": "unsupported"}))
+    assert len(env.events("media")) == 2
 
 
 def test_failures_crashes_and_closes_reach_the_host(env):
@@ -849,26 +920,117 @@ def test_closing_the_view_with_the_keyboard_hands_it_to_the_shell(env):
 
 # ---- prompts -----------------------------------------------------------------------
 
-def test_a_permission_is_asked_outside_the_engines_callback_and_remembered_per_origin(env):
+def _gate(env, refused=()):
+    """macOS's own camera / microphone gate, stood in: ``refused`` kinds are
+    refused, the rest granted (never the real TCC)."""
+    from fused_render import browser_media_access as bma
+
+    env.monkeypatch.setattr(bma, "status", lambda kind: "denied" if kind in refused else "granted")
+    opened = []
+    env.mw._open_external = opened.append
+    return opened
+
+
+def _ask(env, kinds, origin, vid=None):
+    """One permission request; its answers so far (the engine waits)."""
+    got = []
+    env.views.request_permissions(kinds, origin, vid, got.append)
+    return got
+
+
+def _answer_sheets(env, response):
+    sheets, env.alerts.sheets = env.alerts.sheets, []
+    for _text, handler in sheets:
+        handler(response)
+
+
+def test_a_permission_request_waits_for_the_answer_no_try_again(env):
     _hello(env)
-    allow = env.views.allow_permission
-    # The engine wants its answer inside its callback, where a modal panel
-    # would freeze every window: this request is refused, the reader is
-    # asked on the next turn, and the answer counts from the next request.
-    assert allow("camera", "https://meet.example.com/") is False
-    assert allow("camera", "https://meet.example.com/room") is False
-    assert env.alerts.shown == []
+    _gate(env)
+    # getUserMedia({video, audio}): ONE question for both, on the next turn
+    # (never inside the engine's callback), and the page's request waits.
+    first = _ask(env, ["microphone", "camera"], "https://meet.example.com/")
+    second = _ask(env, ["camera", "microphone"], "https://meet.example.com/room")
+    assert first == [] and second == [] and env.alerts.shown == []
     env.flush()
-    assert env.alerts.shown == ["meet.example.com wants to use your camera or record your screen"]
-    assert allow("camera", "https://meet.example.com/") is True
-    # Another origin of the same host is another site.
-    assert allow("camera", "http://meet.example.com/") is False
-    env.alerts.answer = 1001
+    assert env.alerts.shown == ["meet.example.com wants to use your camera and microphone"]
+    _answer_sheets(env, 1000)
+    assert first == [True] and second == [True]
+    # Remembered: the next request is answered at once, unasked.
+    assert _ask(env, ["camera"], "https://meet.example.com/") == [True]
     env.flush()
-    assert allow("camera", "http://meet.example.com/") is False
-    assert allow("notifications", "https://meet.example.com/") is False     # never asked
+    assert len(env.alerts.shown) == 1
+    # Another origin of the same host is another site; a no is final for
+    # the window, and never written down.
+    other = _ask(env, ["camera"], "http://meet.example.com/")
+    env.flush()
+    _answer_sheets(env, 1001)
+    assert other == [False]
+    assert _ask(env, ["camera"], "http://meet.example.com/") == [False]
+    assert _ask(env, ["notifications"], "https://meet.example.com/") == [False]   # never asked
     env.flush()
     assert len(env.alerts.shown) == 2
+
+
+def test_a_yes_is_remembered_across_windows_a_no_is_not(env):
+    _hello(env)
+    _gate(env)
+    got = _ask(env, ["camera"], "https://meet.example.com/")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert got == [True]
+    nope = _ask(env, ["microphone"], "https://talk.example.com/")
+    env.flush()
+    _answer_sheets(env, 1001)
+    assert nope == [False]
+    # A new window (its own BrowserViews) knows the yes, not the no.
+    other = env.bv.BrowserViews(env.views.manager, env.window)
+    got = []
+    other.request_permissions(["camera"], "https://meet.example.com/x", None, got.append)
+    assert got == [True]
+    other.request_permissions(["microphone"], "https://talk.example.com/", None, got.append)
+    env.flush()
+    assert got == [True] and len(env.alerts.sheets) == 1
+
+
+def test_macos_refusing_the_camera_is_explained_once_with_the_way_to_settings(env):
+    _hello(env)
+    opened = _gate(env, refused=("camera",))
+    got = _ask(env, ["microphone", "camera"], "https://meet.example.com/")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert got == [False]
+    assert env.alerts.shown[-1] == "Fused Render can’t use your camera"
+    _answer_sheets(env, 1000)
+    assert opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"]
+    # The page retrying: still no, and no second panel in this window.
+    assert _ask(env, ["camera"], "https://meet.example.com/") == [False]
+    assert env.alerts.sheets == []
+
+
+def test_macos_is_asked_only_after_the_readers_yes(env):
+    from fused_render import browser_media_access as bma
+
+    _hello(env)
+    asked = []
+    env.monkeypatch.setattr(bma, "status", lambda kind: "ask")
+    env.monkeypatch.setattr(bma, "_request", lambda kind, answer: (asked.append(kind), answer(True)))
+    env.monkeypatch.setattr(bma, "_main", lambda fn, *a: fn(*a))
+    got = _ask(env, ["microphone", "camera"], "https://meet.example.com/")
+    env.flush()
+    assert asked == []
+    _answer_sheets(env, 1000)
+    assert asked == ["microphone", "camera"] and got == [True]
+
+
+def test_an_old_engine_still_gets_an_answer_at_once(env):
+    _hello(env)
+    _gate(env)
+    allow = env.views.allow_permission
+    assert allow("camera", "https://meet.example.com/") is False
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert allow("camera", "https://meet.example.com/") is True
 
 
 def test_a_download_needs_a_press_or_is_the_pages_one_free_one(env):
@@ -1142,18 +1304,19 @@ def test_an_engine_without_profiles_puts_every_tab_in_the_global_store(env):
 def test_a_permission_answer_belongs_to_one_profile(env):
     _stores(env)
     _hello(env)
+    _gate(env)
     env.sync({"id": "w1", "profile": A}, {"id": "w2", "profile": B})
-    allow = env.views.allow_permission
     site = "https://meet.example.com/"
-    assert allow("camera", site, "w1") is False
+    got = _ask(env, ["camera"], site, "w1")
     env.flush()
-    assert allow("camera", site, "w1") is True
+    _answer_sheets(env, 1000)
+    assert got == [True]
     # The same site in another profile was never answered: asked again.
-    assert allow("camera", site, "w2") is False
-    env.alerts.answer = 1001
+    other = _ask(env, ["camera"], site, "w2")
     env.flush()
-    assert allow("camera", site, "w2") is False and len(env.alerts.shown) == 2
-    assert allow("camera", site, "w1") is True
+    _answer_sheets(env, 1001)
+    assert other == [False] and len(env.alerts.shown) == 2
+    assert _ask(env, ["camera"], site, "w1") == [True]
 
 
 # ---- quick actions and "Learn from my browsing" (D1748, D1747) -------------------

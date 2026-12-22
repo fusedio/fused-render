@@ -2934,7 +2934,7 @@ def _browser_tools_supported() -> bool:
 #: The tools a model must know by name to start browsing (a model that loads
 #: tools lazily sees only names until it asks for them).
 BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_click",
-                      "browser_type", "browser_screenshot", "browser_highlight")
+                      "browser_type", "browser_screenshot", "browser_highlight", "browser_use_tab")
 
 
 def _browser_note(backend: str = "") -> str:
@@ -2951,9 +2951,17 @@ def _browser_note(backend: str = "") -> str:
             "(to search: https://www.google.com/search?q=<query>) or browser_read for the "
             "tab the person is on. %s for a quick fact only. Stop "
             "at passwords, payment details and a final irreversible submit: point at them "
-            "with browser_highlight and ask. If these tools are not loaded yet, load them "
-            "first." % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
-                        else "WebSearch and WebFetch are"))
+            "with browser_highlight and ask. For a one-time code or PIN field, highlight it "
+            "with browser_highlight and a short label so the person types it; type it only "
+            "when the person explicitly asked you to type that code (browser_type with "
+            "user_asked: true). Your tab keeps working while the person looks "
+            "at another. Only when the person asks you to use another tab ('this tab', 'the "
+            "tab I'm looking at', 'my other profile's tab'), call browser_use_tab "
+            "(which=on_screen for the one they are looking at), never on your own; you "
+            "cannot create or switch browser profiles, only move to a tab already open in "
+            "one. If these tools are not loaded yet, load them first."
+            % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
+               else "WebSearch and WebFetch are"))
 
 
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.
@@ -3204,7 +3212,7 @@ def _write_mcp_config(run_dir: str, pane: bool = True, approve: bool = True,
 
     `browser` offers the browser tools to an `approve=False` run (Copilot,
     Cursor: the caller's `_browser_tools_supported`). Their host's own card
-    asks for each call in the modes that ask, and Auto asks nothing (D1750).
+    asks for each call in the modes that ask, and Auto asks nothing (D1765).
 
     `strict` (a lean session, `--strict-mcp-config`) also writes the enabled
     plugins' MCP servers (`_plugin_mcp_servers`) next to ours, since strict mode
@@ -6621,7 +6629,7 @@ def _copilot_argv(run_dir: str, pane: bool, cli_mode: str | None,
         if takes_effort:
             cmd += ["--reasoning-effort", effort]
     s3 = _s3_tools_supported()
-    # Once per spawn, so the prompt and the server's roster agree (D1750).
+    # Once per spawn, so the prompt and the server's roster agree (D1765).
     browser = _browser_tools_supported()
     cmd += ["--plugin-dir", _copilot_plugin_dir(run_dir, file, pane, s3, browser),
             "--agent", "fused:fused"]
@@ -7084,7 +7092,7 @@ def _cursor_argv(run_dir: str, pane: bool, cli_mode: str | None,
     os.makedirs(ctx, exist_ok=True)
     spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
     task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
-    # Once per spawn, so the prompt and the server's roster agree (D1750).
+    # Once per spawn, so the prompt and the server's roster agree (D1765).
     browser = _browser_tools_supported()
     # Cursor names an MCP tool to the model by its bare name, under the
     # server it came from: `mcp__fused_render__app_state` → `app_state`,

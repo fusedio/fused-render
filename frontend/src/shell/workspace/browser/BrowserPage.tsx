@@ -166,6 +166,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [status, setStatus] = useState<Status>(OK);
+  // The address whose page had a video the engine cannot play: the bar's
+  // line shows while the tab is still on it.
+  const [mediaAt, setMediaAt] = useState<string | null>(null);
   // The site's icon, and the host it belongs to (a hop to another site puts
   // the shell's back until that site's arrives).
   const [icon, setIcon] = useState<{ href: string; host: string | null } | null>(null);
@@ -336,6 +339,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           else if (sl.loading || e.url === boot.url) sl.at = e.url;
           else endStart();
         }
+        if (e.url !== viewUrl.current) setMediaAt(null);
         viewUrl.current = e.url;
         setUrl(e.url);
         follow(e.url);
@@ -376,6 +380,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       }
       case "icon":
         if (isWebUrl(e.href)) setIcon({ href: e.href, host: hostOf(viewUrl.current) });
+        return;
+      case "media":
+        setMediaAt(viewUrl.current);
         return;
       case "fail":
         failedUrl.current = e.url || viewUrl.current;
@@ -1030,6 +1037,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        {/* A video the engine cannot play (no H.264 / AAC): one quiet
+            line in the bar, never over the page. */}
+        {mediaAt !== null && mediaAt === url && canOpenOutside && (
+          <span className="browser-bar-line" role="status">
+            <span className="browser-bar-line-text">This video uses a format the built-in browser can&apos;t play yet.</span>
+            <button type="button" className="btn btn-secondary browser-bar-line-btn" onClick={openOutside}>
+              Open in default browser
+            </button>
+          </span>
+        )}
         {/* An untouched start page is a blank tab to the circle: another
             profile switches it in place. */}
         {/* Browser tabs switched on after this run's engine started (D1749):

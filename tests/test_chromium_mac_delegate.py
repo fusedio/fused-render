@@ -367,6 +367,34 @@ def test_loading_the_framework_does_not_scan_every_class(mac, monkeypatch, tmp_p
     assert looked_up == ["FRChromiumEngine"]
 
 
+def test_the_start_log_says_whether_the_helpers_are_sandboxed(mac):
+    """D1761: one line at engine start: on, OFF with the engine's reason, or
+    unknown for an engine that predates the report."""
+    def eng(sandboxed, note=None):
+        return types.SimpleNamespace(respondsToSelector_=lambda sel: sel == mac.SANDBOX_SEL,
+                                     sandboxed=lambda: sandboxed, sandboxNote=lambda: note)
+
+    assert mac.sandbox_line(eng(True)) == "sandbox on"
+    assert mac.sandbox_line(eng(False, "the engine /x is not inside the main bundle /y")) == \
+        "sandbox OFF (the engine /x is not inside the main bundle /y)"
+    assert mac.sandbox_line(types.SimpleNamespace(respondsToSelector_=lambda sel: False)).startswith("sandbox unknown")
+    assert mac.sandbox_line(types.SimpleNamespace()).startswith("sandbox unknown")
+
+
+def test_an_older_mac_never_loads_the_framework(mac, monkeypatch):
+    """D1761: below the engine's macOS the framework is not even dlopen'd;
+    windows stay WebKit and the reason is kept."""
+    from fused_render import chromium
+
+    loads = []
+    monkeypatch.setattr(chromium, "macos_supported", lambda *a, **k: False)
+    monkeypatch.setattr(chromium, "min_macos", lambda: "13.0")
+    monkeypatch.setattr(mac.objc, "loadBundle", lambda *a, **k: loads.append(a))
+    assert mac.available() is False
+    assert mac.load_error() == "engine needs macOS 13.0"
+    assert loads == []
+
+
 # ---- browser tabs (SPEC §58) ------------------------------------------------------
 
 def test_an_external_link_is_a_browser_tab_while_the_window_has_them(mac):
@@ -424,3 +452,18 @@ def test_every_page_gets_the_browser_channel(mac, monkeypatch, tmp_path):
     monkeypatch.setattr(mac.objc, "lookUpClass", lambda name: engine_cls)
     assert mac.available() is True
     assert browser_policy.HANDLER_NAME in started[0][3]
+
+
+def test_the_user_agent_names_a_current_chrome_when_the_engine_lets_it(mac, monkeypatch):
+    """D1751: an engine that says its Chromium major takes the whole product
+    (a current Chrome token, then the marker); an older one gets the marker
+    alone and adds its own token, as before."""
+    from fused_render import browser_policy
+
+    monkeypatch.setattr(browser_policy, "user_agent_chrome_major", lambda major, today=None: max(major, 155))
+    new = types.SimpleNamespace(respondsToSelector_=lambda sel: sel == b"chromeMajorVersion",
+                                chromeMajorVersion=lambda: 139)
+    assert mac._user_agent_product(new, "FusedRender/1") == "Chrome/155.0.0.0 FusedRender/1"
+    old = types.SimpleNamespace(respondsToSelector_=lambda sel: False)
+    assert mac._user_agent_product(old, "FusedRender/1") == "FusedRender/1"
+    assert mac._user_agent_product(types.SimpleNamespace(), "FusedRender/1") == "FusedRender/1"

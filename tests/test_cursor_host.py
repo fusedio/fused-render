@@ -524,7 +524,7 @@ def test_an_experts_gated_call_gets_no_card_from_the_host_the_server_asks(start)
 
 
 def test_a_browser_call_asks_as_any_tool_does_and_not_in_auto(start):
-    """D1750: the browser tools follow the mode, like a shell command or `terminal_send`."""
+    """D1765: the browser tools follow the mode, like a shell command or `terminal_send`."""
     s = start(fake_args=["--perm-mcp", "fused_render:browser_click"])
     s.say("click")
     card = _card(s)

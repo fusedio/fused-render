@@ -1589,7 +1589,7 @@ def test_the_host_kills_the_cli_tree_on_windows(host_mod, windows, tree_ok, tree
 
 
 def test_a_browser_call_raises_the_hosts_card(start):
-    """D1750: the browser tools ask on Copilot's own request, as any tool does; Auto's `allow_all` sends none."""
+    """D1765: the browser tools ask on Copilot's own request, as any tool does; Auto's `allow_all` sends none."""
     s = start(fake_args=["--perm-mcp", "fused_render-browser_click"])
     s.say("click")
     assert _wait_for(lambda: s.perm_requests())

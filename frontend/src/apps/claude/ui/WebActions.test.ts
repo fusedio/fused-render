@@ -9,7 +9,7 @@ describe("web tab quick actions (D1748)", () => {
     expect(webActionsOf({ actions: "x" })).toEqual([]);
   });
 
-  test("only agents with the browser tools draw them (D1750)", () => {
+  test("only agents with the browser tools draw them (D1765)", () => {
     expect(["claude", "copilot", "cursor", "codex", "gemini", "opencode"].filter(hasBrowserTools)).toEqual(["claude", "copilot", "cursor"]);
   });
 });

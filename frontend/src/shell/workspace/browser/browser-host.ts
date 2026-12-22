@@ -457,6 +457,11 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
+      case "show": {
+        const tab = this.tabOf(e.id);
+        if (tab) this.host.showTab(tab);
+        return;
+      }
       case "close": {
         this.setDriven(e.id, null);
         // No page holds the view yet (a popup that closed itself within

@@ -74,6 +74,16 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 - (BOOL)chromiumView:(FRChromiumView *)view
      allowPermission:(NSString *)kind
            forOrigin:(nullable NSURL *)origin;
+/// The same question, answered LATER (D1750): the delegate may ask the
+/// reader and the system first, then calls `completion` once, on the main
+/// thread (YES grants every kind). Preferred over `allowPermission:` when
+/// the delegate answers it. `kinds`: one request's kinds together —
+/// getUserMedia({video, audio}) is ["microphone", "camera"]; a screen share
+/// (getDisplayMedia) is "screen".
+- (void)chromiumView:(FRChromiumView *)view
+    requestPermissions:(NSArray<NSString *> *)kinds
+             forOrigin:(nullable NSURL *)origin
+            completion:(void (^)(BOOL allowed))completion;
 /// The right-click menu, one item at a time, under WebKit's identifiers
 /// (WKMenuItemIdentifierOpenLinkInNewWindow, …Copy, …Reload, …). Return
 /// the title to show, or nil to drop the item.
@@ -107,7 +117,8 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// nil on failure; `+lastError` says why. `cachePath` is the profile dir
 /// (one for every view). `product` is the app's user-agent marker
 /// ("FusedRender/1.2.3"); the engine keeps a `Chrome/<major>` token in
-/// front of it, since CEF's product setting replaces Chromium's own.
+/// front of it, since CEF's product setting replaces Chromium's own —
+/// unless `product` already starts with "Chrome/" (`+chromeMajorVersion`).
 /// `handlerNames` are the
 /// `window.webkit.messageHandlers.<name>` shims every page gets.
 + (nullable instancetype)startWithEngineDirectory:(NSString *)engineDir
@@ -116,7 +127,16 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
                         scriptMessageHandlerNames:(NSArray<NSString *> *)handlerNames;
 + (nullable instancetype)shared;
 + (nullable NSString *)lastError;
+/// The engine's Chromium major version (D1751). Answering it also says a
+/// `product` that starts with "Chrome/" is used as the whole product (the
+/// caller picked the Chrome token), not prefixed with this version again.
++ (int)chromeMajorVersion;
 @property(nonatomic, readonly) NSString *cefVersion;
+/// Whether the helpers run in Chromium's macOS sandbox, and why not when
+/// they do not (FR_NO_SANDBOX=1, or the engine sits outside the host's
+/// .app: a dev checkout). D1761.
+@property(nonatomic, readonly) BOOL sandboxed;
+@property(nonatomic, readonly, nullable) NSString *sandboxNote;
 @property(nonatomic, readonly) NSUInteger browserCount;
 /// The `cachePath` the engine started with: every browser profile's store
 /// is a direct child of it.

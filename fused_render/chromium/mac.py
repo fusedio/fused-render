@@ -111,6 +111,8 @@ def load_error() -> str | None:
 
 
 def _load() -> None:
+    if not chromium.macos_supported():
+        raise RuntimeError(f"engine needs macOS {chromium.min_macos()}")
     if not chromium.is_ready():
         raise RuntimeError("engine not on disk")
     engine_dir = chromium.engine_dir()
@@ -134,14 +136,48 @@ def _load() -> None:
     # tab too (SPEC §58), whose messages go to that view's own delegate
     # (`browser_views._BrowserDelegate`), never to a window's.
     engine = engine_cls.startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_(
-        engine_dir, cache, USER_AGENT_MARKER,
+        engine_dir, cache, _user_agent_product(engine_cls, USER_AGENT_MARKER),
         [THEME_HANDLER_NAME, window_policy.WORKSPACE_HANDLER_NAME, browser_policy.HANDLER_NAME])
     if engine is None:
         raise RuntimeError(engine_cls.lastError() or "CEF failed to start")
     with _lock:
         _loaded["engine"] = engine
-    logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
+    logger.info("chromium engine started: CEF %s from %s; %s", engine.cefVersion(), engine_dir,
+                sandbox_line(engine))
     _register_store_release()
+
+
+def _user_agent_product(engine_cls, marker: str) -> str:
+    """The product the engine's user-agent ends with. An engine that says
+    its Chromium major (`+chromeMajorVersion`) takes a whole product with a
+    current Chrome token (D1751); an older one prefixes its own token to the
+    marker, as before."""
+    from fused_render import browser_policy
+
+    try:
+        answers = getattr(engine_cls, "respondsToSelector_", None)
+        if answers is not None and answers(b"chromeMajorVersion"):
+            return browser_policy.user_agent_product(marker, int(engine_cls.chromeMajorVersion()))
+    except Exception:  # noqa: BLE001 — the marker alone still starts the engine
+        logger.warning("chromium: could not read the engine's Chrome version", exc_info=True)
+    return marker
+
+
+#: The engine's sandbox report (D1761): an engine that answers it says
+#: whether its helpers run in Chromium's macOS sandbox and, when not, why.
+SANDBOX_SEL = b"sandboxed"
+
+
+def sandbox_line(engine) -> str:
+    """One line for the start log: "sandbox on", or "sandbox OFF (<why>)"
+    (the engine sits outside the host's .app — a dev checkout — or
+    FR_NO_SANDBOX=1), or "sandbox unknown" for an engine too old to say."""
+    responds = getattr(engine, "respondsToSelector_", None)
+    if responds is None or not responds(SANDBOX_SEL):
+        return "sandbox unknown (engine predates the report)"
+    if engine.sandboxed():
+        return "sandbox on"
+    return f"sandbox OFF ({engine.sandboxNote() or 'no reason given'})"
 
 
 def _register_store_release() -> None:
