@@ -551,6 +551,8 @@
 }
 .browser-perm-reset {
   align-self: flex-start;
+}
+
 /* SUGGESTION PILLS ON THE PAGE (D1784, SPEC BT-29): a small stack at the
    slot's right edge while the panel is closed, the row's own pills
    (`.c-sugg-pill`). A child of <body>, so the host cuts
