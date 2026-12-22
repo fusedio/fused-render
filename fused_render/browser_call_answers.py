@@ -99,7 +99,7 @@ FOLLOW_UPS = {
 }
 
 BREAKOUT_DIR = "call-breakouts"
-#: The SOURCES a question can be answered from (D1798): the triage picks the
+#: The SOURCES a question can be answered from (D1800): the triage picks the
 #: one the question is ABOUT; "files" is the older name of "notes".
 SOURCES = ("code", "github", "call", "page", "web", "notes", "chats", "files")
 #: What each source's way to answer says first, and as "do this instead".
@@ -567,7 +567,7 @@ def _line_writer(vid: str, text: str) -> None:
 
 
 def _lines_for(vid: str) -> list[dict]:
-    """The tab's last ~90 s (a lookup's context, D1798)."""
+    """The tab's last ~90 s (a lookup's context, D1800)."""
     job = lp._JOB.get("job")
     return job.lines_for(vid, span=CONTEXT_S) if job is not None else []
 
@@ -611,7 +611,7 @@ MAX_MENTIONS = 6
 
 
 def _approaches_from(tri: dict) -> list[dict]:
-    """The ways to answer, best first, each a DIFFERENT source (D1798)."""
+    """The ways to answer, best first, each a DIFFERENT source (D1800)."""
     out, seen = [], set()
     best = tri.get("best_source")
     if best in SOURCE_LABELS:
@@ -700,7 +700,7 @@ class Answers:
                         self.record[vid] = []   # a new call on this tab: a new record
                         self.mentions[vid] = []
                         self.items[vid] = []
-            # START EARLY: the tab's breakout process waits ready (D1798).
+            # START EARLY: the tab's breakout process waits ready (D1800).
             if self.warm is not None and self.on():
                 self.warm.ensure(vid)
 
@@ -750,7 +750,7 @@ class Answers:
 
     def surface(self, vid: str, site: str, who: str, tri: dict, decision: dict, t: float | None = None,
                 heard: str = "") -> str:
-        """THE TRIAGE PATH (D1798): a turn the triage decided to SHOW comes
+        """THE TRIAGE PATH (D1800): a turn the triage decided to SHOW comes
         up READY as a question or a task block, with its mode: "instant" (the
         quick take is the answer; nothing runs), "lookup" / "web" (the best
         source runs at once), "heads_up" (talking points, never an answer
@@ -1033,7 +1033,7 @@ class Answers:
 
     @staticmethod
     def screen_lines(vid: str) -> list[str]:
-        """The last few screen reads of the call (text only; D1798)."""
+        """The last few screen reads of the call (text only; D1800)."""
         try:
             from fused_render import browser_call_screen as cs
 
@@ -1316,7 +1316,7 @@ class Answers:
 
     def added(self, qid: str) -> bool:
         """"Add to chat" was pressed: the chat has it now; the breakout window
-        closes (its session stays openable from the call, D1798)."""
+        closes (its session stays openable from the call, D1800)."""
         with self.lock:
             q = self.qs.get(qid)
             if q is None:

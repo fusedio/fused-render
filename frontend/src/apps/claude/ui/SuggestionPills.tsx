@@ -74,7 +74,7 @@ export function pillIcon(p: Pill): typeof FileText | undefined {
  *  tab's address moves within a site without a render). `questions`: a
  *  call's question blocks from the same answer (D1793), never held: the row
  *  asks every second while a tab on the site listens. `listening`: a tab on
- *  the site listens now (the composer's "Ask as breakout", D1798); the
+ *  the site listens now (the composer's "Ask as breakout", D1800); the
  *  answer's `call_live` is filed for the live view (call-live-store). */
 export function useSuggestionPills(
   target: PillTarget | null,

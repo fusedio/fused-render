@@ -1565,42 +1565,124 @@ def test_canvas_shot_slow_fallback_defaults_off_toggles_and_rejects_junk(tmp_pat
     assert prefs_mod.canvas_shot_slow_fallback_enabled() is False
 
 
-def test_browser_tabs_linux_flag_follows_native_windows(tmp_path, monkeypatch):
+def test_browser_linux_flag_follows_native_windows(tmp_path, monkeypatch):
     """The Settings row on Linux: offered while the app's native windows are
     in use, and only on Linux."""
     client, _home = _client(tmp_path, monkeypatch)
     monkeypatch.setattr(prefs_mod, "_native_windows_state",
                         lambda: {"enabled": True, "available": True})
     monkeypatch.setattr("sys.platform", "linux")
-    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is True
+    assert client.get("/api/prefs").json()["browser"]["linux"] is True
     monkeypatch.setattr(prefs_mod, "_native_windows_state",
                         lambda: {"enabled": False, "available": True})
-    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is False
+    assert client.get("/api/prefs").json()["browser"]["linux"] is False
     monkeypatch.setattr(prefs_mod, "_native_windows_state",
                         lambda: {"enabled": True, "available": True})
     monkeypatch.setattr("sys.platform", "darwin")
-    assert client.get("/api/prefs").json()["browser_tabs"]["linux"] is False
+    assert client.get("/api/prefs").json()["browser"]["linux"] is False
 
 
-def test_browser_tabs_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Web links as browser tabs: same opt-in idiom — only a
-    stored `true` is on — and /api/config carries it."""
+#: Every feature the one Browser switch carries (D1801).
+_BROWSER_FEATURES = ("browser_tabs_enabled", "browser_learn_enabled", "browser_pills_enabled",
+                     "browser_listen_enabled", "browser_live_pills_enabled",
+                     "browser_call_answers_enabled", "browser_call_lookup_tools_enabled",
+                     "browser_call_wake_enabled", "browser_call_screen_enabled",
+                     "browser_call_notes_enabled")
+
+
+def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monkeypatch):
+    """The one Browser switch (D1801): only a stored `true` is on; a PUT of it
+    alone reaches the disk; /api/config carries the tabs answer."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["browser_tabs"] == {"enabled": False, "linux": False}
-    body = client.put("/api/prefs", json={"browser_tabs_enabled": True},
-                      headers=FUSED).json()
-    assert body["browser_tabs"]["enabled"] is True
+    assert client.get("/api/prefs").json()["browser"] == {"enabled": False, "linux": False}
+    for value in (True, False, True):
+        body = client.put("/api/prefs", json={"browser_enabled": value}, headers=FUSED).json()
+        assert body["browser"]["enabled"] is value
+        stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+        assert stored["browser_enabled"] is value
+        assert client.get("/api/config").json()["browser_tabs_enabled"] is value
+    # The per-feature payloads are gone; the two ordinary settings stay.
+    got = client.get("/api/prefs").json()
+    for gone in ("browser_tabs", "browser_learn", "browser_pills", "browser_listen", "browser_calls",
+                 "browser_live_pills", "browser_call_answers", "browser_call_notes"):
+        assert gone not in got
+    assert got["browser_listen_voices"] == {"enabled": False}
+    assert got["browser_call_lookup"] == {"model": "smarter"}
+    bad = client.put("/api/prefs", json={"browser_enabled": "yes"}, headers=FUSED)
+    assert bad.status_code == 400 and "browser_enabled" in bad.json()["error"]
+    # The old Browser tabs key still means the switch, written as the new key.
+    client.put("/api/prefs", json={"browser_tabs_enabled": False}, headers=FUSED)
     stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["browser_tabs_enabled"] is True
-    assert prefs_mod.browser_tabs_enabled() is True
-    assert client.get("/api/config").json()["browser_tabs_enabled"] is True
-    bad = client.put("/api/prefs", json={"browser_tabs_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "browser_tabs_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": 1}),
-                                     encoding="utf-8")
-    assert prefs_mod.browser_tabs_enabled() is False
+    assert stored["browser_enabled"] is False and "browser_tabs_enabled" not in stored
+    # A removed per-feature key alone names nothing known.
+    assert client.put("/api/prefs", json={"browser_pills_enabled": False}, headers=FUSED).status_code == 400
+    (home / "prefs.json").write_text(json.dumps({"browser_enabled": 1}), encoding="utf-8")
+    assert prefs_mod.browser_enabled() is False
+
+
+@pytest.mark.parametrize("old, browser", [
+    ({}, False),
+    ({"browser_tabs_enabled": False}, False),
+    ({"browser_tabs_enabled": True}, True),
+    ({"browser_tabs_enabled": True, "browser_pills_enabled": False, "browser_learn_enabled": False}, True),
+    ({"browser_tabs_enabled": True, "browser_listen_enabled": False}, True),
+    ({"browser_tabs_enabled": True, "browser_listen_enabled": True, "browser_call_answers_enabled": False}, True),
+    ({"browser_tabs_enabled": False, "browser_listen_enabled": True}, False),
+    ({"browser_listen_enabled": True, "browser_live_pills_enabled": True}, False),
+    ({"browser_enabled": True, "browser_tabs_enabled": False}, True),
+])
+def test_browser_migration_table(tmp_path, monkeypatch, old, browser):
+    """D1801's fold, once on the first read: Browser = the old Browser tabs
+    value; every other per-feature value is dropped; a stored new key wins.
+    Every feature then answers the switch; the old keys are never written."""
+    _client(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    (home / "prefs.json").write_text(json.dumps(dict(old, chromium_windows_enabled=False)), encoding="utf-8")
+    assert prefs_mod.browser_enabled() is browser
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert not any(k in stored for k in prefs_mod.BROWSER_LEGACY_KEYS)
+    assert stored.get("browser_enabled", False) is browser
+    assert stored["chromium_windows_enabled"] is False   # the legacy engine value is kept
+    for name in _BROWSER_FEATURES:
+        assert getattr(prefs_mod, name)() is browser, name
+    # The engine: Browser forces Chromium; off, the old opt-out holds.
+    assert prefs_mod.chromium_windows_enabled() is browser
+
+
+def test_browser_off_gates_every_feature_and_purges_at_once(tmp_path, monkeypatch):
+    """Browser off (D1801): every browser and call feature reads off, and the
+    write stops learning, call pills, screen reads, answers and listening
+    at once; on, listening is primed again."""
+    import sys
+    import types
+
+    client, _home = _client(tmp_path, monkeypatch)
+    calls = []
+    for name in ("browser_live_pills", "browser_call_screen", "browser_call_answers"):
+        mod = types.ModuleType("fused_render." + name)
+        mod.stop_if_disabled = (lambda n=name: calls.append(n))
+        monkeypatch.setitem(sys.modules, "fused_render." + name, mod)
+    listen = types.ModuleType("fused_render.browser_listen")
+    listen.stop_if_disabled = lambda: calls.append("listen-stop")
+    listen.unprime_all = lambda: calls.append("listen-unprime")
+    listen.prime_all = lambda: calls.append("listen-prime")
+    monkeypatch.setitem(sys.modules, "fused_render.browser_listen", listen)
+    monkeypatch.setattr(prefs_mod, "_start_canvases_on_for_experts", lambda: calls.append("experts"))
+    client.put("/api/prefs", json={"browser_enabled": True}, headers=FUSED)
+    assert calls == ["listen-prime", "experts"]
+    assert all(getattr(prefs_mod, n)() for n in _BROWSER_FEATURES)
+    calls.clear()
+    client.put("/api/prefs", json={"browser_enabled": False}, headers=FUSED)
+    assert calls == ["browser_live_pills", "browser_call_screen", "browser_call_answers",
+                     "listen-stop", "listen-unprime"]
+    assert not any(getattr(prefs_mod, n)() for n in _BROWSER_FEATURES)
+    # The two ordinary settings save alone and do not turn anything on.
+    calls.clear()
+    assert client.put("/api/prefs", json={"browser_listen_voices_enabled": True}, headers=FUSED).status_code == 200
+    assert client.put("/api/prefs", json={"browser_call_lookup_model": "fast"}, headers=FUSED).status_code == 200
+    assert calls == [] and prefs_mod.browser_listen_enabled() is False
+    assert prefs_mod.browser_call_lookup_model() == "fast"
 
 
 def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):

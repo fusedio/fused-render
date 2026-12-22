@@ -283,7 +283,7 @@ def _iter_app_files(app_dir: str):
                 f for f in filenames
                 if not f.startswith(".") and f not in _SKIP_FILES
                 and not os.path.islink(os.path.join(dirpath, f))
-                # remembered voices are never exported (D1799)
+                # remembered voices are never exported (D1798)
                 and not is_voices_file(os.path.join(dirpath, f))
             )
             drop = roots.ignored(dirpath, dirnames + files)

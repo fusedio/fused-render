@@ -20,7 +20,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(tmp_path / "state"))
     bp._RECONCILED.update(at=None, root=None)
     bp._LIST_MEMO.update(key=None, rows=[])
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
 
 
 def _browser(tmp_path):
@@ -84,7 +84,7 @@ def _own_browser_app(tmp_path):
 
 
 def test_switch_off_leaves_a_users_own_browser_folder_alone(tmp_path):
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     app = _own_browser_app(tmp_path)
     roots = [str(tmp_path / "Fused")]
     assert lan._inside_root(str(app / "notes.md"), roots)
@@ -95,7 +95,7 @@ def test_switch_off_leaves_a_users_own_browser_folder_alone(tmp_path):
     paths = [a["path"] for a in app_listing.workspace_apps(str(tmp_path / "Fused"))]
     assert str(app) in paths
     # …and the same folder is the profiles' once the switch is on.
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     assert not lan._inside_root(note, roots)
     assert share_file._resolve_path(note)[0] is None
     assert app_git.app_dir_for(str(app / "index.html")) is None
@@ -110,7 +110,7 @@ def test_switch_off_still_keeps_a_left_profile_folder_private(tmp_path):
     row = bp.ensure_default()
     note = os.path.join(row["path"], "notes.md")
     open(note, "w").write("x")
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     roots = [str(tmp_path / "Fused")]
     assert not lan._inside_root(note, roots)
     assert not lan._inside_root(row["path"], roots)
@@ -124,8 +124,8 @@ def test_task_tags_drop_only_while_the_switch_is_on(tmp_path):
     from fused_render.server.routers import tasks as tasks_router
 
     row = {"project": str(_browser(tmp_path) / "demo"), "target": ""}
-    prefs.write_pref("browser_tabs_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     assert tasks_router._in_browser_profiles(row) is False
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     assert tasks_router._in_browser_profiles(row) is True
     assert tasks_router._in_browser_profiles({"project": str(tmp_path / "Fused" / "local")}) is False

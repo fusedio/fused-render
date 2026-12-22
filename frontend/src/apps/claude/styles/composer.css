@@ -2566,7 +2566,7 @@ select.c-pill {
   line-height: calc(20px * var(--c-zoom, 1));
   white-space: nowrap;
 }
-/* "ASK AS BREAKOUT" (D1798): while a tab listens to a call, one toggle chip
+/* "ASK AS BREAKOUT" (D1800): while a tab listens to a call, one toggle chip
    above the box; on, Enter sends the words to their own breakout. */
 .c-ask-breakout-row {
   display: flex;

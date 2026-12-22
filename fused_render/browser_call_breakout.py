@@ -1,4 +1,4 @@
-"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1798): how a question
+"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1800): how a question
 heard on a call gets a look-only `claude -p` session that knows what a normal
 chat knows, starts with no process start, and can only LOOK.
 
@@ -91,7 +91,7 @@ DENY_SHELL = (
 #: Shell commands that read file CONTENTS, refused: the CLI path-checks
 #: them only by their literal arguments, so `rg x <dir>`, `grep -r` and a
 #: glob (`cat calls/*.json`) reached a file the Read rules deny (measured,
-#: D1798). Files are read with Read / Grep / Glob, which the deny rules
+#: D1800). Files are read with Read / Grep / Glob, which the deny rules
 #: cover.
 SHELL_READERS = ("cat", "head", "tail", "less", "more", "rg", "grep", "egrep", "fgrep", "ag", "ack", "find",
                  "fd", "jq", "awk", "sed", "sort", "uniq", "cut", "tr", "wc", "xxd", "od", "hexdump", "strings",
@@ -99,7 +99,7 @@ SHELL_READERS = ("cat", "head", "tail", "less", "more", "rg", "grep", "egrep", "
                  "pr", "iconv", "split", "tee", "xargs", "plutil", "textutil", "mdls", "mdfind", "zcat", "gzcat",
                  "bzcat", "xzcat", "unzip", "tar")
 #: Voice signatures (biometric: names + vectors) beside a profile's calls:
-#: never readable by a breakout (D1799): the voices module's own names.
+#: never readable by a breakout (D1798): the voices module's own names.
 VOICES_NAME = browser_voices.FILE
 VOICES_RULES = tuple(f"{t}(**/{browser_voices.CALLS_DIR}/{VOICES_NAME})" for t in ("Read", "Grep", "Glob"))
 #: The app's own server and its read tools (never click, type, open, listen
@@ -302,7 +302,7 @@ def voices_denies(workspace: str) -> tuple:
     return tuple(rules)
 
 
-#: A voice-signature file (D1799): the voices module's own test.
+#: A voice-signature file (D1798): the voices module's own test.
 is_voices_file = browser_voices.is_voices_file
 
 

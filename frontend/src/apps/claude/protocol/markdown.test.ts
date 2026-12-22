@@ -175,7 +175,7 @@ test("a link to a canvas comment thread opens in the app, not the file preview o
   expect(html).toContain(">the map thread</a>");
 });
 
-test("the call-end line's Open (fused:call-breakouts/<call id>) is an in-app link, never a URL (D1798)", () => {
+test("the call-end line's Open (fused:call-breakouts/<call id>) is an in-app link, never a URL (D1800)", () => {
   const h = md("Call ended. [Open](fused:call-breakouts/call%2F7) the breakouts");
   expect(h).toContain('data-call-breakouts="call/7"');
   expect(h).toContain('href="#"');

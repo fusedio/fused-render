@@ -5912,7 +5912,7 @@ function ChatBody(props: ChatBodyProps) {
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
   const { pills, questions: callQuestions, listening: callListening, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
-  // "ASK AS BREAKOUT" (D1798): while a tab on this chat's site listens, a
+  // "ASK AS BREAKOUT" (D1800): while a tab on this chat's site listens, a
   // toggle chip in the composer sends what is typed to its own breakout
   // (a quiet "You asked" block), never into this chat. Gone with the call.
   const callSite = pillTarget?.site ?? "";

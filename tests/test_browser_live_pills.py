@@ -133,7 +133,7 @@ class _Rig:
 
 def test_thinking_aloud_time_math_raises_nothing():
     # The live case: Isaac working out a time out loud was raised as a
-    # question for the person and sent to their files (D1798).
+    # question for the person and sent to their files (D1800).
     rig = _Rig()
     rig.answer = _j(addressed_to="thinking_aloud", needs="instant_fact", confidence=0.8,
                     restated="Is it 2:30 PM his time?", best_source="instant")
@@ -390,17 +390,15 @@ def test_clear_live_drops_the_calls_pills(row):
     assert bpl._live_for("meet.google.com") == []
 
 
-def test_prefs_default_on_and_needs_pills_and_listening(monkeypatch):
+def test_call_pills_follow_the_browser_switch(monkeypatch):
+    # One switch carries call pills (D1801).
     from fused_render.shell import prefs
 
-    base = {"browser_tabs_enabled": True, "browser_listen_enabled": True}
-    monkeypatch.setattr(prefs, "read_prefs", lambda: dict(base))
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
     assert prefs.browser_live_pills_enabled() is True and lp.enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {**base, "browser_live_pills_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
     assert lp.enabled() is False
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {**base, "browser_pills_enabled": False})
-    assert lp.enabled() is False
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert lp.enabled() is False
 
 
@@ -414,17 +412,15 @@ def test_any_preference_going_off_purges_lines_and_questions():
     assert len(rig.prompts) == 1
 
 
-@pytest.mark.parametrize("key", ["browser_live_pills_enabled", "browser_pills_enabled",
-                                 "browser_listen_enabled", "browser_tabs_enabled"])
-def test_a_preference_write_turning_one_off_purges_the_call_questions(monkeypatch, tmp_path, key):
+@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled"])
+def test_a_preference_write_turning_browser_off_purges_the_call_questions(monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
     from fused_render.shell import prefs
 
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-    for k in ("browser_tabs_enabled", "browser_listen_enabled"):
-        prefs.write_pref(k, True)
+    prefs.write_pref("browser_enabled", True)
     rig = _Rig()
     rig.job.on = lp.enabled
     rig.say("Akshil, what were the Q3 numbers?")
@@ -435,8 +431,8 @@ def test_a_preference_write_turning_one_off_purges_the_call_questions(monkeypatc
     assert rig.sink.purged >= 1 and rig.job.tabs == {}
 
 
-def test_the_suggestions_from_calls_switch_alone_is_saved(monkeypatch, tmp_path):
-    # A PUT carrying only this key reaches the disk (its block sets `changed`).
+def test_the_browser_switch_alone_turns_call_pills_on_and_off(monkeypatch, tmp_path):
+    # A PUT carrying only the Browser key reaches the disk and carries call pills (D1801).
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -445,9 +441,9 @@ def test_the_suggestions_from_calls_switch_alone_is_saved(monkeypatch, tmp_path)
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
     for value in (False, True, False):
-        assert client.put("/api/prefs", json={"browser_live_pills_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.read_prefs().get("browser_live_pills_enabled") is value
-        assert client.get("/api/prefs").json()["browser_live_pills"] == {"enabled": value}
+        assert client.put("/api/prefs", json={"browser_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_enabled") is value
+        assert prefs.browser_live_pills_enabled() is value
 
 
 def test_a_turn_about_the_screen_takes_a_fresh_read_and_the_triage_sees_recent_reads():

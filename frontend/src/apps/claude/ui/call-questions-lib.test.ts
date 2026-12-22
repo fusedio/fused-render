@@ -171,7 +171,7 @@ describe("the question pager (D1793)", () => {
   });
 });
 
-describe("trustworthy answers (D1798)", () => {
+describe("trustworthy answers (D1800)", () => {
   test("the new fields are read; old rows still parse; bad ones are dropped", () => {
     const [x] = questionsOf({
       questions: [

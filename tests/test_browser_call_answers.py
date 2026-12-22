@@ -472,21 +472,19 @@ def test_no_answer_is_recognised_loosely_but_not_inside_an_answer():
 # ---- prefs and routes ----------------------------------------------------------------------
 
 
-def test_prefs_default_on_and_need_every_parent(monkeypatch):
+def test_answers_and_notes_follow_the_browser_switch(monkeypatch):
+    # One switch carries answers and notes (D1801); the old keys mean nothing.
     from fused_render.shell import prefs
 
-    base = {"browser_tabs_enabled": True, "browser_listen_enabled": True}
-    monkeypatch.setattr(prefs, "read_prefs", lambda: dict(base))
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_call_answers_enabled": False})
     assert prefs.browser_call_answers_enabled() is True and ca.enabled() is True
-    for k in ("browser_call_answers_enabled", "browser_live_pills_enabled", "browser_pills_enabled",
-              "browser_listen_enabled", "browser_tabs_enabled"):
-        monkeypatch.setattr(prefs, "read_prefs", lambda k=k: {**base, k: False})
-        assert ca.enabled() is False, k
+    assert prefs.browser_call_notes_enabled() is True
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False, "browser_call_answers_enabled": True})
+    assert ca.enabled() is False and prefs.browser_call_notes_enabled() is False
 
 
-@pytest.mark.parametrize("key,field", [("browser_call_answers_enabled", "browser_call_answers"),
-                                       ("browser_call_notes_enabled", "browser_call_notes")])
-def test_each_switch_alone_is_saved(monkeypatch, tmp_path, key, field):
+@pytest.mark.parametrize("key", ["browser_call_answers_enabled", "browser_call_notes_enabled"])
+def test_the_old_per_feature_keys_are_no_longer_written(monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -494,11 +492,8 @@ def test_each_switch_alone_is_saved(monkeypatch, tmp_path, key, field):
 
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
-    for value in (False, True, False):
-        assert client.put("/api/prefs", json={key: value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.read_prefs().get(key) is value
-        assert client.get("/api/prefs").json()[field] == {"enabled": value}
-    assert client.put("/api/prefs", json={key: "yes"}, headers={"X-Fused": "1"}).status_code == 400
+    assert client.put("/api/prefs", json={key: False}, headers={"X-Fused": "1"}).status_code == 400
+    assert key not in prefs.read_prefs()
 
 
 def test_the_route_acts_on_a_question(monkeypatch, tmp_path):
@@ -528,7 +523,7 @@ def test_the_call_chat_and_notes_events_check_their_fields():
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
 
 
-# ---- the triage path (D1798) ------------------------------------------------------------------
+# ---- the triage path (D1800) ------------------------------------------------------------------
 
 
 def _tri(**kw):

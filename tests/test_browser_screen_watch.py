@@ -163,7 +163,7 @@ def test_the_sampler_makes_its_world_once_and_hands_frames():
     assert s.step() is None and s.ctx is None       # a new document: the world goes
 
 
-# ---- one picture of the shared screen (D1798) ------------------------------------------------
+# ---- one picture of the shared screen (D1800) ------------------------------------------------
 
 
 class _ShotDev:

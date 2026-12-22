@@ -221,7 +221,7 @@ export interface ListenDiag {
   arriving: boolean | null;
   captured: boolean;
   way: string;
-  /** Voices this call can name (D1799): a count only. */
+  /** Voices this call can name (D1798): a count only. */
   voices: number;
 }
 

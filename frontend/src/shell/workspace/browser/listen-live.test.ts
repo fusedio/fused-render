@@ -40,7 +40,7 @@ describe("listen live view", () => {
       .toBe("4 voice streams found · sound arriving: yes · captured: no · captions: off");
     expect(detailsLine(pic({ diag: { streams: 0, arriving: null, captured: false, way: "", voices: 0 } }))).toBe("0 voice streams found");
     expect(detailsLine(pic({ diag: { streams: 1, arriving: null, captured: true, way: "clone", voices: 0 } }))).toBe("1 voice stream found · sound arriving: unknown · captured: yes");
-    // Voices this call can name (D1799): a count, never more.
+    // Voices this call can name (D1798): a count, never more.
     expect(detailsLine(pic({ diag: { streams: 1, arriving: true, captured: true, way: "out", voices: 3 } }))).toBe(
       "1 voice stream found · sound arriving: yes · captured: yes · voices known: 3",
     );

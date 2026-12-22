@@ -53,7 +53,7 @@ hang off `subscribe` (live segments: the call's suggestion pills,
 `browser_live_pills`, D1782) and `tell_others_on_call` (the notice to the
 others on the call: NOT BUILT).
 
-VOICE SIGNATURES (D1799, SPEC BT-33, `browser_voices`): the "Others" audio
+VOICE SIGNATURES (D1798, SPEC BT-33, `browser_voices`): the "Others" audio
 the recogniser got is kept RING_S in memory by its place in the
 recogniser's clock, so a final line's own audio is at hand: a line the page
 marks one person speaking throughout teaches that person's signature, a
@@ -106,7 +106,7 @@ ECHO_RATIO = 0.8
 #: speaker only; a caption's speaker this recent names the audio's line; the
 #: live view says "Using the call's captions" this long after the last one.
 CAPTIONS_YIELD_S = 20.0
-#: "Others" audio kept in memory for voice signatures (D1799), seconds.
+#: "Others" audio kept in memory for voice signatures (D1798), seconds.
 RING_S = 60.0
 SPEAKER_S = 6.0
 CAPTIONS_USED_S = 30.0
@@ -120,7 +120,7 @@ OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
 OFF_NOTE = ("Listening is off for this tab. Ask the person to turn on Listen in the "
             "tab's bar, or call browser_listen with on: true (they approve it).")
-NOT_ENABLED = "Call listening is off (Settings → Listen to calls in browser tabs)."
+NOT_ENABLED = "Claude on calls is off (Settings → Experimental flags → Claude on calls)."
 NO_TAB = "No browser tab to listen to: open the call in a browser tab first."
 NO_PAGE = "The browser tab shows no page to listen to."
 
@@ -710,7 +710,7 @@ SPEAKER_SITES = {
         "speaking": ['[data-is-speaking="true"]', '[data-speaking="true"]', '[aria-label*="is speaking" i]'],
         "people": ['[role="list"][aria-label*="articipant" i] [role="listitem"]',
                    '[role="list"][aria-label*="eilnehmer" i] [role="listitem"]'],
-        #: Someone shares a screen (D1798, `browser_call_screen`), ASSUMED Meet
+        #: Someone shares a screen (D1800, `browser_call_screen`), ASSUMED Meet
         #: shape: an element labelled so, else a short visible text line
         #: ("Sina is presenting", "You are presenting", "Sina (Presentation)").
         "presenting": ['[aria-label*="is presenting" i]', '[aria-label*="are presenting" i]',
@@ -725,7 +725,7 @@ SPEAKER_TEMPLATE = r"""(() => {
   if (W[K]) return W[K].take();
   const TS = AD.tiles.join(","), now = () => Date.now(), YOU = /\s*\((you|du|vous|tú|tu|você)\)\s*/i;
   let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map(), nTiles = 0;
-  // Someone shares a screen (D1798): true / false, null when the site has no signal; every 2 s.
+  // Someone shares a screen (D1800): true / false, null when the site has no signal; every 2 s.
   let presenting = null, presAt = 0;
   const PRES_RE = AD.presenting_text ? new RegExp(AD.presenting_text, "i") : null;
   function presentingNow() {
@@ -1551,7 +1551,7 @@ class Session:
         self._hard = False
         self._screen = ScreenWatch()
         self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
-        #: The call's layout from the page's adapter (D1798): how many
+        #: The call's layout from the page's adapter (D1800): how many
         #: participant tiles, whether someone presents (None: no signal).
         self.layout = {"tiles": None, "presenting": None}
         #: The live view's numbers (D1786): each channel's loudest level
@@ -1570,7 +1570,7 @@ class Session:
         self._speaking: list = []
         self._me = ""
         self._has_speakers = speaker_js(self.site) is not None
-        #: Voice signatures (D1799): the last RING_S of the "Others" audio
+        #: Voice signatures (D1798): the last RING_S of the "Others" audio
         #: the recogniser got, as (sample offset, arrival time, pcm), and
         #: this call's voices (browser_voices.Voices, made at first use).
         self._ring: deque = deque()
@@ -1665,7 +1665,7 @@ class Session:
 
     def _keep(self, pcm: bytes) -> None:
         """The "Others" audio the recogniser is given, kept RING_S in memory
-        by its place in the recogniser's clock (D1799); never written."""
+        by its place in the recogniser's clock (D1798); never written."""
         with self._lock:
             self._ring.append((self._ring_n, time.time(), pcm))
             self._ring_n += len(pcm) // 2
@@ -1728,7 +1728,7 @@ class Session:
         return next(iter(names)) if len(names) == 1 and covered >= 0.8 * (b - a) else None
 
     def _by_voice(self, start_s: float, end_s: float, name: str | None) -> str | None:
-        """Voice signatures on a final "Others" line (D1799): the page names
+        """Voice signatures on a final "Others" line (D1798): the page names
         ONE person throughout -> their voice is learnt (unless it is surely
         someone else's: the page's name stays, nothing learnt); the page
         names no one -> the closest known voice, "Name (by voice)", else
@@ -1964,7 +1964,7 @@ class Session:
 
     def screen_read(self, text: str, t: float | None = None) -> dict | None:
         """One "Screen: …" line (what the shared screen shows, read once by
-        `browser_call_screen`, D1798) in the transcript and the file; None
+        `browser_call_screen`, D1800) in the transcript and the file; None
         once the session is closed."""
         text = _clean(text)[:600]
         if not text:
@@ -2125,7 +2125,7 @@ class Session:
             self._ring.clear()
             self._ring_bytes = 0
         if self._voices is not None:
-            self._voices.close()   # this call's voices leave memory (D1799)
+            self._voices.close()   # this call's voices leave memory (D1798)
         # The tab's chat NOW, while a closing tab still has its view (after
         # the capture stopped: this may wait for the main thread).
         try:
@@ -2198,7 +2198,7 @@ class Session:
                 name = s.get("speaker")
                 if s.get("who") == WHO_MIC or (s.get("who") == WHO_CALL and s.get("event") != "joined"):
                     continue
-                # Names only (D1799): "Ada (by voice)" is Ada; a call's
+                # Names only (D1798): "Ada (by voice)" is Ada; a call's
                 # "Speaker 2" names no one.
                 if name and name.endswith(" (by voice)"):
                     name = name[: -len(" (by voice)")]
@@ -2285,7 +2285,7 @@ def _open_session(vid: str) -> Session | None:
 
 def layout(vid: str) -> dict:
     """`{tiles, presenting}` of view ``vid``'s call from the page's adapter
-    (D1798); both None when it does not listen or the site has no signal."""
+    (D1800); both None when it does not listen or the site has no signal."""
     s = _open_session(vid)
     if s is None:
         return {"tiles": None, "presenting": None}
@@ -2345,7 +2345,7 @@ def start(owner, vid: str, by: str = "person") -> dict:
         browser_live_pills.ensure()
         browser_call_answers.ensure()
         browser_call_notes.ensure()
-        browser_call_screen.ensure()   # what the shared screen shows (D1798)
+        browser_call_screen.ensure()   # what the shared screen shows (D1800)
     except Exception:  # noqa: BLE001 — none of them is needed to listen
         logger.debug("listen: call helpers not installed", exc_info=True)
     try:

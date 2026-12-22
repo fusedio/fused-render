@@ -1,4 +1,4 @@
-"""Voice signatures for "Claude listens to a call" (SPEC BT-33, D1799).
+"""Voice signatures for "Claude listens to a call" (SPEC BT-33, D1798).
 
 A voice signature is a short vector of how someone sounds, computed ON THIS
 MAC with numpy from the 16 kHz "Others" audio of a call: no model, no
@@ -12,7 +12,7 @@ of the voice and less of the words). Pooled statistics merge exactly, so a
 signature is refreshed by adding speech, never by averaging guesses.
 
 HOW WELL (measured offline on 21 macOS voices rendered with `say -o`, 3 s
-lines against a 20 s signature; nothing committed, see D1799): clean, 77% of
+lines against a 20 s signature; nothing committed, see D1798): clean, 77% of
 lines named and none wrongly (two pairs there are one voice with two
 accents, which never clear the margin); with noise at 15 dB and a crude
 codec, 67% named, none wrongly; in-call "Speaker N" grouping 100% pure clean,

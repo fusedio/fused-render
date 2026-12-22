@@ -273,7 +273,7 @@ def _agent():
 def test_agent_offers_browser_tools_only_with_the_switch_in_the_mac_app(
         tmp_path, monkeypatch, on, platform, desktop, expected):
     agent = _agent()
-    (tmp_path / "prefs.json").write_text(json.dumps({"browser_tabs_enabled": on}))
+    (tmp_path / "prefs.json").write_text(json.dumps({"browser_enabled": on}))
     monkeypatch.setattr(agent, "_home_dir", lambda: str(tmp_path))
     monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:1777")
     monkeypatch.setattr(agent.sys, "platform", platform)

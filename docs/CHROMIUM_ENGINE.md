@@ -1,8 +1,7 @@
 # The Chromium engine for macOS app windows
 
 The desktop app's windows are drawn by Chromium (the Chromium Embedded
-Framework, CEF) by default: **Preferences → Experimental flags → Chromium
-engine for windows** is on unless turned off, and the DMG ships the engine
+Framework, CEF) by default: the `chromium_windows_enabled` preference is on unless turned off (no row since D1801: Preferences → Experimental flags → **Browser** forces it on; off, the stored value is honoured), and the DMG ships the engine
 (D1415). Every *new* app window is Chromium once the engine is on disk and
 loaded into the process; anything short of that (off, a build that carries no
 engine, a failed load) makes a new window a `WKWebView` as before. Everything around the

@@ -9,21 +9,12 @@ import { useCallback, useEffect, useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
-  putBrowserLearnEnabled,
-  putBrowserPillsEnabled,
-  putBrowserListenEnabled,
+  putBrowserEnabled,
   putBrowserListenVoicesEnabled,
   fetchListenVoices,
   forgetListenVoices,
   type ListenVoice,
-  putBrowserLivePillsEnabled,
-  putBrowserCallAnswersEnabled,
   putBrowserCallLookupModel,
-  putBrowserCallLookupToolsEnabled,
-  putBrowserCallWakeEnabled,
-  putBrowserCallScreenEnabled,
-  putBrowserCallNotesEnabled,
-  putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -294,14 +285,16 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-// BROWSER TABS (SPEC §58, D1578): the shell reads it from /api/config once,
-// before its first render — so a saved change reloads the TOP window (this
-// page is itself a tab inside it).
-export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
+// BROWSER (D1801; tabs: SPEC §58, D1578): the shell reads it from
+// /api/config once, before its first render — so a saved change reloads the
+// TOP window (this page is itself a tab inside it). On a Mac it needs the
+// Chromium engine on disk: without one the switch is off and disabled.
+export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   // BROWSER PROFILES (D1741, BT-15): the second door to Manage profiles,
-  // while the tabs are on and this server has profiles. Read only while the
-  // switch is on: off, Settings never asks the server about profiles.
-  const on = prefs.browser_tabs?.enabled === true;
+  // while the browser is on and this server has profiles. Read only while
+  // the switch is on: off, Settings never asks the server about profiles.
+  const on = prefs.browser?.enabled === true;
+  const noEngine = prefs.browser?.linux !== true && prefs.chromium_windows?.engine?.state !== "ready";
   const profiles = useBrowserProfilesWhile(on);
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.
@@ -317,11 +310,14 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   return (
     <>
       <PrefToggleRow
-        id="browser-tabs"
-        checked={on}
+        id="browser"
+        checked={on && !noEngine}
+        disabled={noEngine}
         // Turned on after this run's engine started: profiles wait for the
         // next start (the one-time sign-in copy runs before the engine, D1741).
-        status={restartNeeded ? "Restart the app to use profiles." : undefined}
+        status={
+          noEngine ? "This build ships no Chromium engine." : restartNeeded ? "Restart the app to use profiles." : undefined
+        }
         controlLead={
           restartNeeded ? (
             <Button variant="outline" size="sm" onClick={() => restartForProfiles()}>
@@ -336,14 +332,18 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
             )
           )
         }
-        put={putBrowserTabsEnabled}
+        put={putBrowserEnabled}
         after={async (next) => {
-          const now = next.browser_tabs?.enabled === true;
+          const now = next.browser?.enabled === true;
           if (now && !on) {
             await refreshProfiles().catch(() => {});
-            if (shouldAskRestart(on, now, profilesState())) {
+            // Also when the open windows are on WebKit (an old "Chromium
+            // engine" opt-out, D1801): tabs need Chromium windows.
+            const profilesWait = shouldAskRestart(on, now, profilesState());
+            if (profilesWait || (next.chromium_windows?.stale_windows ?? 0) > 0) {
               const running = readTasksRows().filter((r) => r.status === "in_progress").length;
-              setAsk("Profiles and sign-ins start working after a restart. Your tabs and chats come back as they were." + runningChatsLine(running));
+              const first = profilesWait ? "Profiles and sign-ins start working" : "Browser tabs start working";
+              setAsk(first + " after a restart. Your tabs and chats come back as they were." + runningChatsLine(running));
               return;
             }
           }
@@ -354,7 +354,7 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
       <AlertDialog open={ask !== null} onOpenChange={(o) => { if (!o && ask !== null) { setAsk(null); reloadTop(); } }}>
         <AlertDialogContent data-browser-restart="1">
           <AlertDialogHeader>
-            <AlertDialogTitle>Restart to finish turning on Browser tabs?</AlertDialogTitle>
+            <AlertDialogTitle>Restart to finish turning on Browser?</AlertDialogTitle>
             <AlertDialogDescription>{ask}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -375,22 +375,7 @@ export function BrowserTabsControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-/** "Learn from my browsing" (D1747): on unless switched off. */
-export function BrowserLearnControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-learn" checked={prefs.browser_learn?.enabled !== false} put={putBrowserLearnEnabled} onChange={onChange} />;
-}
-
-/** "Suggestion pills" (D1780): on unless switched off. */
-export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-pills" checked={prefs.browser_pills?.enabled !== false} put={putBrowserPillsEnabled} onChange={onChange} />;
-}
-
-/** "Listen to calls in browser tabs" (D1781): off unless switched on. */
-export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
-}
-
-/** "Remember voices across calls" (D1799, BT-33): off unless switched on.
+/** "Remember voices across calls" (D1798, BT-33): off unless switched on.
  *  "Forget all voices" beside the switch, on or off (deleting reads
  *  nothing); while on, the people remembered, each with its Forget. Names
  *  and times only: a signature never reaches the page. */
@@ -452,17 +437,7 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
   );
 }
 
-/** "Suggestions from calls" (D1782): on unless switched off. */
-export function BrowserLivePillsControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-live-pills" checked={prefs.browser_live_pills?.enabled !== false} put={putBrowserLivePillsEnabled} onChange={onChange} />;
-}
-
-/** "Answer questions on calls" (D1791): on unless switched off. */
-export function BrowserCallAnswersControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-answers" checked={prefs.browser_call_answers?.enabled !== false} put={putBrowserCallAnswersEnabled} onChange={onChange} />;
-}
-
-/** "Call lookups use" (D1798): Fast (Haiku) or Smarter (Sonnet, the default). */
+/** "Call lookups" (D1800): Fast (Haiku) or Smarter (Sonnet, the default). */
 export function BrowserCallLookupModelControl({ prefs, onChange }: PrefControlProps) {
   const { busy, error, run } = usePrefWrite(onChange);
   return (
@@ -484,26 +459,6 @@ export function BrowserCallLookupModelControl({ prefs, onChange }: PrefControlPr
       {error && <ErrorBanner>{error}</ErrorBanner>}
     </SettingRow>
   );
-}
-
-/** "Let call lookups use my connected tools" (D1798): on unless switched off. */
-export function BrowserCallLookupToolsControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-lookup-tools" checked={prefs.browser_call_lookup?.tools !== false} put={putBrowserCallLookupToolsEnabled} onChange={onChange} />;
-}
-
-/** "Answer when I say 'Claude, …' on a call" (D1798): on unless switched off. */
-export function BrowserCallWakeControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-wake" checked={prefs.browser_call_lookup?.wake !== false} put={putBrowserCallWakeEnabled} onChange={onChange} />;
-}
-
-/** "Look at what's shared on calls" (D1798): on unless switched off. */
-export function BrowserCallScreenControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-screen" checked={prefs.browser_call_lookup?.screen !== false} put={putBrowserCallScreenEnabled} onChange={onChange} />;
-}
-
-/** "Meeting notes after calls" (D1792): on unless switched off. */
-export function BrowserCallNotesControl({ prefs, onChange }: PrefControlProps) {
-  return <PrefToggleRow id="browser-call-notes" checked={prefs.browser_call_notes?.enabled !== false} put={putBrowserCallNotesEnabled} onChange={onChange} />;
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {

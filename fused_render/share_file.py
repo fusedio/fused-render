@@ -296,7 +296,7 @@ def _resolve_path(path: str) -> tuple[str | None, str | None]:
 
     from fused_render.browser_voices import is_voices_file
 
-    # Remembered voices are never shared, wherever they lie (D1799).
+    # Remembered voices are never shared, wherever they lie (D1798).
     if path.lower().endswith(browser_sites.EXT) or browser_profiles.is_private(path) or is_voices_file(path):
         return None, "browser profile files cannot be shared"
     return path, None

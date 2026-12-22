@@ -1468,7 +1468,7 @@ export default function App({ config }: { config: Config }) {
         {/* Breakout cards: research-only side chats, shell-level so they
             outlive the page they were opened from. */}
         {!NO_SHELL_CHROME && <BreakoutCards />}
-        {/* A call question's breakout, opened from its block or the call-end line (D1798). */}
+        {/* A call question's breakout, opened from its block or the call-end line (D1800). */}
         {!NO_SHELL_CHROME && <CallBreakoutCards />}
         {!NO_SHELL_CHROME && (
           <StatusBar

@@ -658,7 +658,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
-- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
+- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out; no row since D1801: the Browser switch forces it on) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
 - **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390) — while the app runs with a tabs host window open, a tab of it instead (§56 WS-52; the `.fused` embed keeps its window). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
 
 ## 12b. Milestones
@@ -15020,10 +15020,16 @@ has both.
 ## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
 
 In the desktop app a web page can be a tab of the window (§56): a dev server,
-a pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
-Experimental › "Browser tabs"; the window reloads on the switch). On macOS it
-exists only in a Chromium window with the switch on, the row drawn only while
-"Chromium engine for windows" is on. On Linux it exists in a native window of
+a pull request, a doc. Off by default (`browser_enabled`; Settings ›
+Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
+(D1801): Browser turns on, together, the tabs, the Chromium engine for new
+windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
+BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+Under it, drawn only while it is on, only "Remember voices across calls"
+(BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
+a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
+it exists only in a Chromium window, the switch disabled where no engine is
+on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
 native windows are usable. A plain browser and a macOS WebKit window are
 exactly as before — their external links go to the default browser (§12), and
@@ -15484,11 +15490,9 @@ nothing of this section is drawn.
   place, no snapshot or `browser_find` shows such a field's value (the page's
   own field rules decide, as for the masks), and screenshots cover it. The
   tools' descriptions and the appended system prompt say the same (D1752).
-- **BT-20 Learn from my browsing.** Preferences → Experimental, under the
-  Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
-  how you use sites from what you click and where you go in browser tabs.
-  Never what you type."), on by default, drawn and in force only while
-  Browser tabs is on; nothing in a browser tab's own UI. While it is on,
+- **BT-20 Learn from my browsing.** Part of the Browser switch (D1801):
+  the Browser expert learns how you use sites from what you click and where
+  you go in browser tabs, never what you type, in force while Browser is on; nothing in a browser tab's own UI. While it is on,
   every browser tab records the person's own actions as steps of a site
   visit, in the app's memory only: what they clicked (its role and text),
   which field they typed in (its label, never the text; a password, card
@@ -15561,9 +15565,7 @@ nothing of this section is drawn.
 - **BT-25 Suggestion pills.** One row of pills above the composer of the
   panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
   D1765), on its home and in a chat, with browser profiles
-  live and Preferences → "Suggestion pills" on (under Browser tabs, beside
-  "Learn from my browsing"; on by default, in force only with Browser tabs
-  on). It replaces BT-21's chips: same look, one line that scrolls, each
+  live and Browser on (pills are part of it, D1801). It replaces BT-21's chips: same look, one line that scrolls, each
   label cut on its own pill; no pills, no row and no gap. A click sends the
   pill's prompt at once (a new chat from the home); while a turn runs, a
   card blocks the composer or a draft holds attachments, they are disabled.
@@ -15598,8 +15600,8 @@ nothing of this section is drawn.
   it is let go. A live source can push pills that lead the row for a while
   (a call's questions are their own block, BT-27, not pills) (D1780).
 
-- **BT-26 Claude listens to a call.** With "Listen to calls in browser
-  tabs" on (Preferences → Experimental, under Browser tabs; off by default),
+- **BT-26 Claude listens to a call.** With Browser on (D1801; Preferences →
+  Experimental; off by default),
   a browser tab that shows a page has an ear in its bar: "Let Claude listen
   to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
   other people, "Others": every remote WebRTC audio track of the page however
@@ -15696,9 +15698,7 @@ nothing of this section is drawn.
   (BT-26). Two sessions of one call on one Mac each hear the other's
   speaker and send everyone's voices back. Listening's capture opens no
   output device (D1789).
-- **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
-  calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills and Listen to calls on), while a tab's Listen switch is
+- **BT-27 Suggestions from calls.** With Browser on (D1801), while a tab's Listen switch is
   on (BT-26) a final line from "Others" that reads as a question or a
   request (a question mark, an interrogative or request opening, or the
   person's first name as this Mac's account knows it) puts a QUESTION BLOCK
@@ -15798,12 +15798,10 @@ nothing of this section is drawn.
   * Never shared, exported (.fused, a page's bundle), zipped or served on
     the LAN door; never in a transcript, notes, event, log, chat or model
     input: names only leave the module. A notice to the others on the call
-    stays the `tell_others_on_call` hook, not built (D1799).
+    stays the `tell_others_on_call` hook, not built (D1798).
 
-- **BT-34 Answers on calls.** With Preferences → "Answer questions on
-  calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills, Listen to calls and Suggestions from calls on):
-  TRIAGE FIRST (D1798). A final line that could matter (a question or
+- **BT-34 Answers on calls.** With Browser on (D1801):
+  TRIAGE FIRST (D1800). A final line that could matter (a question or
   request shape, the person's name, a commitment, a task verb, the wake
   word) is triaged by the small model, one call at a time, newest turn
   wins, from the last ~60 s with speakers, the person's name, the call's
@@ -15911,7 +15909,7 @@ nothing of this section is drawn.
   to chat (or Do it, which starts its own chat); a parent preference off
   drops every question, stops every run, stops the warm processes and
   removes every breakout session at once; this one alone off stops the
-  runs (D1791, D1793, D1798).
+  runs (D1791, D1793, D1800).
 
 - **BT-34a The shared screen on calls.** With Preferences → "Look at
   what's shared on calls" on (on by default; in force only while a tab
@@ -15938,7 +15936,7 @@ nothing of this section is drawn.
   `<home>/call-breakouts/<tab>/screens` only for the call: deleted when its
   listening ends or a preference goes off (the text lines stay). No
   picture is taken and nothing is sent while the tab's Listen switch is
-  off (D1798).
+  off (D1800).
 
 - **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
   closing, leaving the site or the call page, the call ending on its page,
@@ -15948,7 +15946,7 @@ nothing of this section is drawn.
   with the tab's chat: transcript and notes paths, site, start, end, people;
   never text. That chat shows one app-written line, "Call on <site> ·
   <duration> · Transcript · Notes", whose words open the files, plus a
-  local outline when no summary exists. With "Meeting notes after calls" on,
+  local outline when no summary exists. With Browser on (D1801),
   a call of at least 45 s and 3 lines writes `<date>-<site>-notes.md` (outline,
   "Summary pending") and runs a tagged turn in that chat (a new chat when
   none) for Summary, Decisions, Action items (who → what), Open questions

@@ -73,7 +73,7 @@ _SESSION = re.compile(r"^[A-Za-z0-9-]{8,80}$")
 
 def _call_summary(rec: dict) -> dict:
     """The call's answered questions, their breakouts (ids and folders,
-    never text) and the things the person agreed to (D1798)."""
+    never text) and the things the person agreed to (D1800)."""
     if "breakouts" in rec:
         return {k: rec.get(k) for k in ("answered", "breakouts", "todo")}
     try:

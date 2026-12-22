@@ -374,7 +374,7 @@ def _zip_tree(src: str, tmp: str, dest: str) -> None:
                 zf.writestr(zipfile.ZipInfo(arc_root + "/"), b"")  # empty dir
             for name in files:
                 full = os.path.join(root, name)
-                # Remembered voices never leave in a zip (D1799).
+                # Remembered voices never leave in a zip (D1798).
                 if os.path.abspath(full) in skip or is_voices_file(full):
                     continue
                 arc = arcname(arc_root, name)

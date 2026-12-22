@@ -1,5 +1,5 @@
 """Voice signatures for Listen (fused_render/browser_voices.py, SPEC BT-33,
-D1799): on this Mac, numpy only, never audio; saved only while
+D1798): on this Mac, numpy only, never audio; saved only while
 `browser_listen_voices_enabled` is on; forgotten on request, with the
 profile, with Clear browsing data and after 180 days unheard; never
 exported or shared.
@@ -252,7 +252,7 @@ def profiles_env(tmp_path, monkeypatch):
     from fused_render.server import create_app
     from fused_render.shell import prefs
 
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     personal = bp.ensure_default()
     work, _ = bp.create("Work", "teal")
     return TestClient(create_app(start_dir=str(tmp_path))), bp, personal, work

@@ -1129,7 +1129,7 @@
   background: var(--accent);
 }
 
-/* TRUSTWORTHY ANSWERS (D1798). The confidence chip beside the source line:
+/* TRUSTWORTHY ANSWERS (D1800). The confidence chip beside the source line:
    Solid reads as normal text with a check; Likely is muted; Needs more
    research takes the warning tone; My guess is muted italic. */
 .cq-conf {

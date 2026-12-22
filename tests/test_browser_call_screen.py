@@ -1,4 +1,4 @@
-"""What the shared screen shows on a call (D1798, SPEC BT-28): one read per
+"""What the shared screen shows on a call (D1800, SPEC BT-28): one read per
 settled change within the caps, no read on cameras / a gallery / nobody
 presenting, the privacy gates checked before the picture and before the
 model, pictures deleted when listening ends (text kept), no person ever

@@ -1571,7 +1571,7 @@ def available() -> str | None:
     from fused_render.shell import browser_profiles
 
     if not browser_profiles.enabled():
-        return "Browser tabs are off (Settings → Browser tabs)."
+        return "The browser is off (Settings → Experimental flags → Browser)."
     return None
 
 

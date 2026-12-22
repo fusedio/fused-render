@@ -65,7 +65,7 @@ REPLY_TIMEOUT_S = 420.0
 POLL_S = 3.0
 #: Ended calls kept for "Summarise now".
 MAX_RECORDS = 20
-#: "What was shown" (the shared screen's lines, D1798) and "Action items", at most.
+#: "What was shown" (the shared screen's lines, D1800) and "Action items", at most.
 MAX_SHOWN = 20
 MAX_ACTIONS = 30
 

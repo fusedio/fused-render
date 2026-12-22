@@ -19,9 +19,9 @@ import { pillHint, pillIcon, type Pill, type PillTarget } from "@apps/claude/ui/
 import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { COLLAPSE_MS, LEAVE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
 
-const pillsPref = (p: Prefs) => p.browser_tabs?.enabled === true && p.browser_pills?.enabled !== false;
+const pillsPref = (p: Prefs) => p.browser?.enabled === true;
 
-/** Is "Suggestion pills" on (with Browser tabs)? One read, then other
+/** Are suggestion pills on (the Browser switch, D1801)? One read, then other
  *  documents' writes; false until known. */
 export function usePagePillsOn(on: boolean): boolean {
   const [yes, setYes] = useState(false);

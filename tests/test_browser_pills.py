@@ -57,7 +57,7 @@ def client(tmp_path):
 
 
 def _profile():
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     return bp.ensure_default()
 
 
@@ -253,22 +253,20 @@ def test_clearing_history_forgets_the_pills(client):
 # ---- the switch and the speed ----------------------------------------------------------
 
 
-def test_off_with_browser_tabs_off_or_the_switch_off(client):
+def test_off_with_the_browser_switch_off(client):
     assert client.get("/api/browser/pills").json()["pills"] == []
     _profile()
-    prefs.write_pref("browser_pills_enabled", False)
+    prefs.write_pref("browser_enabled", False)
     body = client.get("/api/browser/pills").json()
     assert body["pills"] == [] and body.get("off") is True
-    assert client.put("/api/prefs", json={"browser_pills_enabled": True}, headers=H).json()["browser_pills"] == {"enabled": True}
 
 
-def test_the_pills_switch_alone_is_saved(client):
-    # A PUT carrying only this key must reach the disk (its block sets
-    # `changed`), both ways, and read back from a fresh GET.
+def test_the_browser_switch_alone_turns_pills_on_and_off(client):
+    # A PUT carrying only the Browser key reaches the disk and carries pills (D1801).
     for value in (False, True, False):
-        assert client.put("/api/prefs", json={"browser_pills_enabled": value}, headers=H).status_code == 200
-        assert prefs.read_prefs().get("browser_pills_enabled") is value
-        assert client.get("/api/prefs").json()["browser_pills"] == {"enabled": value}
+        assert client.put("/api/prefs", json={"browser_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_enabled") is value
+        assert prefs.browser_pills_enabled() is value
 
 
 def test_the_local_answer_is_fast_with_many_sites():

@@ -25,7 +25,7 @@ def _calls(ws, profile="Personal", name="2026-12-22-meet.google.com.md"):
 def _prefs(home, listen=True):
     os.makedirs(home, exist_ok=True)
     with open(os.path.join(home, "prefs.json"), "w") as fh:
-        json.dump({"browser_tabs_enabled": False, "browser_listen_enabled": listen}, fh)
+        json.dump({"browser_enabled": listen}, fh)
 
 
 def _setup(monkeypatch, tmp_path, listen=True):

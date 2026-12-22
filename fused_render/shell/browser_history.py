@@ -460,7 +460,7 @@ def post_clear(body: Any = Body(default=None), x_fused: str | None = Header(defa
     except OSError as e:
         return JSONResponse({"error": f"could not save: {e}"}, status_code=500)
     if since is None:
-        # All time: the voices remembered from this profile's calls go too (D1799).
+        # All time: the voices remembered from this profile's calls go too (D1798).
         from fused_render.shell import browser_profiles
 
         browser_profiles._forget_voices(folder)

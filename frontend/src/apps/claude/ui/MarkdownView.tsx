@@ -114,7 +114,7 @@ export const MarkdownView = memo(function MarkdownView({
     return () => root.removeEventListener("error", onError, true);
   }, []);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
-    // THE CALL-END LINE'S OPEN (D1798): the call's breakouts as windows. A
+    // THE CALL-END LINE'S OPEN (D1800): the call's breakouts as windows. A
     // new-tab gesture does nothing (there is no page to open in a tab).
     const callId = (target as Element | null)?.closest?.("a[data-call-breakouts]")?.getAttribute("data-call-breakouts");
     if (callId) {

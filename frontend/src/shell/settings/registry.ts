@@ -164,6 +164,13 @@ export const hasEnvChoice = (prefs: Prefs): boolean => (prefs.workbench?.enabled
 /** The Default environment row, for a page that names the default. */
 export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-default";
 
+/** The Browser switch reads on (D1801): the preference on, and its tabs can
+ *  run here — the Linux app's native windows, or the macOS app's Chromium
+ *  engine on disk. The rows under it are drawn only then. */
+export const browserOn = (prefs: Prefs): boolean =>
+  prefs.browser?.enabled === true &&
+  (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -511,262 +518,52 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
-  {
-    id: "chromium-windows",
-    group: "features",
-    section: "Other",
-    label: "Chromium engine for windows",
-    description: "New app windows use Chromium instead of the system WebKit view — faster for heavy apps. The menu-bar dock, launcher and pinned popover always use WebKit.",
-    keywords: "chromium cef webkit engine rendering performance blink",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-  },
-  // BROWSER TABS (SPEC §58, D1578): web links as tabs of the window, each
-  // drawn by a second web view. It lives in the macOS app's Chromium windows
-  // and the Linux app's native windows, so the row exists where either does
-  // and is drawn while its switch reads on (macOS: the preference on AND the
-  // engine loadable, as `ChromiumWindowsControl` checks it; Linux: native
-  // windows in use). Off by default; read once per window load, so the
+  // THE ONE BROWSER SWITCH (D1801): every browser feature on together and
+  // off together. Web links as tabs of the window (SPEC §58), each drawn by a
+  // second web view, in the macOS app's Chromium windows (the switch turns
+  // the engine on for new windows) and the Linux app's native windows; the
+  // Browser expert learns from the person's browsing (D1747); suggestion
+  // pills (D1780); and Claude on calls (D1781 and after): a tab's bar offers
+  // Listen, started per tab by the person. Read once per window load, so the
   // switch reloads the window.
   {
-    id: "browser-tabs",
+    id: "browser",
     group: "features",
     section: "Other",
-    label: "Browser tabs",
-    description: "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. The window reloads when you switch it.",
-    keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
-    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser_tabs?.linux === true,
-    child: true,
-    parent: {
-      id: "chromium-windows",
-      on: (prefs) =>
-        prefs.browser_tabs?.linux === true ||
-        (prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready"),
-    },
+    label: "Browser",
+    description: "Web links open as tabs in the window, on the Chromium engine. Includes Claude learning how you use sites (never what you type), suggestion pills above the chat, and Claude on calls: a tab's Listen button transcribes a call on this Mac, answers questions in small breakouts, reads what is shared and writes notes at the end. The window reloads when you switch it.",
+    keywords: "browser web tab tabs url link links github localhost dev server chromium cef webkit engine open site page learn learning browsing habits patterns expert suggestions pills quick actions prompts chips listen listening call calls meet meeting zoom teams transcribe transcript audio microphone hear live view answer questions breakout tasks wake word claude screen share notes summary minutes",
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
   },
-  // LEARN FROM MY BROWSING (D1747, BT-20): the Browser expert learns how the
-  // person uses sites from their own browsing in browser tabs, passively. On
-  // by default; drawn and in force only while Browser tabs is on.
-  {
-    id: "browser-learn",
-    group: "features",
-    section: "Other",
-    label: "Learn from my browsing",
-    description: "The Browser expert learns how you use sites from what you click and where you go in browser tabs. Never what you type.",
-    keywords: "browser learn watch expert patterns habits sites memory",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    // Its parent's own row is drawn only while the engine is on and ready.
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // SUGGESTION PILLS (D1780, BT-25): one row of prompts above the panel
-  // chat's composer, from the person's own browsing and Claude's general
-  // knowledge of a site. On by default; drawn and in force only while
-  // Browser tabs is on.
-  {
-    id: "browser-pills",
-    group: "features",
-    section: "Other",
-    label: "Suggestion pills",
-    description: "Quick suggestions above the chat box, from the sites you use and the page you are on. A small model sees only the site, page title and kind, never the page's text or what you type.",
-    keywords: "browser suggestions pills quick actions prompts chips ideas habits",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // LISTEN TO CALLS (D1781, BT-26): a browser tab's bar offers Listen;
-  // while a tab's switch is on Claude transcribes its call on this Mac. Off
-  // by default; drawn and in force only while Browser tabs is on.
-  {
-    id: "browser-listen",
-    group: "features",
-    section: "Other",
-    label: "Listen to calls in browser tabs",
-    description: "A browser tab's bar offers Listen: Claude hears the call and your microphone and transcribes them on this Mac. Off until you turn it on in a tab.",
-    keywords: "browser listen call meet meeting transcribe transcript audio microphone hear",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // REMEMBER VOICES (D1799, BT-33): a voice signature of the people on a
+  // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
   // call is other people's biometric data, so off by default; the list and
-  // Forget live in the row. Names from the page never need it.
+  // Forget live in the row. Names from the page never need it. An ordinary
+  // setting under Browser (D1801), drawn only while it is on.
   {
     id: "browser-listen-voices",
     group: "features",
     section: "Other",
     label: "Remember voices across calls",
     description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
-    keywords: "browser listen call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
+    keywords: "call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
+    parent: { id: "browser", on: browserOn },
   },
-  // CALL PILLS (D1782, BT-27): while a tab's Listen switch is on, a question
-  // or request on the call proposes pills that lead the row. On by default;
-  // in force only with Suggestion pills and Listen on too.
-  {
-    id: "browser-live-pills",
-    group: "features",
-    section: "Other",
-    label: "Suggestions from calls",
-    description: "While Claude listens to a call, a question or request from the others brings quick suggestions: something to look up, or a short answer. The call's last minute of text goes to a small model only while Listen is on in that tab. Needs Suggestion pills and Listen on.",
-    keywords: "browser call meet meeting suggestions pills live answer question listen transcript",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // ANSWERS ON CALLS (D1791, BT-34): a question asked on a call that the
-  // person's own files could answer is answered by the tab's chat and shown
-  // over the page. On by default; in force only with Suggestion pills,
-  // Listen and Suggestions from calls on too.
-  {
-    id: "browser-call-answers",
-    group: "features",
-    section: "Other",
-    label: "Answer questions on calls",
-    description: "While Claude listens to a call, a question from the others that your files, notes or earlier chats could answer is answered in the tab's chat and shown in a small card over the page. The call's last minute of text goes to a small model and into that chat only while Listen is on in that tab. Needs Suggestions from calls on.",
-    keywords: "browser call meet meeting answer question listen active listening card overlay",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // CALL LOOKUPS (D1798): how a call question's breakout looks things up —
-  // its model, the person's connected tools, the wake word, the shared screen.
+  // CALL LOOKUPS (D1800): the model a call question's breakout looks the
+  // answer up with. An ordinary setting under Browser (D1801).
   {
     id: "browser-call-lookup-model",
     group: "features",
     section: "Other",
-    label: "Call lookups use",
+    label: "Call lookups",
     description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
-    keywords: "browser call meet lookup model haiku sonnet fast smarter answer breakout",
+    keywords: "call lookup model haiku sonnet fast smarter answer breakout",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  {
-    id: "browser-call-lookup-tools",
-    group: "features",
-    section: "Other",
-    label: "Let call lookups use my connected tools",
-    description: "A call question's breakout may read from your connected tools (their read tools only), besides your files, notes and chats.",
-    keywords: "browser call meet lookup tools mcp connected connectors answer breakout",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  {
-    id: "browser-call-wake",
-    group: "features",
-    section: "Other",
-    label: "Answer when I say 'Claude, …' on a call",
-    description: "While Claude listens to a call and your microphone is live in it, what you say after “Claude,” is looked up in its own breakout. Nothing is said on the call.",
-    keywords: "browser call meet wake word claude voice ask answer breakout",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  {
-    id: "browser-call-screen",
-    group: "features",
-    section: "Other",
-    label: "Look at what's shared on calls",
-    description: "While Claude listens to a call, a settled change of the shared screen is read once into a short line, so answers can use what is on screen. Nothing is kept as a picture.",
-    keywords: "browser call meet screen share shared screenshot image look answer",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
-  },
-  // MEETING NOTES (D1792, BT-35): when listening ends after a couple of
-  // minutes, the tab's chat summarises the call and the notes are saved
-  // beside the transcript. On by default; needs Listen on.
-  {
-    id: "browser-call-notes",
-    group: "features",
-    section: "Other",
-    label: "Meeting notes after calls",
-    description: "When Claude stops listening to a call that lasted a couple of minutes or more, the tab's chat writes a summary in points (decisions, action items, open questions) and the notes are saved beside the call's transcript. Needs Listen on.",
-    keywords: "browser call meet meeting notes summary minutes action items transcript listen",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
-    child: true,
-    parent: {
-      id: "browser-tabs",
-      on: (prefs) =>
-        prefs.browser_tabs?.enabled === true &&
-        prefs.chromium_windows?.enabled === true &&
-        prefs.chromium_windows.engine?.state === "ready",
-    },
+    parent: { id: "browser", on: browserOn },
   },
   {
     id: "spotlight-apps",

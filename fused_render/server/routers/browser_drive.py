@@ -47,7 +47,7 @@ def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Head
 
 @router.get("/api/browser/listen/voices")
 def api_browser_listen_voices():
-    """Settings' list of remembered voices (D1799, SPEC BT-33): `{voices:
+    """Settings' list of remembered voices (D1798, SPEC BT-33): `{voices:
     [{profile, profile_name, name, last, site}]}` — names and times, never a
     signature; empty while "Remember voices across calls" is off."""
     from fused_render import browser_voices
@@ -58,7 +58,7 @@ def api_browser_listen_voices():
 @router.post("/api/browser/listen/voices/forget")
 def api_browser_listen_voices_forget(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{}`: "Forget all voices" — every profile's file goes at once;
-    `{profile, name}`: that one person. Open calls drop them too (D1799)."""
+    `{profile, name}`: that one person. Open calls drop them too (D1798)."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -156,7 +156,7 @@ def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = H
 @router.post("/api/browser/call-questions/ask")
 def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{site, text}`: the person's own typed question during a call, "Ask
-    as breakout" (D1798): a new question block whose breakout looks it up;
+    as breakout" (D1800): a new question block whose breakout looks it up;
     nothing enters the tab's chat. `{ok, id}` or `{ok: false, error}`."""
     guard = _require_fused(x_fused)
     if guard is not None:
@@ -173,7 +173,7 @@ def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = H
 @router.get("/api/browser/call-breakouts")
 def api_call_breakouts(call: str = ""):
     """`{breakouts: [{session, file}]}` of one ended call (the call-end
-    line's Open, D1798): ids and folders only."""
+    line's Open, D1800): ids and folders only."""
     from fused_render import browser_call_record
 
     try:
@@ -185,7 +185,7 @@ def api_call_breakouts(call: str = ""):
 @router.post("/api/browser/call-questions/sensitivity")
 def api_call_question_sensitivity(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{site, level}`: Quiet / Normal / Everything for the tab listening on
-    `site` (D1798), this call only."""
+    `site` (D1800), this call only."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard

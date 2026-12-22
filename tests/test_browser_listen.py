@@ -97,15 +97,16 @@ def listen(monkeypatch, tmp_path):
 def test_off_by_default_and_nothing_starts_while_the_preference_is_off(monkeypatch):
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True})
+    # The one Browser switch carries listening (D1801).
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert prefs.browser_listen_enabled() is False
     assert bl.enabled() is False
     monkeypatch.setattr(bl, "FACTORIES", {"recognizer": _Rec, "tab": _Src, "mic": _Src})
     out = bl.start(_Owner(), "w1")
     assert out == {"error": bl.NOT_ENABLED} and not bl._SESSIONS
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": True, "browser_listen_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
     assert bl.enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_tabs_enabled": False, "browser_listen_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
     assert bl.enabled() is False
 
 
@@ -538,8 +539,8 @@ def test_the_watchdog_ends_listening_when_the_preferences_change_elsewhere(liste
     assert not bl._SESSIONS and _Rec.made[0].killed
 
 
-@pytest.mark.parametrize("key", ["browser_listen_enabled", "browser_tabs_enabled"])
-def test_a_preference_write_turning_either_off_stops_listening(listen, monkeypatch, tmp_path, key):
+@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled"])
+def test_a_preference_write_turning_browser_off_stops_listening(listen, monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -548,8 +549,7 @@ def test_a_preference_write_turning_either_off_stops_listening(listen, monkeypat
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(bl, "enabled", lambda: prefs.browser_tabs_enabled() and prefs.browser_listen_enabled())
     monkeypatch.setattr(bl, "WATCH_S", 3600)   # the write itself must stop it
-    prefs.write_pref("browser_tabs_enabled", True)
-    prefs.write_pref("browser_listen_enabled", True)
+    prefs.write_pref("browser_enabled", True)
     owner = _Owner()
     bl.start(owner, "w1")
     assert bl.session_of(owner, "w1") is not None
@@ -559,8 +559,8 @@ def test_a_preference_write_turning_either_off_stops_listening(listen, monkeypat
     assert bl.session_of(owner, "w1") is None and _Rec.made[0].killed
 
 
-def test_the_listen_switch_alone_is_saved(monkeypatch, tmp_path):
-    # A PUT carrying only this key reaches the disk (its block sets `changed`).
+def test_the_browser_switch_alone_turns_listening_on_and_off(monkeypatch, tmp_path):
+    # A PUT carrying only the Browser key reaches the disk and carries Listen (D1801).
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -569,9 +569,9 @@ def test_the_listen_switch_alone_is_saved(monkeypatch, tmp_path):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
     for value in (True, False, True):
-        assert client.put("/api/prefs", json={"browser_listen_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.read_prefs().get("browser_listen_enabled") is value
-        assert client.get("/api/prefs").json()["browser_listen"] == {"enabled": value}
+        assert client.put("/api/prefs", json={"browser_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_enabled") is value
+        assert prefs.browser_listen_enabled() is value and bl.enabled() is value
 
 
 def test_the_helper_gathers_at_least_4096_frames_per_chunk():
@@ -1160,7 +1160,7 @@ def test_page_scripts_carry_the_filter():
 # No DOM harness exists in tests/ for SPEAKER_TEMPLATE, so the tile-with-a-Mute-button case is unproven here.
 
 
-# ---- voice signatures in a call (D1799, SPEC BT-33) ----------------------------------------
+# ---- voice signatures in a call (D1798, SPEC BT-33) ----------------------------------------
 
 
 def _voice(*args):

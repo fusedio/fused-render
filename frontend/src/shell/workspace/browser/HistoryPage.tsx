@@ -47,7 +47,7 @@ export default function HistoryPage() {
   useDocumentTitle(historyTitle(profile?.name));
 
   if (store.status === "idle" || store.status === "loading") return <Frame />;
-  if (!profilesOn(store)) return <Frame note={{ title: "Browser profiles are off", text: "History is kept per profile. Turn on Browser tabs in Preferences." }} />;
+  if (!profilesOn(store)) return <Frame note={{ title: "Browser profiles are off", text: "History is kept per profile. Turn on Browser in Preferences → Experimental flags." }} />;
   if (!id || !profile) return <Frame note={{ title: "This profile was deleted", text: "Its history went to the Trash with its folder." }} />;
   return <HistoryList key={profile.id} profile={profile} />;
 }

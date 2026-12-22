@@ -50,7 +50,7 @@ def client(tmp_path):
 
 
 def _on():
-    prefs.write_pref("browser_tabs_enabled", True)
+    prefs.write_pref("browser_enabled", True)
 
 
 def _two_profiles():

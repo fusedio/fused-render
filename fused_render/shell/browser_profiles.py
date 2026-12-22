@@ -647,7 +647,7 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         if len(list_profiles()) <= 1:
             return None, "The last profile cannot be deleted.", 400
         # Remembered voices are removed for good, not moved to the Trash
-        # with the folder (D1799).
+        # with the folder (D1798).
         _forget_voices(row["path"])
         result = fs_mutate.api_fs_delete(body={"path": row["path"], "trash": True},
                                          x_fused="1")
@@ -725,7 +725,7 @@ def _forget_permissions(profile_id: str) -> None:
 
 def _forget_voices(folder: str) -> None:
     """The voices remembered from this profile's calls go with the profile
-    and with Clear browsing data (D1799)."""
+    and with Clear browsing data (D1798)."""
     try:
         from fused_render import browser_voices
 

@@ -14,7 +14,7 @@
 // reduced motion). The same block is the panel's (above the pills) and the
 // card's over the page (CallCards): one object, one look.
 //
-// TRUSTWORTHY ANSWERS (D1798): a quick take says so; a confidence chip (Solid
+// TRUSTWORTHY ANSWERS (D1800): a quick take says so; a confidence chip (Solid
 // / Likely / Needs more research / My guess, its why on the hint) and the
 // sources it read sit with the answer; a running lookup says what it is doing
 // in plain words; nothing found says where it looked. A TASK ("can you send
