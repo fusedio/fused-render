@@ -16026,8 +16026,17 @@ nothing of this section is drawn.
   (refused), passkeys (refused, so a site offers another way), printing, the
   chat's `browser_*` tools and Listen. *Who may connect.* This computer's own
   shell only: loopback peer and loopback name, this app's origin, a token the
-  window makes; never the phone or away listener. Chrome's DevTools port
-  answers no web page. Requests to the app's own port are failed inside
-  Chrome, so a page there never reaches the app. *Settings.* The Browser row
+  window makes; never the phone or away listener. *What a page there may do.*
+  Nothing on the app's own port is found by this Chrome, under any host name
+  (one re-pointed at this computer too), for a page, a frame, a worker, a
+  shared or service worker or a WebSocket; redirects are followed to the same
+  refusal. (Not covered: the app served on port 80 or 443, where only its
+  loopback names are refused; a system proxy on this same computer that
+  resolves names itself.) What a page says of itself (a cursor, a menu's rows,
+  a picker, a link) is checked by the shell before it is used. *Known limit.*
+  Chrome's DevTools port answers no web page and no other computer, but it has
+  no password: another program or another account on this computer that finds
+  it can use the browser signed in as the reader. The bots' Chrome is the
+  same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
   is drawn there; with no such browser installed it is off and says so; one
   Fused Render per home runs them at a time.
