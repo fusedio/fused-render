@@ -35,6 +35,16 @@ extern const char kPointerLockMove[];
 // [innerWidth, innerHeight, devicePixelRatio]. The view waits for it during
 // a live resize (FRChromiumView.mm).
 extern const char kResizeAck[];
+// Screen sharing (D1768 / SPEC BT-30; the shim in FRCefApp.cc, the answer in
+// FRChromiumView.mm). One shim per script context (a frame's page and any
+// isolated world each have one), named by `ctx`, an id unique in its
+// renderer. A getDisplayMedia asks the view to pick what to share: [int seq,
+// int ctx]. The view answers [int seq, int ctx, string source, string error]
+// (source empty when refused). A context reports whether it holds a live
+// share: [bool on, int ctx].
+extern const char kScreenPick[];
+extern const char kScreenPicked[];
+extern const char kScreenState[];
 
 // The automatic-downloads defaults every request context gets (see the
 // definition): the global one at start-up (OnContextInitialized), each
@@ -93,6 +103,11 @@ class FRCefApp : public CefApp,
                                 CefProcessId source_process,
                                 CefRefPtr<CefProcessMessage> message) override;
 
+  // Render process: the screen-share shim of context `ctx` says it holds a
+  // live share (or no longer does); remembered so a context going away with
+  // a share on reports it over (OnContextReleased).
+  void NoteScreenLive(int ctx, bool on);
+
  private:
   ScheduleFn schedule_;
   // Render process: handler names per browser id (OnBrowserCreated).
@@ -104,6 +119,16 @@ class FRCefApp : public CefApp,
     CefRefPtr<CefV8Value> deliver;
   };
   std::map<std::string, PointerLockShim> pointer_lock_;
+  // Render process: the screen-share shim's `deliver` per context id, and
+  // whether that context last reported a live share (dropped, and the share
+  // reported over, in OnContextReleased).
+  struct ScreenShareShim {
+    CefRefPtr<CefV8Context> context;
+    CefRefPtr<CefV8Value> deliver;
+    bool live = false;
+  };
+  std::map<int, ScreenShareShim> screen_share_;
+  int next_share_ctx_ = 0;
 
   IMPLEMENT_REFCOUNTING(FRCefApp);
   DISALLOW_COPY_AND_ASSIGN(FRCefApp);

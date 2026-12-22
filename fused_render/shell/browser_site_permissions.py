@@ -1,6 +1,6 @@
 """Site permissions a reader ALLOWED in a browser tab, remembered (D1750).
 
-A web page's camera, microphone, screen, location or clipboard request is
+A web page's camera, microphone, location or clipboard request is
 asked once per site (origin) and browser profile; a yes is kept here, so the
 next visit — another tab, another window, the next launch — is not asked
 again. A "Don't Allow" is NOT kept here: it lasts as long as the window
@@ -21,7 +21,8 @@ from fused_render.shell import storage
 
 #: Sites kept per profile: the oldest grants go first past it.
 MAX_ORIGINS = 500
-_KINDS = ("camera", "microphone", "screen", "geolocation", "clipboard")
+#: A screen share is never remembered (D1768): every share asks.
+_KINDS = ("camera", "microphone", "geolocation", "clipboard")
 _lock = threading.Lock()
 
 

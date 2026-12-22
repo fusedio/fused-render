@@ -78,12 +78,27 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// reader and the system first, then calls `completion` once, on the main
 /// thread (YES grants every kind). Preferred over `allowPermission:` when
 /// the delegate answers it. `kinds`: one request's kinds together —
-/// getUserMedia({video, audio}) is ["microphone", "camera"]; a screen share
-/// (getDisplayMedia) is "screen".
+/// getUserMedia({video, audio}) is ["microphone", "camera"]. A screen share
+/// is not asked here: `pickScreenSourceForOrigin:` (D1768).
 - (void)chromiumView:(FRChromiumView *)view
     requestPermissions:(NSArray<NSString *> *)kinds
              forOrigin:(nullable NSURL *)origin
             completion:(void (^)(BOOL allowed))completion;
+/// A page's getDisplayMedia (D1768 / SPEC BT-30): ask the reader and let
+/// them choose what to share, then call `completion` once, on the main
+/// thread, with the chosen desktop source as Chromium names it
+/// ("screen:<display id>:0", "window:<window id>:0") — or nil and the
+/// DOMException name the page gets (nil: "NotAllowedError"). A delegate
+/// without it: the page's whole first display, if `allowPermission:` grants
+/// "camera" (what an older engine did), else refused.
+- (void)chromiumView:(FRChromiumView *)view
+    pickScreenSourceForOrigin:(nullable NSURL *)origin
+                   completion:(void (^)(NSString *_Nullable source,
+                                        NSString *_Nullable error))completion;
+/// A share a page of this view opened went live (YES) or ended (NO): the
+/// last live one stopped, its document went away, or every capture of the
+/// view ended.
+- (void)chromiumView:(FRChromiumView *)view screenSharingDidChange:(BOOL)sharing;
 /// The right-click menu, one item at a time, under WebKit's identifiers
 /// (WKMenuItemIdentifierOpenLinkInNewWindow, …Copy, …Reload, …). Return
 /// the title to show, or nil to drop the item.

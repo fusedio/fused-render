@@ -6364,6 +6364,7 @@ Amends D1745.
 - **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
 - **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.
 ## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
+Amended by D1768.
 - **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
 - **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
 
@@ -6374,3 +6375,8 @@ Amends D1745.
 ## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
 - **Decision.** The engine builds against CEF 150.0.25 (Chromium 150.0.7871.290) from github.com/KodeinKoders/BoCEFwPC: built from source with `proprietary_codecs=true ffmpeg_branding="Chrome"`, so H.264, AAC and HEVC play. This binary is a third-party build: the manifest names its URL and SHA-256 (`cef_download`), and build.sh refuses any file that differs; arches without it keep the official CDN and its SHA-1. It is an interim step until we build CEF ourselves. Shipping H.264/AAC/HEVC decoders carries patent-licence duties; the owner decides on them. Below its macOS (12.0, the manifest's `min_macos`) every window is WebKit. Helpers run sandboxed when the app bundle contains the engine.
 - **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
+
+## D1768: Screen sharing: the app asks and picks every time; the engine opens only the chosen source (2026-12-22)
+Amends D1750.
+- **Decision.** Each getDisplayMedia shows one sheet: screens and other apps' windows to choose from, Share / Don't Allow, never remembered. The engine opens exactly the chosen source, video only, and refuses any desktop capture no pick opened. macOS Screen Recording is read silently, asked only after a yes. A live share outlines its tab in red.
+- **Why.** Owner, 2026-12-22: Meet's Present failed. The embedded engine has no picker and captures the whole first display unasked; the macOS system picker is wired only into Chrome's UI.

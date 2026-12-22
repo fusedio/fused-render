@@ -6,6 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -203,6 +204,18 @@ class FRClient : public CefClient,
       if (!frame || !frame->IsMain()) return true;
       CefRefPtr<CefListValue> a = message->GetArgumentList();
       [view_ resizeAckWidth:a->GetDouble(0) height:a->GetDouble(1) scale:a->GetDouble(2)];
+      return true;
+    }
+    if (message->GetName() == fused::kScreenPick) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) PickScreenSource(frame, a->GetInt(0), a->GetInt(1));
+      return true;
+    }
+    if (message->GetName() == fused::kScreenState) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) {
+        NoteSharing(frame->GetIdentifier().ToString() + "#" + std::to_string(a->GetInt(1)), a->GetBool(0));
+      }
       return true;
     }
     if (message->GetName() != fused::kScriptMessage) return false;
@@ -616,13 +629,24 @@ class FRClient : public CefClient,
                                       CefRefPtr<CefMediaAccessCallback> callback) override {
     // getUserMedia is all or nothing (a partial grant is rejected by CEF):
     // every requested kind must pass the delegate.
+    // A screen share (D1768): the person has just chosen its source
+    // (PickScreenSource) and the frame's shim opens exactly that one, video
+    // only — that one request is granted. Any other desktop request (a page
+    // naming a source itself, or one that got past the shim) is refused:
+    // CEF would capture the whole first display without asking anyone.
+    const uint32_t desktop = CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE |
+                             CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE;
+    if (requested_permissions & desktop) {
+      const bool ours = (requested_permissions == CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) &&
+                        frame && TakeScreenGrant(frame->GetIdentifier().ToString());
+      NSLog(@"FusedChromium: screen share request from %s -> %s",
+            requesting_origin.ToString().c_str(), ours ? "grant (picked)" : "deny");
+      callback->Continue(ours ? CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE : CEF_MEDIA_PERMISSION_NONE);
+      return true;
+    }
     NSMutableArray<NSString *> *kinds = [NSMutableArray array];
     if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) [kinds addObject:@"microphone"];
     if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) [kinds addObject:@"camera"];
-    if (requested_permissions & (CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE |
-                                 CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE)) {
-      [kinds addObject:@"screen"];
-    }
     if (kinds.count == 0) {
       callback->Continue(CEF_MEDIA_PERMISSION_NONE);
       return true;
@@ -635,22 +659,84 @@ class FRClient : public CefClient,
       return true;
     }
     bool ok = true;
-    for (NSString *kind in kinds) {
-      // An older delegate knows a screen share by the camera's and the
-      // microphone's kinds.
-      if ([kind isEqualToString:@"screen"]) {
-        if (requested_permissions & CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE) {
-          ok = ok && Allow(@"microphone", requesting_origin);
-        }
-        if (requested_permissions & CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) {
-          ok = ok && Allow(@"camera", requesting_origin);
-        }
-      } else {
-        ok = ok && Allow(kind, requesting_origin);
-      }
-    }
+    for (NSString *kind in kinds) ok = ok && Allow(kind, requesting_origin);
     callback->Continue(ok ? requested_permissions : CEF_MEDIA_PERMISSION_NONE);
     return true;
+  }
+
+  // ---- screen sharing (D1768 / SPEC BT-30; the shim is in FRCefApp.cc) ----
+
+  // A frame's getDisplayMedia: the delegate asks and picks; the answer goes
+  // back to that frame, and a picked source opens one grant for it.
+  void PickScreenSource(CefRefPtr<CefFrame> frame, int seq, int ctx) {
+    id<FRChromiumViewDelegate> d = delegate();
+    NSURL *origin = FRURL(frame->GetURL());
+    const std::string frameId = frame->GetIdentifier().ToString();
+    CefRefPtr<FRClient> self(this);  // the answer may come after the view closed
+    __block BOOL done = NO;
+    void (^answer)(NSString *, NSString *) = ^(NSString *source, NSString *error) {
+      void (^run)(void) = ^{
+        if (done) return;
+        done = YES;
+        if (source.length) {
+          self->screen_grant_frame_ = frameId;
+          self->screen_grant_until_ = CFAbsoluteTimeGetCurrent() + kScreenGrantSeconds;
+        }
+        if (!frame->IsValid()) return;  // its document went away meanwhile
+        CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(fused::kScreenPicked);
+        CefRefPtr<CefListValue> list = msg->GetArgumentList();
+        list->SetInt(0, seq);
+        list->SetInt(1, ctx);
+        list->SetString(2, source.length ? source.UTF8String : "");
+        list->SetString(3, source.length ? "" : (error.length ? error.UTF8String : "NotAllowedError"));
+        frame->SendProcessMessage(PID_RENDERER, msg);
+      };
+      if ([NSThread isMainThread]) run();
+      else dispatch_async(dispatch_get_main_queue(), run);
+    };
+    if ([d respondsToSelector:@selector(chromiumView:pickScreenSourceForOrigin:completion:)]) {
+      [d chromiumView:view_ pickScreenSourceForOrigin:origin completion:answer];
+      return;
+    }
+    // An older delegate (the app's own windows): what the engine did before
+    // there was a picker — the whole first display, when it grants "camera".
+    answer(Allow(@"camera", frame->GetURL()) ? @"screen:-1:0" : nil, nil);
+  }
+
+  // The one desktop request a pick opened: same frame, within its time.
+  bool TakeScreenGrant(const std::string &frameId) {
+    const bool ok = !screen_grant_frame_.empty() && screen_grant_frame_ == frameId &&
+                    CFAbsoluteTimeGetCurrent() <= screen_grant_until_;
+    screen_grant_frame_.clear();
+    return ok;
+  }
+
+  // `key`: the frame and the script context that holds (held) the share.
+  void NoteSharing(const std::string &key, bool on) {
+    const bool was = !sharing_frames_.empty();
+    if (on) sharing_frames_.insert(key);
+    else sharing_frames_.erase(key);
+    ReportSharing(was);
+  }
+
+  void ReportSharing(bool was) {
+    const bool now = !sharing_frames_.empty();
+    if (was == now) return;
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:screenSharingDidChange:)]) {
+      [d chromiumView:view_ screenSharingDidChange:now];
+    }
+  }
+
+  // Every capture of the browser ended (camera, microphone, screen): no
+  // share is left, whatever a shim last said.
+  void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                           bool has_video_access,
+                           bool has_audio_access) override {
+    if (has_video_access) return;
+    const bool was = !sharing_frames_.empty();
+    sharing_frames_.clear();
+    ReportSharing(was);
   }
 
   bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,
@@ -899,6 +985,13 @@ class FRClient : public CefClient,
   // OnBeforeDownload; reported back once the download ends so the delegate
   // can give that exact name back.
   std::map<uint32_t, std::string> download_paths_;
+  // Screen sharing (D1768): the frame a pick just answered with a source,
+  // granted its next desktop request until `screen_grant_until_`; and the
+  // frame#context keys that hold a live share (the tab's mark while non-empty).
+  static constexpr double kScreenGrantSeconds = 15.0;
+  std::string screen_grant_frame_;
+  CFAbsoluteTime screen_grant_until_ = 0;
+  std::set<std::string> sharing_frames_;
 
   IMPLEMENT_REFCOUNTING(FRClient);
   DISALLOW_COPY_AND_ASSIGN(FRClient);

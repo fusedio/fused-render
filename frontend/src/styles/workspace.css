@@ -894,6 +894,13 @@
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
+/* A page of this tab shares the screen (D1768): the same outline, in the
+   recording red, for as long as the share is live. It wins over the drive
+   mark: what leaves the Mac is the louder fact. */
+.ws-tab.is-sharing {
+  box-shadow: inset 0 0 0 1.5px var(--rec-bg);
+}
+
 .ws-tab-label {
   /* Shrinks (cut: at the cap, or when the bar is full), never grows: the tab
      is the label. THE CAP: a 235px tab (D1625), less its icon, the gap, its

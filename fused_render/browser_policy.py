@@ -373,6 +373,12 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
             "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
 
 
+def share_event(vid: str, on: bool) -> dict:
+    """A page of view ``vid`` shares the screen (``on``), or stopped: the
+    tab's sharing mark (D1768)."""
+    return {"type": "share", "id": vid, "on": bool(on)}
+
+
 def fail_event(vid: str, url, code, text) -> dict:
     return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
             "code": int(code) if isinstance(code, (int, float)) else 0,
@@ -469,9 +475,8 @@ def context_menu_title(identifier, title, *, link_url=None, image_url=None, medi
 
 
 #: What a permission prompt says, by the framework's permission kind. A kind
-#: not listed here is refused without asking. The engine reports a screen
-#: share (getDisplayMedia) as "screen" (FRChromiumView.mm
-#: `OnRequestMediaAccessPermission`, D1750).
+#: not listed here is refused without asking. A screen share (getDisplayMedia)
+#: is "screen": its question is asked by `BrowserViews.pick_screen` (D1768).
 _PERMISSION_WORDS = {
     "camera": "use your camera",
     "microphone": "use your microphone",
