@@ -613,16 +613,16 @@
   border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
 }
 
-/* QUESTION CARDS OVER THE PAGE (D1791, SPEC BT-34): the call's questions and
-   their answers at the slot's top-right, the same family as the pill stack
-   (a child of <body>, a hole cut per painted box; nothing in the page). */
+/* THE QUESTION CARD OVER THE PAGE (D1791, D1793, SPEC BT-34): the call's
+   questions at the slot's top-right, the same family as the pill stack (a
+   child of <body>, a hole cut per painted box; nothing in the page). Its
+   content is the panel's question block. */
 .call-cards {
   position: fixed;
   z-index: 41;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
   pointer-events: none;
 }
 
@@ -631,8 +631,9 @@
 }
 
 .call-card {
+  position: relative;
   box-sizing: border-box;
-  padding: 8px 10px 8px 12px;
+  padding: 8px 10px 9px 12px;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--fg);
@@ -643,69 +644,29 @@
   animation: call-card-in 160ms ease-out both;
 }
 
-.call-card.is-none {
-  animation: call-card-fade 6s ease-in both;
-}
-
 @keyframes call-card-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes call-card-fade {
-  0%, 75% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .call-card,
-  .call-card.is-none {
-    animation: none;
-  }
-}
-
-@keyframes call-card-breathe {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-.call-cards-handle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 9px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--fg-muted);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-  align-self: flex-end;
-}
-
-.call-cards-handle:hover {
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
-}
-
 /* A CALL'S QUESTION BLOCK (D1793; apps/claude/ui/CallQuestionBlock): who
-   asked and the question, the possible answers as chips of their own look,
-   the looked-up answer. Its own place above the panel's pills (never one of
-   them), set apart by the accent: a left rule and a faint accent wash; the
-   same block inside the card over the page (`.call-card`). Palette tokens
-   only: the accent is a bright lime on dark and a dark olive on light, so
-   accent TEXT uses --accent-soft and washes stay thin. */
+   asked and the question, then the ANSWER writing itself in a scrollable
+   area (selectable), then a quiet row of actions and the "do this instead"
+   ways. Its own place above the panel's pills (never one of them), set apart
+   by the accent: a left rule and a faint accent wash; the same block inside
+   the card over the page. Palette tokens only: the accent is a bright lime
+   on dark and a dark olive on light, so accent TEXT uses --accent-soft and
+   washes stay thin. */
 .cq-panel {
   align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   box-sizing: border-box;
   width: 100%;
-  margin: 0 0 10px;
   min-width: 0;
+  margin: 0 0 10px;
+}
+
+.cq-panel.is-page {
+  margin: 0;
 }
 
 .c-chat > .cq-panel {
@@ -722,6 +683,7 @@
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--fg);
+  container-type: inline-size;
 }
 
 .cq-block.is-panel {
@@ -732,12 +694,7 @@
   border-radius: 10px;
 }
 
-/* In the card over the page the card is the box (its look is kept); the
-   highlight covers the whole card. */
-.call-card {
-  position: relative;
-}
-
+/* In the card over the page the card is the box; the highlight covers it. */
 .cq-block.is-page {
   position: static;
 }
@@ -772,7 +729,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 18px;
+  min-height: 20px;
 }
 
 .cq-glyph {
@@ -798,7 +755,33 @@
   color: var(--accent-soft);
 }
 
+/* The question pager, beside ×: ‹ 2/3 ›. */
+.cq-pager {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+}
+
+.cq-count {
+  position: relative;
+  min-width: 26px;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+.cq-count-flash {
+  inset: -2px;
+  border-radius: 6px;
+}
+
+.cq-chev,
 .cq-x {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -813,11 +796,31 @@
   cursor: pointer;
 }
 
+.cq-chev.is-small {
+  width: 16px;
+  height: 16px;
+}
+
+.cq-chev:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cq-chev:hover:not(:disabled),
+.cq-chev:focus-visible,
 .cq-x:hover,
 .cq-x:focus-visible {
   outline: none;
   color: var(--fg);
   background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.cq-chev > .cq-unseen {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
 }
 
 /* The question in full: two lines at most, the rest in its caption. */
@@ -831,143 +834,104 @@
   overflow: hidden;
 }
 
-/* The chips' row is reserved from the start (skeletons), so nothing jumps
-   when they land; it scrolls on one line when narrow. */
-.cq-chips {
+/* THE ANSWER: what it is doing (or where it came from), then the words,
+   scrolling inside at about six lines; never growing the block past that. */
+.cq-answer {
+  margin-top: 7px;
+  padding-left: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.cq-answer-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  margin-top: 7px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 1px 0;
-  /* A row longer than the block scrolls; its end fades, never a hard cut. */
-  -webkit-mask-image: linear-gradient(to right, black calc(100% - 18px), transparent);
-  mask-image: linear-gradient(to right, black calc(100% - 18px), transparent);
-}
-
-.cq-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.cq-chip-pair {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 2px;
-}
-
-.cq-chip {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
   gap: 5px;
-  max-width: 260px;
-  height: 26px;
-  padding: 0 10px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--fg);
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--border));
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
+  min-height: 16px;
+  font-size: 11px;
+  color: var(--fg-muted);
 }
 
-.cq-chip > svg {
+.cq-answer-head > svg {
   flex: 0 0 auto;
   color: var(--accent-soft);
 }
 
-.cq-chip.is-answer {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  font-weight: 600;
-}
-
-.cq-chip:hover:not(:disabled),
-.cq-chip:focus-visible {
-  outline: none;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-color: var(--accent);
-}
-
-.cq-chip:disabled {
-  cursor: default;
-}
-
-.cq-chip.is-prompt:disabled:not(.is-running) {
-  opacity: 0.55;
-}
-
-.cq-chip.is-done {
-  border-color: var(--accent);
-}
-
-.cq-chip-label {
+.cq-line-text {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.cq-swap {
-  display: inline-grid;
+.cq-answer.is-gaveup .cq-line-text,
+.cq-answer.is-capped .cq-line-text {
+  color: var(--warning, var(--fg-muted));
 }
 
-.cq-swap > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cq-swap > .is-off {
-  visibility: hidden;
-}
-
-.cq-chip-more {
+.cq-apager {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
+  gap: 1px;
+}
+
+.cq-acount {
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-answer-body {
+  margin-top: 3px;
+  max-height: calc(1.4em * 6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  scrollbar-width: thin;
+}
+
+.cq-block.is-panel .cq-answer-body {
+  max-height: calc(1.4em * 5.5);
+}
+
+.cq-answer-body:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.cq-answer-body p {
+  margin: 0;
+}
+
+/* The first line is the one to say. */
+.cq-answer-body p:first-child {
+  font-weight: 600;
+}
+
+.cq-answer.is-running .cq-answer-body {
   color: var(--fg-muted);
-  background: none;
-  border: 0;
-  border-radius: 999px;
-  cursor: pointer;
 }
 
-.cq-chip-more:hover:not(:disabled),
-.cq-chip-more:focus-visible {
-  outline: none;
-  color: var(--fg);
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+.cq-answer-body.is-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 3px 0;
 }
 
-.cq-chip-more:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.cq-chip.is-skel {
-  width: 128px;
-  cursor: default;
-  border-color: color-mix(in srgb, var(--accent) 25%, var(--border));
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
+.cq-skel {
+  display: block;
+  width: 88%;
+  height: 9px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
   animation: cq-skel 1.4s ease-in-out infinite;
 }
 
-.cq-chip.is-skel.is-short {
-  width: 92px;
+.cq-skel.is-short {
+  width: 56%;
 }
 
 @keyframes cq-skel {
@@ -983,65 +947,24 @@
   to { transform: rotate(360deg); }
 }
 
-.cq-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.cq-answer {
-  margin-top: 7px;
-  padding-left: 8px;
-  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.cq-answer p {
-  margin: 0;
-}
-
-.cq-answer.is-streaming {
-  color: var(--fg-muted);
-}
-
-.cq-state {
+.cq-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin: 6px 0 0;
   font-size: 12px;
   color: var(--fg-muted);
 }
 
-.cq-block.is-gaveup .cq-state {
-  color: var(--warning, var(--fg-muted));
-}
-
-.cq-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: call-card-breathe 1.6s ease-in-out infinite;
-}
-
 .cq-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   margin-top: 8px;
 }
 
-.cq-btn,
-.cq-earlier {
+.cq-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1056,8 +979,21 @@
   cursor: pointer;
 }
 
+.cq-btn.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.cq-btn.is-text {
+  padding: 0 5px;
+  color: var(--fg-muted);
+  background: none;
+  border-color: transparent;
+}
+
 .cq-btn:hover:not(:disabled),
-.cq-earlier:hover {
+.cq-btn:focus-visible {
+  outline: none;
+  color: var(--fg);
   border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
 }
 
@@ -1066,19 +1002,125 @@
   cursor: default;
 }
 
-.cq-earlier {
-  align-self: flex-start;
-  color: var(--fg-muted);
-  background: none;
-  border-color: transparent;
+.cq-narrow-only {
+  display: none;
 }
 
-.cq-earlier:hover {
+@container (max-width: 250px) {
+  .cq-wide-only {
+    display: none;
+  }
+
+  .cq-narrow-only {
+    display: inline-flex;
+  }
+
+  .cq-actions.cq-narrow-only {
+    display: flex;
+  }
+
+  .cq-count {
+    display: none;
+  }
+}
+
+/* "Do this instead": the next ways to answer THIS question. */
+.cq-instead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.cq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cq-chip > svg {
+  flex: 0 0 auto;
+  color: var(--accent-soft);
+}
+
+.cq-chip:hover,
+.cq-chip:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+}
+
+.cq-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "Ask more…": one line into the question's own breakout. */
+.cq-ask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  padding: 0 4px 0 8px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.cq-ask:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.cq-ask input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.cq-ask input::placeholder {
+  color: var(--fg-muted);
+}
+
+.cq-ask-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--fg-muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cq-ask-send:hover {
   color: var(--fg);
 }
 
-/* Something not seen yet behind a fold (the earlier questions, the cards'
-   handle): an accent dot until it is opened. */
+/* Something not seen yet the chevron's way: an accent dot. */
 .cq-unseen {
   flex: 0 0 auto;
   width: 7px;
@@ -1087,16 +1129,12 @@
   background: var(--accent);
 }
 
-.call-cards-handle.has-unseen {
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-}
-
 @media (prefers-reduced-motion: reduce) {
+  .call-card,
   .cq-flash.is-on,
-  .cq-chip.is-skel,
-  .cq-spin,
-  .cq-dot {
+  .cq-skel,
+  .cq-spin {
     animation: none;
   }
 }
+

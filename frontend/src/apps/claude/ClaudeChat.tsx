@@ -5917,10 +5917,9 @@ function ChatBody(props: ChatBodyProps) {
     callQuestions.length ? (
       <CallQuestions
         questions={callQuestions}
-        actions={{
-          chatBusy: running || !!card.blocked || !!ann.locked || attach.items.length > 0,
-          handoff: (prompt) => card.onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission }),
-        }}
+        variant="panel"
+        chatBusy={running || !!card.blocked || !!ann.locked || attach.items.length > 0}
+        handoff={(prompt) => card.onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission })}
       />
     ) : null;
   // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1784; platform/lib

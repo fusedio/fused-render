@@ -1,141 +1,158 @@
 import { describe, expect, test } from "bun:test";
 import {
-  anyUnseen,
-  answerLines,
-  askedLine,
-  blockView,
-  chipMark,
+  addToChatMessage,
+  answerLine,
   dismissKey,
-  earlierLabel,
   flashKey,
   freshKeys,
-  handoffPrompt,
+  insteadOptions,
   listeningOf,
+  liveQuestions,
+  PAGER0,
+  pagerOnList,
+  pagerStep,
+  pagerView,
   questionsOf,
-  sayMorePrompt,
-  stateLine,
+  shownAnswer,
+  type CallAnswer,
   type CallQuestion,
-  type CallQState,
 } from "./call-questions-lib";
 
-const q = (id: string, state: CallQState, over: Partial<CallQuestion> = {}): CallQuestion => ({
+const ans = (kind: CallAnswer["kind"], state: CallAnswer["state"], text = "", note = ""): CallAnswer => ({ kind, label: "", state, text, note });
+const q = (id: string, over: Partial<CallQuestion> = {}): CallQuestion => ({
   id,
   who: "Sina",
   question: "What's our Q3 number?",
   t: 1,
-  state,
-  chips:
-    state === "pending"
-      ? []
-      : [
-          { kind: "answer", label: "Up 12 percent", text: "Up 12 percent, as Sam said." },
-          { kind: "prompt", label: "Look up Q3 revenue", prompt: "Look up Q3 revenue" },
-        ],
-  chip: -1,
-  answer: "",
-  note: "",
+  state: "ready",
+  forPerson: true,
+  approaches: [
+    { kind: "files", label: "Look up Q3 revenue in my files" },
+    { kind: "chats", label: "Search my past chats for Q3 revenue" },
+  ],
+  answers: [],
+  busy: false,
+  added: false,
   ...over,
 });
 
 describe("call questions from the pills answer (D1793)", () => {
-  test("checked: bad rows and chips dropped, the last four kept, who defaults", () => {
+  test("checked: bad rows, ways and answers dropped; the last eight kept", () => {
     const rows = [
-      { id: "a", question: "One?", state: "ready", chips: [{ kind: "answer", label: "Yes", text: "Yes." }, { kind: "evil", label: "x" }] },
+      { id: "a", question: "One?", state: "ready", approaches: [{ kind: "files", label: "Look" }, { kind: "web", label: "Web" }], answers: [{ kind: "files", state: "answered", text: "x" }, { kind: "evil", state: "answered" }] },
       { id: "b", question: "", state: "ready" },
-      { id: "c", question: "Two?", state: "odd" },
-      { id: "d", question: "Three?", state: "pending", who: "" },
-      { id: "e", question: "Four?", state: "looking", chip: 1, answer: "so far" },
-      { id: "f", question: "Five?", state: "answered", answer: "done" },
+      { id: "c", question: "Two?", state: "pending", who: "", for_person: false },
     ];
     const got = questionsOf({ questions: rows });
-    expect(got.map((r) => r.id)).toEqual(["d", "e", "f"]);
-    expect(got[0].who).toBe("Someone");
-    expect(questionsOf({ questions: rows.slice(0, 1) })[0].chips).toEqual([{ kind: "answer", label: "Yes", text: "Yes." }]);
-    expect(questionsOf({ questions: "no" })).toEqual([]);
+    expect(got.map((r) => r.id)).toEqual(["a", "c"]);
+    expect(got[0].approaches).toEqual([{ kind: "files", label: "Look" }]);
+    expect(got[0].answers.map((a) => a.kind)).toEqual(["files"]);
+    expect(got[1]).toMatchObject({ who: "Someone", state: "pending", forPerson: false });
+    expect(questionsOf({ questions: Array.from({ length: 12 }, (_, i) => ({ id: "q" + i, question: "Q?", state: "ready" })) }).length).toBe(8);
     expect(questionsOf(null)).toEqual([]);
     expect(listeningOf({ listening: true })).toBe(true);
     expect(listeningOf({ listening: "yes" })).toBe(false);
   });
 });
 
-describe("the block's states (D1793)", () => {
-  test("each state's line under the chips", () => {
-    expect(stateLine(q("pending", "pending"))).toBe("");
-    expect(stateLine(q("r", "ready"))).toBe("");
-    expect(stateLine(q("f", "failed"))).toBe("");
-    expect(stateLine(q("l", "queued"))).toBe("Looking in your files…");
-    expect(stateLine(q("l", "looking"))).toBe("Looking in your files…");
-    expect(stateLine(q("s", "slow"))).toBe("Still looking…");
-    expect(stateLine(q("n", "none"))).toBe("Nothing in your files on this");
-    expect(stateLine(q("g", "gaveup", { note: "No answer in time" }))).toBe("No answer in time");
-    expect(stateLine(q("g", "gaveup"))).toBe("No answer found");
-    expect(askedLine({ who: "" })).toBe("Someone asked");
+describe("the answer area (D1793)", () => {
+  test("what each answer state says", () => {
+    expect(answerLine(ans("files", "looking"))).toBe("Looking in your files…");
+    expect(answerLine(ans("chats", "queued"))).toBe("Looking in your past chats…");
+    expect(answerLine(ans("expand", "looking"))).toBe("Adding detail…");
+    expect(answerLine(ans("files", "slow"))).toBe("Still looking…");
+    expect(answerLine(ans("instant", "answered"))).toBe("From the call");
+    expect(answerLine(ans("chats", "answered"))).toBe("From your past chats");
+    expect(answerLine(ans("files", "none"))).toBe("Nothing in your files on this");
+    expect(answerLine(ans("files", "gaveup", "", "No answer in time"))).toBe("No answer in time");
+    expect(answerLine(ans("files", "capped"))).toBe("Hourly limit reached");
   });
 
-  test("the looked-up chip spins, then shows a check; the others stay plain", () => {
-    expect(chipMark(q("a", "looking", { chip: 1 }), 1)).toBe("running");
-    expect(chipMark(q("a", "slow", { chip: 1 }), 1)).toBe("running");
-    expect(chipMark(q("a", "answered", { chip: 1, answer: "x" }), 1)).toBe("done");
-    expect(chipMark(q("a", "answered", { chip: 1, answer: "x" }), 0)).toBe("");
-    expect(chipMark(q("a", "none", { chip: 1 }), 1)).toBe("");
-  });
-});
-
-describe("new to the eye: the highlight, the handle's dot, the tab's mark (D1793)", () => {
-  test("a new question, an instant answer and a landed answer each make a new key; streaming words do not", () => {
-    const pending = q("a", "pending");
-    const ready = q("a", "ready");
-    const noInstant = q("a", "ready", { chips: [{ kind: "prompt", label: "Look", prompt: "Look" }] });
-    const streaming1 = q("a", "looking", { chip: 1, answer: "Q3 was" });
-    const streaming2 = q("a", "looking", { chip: 1, answer: "Q3 was $4.2M" });
-    const landed = q("a", "answered", { chip: 1, answer: "Q3 was $4.2M (notes)" });
-    const changed = q("a", "answered", { chip: 1, answer: "Q3 was $4.3M (notes)" });
-    expect(flashKey(pending)).toBe("a@1");
-    expect(flashKey(noInstant)).toBe("a@1");
-    expect(flashKey(ready)).toBe("a@1:instant");
-    expect(flashKey({ ...pending, t: 2 })).not.toBe(flashKey(pending));        // asked again
-    expect(flashKey(streaming1)).toBe(flashKey(streaming2));
-    expect(flashKey(landed)).not.toBe(flashKey(streaming2));
-    expect(flashKey(changed)).not.toBe(flashKey(landed));
+  test("the newest answer shows; a pick holds; a pick out of range is the newest", () => {
+    const x = q("a", { answers: [ans("instant", "answered", "Up 12%"), ans("files", "looking", "Q3 was")] });
+    expect(shownAnswer(x, undefined).index).toBe(1);
+    expect(shownAnswer(x, 0).answer?.kind).toBe("instant");
+    expect(shownAnswer(x, 7).index).toBe(1);
+    expect(shownAnswer(q("b"), undefined)).toEqual({ answer: null, index: -1 });
   });
 
-  test("fresh keys and the unseen dot", () => {
-    const qs = [q("a", "ready"), q("b", "pending")];
-    expect(freshKeys(qs, new Set())).toEqual(["a@1:instant", "b@1"]);
-    expect(freshKeys(qs, new Set(["a@1:instant", "b@1"]))).toEqual([]);
-    expect(anyUnseen(qs, new Set(["a@1:instant"]))).toBe(true);
-    expect(anyUnseen(qs, new Set(["a@1:instant", "b@1"]))).toBe(false);
+  test("do this instead: the ways not tried yet, worded as instead once an answer exists", () => {
+    expect(insteadOptions(q("a"))).toEqual([
+      { index: 0, label: "Look up Q3 revenue in my files" },
+      { index: 1, label: "Search my past chats for Q3 revenue" },
+    ]);
+    expect(insteadOptions(q("a", { answers: [ans("files", "answered", "x")] }))).toEqual([{ index: 1, label: "Search my past chats for Q3 revenue instead" }]);
+    // A capped run was not a try.
+    expect(insteadOptions(q("a", { answers: [ans("files", "capped")] })).length).toBe(2);
+  });
+
+  test("Add to chat is one compact message", () => {
+    const x = q("a");
+    expect(addToChatMessage(x, ans("files", "answered", "Q3 was $4.2M.\nSource: q3.md"))).toBe(
+      "From the call — Sina asked: “What's our Q3 number?”\nAnswer: Q3 was $4.2M.\nSource: q3.md",
+    );
+    expect(addToChatMessage(x, null)).toContain("Help me answer it.");
   });
 });
 
-describe("the panel's picture (D1793)", () => {
-  test("the newest open, the rest earlier newest first; a dismissed one gone at once", () => {
-    const qs = [q("a", "answered", { answer: "x" }), q("b", "ready"), q("c", "pending")];
-    const v = blockView(qs, new Set());
-    expect(v.current?.id).toBe("c");
-    expect(v.earlier.map((r) => r.id)).toEqual(["b", "a"]);
-    expect(blockView(qs, new Set([dismissKey(qs[2])])).current?.id).toBe("b");
-    // Asked again: the server brings it back with a new time, and it shows.
-    expect(blockView([...qs.slice(0, 2), { ...qs[2], t: 9 }], new Set([dismissKey(qs[2])])).current?.id).toBe("c");
-    expect(blockView([], new Set()).current).toBeNull();
-    expect(earlierLabel(1)).toBe("1 earlier question");
-    expect(earlierLabel(3)).toBe("3 earlier questions");
+describe("new to the eye (D1793)", () => {
+  test("a new question, asked again, and a landed answer make new keys; streaming does not", () => {
+    const base = q("a");
+    const streaming = q("a", { answers: [ans("files", "looking", "Q3 was")] });
+    const more = q("a", { answers: [ans("files", "looking", "Q3 was $4.2M")] });
+    const landed = q("a", { answers: [ans("files", "answered", "Q3 was $4.2M.")] });
+    expect(flashKey(base)).toBe("a@1");
+    expect(flashKey(streaming)).toBe(flashKey(more));
+    expect(flashKey(landed)).not.toBe(flashKey(more));
+    expect(flashKey({ ...base, t: 2 })).not.toBe(flashKey(base));
+    expect(freshKeys([base, landed], new Set([flashKey(base)]))).toEqual([flashKey(landed)]);
   });
 });
 
-describe("what goes to the chat (D1793)", () => {
-  test("Open in chat carries the question and the answer; Say more the instant one", () => {
-    const answered = q("a", "answered", { answer: "Q3 was $4.2M\nnotes/q3.md" });
-    expect(handoffPrompt(answered)).toContain("Sina asked: \u201cWhat's our Q3 number?\u201d");
-    expect(handoffPrompt(answered)).toContain("Q3 was $4.2M\nnotes/q3.md");
-    const ready = q("b", "ready");
-    expect(handoffPrompt(ready)).toContain("Up 12 percent, as Sam said.");
-    expect(sayMorePrompt(ready, ready.chips[0])).toContain("Say more");
-    const bare = q("c", "gaveup", { chips: [{ kind: "prompt", label: "Find this in my files", prompt: "Find this in my files" }] });
-    expect(handoffPrompt(bare)).toContain("Find this in my files");
+describe("the question pager (D1793)", () => {
+  const A = q("a", { t: 1 });
+  const B = q("b", { t: 2 });
+  const C = q("c", { t: 3 });
+
+  test("following: the newest is on view", () => {
+    let p = pagerOnList(PAGER0, [A], false);
+    expect(p).toEqual({ view: "a", follow: true });
+    p = pagerOnList(p, [A, B], false);
+    expect(p).toEqual({ view: "b", follow: true });
   });
 
-  test("an answer as plain lines", () => {
-    expect(answerLines("- **Q3** was $4.2M\n\n1. from `notes`\n")).toEqual(["Q3 was $4.2M", "from notes"]);
+  test("a new question never takes the view while held; a dot says it is there", () => {
+    let p = pagerOnList(PAGER0, [A], false);
+    p = pagerOnList(p, [A, B], true);
+    expect(p).toEqual({ view: "a", follow: false });
+    const v = pagerView(p, [A, B], new Set([flashKey(A)]));
+    expect(v).toMatchObject({ index: 0, total: 2, newerUnseen: true, olderUnseen: false });
+    // Let go, it still stays: the person goes to it.
+    expect(pagerOnList(p, [A, B, C], false)).toEqual({ view: "a", follow: false });
+  });
+
+  test("paging away stops following; back on the newest follows again", () => {
+    let p = pagerOnList(PAGER0, [A, B], false);
+    p = pagerStep(p, [A, B], -1);
+    expect(p).toEqual({ view: "a", follow: false });
+    expect(pagerOnList(p, [A, B, C], false).view).toBe("a");
+    p = pagerStep(p, [A, B, C], 5);
+    expect(p).toEqual({ view: "c", follow: true });
+  });
+
+  test("an unseen answer on an older question puts a dot that way", () => {
+    const landed = { ...A, answers: [ans("files", "answered", "x")] };
+    const v = pagerView({ view: "b", follow: true }, [landed, B], new Set([flashKey(A), flashKey(B)]));
+    expect(v.olderUnseen).toBe(true);
+    expect(v.newerUnseen).toBe(false);
+  });
+
+  test("dismiss removes only the shown one and moves to the newest", () => {
+    const dismissed = new Set([dismissKey(B)]);
+    const live = liveQuestions([A, B, C], dismissed);
+    expect(live.map((x) => x.id)).toEqual(["a", "c"]);
+    expect(pagerOnList({ view: "b", follow: false }, live, false)).toEqual({ view: "c", follow: true });
+    // Asked again (a new time), it is back.
+    expect(liveQuestions([A, { ...B, t: 9 }, C], dismissed).map((x) => x.id)).toEqual(["a", "b", "c"]);
   });
 });
