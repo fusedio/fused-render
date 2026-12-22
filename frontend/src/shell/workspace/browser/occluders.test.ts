@@ -246,6 +246,12 @@ describe("when to scan", () => {
     expect(shouldScan({ ...SETTLED, quietFrames: 1 })).toBe(true);
     expect(shouldScan({ ...SETTLED, quietFrames: SCAN_SETTLE_FRAMES })).toBe(true);
   });
+
+  test("while an overlay animates: scanned even when settled and nothing covers yet", () => {
+    // A tooltip fading in hasn't covered the view yet, but its hole must follow
+    // it each frame, not be cut once and left stale.
+    expect(shouldScan({ ...SETTLED, animating: true })).toBe(true);
+  });
 });
 
 describe("ScanScheduler", () => {

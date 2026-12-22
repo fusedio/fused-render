@@ -1,4 +1,4 @@
-"""Browser tabs on Linux (SPEC §58, D1752): the pure half of the native side.
+"""Browser tabs on Linux (SPEC §58, D1762): the pure half of the native side.
 
 One `BrowserTabs` per window of the Linux window host. It speaks the same
 protocol as macOS's `browser_views.BrowserViews` — the host document's

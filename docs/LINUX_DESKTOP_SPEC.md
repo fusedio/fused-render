@@ -200,7 +200,7 @@ the default browser; toggling the preference closes/re-enables windows; killing
 the host mid-session degrades to tabs; behaviour on Ubuntu 24.04, Omarchy and a
 machine with no WebKitGTK; the AppImage build and its `import gi` smoke in CI.
 
-## Browser tabs in the window host (D1752)
+## Browser tabs in the window host (D1762)
 
 SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
 (`browser_policy.py`), so the frontend is unchanged.

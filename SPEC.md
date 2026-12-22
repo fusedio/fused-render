@@ -658,7 +658,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
-- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit.
+- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
 - **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390) — while the app runs with a tabs host window open, a tab of it instead (§56 WS-52; the `.fused` embed keeps its window). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
 
 ## 12b. Milestones
@@ -15024,7 +15024,7 @@ a pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
 Experimental › "Browser tabs"; the window reloads on the switch). On macOS it
 exists only in a Chromium window with the switch on, the row drawn only while
 "Chromium engine for windows" is on. On Linux it exists in a native window of
-the WebKitGTK host (D1752) with the switch on, and the row is drawn whenever
+the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
 native windows are usable. A plain browser and a macOS WebKit window are
 exactly as before — their external links go to the default browser (§12), and
 nothing of this section is drawn.
@@ -15067,7 +15067,15 @@ nothing of this section is drawn.
   keyboard to the page. Esc steps back as Chrome's (BT-14). ⌘L puts the
   keyboard in it
   from anywhere in the tab, the web page included. A thin line under the bar
-  runs while the page loads (still, under reduced motion).
+  runs while the page loads (still, under reduced motion). When a video or audio
+  element of the page fails on a format the engine cannot play (it has no
+  H.264 or AAC: an MP4 does not play, WebM does), the bar shows one quiet
+  line, "This video uses a format the built-in browser can't play yet.",
+  with "Open in default browser"; it never covers or resizes the page, and
+  goes when the tab moves to another address. A missing file is not such a
+  failure. The page's probe reads no page text and keeps nothing; a player
+  that only tries the format through Media Source and never hands it to an
+  element is not caught.
 - **BT-4 The tab.** Its label is the page's title (the site's host before a
   title arrives), its icon the site's own (a globe until it arrives, asked of
   the page as soon as its head is read). Its address in the host URL follows
@@ -15357,7 +15365,8 @@ nothing of this section is drawn.
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
   a real click at the element's centre, so boxes with click handlers work),
-  `browser_type` (never a password or payment card field), `browser_select`,
+  `browser_type` (never a password or payment card field; a one-time code
+  or PIN field only with `user_asked: true`, see below), `browser_select`,
   `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
   `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
   The snapshot also lists boxes a pointer cursor marks as clickable.
@@ -15421,9 +15430,25 @@ nothing of this section is drawn.
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
-  the person is on another tab (a background view: pages load and calls
-  answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  the person is on another tab, of any profile. A view in the background is
+  kept awake for the chat's calls and 4 s after: unhidden but transparent
+  and blind to the pointer, so its page runs and answers as a shown one
+  (frames, timers, its renderer's priority), then hidden again; nothing
+  costs outside those calls. A background tab that still does not answer a
+  first ping within 3 s fails at once: "The tab is in the background and
+  not responding; call browser_show to bring it to the front, or try
+  again." When that tab is closed the call says so and `browser_open`
+  binds a new one. `browser_tabs` lists the window's tabs (index, title,
+  site, profile name, on screen, this chat's, another chat's; never a full
+  address). `browser_use_tab` moves the chat to one (`on_screen`, or an
+  index) only when the person asks ("this tab", "the tab I'm looking at",
+  "my other profile's tab"), never on its own; it is refused for a tab
+  another chat drives (started on it, or called on it in the last
+  2 minutes; a chat whose idle tab was taken is told so on its next call);
+  its answer names the profile it now acts in, then reads the tab. The
+  chat cannot make or switch profiles, only use a tab already open in one,
+  and its home folder does not change. `browser_show` asks the host to show
+  the chat's tab, then reads it. `browser_screenshot` answers the tab
   (its visible part, one element or the whole page) as a JPEG of at most
   1,400 pixels on its longest side, with every password, card,
   one-time-code or PIN field that holds anything (in shadow roots and
@@ -15436,7 +15461,16 @@ nothing of this section is drawn.
   address, or a picture of the visible part has been scrolled away from).
   `browser_press` types no character into such a field, nor into a focused
   field it cannot check. A click, type or point that fails or is refused ends with a line
-  pointing the model at `browser_highlight`, which can pulse (D1745).
+  pointing the model at `browser_highlight`, which can pulse (D1745). A one-time
+  code or PIN field is the person's to fill: `browser_type` there is refused
+  with "call browser_highlight on it with a short label and ask the person to
+  type it; type there only when the person explicitly asked you to type that
+  code", and `browser_type` with `user_asked: true` (the person's explicit
+  request only) types it. A password or card field stays refused with it. The
+  typed code is never logged or kept; that answer shows "[code hidden]" in its
+  place, no snapshot or `browser_find` shows such a field's value (the page's
+  own field rules decide, as for the masks), and screenshots cover it. The
+  tools' descriptions and the appended system prompt say the same (D1752).
 - **BT-20 Learn from my browsing.** Preferences → Experimental, under the
   Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
   how you use sites from what you click and where you go in browser tabs.

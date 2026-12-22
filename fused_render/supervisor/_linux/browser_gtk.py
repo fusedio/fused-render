@@ -53,7 +53,7 @@ def nonce_script(nonce: str) -> str:
     class carry ``nonce`` (known to this window's top document alone: the
     script runs in the top frame only, each frame has its own class, and the
     nonce lives in a closure) so the host drops what a cross-origin subframe
-    posts on it (BT-10, D1752)."""
+    posts on it (BT-10, D1762)."""
     return (
         "(function(n){try{var h=window.webkit.messageHandlers.%(name)s;"
         "var proto=Object.getPrototypeOf(h);var post=proto.postMessage;"

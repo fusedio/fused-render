@@ -1,8 +1,16 @@
 {
-  "_comment": "What the Chromium engine is built against. `cef_version` is the CEF binary distribution (cef-builds.spotifycdn.com) native/build.sh fetches and the app's engine.json must name; `cef_sha1` is the SHA-1 the CDN publishes beside each tarball, copied here so build.sh verifies what it fetched (and its cache) against a value the repository controls. x86_64 is null: Intel Macs ship no engine (owner, 2026-10-21). The engine ships inside the DMG (D1415, docs/CHROMIUM_ENGINE.md); there is no separate artifact or version.",
-  "cef_version": "139.0.37+gb457b0b+chromium-139.0.7258.139",
-  "cef_sha1": {
-    "arm64": "40f3c125e98223efa3616f9049f7e3a11e173e4f",
+  "_comment": "What the Chromium engine is built against; native/build.sh reads it through native/cef_source.py. `cef_version` is the CEF binary distribution the app's engine.json must name. Per arch, `cef_download` names that distribution's tarball by https URL and SHA-256 (D1761: today a third-party build of CEF with the proprietary codecs, an interim step until our own build); an arch without it falls back to the official CDN (cef-builds.spotifycdn.com) with `cef_sha1`, the SHA-1 the CDN publishes beside each tarball. Either digest is a value the repository controls: build.sh refuses a download (or cache entry) that does not match it. x86_64 pins nothing: Intel Macs ship no engine (owner, 2026-10-21). The engine ships inside the DMG (D1415, docs/CHROMIUM_ENGINE.md); there is no separate artifact or version. `min_macos` is the oldest macOS the engine loads on (CEF's own deployment target, also the plists' LSMinimumSystemVersion): below it `chromium.status()` is `unsupported` and every window is WebKit, so the app itself keeps its own, lower floor (D1761).",
+  "cef_version": "150.0.25+g326fdac+chromium-150.0.7871.290",
+  "cef_download": {
+    "arm64": {
+      "url": "https://github.com/KodeinKoders/BoCEFwPC/releases/download/150.0.25%2Bg326fdac%2Bchromium-150.0.7871.290/cef_binary_150.0.25%2Bg326fdac%2Bchromium-150.0.7871.290_macosarm64_minimal.tar.bz2",
+      "sha256": "e1160e61c9ccc420119bdad2a97c6b16f0bdfdbbac70b4c68de362e8bd72f01f"
+    },
     "x86_64": null
-  }
+  },
+  "cef_sha1": {
+    "arm64": null,
+    "x86_64": null
+  },
+  "min_macos": "12.0"
 }
