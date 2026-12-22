@@ -753,3 +753,21 @@ def test_the_live_event_is_checked_and_capped():
     assert e["type"] == "listen-live" and e["others"] == 1.0 and e["you"] == 0.0 and e["sources"] == 0
     assert e["heard_others"] is True and e["heard_you"] is False and e["you_on"] is True
     assert len(e["lines"]) == 1 and len(e["lines"][0]["text"]) <= 200
+
+
+def test_words_before_ready_tell_the_bar_it_listens_and_a_late_side_never_regresses_it(listen, monkeypatch):
+    class _Late(_Rec):
+        def start(self):
+            self.on_state("installing", None)
+
+    monkeypatch.setitem(bl.FACTORIES, "recognizer", _Late)
+    owner = _Owner()
+    states = []
+    monkeypatch.setattr(bl.Session, "_tell", lambda self: states.append(self.state))
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    assert s.state == bl.STARTING and "speech model" in s.detail
+    _Rec.made[0].on_segment(0, 1, "hello", False)
+    assert s.state == bl.LISTENING and states[-1] == bl.LISTENING   # told, not switched silently
+    _Rec.made[1].on_state("installing", None)                        # the mic side still getting ready
+    assert s.state == bl.LISTENING

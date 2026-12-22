@@ -195,6 +195,16 @@ describe("parseBrowserNativeEvent", () => {
     });
     expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "loud", detail: "", site: 3 })).toEqual({ type: "listen", id: "w3", state: "off", detail: null, site: null });
     expect(parseBrowserNativeEvent({ type: "listen", id: "bad id", state: "listening" })).toBeNull();
+    // The live view's picture (D1769): levels clamped, lines checked and capped.
+    const live = parseBrowserNativeEvent({
+      type: "listen-live", id: "w3", others: 4, you: -1, heard_others: true, you_muted: true, sources: 2, since: 100,
+      lines: [{ who: "Bot", text: "x" }, { who: "Others", text: "y".repeat(300), final: true }, { who: "You", text: "half", final: 0 }],
+    });
+    expect(live).toEqual({
+      type: "listen-live", id: "w3", others: 1, you: 0, heardOthers: true, heardYou: false, youMuted: true, youOn: true,
+      sources: 2, since: 100, lines: [{ who: "Others", text: "y".repeat(200), final: true }, { who: "You", text: "half", final: false }],
+    });
+    expect(parseBrowserNativeEvent({ type: "listen-live", id: "bad id" })).toBeNull();
   });
 });
 

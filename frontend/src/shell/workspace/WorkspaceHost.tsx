@@ -107,6 +107,7 @@ import { attachBrowserChat } from "@platform/lib/api";
 import { browserPageUrl, chatOf, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { useListenOffered } from "./browser/ListenControl";
+import type { PanelListen } from "./browser/ListenLive";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
@@ -2694,10 +2695,18 @@ export default function WorkspaceHost({
   // Plain data, so its JSON is its identity.
   // The panel's "Claude is listening" row (D1764): the first tab of this
   // window whose switch is on; plain data so the memoed panel keeps it.
-  const heardFirst = heardTabs ? Array.from(heardTabs).find(([, m]) => m.state !== "error") : undefined;
-  const panelListenJson = heardFirst ? JSON.stringify({ tab: heardFirst[0], site: heardFirst[1].site ?? "this tab", starting: heardFirst[1].state === "starting" }) : "";
-  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as { tab: string; site: string; starting: boolean }) : null), [panelListenJson]);
-  const panelListening = useMemo(() => (panelListenAll ? { site: panelListenAll.site, starting: panelListenAll.starting } : null), [panelListenAll]);
+  // …and its live view (D1769): a listening tab first, else one that
+  // cannot listen (its reason stays in sight until dismissed).
+  const heardList = heardTabs ? Array.from(heardTabs) : [];
+  const heardFirst = heardList.find(([, m]) => m.state !== "error") ?? heardList[0];
+  const panelListenJson = heardFirst
+    ? JSON.stringify({ tab: heardFirst[0], view: heardFirst[1].view, site: heardFirst[1].site ?? "this tab", state: heardFirst[1].state, detail: heardFirst[1].detail })
+    : "";
+  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as PanelListen & { tab: string }) : null), [panelListenJson]);
+  const panelListening = useMemo<PanelListen | null>(
+    () => (panelListenAll ? { view: panelListenAll.view, site: panelListenAll.site, state: panelListenAll.state, detail: panelListenAll.detail } : null),
+    [panelListenAll],
+  );
   const listenTabRef = useRef<string | null>(null);
   listenTabRef.current = panelListenAll?.tab ?? null;
   const stopPanelListening = useCallback(() => {

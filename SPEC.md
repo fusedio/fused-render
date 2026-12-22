@@ -15574,9 +15574,16 @@ nothing of this section is drawn.
   why and the fix: not supported here, the model still downloading, macOS
   refusing a permission; a narrow bar shows its dot alone, the words in its
   tooltip), the tab wears a dashed accent outline (the driven mark's twin,
-  caption "Claude is listening to this tab") and the open side panel ends in
-  "Claude is listening to <site>" with Stop. A press on the pill or Stop
-  turns it off. The chat's `browser_listen` turns it on only through the
+  caption "Claude is listening to this tab") and the open side panel shows a
+  small live view above the composer: "Listening to <site> · 12:03" with
+  Stop, a level each for "Others" and "You" that moves with what is heard
+  ("muted" while muted in the call, "off" without the microphone), the last
+  2–3 lines (words still being heard lighter), and after 20 s without a
+  sound from the others one line, "Not hearing the others yet", with what to
+  try. It folds to one line (dot · Listening · time · last words); each new
+  listen opens unfolded. It also says "Starting to listen…" with what it
+  waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
+  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` turns it on only through the
   approval card; `browser_transcript` (final lines `{id, time, who, text}`
   after `since`, plus the words being heard now) needs no card and is refused
   while the switch is off. Claude only listens and shows things: it never

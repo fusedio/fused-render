@@ -871,7 +871,8 @@ class Session:
             return
         if st == "ready" and self.state == STARTING:
             self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
-        elif st == "installing":
+        elif st == "installing" and self.state != LISTENING:
+            # (one side already listening stays so while the other gets ready)
             self._set(STARTING, "Getting Apple's speech model for this Mac (once)…")
         elif st == "error":
             logger.info("listen: the recogniser failed for %s", who)
@@ -896,9 +897,9 @@ class Session:
             return
         t = self._clock0.get(who, self.started) + max(0.0, start_s)
         seg = {"t": round(t, 2), "who": who, "text": text, "final": final}
+        promote = False
         with self._lock:
-            if self.state == STARTING:
-                self.state = LISTENING
+            promote = self.state == STARTING
             if not final:
                 self.partial[who] = seg
             else:
@@ -908,6 +909,10 @@ class Session:
                 seg["id"] = self.next_id
                 self.next_id += 1
                 self.segments.append(seg)
+        if promote:
+            # Words before the recogniser said ready: it is listening, and
+            # the bar and the live view are told so (never a silent switch).
+            self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
         if final:
             self._write(seg)
         _publish({"type": "segment", "tab": self.key(), "site": self.site, "segment": dict(seg)})

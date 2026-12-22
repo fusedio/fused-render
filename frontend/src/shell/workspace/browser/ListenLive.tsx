@@ -1,0 +1,156 @@
+// CLAUDE IS LISTENING, LIVE (D1769 / SPEC BT-26): the panel's small view while
+// a tab of this window listens, directly above the composer (it replaces the
+// old "Claude is listening to <site>" row at the panel's foot). Open, it
+// shows who is heard right now — a level for "Others" and one for "You", so
+// a dead side shows at once — the last lines (words still being heard in a
+// lighter tone), the time, Stop, and one plain line when the others have not
+// been heard for the first 20 s. Folded, it is one line: dot · Listening ·
+// 12:03 · the last words. Its states: starting (with what it waits for, e.g.
+// the speech model downloading), listening, not hearing the others, can't
+// listen (with the reason; Dismiss), stopped (a moment, then gone).
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { elapsedText, lastLine, notHearingLine, useListenLive, type ListenLive as Live } from "./listen-live";
+
+export interface PanelListen {
+  view: string;
+  site: string;
+  state: "starting" | "listening" | "error";
+  detail: string | null;
+}
+
+const STOPPED_MS = 2500;
+
+function Level({ who, level, note }: { who: string; level: number; note: string | null }) {
+  // Quiet is a flat empty track; a note ("muted", "off") replaces it.
+  const live = level >= 0.15;
+  return (
+    <span className={"listen-live-level" + (live ? " is-live" : "")} aria-label={`${who}: ${note ?? (live ? "heard now" : "quiet")}`}>
+      <span className="listen-live-who">{who}</span>
+      {note ? (
+        <span className="listen-live-note">{note}</span>
+      ) : (
+        <span className="listen-live-track" aria-hidden="true">
+          <span className="listen-live-fill" style={{ transform: `scaleX(${Math.max(0.04, level)})` }} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop: () => void }) {
+  // Stopped: the last mark stays a moment with "Stopped", then the view goes.
+  const last = useRef<PanelListen | null>(null);
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (mark) {
+      last.current = mark;
+      setStopped(false);
+      return;
+    }
+    if (!last.current || last.current.state === "error") {
+      last.current = null;
+      return;
+    }
+    setStopped(true);
+    const t = window.setTimeout(() => {
+      last.current = null;
+      setStopped(false);
+    }, STOPPED_MS);
+    return () => window.clearTimeout(t);
+  }, [mark]);
+  const shown = mark ?? (stopped ? last.current : null);
+  const pic = useListenLive(mark ? mark.view : null);
+  // Every new listen opens unfolded (the chat's "sit in on this call" shows
+  // it at once); a fold lasts for that listen only.
+  const [folded, setFolded] = useState(false);
+  const viewKey = mark ? mark.view : null;
+  useEffect(() => {
+    if (viewKey) setFolded(false);
+  }, [viewKey]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!mark || mark.state !== "listening") return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [mark]);
+  if (!shown) return null;
+  const toggle = () => setFolded((f) => !f);
+  const state = !mark ? "stopped" : mark.state;
+  const listening = state === "listening";
+  const hint = notHearingLine(pic, listening, now);
+  const time = pic && listening ? elapsedText(pic.since, now) : null;
+  const newest = lastLine(pic);
+  let title: ReactNode;
+  if (state === "stopped") title = "Stopped listening";
+  else if (state === "error") title = <>Can’t listen{mark?.detail ? <span className="listen-live-sub"> · {mark.detail}</span> : null}</>;
+  else if (state === "starting") title = <>Starting to listen…{mark?.detail ? <span className="listen-live-sub"> · {mark.detail}</span> : null}</>;
+  else if (folded)
+    title = (
+      <>
+        Listening{time ? <span className="listen-live-time"> · {time}</span> : null}
+        {hint ? <span className="listen-live-sub is-warn"> · Not hearing the others</span> : newest ? <span className={"listen-live-sub" + (newest.final ? "" : " is-partial")}> · {newest.text}</span> : null}
+      </>
+    );
+  else
+    title = (
+      <>
+        Listening to <b>{shown.site}</b>
+        {time ? <span className="listen-live-time"> · {time}</span> : null}
+      </>
+    );
+  const open = listening && !folded;
+  const youNote = pic && !pic.youOn ? "off" : pic?.youMuted ? "muted" : null;
+  return (
+    <section
+      className={"listen-live is-" + state + (open ? " is-open" : "") + (hint ? " is-quiet-others" : "")}
+      role="region"
+      aria-label="Claude is listening to this call"
+      aria-live="polite"
+    >
+      <div className="listen-live-head">
+        <span className="listen-live-dot" aria-hidden="true" />
+        {listening ? (
+          <button type="button" className="listen-live-title" aria-expanded={open} onClick={toggle} data-hint={open ? "Fold to one line" : "Show what Claude hears"}>
+            <span className="listen-live-words">{title}</span>
+            {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          </button>
+        ) : (
+          <span className="listen-live-title is-static" data-hint={state === "error" ? mark?.detail ?? undefined : undefined}>
+            <span className="listen-live-words">{title}</span>
+          </span>
+        )}
+        {state !== "stopped" && (
+          <button type="button" className="btn btn-secondary listen-live-stop" onClick={onStop}>
+            {state === "error" ? "Dismiss" : "Stop"}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="listen-live-body">
+          <div className="listen-live-levels">
+            <Level who="Others" level={pic?.others ?? 0} note={null} />
+            <Level who="You" level={pic?.you ?? 0} note={youNote} />
+          </div>
+          <Lines pic={pic} />
+          {hint && <p className="listen-live-hint">{hint}</p>}
+          {mark?.detail && !hint && <p className="listen-live-hint is-quiet">{mark.detail}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Lines({ pic }: { pic: Live | null }) {
+  if (!pic || !pic.lines.length) return <p className="listen-live-empty">Waiting for someone to speak…</p>;
+  return (
+    <ol className="listen-live-lines">
+      {pic.lines.map((l, i) => (
+        <li key={i} className={l.final ? "" : "is-partial"}>
+          <span className="listen-live-line-who">{l.who}</span>
+          <span className="listen-live-line-text">{l.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}

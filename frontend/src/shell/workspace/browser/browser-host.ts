@@ -28,6 +28,7 @@ import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
+import { clearListenLive, setListenLive } from "./listen-live";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
@@ -318,12 +319,12 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   }
 
   /** The tabs whose Listen switch is on (or starting, or showing its error),
-   *  by tab id (D1764). */
-  listeningTabs(): Map<string, ListenMark> {
-    const out = new Map<string, ListenMark>();
+   *  by tab id (D1764), each with its view's id (the live view's key, D1769). */
+  listeningTabs(): Map<string, ListenMark & { view: string }> {
+    const out = new Map<string, ListenMark & { view: string }>();
     for (const [id, mark] of Array.from(this.listening)) {
       const tab = this.tabOf(id);
-      if (tab) out.set(tab, mark);
+      if (tab) out.set(tab, { ...mark, view: id });
     }
     return out;
   }
@@ -336,6 +337,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   }
 
   private setListening(id: string, mark: ListenMark | null): void {
+    if (!mark || mark.state === "error") clearListenLive(id);
     if (!mark && !this.listening.has(id)) return;
     if (mark) this.listening.set(id, mark);
     else this.listening.delete(id);
@@ -510,6 +512,14 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "listen":
         this.setListening(e.id, e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
         this.deliver(e.id, e);
+        return;
+      case "listen-live":
+        // Only the panel's live view reads these, from its own store: the
+        // host does not re-render 4 times a second (D1769).
+        if (this.listening.has(e.id)) {
+          const { type: _t, id: _id, ...pic } = e;
+          setListenLive(e.id, pic);
+        }
         return;
       case "close": {
         this.setDriven(e.id, null);

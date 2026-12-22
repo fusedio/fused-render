@@ -206,6 +206,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { ComposerTop } from "./ui/composer-top";
 import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
@@ -3472,6 +3473,8 @@ function ChatBody(props: ChatBodyProps) {
    * reads and the ready gate below are about the target, not the folder.
    */
   const panelHome = useContext(PanelHomeContext);
+  // The host's row above the composer (the panel's live listening view, D1769).
+  const composerTop = useContext(ComposerTop);
   const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
   const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
   const recentWide = useRecentTasks(
@@ -8501,6 +8504,7 @@ function ChatBody(props: ChatBodyProps) {
                 onRetried={retriedHere}
               />
             ) : null}
+            {!compact ? composerTop : null}
             {!compact && hasBrowserTools(chatBackend) && chatWeb?.site ? (
               // A running turn, a blocked composer or a draft with attachments
               // holds the chips: they send a new message of their own words.
@@ -8563,8 +8567,17 @@ function ChatBody(props: ChatBodyProps) {
             heldKey={held?.key ?? null}
             // On a web tab with a page: one-tap prompts that drive it (D1745).
             {...(hasBrowserTools(chatBackend) && homeWeb?.site
-              ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickWebAction} /> }
-              : {})}
+              ? {
+                  actionsRow: (
+                    <>
+                      {composerTop}
+                      <WebActionChips actions={webActions} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickWebAction} />
+                    </>
+                  ),
+                }
+              : composerTop
+                ? { actionsRow: composerTop }
+                : {})}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}

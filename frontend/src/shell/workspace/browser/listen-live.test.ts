@@ -1,0 +1,38 @@
+// The live listening view's pure half (D1769): the time, the "not hearing the
+// others" line, the folded view's last words, and the store's keying.
+import { describe, expect, test } from "bun:test";
+import { clearListenLive, elapsedText, lastLine, notHearingLine, QUIET_OTHERS_S, setListenLive, type ListenLive } from "./listen-live";
+
+const pic = (over: Partial<ListenLive> = {}): ListenLive => ({
+  others: 0, you: 0, heardOthers: false, heardYou: false, youMuted: false, youOn: true, sources: 1, since: 1000, lines: [], ...over,
+});
+
+describe("listen live view", () => {
+  test("elapsed time reads like a clock", () => {
+    expect(elapsedText(1000, 1000_000)).toBe("0:00");
+    expect(elapsedText(1000, (1000 + 723) * 1000)).toBe("12:03");
+    expect(elapsedText(1000, (1000 + 3723) * 1000)).toBe("1:02:03");
+    expect(elapsedText(1000, 900_000)).toBe("0:00");
+  });
+
+  test("not hearing the others: only after 20 s of listening with nothing from them", () => {
+    const later = (1000 + QUIET_OTHERS_S + 1) * 1000;
+    expect(notHearingLine(pic(), true, (1000 + 5) * 1000)).toBeNull();
+    expect(notHearingLine(pic(), true, later)).toContain("Check the call");
+    expect(notHearingLine(pic({ sources: 0 }), true, later)).toContain("reload the call page");
+    expect(notHearingLine(pic({ heardOthers: true }), true, later)).toBeNull();
+    expect(notHearingLine(pic(), false, later)).toBeNull();
+    expect(notHearingLine(null, true, later)).toBeNull();
+  });
+
+  test("the folded view shows the newest words, final or not", () => {
+    expect(lastLine(pic())).toBeNull();
+    expect(lastLine(pic({ lines: [{ who: "Others", text: "a", final: true }, { who: "You", text: "b", final: false }] }))?.text).toBe("b");
+  });
+
+  test("the store takes and drops a view's picture", () => {
+    setListenLive("w9", pic());
+    clearListenLive("w9");
+    clearListenLive("w9");
+  });
+});

@@ -144,7 +144,22 @@ export type BrowserNativeEvent =
   | { type: "media"; id: string }
   /** The view's Listen switch (D1764 / SPEC BT-26): `detail` one plain line
    *  (a permission to give, an error and its fix), `site` what it listens to. */
-  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null };
+  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null }
+  /** The view's live listening picture, 4 times a second while it listens
+   *  (D1769): levels 0..1, ever heard, the last lines. */
+  | {
+      type: "listen-live";
+      id: string;
+      others: number;
+      you: number;
+      heardOthers: boolean;
+      heardYou: boolean;
+      youMuted: boolean;
+      youOn: boolean;
+      sources: number;
+      since: number;
+      lines: { who: "Others" | "You"; text: string; final: boolean }[];
+    };
 
 export type ListenState = "off" | "starting" | "listening" | "error";
 const LISTEN_STATES: readonly ListenState[] = ["off", "starting", "listening", "error"];
@@ -227,6 +242,32 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
             site: typeof d.site === "string" && d.site ? d.site : null,
           }
         : null;
+    case "listen-live": {
+      if (!isViewId(d.id)) return null;
+      const level = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+      const lines = Array.isArray(d.lines)
+        ? d.lines
+            .filter(
+              (l): l is { who: "Others" | "You"; text: string; final?: unknown } =>
+                !!l && typeof l === "object" && ((l as { who?: unknown }).who === "Others" || (l as { who?: unknown }).who === "You") && typeof (l as { text?: unknown }).text === "string",
+            )
+            .slice(-3)
+            .map((l) => ({ who: l.who, text: l.text.slice(0, 200), final: l.final === true }))
+        : [];
+      return {
+        type: "listen-live",
+        id: d.id,
+        others: level(d.others),
+        you: level(d.you),
+        heardOthers: d.heard_others === true,
+        heardYou: d.heard_you === true,
+        youMuted: d.you_muted === true,
+        youOn: d.you_on !== false,
+        sources: typeof d.sources === "number" && Number.isInteger(d.sources) && d.sources >= 0 ? d.sources : 0,
+        since: typeof d.since === "number" && Number.isFinite(d.since) ? d.since : 0,
+        lines,
+      };
+    }
     case "drive":
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }

@@ -378,7 +378,7 @@
 /* LISTEN (D1764 / SPEC BT-26): on, the switch is a pill in the bar —
    "Listening" with an accent dot, "Starting…" with a hollow one, "Can’t
    listen" with the error line beside it — and a press turns it off. Its dot
-   is shared with the panel's row (workspace.css `.ws-panel-listen`). */
+   has a twin in the panel's live view (workspace.css `.listen-live-dot`). */
 .browser-listen-line {
   /* Its line gives way before the address field does; the pill never does
      (min-content = the pill alone: the line's text may shrink to nothing). */
