@@ -1221,11 +1221,19 @@ class FRClient : public CefClient,
   // Accepted for WKWebView parity. A windowed Chromium browser is always
   // opaque, so "no background" means "the window's own colour" here: the
   // browser's first frame then matches the theme instead of flashing white.
+  // A BROWSER TAB (a profile view, `_profilePath`) shows arbitrary web pages,
+  // so its canvas is WHITE like every other browser — a page that sets no
+  // background of its own (dark text on the default) must not read as dark text
+  // on the app's dark window colour. The app's own windows keep the theme.
   _drawsBackground = draws;
-  self.layer.backgroundColor = draws ? NSColor.windowBackgroundColor.CGColor : NSColor.clearColor.CGColor;
+  NSColor *base = _profilePath ? NSColor.whiteColor : NSColor.windowBackgroundColor;
+  self.layer.backgroundColor = draws ? base.CGColor : NSColor.clearColor.CGColor;
 }
 
 - (cef_color_t)backgroundCefColor {
+  // A browser tab's default canvas is white (see `setDrawsBackground`); only the
+  // app's own windows follow the theme.
+  if (_profilePath) return CefColorSetARGB(255, 255, 255, 255);
   NSColor *c = self.window.backgroundColor ?: NSColor.windowBackgroundColor;
   c = [c colorUsingColorSpace:NSColorSpace.sRGBColorSpace] ?: c;
   CGFloat r = 0, g = 0, b = 0, a = 1;

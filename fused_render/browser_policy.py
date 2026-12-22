@@ -492,6 +492,9 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
 
 
 LISTEN_STATES = ("off", "starting", "listening", "error")
+#: The call's captions for the live view (D1787): no adapter for the site,
+#: captions off, on, giving lines, or used as the transcript.
+LISTEN_CAPTIONS = ("none", "off", "on", "lines", "used")
 
 
 def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
@@ -512,15 +515,29 @@ def listen_live_event(vid: str, pic: dict) -> dict:
     lines = []
     for ln in (pic.get("lines") or [])[:3]:
         if isinstance(ln, dict) and ln.get("who") in ("Others", "You") and isinstance(ln.get("text"), str):
-            lines.append({"who": ln["who"], "text": _text(ln["text"], 200), "final": ln.get("final") is True})
+            line = {"who": ln["who"], "text": _text(ln["text"], 200), "final": ln.get("final") is True}
+            if isinstance(ln.get("speaker"), str) and ln["speaker"].strip():
+                line["speaker"] = _text(ln["speaker"], 60)   # named by the call's captions (D1787)
+            lines.append(line)
     since = pic.get("since")
     sources = pic.get("sources")
+
+    def count(v) -> int:
+        return int(v) if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 1000 else 0
+
+    # The capture's few facts for the view's Details (D1787): no audio, no words.
+    d = pic.get("diag") if isinstance(pic.get("diag"), dict) else {}
+    diag = {"streams": count(d.get("streams")),
+            "arriving": d.get("arriving") if isinstance(d.get("arriving"), bool) else None,
+            "captured": d.get("captured") is True,
+            "way": _text(d.get("way"), 40) if isinstance(d.get("way"), str) else ""}
     return {"type": "listen-live", "id": vid, "others": level(pic.get("others")), "you": level(pic.get("you")),
             "heard_others": pic.get("heard_others") is True, "heard_you": pic.get("heard_you") is True,
             "you_muted": pic.get("you_muted") is True, "you_on": pic.get("you_on") is not False,
             "sources": int(sources) if isinstance(sources, int) and not isinstance(sources, bool) and 0 <= sources < 1000 else 0,
             "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
-            "lines": lines}
+            "lines": lines, "captions": pic.get("captions") if pic.get("captions") in LISTEN_CAPTIONS else "none",
+            "diag": diag}
 
 
 def share_event(vid: str, on: bool) -> dict:

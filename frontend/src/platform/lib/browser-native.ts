@@ -160,11 +160,28 @@ export type BrowserNativeEvent =
       youOn: boolean;
       sources: number;
       since: number;
-      lines: { who: "Others" | "You"; text: string; final: boolean }[];
+      lines: { who: "Others" | "You"; text: string; final: boolean; speaker?: string }[];
+      /** The call's own captions (D1787). */
+      captions: ListenCaptions;
+      /** The capture's few facts for the view's Details (D1787). */
+      diag: ListenDiag;
     }
   /** The page entered (`on`) or left its own full screen, a video's
    *  (D1784): the suggestion pills on the page step aside while it is. */
   | { type: "fullscreen"; id: string; on: boolean };
+
+/** The call's captions: no reader for the site, off, on, giving lines, or
+ *  used as the transcript while the call's audio is silent (D1787). */
+export type ListenCaptions = "none" | "off" | "on" | "lines" | "used";
+const LISTEN_CAPTIONS: readonly ListenCaptions[] = ["none", "off", "on", "lines", "used"];
+/** Voice streams found, sound reaching the page (null: unknown), captured
+ *  by the tap, the way it taps (D1787). */
+export interface ListenDiag {
+  streams: number;
+  arriving: boolean | null;
+  captured: boolean;
+  way: string;
+}
 
 export type ListenState = "off" | "starting" | "listening" | "error";
 const LISTEN_STATES: readonly ListenState[] = ["off", "starting", "listening", "error"];
@@ -259,8 +276,12 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
                 !!l && typeof l === "object" && ((l as { who?: unknown }).who === "Others" || (l as { who?: unknown }).who === "You") && typeof (l as { text?: unknown }).text === "string",
             )
             .slice(-3)
-            .map((l) => ({ who: l.who, text: l.text.slice(0, 200), final: l.final === true }))
+            .map((l) => {
+              const sp = (l as { speaker?: unknown }).speaker;
+              return { who: l.who, text: l.text.slice(0, 200), final: l.final === true, ...(typeof sp === "string" && sp ? { speaker: sp.slice(0, 60) } : {}) };
+            })
         : [];
+      const dg = d.diag && typeof d.diag === "object" ? (d.diag as Record<string, unknown>) : {};
       return {
         type: "listen-live",
         id: d.id,
@@ -273,6 +294,13 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         sources: typeof d.sources === "number" && Number.isInteger(d.sources) && d.sources >= 0 ? d.sources : 0,
         since: typeof d.since === "number" && Number.isFinite(d.since) ? d.since : 0,
         lines,
+        captions: LISTEN_CAPTIONS.includes(d.captions as ListenCaptions) ? (d.captions as ListenCaptions) : "none",
+        diag: {
+          streams: typeof dg.streams === "number" && Number.isInteger(dg.streams) && dg.streams >= 0 ? dg.streams : 0,
+          arriving: typeof dg.arriving === "boolean" ? dg.arriving : null,
+          captured: dg.captured === true,
+          way: typeof dg.way === "string" ? dg.way.slice(0, 40) : "",
+        },
       };
     }
     case "drive":

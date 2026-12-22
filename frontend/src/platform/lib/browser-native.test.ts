@@ -206,7 +206,17 @@ describe("parseBrowserNativeEvent", () => {
     expect(live).toEqual({
       type: "listen-live", id: "w3", others: 1, you: 0, heardOthers: true, heardYou: false, youMuted: true, youOn: true,
       sources: 2, since: 100, lines: [{ who: "Others", text: "y".repeat(200), final: true }, { who: "You", text: "half", final: false }],
+      captions: "none", diag: { streams: 0, arriving: null, captured: false, way: "" },
     });
+    // The call's captions and the capture's facts (D1787): checked, a speaker kept.
+    const cap = parseBrowserNativeEvent({
+      type: "listen-live", id: "w3", captions: "used", diag: { streams: 4, arriving: true, captured: 1, way: "clone" },
+      lines: [{ who: "Others", text: "hi", final: true, speaker: "Ada" }],
+    });
+    expect(cap && cap.type === "listen-live" && cap.captions).toBe("used");
+    expect(cap && cap.type === "listen-live" && cap.diag).toEqual({ streams: 4, arriving: true, captured: false, way: "clone" });
+    expect(cap && cap.type === "listen-live" && cap.lines[0]).toEqual({ who: "Others", text: "hi", final: true, speaker: "Ada" });
+    expect(parseBrowserNativeEvent({ type: "listen-live", id: "w3", captions: "loud" })).toMatchObject({ captions: "none" });
     expect(parseBrowserNativeEvent({ type: "listen-live", id: "bad id" })).toBeNull();
   });
 });

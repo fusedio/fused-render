@@ -15603,7 +15603,9 @@ nothing of this section is drawn.
   a browser tab that shows a page has an ear in its bar: "Let Claude listen
   to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
   other people, "Others": every remote WebRTC audio track of the page however
-  it plays it, and every <audio>/<video> playing a stream or a file, tapped
+  it plays it, and every <audio>/<video> playing a stream or a file, and whatever the page
+  plays through Web Audio (a call that decodes its own sound, as Meet
+  does; never counted twice with its tracks), tapped
   by a script registered at the start of every page while the preference is
   on, dormant until a tab listens; its playback is untouched) and the
   person's microphone ("You", after macOS's own microphone yes; not fed
@@ -15621,7 +15623,14 @@ nothing of this section is drawn.
   ("muted" while muted in the call, "off" without the microphone), the last
   2–3 lines (words still being heard lighter), and after 20 s without a
   sound from the others one line, "Not hearing the others yet", with what to
-  try. It folds to one line (dot · Listening · time · last words); each new
+  try, and a "Details" fold with the capture's facts in plain words ("4
+  voice streams found · sound arriving: yes · captured: no · captions:
+  off"). On a call site with captions (Meet today), the capture also reads
+  the call's own live captions when the person has them on (never turning
+  them on itself): while the call's audio gives no words they are the
+  "Others" lines, named by speaker, and the view says "Using the call’s
+  captions"; with captions off and no sound the line is "Not hearing the
+  others yet. Turn on captions in the call and I’ll read those." (D1787) It folds to one line (dot · Listening · time · last words); each new
   listen opens unfolded. It also says "Starting to listen…" with what it
   waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
   listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on

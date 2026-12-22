@@ -10,7 +10,7 @@
 // listen (with the reason; Dismiss), stopped (a moment, then gone).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { elapsedText, lastLine, notHearingLine, useListenLive, type ListenLive as Live } from "./listen-live";
+import { captionsLine, detailsLine, elapsedText, lastLine, notHearingLine, useListenLive, type ListenLive as Live } from "./listen-live";
 
 export interface PanelListen {
   view: string;
@@ -79,6 +79,7 @@ export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop:
   const state = !mark ? "stopped" : mark.state;
   const listening = state === "listening";
   const hint = notHearingLine(pic, listening, now);
+  const usingCaptions = captionsLine(pic, listening);
   const time = pic && listening ? elapsedText(pic.since, now) : null;
   const newest = lastLine(pic);
   let title: ReactNode;
@@ -134,7 +135,15 @@ export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop:
           </div>
           <Lines pic={pic} />
           {hint && <p className="listen-live-hint">{hint}</p>}
-          {mark?.detail && !hint && <p className="listen-live-hint is-quiet">{mark.detail}</p>}
+          {hint && pic && (
+            // The capture's few facts, folded (D1787): what to tell support.
+            <details className="listen-live-details">
+              <summary>Details</summary>
+              <p>{detailsLine(pic)}</p>
+            </details>
+          )}
+          {usingCaptions && !hint && <p className="listen-live-hint is-quiet">{usingCaptions}</p>}
+          {mark?.detail && !hint && !usingCaptions && <p className="listen-live-hint is-quiet">{mark.detail}</p>}
         </div>
       )}
     </section>
@@ -147,7 +156,7 @@ function Lines({ pic }: { pic: Live | null }) {
     <ol className="listen-live-lines">
       {pic.lines.map((l, i) => (
         <li key={i} className={l.final ? "" : "is-partial"}>
-          <span className="listen-live-line-who">{l.who}</span>
+          <span className="listen-live-line-who">{l.speaker ?? l.who}</span>
           <span className="listen-live-line-text">{l.text}</span>
         </li>
       ))}
