@@ -47,6 +47,7 @@ import json
 import logging
 import time
 
+from fused_render import browser_caps as bc
 from fused_render import browser_policy as bp
 from fused_render import window_policy
 
@@ -150,7 +151,12 @@ class BrowserTabs:
             self.close_all()
             self.enabled = True
             self._keys = frozenset(msg["keys"])
-            self._emit(bp.hello_event(self.backend.profiles, getattr(self.backend, "can_pick", False)))
+            # The chat's tools and Listen need the Chromium engine (D1762): never
+            # here, so nothing of theirs is asked or imported in this process.
+            caps = bc.host_caps(bc.WEBKITGTK, drive=False, recogniser=False,
+                                media=getattr(self.backend, "can_media", False),
+                                share=getattr(self.backend, "can_share", False))
+            self._emit(bp.hello_event(self.backend.profiles, getattr(self.backend, "can_pick", False), caps))
             return
         if op == "bye":
             self.close_all()

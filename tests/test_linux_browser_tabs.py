@@ -3,6 +3,7 @@ fake backend, no toolkit."""
 from __future__ import annotations
 
 import json
+import types
 
 from fused_render import browser_policy as bp
 from fused_render.supervisor._linux import browser_tabs as bt
@@ -20,6 +21,7 @@ class Clock:
 class Fake:
     profiles = True
     can_pick = True
+    can_media = True
     pick_answer: str | None = None
 
     def __init__(self) -> None:
@@ -140,7 +142,35 @@ def test_hello_enables_and_reports_profiles():
     tabs, be, _ = make()
     hello(tabs)
     assert tabs.enabled
-    assert be.events[-1] == bp.hello_event(True, True)
+    assert be.events[-1] == bp.hello_event(True, True, {"media": True})
+
+
+def test_hello_says_what_this_host_can_do():
+    """No drive, listen or perm here (D1762), so the page draws none of their
+    controls (D1810); media and share as the toolkit has them."""
+    tabs, be, _ = make()
+    hello(tabs)
+    assert be.events[-1]["caps"] == {"drive": False, "listen": False, "perm": False,
+                                     "media": True, "share": False}
+    be.can_media, be.can_share = False, False
+    hello(tabs)
+    assert not any(be.events[-1]["caps"].values())
+
+
+def test_media_and_share_are_read_off_the_toolkit():
+    from fused_render.supervisor._linux.browser_gtk import GtkBrowserBackend
+
+    def backend(media, display=True):
+        request = type("Request", (), {"is_for_display_device": lambda self: True} if display else {})
+        settings = type("Settings", (), {"get_enable_media_stream": lambda self: media})
+        be = GtkBrowserBackend.__new__(GtkBrowserBackend)
+        be.tk = types.SimpleNamespace(WebKit2=types.SimpleNamespace(
+            Settings=settings, UserMediaPermissionRequest=request))
+        return be.can_media, be.can_share
+
+    assert backend(True) == (True, True)
+    assert backend(True, display=False) == (True, False)
+    assert backend(False) == (False, False)
 
 
 def test_hello_refused_when_pref_off():

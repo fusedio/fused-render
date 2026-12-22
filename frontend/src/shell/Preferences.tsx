@@ -158,6 +158,9 @@ export default function Preferences() {
   );
 }
 
+/** How often a not-yet-known `browser.listen` is asked again. */
+const LISTEN_ASK_MS = 1000;
+
 function PreferencesPage({ claudeConfig }: { claudeConfig: boolean | null }) {
   const [prefs, setPrefsState] = useState<Prefs | null>(lastPrefs);
   // STABLE: it is every control's `onChange`, and an effect that depends on it
@@ -234,6 +237,32 @@ function PreferencesPage({ claudeConfig }: { claudeConfig: boolean | null }) {
       alive = false;
     };
   }, []);
+
+  // The server does not know yet whether calls can be transcribed here
+  // (`browser.listen` null, D1810): read again until it does, so the call rows
+  // come by themselves.
+  const listenPending = prefs?.browser?.listen === null;
+  useEffect(() => {
+    if (!listenPending) return;
+    let alive = true;
+    let timer = 0;
+    const ask = async () => {
+      const asked = writeGen;
+      const p = await getPrefs().catch(() => null);
+      if (!alive) return;
+      // A write answered meanwhile carries its own newer word.
+      if (p && writeGen === asked) {
+        lastPrefs = p;
+        setPrefsState(p);
+      }
+      timer = window.setTimeout(ask, LISTEN_ASK_MS);
+    };
+    timer = window.setTimeout(ask, LISTEN_ASK_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [listenPending]);
 
   const tokens = useMemo(() => tokenize(query), [query]);
   const searching = tokens.length > 0;

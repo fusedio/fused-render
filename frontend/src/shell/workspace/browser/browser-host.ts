@@ -197,6 +197,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
   private nativePick = false;
+  private helloHeard = false;
 
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
@@ -530,9 +531,14 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     this.schedule();
     switch (e.type) {
       case "hello":
-        // Native starts over from what it is told next: the whole state again.
-        this.last = "";
-        this.closedEarly.clear();
+        // Native starts over from what it is told next: the whole state
+        // again. A document asks once, so a later hello only says its
+        // capabilities anew (D1810): the views stand.
+        if (!this.helloHeard) {
+          this.helloHeard = true;
+          this.last = "";
+          this.closedEarly.clear();
+        }
         // …and says whether it keeps profiles apart: every page hears it.
         this.nativeProfiles = e.profiles;
         this.nativePick = e.pick;

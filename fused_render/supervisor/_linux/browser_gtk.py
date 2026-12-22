@@ -282,6 +282,22 @@ class GtkBrowserBackend:
         view_type = self.tk.WebKit2.WebView
         return hasattr(view_type, "evaluate_javascript_finish")
 
+    @property
+    def can_media(self) -> bool:
+        """Do pages have getUserMedia here (D1810)? Read off a new settings
+        object: the tabs' views keep WebKit's own default (`make_view`)."""
+        try:
+            return bool(self.tk.WebKit2.Settings().get_enable_media_stream())
+        except Exception:  # noqa: BLE001 - a WebKit without it
+            return False
+
+    @property
+    def can_share(self) -> bool:
+        """…and getDisplayMedia: the same setting, on a WebKit whose
+        permission request can say it is for the screen."""
+        request = getattr(self.tk.WebKit2, "UserMediaPermissionRequest", None)
+        return self.can_media and hasattr(request, "is_for_display_device")
+
     def evaluate(self, handle, source: str, done) -> None:
         """Run ``source`` in the view's top frame, in a world of its own (the
         page's scripts cannot reach what the script reads through), and call

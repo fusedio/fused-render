@@ -15970,3 +15970,33 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-36 What a tab host can do, from two sources.** Five booleans
+  (`fused_render/browser_caps.py`): `drive` (the chat's `browser_*` tools act
+  on its tabs), `listen` (a tab's call can be heard and a recogniser runs on
+  this machine), `perm` (it answers `perm`, BT-31), `media` (pages can use
+  the camera and microphone), `share` (pages can share the screen). Not said
+  is false. (a) THE SERVER'S: what the app around this server can do,
+  `browser_caps` in `/api/config`, read before the first render. The chat's
+  side works through the server, so it follows this in any window, one with
+  no tab host included: the suggestion pills (BT-25; BT-29 on a tab's page)
+  need `drive`, the chat's call questions and ask row (BT-34) `drive` or
+  `listen`; their cards on a tab's page need that tab listening, so (b). (b) THE HOST'S: what this window's native half says in `hello`
+  (`caps`). The tab bar and strip follow it: `listen` the ear, the
+  "Listening" pill, the strip's mark and the panel's live view (native's own
+  events); `perm` the site-permissions control and its remembered-Allow
+  line; `media` the in-use marks, in the strip and the bar (without `perm`,
+  a plain glyph with nothing to press); `share` the sharing mark; `drive` the
+  driven mark. A window with the native half stands on (a) until its hello,
+  so nothing pops in
+  (but the ear, when the recogniser has not answered by then); a later hello never ends a session (its pill hides and
+  comes back with `listen`); one without it has none of (b). A missing capability
+  draws nothing: no disabled control, no word. The macOS Chromium host has
+  all five, `listen` only where the recogniser runs: asked once per process,
+  off the main thread, from the app's start, and hello is said again if a yes
+  comes late. The Linux WebKitGTK host has at most `media` and `share`; a
+  plain `serve` has none. `GET /api/prefs` `browser.listen` (null: not known
+  yet; Settings asks again) draws "Remember voices across calls" and "Call
+  lookups"; with Browser on and
+  its engine there, the first is also drawn while voice signatures are kept,
+  for its Forget (D1810).

@@ -368,6 +368,19 @@ def _profiles() -> list:
     return out
 
 
+def stored() -> bool:
+    """Whether any live profile keeps a voices file: names only looked up,
+    nothing read, whatever the preference (a Forget must be reachable)."""
+    from fused_render.shell import browser_profiles
+
+    try:
+        return any(os.path.isfile(voices_path(row["path"]))
+                   for row in browser_profiles._live_rows() if row.get("path"))
+    except Exception:  # noqa: BLE001 — cannot tell: keep the Forget reachable
+        logger.warning("voices: could not look for voice files", exc_info=True)
+        return True
+
+
 def listing() -> list:
     """Settings' list: [{profile, profile_name, name, last, site}] — names and
     times only, never a vector. Empty while the preference is off (nothing
