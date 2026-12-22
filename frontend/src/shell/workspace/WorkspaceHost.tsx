@@ -1956,6 +1956,20 @@ export default function WorkspaceHost({
     }
     const place = classifyNav(url);
     if (place.side === "right") {
+      // A DOOR THAT ASKED FOR BOTH PANES (`_pane=both`): the file on the left
+      // AND the chat in the panel, the way a fresh arrival on the same URL
+      // splits (`splitArrival`). The panel's Recent chats press hops here as a
+      // frame (`role:"panel"`), where without this a chat door opened the panel
+      // ONLY and left the main pane where it was (Akshil 2026-12-22) — the gap
+      // the openHref twin of this covers for the host's own doors.
+      if (place.both) {
+        const split = splitArrival(url);
+        if (split.right) {
+          open(split.keep);
+          void openRightView(split.right);
+          return true;
+        }
+      }
       void openRightView(place.view);
       return true;
     }
