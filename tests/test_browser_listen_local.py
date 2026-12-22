@@ -18,6 +18,8 @@ from fused_render.ai.apple import host
 RUNNERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fused_render", "ai", "runners")
 
 
+REAL_ON_DISK = host.helper_on_disk
+
 # ---- which engine ----------------------------------------------------------------------
 
 
@@ -27,7 +29,8 @@ def machine(monkeypatch):
 
     monkeypatch.delenv(bl.ENGINE_ENV, raising=False)
     monkeypatch.setattr(envinstall, "uv_bin", lambda: "/bin/uv")
-    monkeypatch.setattr(host, "helper_path", lambda problems=None: "/helper")
+    monkeypatch.setattr(host, "helper_on_disk", lambda: "/helper")
+    monkeypatch.setattr(bl, "_HELPER", {"missing": False})
 
     def be(system, arch, macos=None):
         monkeypatch.setattr(sys, "platform", {"Darwin": "darwin", "Linux": "linux", "Windows": "win32"}.get(system, system))
@@ -76,13 +79,75 @@ def test_no_installer_and_no_environment_is_a_reason(machine, monkeypatch, tmp_p
     assert local.problem() is None
 
 
-def test_a_mac_without_the_helper_uses_the_local_engine_and_so_does_the_test_override(machine, monkeypatch):
+def test_the_test_override_forces_the_local_engine(machine, monkeypatch):
     machine("Darwin", "arm64", "26.1")
     monkeypatch.setenv(bl.ENGINE_ENV, "local")
     assert bl._recognizer_class() is local.LocalRecognizer
-    monkeypatch.delenv(bl.ENGINE_ENV)
-    monkeypatch.setattr(host, "helper_path", lambda problems=None: None)
-    assert bl._recognizer_class() is local.LocalRecognizer
+
+
+class _Engine:
+    def __init__(self, *args):
+        self.on_state, self.started = args[1], False
+
+    def start(self):
+        self.started = True
+
+
+@pytest.mark.parametrize("built", [True, False])
+def test_a_mac_without_the_helper_builds_it_at_start_or_falls_back_and_says_so_once(machine, monkeypatch, built):
+    machine("Darwin", "arm64", "26.1")
+    monkeypatch.setattr(host, "helper_on_disk", lambda: None)
+    builds, told = [], []
+    monkeypatch.setattr(host, "helper_path", lambda problems=None: builds.append(1) or ("/helper" if built else None))
+    apple, ours = type("Apple", (_Engine,), {}), type("Ours", (_Engine,), {})
+    monkeypatch.setattr(local, "LocalRecognizer", ours)
+    assert bl.FACTORIES["recognizer"].problem() is None and not builds
+    made = [bl.FACTORIES["recognizer"](lambda *a: None, lambda st, d: told.append((st, d))) for _ in range(2)]
+    monkeypatch.setattr(bl, "AppleRecognizer", apple)
+    for rec in made:
+        rec.start()
+    assert all(type(rec._rec) is (apple if built else ours) and rec._rec.started for rec in made)
+    assert told == ([] if built else [("installing", bl.FALLBACK_LINE)])
+    if not built:
+        assert len(builds) == 1   # tried once a run
+
+
+@pytest.mark.parametrize("system, arch, macos", [
+    ("Darwin", "arm64", "26.1"), ("Darwin", "arm64", "14.0"), ("Darwin", "x86_64", "13.0"),
+    ("Linux", "x86_64", None), ("Windows", "AMD64", None), ("Linux", "riscv64", None),
+])
+@pytest.mark.parametrize("uv", ["/bin/uv", None])
+def test_asking_whether_a_machine_can_transcribe_does_nothing_else(machine, monkeypatch, system, arch, macos, uv):
+    """No process, build, install or write, with the real helper lookup of a
+    checkout that has never built it (on main this ran `swiftc`)."""
+    import builtins
+    import subprocess
+
+    from fused_render import envinstall
+
+    on_disk = host.__dict__["helper_on_disk"]
+    machine(system, arch, macos)
+    monkeypatch.setattr(host, "helper_on_disk", REAL_ON_DISK)
+    assert on_disk is not REAL_ON_DISK
+    monkeypatch.setattr(host, "CHECKOUT_BIN", "/nowhere/helper")
+    monkeypatch.delenv(host.HELPER_ENV, raising=False)
+    monkeypatch.setattr(envinstall, "uv_bin", lambda: uv)
+
+    def never(*a, **k):
+        raise AssertionError("not pure")
+
+    real_open = builtins.open
+    monkeypatch.setattr(builtins, "open", lambda f, mode="r", *a, **k: never() if set(mode) & set("wax+") else real_open(f, mode, *a, **k))
+    for name in ("Popen", "run", "check_output"):
+        monkeypatch.setattr(subprocess, name, never)
+    for name in ("makedirs", "mkdir", "open", "unlink", "rename", "replace"):
+        monkeypatch.setattr(os, name, never)
+    monkeypatch.setattr(envinstall, "start", never)
+    monkeypatch.setattr(envinstall, "is_installed", never)
+    monkeypatch.setattr(host, "_dev_build", never)
+    said = [bl.FACTORIES["recognizer"].problem() for _ in range(2)]
+    monkeypatch.undo()
+    assert said[0] == said[1] and (said[0] is None) is (uv is not None and arch != "riscv64")
 
 
 def test_the_model_follows_the_language_and_english_is_the_rest(monkeypatch):
@@ -215,6 +280,9 @@ if cmd == "fetch":
     if mode == "slow":
         time.sleep(60)
     out(type="done", ok=True); sys.exit(0)
+if mode == "deaf":   # ready, then hung: reads nothing, ends for nothing
+    out(type="ready"); out(type="segment", start=0, end=1, text="before", final=True)
+    time.sleep(60)
 if mode == "dies":
     sys.exit(9)
 out(type="ready")
@@ -227,6 +295,11 @@ while True:
     first = at if first is None else first
     n = at + size // 2
     out(type="segment", start=first / 16000, end=n / 16000, text="hello wor", final=False)
+    if mode == "late":   # goes on talking whatever happens to its input
+        i = 0
+        while True:
+            i += 1; time.sleep(0.1)
+            out(type="segment", start=i, end=i + 1, text="line %%d" %% i, final=True)
 out(type="segment", start=(first or 0) / 16000, end=n / 16000, text="hello world", final=True)
 out(type="done", ok=True)
 '''
@@ -252,7 +325,14 @@ def stub(monkeypatch, tmp_path):
         rec.segs, rec.states, rec.told = [], [], threading.Event()
         return rec
 
-    return make
+    yield make
+    for rec in list(local._LIVE):
+        rec.kill()
+    assert _until(lambda: not _threads()), _threads()   # no thread outlives its recogniser
+
+
+def _threads():
+    return [t.name for t in threading.enumerate() if t.name.startswith("listen-stt")]
 
 
 def _until(check, timeout=10.0):
@@ -270,6 +350,7 @@ def test_first_use_gets_the_model_then_hears_and_finalizes(stub):
     rec.write(b"\x01\x00" * 1600)   # said while the model still downloads: kept
     assert _until(lambda: ("ready", None) in rec.states)
     rec.write(b"\x01\x00" * 1600)
+    assert _until(lambda: rec.segs and rec.segs[-1][1] == 0.2)
     rec.close()
     rec.wait(10)
     lines = [d for st, d in rec.states if st == "installing"]
@@ -379,7 +460,7 @@ def test_the_second_channel_waits_for_the_first_ones_setup(stub):
 def test_the_tab_shows_the_engines_own_line(monkeypatch):
     told = []
     session = bl.Session.__new__(bl.Session)
-    session._closed, session.state = False, bl.STARTING
+    session._closed, session.state, session.detail = False, bl.STARTING, None
     session._set = lambda state, detail: told.append((state, detail))
     session._rec_state(bl.WHO_TAB, "installing", "English speech model: 40% of 71 MB")
     session._rec_state(bl.WHO_TAB, "installing", None)
@@ -391,13 +472,252 @@ def test_the_frame_header_is_the_same_on_both_sides(worker):
     assert struct.calcsize("<qI") == 12
 
 
-def test_no_sound_or_words_reach_a_log(stub, caplog):
-    caplog.set_level("DEBUG")
-    rec = stub()
+@pytest.mark.parametrize("mode", ["deaf", "late"])
+def test_a_hung_worker_is_killed_after_close_and_its_sound_dropped_at_once(stub, monkeypatch, mode):
+    monkeypatch.setattr(local, "CLOSE_S", 0.5)
+    rec = stub(mode)
     rec.start()
-    rec.write(b"\x01\x00" * 1600)
+    for _ in range(40):   # more than a pipe holds: the feeding thread is stuck in a write
+        rec.write(b"\x01\x00" * 8000)
     assert _until(lambda: rec.segs)
+    proc = rec._proc
     rec.close()
+    assert not rec._waiting and rec._bytes == 0
+    rec.wait(5)
+    assert proc.poll() is not None and not rec._thread.is_alive()
+    said = len(rec.segs)
+    time.sleep(0.4)
+    assert len(rec.segs) == said
+    assert [st for st, _ in rec.states if st == "error"] == []
+
+
+def test_a_dead_worker_leaves_no_thread_behind(stub):
+    rec = stub("dies")
+    rec.start()
     rec.wait(10)
-    assert "hello" not in caplog.text
-    assert json.dumps(rec.segs[-1][2]) == '"hello world"'
+    assert _until(lambda: not _threads())   # while nobody closed it
+
+
+def test_the_server_going_ends_workers_and_the_install(stub, monkeypatch):
+    from fused_render import envinstall
+    from fused_render.ai import supervisor
+
+    hearing = stub("deaf")
+    hearing.start()
+    assert _until(lambda: hearing.segs)
+    proc = hearing._proc
+    cancelled = []
+    monkeypatch.setattr(envinstall, "is_installed", lambda folder: False)
+    monkeypatch.setattr(envinstall, "start", lambda folder, **k: {"key": "k", "claimed": True})
+    monkeypatch.setattr(envinstall, "progress", lambda key: {"done": False})
+    monkeypatch.setattr(envinstall, "cancel", lambda key: cancelled.append(key) or True)
+    installing = stub()
+    installing.start()
+    assert _until(lambda: local._installing == "k")
+    supervisor.unload_all()
+    assert "k" in cancelled
+    assert _until(lambda: proc.poll() is not None and not local._LIVE and local._installing is None)
+
+
+# ---- a whole session on the engine ------------------------------------------------------
+
+
+class _Source:
+    made: list = []
+
+    def __init__(self, *args):
+        self.feed, self.stopped = (args[3] if len(args) > 3 else args[0]), False
+        _Source.made.append(self)
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+
+class _Window:
+    enabled = True
+    _views: dict = {}
+
+    def view_state(self, vid):
+        return {"url": "https://meet.google.com/abc", "chat": None}
+
+    def has_view(self, vid):
+        return True
+
+    def _emit(self, event):
+        return True
+
+
+@pytest.fixture
+def session(stub, monkeypatch, tmp_path):
+    """`go(mode)` -> (the session on stub workers, its events)."""
+    on, events = {"v": True}, []
+    _Source.made.clear()
+    monkeypatch.setattr(bl, "FACTORIES", {"recognizer": local.LocalRecognizer, "tab": _Source, "mic": _Source})
+    monkeypatch.setattr(local, "language", lambda locale=None: "en")
+    monkeypatch.setattr(bl, "enabled", lambda: on["v"])
+    monkeypatch.setattr(bl.Session, "_file_path", lambda self: str(tmp_path / "calls" / "call.md"))
+    monkeypatch.setattr(bl, "_SESSIONS", {})
+    monkeypatch.setattr(bl, "_ENDING", [])
+    # The call's helpers ask the window's main thread, which no test runs.
+    from fused_render import browser_call_answers, browser_call_notes, browser_call_screen, browser_live_pills
+
+    for helper in (browser_call_answers, browser_call_notes, browser_call_screen, browser_live_pills):
+        monkeypatch.setattr(helper, "ensure", lambda: None)
+    monkeypatch.setattr(bl, "_SUBSCRIBERS", [events.append])
+    owner = _Window()
+
+    def go(mode):
+        stub(mode)
+        assert "error" not in bl.start(owner, "w1")
+        s = bl.session_of(owner, "w1")
+        s.test_stop = lambda: bl.stop(owner, "w1")
+        s.test_on = on
+        s.test_text = lambda: (tmp_path / "calls" / "call.md").read_text() if (tmp_path / "calls").exists() else ""
+        return s, events
+
+    yield go
+    bl.stop_all(hard=True)
+
+
+def _offs(events):
+    return [e for e in events if e["type"] == "state" and e["state"] == bl.OFF]
+
+
+def test_no_line_is_taken_once_the_session_ended_whatever_the_worker_does(session, monkeypatch):
+    monkeypatch.setattr(local, "CLOSE_S", 0.5)
+    s, events = session("late")
+    assert _until(lambda: s.state == bl.LISTENING)
+    for src in _Source.made:
+        src.feed(b"\x01\x00" * 1600)
+    assert _until(lambda: "line 2" in s.test_text())
+    recs = list(s._recs.values())
+    s.test_stop()
+    assert _until(lambda: _offs(events), 5)
+    assert all(not r._thread.is_alive() for r in recs) and not bl._ENDING
+    text = s.test_text()
+    s._segment(bl.WHO_TAB, 90.0, 91.0, "far too late", True)
+    time.sleep(0.4)
+    assert s.test_text() == text
+
+
+def test_the_preference_going_off_reaches_a_session_that_is_still_ending(session):
+    s, events = session("late")
+    assert _until(lambda: s.state == bl.LISTENING)
+    _Source.made[0].feed(b"\x01\x00" * 1600)
+    assert _until(lambda: "line 2" in s.test_text())
+    procs = [r._proc for r in s._recs.values()]
+    s.test_stop()                       # five seconds of last lines may follow…
+    assert bl._ENDING == [s]
+    s.test_on["v"] = False
+    bl.stop_if_disabled()               # …not after this
+    text = s.test_text()
+    assert _until(lambda: _offs(events), 3) and all(p.poll() is not None for p in procs)
+    assert _offs(events)[-1]["hard"] is True and s.test_text() == text
+
+
+@pytest.mark.parametrize("first", ["tab", "mic"])
+def test_a_failed_setup_is_never_painted_over_by_the_other_channel(session, monkeypatch, first):
+    """The tab's download fails, the microphone's then works (or the other
+    way round): the pill must not say Listening over a dead channel."""
+    fetched = []
+
+    def fetch(self, python):
+        fetched.append(self)
+        self._say("English speech model: 0% of 71 MB")
+        if len(fetched) == 1:
+            time.sleep(0.4)   # the other channel waits its turn meanwhile
+            raise local._Failed(local.NO_MODEL)
+
+    monkeypatch.setattr(local.LocalRecognizer, "_fetch", fetch)
+    if first == "mic":   # the microphone's recogniser gets to set up first
+        start = local.LocalRecognizer.start
+        made = []
+
+        def later(self):
+            made.append(self)
+            if len(made) == 2:
+                start(self)
+                assert _until(lambda: fetched)
+                start(made[0])
+
+        monkeypatch.setattr(local.LocalRecognizer, "start", later)
+    s, events = session("ok")
+    recs = list(s._recs.values())
+    assert _until(lambda: s.state == bl.ERROR)
+    assert _until(lambda: not _threads())
+    assert s.state == bl.ERROR and s.detail.startswith(local.NO_MODEL)
+    after = [e["state"] for e in events if e["type"] == "state"]
+    assert bl.LISTENING not in after and after[-1] == bl.ERROR
+    assert all(r._proc is None for r in recs) and _Source.made[1:][0].stopped
+    # Late words of any kind change nothing either.
+    s._rec_state(bl.WHO_MIC, "installing", "again")
+    s._rec_state(bl.WHO_MIC, "ready", None)
+    s._set(bl.STARTING, "Allow the microphone")
+    s._note("Your microphone is not heard")
+    assert s.state == bl.ERROR and s.detail.startswith(local.NO_MODEL)
+
+
+# ---- privacy -----------------------------------------------------------------------------
+
+
+def test_no_sound_or_words_reach_a_log_a_process_line_or_a_file(monkeypatch, tmp_path, caplog, capfd):
+    """Marked sound and marked words through a full run, a failure, a crash
+    and a kill: they are nowhere but in the callbacks."""
+    import base64
+
+    from fused_render import envinstall
+
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "FUSED_RENDER_HOME", "HF_HOME", "TMPDIR"):
+        monkeypatch.setenv(name, str(home))
+    seen = tmp_path / "seen"   # what the worker was started with; outside the home
+    script = tmp_path / "worker.py"
+    script.write_text('''
+import json, os, struct, sys, time
+with open(%r, "a") as fh: fh.write(json.dumps([sys.argv, dict(os.environ)]) + "\\n")
+out = lambda **f: (sys.stdout.write(json.dumps(f) + "\\n"), sys.stdout.flush())
+if sys.argv[1] == "fetch":
+    out(type="done", ok=True); sys.exit(0)
+out(type="ready")
+at, size = struct.unpack("<qI", sys.stdin.buffer.read(12))
+pcm = sys.stdin.buffer.read(size)
+words = "zebra " + pcm[:8].decode()
+sys.stderr.write(words); sys.stderr.flush()
+out(type="segment", start=0, end=1, text=words, final=True)
+if sys.argv[2] == "fails":
+    out(type="done", ok=False, error={"type": "RuntimeError", "message": words}); sys.exit(1)
+if sys.argv[2] == "crashes":
+    os._exit(7)
+sys.stdin.buffer.read()
+out(type="done", ok=True)
+''' % str(seen))
+    mark = b"MARKPCM!"
+    monkeypatch.setattr(envinstall, "is_installed", lambda folder: True)
+    monkeypatch.setattr(envinstall, "venv_python_for", lambda folder: sys.executable)
+    monkeypatch.setattr(local.LocalRecognizer, "_have_model", lambda self: False)
+    caplog.set_level("DEBUG")
+    for how in ("full", "fails", "crashes", "killed"):
+        monkeypatch.setattr(local, "_command", lambda py, cmd, lang, how=how: [py, "-u", str(script), cmd, how])
+        got, states = [], []
+        rec = local.LocalRecognizer(lambda *a: got.append(a), lambda *a: states.append(a), "en")
+        rec.start()
+        rec.write(mark * 400)
+        assert _until(lambda: got) and got[0][2] == "zebra MARKPCM!"
+        (rec.kill if how == "killed" else rec.close)()
+        rec.wait(10)
+        assert not rec._thread.is_alive() and not rec._waiting
+        assert not any("zebra" in str(d) for _st, d in states)
+    marks = [b"zebra", mark, mark.hex().encode(), base64.b64encode(mark * 3)[:16], repr(list(mark))[1:-1].encode()]
+    logged = "\n".join("%s %r %s" % (r.getMessage(), r.args, r.exc_text) for r in caplog.records)
+    printed = capfd.readouterr()
+    places = {"log": logged, "stdout": printed.out, "stderr": printed.err, "argv and environment": seen.read_text()}
+    assert "listen" in logged   # the failure did log its type
+    for path in home.rglob("*"):
+        if path.is_file():
+            places[str(path)] = path.read_bytes().decode("latin-1")
+    for place, text in places.items():
+        assert not [m for m in marks if m in text.encode("latin-1", "replace")], place

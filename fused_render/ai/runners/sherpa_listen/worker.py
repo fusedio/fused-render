@@ -262,6 +262,12 @@ def main(argv):
     try:
         command, language = argv[1], json.loads(argv[2])["language"]
         if command == "fetch":
+            # Every import before the thread below: on Windows a thread blocked
+            # in a read of stdin can deadlock the loading of a DLL.
+            import huggingface_hub  # noqa: F401
+            import psutil  # noqa: F401
+            import worker_base  # noqa: F401
+
             _die_with_parent()
             fetch(language)
         else:

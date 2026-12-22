@@ -13,7 +13,8 @@ PRIVACY (the rules of `browser_listen`): sound is held in memory only, at most
 `BACKLOG_S` of it, and goes nowhere but the worker's stdin. Nothing of it, nor
 a word of text, is written or logged here; the worker's stderr is discarded.
 Nothing is fetched, and no process lives, unless a tab is listening: `kill`
-ends the worker, or the download, at once.
+ends the worker, or the download, at once, and `close` within `CLOSE_S`.
+Server exit ends them all (`shutdown`).
 """
 from __future__ import annotations
 
@@ -37,6 +38,9 @@ BACKLOG_S = 30.0
 #: The worker's frame header (`sherpa_listen/worker.py` FRAME): the first
 #: sample's place in this recogniser's clock, then the byte count.
 FRAME = struct.Struct("<qI")
+#: After `close` the worker has this long to say its last words (less than
+#: `browser_listen.FLUSH_S`, which waits for them), then it is killed.
+CLOSE_S = 5.0
 MIN_MACOS_MAJOR = 12
 LANGUAGE_NAMES = {"en": "English", "de": "German", "es": "Spanish", "fr": "French"}
 
@@ -61,8 +65,9 @@ def folder() -> str:
 
 
 def problem() -> str | None:
-    """Why this recogniser cannot run here, or None. Cheap (no process, no
-    network): asked before every start and by the tab host's capabilities.
+    """Why this recogniser cannot run here, or None. PURE: platform facts and
+    file checks, no process, network or write, any thread (asked before every
+    start, and by the tab host's capabilities on every hello).
 
     `registry.local_ai_disabled` (no local AI on Intel Macs) is not asked: it
     is about wheels that dried up (torch), and this engine's exist there."""
@@ -148,6 +153,33 @@ def _frames(proc):
 _SETUP = threading.Lock()
 #: The setup's current line, shown by whoever waits for it too.
 _setup_line: str | None = None
+#: The install this process started and has not seen end (its key), and the
+#: recognisers alive: what `shutdown` ends.
+_installing: str | None = None
+_LIVE: set = set()
+
+
+def shutdown() -> None:
+    """The server is going (`ai/supervisor.py` unload_all): every worker, and
+    the install. `envinstall` runs installs detached, for a page's own must
+    outlive the page; a runner's is cancelled on a clean exit, by the
+    supervisor for its runners and here for this one. A server killed outright
+    leaves its install running, as every runner's does: the next Listen joins it."""
+    for rec in list(_LIVE):
+        rec.kill()
+    key = _installing
+    if key:
+        from fused_render import envinstall
+
+        _cancel_install(envinstall, key)
+
+
+def _cancel_install(envinstall, key: str) -> None:
+    # False while it is still being spawned: ask again.
+    for _try in range(20):
+        if envinstall.cancel(key) or (envinstall.progress(key) or {}).get("done"):
+            return
+        time.sleep(0.1)
 
 
 class LocalRecognizer:
@@ -172,6 +204,7 @@ class LocalRecognizer:
 
     # -- the contract
     def start(self) -> None:
+        _LIVE.add(self)
         self._thread = threading.Thread(target=self._run, name="listen-stt", daemon=True)
         self._thread.start()
 
@@ -188,10 +221,13 @@ class LocalRecognizer:
             self._cond.notify_all()
 
     def close(self) -> None:
-        """End of sound: the worker says its last words, then exits. Still
+        """End of sound: sound the worker does not have yet is dropped now, and
+        it says its last words within `CLOSE_S` or is killed (`_guard`). Still
         being set up, there is nothing to finish: the setup ends."""
         with self._cond:
             self._ended = True
+            self._waiting.clear()
+            self._bytes = 0
             self._cond.notify_all()
 
     def wait(self, timeout: float) -> None:
@@ -223,6 +259,7 @@ class LocalRecognizer:
         with self._cond:
             self._proc = proc
             killed = self._killed
+            self._cond.notify_all()
         if killed:
             self._end(proc)
 
@@ -240,10 +277,12 @@ class LocalRecognizer:
             if not self._killed:
                 self._on_state("error", "The speech engine could not start.")
         finally:
+            _LIVE.discard(self)
             with self._cond:
                 self._ended = True
                 self._waiting.clear()
                 self._bytes = 0
+                self._cond.notify_all()   # the feeding and guarding threads end too
 
     def _check(self) -> None:
         with self._cond:
@@ -280,30 +319,33 @@ class LocalRecognizer:
             _SETUP.release()
 
     def _install(self, envinstall) -> None:
+        global _installing
+        from fused_render.ai import supervisor
+
+        supervisor._refuse_if_quitting()
         self._say(INSTALLING)
         # Rounds: on a machine without the app's Python the first install is
         # that Python (`ai/supervisor.py` _ensure_venv).
         for _ in range(3):
             began = envinstall.start(folder(), report_job=False)
             key = began.get("key") or envinstall.venv_key_for(folder())
-            while True:
-                try:
+            _installing = key if began.get("claimed") else None
+            try:
+                while True:
                     self._check()
-                except _Stopped:
-                    if began.get("claimed"):
-                        # False while it is still being spawned: ask again.
-                        for _try in range(20):
-                            if envinstall.cancel(key) or (envinstall.progress(key) or {}).get("done"):
-                                break
-                            time.sleep(0.1)
-                    raise
-                record = envinstall.progress(key) or {}
-                if record.get("done"):
-                    if record.get("error"):
-                        logger.warning("listen: the speech engine did not install: %s", record["error"])
-                        raise _Failed(NO_INSTALL)
-                    break
-                time.sleep(0.25)
+                    record = envinstall.progress(key) or {}
+                    if record.get("done"):
+                        if record.get("error"):
+                            logger.warning("listen: the speech engine did not install: %s", record["error"])
+                            raise _Failed(NO_INSTALL)
+                        break
+                    time.sleep(0.25)
+            except _Stopped:
+                if _installing:
+                    _cancel_install(envinstall, key)
+                raise
+            finally:
+                _installing = None
             if envinstall.is_installed(folder()):
                 return
         raise _Failed(NO_INSTALL)
@@ -330,8 +372,8 @@ class LocalRecognizer:
         say(0)
         proc = _popen(_command(python, "fetch", self._lang))
         self._own(proc)
-        # `close` must end a download too: nothing of a call waits on it.
-        threading.Thread(target=self._stop_on_close, args=(proc,), name="listen-stt-fetch", daemon=True).start()
+        # `close` ends a download at once: nothing of a call waits on it.
+        threading.Thread(target=self._guard, args=(proc, 0), name="listen-stt-guard", daemon=True).start()
         shown, done = 0, {}
         for f in _frames(proc):
             if f.get("type") == "done":
@@ -348,19 +390,25 @@ class LocalRecognizer:
             logger.warning("listen: the speech model did not download: %s %s", err.get("type"), err.get("message"))
             raise _Failed(str(err["message"]) if err.get("type") == "InsufficientDiskSpace" else NO_MODEL)
 
-    def _stop_on_close(self, proc) -> None:
-        while proc.poll() is None:
-            with self._cond:
-                if not (self._ended or self._killed):
-                    self._cond.wait(0.5)
-                    continue
+    def _guard(self, proc, grace: float) -> None:
+        """``proc`` ends at most ``grace`` seconds after `close`, whatever it
+        is doing, and nothing it says after that is taken."""
+        with self._cond:
+            while self._proc is proc and not (self._ended or self._killed):
+                self._cond.wait()
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            if grace:
+                logger.info("listen: the speech engine did not finish in time")
+                self.kill()
             self._end(proc)
-            return
 
     def _listen(self, python: str) -> None:
         # From here `close` lets the worker finish: it has sound to finish.
         proc = _popen(_command(python, "listen", self._lang))
         self._own(proc)
+        threading.Thread(target=self._guard, args=(proc, CLOSE_S), name="listen-stt-guard", daemon=True).start()
         threading.Thread(target=self._feed, args=(proc,), name="listen-stt-feed", daemon=True).start()
         last = None
         for f in _frames(proc):
@@ -384,7 +432,8 @@ class LocalRecognizer:
             self._on_state("done", None)
         else:
             err = last.get("error") or {}
-            logger.warning("listen: the speech engine failed: %s %s", err.get("type"), err.get("message"))
+            # The type alone: the message of a worker that heard sound is not trusted to a log.
+            logger.warning("listen: the speech engine failed: %s", err.get("type"))
             self._on_state("error", "The speech engine failed: %s." % str(err.get("type") or "unknown"))
 
     def _feed(self, proc) -> None:

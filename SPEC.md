@@ -15982,7 +15982,13 @@ nothing of this section is drawn.
   Spanish 156 MB): the pill's "Starting…" line says which, with a percentage
   for the model, and turning Listen off stops either at once. Speech
   meanwhile is kept 30 s at most, in memory. Offline, a full disk or a failed
-  install is one plain "Can't listen" line. One function says whether a
-  machine can transcribe, and why not (`FACTORIES["recognizer"].problem()`).
+  install is one plain "Can't listen" line, for the whole tab: a channel that
+  fails to start ends the other too, and nothing is painted over it. Turned
+  off, the engine has 5 s to give the last words it heard, then it is killed;
+  no line is taken after that, and the Browser switch going off meanwhile
+  ends it at once. One function says whether a
+  machine can transcribe, and why not (`FACTORIES["recognizer"].problem()`),
+  from platform facts and file checks alone. A Mac Apple's engine runs on but
+  whose copy lacks its helper uses this engine and says so once.
   No setting chooses the engine. The microphone ("You") is still macOS only
   (D1811).
