@@ -49,6 +49,9 @@ export interface Config {
   // not only in Prefs, because the shell decides before its first render.
   // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
+  // Who draws a tab's page in a window with no native handler (D1812):
+  // "chrome", a headless Chrome of the server's streamed into it. Null: nobody.
+  browser_tabs_host?: "chrome" | null;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1725,7 +1728,9 @@ export interface Prefs {
   // windows, learning from browsing, suggestion pills and every call
   // feature. `linux`: this Linux app's native windows draw the tabs.
   // Optional: absent (older server) reads as off.
-  browser?: { enabled: boolean; linux?: boolean };
+  // `chrome`: with no native host here, tabs are a headless Chrome's (D1812):
+  // was one found, and is another Fused Render using it.
+  browser?: { enabled: boolean; linux?: boolean; chrome?: { host: boolean; chrome: boolean; busy: boolean } };
   // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
   browser_listen_voices?: { enabled: boolean };
   // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).

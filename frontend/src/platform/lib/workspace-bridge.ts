@@ -12,6 +12,7 @@ import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
 import { parseBrowserNativeEvent, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
+import type { ChromeStreamAt } from "./browser-chrome";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -127,6 +128,10 @@ export interface WorkspaceBrowserApi {
   /** Does native answer a `pick` (its hello, BT-13)? False: a comment round
    *  on a tab's picture makes only spots. */
   pickNative?(): boolean;
+  /** Where the page of a view is STREAMED into its slot (a Chrome-backed
+   *  tab, D1812), its stream now, null while there is none yet; undefined
+   *  where a native view covers the slot instead. */
+  stream?(id: string): ChromeStreamAt | null | undefined;
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
   closeProfileTabs?(profile: string, defaultId: string | null): void;
@@ -366,6 +371,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             external: (url: string) => impl?.browser?.external(url),
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
             pickNative: () => impl?.browser?.pickNative?.() ?? false,
+            stream: (id: string) => impl?.browser?.stream?.(id),
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
             deleteProfile: (profile: string, defaultId: string | null) =>
               impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),

@@ -24,6 +24,7 @@ import {
   type BrowserSyncView,
   SITE_PERMISSION_KINDS,
 } from "@platform/lib/browser-native";
+import { chromeStreamAt, type ChromeStreamAt } from "@platform/lib/browser-chrome";
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
@@ -478,6 +479,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   profilesNative(): boolean | null {
     return this.nativeProfiles;
+  }
+
+  stream(id: string): ChromeStreamAt | null | undefined {
+    return chromeStreamAt(id);
   }
 
   pickNative(): boolean {

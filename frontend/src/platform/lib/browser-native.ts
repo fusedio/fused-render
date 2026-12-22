@@ -142,6 +142,9 @@ export type BrowserNativeEvent =
   | { type: "fail"; id: string; url: string; code: number; text: string }
   | { type: "crash"; id: string }
   | { type: "close"; id: string }
+  /** The keyboard is this view's: only from the stand-in of a streamed tab
+   *  (browser-chrome.ts, D1812), whose page forwards its keys itself. */
+  | { type: "focus"; id: string }
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
   /** The answer to a `pick`: the element, or null (none there, or no answer). */
@@ -283,6 +286,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id) ? { type: "fail", id: d.id, url: str(d.url), code: num(d.code), text: str(d.text) } : null;
     case "crash":
     case "close":
+    case "focus":
       return isViewId(d.id) ? { type: d.type, id: d.id } : null;
     case "shot":
       return isViewId(d.id) && typeof d.n === "number"
@@ -387,8 +391,15 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   }
 }
 
-interface NativePort {
+export interface NativePort {
   postMessage(message: string): void;
+}
+
+/** The stand-in for a window with no native handler, where this server can
+ *  draw tabs itself (browser-chrome.ts, D1812); null: none. */
+let standIn: NativePort | null = null;
+export function setBrowserStandIn(port: NativePort | null): void {
+  standIn = port;
 }
 
 /** The native handler, or null: only in the window's TOP document of an app
@@ -398,7 +409,7 @@ export function browserNativePort(): NativePort | null {
   try {
     if (window.parent !== window) return null;
     const w = window as unknown as { webkit?: { messageHandlers?: Record<string, NativePort | undefined> } };
-    return w.webkit?.messageHandlers?.[BROWSER_NATIVE_HANDLER] ?? null;
+    return w.webkit?.messageHandlers?.[BROWSER_NATIVE_HANDLER] ?? standIn;
   } catch {
     return null;
   }

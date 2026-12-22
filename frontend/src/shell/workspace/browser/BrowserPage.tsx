@@ -91,6 +91,8 @@ import { CallCards, useCallAttention } from "./CallCards";
 import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
 import { notePillClick, useSuggestionPills, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { useTabProfile } from "./use-tab-profile";
+// Where no native view covers the slot, the page is streamed into it (D1812).
+import { ChromeStream, type ChromeStreamHandle } from "./ChromeStream";
 
 type Status =
   | { kind: "ok" }
@@ -233,6 +235,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const profiles = useBrowserProfiles();
   const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
   const [site, setSite] = useState<{ host: string | null; path: string } | null>(null);
+
+  // Fixed for the window's life: a native view over the slot, or a stream in
+  // it (BT-38). The view is made before its stream opens, and outlives it.
+  const streams = useMemo(() => api?.stream?.(boot.id) !== undefined, []);
+  const streamRef = useRef<ChromeStreamHandle>(null);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -449,6 +456,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       case "crash":
         setLoading(false);
         setStatus({ kind: "crash" });
+        return;
+      case "focus":
+        streamRef.current?.focus();
         return;
       case "shot":
         onShot.current(e);
@@ -1269,6 +1279,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
               aria-hidden={!frozen}
               style={frozen ? { pointerEvents: "auto" } : undefined}
             />
+          )}
+          {/* Over the stand-in, as a native view is; under it while the
+              page's picture stands in for it. */}
+          {shown && streams && (
+            <ChromeStream ref={streamRef} stream={() => api?.stream?.(boot.id)} hidden={frozen} onNav={nav} canBack={canBack} canForward={canForward} />
           )}
           {api && tab.gone && <ProfileGone api={api} url={url} />}
           {note && !tab.gone && (

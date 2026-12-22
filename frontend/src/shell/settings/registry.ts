@@ -169,7 +169,12 @@ export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-
  *  engine on disk. The rows under it are drawn only then. */
 export const browserOn = (prefs: Prefs): boolean =>
   prefs.browser?.enabled === true &&
-  (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
+  (prefs.browser.linux === true || chromeTabs(prefs) || prefs.chromium_windows?.engine?.state === "ready");
+
+/** No window of this app can draw a web tab itself, and a headless Chrome of
+ *  its server's does (D1812). */
+export const chromeTabs = (prefs: Prefs): boolean =>
+  prefs.browser?.chrome?.host === true && prefs.browser.chrome.chrome && !prefs.browser.chrome.busy;
 
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
@@ -533,7 +538,7 @@ const ENTRIES = [
     label: "Browser",
     description: "Open web pages as tabs in the window, with Claude's help. The window reloads when you switch it.",
     keywords: "browser web tab tabs url link links github localhost dev server chromium engine open site page",
-    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true || prefs.browser?.chrome?.host === true,
   },
   // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
   // call is other people's biometric data, so off by default; the list and

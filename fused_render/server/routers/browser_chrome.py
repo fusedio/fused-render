@@ -1,15 +1,16 @@
 """The Chrome-backed browser tabs' two sockets and one upload (SPEC §58
 BT-38, D1812; `browser_chrome` has the shape and the threat model).
 
-``WS /api/browser/chrome/host?w=<token>``: a window's shell document, the
+``WS /api/browser/chrome/host``: a window's shell document, the
 native handler's messages in and `fused:browser-native` details out. Its end
-closes the window's tabs. ``WS /api/browser/chrome/view?w=&v=``: one tab's
+closes the window's tabs. ``WS /api/browser/chrome/view?v=``: one tab's
 page, frames out and input in. ``POST /api/browser/chrome/files``: the files
 the person picked for a page's file field.
 
 Every one: this machine only (`is_local`), this app's own page only
 (`ws_origin_ok`, X-Fused), the Browser switch on, and the window's token —
-128 bits the shell document made. The LAN and tailnet listener forwards none
+128 bits the shell document made, sent as the socket's subprotocol (the
+upload's `X-Fused-Window`), never in an address: those are logged. The LAN and tailnet listener forwards none
 of them (lan.py's allow-lists).
 """
 from __future__ import annotations
@@ -35,13 +36,15 @@ router = APIRouter()
 #: a frozen tab never makes the server hold a stream.
 MAX_QUEUED = 256
 MAX_INPUT = 2 * 1024 * 1024
+TOKEN_PROTOCOL = "fused."
 _VIEW_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _UNSAFE = re.compile(r'[/\\\x00-\x1f:*?"<>|]')
 
 
 async def _admit(ws: WebSocket) -> str | None:
     """The window token of a socket that may stay, else None (closed)."""
-    token = ws.query_params.get("w") or ""
+    offered = (ws.headers.get("sec-websocket-protocol") or "").strip()
+    token = offered.removeprefix(TOKEN_PROTOCOL) if offered.startswith(TOKEN_PROTOCOL) else ""
     if bc.is_local(ws) and ws_origin_ok(ws) and prefs.browser_enabled() and bc.TOKEN_RE.fullmatch(token):
         return token
     await ws.close(code=1008)
@@ -102,7 +105,7 @@ async def api_chrome_host(ws: WebSocket):
     if not await asyncio.to_thread(bc.available):
         await ws.close(code=1008)
         return
-    await ws.accept()
+    await ws.accept(subprotocol=TOKEN_PROTOCOL + token)
     out: asyncio.Queue = asyncio.Queue()
     send = _sender(out)
     port = (ws.scope.get("server") or (None, None))[1] or ws.url.port or 80
@@ -125,7 +128,7 @@ async def api_chrome_view(ws: WebSocket):
     if not _VIEW_RE.match(vid) or token not in bc.HOST.windows:
         await ws.close(code=1008)
         return
-    await ws.accept()
+    await ws.accept(subprotocol=TOKEN_PROTOCOL + token)
     out: asyncio.Queue = asyncio.Queue()
     viewer = bc.Viewer(_sender(out))
 
@@ -145,8 +148,9 @@ async def api_chrome_view(ws: WebSocket):
 
 
 @router.post("/api/browser/chrome/files")
-async def api_chrome_files(request: Request, w: str = "", v: str = "", key: str = "",
-                           x_fused: str | None = Header(default=None)):
+async def api_chrome_files(request: Request, v: str = "", key: str = "",
+                           x_fused: str | None = Header(default=None),
+                           x_fused_window: str | None = Header(default=None)):
     """The picked files (multipart, ``file``), kept in a folder of their own
     until the tab closes: a page's file field takes a path, and the person's
     browser never tells one."""
@@ -157,6 +161,7 @@ async def api_chrome_files(request: Request, w: str = "", v: str = "", key: str 
         return _error("This computer only.", 403)
     if not prefs.browser_enabled():
         return _error(OFF, 409)
+    w = x_fused_window or ""
     if not bc.TOKEN_RE.fullmatch(w) or w not in bc.HOST.windows:
         return _error("No such window.", 404)
     folder = tempfile.mkdtemp(prefix="fused-tab-files-")

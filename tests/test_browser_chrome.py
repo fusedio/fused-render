@@ -170,14 +170,14 @@ def _client(base="http://127.0.0.1:1777", peer="127.0.0.1"):
 ORIGIN = {"origin": "http://127.0.0.1:1777", "host": "127.0.0.1:1777"}
 
 
-def _refused(client, path, headers):
+def _refused(client, path, headers, token=TOKEN):
     with pytest.raises(WebSocketDisconnect) as e:
-        with client.websocket_connect(path, headers=headers):
+        with client.websocket_connect(path, headers=dict(headers), subprotocols=["fused." + token]):
             pass
     return e.value.code
 
 
-@pytest.mark.parametrize("path", ["/api/browser/chrome/host?w=" + TOKEN, "/api/browser/chrome/view?v=w1&w=" + TOKEN])
+@pytest.mark.parametrize("path", ["/api/browser/chrome/host", "/api/browser/chrome/view?v=w1"])
 def test_the_sockets_refuse_everyone_but_this_machines_shell(home, monkeypatch, path):
     monkeypatch.setitem(bc.HOST.windows, TOKEN, None) if "view" in path else None
     lan = {"origin": "http://192.168.1.4:1777", "host": "192.168.1.4:1777"}
@@ -185,27 +185,27 @@ def test_the_sockets_refuse_everyone_but_this_machines_shell(home, monkeypatch, 
     assert _refused(_client(), path, lan) == 1008                                # not this machine's name
     assert _refused(_client(), path, {**ORIGIN, "origin": "https://evil.example"}) == 1008
     assert _refused(_client(), path, {"host": "127.0.0.1:1777"}) == 1008          # no page at all
-    assert _refused(_client(), path.replace(TOKEN, "short"), ORIGIN) == 1008
+    assert _refused(_client(), path, ORIGIN, token="short") == 1008
     prefs.write_pref(prefs.BROWSER_KEY, False)
     assert _refused(_client(), path, ORIGIN) == 1008
 
 
 def test_a_view_needs_its_windows_token(home):
-    assert _refused(_client(), "/api/browser/chrome/view?v=w1&w=" + "b" * 32, ORIGIN) == 1008
+    assert _refused(_client(), "/api/browser/chrome/view?v=w1", ORIGIN, token="b" * 32) == 1008
 
 
 def test_the_host_socket_speaks_the_native_protocol(home):
-    with _client().websocket_connect("/api/browser/chrome/host?w=" + TOKEN, headers=ORIGIN) as ws:
+    with _client().websocket_connect("/api/browser/chrome/host", headers=dict(ORIGIN), subprotocols=["fused." + TOKEN]) as ws:
         ws.send_text(json.dumps({"op": "hello", "v": 1, "keys": []}))
         assert ws.receive_json() == bp.hello_event(True, True)
     assert TOKEN not in bc.HOST.windows
 
 
 def test_the_upload_refuses_the_same_people(home):
-    path = f"/api/browser/chrome/files?w={TOKEN}&v=w1&key=files"
+    path = "/api/browser/chrome/files?v=w1&key=files"
     files = {"file": ("a.txt", b"x")}
     assert _client().post(path, files=files).status_code == 403
-    ok = {"X-Fused": "1"}
+    ok = {"X-Fused": "1", "X-Fused-Window": TOKEN}
     assert _client(peer="192.168.1.9").post(path, files=files, headers=ok).status_code == 403
     assert _client().post(path, files=files, headers=ok).status_code == 404
     prefs.write_pref(prefs.BROWSER_KEY, False)

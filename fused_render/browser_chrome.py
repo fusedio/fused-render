@@ -669,9 +669,7 @@ class Page:
             self.call("Fetch.continueWithAuth", {"requestId": ask["request"], "authChallengeResponse": answer},
                       session=ask["session"])
         elif kind == "files":
-            self._give_files(ask, [])
-        elif kind == "permission":
-            ask["done"](ok)
+            pass  # nothing picked: the field keeps what it had
         elif kind != "external":  # alert, confirm, prompt, beforeunload (an external link opens in the viewer)
             text = msg.get("text")
             params = {"accept": ok or kind == "alert"}
@@ -761,10 +759,8 @@ class Page:
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
         self.url = dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
-        self.title = ""
-        for key, ask in list(self.asks.items()):
-            if ask["kind"] not in ("permission",):
-                self.unask(key)
+        for key in list(self.asks):
+            self.unask(key)
         # A hop to another site is another renderer: what is told once per
         # renderer is told again.
         if self.shown:
@@ -809,6 +805,8 @@ class Page:
             # The blank page a tab may start on is no page to go back to.
             first = 1 if entries and entries[0].get("url") in ("", "about:blank") else 0
             self.back, self.forward = at > first, at + 1 < len(entries)
+            if at < len(entries) and not self.failed:
+                self.title = str(entries[at].get("title") or "")
             self.tabs.view_changed(self.vid)
 
         self.tabs.view_changed(self.vid)
@@ -1090,6 +1088,12 @@ class ChromeTabs(BrowserTabs):
     def __init__(self, host: "Host", token: str, send) -> None:
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
         self.token, self.send, self.dpr = token, send, 1.0
+        self._fresh = False
+
+    def message(self, body) -> None:
+        super().message(body)
+        if isinstance(body, str) and '"hello"' in body[:40]:
+            self._fresh = self.enabled
 
     def _emit(self, detail: dict) -> bool:
         self.send(detail)
@@ -1097,6 +1101,16 @@ class ChromeTabs(BrowserTabs):
 
     def _sync(self, msg: dict) -> None:
         self.dpr = min(5.0, max(0.5, msg["dpr"] or 1.0))
+        if self._fresh:
+            # The first state after a hello: a window whose socket dropped
+            # comes back with all its tabs, those that were popups too. Their
+            # pages went with the socket, so they are made again, not adopted
+            # (the controller would close them).
+            self._fresh = False
+            for spec in msg["views"]:
+                if bp.is_native_id(spec["id"]) and spec["url"] and spec["id"] not in self._views:
+                    self._popup_seq = max(self._popup_seq, int(spec["id"][1:]))
+                    self._create(spec["id"], spec["url"], spec.get("profile"))
         super()._sync(msg)
 
 
