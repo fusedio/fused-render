@@ -45,6 +45,18 @@ def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Head
         return _error(str(exc), exc.status)
 
 
+@router.post("/api/browser/listen/voices/forget")
+def api_browser_listen_voices_forget(x_fused: str | None = Header(default=None)):
+    """Settings' "Forget all voices" (D1790): every profile's saved voice
+    signatures go, and open calls drop what they learnt."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_voices
+
+    return {"forgotten": browser_voices.forget_all()}
+
+
 @router.get("/api/browser/actions")
 def api_browser_actions():
     """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:

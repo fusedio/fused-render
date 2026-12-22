@@ -15670,3 +15670,21 @@ nothing of this section is drawn.
   can’t share your screen" with Open System Settings / Not Now. A grant
   counts from the next launch. While a share is live the tab wears a red
   outline, "Sharing your screen"; the page's own Stop ends it (D1785).
+- **BT-33 Listen remembers voices.** "Remember voices across calls"
+  (Preferences, under "Listen to calls in browser tabs"; off by default:
+  a voice signature is other people's biometric data). While a tab listens,
+  the stretches where the page names ONE speaker (BT-26) teach that
+  person's voice signature: a short vector of how they sound (numpy MFCC
+  statistics over at least 20 s of their voiced speech, computed on this
+  Mac, no model, never audio). An "Others" line the page did not name takes
+  the nearest known voice when it is close enough, else "Speaker 1",
+  "Speaker 2"… for this call; the live view can name a known voice before
+  the page marks them, and its Details say "voices known: N". With the
+  preference ON, signatures are saved per browser profile in
+  `<Profile>/calls/voices.json` ({name, vector, seconds, first, last,
+  site}, plus an `aliases` map the person may edit: "Speaker 1" -> a name)
+  and read in later calls; OFF, nothing is written or read and signatures
+  live only in that call's memory. "Forget all voices" (beside the switch)
+  removes every profile's file and what open calls learnt; a profile's
+  "Clear site data" and deleting the profile remove its file too. Names
+  from the page never depend on this preference. (D1790)

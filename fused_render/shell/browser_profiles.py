@@ -705,6 +705,13 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
             entry.pop("reset", None)
         _write_registry(reg)
         _forget_permissions(row["id"])
+        try:
+            # Clear site data takes the voices remembered in this profile too (D1790).
+            from fused_render import browser_voices
+
+            browser_voices.forget_profile(row["path"])
+        except Exception:  # noqa: BLE001
+            logger.warning("browser: could not forget the voices of %s", row["id"], exc_info=True)
         return {"reset": row["id"], "store": status}, None, 200
 
 

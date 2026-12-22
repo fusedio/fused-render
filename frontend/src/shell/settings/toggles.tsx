@@ -12,6 +12,8 @@ import {
   putBrowserLearnEnabled,
   putBrowserPillsEnabled,
   putBrowserListenEnabled,
+  putBrowserListenVoicesEnabled,
+  forgetListenVoices,
   putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -376,6 +378,33 @@ export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
 /** "Listen to calls in browser tabs" (D1781): off unless switched on. */
 export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
+}
+
+/** "Remember voices across calls" (D1790): off unless switched on; "Forget
+ *  all voices" removes every saved signature at once, on or off. */
+export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps) {
+  const [forgot, setForgot] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const forget = () => {
+    setForgot("busy");
+    forgetListenVoices().then(
+      () => setForgot("done"),
+      () => setForgot("failed"),
+    );
+  };
+  return (
+    <PrefToggleRow
+      id="browser-listen-voices"
+      checked={prefs.browser_listen_voices?.enabled === true}
+      put={putBrowserListenVoicesEnabled}
+      onChange={onChange}
+      status={forgot === "done" ? "Every saved voice is forgotten." : forgot === "failed" ? "The voices could not be forgotten. Try again." : undefined}
+      controlLead={
+        <Button variant="outline" size="sm" disabled={forgot === "busy"} onClick={forget}>
+          Forget all voices
+        </Button>
+      }
+    />
+  );
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {
