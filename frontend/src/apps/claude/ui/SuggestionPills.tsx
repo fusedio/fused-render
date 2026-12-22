@@ -1,4 +1,4 @@
-// SUGGESTION PILLS (SPEC §58 BT-25, D1763): one row of short prompts above
+// SUGGESTION PILLS (SPEC §58 BT-25, D1780): one row of short prompts above
 // the panel chat's composer — on a web tab, what fits the page (the old quick
 // actions, D1748, are this row now); on a new chat with no site or on a tab's
 // start page, what this person usually does. A click sends the pill's prompt

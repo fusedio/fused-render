@@ -520,8 +520,9 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 def browser_tabs_enabled() -> bool:
     """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
     instead of the default browser — default off (opt-in). It only does
-    anything in the macOS app's Chromium windows; everywhere else links open
-    as before. Only a stored ``true`` turns it on."""
+    anything in the macOS app's Chromium windows and the Linux app's native
+    windows; everywhere else links open as before. Only a stored ``true``
+    turns it on."""
     return read_prefs().get("browser_tabs_enabled") is True
 
 
@@ -533,7 +534,7 @@ def browser_learn_enabled() -> bool:
 
 
 def browser_pills_enabled() -> bool:
-    """Whether the panel chat shows suggestion pills (D1763, "Suggestion
+    """Whether the panel chat shows suggestion pills (D1780, "Suggestion
     pills"): default on; only a stored ``false`` turns it off. Effective only
     while Browser tabs is on."""
     return read_prefs().get("browser_pills_enabled") is not False
@@ -1344,10 +1345,12 @@ def _prefs_response() -> dict:
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Web links as browser tabs (`browser_tabs_enabled`; off by default).
-        "browser_tabs": {"enabled": browser_tabs_enabled()},
+        # `linux`: this Linux app shows native windows, which draw the tabs'
+        # pages as web views of their own (no Chromium engine to wait for).
+        "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
-        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1763).
+        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1780).
         "browser_pills": {"enabled": browser_pills_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
@@ -1446,6 +1449,17 @@ def _chromium_windows_state() -> dict:
     stale = count(target) if count is not None else 0
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _browser_tabs_on_linux() -> bool:
+    """Whether Browser tabs can run here as the Linux window host's web
+    views: a Linux app whose native windows are in use."""
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return False
+    state = _native_windows_state()
+    return bool(state["available"] and state["enabled"])
 
 
 def _native_windows_state() -> dict:

@@ -149,8 +149,9 @@ describe("profiles (D1741)", () => {
   test("native's hello says whether it keeps profiles apart", () => {
     const { ctl } = harness([]);
     expect(ctl.profilesNative()).toBeNull();
-    ctl.onNative({ type: "hello", v: 1, profiles: true });
+    ctl.onNative({ type: "hello", v: 1, profiles: true, pick: true });
     expect(ctl.profilesNative()).toBe(true);
+    expect(ctl.pickNative()).toBe(true);
     ctl.dispose();
   });
 });
@@ -244,6 +245,9 @@ describe("a page and its view", () => {
     ctl.send("w1", { op: "shot", n: 3 });
     ctl.send("w1", { op: "shot", n: -1 });
     ctl.send("w1", { op: "shot", n: 1.5 });
+    ctl.send("w1", { op: "pick", n: 2, x: 10, y: 20.5, w: 800 });
+    ctl.send("w1", { op: "pick", n: 2, x: 10, y: NaN, w: 800 });
+    ctl.send("w1", { op: "pick", n: 2, x: 10, y: 20, w: 0 });
     ctl.external("https://b.org/");
     ctl.external("file:///x");
     expect(posted).toEqual([
@@ -252,6 +256,7 @@ describe("a page and its view", () => {
       { op: "nav", id: "w1", do: "zoom_in" },
       { op: "focus", id: "w1" },
       { op: "shot", id: "w1", n: 3 },
+      { op: "pick", id: "w1", n: 2, x: 10, y: 20.5, w: 800 },
       { op: "external", url: "https://b.org/" },
     ]);
     ctl.dispose();

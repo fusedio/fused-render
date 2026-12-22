@@ -110,13 +110,30 @@ describe("combos", () => {
     expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
     // Never twice.
     expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"]);
+    // Off a Mac the shell's combos are Control's.
+    expect(helloKeys(null, false)).toEqual(["ctrl+t", "ctrl+w", "ctrl+l", "ctrl+shift+m", "ctrl+y", "ctrl+k"]);
   });
 });
 
 describe("parseBrowserNativeEvent", () => {
+  test("a pick's element is bounded, or null", () => {
+    const el = { id: "x", path: "", tag: "p", text: "t".repeat(200), rect: [0, 0, 1, 1] };
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el })).toMatchObject({ el: { text: "t".repeat(80) } });
+    for (const bad of [null, "x", { ...el, id: "", path: "" }, { ...el, tag: "" }, { ...el, rect: [0, 0, 1] }, { ...el, rect: [0, 0, 1, "1"] }, { ...el, rect: [0, 0, 1, NaN] }]) {
+      expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el: bad })).toEqual({ type: "pick", id: "w3", n: 1, el: null });
+    }
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", el })).toBeNull();
+  });
+
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null });
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, pick: false });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, pick: true })).toEqual({ type: "hello", v: 1, profiles: true, pick: true });
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 4, el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] } })).toEqual({
+      type: "pick",
+      id: "w3",
+      n: 4,
+      el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] },
+    });
     expect(parseBrowserNativeEvent({ type: "state", id: "w3", url: "https://a.b/", title: "A", loading: true, back: false, forward: true })).toEqual({
       type: "state",
       id: "w3",
@@ -201,6 +218,6 @@ describe("the boot decision", () => {
     await Promise.resolve();
     expect(browserHelloSent()).toBe(true);
     expect(ran).toBe(1);
-    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", expect.any(String)] }]);
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: [...helloKeys(null).slice(0, 5), expect.any(String)] }]);
   });
 });

@@ -1,4 +1,4 @@
-"""Suggestion pills (fused_render/browser_pills.py, D1763 / SPEC BT-25).
+"""Suggestion pills (fused_render/browser_pills.py, D1780 / SPEC BT-25).
 
 Every path is under tmp_path: the workspace (profile folders and their site
 files), the app home and the per-session stores. No model is ever called:

@@ -231,7 +231,7 @@ import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
-import { pillTargetOf } from "./ui/pills-lib";
+import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -5883,17 +5883,18 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
-  // SUGGESTION PILLS (D1763; the web tab's quick actions of D1748 are this
-  // row): in the panel's Claude chat (the one with the browser tools), with
+  // SUGGESTION PILLS (D1780; the web tab's quick actions of D1748 are this
+  // row): in the panel's chat whose agent has the browser tools
+  // (`hasBrowserTools`, D1765), with
   // browser profiles live, while this chat is on screen with a composer (not
   // a hidden seat, not a compact tile) — on the home and in a chat whose
   // folder is the web tab's profile (the page's pills; a start page's are a
   // new chat's), and on a new chat's home with no web tab (the person's
   // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
-  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && chatBackend === "claude");
+  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
   const pillTarget =
-    !props.seatHidden && !compact && chatBackend === "claude" && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
+    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
@@ -8572,7 +8573,7 @@ function ChatBody(props: ChatBodyProps) {
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
-            // One-tap prompts: the web tab's page, else the person's patterns (D1763).
+            // One-tap prompts: the web tab's page, else the person's patterns (D1780).
             {...(pillTarget
               ? { actionsRow: <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} /> }
               : {})}

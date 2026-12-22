@@ -2804,7 +2804,7 @@ a.hw-more:hover {
   cursor: not-allowed;
 }
 
-/* Suggestion pills (D1763; the web tab's quick actions, D1748): the sample
+/* Suggestion pills (D1780; the web tab's quick actions, D1748): the sample
    chips' row above a chat's composer. With no pills there is no row at all. */
 .home-composer-samples.c-web-actions {
   justify-content: flex-start;

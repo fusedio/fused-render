@@ -1,4 +1,4 @@
-"""SUGGESTION PILLS above the panel chat's composer (SPEC §58 BT-25, D1763).
+"""SUGGESTION PILLS above the panel chat's composer (SPEC §58 BT-25, D1780).
 
 One row of short prompts, each run as a message when clicked. Two modes:
 
@@ -191,7 +191,7 @@ def clean_title(title: str, url: str = "") -> str:
 
 def refine_input(site: str, title: str, kind: str, url: str,
                  clicks: list | None = None, chat_titles: list | None = None) -> dict:
-    """EVERYTHING the background model is shown, and nothing else (D1763):
+    """EVERYTHING the background model is shown, and nothing else (D1780):
     site key, cleaned title, page kind, path shape + query names, past pill
     clicks and web chat titles on this site."""
     from fused_render.shell import browser_sites
@@ -646,7 +646,7 @@ _WORKER: dict = {"thread": None}
 
 
 def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
-    # The app's own small-call client, as the tool-risk check uses it (D1763).
+    # The app's own small-call client, as the tool-risk check uses it (D1780).
     from fused_render.permission_risk import _fused_ai
 
     return _fused_ai().text(prompt, model="haiku", effort="low",

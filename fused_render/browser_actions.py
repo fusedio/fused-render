@@ -161,7 +161,7 @@ def for_tab_on_screen(parts: bool = False) -> dict:
     """`{kind, actions}` for the browser tab on screen; no actions with no
     page. With `parts`, also its `site`, `title`, and the person's and the
     expert's actions apart (`person`, `expert`) for the suggestion pills
-    (`browser_pills`, D1763). Server thread."""
+    (`browser_pills`, D1780). Server thread."""
     from fused_render import browser_drive as drive
     from fused_render import browser_policy as bp
     from fused_render import browser_views

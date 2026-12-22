@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_HELD, pillsKey, pillsOf, pillsUrl, pillTargetOf, settlePills, type Pill } from "./pills-lib";
+import { hasBrowserTools, MAX_HELD, pillsKey, pillsOf, pillsUrl, pillTargetOf, settlePills, type Pill } from "./pills-lib";
 
 const pill = (label: string): Pill => ({ label, icon: "spark", prompt: "do " + label, source: "model" });
 
-describe("suggestion pills (D1763)", () => {
+describe("suggestion pills (D1780)", () => {
   test("keeps well-formed pills, no repeats, at most five", () => {
     const rows = [pill("A"), { label: 3 }, pill("a"), pill("B"), { label: "C", prompt: "" }, pill("C"), pill("D"), pill("E"), pill("F")];
     expect(pillsOf({ pills: rows }).map((p) => p.label)).toEqual(["A", "B", "C", "D", "E"]);
@@ -39,5 +39,9 @@ describe("suggestion pills (D1763)", () => {
     expect(pillsUrl({ url: "https://a.com/x?q=1", profile: "bp_1", start: true, site: null }, true)).toBe(
       "/api/browser/pills?url=https%3A%2F%2Fa.com%2Fx%3Fq%3D1&profile=bp_1&start=1&live=1",
     );
+  });
+
+  test("only agents with the browser tools draw pills (D1765)", () => {
+    expect(["claude", "copilot", "cursor", "codex", "gemini", "opencode"].filter(hasBrowserTools)).toEqual(["claude", "copilot", "cursor"]);
   });
 });

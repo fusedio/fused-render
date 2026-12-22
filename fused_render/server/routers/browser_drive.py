@@ -44,7 +44,7 @@ def api_browser_actions():
 @router.get("/api/browser/pills")
 def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: int = 0):
     """`{mode, pills: [{label, icon, prompt, source}], kind}`: the panel
-    chat's suggestion pills (`browser_pills`, D1763). From local sources only
+    chat's suggestion pills (`browser_pills`, D1780). From local sources only
     (a few ms) unless `live=1`, which also asks the browser tab on screen.
     `url` empty = a new chat with no site; `profile` empty = every profile."""
     from fused_render import browser_pills

@@ -1288,6 +1288,12 @@ export default function WorkspaceHost({
       if (url && !openInNewTab(url)) open(url, { newTab: true });
       return false;
     }
+    // A URL typed into Cmd+K opens a browser tab on it (not a blank page): the
+    // view offers `weburl` with the raw address; the browser page is built here.
+    if (row.kind === "weburl" && row.url) {
+      open(browserPageUrl(row.url, { profile: profileOf(location.href) }), { newTab: true });
+      return false;
+    }
     // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
     // Skills, Claude Code, Templates) opens the settings modal on it, as the
     // settings menu does, never a blank tab.

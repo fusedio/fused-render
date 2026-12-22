@@ -218,6 +218,14 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
+  test("Browser tabs on Linux: drawn alone, with no Chromium engine row, when native windows are in use", () => {
+    const linux = ctx({}, { browser_tabs: { enabled: false, linux: true } } as unknown as Partial<Prefs>);
+    const rows = sectionsOf(visibleSettings(linux), "features")[0].entries.map((e) => e.id);
+    expect(rows).toEqual(["browser-tabs"]);
+    const none = ctx({}, { browser_tabs: { enabled: false, linux: false } } as unknown as Partial<Prefs>);
+    expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser-tabs");
+  });
+
   test("Experimental flags: one card, each row only when available; Tasks on the left and its inbox are not switches (D1686)", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
@@ -232,7 +240,7 @@ describe("visibility", () => {
     expect(drawn(engine(true, "missing"))).toEqual(["chromium-windows"]);
     expect(drawn(engine(false, "ready"))).toEqual(["chromium-windows"]);
     expect(searchableSettings(on).map((s) => s.id)).toContain("browser-tabs");
-    // "Learn from my browsing" (D1747) and "Suggestion pills" (D1763) stand under Browser tabs, drawn only while it is on.
+    // "Learn from my browsing" (D1747) and "Suggestion pills" (D1780) stand under Browser tabs, drawn only while it is on.
     const tabsOn = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } }, browser_tabs: { enabled: true } } as unknown as Partial<Prefs>);
     expect(drawn(tabsOn)).toEqual(["chromium-windows", "browser-tabs", "browser-learn", "browser-pills"]);
     // Browser tabs on but the engine not ready: neither row is drawn.

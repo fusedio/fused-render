@@ -1722,10 +1722,10 @@ export interface Prefs {
   canvas_shot?: { slow_fallback: boolean };
   // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
   // default). Optional: absent (older server) reads as off.
-  browser_tabs?: { enabled: boolean };
+  browser_tabs?: { enabled: boolean; linux?: boolean };
   // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
   browser_learn?: { enabled: boolean };
-  // Suggestion pills above the panel chat's composer (`browser_pills_enabled`, D1763; on by default).
+  // Suggestion pills above the panel chat's composer (`browser_pills_enabled`, D1780; on by default).
   browser_pills?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
@@ -2331,7 +2331,7 @@ export function putBrowserLearnEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_learn_enabled: enabled });
 }
 
-/** "Suggestion pills" (`browser_pills_enabled`, D1763). */
+/** "Suggestion pills" (`browser_pills_enabled`, D1780). */
 export function putBrowserPillsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_pills_enabled: enabled });
 }
