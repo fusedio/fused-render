@@ -163,6 +163,7 @@ def test_bots_eval_runs_unchanged_over_the_adapter():
 # ---- the route ------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_route_needs_the_fused_header(tmp_path):
     from fastapi.testclient import TestClient
 

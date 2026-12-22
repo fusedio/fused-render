@@ -47,10 +47,7 @@ def _on():
 
 
 def test_switch_off_lists_nothing_and_refuses_writes(client, tmp_path):
-    r = client.get("/api/browser/profiles")
-    assert r.status_code == 200
-    assert r.json() == {"supported": False, "restart": False, "default": None, "last_used": None,
-                        "profiles": []}
+    assert client.get("/api/browser/profiles").status_code == 409
     assert not (tmp_path / "Fused" / "browser").exists()
     for method, url, body in (("post", "/api/browser/profiles", {"name": "W"}),
                               ("post", "/api/browser/visit", {"url": "https://a.com/"}),

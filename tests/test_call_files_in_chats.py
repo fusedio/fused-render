@@ -9,6 +9,7 @@ other tool suites use, against a stub origin."""
 import json
 import os
 
+import pytest
 from test_browser_drive import _agent
 from test_claude_terminal_tools import _call, _server
 
@@ -143,7 +144,8 @@ def test_calls_list_may_run_in_a_read_only_breakout():
     assert "mcp__fused_render__calls_list" in ps._BREAKOUT_READ_MCP
 
 
-def test_the_calls_route_lists_with_browser_tabs_off(monkeypatch, tmp_path):
+@pytest.mark.usefixtures("browser_switch_on")
+def test_the_calls_route_lists_paths_only(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app

@@ -15025,6 +15025,11 @@ Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
 (D1801): Browser turns on, together, the tabs, the Chromium engine for new
 windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
 BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+OFF MEANS ABSENT (D1803): every `/api/browser/*` route answers 409, the model
+is offered no browser or call tool and no word of them, nothing runs or is
+written, and what is on disk shows as plain files and folders (a `.fusedsite`
+is text, an old chat's call line keeps its file links only). Web tabs and pins
+are dropped from the strip and the shipped Browser expert from every list.
 Under it, drawn only while it is on, only "Remember voices across calls"
 (BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
 a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS

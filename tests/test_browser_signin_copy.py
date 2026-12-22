@@ -389,13 +389,13 @@ def test_copy_never_logs_or_answers_a_value(client, fake_engine, monkeypatch, ca
 def test_route_refusals(client, monkeypatch):
     pid = "bp_000000000000"
     url = f"/api/browser/profiles/{pid}/copy-signins"
-    assert client.post(url, json={"kind": "chrome", "id": "Default"}).status_code == 403
-    r = client.post(url, json={"kind": "nope", "id": "x"}, headers=H)
-    assert r.status_code == 400 and r.json() == {"error": "Pick a Chrome profile or a bot browser to copy from."}
     r = client.post(url, json={"kind": "chrome", "id": "Default"}, headers=H)
     assert r.status_code == 409 and r.json() == {"error": "The browser is off (Settings → Experimental flags → Browser)."}
     target = _live()
     url = f"/api/browser/profiles/{target['id']}/copy-signins"
+    assert client.post(url, json={"kind": "chrome", "id": "Default"}).status_code == 403
+    r = client.post(url, json={"kind": "nope", "id": "x"}, headers=H)
+    assert r.status_code == 400 and r.json() == {"error": "Pick a Chrome profile or a bot browser to copy from."}
     # This test process is no desktop app: the real gate answers.
     r = client.post(url, json={"kind": "chrome", "id": "Default"}, headers=H)
     assert r.status_code == 409 and "desktop app" in r.json()["error"]
@@ -433,6 +433,7 @@ def test_a_failed_read_answers_a_plain_sentence_without_its_details(client, monk
     assert r.status_code == 409 and r.json() == {"error": "The sign-ins could not be read from there."}
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_sources_route(client, monkeypatch):
     monkeypatch.setattr(bsc._botmod(), "chrome_profiles", lambda: [{"dir": "Default", "name": "Me", "email": ""}])
     assert client.get("/api/browser/signin-sources").status_code == 403  # guarded: no X-Fused
@@ -448,6 +449,7 @@ def test_decrypt_v10_skips_a_malformed_blob_without_raising():
     assert bsc._decrypt_v10(b"v10" + b"\x01\x02\x03", FAKE_KEY, ".x.com") is None
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_copy_sitedata_route_is_gated(client):
     r = client.post("/api/browser/profiles/bp_000000000000/copy-sitedata",
                     headers=H, json={"kind": "chrome", "id": "Default", "items": ["history"]})

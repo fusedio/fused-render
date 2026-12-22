@@ -254,10 +254,11 @@ def test_clearing_history_forgets_the_pills(client):
 
 
 def test_off_with_the_browser_switch_off(client):
-    assert client.get("/api/browser/pills").json()["pills"] == []
+    assert client.get("/api/browser/pills").status_code == 409
     _profile()
     prefs.write_pref("browser_enabled", False)
-    body = client.get("/api/browser/pills").json()
+    assert client.get("/api/browser/pills").status_code == 409
+    body = bpl.answer("https://a.example/", None, False, False)
     assert body["pills"] == [] and body.get("off") is True
 
 

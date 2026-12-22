@@ -1307,6 +1307,7 @@ def test_signatures_never_reach_the_transcript_notes_events_or_logs(voices, capl
         assert not [n for n in needles if n in text], where
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_the_voices_switch_alone_is_saved_default_off_and_its_routes(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 

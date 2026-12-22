@@ -786,7 +786,8 @@ def _work() -> None:
                 return
             key, inp = _QUEUE.pop(0)
             _ASKED.append(now)
-        refine_now(*key, inp)
+        if enabled():
+            refine_now(*key, inp)
         with _Q_LOCK:
             _PENDING.discard(key)
 
@@ -799,8 +800,20 @@ def refine_now(folder: str, site: str, kind: str, inp: dict) -> list[str]:
         labels = parse_labels(call_model(refine_prompt(inp), _SYSTEM, REFINE_TIMEOUT_S))
     except Exception:  # noqa: BLE001 — a failed refine leaves the local pills
         logger.debug("pill refine failed for %s", site, exc_info=True)
-    store_labels(folder, site, kind, labels)
+    if enabled():   # Browser went off meanwhile: nothing is written (D1803)
+        store_labels(folder, site, kind, labels)
     return labels
+
+
+def stop_if_disabled() -> bool:
+    """Browser went off: nothing more is asked (D1803)."""
+    if enabled():
+        return False
+    with _Q_LOCK:
+        for key, _inp in _QUEUE:
+            _PENDING.discard(key)
+        _QUEUE.clear()
+    return True
 
 
 def wait_idle(timeout: float = 5.0) -> None:

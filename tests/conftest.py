@@ -1273,3 +1273,12 @@ def _no_cursor_warm_spares(monkeypatch):
     `_defaults`) by accident: it spawns a host process. The spare tests turn
     it back on for themselves (`FUSED_CURSOR_PREWARM=1`)."""
     monkeypatch.setenv("FUSED_CURSOR_PREWARM", "0")
+
+
+@pytest.fixture
+def browser_switch_on(monkeypatch):
+    """The Experimental "Browser" switch on (D1801), for a test of the browser
+    family itself: off, none of it answers (D1803)."""
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr(prefs, "browser_enabled", lambda: True)

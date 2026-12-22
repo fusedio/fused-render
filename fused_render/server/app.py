@@ -51,6 +51,7 @@ from fused_render.server.common import (
 from fused_render.server.routers.apps import router as apps_router
 from fused_render.server.routers.app_api import router as app_api_router
 from fused_render.server.routers.background_apps import router as background_apps_router
+from fused_render.server import browser_gate
 from fused_render.server.routers.browser_drive import router as browser_drive_router
 from fused_render.server.routers.browser_profiles import router as browser_profiles_router
 from fused_render.server.routers.browser_signins import router as browser_signins_router
@@ -1005,6 +1006,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
         threading.Thread(target=_run_gc, name="project-venv-gc", daemon=True).start()
 
     app.exception_handler(Exception)(unhandled_exception)
+    browser_gate.install(app)
     # A route whose feature group is not installed: 503 + `missing_extra`
     # naming the extra (fused_render/extras.py).
     from fused_render import extras as _extras
@@ -1076,7 +1078,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # Recently closed tabs and windows (SPEC §56 WS-60).
     app.include_router(recently_closed_router)
     # Browser tab history for the address field's suggestions (SPEC §58 BT-14, D1740).
-    app.include_router(browser_history_router)
+    app.include_router(browser_history_router, dependencies=browser_gate.GATE)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.
     app.include_router(shell_calls.router)
@@ -1187,12 +1189,12 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # Browser profiles and domain files (routers/browser_profiles.py, D1741 /
     # D1742): which folder under <fused_dir>/browser/ is which profile, the
     # sites each one visited, and the chats started on a web tab. Writes are
-    # X-Fused guarded and inert while the Browser tabs switch is off.
-    app.include_router(browser_profiles_router)
+    # X-Fused guarded. Every browser router refuses while Browser is off (D1803).
+    app.include_router(browser_profiles_router, dependencies=browser_gate.GATE)
     # Copy sign-ins into a profile from Chrome or a bot browser (D1744).
-    app.include_router(browser_signins_router)
+    app.include_router(browser_signins_router, dependencies=browser_gate.GATE)
     # The chat drives the browser tab on screen (D1745).
-    app.include_router(browser_drive_router)
+    app.include_router(browser_drive_router, dependencies=browser_gate.GATE)
     # Uninstall (AF-15): off every list and, by the user's choice, off disk —
     # with or without the app's own `.fused/` data.
     app.include_router(app_uninstall_router)

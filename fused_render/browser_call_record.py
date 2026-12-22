@@ -183,6 +183,15 @@ SUFFIX = {"summarising": "Writing notes…", "saved": "", "pending": "Summary pe
           "notes-off": "Not summarised: meeting notes are off"}
 
 
+def _browser_on() -> bool:
+    try:
+        from fused_render.shell import prefs
+
+        return prefs.browser_enabled()
+    except Exception:  # noqa: BLE001 — unknown is off
+        return False
+
+
 def head(rec: dict) -> str:
     """The one line: "Call on <site> · <duration> · Transcript · Notes · <state>"."""
     started, ended = float(rec.get("started") or 0), float(rec.get("ended") or 0)
@@ -191,17 +200,19 @@ def head(rec: dict) -> str:
         parts.append(link("Transcript", rec["file"]))
     if rec.get("notes") and rec.get("state") in ("summarising", "saved", "pending"):
         parts.append(link("Notes", rec["notes"]))
+    browser_on = _browser_on()
     n = int(rec.get("answered") or 0)
     if n and rec.get("breakouts"):
-        parts.append("%d question%s answered \u00b7 [Open](fused:call-breakouts/%s)" % (
-            n, "" if n == 1 else "s", quote(str(rec.get("id") or ""), safe="")))
+        parts.append("%d question%s answered" % (n, "" if n == 1 else "s"))
+        if browser_on:   # its windows are Browser's: off, no dead control (D1803)
+            parts.append("[Open](fused:call-breakouts/%s)" % quote(str(rec.get("id") or ""), safe=""))
     todo = int(rec.get("todo") or 0)
     if todo:
         what = "%d thing%s you agreed to" % (todo, "" if todo == 1 else "s")
         parts.append(link(what, rec["notes"]) if rec.get("notes") and rec.get("state") in ("summarising", "saved", "pending")
                      else what)
     suffix = SUFFIX.get(rec.get("state") or "", "")
-    if suffix:
+    if suffix and (browser_on or rec.get("state") not in ("summarising", "pending")):   # nothing is on its way
         parts.append(suffix)
     return " · ".join(parts)
 

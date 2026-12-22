@@ -140,8 +140,11 @@ def test_get_with_a_profile_reads_only_that_profile(client):
     assert client.get("/api/browser/history", params={"profile": "../x"}).status_code == 400
 
 
-def test_not_live_the_global_file_is_used_exactly_as_before(client):
-    # The switch is off: a profile in the request is ignored, nothing is made.
+def test_waiting_for_a_restart_the_global_file_is_used(client, monkeypatch):
+    # The switch turned on mid-run: a profile in the request is ignored, nothing is made.
+    prefs.write_pref("browser_enabled", True)
+    monkeypatch.setitem(bp._ENGINE, "started", True)
+    monkeypatch.setitem(bp._ENGINE, "live", False)
     client.post("/api/browser/history/visit", json={"url": "https://a.example/"}, headers=H)
     body = client.get("/api/browser/history", params={"profile": "bp_0123456789ab"}).json()
     assert [v["url"] for v in body["visits"]] == ["https://a.example/"]

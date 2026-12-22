@@ -106,11 +106,12 @@ def opted_out() -> None:
 
 
 def enabled() -> bool:
-    """`browser_listen_voices_enabled` (default off). Read at each use."""
+    """`browser_listen_voices_enabled` (default off), under Browser (D1803:
+    Browser off, never read or written). Read at each use."""
     try:
         from fused_render.shell import prefs
 
-        return bool(prefs.browser_listen_voices_enabled())
+        return bool(prefs.browser_enabled() and prefs.browser_listen_voices_enabled())
     except Exception:  # noqa: BLE001 — unknown is off
         return False
 

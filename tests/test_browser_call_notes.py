@@ -282,6 +282,7 @@ def test_the_off_event_carries_the_calls_facts(monkeypatch):
     assert facts["speakers"] == ["Sina", "Ana"] and facts["lines"] == 3 and facts["last_t"] == 230.0
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_summarise_now_route_refuses_unknown_calls(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 

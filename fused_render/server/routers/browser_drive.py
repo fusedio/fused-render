@@ -98,8 +98,8 @@ def api_browser_listen_notes(body: dict = Body(default={}), x_fused: str | None 
 @router.get("/api/browser/calls")
 def api_browser_calls(limit: int = 20, query: str = "", x_fused: str | None = Header(default=None)):
     """The chat's `calls_list` tool (D1794, `browser_call_record.list_calls`):
-    recent calls across profiles, paths and facts only. Works with Browser
-    tabs off (the files remain). Loopback only, like the drive route."""
+    recent calls across profiles, paths and facts only. Loopback only, like
+    the drive route."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard

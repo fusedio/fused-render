@@ -359,6 +359,7 @@ def env(monkeypatch, tmp_path):
 
     bv = importlib.reload(bv)
     monkeypatch.setitem(sys.modules, "fused_render.browser_views", bv)
+    monkeypatch.setattr(bv, "_switch_on", lambda: True)   # Browser on; off: test_browser_off.py
 
     ns = _NSWindow()
     host = _View().initWithFrame_(_Rect(0, 0, 1280, 840))
@@ -1715,3 +1716,14 @@ def test_a_page_with_no_web_origin_gets_an_empty_answer(env):
     env.post(op="perm", id="w1", do="get")
     last = env.events("site-perms")[-1]
     assert last["site"] == "" and set(last["perms"].values()) == {"ask"}
+
+
+def test_browser_off_closes_every_tab_and_refuses_the_next_hello(env):
+    _hello(env)
+    env.sync({"id": "w1", "url": "https://example.com/"})
+    web = env.made[0]
+    env.monkeypatch.setattr(env.bv, "_switch_on", lambda: False)
+    env.bv.shut_down()
+    assert env.views.enabled is False and "closeBrowser" in web.calls
+    _hello(env)
+    assert env.views.enabled is False

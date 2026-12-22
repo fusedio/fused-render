@@ -496,6 +496,7 @@ def test_the_old_per_feature_keys_are_no_longer_written(monkeypatch, tmp_path, k
     assert key not in prefs.read_prefs()
 
 
+@pytest.mark.usefixtures("browser_switch_on")
 def test_the_route_acts_on_a_question(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
