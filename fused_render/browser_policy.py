@@ -485,6 +485,12 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
             "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
 
 
+def share_event(vid: str, on: bool) -> dict:
+    """A page of view ``vid`` shares the screen (``on``), or stopped: the
+    tab's sharing mark (D1785)."""
+    return {"type": "share", "id": vid, "on": bool(on)}
+
+
 def fail_event(vid: str, url, code, text) -> dict:
     return {"type": "fail", "id": vid, "url": _text(url, MAX_URL),
             "code": int(code) if isinstance(code, (int, float)) else 0,
@@ -581,9 +587,8 @@ def context_menu_title(identifier, title, *, link_url=None, image_url=None, medi
 
 
 #: What a permission prompt says, by the framework's permission kind. A kind
-#: not listed here is refused without asking. The engine reports a screen
-#: share (getDisplayMedia) as "screen" (FRChromiumView.mm
-#: `OnRequestMediaAccessPermission`, D1750).
+#: not listed here is refused without asking. A screen share (getDisplayMedia)
+#: is "screen": its question is asked by `BrowserViews.pick_screen` (D1785).
 _PERMISSION_WORDS = {
     "camera": "use your camera",
     "microphone": "use your microphone",
@@ -719,9 +724,12 @@ FAVICON_SCRIPT = (
 #: H.264 / AAC: an MP4 fails with "DEMUXER_ERROR_NO_SUPPORTED_STREAMS",
 #: measured), or a <source> that left its element with no playable source
 #: and whose type the element cannot play, or is MP4-family by its type or
-#: address (a bare "video/mp4" is a "maybe": the container is known). A media
-#: element's missing file ("Format error") is not one. It posts one fixed
-#: message per document; it reads no page text and keeps nothing.
+#: address (a bare "video/mp4" is a "maybe": the container is known) while
+#: the engine cannot play H.264 + AAC at all (asked by codec: the codec
+#: engine, D1761, can, so there a <source> MP4 that fails — a missing file,
+#: a network error — is no format line). A media element's missing file
+#: ("Format error") is not one. It posts one fixed message per document; it
+#: reads no page text and keeps nothing.
 MEDIA_SCRIPT = (
     "(function(){try{"
     "if(window.__fusedMediaWatch)return;"
@@ -729,6 +737,7 @@ MEDIA_SCRIPT = (
     "var told=false;"
     "function tell(){if(told)return;told=true;"
     "window.webkit.messageHandlers.%s.postMessage(JSON.stringify({media:'unsupported'}));}"
+    "var H264='video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"';"
     "function bad(m){var e=m.error;return !!e&&(e.code===3||e.code===4)"
     "&&/NO_SUPPORTED_STREAMS|NOT_SUPPORTED|nsupported/.test(e.message||'');}"
     "function check(el){"
@@ -736,8 +745,9 @@ MEDIA_SCRIPT = (
     "if(!(m instanceof HTMLMediaElement))return;"
     "setTimeout(function(){if(m.networkState!==3)return;"
     "var t=el.getAttribute('type')||'';"
-    "if((t&&m.canPlayType(t)==='')||/^(video|audio)\\/(mp4|quicktime|x-m4v)/i.test(t)"
-    "||/\\.(mp4|m4v|m4a|mov)([?#]|$)/i.test(el.src||''))tell();},0);return;}"
+    "var mp4=/^(video|audio)\\/(mp4|quicktime|x-m4v)/i.test(t)"
+    "||(!t&&/\\.(mp4|m4v|m4a|mov)([?#]|$)/i.test(el.src||''));"
+    "if((t&&m.canPlayType(t)==='')||(mp4&&m.canPlayType(H264)===''))tell();},0);return;}"
     "if(el instanceof HTMLMediaElement&&bad(el))tell();}"
     "document.addEventListener('error',function(ev){check(ev.target);},true);"
     "var all=document.querySelectorAll('video,audio');"

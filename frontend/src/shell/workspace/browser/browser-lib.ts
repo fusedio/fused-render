@@ -537,6 +537,10 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
  *  outline's caption (D1745). */
 export const DRIVEN_PHRASE = "A chat is using this tab";
 
+/** What a tab whose page shares the screen says of it: its strip outline's
+ *  caption (D1785). */
+export const SHARING_PHRASE = "Sharing your screen";
+
 /** One view the chat's browser tools drove: a call is running (or its short
  *  tail, `on`) and by which chat (D1745). */
 export interface DriveMark {

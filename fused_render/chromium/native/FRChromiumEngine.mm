@@ -308,13 +308,13 @@ static NSString *_Nullable FRRealPath(NSString *path) {
   // other host borrows the helper's.
   //
   // The sandbox adds a third: every helper's seatbelt policy lets it read
-  // the main bundle (Chromium's kParamBundlePath) and little else, and a
-  // helper loads the CEF framework only AFTER it has entered the sandbox
-  // (FRHelperMain.mm). So the main bundle must CONTAIN the engine dir: the
-  // shipped app does (Contents/Frameworks/FusedChromium); a non-.app host
-  // uses the nearest .app the engine dir sits in, and only failing that
-  // the helper's (whose policy then blocks the framework: sandboxed
-  // helpers die with "file system sandbox blocked open()").
+  // the browser process's own bundle (Chromium's kParamBundlePath) and
+  // little else, and a helper loads the CEF framework only AFTER it has
+  // entered the sandbox (FRHelperMain.mm). So that bundle must CONTAIN the
+  // engine dir (checked below): the shipped app does
+  // (Contents/Frameworks/FusedChromium). A non-.app host borrows the
+  // nearest .app the engine dir sits in for `main_bundle_path` only; that
+  // never widens what a sandboxed helper may read.
   NSString *mainBundle = [[NSBundle mainBundle] bundlePath];
   if (![mainBundle hasSuffix:@".app"]) {
     NSString *enclosing = nil;
@@ -328,17 +328,25 @@ static NSString *_Nullable FRRealPath(NSString *path) {
     mainBundle = enclosing ?: [engineDir stringByAppendingPathComponent:@"Fused Render Helper.app"];
   }
   CefString(&settings.main_bundle_path) = mainBundle.fileSystemRepresentation;
-  // A sandboxed helper whose main bundle does not contain the engine cannot
-  // load the framework, and a GPU process that cannot start is FATAL for
-  // the whole (Python) process. Such a host (a dev checkout's python) runs
-  // unsandboxed rather than not at all.
+  // A sandboxed helper whose readable bundle does not contain the engine
+  // cannot load the framework, and a GPU process that cannot start is FATAL
+  // for the whole (Python) process. Such a host (a dev checkout's python)
+  // runs unsandboxed rather than not at all.
+  // Chromium hands every sandboxed helper the BROWSER PROCESS's real main
+  // bundle ([NSBundle mainBundle], not `main_bundle_path`) as the one tree
+  // it may read (seatbelt param bundle-path). Measured 2026-12-22 (engine-by-os
+  // experiment): an engine in its own .app named as main_bundle_path, a
+  // symlink into the host bundle, or a non-.app host whose engine sits in some
+  // .app all start sandboxed helpers that cannot open the framework, and the
+  // GPU process failing is FATAL for the whole process. So the check is
+  // against that bundle only; anything else runs unsandboxed.
   if (!settings.no_sandbox) {
-    NSString *bundleReal = FRRealPath(mainBundle);
+    NSString *bundleReal = FRRealPath([[NSBundle mainBundle] bundlePath]);
     NSString *engineReal = FRRealPath(engineDir);
     if (!bundleReal || !engineReal ||
         ![engineReal hasPrefix:[bundleReal stringByAppendingString:@"/"]]) {
-      sandboxNote = [NSString stringWithFormat:@"the engine %@ is not inside the main bundle %@",
-                                               engineDir, mainBundle];
+      sandboxNote = [NSString stringWithFormat:@"the engine %@ is not inside the app bundle %@",
+                                               engineDir, [[NSBundle mainBundle] bundlePath]];
       settings.no_sandbox = 1;
     }
   }
