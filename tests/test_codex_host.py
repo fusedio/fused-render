@@ -1606,6 +1606,8 @@ def test_a_card_that_lets_codex_decide_gives_the_held_message_the_grant(start):
     assert [r["message"]["content"][0]["text"] for r in s.out() if r.get("type") == "user"
             and r["message"]["content"][0].get("type") == "text"] == ["one", "two"]
     os.kill(s.cli_pid(), 0)
+    left = subprocess.run(["pgrep", "-f", "--", s.log], capture_output=True, text=True).stdout.split()
+    assert left == [str(s.cli_pid())]                         # the one before is gone
     s.say("three")                                            # and it stays up: no launch per turn
     s.wait_results(3)
     assert _launches(s) == 2
