@@ -483,7 +483,6 @@ class GtkBrowserBackend:
         Gtk = self.tk.Gtk
         dialog = Gtk.MessageDialog(transient_for=self._win.window, modal=False,
                                    message_type=Gtk.MessageType.QUESTION, text=question)
-        dialog.format_secondary_text("If you allow it, try again on the page.")
         dialog.add_button("Don’t Allow", Gtk.ResponseType.CANCEL)
         dialog.add_button("Allow", Gtk.ResponseType.OK)
 
@@ -496,13 +495,18 @@ class GtkBrowserBackend:
 
     def _on_permission(self, vid: str, request) -> bool:
         kind = _permission_kind(request)
-        allowed = False
-        if kind is not None:
-            allowed = self.tabs.allow_permission(kind, self._origin_of(vid), vid)
-        if allowed:
-            request.allow()
-        else:
+        if kind is None:
             request.deny()
+            return True
+
+        def done(allowed: bool) -> None:
+            if allowed:
+                request.allow()
+            else:
+                request.deny()
+
+        # True keeps the request open: it is answered when the reader does.
+        self.tabs.decide_permission(kind, self._origin_of(vid), vid, done)
         return True
 
     def _origin_of(self, vid: str):

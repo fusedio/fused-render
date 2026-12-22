@@ -200,7 +200,7 @@ the default browser; toggling the preference closes/re-enables windows; killing
 the host mid-session degrades to tabs; behaviour on Ubuntu 24.04, Omarchy and a
 machine with no WebKitGTK; the AppImage build and its `import gi` smoke in CI.
 
-## Browser tabs in the window host (D1748)
+## Browser tabs in the window host (D1752)
 
 SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
 (`browser_policy.py`), so the frontend is unchanged.
@@ -222,8 +222,8 @@ SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
   a per-window nonce; the host drops messages without it.
 - **Profiles (BT-15).** One WebContext per profile, with its own cookie store
   under the state dir.
-- **Not on Linux.** The chat's browser tools, the Browser expert and
-  "Watch me" (they need the Chromium engine's DevTools).
+- **Not on Linux.** The chat's browser tools, the Browser expert, quick actions,
+  and "Learn from my browsing" (they need the Chromium engine's DevTools).
 - **Gating.** `browser_tabs_enabled`, off by default; Settings shows the row
   when native windows are usable.
 

@@ -134,7 +134,7 @@ def test_hello_enables_and_reports_profiles():
     tabs, be, _ = make()
     hello(tabs)
     assert tabs.enabled
-    assert be.events[-1] == bp.hello_event(True, watch=False)
+    assert be.events[-1] == bp.hello_event(True)
 
 
 def test_hello_refused_when_pref_off():
@@ -365,15 +365,22 @@ def test_shot_event_shapes():
     assert be.events[-1]["type"] == "shot" and be.events[-1]["n"] == 4
 
 
-def test_permission_refuse_first_then_ask_then_cache():
+def test_permission_waits_for_the_answer_then_remembers():
     tabs, be, _ = make()
     hello(tabs)
     send(tabs, op="sync", dpr=1, views=[spec()])
-    assert tabs.allow_permission("geolocation", "https://example.com", "b1") is False
-    assert any(c[0] == "ask" for c in be.calls)
+    got = []
+    tabs.decide_permission("geolocation", "https://example.com", "b1", got.append)
+    tabs.decide_permission("geolocation", "https://example.com", "b1", got.append)
+    assert got == [] and [c for c in be.calls if c[0] == "ask"] == [be.calls[-1]]
     be.asked(True)
-    assert tabs.allow_permission("geolocation", "https://example.com", "b1") is True
-    assert tabs.allow_permission("notifications", "https://example.com", "b1") is False
+    assert got == [True, True]
+    tabs.decide_permission("geolocation", "https://example.com", "b1", got.append)
+    assert got[-1] is True
+    tabs.decide_permission("microphone", "https://example.com", "b1", got.append)
+    assert len(got) == 3  # a new kind asks again
+    be.asked(False)
+    assert got[-1] is False
 
 
 def test_dialogs_muted_from_second():

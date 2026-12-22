@@ -92,6 +92,7 @@ locally like shell/bookmarks.py's guard is.
 import logging
 import os
 import re
+import sys
 import threading
 import time
 
@@ -523,6 +524,13 @@ def browser_tabs_enabled() -> bool:
     windows; everywhere else links open as before. Only a stored ``true``
     turns it on."""
     return read_prefs().get("browser_tabs_enabled") is True
+
+
+def browser_learn_enabled() -> bool:
+    """Whether the Browser expert learns from the person's own browsing in
+    browser tabs (D1747, "Learn from my browsing"): default on; only a stored
+    ``false`` turns it off. Effective only while Browser tabs is on."""
+    return read_prefs().get("browser_learn_enabled") is not False
 
 
 def task_summary_titles_enabled() -> bool:
@@ -1333,6 +1341,8 @@ def _prefs_response() -> dict:
         # `linux`: this Linux app shows native windows, which draw the tabs'
         # pages as web views of their own (no Chromium engine to wait for).
         "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
+        # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
+        "browser_learn": {"enabled": browser_learn_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1755,6 +1765,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["browser_tabs_enabled"] = value
             changed = True
+        if "browser_learn_enabled" in body:
+            value = body.get("browser_learn_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'browser_learn_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["browser_learn_enabled"] = value
+            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2119,7 +2136,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_tabs_enabled', "
+                          "'browser_tabs_enabled', 'browser_learn_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2148,6 +2165,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
+    if body.get("browser_learn_enabled") is False or body.get("browser_tabs_enabled") is False:
+        # Learning off: what the tabs were recording is dropped now (D1747).
+        mod = sys.modules.get("fused_render.browser_views")
+        if mod is not None:
+            try:
+                from PyObjCTools import AppHelper
+
+                AppHelper.callAfter(mod.stop_learning)
+            except Exception:  # noqa: BLE001 — the next event drops it anyway
+                pass
     if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
         # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.
         _start_canvases_on_for_experts()

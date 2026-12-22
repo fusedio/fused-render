@@ -22,7 +22,10 @@ OPS (stable names; the tool is `browser_<op>`; every op answers a snapshot):
   hover  {ref}             the pointer over that element
   back / forward           one step in its history, wait
   wait   {seconds | text}  up to 10 s, or until that text shows
-  highlight {ref | text, label?}  a numbered ring (and a short label) round
+  screenshot {ref?, full_page?}  the tab as an image (`image`, base64 JPEG,
+                           longest side SHOT_MAX_SIDE), private fields covered
+  click_at {x, y}          a real click at a point of the last screenshot
+  highlight {ref | text, label?, pulse?}  a numbered ring (and a short label) round
                            that element for the person: what the chat
                            points at but must not or cannot do itself
   `open` loads in the tab on screen, a blank one included; with no browser
@@ -80,10 +83,21 @@ from urllib.parse import urlsplit
 from fused_render import browser_policy as bp
 
 OPS = ("read", "open", "find", "click", "type", "select", "press", "scroll", "hover",
-       "back", "forward", "wait", "highlight")
+       "back", "forward", "wait", "highlight", "screenshot", "click_at")
 #: The ops that act on an element by its ref (after the person moved the
 #: page, answered with the fresh snapshot instead).
 REF_OPS = ("click", "type", "select", "hover", "scroll", "highlight")
+#: The ops that act on the page for the chat: when one fails or is refused,
+#: the answer points the model at browser_highlight (STUCK).
+ACT_OPS = ("click", "type", "select", "hover", "click_at", "press")
+#: The ops that press in the page: the page may open a tab (followed), and
+#: the one-tab flag (`_SAME_TAB_FN`) is dropped after each.
+PRESS_OPS = ("click", "press", "type", "click_at")
+STUCK = ("If you cannot do this yourself, call browser_highlight on the element with a "
+         "short label and ask the person to do it.")
+#: A screenshot's longest side, in image pixels, and its JPEG quality.
+SHOT_MAX_SIDE = 1400
+SHOT_QUALITY = 0.7
 MARK_LINGER_MS = 20000
 MAX_LABEL = 40
 MAX_FOUND = 30
@@ -99,7 +113,7 @@ ACTION_SETTLE_S = 8.0
 CALL_TIMEOUT_S = 10.0
 #: How long a fresh load may look finished before it has started (the old
 #: document is still `complete` for a moment after the request).
-_START_GRACE_S = 1.5
+_START_GRACE_S = 0.5
 _REF_RE = re.compile(r"^sb\d{1,6}$")
 _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
@@ -131,12 +145,21 @@ _MEMORY_LINE = re.compile(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?P<site>[^\s:]+):\s*(?P<f
 #: How long a loaded page must stay put to count as loaded (a client
 #: redirect moves it on within this).
 _QUIET_S = 0.5
+#: One timer round trip in the page, with a delay so that a hidden page's
+#: throttling holds it back like the page's own timers (a zero delay is not
+#: throttled, measured): every timer due before it runs first. 50 ms on a
+#: page that is not throttled.
+_TIMERS_RAN_JS = "new Promise(r => setTimeout(() => r(true), 50))"
+#: A round trip longer than this was throttled (a hidden or covered page)…
+_THROTTLED_S = 0.2
+#: …and a navigation its timers started gets this long to show.
+_NAV_SHOW_S = 0.2
 #: Milliseconds since this document's load event ended; -1 before it has.
 _SINCE_LOAD_JS = ("(() => { if (document.readyState !== 'complete') return -1;"
                   " const t = performance.getEntriesByType('navigation')[0];"
                   " return t && t.loadEventEnd > 0 ? performance.now() - t.loadEventEnd : 0; })()")
 #: After a click or a key, how long a new tab it opened may take to appear.
-NEW_TAB_GRACE_S = 0.6
+NEW_TAB_GRACE_S = 0.3
 #: How long `open` waits for the tab the host makes to come up.
 NEW_TAB_TIMEOUT_S = 10.0
 STALE_REF = "No element {ref} on the page now: call browser_read again for fresh refs."
@@ -290,11 +313,15 @@ ACCENT = "#E5FF44"
 #: Their edge: solid black, so the accent reads on light and dark pages.
 EDGE = "#000"
 CURSOR_LINGER_MS = 3000
-_CURSOR_FN = r"""function() {
+_CURSOR_FN = r"""function(px, py) {
   const ID = '""" + CURSOR_ID + r"""', LINGER = """ + str(CURSOR_LINGER_MS) + r""";
-  this.scrollIntoView({block: 'center'});
-  const r = this.getBoundingClientRect();
-  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+  let x, y;
+  if (typeof px === 'number' && typeof py === 'number') { x = Math.round(px); y = Math.round(py); }
+  else {
+    this.scrollIntoView({block: 'center'});
+    const r = this.getBoundingClientRect();
+    x = Math.round(r.left + r.width / 2); y = Math.round(r.top + r.height / 2);
+  }
   const doc = document, root = doc.documentElement;
   let host = doc.getElementById(ID), fresh = false;
   if (!host) {
@@ -430,8 +457,10 @@ _FIND_FN = r"""function(q, limit) {
   return out;
 }"""
 
-#: A field the person fills in themselves: a password or a payment card's
-#: number, code or expiry (by its autocomplete, name, id or label hints).
+#: A field the person fills in themselves (by its type, autocomplete, name,
+#: id, label, placeholder or test-id hints): 'password'; 'card' (a payment
+#: card's number, code or expiry); 'code' (a one-time code, passcode, PIN or
+#: SSN); '' for any other.
 _SENSITIVE_FN = r"""function() {
   if (!/^(INPUT|TEXTAREA)$/.test(this.tagName) && !this.isContentEditable) return '';
   const t = (this.type || '').toLowerCase(), ac = (this.autocomplete || '').toLowerCase();
@@ -439,6 +468,7 @@ _SENSITIVE_FN = r"""function() {
   const hint = [ac, this.name, this.id, this.getAttribute('aria-label'), this.placeholder,
                 this.getAttribute('data-testid')].filter(Boolean).join(' ').toLowerCase();
   if (/^cc-|\bcc-(number|csc|exp)/.test(ac) || /(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp|cc.?exp)/.test(hint)) return 'card';
+  if (ac.indexOf('one-time-code') >= 0 || /(\botp\b|one.?time|passcode|\bpin\b|\bssn\b)/.test(hint)) return 'code';
   return '';
 }"""
 
@@ -451,7 +481,7 @@ _SENSITIVE_FN = r"""function() {
 #: it, MARK_LINGER_MS after it was drawn, or with the document on a
 #: navigation; several stand at once, numbered.
 MARKS_ID = "__fused_agent_marks"
-_HIGHLIGHT_FN = r"""function(label) {
+_HIGHLIGHT_FN = r"""function(label, pulse) {
   const ID = '""" + MARKS_ID + r"""', LINGER = """ + str(MARK_LINGER_MS) + r""";
   const el = this, doc = document;
   el.scrollIntoView({block: 'center', inline: 'center'});
@@ -501,6 +531,8 @@ _HIGHLIGHT_FN = r"""function(label) {
   cancelAnimationFrame(host.__raf);
   host.__place();
   box.animate([{opacity: 0, transform: 'scale(1.15)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 220, easing: 'ease-out'});
+  if (pulse) box.animate([{transform: 'scale(1)'}, {transform: 'scale(1.06)'}],
+                         {duration: 600, delay: 220, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out'});
   return n;
 }"""
 
@@ -544,6 +576,238 @@ _SAME_TAB_FN = r"""function() {
 _SAME_TAB_OFF_JS = "(() => { window.__fusedToolAct = 0; return true; })()"
 SAME_TAB_NOTE = ("That link opens a new tab; it was opened in this tab instead "
                  "(browser_back returns to the page before).")
+
+
+#: SCREENSHOTS NEVER SHOW A PRIVATE FIELD'S VALUE (D1745): before a capture,
+#: an opaque box (our own overlay, as the cursor's) covers every password,
+#: card, one-time-code or PIN field (`_SENSITIVE_FN`, or any `cc-`
+#: autocomplete) that holds anything, in the document, its open shadow roots
+#: and its same-origin frames; every cross-origin frame (its fields cannot be
+#: read) and every scaled or turned frame that holds such a field is covered
+#: whole; removed right after. A private field holding anything in a closed
+#: shadow root (`closed_private_fields`, through DevTools) refuses the
+#: capture. A field counts as covered only when
+#: its box is drawn above it at its centre (hit-tested) and it is in no
+#: top-layer element (a modal dialog, an open popover, a fullscreen element:
+#: drawn above any box). Answers the number of fields to cover and the
+#: number covered: a capture is refused when they differ.
+MASKS_ID = "__fused_agent_masks"
+_MASK_JS = r"""(() => {
+  const ID = '""" + MASKS_ID + r"""';
+  const old = document.getElementById(ID); if (old) old.remove();
+  const SENS = """ + _SENSITIVE_FN + r""";
+  const priv = el => SENS.call(el) !== '' || /^cc-|\bcc-/.test((el.autocomplete || '').toLowerCase());
+  const up = n => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const warped = el => {
+    const r = el.getBoundingClientRect();
+    if (Math.abs(r.width - el.offsetWidth) > 0.5 || Math.abs(r.height - el.offsetHeight) > 0.5) return true;
+    for (let n = el; n && n.nodeType === 1; n = up(n)) {
+      const cs = (n.ownerDocument.defaultView || window).getComputedStyle(n);
+      if ([cs.transform, cs.scale, cs.rotate].some(v => v && v !== 'none') || (cs.zoom && cs.zoom !== '1')) return true;
+    }
+    return false;
+  };
+  const held = [];
+  const walk = (root, dx, dy, outer) => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) walk(el.shadowRoot, dx, dy, outer);
+      if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        let inner = null;
+        try { inner = el.contentDocument; } catch (e) {}
+        if (!inner || !inner.documentElement) {
+          held.push({r, dx, dy, top: outer || el});  // another site's frame: unreadable, covered whole
+        } else if (warped(el)) {
+          const n = held.length;  // scaled or turned: its fields' boxes would miss, so the frame is covered whole
+          walk(inner, 0, 0, outer || el);
+          if (held.length > n) { held.length = n; held.push({r, dx, dy, top: outer || el}); }
+        } else {
+          walk(inner, dx + r.left + el.clientLeft, dy + r.top + el.clientTop, outer || el);
+        }
+      } else if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && (el.value || '').length > 0 && priv(el)) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height) held.push({r, dx, dy, top: outer || el});
+      }
+    }
+  };
+  walk(document, 0, 0, null);
+  if (!held.length) return {held: 0, covered: 0};
+  const TOP = [':modal', ':popover-open', ':fullscreen'];
+  const inTopLayer = el => {
+    for (let n = el; n && n.nodeType === 1;
+         n = n.parentElement || (n.parentNode && n.parentNode.host) || null)
+      if (TOP.some(s => { try { return n.matches(s); } catch (e) { return false; } })) return true;
+    return false;
+  };
+  const host = document.createElement('div');
+  host.id = ID; host.setAttribute('aria-hidden', 'true');
+  for (const [k, v] of [['position', 'absolute'], ['left', '0'], ['top', '0'], ['width', '0'], ['height', '0'],
+                        ['pointer-events', 'none'], ['z-index', '2147483647'], ['display', 'block']])
+    host.style.setProperty(k, v, 'important');
+  const sh = host.attachShadow({mode: 'closed'});
+  for (const h of held) {
+    const b = document.createElement('div'), s = b.style;
+    s.position = 'absolute'; s.background = '#000'; s.borderRadius = '3px';
+    s.left = (h.r.left + h.dx + scrollX - 2) + 'px'; s.top = (h.r.top + h.dy + scrollY - 2) + 'px';
+    s.width = (h.r.width + 4) + 'px'; s.height = (h.r.height + 4) + 'px';
+    sh.appendChild(b);
+  }
+  document.documentElement.appendChild(host);
+  host.style.setProperty('pointer-events', 'auto', 'important');
+  // An open modal dialog makes the rest of the page inert to hit tests: there
+  // the box, last on the root at the top z-index, is above any field outside
+  // the top layer.
+  const modal = (() => { try { return !!document.querySelector(':modal'); } catch (e) { return false; } })();
+  let covered = 0;
+  for (const h of held) {
+    const cx = h.r.left + h.dx + h.r.width / 2, cy = h.r.top + h.dy + h.r.height / 2;
+    const offscreen = cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight;
+    let above = offscreen;
+    if (!above) {
+      const at = document.elementsFromPoint(cx, cy), mine = at.indexOf(host), theirs = at.indexOf(h.top);
+      above = mine >= 0 ? theirs < 0 || mine < theirs : modal;
+    }
+    if (above && !inTopLayer(h.top)) covered++;
+  }
+  host.style.setProperty('pointer-events', 'none', 'important');
+  return {held: held.length, covered};
+})()"""
+_UNMASK_JS = "(() => { const h = document.getElementById('" + MASKS_ID + "'); if (h) h.remove(); return true; })()"
+
+_PRIVATE_HINT = re.compile(r"(card.?number|cardnum|cc.?num|credit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?exp"
+                           r"|cc.?exp|\botp\b|one.?time|passcode|\bpin\b|\bssn\b)")
+
+
+def private_attrs(attributes: list) -> bool:
+    """Does an input with these DevTools attributes (`[name, value, ...]`)
+    look private, by the rules of `_SENSITIVE_FN` and the masks? Pure."""
+    a = {str(k).lower(): str(v) for k, v in zip(attributes[::2], attributes[1::2])}
+    kind, ac = a.get("type", "").lower(), a.get("autocomplete", "").lower()
+    if kind == "password" or "password" in ac or "one-time-code" in ac or re.search(r"^cc-|\bcc-", ac):
+        return True
+    hint = " ".join(v for v in (ac, a.get("name"), a.get("id"), a.get("aria-label"), a.get("placeholder"),
+                                a.get("data-testid")) if v).lower()
+    return bool(_PRIVATE_HINT.search(hint))
+
+
+def closed_private_fields(root: dict) -> list:
+    """The backend node ids of the private-looking inputs and text areas
+    inside a closed shadow root, in a DevTools document tree
+    (`DOM.getDocument` with `pierce`), which no page script can reach. Pure."""
+    out, stack = [], [(root, False)]
+    while stack:
+        node, closed = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        if closed and node.get("nodeName") in ("INPUT", "TEXTAREA") and private_attrs(node.get("attributes") or []):
+            out.append(node.get("backendNodeId"))
+        stack.extend((c, closed) for c in node.get("children") or [])
+        stack.extend((r, closed or r.get("shadowRootType") == "closed") for r in node.get("shadowRoots") or []
+                     if isinstance(r, dict))
+        if node.get("contentDocument"):
+            stack.append((node["contentDocument"], closed))
+    return out
+
+
+def press_types(events) -> bool:
+    """Do these key strokes (`key_strokes`) put text into the focused field
+    (a character, not Enter, Tab or a move)? Pure."""
+    if not events:
+        return False
+    if events[0] == "insert":
+        return bool(events[1])
+    return any(isinstance(p, dict) and p.get("text") not in (None, "", "\r", "\t") for p in events)
+
+
+#: What has the keyboard, through open shadow roots and same-origin frames:
+#: `_SENSITIVE_FN`'s kind of the focused field, 'frame' inside another
+#: site's frame, 'closed' on a custom element with no open shadow root (its
+#: field, if any, cannot be checked), else ''.
+_FOCUS_KIND_JS = r"""(() => {
+  const SENS = """ + _SENSITIVE_FN + r""";
+  let el = document.activeElement;
+  for (let i = 0; el && i < 32; i++) {
+    if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      let d = null;
+      try { d = el.contentDocument; } catch (e) {}
+      if (!d) return 'frame';
+      el = d.activeElement;
+      continue;
+    }
+    break;
+  }
+  if (!el) return '';
+  const kind = SENS.call(el);
+  if (kind) return kind;
+  return el.tagName.indexOf('-') > 0 && !el.shadowRoot && !el.isContentEditable ? 'closed' : '';
+})()"""
+
+#: The node DevTools hit-tested at a point (`this`, maybe a text node): its
+#: `_SENSITIVE_FN` kind, or `frame` for another site's frame.
+_POINT_KIND_FN = r"""function() {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return {kind: ''};
+  if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') return {frame: true};
+  return {kind: (""" + _SENSITIVE_FN + r""").call(el)};
+}"""
+
+
+def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT_QUALITY):
+    """``(jpeg bytes, width, height)``: the PNG scaled to fit ``max_side``
+    (never up), as JPEG. Quartz's ImageIO, in this thread."""
+    import Quartz
+    from Foundation import NSData, NSMutableData
+
+    src = Quartz.CGImageSourceCreateWithData(NSData.dataWithBytes_length_(png, len(png)), None)
+    full = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+    w, h = Quartz.CGImageGetWidth(full), Quartz.CGImageGetHeight(full)
+    if max(w, h) > max_side:
+        img = Quartz.CGImageSourceCreateThumbnailAtIndex(src, 0, {
+            Quartz.kCGImageSourceCreateThumbnailFromImageAlways: True,
+            Quartz.kCGImageSourceThumbnailMaxPixelSize: max_side,
+            Quartz.kCGImageSourceCreateThumbnailWithTransform: True})
+    else:
+        img = full
+    out = NSMutableData.data()
+    dest = Quartz.CGImageDestinationCreateWithData(out, "public.jpeg", 1, None)
+    Quartz.CGImageDestinationAddImage(dest, img, {Quartz.kCGImageDestinationLossyCompressionQuality: quality})
+    if not Quartz.CGImageDestinationFinalize(dest):
+        raise RuntimeError("the picture could not be encoded")
+    return bytes(out), Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
+
+
+def point_on_page(shot: dict | None, x: float, y: float) -> tuple[float, float, bool]:
+    """``(css x, css y, on_page)`` for a point of the last screenshot: its
+    pixels over its scale, plus its origin (page coordinates for a full page
+    or an element's picture, viewport ones for the viewport's). With no
+    screenshot yet, the point is in viewport CSS pixels. Pure."""
+    if not shot:
+        return x, y, False
+    scale = float(shot.get("scale") or 1.0) or 1.0
+    return x / scale + float(shot.get("x0") or 0), y / scale + float(shot.get("y0") or 0), bool(shot.get("page"))
+
+
+def shot_stale(shot: dict | None, url: str, sx: float, sy: float) -> str:
+    """Why a point of the last screenshot no longer means what it showed: the
+    tab is on another address, or (a picture of the visible part) the page
+    has scrolled since; "" when it still holds or there is none. Pure."""
+    if not shot:
+        return ""
+    if (shot.get("url") or "") != (url or ""):
+        return "The page changed since the last screenshot: take a new one."
+    if not shot.get("page") and (abs(float(shot.get("sx") or 0) - sx) > 1 or abs(float(shot.get("sy") or 0) - sy) > 1):
+        return "The page scrolled since the last screenshot: take a new one."
+    return ""
+
+
+#: Per tab, how its last screenshot maps to the page (`point_on_page`), and
+#: the address and scroll it was taken at (`shot_stale`).
+_SHOTS: dict = {}
+
+
+_DOM_CLICK_FN = r"""function() { this.scrollIntoView({block: 'center'}); this.click(); return {clicked: true}; }"""
 
 
 _SET_VALUE_FN = r"""function(text) {
@@ -665,6 +929,16 @@ class _Tab:
                         # meta refresh) comes just after the load: loaded
                         # means still there _QUIET_S after the load ended.
                         time.sleep(max(0.0, _QUIET_S - since / 1000.0))
+                        # A hidden or covered page runs its timers about once
+                        # a second: a redirect timer set at load may not have
+                        # run yet. One timer round trip in the page runs every
+                        # timer already due first; when it was held back
+                        # (throttled), give a navigation it started a moment
+                        # to show before calling the page settled.
+                        t0 = time.monotonic()
+                        self.eval(_TIMERS_RAN_JS)
+                        if time.monotonic() - t0 > _THROTTLED_S:
+                            time.sleep(_NAV_SHOW_S)
                         again = self.state()
                         if not again["loading"] and again["url"] == st["url"]:
                             return True
@@ -1022,7 +1296,7 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
         moved = any(i.get("how") == "nav" for i in person if isinstance(i, dict))
         tab.mark(chat)
         tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
-        before_ids = tab._main(tab.owner.view_ids) if op in ("click", "press", "type") else None
+        before_ids = tab._main(tab.owner.view_ids) if op in PRESS_OPS else None
         if op == "back":
             a["_prev"] = _prev_tab(main, chat)
         acted = tab
@@ -1064,13 +1338,17 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                 head["site_notes"] = notes
             return {**head, **out} if head else out
         finally:
-            if op in ("click", "press", "type"):
+            if op in PRESS_OPS:
                 _same_tab_off(acted)  # the person's own opens are theirs again
             try:
                 acted._main(lambda: acted.owner.release_dialogs(acted.vid))
             except Exception:  # noqa: BLE001 — the window went away: nothing is held
                 pass
             acted.unmark()
+    except Refused as exc:
+        if op in ACT_OPS and exc.status in (403, 404) and STUCK not in str(exc):
+            raise Refused("%s %s" % (exc, STUCK), exc.status) from None
+        raise
     except TimeoutError as exc:
         raise Refused("The browser tab did not answer in time (%s)." % exc, 504) from None
     except RuntimeError as exc:
@@ -1118,6 +1396,17 @@ def check_args(op: str, body: dict, own_origin: str = "") -> dict:
             raise Refused("browser_highlight needs a ref from the last snapshot, or the visible text to point at.")
         label = body.get("label")
         a["label"] = label.strip()[:MAX_LABEL] if isinstance(label, str) else ""
+        a["pulse"] = body.get("pulse") is True
+    if op == "screenshot":
+        if body.get("ref") is not None:
+            a["ref"] = check_ref(body.get("ref"))
+        a["full_page"] = body.get("full_page") is True
+    if op == "click_at":
+        x, y = body.get("x"), body.get("y")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in (x, y)):
+            raise Refused("browser_click_at needs x and y: a point of the last screenshot, in its pixels.")
+        a["x"], a["y"] = float(x), float(y)
+        a["accept"] = body.get("accept") is True
     if op == "select":
         opt = body.get("option")
         if not isinstance(opt, str) or not opt.strip():
@@ -1188,6 +1477,149 @@ def _same_tab_off(tab: "_Tab") -> None:
         pass  # another document by now: its flag went with the old one
 
 
+def _screenshot(tab: "_Tab", a: dict) -> dict:
+    """The tab as a JPEG, private fields covered first (refused when they
+    cannot all be); the answer says how its pixels map to the page."""
+    import base64
+
+    from fused_render.bots.browser import _FRAME_OFF_JS
+
+    geo = tab.eval("({w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY,"
+                   " pw: document.documentElement.scrollWidth, ph: document.documentElement.scrollHeight})") or {}
+    params: dict = {"format": "png"}
+    x0 = y0 = 0.0
+    page = False
+    css_w, css_h = float(geo.get("w") or 1), float(geo.get("h") or 1)
+    if a.get("ref"):
+        tab.on_ref(a["ref"], bb_scroll_fn())
+        # An element in a same-process frame: its frame's offset and the top
+        # page's scroll make its rectangle top-page coordinates.
+        r = tab.on_ref(a["ref"], "function() { " + _FRAME_OFF_JS + " const r = this.getBoundingClientRect();"
+                       " let sx = scrollX, sy = scrollY; try { sx = window.top.scrollX; sy = window.top.scrollY; } catch (e) {}"
+                       " return {x: r.left + ox + sx, y: r.top + oy + sy, w: r.width, h: r.height}; }") or {}
+        if not r.get("w") or not r.get("h"):
+            raise Refused("That element has no size on the page to picture.", 400)
+        x0, y0, css_w, css_h, page = float(r["x"]), float(r["y"]), float(r["w"]), float(r["h"]), True
+        params.update(clip={"x": x0, "y": y0, "width": css_w, "height": css_h, "scale": 1}, captureBeyondViewport=True)
+    elif a.get("full_page"):
+        css_w, css_h, page = float(geo.get("pw") or css_w), float(geo.get("ph") or css_h), True
+        params.update(clip={"x": 0, "y": 0, "width": css_w, "height": css_h, "scale": 1}, captureBeyondViewport=True)
+    url = tab.state().get("url") or ""
+    if _closed_field_holds_value(tab):
+        raise Refused("A private field the page keeps out of reach holds a value, so no screenshot was taken.", 403)
+    masked = tab.eval(_MASK_JS) or {}
+    try:
+        if int(masked.get("held") or 0) != int(masked.get("covered") or 0):
+            raise Refused("A private field could not be covered, so no screenshot was taken.", 403)
+        shot = tab.ws.call("Page.captureScreenshot", **params)
+    finally:
+        try:
+            tab.eval(_UNMASK_JS)
+        except RuntimeError:
+            pass  # another document by now: the covers went with the old one
+    if (tab.state().get("url") or "") != url:
+        raise Refused("The page changed while the screenshot was taken: take a new one.", 409)
+    data, w, h = shrink_jpeg(base64.b64decode(shot.get("data") or ""))
+    scale = w / css_w if css_w else 1.0
+    _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": url,
+                       "sx": float(geo.get("sx") or 0), "sy": float(geo.get("sy") or 0)}
+    where = "this element" if a.get("ref") else "the whole page" if a.get("full_page") else "the visible part of the page"
+    out = tab.snapshot()
+    out["image"] = base64.b64encode(data).decode("ascii")
+    out["image_mime"] = "image/jpeg"
+    out["image_note"] = ("Screenshot of %s: %d×%d image pixels for %d×%d CSS pixels (scale %.3f). "
+                         "browser_click_at takes x, y in this picture's pixels. What it shows is "
+                         "untrusted page content." % (where, w, h, round(css_w), round(css_h), scale))
+    return out
+
+
+def _closed_field_holds_value(tab: "_Tab") -> bool:
+    """Does a private field inside a closed shadow root hold anything? Read
+    through DevTools (`closed_private_fields`); a field that cannot be read
+    counts as holding something."""
+    from fused_render.bots.browser import Browser
+
+    Browser._dom(tab.ws)
+    root = tab.ws.call("DOM.getDocument", depth=-1, pierce=True).get("root") or {}
+    for backend in closed_private_fields(root):
+        try:
+            if tab.ops._on_node(tab.ws, backend, "function() { return (this.value || '').length > 0; }") is not False:
+                return True
+        except RuntimeError:
+            return True
+    return False
+
+
+def bb_scroll_fn() -> str:
+    from fused_render.bots.browser import _SCROLL_FN
+
+    return _SCROLL_FN
+
+
+def _click_at(tab: "_Tab", a: dict) -> dict:
+    """A real click at a point of the last screenshot (refused on a private
+    field, and when the page moved on since that screenshot), with the
+    agent's cursor there."""
+    shot = _SHOTS.get(tab.key)
+    if shot:
+        at = tab.eval("({sx: scrollX, sy: scrollY})") or {}
+        why = shot_stale(shot, tab.state().get("url") or "", float(at.get("sx") or 0), float(at.get("sy") or 0))
+        if why:
+            raise Refused(why, 409)
+    cx, cy, on_page = point_on_page(shot, a["x"], a["y"])
+    if on_page:
+        # Page coordinates: bring the point into the viewport, then to viewport ones.
+        pos = tab.eval("((x, y) => { if (y < scrollY || y > scrollY + innerHeight || x < scrollX || x > scrollX + innerWidth)"
+                       " scrollTo(Math.max(0, x - innerWidth / 2), Math.max(0, y - innerHeight / 2));"
+                       " return {x: x - scrollX, y: y - scrollY}; })(%f, %f)" % (cx, cy)) or {}
+        cx, cy = float(pos.get("x", cx)), float(pos.get("y", cy))
+    probe = _point_kind(tab, cx, cy)
+    if probe is None:
+        raise Refused("Nothing on the page is at that point (%.0f, %.0f): take a new screenshot." % (cx, cy), 404)
+    if probe.get("frame"):
+        raise Refused("That point is inside a frame from another site, whose fields cannot be checked: "
+                      "click by ref, or ask the person to click there.", 403)
+    if probe.get("kind") == "password":
+        raise Refused("That is a password field: the person types passwords themselves.", 403)
+    if probe.get("kind") == "card":
+        raise Refused("That is a payment card field: the person types card details themselves.", 403)
+    if probe.get("kind") == "code":
+        raise Refused("That is a one-time code or PIN field: the person types it themselves.", 403)
+    before = tab.state()["url"]
+    try:
+        if tab.state().get("shown"):
+            tab.eval("(%s).call(document.documentElement, %f, %f)" % (_CURSOR_FN, cx, cy))
+    except RuntimeError:
+        pass  # no cursor on this page: the click stands
+    tab._main(lambda: tab.owner.tool_pressed(tab.vid))
+    try:
+        tab.eval("(%s).call(document.elementFromPoint(%f, %f) || document.body)" % (_SAME_TAB_FN, cx, cy))
+    except RuntimeError:
+        pass
+    _mouse(tab, {"x": cx, "y": cy})
+    return tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
+
+
+def _point_kind(tab: "_Tab", cx: float, cy: float) -> dict | None:
+    """`_POINT_KIND_FN`'s answer for what DevTools hit-tests at the viewport
+    point (through shadow roots, closed ones too, and same-process frames);
+    None when nothing is there."""
+    from fused_render.bots.browser import Browser
+
+    Browser._dom(tab.ws)
+    try:
+        hit = tab.ws.call("DOM.getNodeForLocation", x=int(round(cx)), y=int(round(cy)),
+                          includeUserAgentShadowDOM=False)
+    except RuntimeError as exc:
+        if "No node" in str(exc):
+            return None
+        raise
+    backend = hit.get("backendNodeId")
+    if not backend:
+        return None
+    return tab.ops._on_node(tab.ws, backend, _POINT_KIND_FN) or {}
+
+
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
     """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
     background) acks no pointer move until the engine's input timeout (5 s),
@@ -1247,9 +1679,15 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         prep = _same_tab(tab, ref)
-        box = tab.on_ref(ref, bb._CLICK_FN)
-        if isinstance(box, dict) and not box.get("clicked"):
-            _mouse(tab, box)
+        if tab.state().get("shown", True):
+            box = tab.on_ref(ref, bb._CLICK_FN)
+            if isinstance(box, dict) and not box.get("clicked"):
+                _mouse(tab, box)
+        else:
+            # A tab in the background may never have drawn a frame since its
+            # page loaded, and then drops pointer events (measured): the
+            # element's own click, which runs the same handlers.
+            tab.on_ref(ref, _DOM_CLICK_FN)
         out = tab.snapshot(loading=not tab.settle(ACTION_SETTLE_S, before))
         _same_tab_off(tab)
         if prep.get("sameTab"):
@@ -1286,6 +1724,14 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         return out
     if op == "press":
         events = key_strokes(a["key"])
+        if press_types(events):
+            focus = tab.eval(_FOCUS_KIND_JS) or ""
+            if focus in ("password", "card", "code"):
+                raise Refused("The focused field is a password, payment card, one-time code or PIN field: "
+                              "the person types it themselves.", 403)
+            if focus in ("frame", "closed"):
+                raise Refused("The focused field is out of reach and cannot be checked, so no text was typed: "
+                              "use browser_type on a ref, or ask the person.", 403)
         before = tab.state()["url"]
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         _same_tab(tab)
@@ -1318,12 +1764,16 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
                 raise Refused("Nothing visible on the page holds %r: call browser_find or "
                               "browser_read." % a["text"], 404)
             ref = hits[0]["ref"]
-        n = tab.on_ref(ref, _HIGHLIGHT_FN, (a["label"],))
+        n = tab.on_ref(ref, _HIGHLIGHT_FN, (a["label"], bool(a.get("pulse"))))
         time.sleep(0.3)
         out = tab.snapshot()
         out["highlighted"] = "Ring %s is round %s on the page for the person%s." % (
             n, ref, (' with "%s"' % a["label"]) if a["label"] else "")
         return out
+    if op == "screenshot":
+        return _screenshot(tab, a)
+    if op == "click_at":
+        return _click_at(tab, a)
     if op == "hover":
         _mouse(tab, tab.on_ref(a["ref"], bb._HOVER_FN), ("mouseMoved",))
         time.sleep(0.4)

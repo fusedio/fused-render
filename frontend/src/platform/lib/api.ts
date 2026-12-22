@@ -1723,6 +1723,8 @@ export interface Prefs {
   // Web links as browser tabs (`browser_tabs_enabled`, shell/prefs.py; off by
   // default). Optional: absent (older server) reads as off.
   browser_tabs?: { enabled: boolean; linux?: boolean };
+  // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
+  browser_learn?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2320,6 +2322,11 @@ export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Pref
 
 export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_tabs_enabled: enabled });
+}
+
+/** "Learn from my browsing" (`browser_learn_enabled`, D1747). */
+export function putBrowserLearnEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_learn_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

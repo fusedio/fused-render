@@ -8,6 +8,7 @@
 // cannot keep profiles apart (`supported: false`) or a failed read leaves
 // `profilesOn()` false — no circle, no menu rows, and tabs behave as before.
 import { useSyncExternalStore } from "react";
+import { deepLinkScheme } from "@platform/lib/flavor";
 import {
   copyBrowserSignins,
   createBrowserProfile,
@@ -287,4 +288,33 @@ export function browserProfileUi(): BrowserProfileUi | null {
 export function setProfilesStateForTests(next: Partial<ProfilesState>): void {
   inFlight = null;
   state = { status: "idle", data: null, ...next };
+}
+
+
+// ---- restart to finish turning Browser tabs on (D1749) ----------------------
+
+/** The same-version relaunch that brings profiles live: `app.begin_relaunch`
+ *  through `<scheme>://relaunch?reason=browser` (deeplink.py), which a
+ *  process with profiles already live ignores. */
+export function browserRelaunchHref(): string {
+  return `${deepLinkScheme()}://relaunch?reason=browser`;
+}
+
+/** Ask the app to restart for profiles: the deep link, navigated (the OS
+ *  hands it to the running app). `go` is the navigation, for a test. */
+export function restartForProfiles(go: (href: string) => void = (href) => window.location.assign(href)): void {
+  go(browserRelaunchHref());
+}
+
+/** Should switching Browser tabs on ask to restart? Only when it went from
+ *  off to on and the server says profiles wait for the next start. Pure. */
+export function shouldAskRestart(was: boolean, now: boolean, s: ProfilesState | null): boolean {
+  return !was && now && !!s && profilesNeedRestart(s);
+}
+
+/** The dialog's line about chats still working: session hosts outlive the
+ *  quit, so their turns go on (claude_agent/session_host.py). Pure. */
+export function runningChatsLine(n: number): string {
+  if (n <= 0) return "";
+  return n === 1 ? " 1 chat is still working; it continues after the restart." : ` ${n} chats are still working; they continue after the restart.`;
 }

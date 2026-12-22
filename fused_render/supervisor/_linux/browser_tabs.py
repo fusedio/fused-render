@@ -36,7 +36,7 @@ through ``backend``, whose methods (all called on the GTK thread) are:
 and the toolkit calls back into the controller as views report
 (`view_changed`, `view_icon`, `view_failed`, `view_crashed`,
 `view_wants_close`, `popup`, `note_input`, `download_allowed`,
-`allow_permission`, `dialog_*`).
+`decide_permission`, `dialog_*`).
 """
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ class BrowserTabs:
         # A site's answers, by browser profile, origin and kind, for as long
         # as the window lives — and the questions on their way to the reader.
         self._permissions: dict[tuple[str | None, str, str], bool] = {}
-        self._asking: set[tuple[str | None, str, str]] = set()
+        self._asking: dict[tuple[str | None, str, str], list] = {}
         # A `focus` the host asked for that could not be given yet (the view
         # was not made or not on screen): given when it is (`_settle`).
         self._focus_pending: str | None = None
@@ -148,7 +148,7 @@ class BrowserTabs:
             self.close_all()
             self.enabled = True
             self._keys = frozenset(msg["keys"])
-            self._emit(bp.hello_event(self.backend.profiles, watch=False))
+            self._emit(bp.hello_event(self.backend.profiles))
             return
         if op == "bye":
             self.close_all()
@@ -173,7 +173,7 @@ class BrowserTabs:
             self._shot(msg["id"], msg["n"])
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
-        # `watch` (Watch me) needs the chat's DevTools tools: not on Linux.
+        # Nothing records the person's browsing on Linux ("Learn from my browsing" needs the Chromium engine's DevTools).
 
     def _sync(self, msg: dict) -> None:
         width, height, backing = self.backend.metrics()
@@ -561,30 +561,34 @@ class BrowserTabs:
             entry.muted = True
             logger.info("browser view %s: dialogs stopped for this page", vid)
 
-    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
-        """A web page's permission request (from web view ``vid``), answered
-        at once from what the reader already said for that site (origin) and
-        kind in that view's browser profile. Not said yet: THIS request is
-        refused and the reader is asked; the answer counts from the page's
-        next try."""
+    def decide_permission(self, kind: str, origin: str | None, vid: str | None, done) -> None:
+        """A web page's permission request (from web view ``vid``): ``done(bool)``
+        is called at once when the reader already said for that site (origin)
+        and kind in that view's browser profile, else once they answer the
+        one question asked for it (D1750). Requests for the same thing meanwhile
+        wait on that one question. The answers last as long as the window."""
         question = bp.permission_prompt(kind, origin)
         if question is None:
             logger.info("%s permission request from %s -> deny", kind, bp.host_of(origin) or "?")
-            return False
+            done(False)
+            return
         key = (self._profile_of(vid), bp.origin_key(origin), kind)
         if key in self._permissions:
-            return self._permissions[key]
-        if key not in self._asking:
-            self._asking.add(key)
+            done(self._permissions[key])
+            return
+        waiting = self._asking.get(key)
+        if waiting is not None:
+            waiting.append(done)
+            return
+        self._asking[key] = [done]
 
-            def answered(answer: bool) -> None:
-                self._asking.discard(key)
-                self._permissions[key] = bool(answer)
-                logger.info("%s permission for %s -> %s", kind, key[1],
-                            "grant" if answer else "deny")
+        def answered(answer: bool) -> None:
+            self._permissions[key] = bool(answer)
+            logger.info("%s permission for %s -> %s", kind, key[1], "grant" if answer else "deny")
+            for cb in self._asking.pop(key, []):
+                cb(bool(answer))
 
-            self.backend.ask_permission(question, answered)
-        return False
+        self.backend.ask_permission(question, answered)
 
     # ---- keys --------------------------------------------------------------------------
 

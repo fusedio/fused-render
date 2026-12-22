@@ -170,6 +170,37 @@ def run_on_main(fn, timeout: float = 5.0):
     return box.get("value")
 
 
+#: `learning_on`'s answer and when it was read: the preference is a file
+#: read, and a press asks it.
+_LEARN = [0.0, False]
+
+
+def learning_on(fresh: bool = False) -> bool:
+    """Is "Learn from my browsing" in force (D1747): Browser tabs on and its
+    switch on (default on). Read at most every few seconds; ``fresh`` reads
+    the preference now (filing a visit asks so: a switch turned off a moment
+    ago files nothing). Main thread."""
+    now = time.monotonic()
+    if fresh or now - _LEARN[0] > 3.0:
+        try:
+            from fused_render.shell import prefs
+
+            _LEARN[1] = bool(prefs.browser_tabs_enabled() and prefs.browser_learn_enabled())
+        except Exception:  # noqa: BLE001 — unknown is off
+            _LEARN[1] = False
+        _LEARN[0] = now
+    return _LEARN[1]
+
+
+def stop_learning() -> None:
+    """Learning turned off: every tab drops what it was recording, unfiled.
+    Main thread."""
+    _LEARN[0] = 0.0
+    for owner in list(_owners):
+        for entry in owner._views.values():
+            entry.visit = None
+
+
 def front_window():
     """The `BrowserViews` of the window a new browser tab goes to: the key
     host window, else the main, else the frontmost visible one; None with no
@@ -277,7 +308,7 @@ class _Entry:
                  "probed", "icon", "held", "touched", "menu_until", "free_download",
                  "dialogs", "muted", "icon_budget", "download_press", "asked",
                  "profile", "store", "chat", "tool_press", "drive_dialogs", "failed",
-                 "watched", "person_log", "logged_url", "watch")
+                 "watched", "person_log", "logged_url", "visit", "recent", "recent_url")
 
     def __init__(self, vid, clip, view, delegate, profile=None, store=None):
         self.id = vid
@@ -338,9 +369,14 @@ class _Entry:
         self.watched = False
         self.person_log: list = []
         self.logged_url: str | None = None
-        # "Watch me" (D1747): the person's recording of this tab while their
-        # toggle is on — `{start, steps, signed}` — else None.
-        self.watch: dict | None = None
+        # "Learn from my browsing" (D1747): the site visit this tab is in, its
+        # steps kept in memory until it ends and is filed — else None.
+        self.visit: dict | None = None
+        # The person's last few actions on this page's tab, for its quick
+        # actions (`browser_actions`, D1748): clicks, an Enter in a field and
+        # the moves they made, described as the chat's log is; in memory only.
+        self.recent: list = []
+        self.recent_url: str | None = None
 
 
 # ---- the delegate of one web view ----------------------------------------------------
@@ -563,6 +599,27 @@ class _BrowserDelegate(NSObject):
             return False
         return owner.allow_permission(str(kind or ""), _url_string(origin), self._id)
 
+    @_sig(b"v@:@@@@?")
+    def chromiumView_requestPermissions_forOrigin_completion_(self, view, kinds, origin, completion):
+        # Answered later (D1750): the engine holds the page's request until
+        # `completion` runs — never into Chromium with an exception, and
+        # never left unanswered.
+        def done(ok: bool) -> None:
+            try:
+                completion(bool(ok))
+            except Exception:  # noqa: BLE001
+                logger.exception("browser permission answer failed")
+        try:
+            owner = self._owner
+            if owner is None:
+                done(False)
+                return
+            owner.request_permissions([str(k) for k in (kinds or [])], _url_string(origin),
+                                      self._id, done)
+        except Exception:  # noqa: BLE001
+            logger.exception("browser permission request failed")
+            done(False)
+
     # ---- the right-click menu ---------------------------------------------------------
 
     @_sig(b"@@:@@@@@@")
@@ -650,10 +707,14 @@ class BrowserViews:
         self._popup_seq = 0
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
-        # A site's answers, by browser profile, origin and kind, for as long
-        # as the window lives — and the questions on their way to the reader.
+        # A site's answers, by browser profile, origin and kind. A no lasts
+        # as long as the window; a yes is remembered for good
+        # (`browser_site_permissions`, D1750). The questions on screen, by
+        # profile, origin and kinds, with every request waiting on each.
         self._permissions: dict[tuple[str | None, str, str], bool] = {}
-        self._asking: set[tuple[str | None, str, str]] = set()
+        self._asking: dict[tuple, list] = {}
+        # The macOS refusals already explained in this window, by kind.
+        self._explained: set[str] = set()
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
         self._focus_pending: str | None = None
@@ -703,8 +764,6 @@ class BrowserViews:
             from fused_render.mac_window import _open_external
 
             _open_external(msg["url"])
-        elif op == "watch":
-            self._watch(msg["id"], msg["on"], msg.get("note") or "")
         elif op == "devtools":
             entry = self._views.get(msg["id"])
             if entry is not None:
@@ -1115,8 +1174,15 @@ class BrowserViews:
             entry.last_state = state
             self._emit(state)
         url_now = state["url"]
-        if entry.watch is not None:
-            self._watch_page(entry, url_now, state.get("title") or "")
+        if url_now and url_now != entry.recent_url:
+            if entry.recent and entry.recent[-1].get("how") != "nav" and entry.drive_dialogs is None:
+                entry.recent.append({"how": "nav"})  # a move the person's action made
+                del entry.recent[:-PERSON_LOG_MAX]
+            entry.recent_url = url_now
+        if learning_on():
+            self._visit_page(entry, url_now, state.get("title") or "")
+        elif entry.visit is not None:
+            entry.visit = None
         if (entry.watched and entry.drive_dialogs is None and url_now and url_now != entry.logged_url
                 and entry.person_log):
             # A move the reader caused (their press or key came first; a page's
@@ -1310,7 +1376,10 @@ class BrowserViews:
         entry.touched = now
         if kind == _RIGHT_DOWN:
             entry.menu_until = now + bp.MENU_ACTIVATION_S
-        if entry.watched or entry.watch is not None:
+        if entry.watched or learning_on():
+            self._log_person(entry, event, kind)
+        elif kind != _KEY_DOWN or int(event.keyCode()) in (36, 76):
+            # The quick actions read only clicks and an Enter (D1748).
             self._log_person(entry, event, kind)
 
     def _log_person(self, entry: _Entry, event, kind: int) -> None:
@@ -1341,10 +1410,13 @@ class BrowserViews:
                 if error is None:
                     val = (json.loads(result_json or "{}").get("result") or {}).get("value")
                     if isinstance(val, dict):
+                        if val.get("how") == "click" or val.get("how") == "key:Enter":
+                            entry.recent.append(val)
+                            del entry.recent[:-PERSON_LOG_MAX]
                         if entry.watched:
                             self._append_person(entry, val)
-                        if entry.watch is not None:
-                            self._watch_step(entry, val)
+                        if learning_on():
+                            self._visit_step(entry, val)
             except Exception:  # noqa: BLE001
                 logger.debug("browser view %s: person's action not described", entry.id, exc_info=True)
 
@@ -1426,114 +1498,138 @@ class BrowserViews:
         held["seen"].append({"kind": kind, "text": str(text)[:300], "answer": "ok" if ok else "cancel"})
         return ok
 
-    # ---- "Watch me" (D1747) --------------------------------------------------------------
+    # ---- "Learn from my browsing" (D1747) ----------------------------------------------
 
-    def _watch(self, vid: str, on: bool, note: str = "", reason: str = "") -> None:
-        """The person's toggle: start recording ``vid``'s steps, or stop and
-        file them for the Browser expert (`browser_watch.save`). Main thread."""
+    def _visit_page(self, entry: _Entry, url: str, title: str) -> None:
+        """The tab is on ``url``: a step of the site visit it is in, or the end
+        of that visit and the start of another (a sign-in host is one step of
+        the visit it interrupts, never a visit of its own)."""
         from fused_render import browser_watch as bw
 
-        entry = self._views.get(vid)
-        if entry is None:
-            return
-        if on:
-            if entry.watch is None:
-                entry.watch = {"start": time.monotonic(), "steps": [], "signed": set()}
-                self._watch_page(entry, self._url_of(entry.view) or "", str(entry.view.title() or ""))
-                from PyObjCTools import AppHelper
-
-                AppHelper.callLater(bw.MAX_SECONDS + 1, self._watch_timeout, vid, entry.watch)
-            self._emit({"type": "watch", "id": vid, "on": True})
-            return
-        held, entry.watch = entry.watch, None
-        self._emit({"type": "watch", "id": vid, "on": False})
-        if held is not None:
-            self._file_watch(vid, held["steps"], note, reason)
-
-    def _watch_timeout(self, vid: str, held: dict) -> None:
-        entry = self._views.get(vid)
-        if entry is not None and entry.watch is held:
-            self._watch(vid, False, "", "time")
-
-    def _file_watch(self, vid: str, steps: list, note: str, reason: str) -> None:
-        """Write the note off the main thread; the page hears how it went."""
-        import threading as _threading
-
-        from fused_render import browser_watch as bw
-
-        def work():
-            res = bw.save(steps, note)
-            res.update({"type": "watched", "id": vid, "reason": reason})
-            from PyObjCTools import AppHelper
-
-            AppHelper.callAfter(self._emit, res)
-
-        _threading.Thread(target=work, name="watch-note", daemon=True).start()
-
-    def _watch_elapsed(self, entry: _Entry) -> int:
-        return int(time.monotonic() - entry.watch["start"]) if entry.watch else 0
-
-    def _watch_add(self, entry: _Entry, step: dict) -> None:
-        from fused_render import browser_watch as bw
-
-        held = entry.watch
-        if held is None:
-            return
-        last = held["steps"][-1] if held["steps"] else None
-        same = ("how", "role", "text", "private")
-        if (last is not None and step.get("how") == "type"
-                and all(last.get(k) == step.get(k) for k in same)
-                and (last.get("page") or {}).get("url") == (step.get("page") or {}).get("url")):
-            return  # one "typed in" per run of keys in one field
-        step["t"] = self._watch_elapsed(entry)
-        held["steps"].append(step)
-        if len(held["steps"]) >= bw.MAX_STEPS:
-            self._watch(entry.id, False, "", "steps")
-
-    def _watch_page(self, entry: _Entry, url: str, title: str) -> None:
-        """The watched tab is on ``url``: a step when it moved there (a sign-in
-        host once, as such); the title fills in as it arrives."""
-        from fused_render import browser_watch as bw
-
-        held = entry.watch
-        if held is None or not url:
-            return
+        if not url or entry.drive_dialogs is not None:
+            return  # no page yet, or the chat's tools moving it: not the person's
+        title = bw.page_title(url, title)
         if bw.is_signin(url):
-            host = (bp.host_of(url) or "a sign-in page")
-            if host not in held["signed"]:
+            held = entry.visit
+            host = bp.host_of(url) or "a sign-in page"
+            if held is not None and host not in held["signed"]:
                 held["signed"].add(host)
-                self._watch_add(entry, {"how": "signin", "host": host,
-                                        "page": {"url": bw.scrub_url(url), "title": ""}})
+                self._visit_add(entry, {"how": "signin", "host": host, "page": {"url": bw.scrub_url(url), "title": ""}})
             return
-        page = {"url": bw.scrub_url(url), "title": title[:bw.TITLE_MAX]}
+        site = bw.site_of(url)
+        if not site:
+            return
+        held = entry.visit
+        if held is not None and held["site"] != site:
+            self._end_visit(entry)
+            held = None
+        if held is None:
+            held = entry.visit = {"site": site, "steps": [], "signed": set(), "first_title": title or "",
+                                  "start": time.monotonic(), "last_at": time.monotonic(), "acted": False}
+            self._arm_sweep()
+        if title and not held["first_title"]:
+            held["first_title"] = title
+        page = {"url": bw.scrub_url(url), "title": title}
         steps = held["steps"]
         last = steps[-1] if steps else None
         if last is not None and last.get("how") == "nav" and last.get("raw") == url:
             if title:
-                last["page"]["title"] = title[:bw.TITLE_MAX]
+                last["page"]["title"] = title
             return
         now = time.monotonic()
-        if (last is not None and last.get("how") == "nav" and not held.get("acted")
+        if (last is not None and last.get("how") == "nav" and not held["acted"]
                 and now - last.get("at", 0.0) < 2.0):
             last.update({"raw": url, "page": page, "at": now})  # a redirect right after the move
             return
         held["acted"] = False
-        self._watch_add(entry, {"how": "nav", "raw": url, "page": page, "at": now})
+        self._visit_add(entry, {"how": "nav", "raw": url, "page": page, "at": now})
 
-    def _watch_step(self, entry: _Entry, item: dict) -> None:
-        """One of the person's actions on the watched tab, with its page."""
+    def _visit_step(self, entry: _Entry, item: dict) -> None:
+        """One of the person's own actions, with the page it happened on: a
+        step of the visit to that page's site (one held for another site,
+        the tab having moved while the chat's tools held it, ends first)."""
         from fused_render import browser_watch as bw
 
-        held = entry.watch
+        url = self._url_of(entry.view) or ""
+        if not url or bw.is_signin(url):
+            return  # a sign-in page is one step, made when the tab got there
+        site = bw.site_of(url)
+        title = str(entry.view.title() or "")
+        if entry.visit is None or entry.visit["site"] != site:
+            self._visit_page(entry, url, title)
+        held = entry.visit
+        if held is None or held["site"] != site:
+            return
+        step = dict(item)
+        step["page"] = {"url": bw.scrub_url(url), "title": bw.page_title(url, title)}
+        held["acted"] = True
+        self._visit_add(entry, step)
+
+    def _visit_add(self, entry: _Entry, step: dict) -> None:
+        from fused_render import browser_watch as bw
+
+        held = entry.visit
         if held is None:
             return
-        url = self._url_of(entry.view) or ""
-        if bw.is_signin(url):
-            return  # a sign-in page is one step, made when the tab got there
-        step = dict(item)
-        step["page"] = {"url": bw.scrub_url(url), "title": str(entry.view.title() or "")[:bw.TITLE_MAX]}
-        held["acted"] = True
-        self._watch_add(entry, step)
+        last = held["steps"][-1] if held["steps"] else None
+        if (last is not None and step.get("how") == "type"
+                and all(last.get(k) == step.get(k) for k in ("how", "role", "text", "private"))
+                and (last.get("page") or {}).get("url") == (step.get("page") or {}).get("url")):
+            held["last_at"] = time.monotonic()
+            return  # one "typed in" per run of keys in one field
+        held["last_at"] = time.monotonic()
+        step["t"] = int(held["last_at"] - held["start"])
+        held["steps"].append(step)
+        if len(held["steps"]) >= bw.VISIT_MAX_STEPS:
+            self._end_visit(entry)
+
+    def _end_visit(self, entry: _Entry) -> None:
+        """The visit is over: filed for the Browser expert when learning is
+        still on (read now) and it holds enough of the person's own steps
+        (`browser_watch.save_visit`), else dropped."""
+        from fused_render import browser_watch as bw
+
+        held, entry.visit = entry.visit, None
+        if held is None or not learning_on(fresh=True):
+            return
+        try:
+            bw.save_visit(held["site"], held["steps"], held["first_title"])
+        except Exception:  # noqa: BLE001 — learning is best-effort; browsing goes on
+            logger.debug("browser view %s: a visit was not filed", entry.id, exc_info=True)
+
+    def _arm_sweep(self) -> None:
+        """While any visit is open, look every minute for idle ones."""
+        if getattr(self, "_sweeping", False):
+            return
+        self._sweeping = True
+        from PyObjCTools import AppHelper
+
+        AppHelper.callLater(60.0, self._sweep)
+
+    def _sweep(self) -> None:
+        from fused_render import browser_watch as bw
+
+        self._sweeping = False
+        now = time.monotonic()
+        live = False
+        for entry in list(self._views.values()):
+            if entry.visit is None:
+                continue
+            if not learning_on() or now - entry.visit["last_at"] >= bw.VISIT_IDLE_S:
+                if learning_on():
+                    self._end_visit(entry)
+                else:
+                    entry.visit = None
+            else:
+                live = True
+        if live:
+            self._arm_sweep()
+
+    def recent_actions(self, vid: str) -> list:
+        """The person's last clicks and Enters on ``vid`` (`recent`, for the
+        quick actions), oldest first; none for a closed tab. Main thread."""
+        entry = self._views.get(vid)
+        return list(entry.recent) if entry is not None else []
 
     def take_person_log(self, vid: str) -> list:
         """The reader's actions in ``vid`` since the last call, oldest first,
@@ -1610,40 +1706,150 @@ class BrowserViews:
 
             _open_external(url)
 
-    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
-        """A web page's permission request (from web view ``vid``), answered
-        at once from what the reader already said for that site (origin) and
-        kind in that view's browser profile (D1741): an answer given in one
-        profile is never another's. Not said yet:
-        THIS request is refused and the reader is asked on the next turn of
-        the run loop — the engine wants its answer inside its own callback,
-        where a modal panel would freeze every window — so the answer
-        counts from the page's next try (the panel says so). The system's
-        own prompt still gates the camera and the microphone."""
-        question = bp.permission_prompt(kind, origin)
+    def _said(self, profile: str | None, origin: str, kind: str) -> bool | None:
+        """The reader's answer for ``kind`` on ``origin`` in ``profile``: a
+        remembered yes (`browser_site_permissions`, every window, every
+        launch), a no given in this window, or None (not asked yet)."""
+        if (profile, origin, kind) in self._permissions:
+            return self._permissions[(profile, origin, kind)]
+        try:
+            from fused_render.shell import browser_site_permissions
+
+            if browser_site_permissions.allowed(profile, origin, kind):
+                return True
+        except Exception:  # noqa: BLE001 — unreadable: ask again
+            logger.warning("browser: site permissions unreadable", exc_info=True)
+        return None
+
+    def _record(self, profile: str | None, origin: str, kinds, answer: bool) -> None:
+        for kind in kinds:
+            self._permissions[(profile, origin, kind)] = answer
+        if answer:
+            try:
+                from fused_render.shell import browser_site_permissions
+
+                browser_site_permissions.allow(profile, origin, kinds)
+            except Exception:  # noqa: BLE001 — still allowed for this window
+                logger.warning("browser: could not remember site permissions", exc_info=True)
+
+    def request_permissions(self, kinds, origin: str | None, vid: str | None, done) -> None:
+        """A web page's permission request (from web view ``vid``) — one
+        request's kinds together, e.g. camera AND microphone — answered by
+        ``done(allowed)`` once the reader and macOS have (D1750). The engine
+        holds the page's request meanwhile, so the page's first try works:
+        no "try again". Asked once per site (origin) and browser profile
+        (D1741); a yes is remembered across windows and launches, a no for
+        this window. A kind macOS gates (camera, microphone) is then asked
+        of macOS once (`browser_media_access`); one macOS refused is
+        explained, with the way to System Settings."""
+        ks = bp.permission_kinds(kinds)
+        question = bp.permission_question(ks, origin)
         if question is None:
-            logger.info("%s permission request from %s -> deny", kind, bp.host_of(origin) or "?")
+            logger.info("%s permission request from %s -> deny", "+".join(ks), bp.host_of(origin) or "?")
+            done(False)
+            return
+        profile, okey = self._profile_of(vid), bp.origin_key(origin)
+        said = [self._said(profile, okey, k) for k in ks]
+        if any(a is False for a in said):
+            done(False)
+            return
+        if all(a is True for a in said):
+            self._system_gate(ks, done)
+            return
+        key = (profile, okey, tuple(sorted(ks)))
+        waiting = self._asking.get(key)
+        if waiting is not None:
+            waiting.append(done)
+            return
+        self._asking[key] = [done]
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(self._ask_permission, key, question, ks)
+
+    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
+        """An engine without the asynchronous call (`request_permissions`)
+        wants its answer now: what the reader already said, else refused
+        while the question is asked (that engine's page must try again)."""
+        result: list[bool] = []
+        ks = [kind]
+        if bp.permission_question(ks, origin) is None:
             return False
-        key = (self._profile_of(vid), bp.origin_key(origin), kind)
-        if key in self._permissions:
-            return self._permissions[key]
-        if key not in self._asking:
-            self._asking.add(key)
-            from PyObjCTools import AppHelper
+        said = self._said(self._profile_of(vid), bp.origin_key(origin), kind)
+        if said is not None:
+            return said
+        self.request_permissions(ks, origin, vid, result.append)
+        return bool(result and result[0])
 
-            AppHelper.callAfter(self._ask_permission, key, question)
-        return False
+    def _present(self, alert, answer) -> None:
+        """``alert`` as a sheet on this window — the app keeps running while
+        it is up — or modal when the window is gone; ``answer(response)``."""
+        ns = self.window.ns if self.window is not None else None
+        if ns is not None and ns.isVisible():
+            alert.beginSheetModalForWindow_completionHandler_(ns, lambda r: answer(int(r)))
+        else:
+            answer(int(alert.runModal()))
 
-    def _ask_permission(self, key: tuple[str | None, str, str], question: str) -> None:
+    def _ask_permission(self, key: tuple, question: str, kinds: list[str]) -> None:
+        profile, origin, _ = key
         alert = NSAlert.alloc().init()
         alert.setMessageText_(question)
-        alert.setInformativeText_("If you allow it, try again on the page.")
+        if any(k in bp.SYSTEM_GATED_KINDS for k in kinds):
+            alert.setInformativeText_("macOS may ask you too, once.")
         alert.addButtonWithTitle_("Allow")
         alert.addButtonWithTitle_("Don’t Allow")
-        answer = alert.runModal() == NSAlertFirstButtonReturn
-        self._asking.discard(key)
-        self._permissions[key] = answer
-        logger.info("%s permission for %s -> %s", key[2], key[1], "grant" if answer else "deny")
+
+        def answered(response: int) -> None:
+            answer = response == NSAlertFirstButtonReturn
+            self._record(profile, origin, kinds, answer)
+            logger.info("%s permission for %s -> %s", "+".join(kinds), origin, "grant" if answer else "deny")
+            for done in self._asking.pop(key, []):
+                if answer:
+                    self._system_gate(kinds, done)
+                else:
+                    done(False)
+        try:
+            self._present(alert, answered)
+        except Exception:  # noqa: BLE001 — never strands the page's request
+            logger.exception("browser permission panel failed")
+            for done in self._asking.pop(key, []):
+                done(False)
+
+    def _system_gate(self, kinds, done) -> None:
+        """macOS's own yes for the kinds it gates, then ``done``."""
+        if not any(k in bp.SYSTEM_GATED_KINDS for k in kinds):
+            done(True)
+            return
+        from fused_render import browser_media_access as bma
+
+        def gated(ok: bool, refused: str | None) -> None:
+            done(ok)
+            if not ok and refused is not None:
+                self._explain_refused(refused)
+        bma.ensure(kinds, gated)
+
+    def _explain_refused(self, kind: str) -> None:
+        """macOS refuses ``kind`` to the app: say where to turn it on, once
+        per window and kind (a page retrying is not a stream of panels)."""
+        from fused_render import browser_media_access as bma
+
+        if kind in self._explained:
+            return
+        self._explained.add(kind)
+        name = bma.SETTINGS_NAMES.get(kind, kind)
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(f"Fused Render can’t use your {name.lower()}")
+        alert.setInformativeText_(
+            f"Turn on Fused Render in System Settings → Privacy & Security → {name}, "
+            "then reload the page.")
+        alert.addButtonWithTitle_("Open System Settings")
+        alert.addButtonWithTitle_("Not Now")
+
+        def answered(response: int) -> None:
+            if response == NSAlertFirstButtonReturn:
+                from fused_render.mac_window import _open_external
+
+                _open_external(bma.SETTINGS_URLS[kind])
+        self._present(alert, answered)
 
     # ---- keys --------------------------------------------------------------------------
 
@@ -1857,10 +2063,8 @@ class BrowserViews:
 
     def _close(self, vid: str) -> None:
         entry = self._views.get(vid)
-        if entry is not None and entry.watch is not None:
-            # Closed while watching: the note is still written from what was recorded.
-            held, entry.watch = entry.watch, None
-            self._file_watch(vid, held["steps"], "", "closed")
+        if entry is not None and entry.visit is not None:
+            self._end_visit(entry)  # closed mid-visit (a tab, the window, the app quitting)
         entry = self._views.pop(vid, None)
         if entry is None:
             return

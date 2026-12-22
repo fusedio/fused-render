@@ -616,14 +616,38 @@ class FRClient : public CefClient,
                                       CefRefPtr<CefMediaAccessCallback> callback) override {
     // getUserMedia is all or nothing (a partial grant is rejected by CEF):
     // every requested kind must pass the delegate.
-    bool ok = true;
-    if (requested_permissions & (CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE |
+    NSMutableArray<NSString *> *kinds = [NSMutableArray array];
+    if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) [kinds addObject:@"microphone"];
+    if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) [kinds addObject:@"camera"];
+    if (requested_permissions & (CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE |
                                  CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE)) {
-      ok = ok && Allow(@"microphone", requesting_origin);
+      [kinds addObject:@"screen"];
     }
-    if (requested_permissions & (CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE |
-                                 CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE)) {
-      ok = ok && Allow(@"camera", requesting_origin);
+    if (kinds.count == 0) {
+      callback->Continue(CEF_MEDIA_PERMISSION_NONE);
+      return true;
+    }
+    // Asynchronous (D1750): the request waits for the reader's answer (and
+    // the system's) instead of being refused while the question is asked.
+    if (RequestLater(kinds, requesting_origin, ^(BOOL ok) {
+          callback->Continue(ok ? requested_permissions : CEF_MEDIA_PERMISSION_NONE);
+        })) {
+      return true;
+    }
+    bool ok = true;
+    for (NSString *kind in kinds) {
+      // An older delegate knows a screen share by the camera's and the
+      // microphone's kinds.
+      if ([kind isEqualToString:@"screen"]) {
+        if (requested_permissions & CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE) {
+          ok = ok && Allow(@"microphone", requesting_origin);
+        }
+        if (requested_permissions & CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) {
+          ok = ok && Allow(@"camera", requesting_origin);
+        }
+      } else {
+        ok = ok && Allow(kind, requesting_origin);
+      }
     }
     callback->Continue(ok ? requested_permissions : CEF_MEDIA_PERMISSION_NONE);
     return true;
@@ -647,6 +671,11 @@ class FRClient : public CefClient,
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIDI_SYSEX) kind = @"midi";
     else if (requested_permissions & CEF_PERMISSION_TYPE_CAMERA_STREAM) kind = @"camera";
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIC_STREAM) kind = @"microphone";
+    if (RequestLater(@[ kind ], requesting_origin, ^(BOOL ok) {
+          callback->Continue(ok ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
+        })) {
+      return true;
+    }
     bool ok = Allow(kind, requesting_origin);
     callback->Continue(ok ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
     return true;
@@ -796,6 +825,32 @@ class FRClient : public CefClient,
       return FRNavigationPolicyAllow;
     }
     return [d chromiumView:view_ decidePolicyForNavigationAction:action];
+  }
+
+  // Hands the question to a delegate that answers later
+  // (`chromiumView:requestPermissions:forOrigin:completion:`); false when
+  // the delegate does not, and the caller answers now. `answer` runs once,
+  // on the main thread: a second call, or one off the main thread, is
+  // ignored or moved there.
+  bool RequestLater(NSArray<NSString *> *kinds, const CefString &origin, void (^answer)(BOOL)) {
+    id<FRChromiumViewDelegate> d = delegate();
+    SEL sel = @selector(chromiumView:requestPermissions:forOrigin:completion:);
+    if (![d respondsToSelector:sel]) return false;
+    __block BOOL done = NO;
+    void (^once)(BOOL) = [answer copy];
+    [d chromiumView:view_
+        requestPermissions:kinds
+                 forOrigin:FRURL(origin)
+                completion:^(BOOL ok) {
+                  void (^run)(void) = ^{
+                    if (done) return;
+                    done = YES;
+                    once(ok);
+                  };
+                  if ([NSThread isMainThread]) run();
+                  else dispatch_async(dispatch_get_main_queue(), run);
+                }];
+    return true;
   }
 
   bool Allow(NSString *kind, const CefString &origin) {

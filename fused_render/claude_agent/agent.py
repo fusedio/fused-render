@@ -2931,6 +2931,30 @@ def _browser_tools_supported() -> bool:
     return isinstance(prefs, dict) and prefs.get("browser_tabs_enabled") is True
 
 
+#: The tools a model must know by name to start browsing (a model that loads
+#: tools lazily sees only names until it asks for them).
+BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_click",
+                      "browser_type", "browser_screenshot", "browser_highlight")
+
+
+def _browser_note() -> str:
+    """The appended prompt's browser paragraph (D1745): the chat drives a real
+    browser tab for anything on the web, and does the steps itself. Only for a
+    run offered the browser tools (`_browser_tools_supported`)."""
+    names = ", ".join("mcp__%s__%s" % (PERMISSION_SERVER, n) for n in BROWSER_TOOL_NAMES)
+    return (" BROWSER: this app has a real browser tab you control with the browser_* "
+            "tools (%s, and the other browser_* tools). For anything on the web — looking "
+            "something up on a site, prices, availability, bookings, news, docs, forms, "
+            "comparing options, anything that needs the person's signed-in accounts — USE "
+            "THE BROWSER and do the steps yourself: do not answer from memory, do not just "
+            "describe the steps, and never say you cannot browse. Start with browser_open "
+            "(to search: https://www.google.com/search?q=<query>) or browser_read for the "
+            "tab the person is on. WebSearch and WebFetch are for a quick fact only. Stop "
+            "at passwords, payment details and a final irreversible submit: point at them "
+            "with browser_highlight and ask. If these tools are not loaded yet, load them "
+            "first." % names)
+
+
 # The two S3 tools (permission_server.S3_*): read-only, so pre-allowed.
 S3_TOOLS = ("s3_search", "s3_read")
 # permission_server.ENVS_TOOL: the Fused environments list, offered and
@@ -5916,7 +5940,10 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     cmd += ["--append-system-prompt",
             _appended_prompt(file, pane, breakout=breakout, s3=s3)
             + (" " + spec["append"] if spec else "")
-            + (_experts_note(task) if task else "")]
+            + (_experts_note(task) if task else "")
+            # D1745: the browser tools, said where the model reads it every
+            # turn, exactly when this run is offered them (`_write_mcp_config`).
+            + (_browser_note() if not breakout and _browser_tools_supported() else "")]
     settings: dict = {}
     if breakout:
         # Forced, whatever the page asked for: `acceptEdits`/`auto`/`bypass`

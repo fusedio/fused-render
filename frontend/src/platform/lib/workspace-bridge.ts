@@ -119,9 +119,6 @@ export interface WorkspaceBrowserApi {
   /** Did native say it keeps profiles apart (its hello, D1741)? Null: it has
    *  not said (an older native, or no hello yet). */
   profilesNative?(): boolean | null;
-  /** Did native say it can record for "Watch me"? False: it cannot (the
-   *  button is not offered); null: not said. */
-  watchNative?(): boolean | null;
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
   closeProfileTabs?(profile: string, defaultId: string | null): void;
@@ -339,7 +336,6 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             open: (url: string, o?: { profile?: string | null }) => whenHostReady((api) => api.browser?.open(url, o)),
             external: (url: string) => impl?.browser?.external(url),
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
-            watchNative: () => impl?.browser?.watchNative?.() ?? null,
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
             deleteProfile: (profile: string, defaultId: string | null) =>
               impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),

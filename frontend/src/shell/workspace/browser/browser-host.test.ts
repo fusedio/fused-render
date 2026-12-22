@@ -149,7 +149,7 @@ describe("profiles (D1741)", () => {
   test("native's hello says whether it keeps profiles apart", () => {
     const { ctl } = harness([]);
     expect(ctl.profilesNative()).toBeNull();
-    ctl.onNative({ type: "hello", v: 1, profiles: true, watch: null });
+    ctl.onNative({ type: "hello", v: 1, profiles: true });
     expect(ctl.profilesNative()).toBe(true);
     ctl.dispose();
   });

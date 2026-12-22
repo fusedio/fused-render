@@ -15024,7 +15024,7 @@ a pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
 Experimental › "Browser tabs"; the window reloads on the switch). On macOS it
 exists only in a Chromium window with the switch on, the row drawn only while
 "Chromium engine for windows" is on. On Linux it exists in a native window of
-the WebKitGTK host (D1748) with the switch on, and the row is drawn whenever
+the WebKitGTK host (D1752) with the switch on, and the row is drawn whenever
 native windows are usable. A plain browser and a macOS WebKit window are
 exactly as before — their external links go to the default browser (§12), and
 nothing of this section is drawn.
@@ -15124,14 +15124,9 @@ nothing of this section is drawn.
   (as the app's own) what the reader pressed for, plus one file per page
   nobody pressed for; show `alert` / `confirm` / `prompt` under its host's
   name, the second one on a page offering "Don't let this page show more
-  dialogs"; pick files. Camera, microphone, location and clipboard read are
-  asked of the reader once per site (scheme, host and port) and kind, for as
-  long as the window lives: the request that raised the question is refused
-  and the answer counts from the page's next try (the engine wants its
-  answer at once, and a panel inside its callback would freeze every
-  window); the camera's question names screen recording too, and the
-  microphone's the Mac's sound, since the engine reports them as one.
-  Notifications are refused. A link to another app (`mailto:`, `vscode:`)
+  dialogs"; pick files. Camera, microphone, screen sharing, location and
+  clipboard read are asked of the reader as BT-23 says. Notifications are
+  refused. A link to another app (`mailto:`, `vscode:`)
   asks first, and only on a click. It never reaches a local file, a
   `javascript:` or `data:` address, or the engine's own pages.
 - **BT-10 What a web page may not reach.** The app. Only the window's own top
@@ -15144,8 +15139,8 @@ nothing of this section is drawn.
   passkeys (the engine has no entitlement for them), an element's full
   screen beyond the tab's own area, browser tabs in a macOS WebKit window.
   On Linux also not built: the chat's `browser_*` tools, the Browser expert
-  and "Watch me" (they drive the page through the Chromium engine's
-  DevTools; the button is not offered there), and a hole's rounded corners
+  quick actions and "Learn from my browsing" (they drive or read the page
+  through the Chromium engine's DevTools; the setting is not offered there), and a hole's rounded corners
   are drawn but a shape's pointer edge is its rectangle.
 - **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
   and the engine keeps the level per site. With the web page holding the
@@ -15415,34 +15410,101 @@ nothing of this section is drawn.
   is there on the same page; after the person moved the page it answers
   the fresh snapshot with "choose again". The log is kept in memory for
   that tab and cleared once told. A private field's value is never in a
-  snapshot. The panel's home
-  over a web tab with a page lists Quick actions under the composer
-  ("Summarise this page", "What can I do on this page?", "List the main
-  links"): one tap starts a Claude chat on the tab with that prompt. The
-  chat is told up front that it can browse (the tool server's instructions,
-  the tools' descriptions, and on a web tab its first note). A chat started
+  snapshot. A web tab's quick actions are chips (BT-21). The
+  chat is told up front that it can browse and should, for anything on the
+  web: its appended system prompt names the browser tools, and the tool
+  server's instructions, every tool's first sentence and, on a web tab,
+  its first note say the same. A chat started
   on a browser tab (its address carries `chat=`, which the host's sync
   reports per view) acts on that tab whatever is on screen. A chat
   is bound to the tab
   its first successful call acted on: its later calls go there even while
   the person is on another tab (a background view: pages load and calls
   answer, its timers throttled); when that tab is closed the call says so
-  and `browser_open` binds a new one (D1745).
-- **BT-20 Watch me.** A browser tab's bar has a "Watch me" toggle beside the
-  profile circle (tooltip "Watch me: learn how I use this site"), off by
-  default, per tab, never on by itself and off after the tab closes or the
-  app restarts; only the person can switch it on. While on, the toggle is
-  lit and the strip outlines the tab ("Watching how you use this site"),
-  and the person's own actions on that tab are recorded in the app's memory
-  as steps with their time from the start and their page (site, title,
-  path; a query keeps its parameter names, never their values): what they
-  clicked, which field they typed in (its label, never the text; a password,
-  card or one-time-code field as "a private field") and where they went; a
-  page on a sign-in host is one step, "signed in on <host>". Never page
-  text, cookies or another tab. Pressing the toggle again asks "What were
-  you doing?" (Save, Skip); then, or at 300 steps, 30 minutes or the tab
-  closing, one note "Watched: <sites> — <their line or "no description">"
-  with the steps numbered and grouped by page goes into the Browser expert's
-  inbox, the recording is dropped, and the bar says "Saved N steps for the
-  Browser expert. It learns from them at its next update." with "Open
-  Browser expert" for a few seconds (D1747).
+  and `browser_open` binds a new one. `browser_screenshot` answers the tab
+  (its visible part, one element or the whole page) as a JPEG of at most
+  1,400 pixels on its longest side, with every password, card,
+  one-time-code or PIN field that holds anything (in shadow roots and
+  same-origin frames too; every cross-origin frame, and a scaled frame
+  holding one, whole) covered by an opaque box first (refused when one
+  cannot be covered, as inside a modal dialog or a closed shadow root, or
+  when the page changes during the capture), and says how its pixels map
+  to the page; `browser_click_at` clicks at a point of it (never on such a
+  field nor inside another site's frame; refused once the tab is on another
+  address, or a picture of the visible part has been scrolled away from).
+  `browser_press` types no character into such a field, nor into a focused
+  field it cannot check. A click, type or point that fails or is refused ends with a line
+  pointing the model at `browser_highlight`, which can pulse (D1745).
+- **BT-20 Learn from my browsing.** Preferences → Experimental, under the
+  Browser tabs switch: "Learn from my browsing" ("The Browser expert learns
+  how you use sites from what you click and where you go in browser tabs.
+  Never what you type."), on by default, drawn and in force only while
+  Browser tabs is on; nothing in a browser tab's own UI. While it is on,
+  every browser tab records the person's own actions as steps of a site
+  visit, in the app's memory only: what they clicked (its role and text),
+  which field they typed in (its label, never the text; a password, card
+  or one-time-code field as "a private field") and the pages they went to
+  (site, title less any query value it repeats, path; a query keeps its
+  parameter names, never their values); a page on a sign-in host is one step, "signed in on <host>".
+  Never page text, cookies or the chat's tools' own actions. A visit ends
+  when the tab leaves the site, closes (the app quitting included), has
+  been idle 5 minutes or reached 60 steps; it then becomes one note
+  "Watched: <site> — <first page title>" with its steps numbered and grouped
+  by page in the Browser expert's inbox, unless it holds fewer than 3 of the
+  person's clicks or field entries (Tab and Escape are neither). At most 6
+  such notes filed per site a day (those already learned from count);
+  at most 40 waiting, the oldest dropped first. Turning it off drops what
+  was not yet filed (D1747).
+- **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
+  a Claude chat's panel home and a chat on that tab show up to four chips in
+  one row above the composer (the home composer's sample chips; the row
+  scrolls when they overflow, each with an icon and its label as caption),
+  best first, recomputed as the page or the person's last action changes,
+  none when nothing fits. They are inferred in the app with no model call:
+  a probe in the page yields only its kind's signals (schema.org and
+  og:type, forms, prices, result lists, an article, a video, cart and
+  travel words, a sign-in field), never its text, and nothing of it is
+  logged or stored. An article offers "Summarise this page" and "Key
+  points"; a product "Compare prices" and "Find reviews"; results "Open and
+  compare the top 3"; travel results "Find the cheapest"; a form "Help me
+  fill this"; a video "Summarise this video"; a sign-in page none. From the
+  person's last actions on that tab (clicks, an Enter in a field and the
+  moves they made, never what they typed): a search offers "Refine this
+  search", an add to cart "Check total and delivery", several pages opened
+  "Compare what I opened"; the Browser expert's most confirmed note for the
+  site offers "Use what worked before". A tap sends the chip's prompt as a
+  message; while a turn runs they are disabled (D1748).
+- **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
+  while this run's engine started without profiles (`restart` in
+  `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
+  finish turning on Browser tabs?" — "Profiles and sign-ins start working
+  after a restart. Your tabs and chats come back as they were." (plus "N
+  chats are still working; they continue after the restart." when some
+  are) — Restart now / Later. Restart now relaunches the same version
+  through `<scheme>://relaunch?reason=browser` (`app.begin_relaunch`, which
+  a process with profiles live ignores); windows come back from the quit's
+  snapshot and session hosts outlive the quit. Later keeps today's state:
+  the settings row shows "Restart the app to use profiles." with a Restart
+  now button, and a browser tab's bar shows "Restart Fused Render to use
+  profiles" with the same action where the profile circle would be. Nothing
+  restarts without the click; turning Browser tabs off asks nothing (D1749).
+- **BT-23 Site permissions.** A web page's camera, microphone, screen
+  sharing, location or clipboard request waits while the reader is asked,
+  in a sheet on the window: one question per request ("meet.google.com
+  wants to use your camera and microphone", Allow / Don’t Allow; "macOS may
+  ask you too, once." under a camera or microphone question). The page's
+  first try gets the answer; nothing says "try again". Asked once per site
+  (scheme, host and port), kind and profile: a yes is remembered for every
+  window and launch (`<app home>/browser_profiles/permissions.json`), and
+  goes with the profile's deletion or its cleared site data; a no lasts as
+  long as the window. After a yes to the camera or microphone the app asks
+  macOS once, for itself, when macOS has not decided; when macOS refuses,
+  the page gets "Permission denied" and the window says once "Fused Render
+  can’t use your camera" with Open System Settings / Not Now. A screen
+  share is asked the same way; the engine has no source picker (D1750).
+- **BT-24 The user-agent.** A browser tab's user-agent names a current
+  Chrome major, counted from Chrome's four-week release train by date (two
+  behind it) and never below the engine's own, then `FusedRender/<version>`;
+  the client hints still name the engine's Chromium. Sites that turn away
+  an old Chrome by its user-agent (Slack's "your browser is not supported"
+  at Chrome 142 and below) open (D1751).
