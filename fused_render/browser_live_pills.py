@@ -456,7 +456,8 @@ def work_list() -> list[str]:
         import subprocess
 
         out = subprocess.run(["gh", "search", "prs", "--author", "@me", "--state", "open", "--limit", "8",
-                              "--json", "title,number"], capture_output=True, text=True, timeout=6).stdout
+                              "--json", "title,number"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=6).stdout
         prs = json.loads(out or "[]")
     except Exception:  # noqa: BLE001
         prs = []
