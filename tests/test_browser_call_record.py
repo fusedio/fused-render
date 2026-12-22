@@ -138,3 +138,26 @@ def test_calls_list_only_lists_files_inside_a_profiles_calls_folder(tmp_path):
     _transcript(str(bdir / "P" / "notcalls"))
     assert rec_mod.list_calls(10, "", browser_dir=str(bdir))["calls"] == []
     assert rec_mod.list_calls(10, "", browser_dir=str(tmp_path / "missing"))["calls"] == []
+
+
+def test_the_outline_stops_at_the_calls_end(tmp_path):
+    lines = [("Sina", "Hello all"), ("You", "Bye now"), ("Bo", "Next call here?")]
+    f = _transcript(str(tmp_path / "P" / "calls"), lines=lines)
+    # This call ended right after its second line; the third is a later call's.
+    out = rec_mod.line(_rec(f, "short", notes="", last_t=1_800_000_010.0, ended=1_800_000_011.0))
+    assert "Last words: “Bye now”" in out and "Next call" not in out
+
+
+def test_calls_list_title_comes_from_the_shown_calls_notes(tmp_path):
+    bdir = str(tmp_path / "browser")
+    f = _transcript(os.path.join(bdir, "P", "calls"))
+    first, second = f[:-3] + "-notes.md", f[:-3] + "-notes-1430.md"
+    with open(first, "w") as fh:
+        fh.write("Transcript: [x](x)\n\n# Morning standup\n")
+    with open(second, "w") as fh:
+        fh.write("Transcript: [x](x)\n\n# Afternoon review\n")
+    store = os.path.join(bdir, rec_mod.STORE_NAME)
+    rec_mod.put("s1", _rec(f, notes=first, id="a"), store)
+    rec_mod.put("s1", _rec(f, notes=second, id="b", started=1_800_003_600.0, ended=1_800_004_000.0), store)
+    got = rec_mod.list_calls(10, "", browser_dir=bdir)["calls"][0]
+    assert got["title"] == "Afternoon review" and got["calls_that_day"] == 2

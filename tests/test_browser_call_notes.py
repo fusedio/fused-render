@@ -124,10 +124,13 @@ def test_only_this_calls_lines_go_into_the_summary(tmp_path):
 
     p = tmp_path / "t.md"
     p.write_text("# Call\n\n- 09:00:00 **Others:** the morning call\n- 10:00:05 **Others:** this call\n"
-                 "- 10:02:00 **You:** still this call\n")
+                 "- 10:02:00 **You:** still this call\n- 10:02:40 **Others:** the next call\n")
     first = _t.mktime((2026, 12, 22, 10, 0, 5, 0, 0, -1))
-    text = cn.read_transcript(str(p), first, first + 115)
+    text = cn.read_transcript(str(p), first, first + 115, first + 120)
     assert "this call" in text and "still this call" in text and "morning" not in text
+    # A later call on the same site within a minute of this one's end is not this call's.
+    assert "next call" not in text
+    assert "next call" not in cn.call_text(str(p), first, first + 115, first + 120)
 
 
 # ---- the summary --------------------------------------------------------------------------------
@@ -315,6 +318,18 @@ def test_a_short_call_gets_the_line_and_no_model_turn(tmp_path):
     assert rig.chat.sent == [] and rig.chat.created == []
     assert rig.stored == [("s1", "short")] and rig.states == ["short"]
     assert not os.path.exists(cn.notes_path(p))                # no notes file for a short call
+
+
+def test_two_short_calls_there_that_day_keep_their_own_ids(tmp_path):
+    p = _transcript(tmp_path)
+    ids = []
+    rig = _Rig()
+    rig.job.store = lambda sid, rec: ids.append(rec["id"]) or True
+    first = _off(p, span=30, lines=2)
+    second = dict(_off(p, span=30, lines=2), since=first["since"] + 3600)
+    rig.job.on_event(first)
+    rig.job.on_event(second)
+    assert len(ids) == 2 and ids[0] != ids[1]                   # the second never replaces the first
 
 
 def test_a_preference_going_off_gets_the_line_and_sends_nothing(tmp_path):

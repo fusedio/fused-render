@@ -145,6 +145,19 @@ describe("historyToTurns", () => {
     expect((turns[1] as { stopped?: boolean }).stopped).toBe(true);
   });
 
+  test("a call line after a stopped reply keeps the reply's stop note", () => {
+    const turns = historyToTurns({
+      turns: [
+        { role: "user", text: "go", uuid: "u1" },
+        { role: "assistant", text: "half a thought", stopped: true },
+        { role: "call", text: "Call on meet.google.com · 2 min", uuid: "call:a" },
+      ],
+      transcript: stat,
+    });
+    expect((turns[1] as { stopped?: boolean }).stopped).toBe(true);
+    expect(turns[2]?.role).toBe("note");
+  });
+
   test("a `stopped` flag on a NON-last turn is ignored", () => {
     const turns = historyToTurns({
       turns: [
